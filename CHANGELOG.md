@@ -99,6 +99,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A host's environment variable that the server does not accept no longer fails the session; it is skipped, as ssh does.
 - Two-factor codes typed with non-ASCII digits are refused like any wrong code instead of failing with a server error.
 - Account changes sent at the same time on the sync server are handled one after the other: an approved device's claim token works once, two-factor sign-in is turned on, off, or reset once and always asked for once it is on, a sign-in or password change sees a change that finished first (a new password, a disabled, deleted, or recovered account, a revoked device), and a revoke waits for a change from that device that has started. A sign-in or administrator change that overlapped turning two-factor sign-in off or deleting the account gets its usual answer instead of a server error.
+- A new device that was approved but has not finished connecting no longer gets access through another sign-in with its id: it waits for approval again, as the security model says.
 
 ### Security
 
