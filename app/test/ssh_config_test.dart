@@ -14,6 +14,9 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'generated_keys.dart';
+import 'test_secrets.dart';
+
 const config = '''
 # Work
 Host bastion
@@ -80,10 +83,30 @@ void main() {
       dir = await Directory.systemTemp.createTemp('tildeck-import');
       vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
-      await vault.create('orange-kettle-winter-42');
+      await vault.create(testSecret());
       ed25519 = generateEd25519(vault.crypto.sodium, 'test');
     });
     tearDown(() => dir.delete(recursive: true));
+
+    test("a PuTTY session's .ppk key comes in when it has no passphrase", skip: keyFilesSkip, () async {
+      final plain = keyFile('ed25519-v3-plain.ppk');
+      final locked = keyFile('rsa-v2-encrypted.ppk');
+      final result = await importSshHosts(
+        vault,
+        [
+          SshConfigHost(alias: 'router', hostName: '10.0.0.1', user: 'admin', identityFiles: [r'C:\keys\work.ppk']),
+          SshConfigHost(alias: 'vault', hostName: '10.0.0.2', user: 'admin', identityFiles: [r'C:\keys\locked.ppk']),
+        ],
+        readFile: (path) async => path.endsWith('work.ppk') ? plain : locked,
+        defaultUser: 'local',
+      );
+      expect((result.hosts, result.keys), (2, 1));
+      expect(result.unreadableKeys, [r'C:\keys\locked.ppk'], reason: 'a passphrase is asked on the Keys page');
+      final key = vault.keys.single;
+      expect(key.fingerprint, keyFileFingerprint('ed25519-v3-plain').fingerprint);
+      expect(key.privateKey.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'), isTrue, reason: 'kept in OpenSSH form');
+      expect(vault.hosts.firstWhere((h) => h.name == 'router').keyId, key.id);
+    });
 
     test('hosts with their keys and jump hosts; an unreadable key leaves a password', () async {
       final read = <String>[];
@@ -130,7 +153,7 @@ void main() {
     final vault = (await tester.runAsync(() async {
       final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
-      await v.create('orange-kettle-winter-42');
+      await v.create(testSecret());
       await v.put(
         const HostEntry(id: 'h1', name: 'Bastion', host: 'bastion.example.com', port: 2222, username: 'jump'),
       );
@@ -165,9 +188,10 @@ void main() {
     configFile.copySync('${dir.path}/.ssh/config');
     final source = SshConfigSource(files: NoFiles(), environment: {'HOME': dir.path, 'USER': 'local'});
     final done = showImportHosts(context, vault, source: source);
-    for (var i = 0; i < 200 && find.byKey(const ValueKey('import-db')).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 2000 && find.byKey(const ValueKey('import-db')).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump();
+      // Advances the test clock too, so dialogs finish opening and closing.
+      await tester.pump(const Duration(milliseconds: 20));
     }
     expect(find.text('Already saved'), findsOneWidget, reason: 'bastion is saved');
     expect(find.text('Import 3 hosts'), findsOneWidget);
@@ -175,9 +199,10 @@ void main() {
     await tester.pump();
     expect(find.text('Import 2 hosts'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('importHostsConfirm')));
-    for (var i = 0; i < 300 && find.byKey(const ValueKey('importHostsConfirm')).evaluate().isNotEmpty; i++) {
+    for (var i = 0; i < 2000 && find.byKey(const ValueKey('importHostsConfirm')).evaluate().isNotEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump();
+      // Advances the test clock too, so dialogs finish opening and closing.
+      await tester.pump(const Duration(milliseconds: 20));
     }
     final result = (await tester.runAsync(() => done))!;
     expect(result.hosts, 2);

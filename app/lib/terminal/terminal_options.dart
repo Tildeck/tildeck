@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:xterm/xterm.dart';
 
 import '../vault/models.dart';
+import 'keyword_highlighter.dart';
 
 enum BellMode { none, visual, sound }
 
@@ -35,6 +36,8 @@ class TerminalOptions {
     this.bell = BellMode.visual,
     this.scrollback = 10000,
     this.copyOnSelect = false,
+    this.autoReconnect = true,
+    this.keywords = const KeywordRules(),
   });
 
   factory TerminalOptions.of(PreferencesEntry prefs) {
@@ -50,6 +53,14 @@ class TerminalOptions {
       bell: BellMode.values.where((b) => b.name == prefs.bell).firstOrNull ?? BellMode.visual,
       scrollback: scrollbackChoices.contains(prefs.scrollback) ? prefs.scrollback! : 10000,
       copyOnSelect: prefs.copyOnSelect ?? false,
+      autoReconnect: prefs.autoReconnect ?? true,
+      keywords: prefs.highlight == false
+          ? null
+          : KeywordRules(
+              errors: prefs.highlightErrors ?? KeywordRules.defaultErrors,
+              warnings: prefs.highlightWarnings ?? KeywordRules.defaultWarnings,
+              success: prefs.highlightSuccess ?? KeywordRules.defaultSuccess,
+            ),
     );
   }
 
@@ -60,6 +71,21 @@ class TerminalOptions {
   final int scrollback;
   final bool copyOnSelect;
 
+  /// A dropped connection reconnects on its own, a few times.
+  final bool autoReconnect;
+
+  /// The words that stand out; null marks none.
+  final KeywordRules? keywords;
+
   /// The bundled font behind a system one that is missing.
   List<String> get fontFallback => fontFamily == 'JetBrainsMono' ? const [] : const ['JetBrainsMono'];
 }
+
+/// The waits before each automatic reconnection: then it stops.
+const reconnectDelays = [
+  Duration(seconds: 2),
+  Duration(seconds: 5),
+  Duration(seconds: 10),
+  Duration(seconds: 20),
+  Duration(seconds: 30),
+];

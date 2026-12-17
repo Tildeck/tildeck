@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/drop_files.dart';
 
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
@@ -253,6 +254,63 @@ void main() {
       expect(browser.transfers.first.problem, FileProblem.exists, reason: 'never over an existing folder');
     });
 
+    test('dropped files and folders go up into the open folder, one after the other', () async {
+      final notes = File('${local.path}/notes.txt')..writeAsStringSync('hello');
+      final docs = Directory('${local.path}/docs')..createSync();
+      File('${docs.path}/a.md').writeAsStringSync('# a');
+      await client.run('mkdir -p ~/$folder/drop');
+      final browser = FileBrowser(client.sftp);
+      addTearDown(browser.dispose);
+      await browser.start();
+      await browser.goTo('$folder/drop');
+      await uploadDropped(browser, [notes.path, docs.path]);
+      expect(browser.transfers.map((t) => t.state), [TransferState.done, TransferState.done]);
+      final listing = utf8.decode(await client.run('cd ~/$folder/drop && find . | sort'));
+      expect(listing.trim().split('\n'), ['.', './docs', './docs/a.md', './notes.txt']);
+    });
+
+    test('entries copy to another server, folders whole, never over what is there', () async {
+      final source = await browse();
+      // A second connection stands for the other server.
+      final otherClient = await SshConnector(knownHosts: MemoryKnownHosts()).connect(
+        ConnectionTarget(host: host!, port: port, username: user, password: password),
+        promptHostKey: ({required target, required presented, required status, previous}) async => true,
+      );
+      addTearDown(otherClient.close);
+      await client.run('mkdir ~/$folder/dest');
+      final other = FileBrowser(otherClient.sftp);
+      addTearDown(other.dispose);
+      await other.start();
+      await other.goTo('$folder/dest');
+
+      final site = source.entries.firstWhere((e) => e.name == 'site');
+      final copy = await source.copyTo(other, [site]);
+      expect(copy.state, TransferState.done);
+      expect((copy.direction, copy.files, copy.total), (TransferDirection.copy, 2, 17));
+      final listing = utf8.decode(await client.run('cd ~/$folder/dest && find . | sort'));
+      expect(listing.trim().split('\n'), [
+        '.',
+        './site',
+        './site/css',
+        './site/css/app.css',
+        './site/empty',
+        './site/index.html',
+      ]);
+      expect(other.entries.map((e) => e.name), contains('site'), reason: 'the target lists the copy');
+
+      final again = await source.copyTo(other, [site]);
+      expect(again.problem, FileProblem.exists, reason: 'never over an existing entry');
+
+      // A big file, cancelled on its way: nothing is left on the target.
+      final huge = source.entries.firstWhere((e) => e.name == 'huge.bin');
+      final running = source.copyTo(other, [huge]);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await source.transfers.first.cancel();
+      expect((await running).state, TransferState.cancelled);
+      final left = utf8.decode(await client.run('ls ~/$folder/dest'));
+      expect(left.trim().split('\n'), ['site']);
+    });
+
     test('a folder with hostile names downloads inside its target only', () async {
       // Names Linux allows and Windows reads as paths, drives, or devices.
       await client.run(
@@ -279,6 +337,37 @@ void main() {
       expect(names, containsAll(['_CON', 'a_b', 'a_b (2)']), reason: 'two names that end up the same both stay');
     });
 
+    test('transfers past two wait their turn, and one cancelled while waiting never starts', () async {
+      final browser = await browse();
+      Stream<List<int>> endless() =>
+          Stream<List<int>>.periodic(const Duration(milliseconds: 1), (_) => List.filled(8192, 7));
+      final runs = [
+        for (final name in ['a.bin', 'b.bin', 'c.bin', 'd.bin']) browser.upload(endless(), name, null),
+      ];
+      final byName = {for (final t in browser.transfers) t.name: t};
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(
+        [
+          for (final n in ['a.bin', 'b.bin', 'c.bin', 'd.bin']) byName[n]!.state,
+        ],
+        [TransferState.running, TransferState.running, TransferState.queued, TransferState.queued],
+      );
+      await byName['c.bin']!.cancel();
+      expect(byName['c.bin']!.state, TransferState.cancelled);
+      await byName['a.bin']!.cancel();
+      // The next one waiting, not the cancelled one, takes the turn.
+      while (byName['d.bin']!.state == TransferState.queued) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(byName['d.bin']!.state, TransferState.running);
+      await byName['b.bin']!.cancel();
+      await byName['d.bin']!.cancel();
+      await Future.wait(runs);
+      expect(browser.transfers.every((t) => t.state == TransferState.cancelled), isTrue);
+      final listing = utf8.decode(await client.run('ls ~/$folder'));
+      expect(listing, isNot(matches(RegExp('[abcd][.]bin'))), reason: 'nothing partial is left');
+    });
+
     test(
       'a cancelled download leaves nothing here, and a cancelled upload nothing there',
       () async {
@@ -287,7 +376,7 @@ void main() {
         final target = File('${local.path}/huge.bin');
         final running = browser.download(huge, target);
         final transfer = browser.transfers.first;
-        while (transfer.done == 0 && transfer.state == TransferState.running) {
+        while (transfer.done == 0 && !transfer.finished) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
         await transfer.cancel();

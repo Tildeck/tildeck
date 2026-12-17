@@ -6,17 +6,21 @@ This document separates the repository's current state from the approved foundat
 
 ## Current truth
 
-Updated on 2026-09-28.
+Updated on 2026-11-22.
 
-- Git repository on branch `main`, pushed to the private GitHub repository `Tildeck/tildeck` (created 2026-09-30 with Shlomi's authorization; to be made public when ready). Commits use the GitHub noreply address, set in this repository's local Git config, because the account blocks pushes that expose a private email. The repository baseline, the server shell, the admin panel shell, both Compose files, `.env.example`, and `scripts/local.sh` exist (see the implementation plan statuses). The client shell in `app/` and `scripts/verify.sh` exist. All workflow scripts, the CI workflows, and the Dependabot configuration exist and run on GitHub.
-- The server and panel toolchains run in containers pinned by digest in `server/Dockerfile`: `python:3.14-slim`, `uv` 0.12.9, and `node:26-alpine`. PostgreSQL is `postgres:18`, pinned by digest in both Compose files. The Flutter toolchain (`ghcr.io/cirruslabs/flutter:3.44.0`: Flutter 3.44.0, Dart 3.12, Android SDK 36, Java 21), the OpenAPI generator, shellcheck, shfmt, and the test database are pinned by digest in `scripts/toolchain/Dockerfile`.
-- Docker from WSL must run in a login shell (`bash -l`); outside it, the Docker Desktop credential helper is not on `PATH` and image pulls fail.
+- Git repository on branch `main`, pushed to the public GitHub repository `Tildeck/tildeck` (created 2026-09-30 with Shlomi's authorization as a private repository, public when checked on 2026-11-22). Commits use the GitHub noreply address, set in this repository's local Git config, because the account blocks pushes that expose a private email. The repository baseline, the server in `server/`, the admin panel in `panel/`, the client in `app/`, both Compose files (the development one as the tracked template `docs/development/docker-compose-dev.example.yml`), `.env.example`, `scripts/local.sh`, and `scripts/verify.sh` exist (see the implementation plan statuses). All workflow scripts, the CI workflows, and the Dependabot configuration exist; CI and Dependabot run on GitHub. The publish workflow has never run, and no release or tag exists.
+- The server and panel toolchains run in containers pinned by digest in `server/Dockerfile`: `python:3.14-slim`, `uv` 0.12.9, and `node:26-alpine`. PostgreSQL is `postgres:18`, pinned by digest in both Compose files. `scripts/toolchain/Dockerfile` pins by digest the Flutter toolchain (`ghcr.io/cirruslabs/flutter:3.44.0`: Flutter 3.44.0, Dart 3.12, Android SDK 36, Java 21), OpenAPI Generator v7.28.0, shellcheck v0.12.0, shfmt v3.15.0, actionlint 1.7.12, `python:3.15-slim` for the repository guards, the OpenSSH and BusyBox (1.38) test servers, and the test databases (`postgres:16`, the oldest supported version, and `postgres:18`). Dependabot proposes updates to these pins.
+- On the earlier host, Docker from WSL had to run in a login shell (`bash -l`); outside it, the Docker Desktop credential helper was not on `PATH` and image pulls failed. On the 2026-11-22 host, the helper is on `PATH` and a pull from a non-login shell works; a login shell works on both.
 - The GitHub organization `Tildeck` exists (created by Shlomi); its settings match his other organizations (checked 2026-09-29).
 - Repository settings (2026-09-30): private; squash merge only with the pull request title and body; branches deleted after merge; issues on, wiki and projects off; description and homepage `https://tildeck.com`; Dependabot alerts and security updates on; Actions token read-only by default (organization setting); focused labels (`area:*`, `priority:*`, `nature:*`); an empty `release` environment for the Android signing secrets. Not available while the repository is private on the free plan, and to be enabled when it becomes public: branch protection or rulesets requiring the `summary` check, secret scanning and push protection, and private vulnerability reporting. The GitHub CLI on the host is authenticated as `ShlomiPorush` with `repo` and `workflow` scopes.
+- Repository settings (2026-11-22): public; a ruleset on `main` blocks deletion and force pushes and requires a pull request (squash merge only) and the `summary` check, and repository administrators may bypass it; secret scanning and push protection on; private vulnerability reporting on; the default Actions token is read-only (repository setting); the `release` environment still has no secrets.
+- CI on GitHub (checked 2026-11-22): pull request runs use change detection. A documentation-only pull request ran `guards` as its only verify area and `summary` passed (run 37011653536); a panel-only pull request ran the panel, image, and guards areas and skipped the Windows build (run 39518630384). The weekly scheduled sweep failed in `dependency-audit` on every run from 2026-10-05 to 2026-11-16, all before the dependency update in #134. A manual full run on the merge commit of #134 (run 45030891171) passed in every job, `dependency-audit` and the Windows build included.
 - The domain `tildeck.com` is registered by Shlomi at Cloudflare. No DNS records or services are configured for the project.
-- Host: Windows 10 Pro with WSL 2 distribution `Ubuntu-26.04` and Docker Desktop.
-- Tools on the Windows host: `git`, `docker`, `gh`, Visual Studio Build Tools 2022 (17.14) with the C++ desktop tools, and Flutter 3.44.0 (the pinned version, revision 559ffa3f75, installed on 2026-09-30 with Shlomi's approval at `C:\src\flutter`, on the user PATH; first installed under the user profile, then moved, because Flutter's native build hooks fail when the SDK path contains a space). Not installed: `node`.
-- Tools inside `Ubuntu-26.04`: `git`, `docker`. Not installed: `flutter`, `dart`, `node`, `java`, `shellcheck`, `shfmt`.
+- Host on 2026-11-22: Windows 11 Pro with WSL 2 distribution `Ubuntu` (Ubuntu 26.04.1 LTS) and Docker Desktop. Tools on Windows: `git`, `docker`, `gh`, and `node`; Flutter and the Visual Studio Build Tools are not installed, so `scripts/windows.ps1` cannot build the Windows client on this host yet. Tools inside `Ubuntu`: `git`, `docker`, and `gh`.
+- The earlier host, recorded from 2026-09-28 to 2026-09-30:
+  - Host: Windows 10 Pro with WSL 2 distribution `Ubuntu-26.04` and Docker Desktop.
+  - Tools on the Windows host: `git`, `docker`, `gh`, Visual Studio Build Tools 2022 (17.14) with the C++ desktop tools, and Flutter 3.44.0 (the pinned version, revision 559ffa3f75, installed on 2026-09-30 with Shlomi's approval at `C:\src\flutter`, on the user PATH; first installed under the user profile, then moved, because Flutter's native build hooks fail when the SDK path contains a space). Not installed: `node`.
+  - Tools inside `Ubuntu-26.04`: `git`, `docker`. Not installed: `flutter`, `dart`, `node`, `java`, `shellcheck`, `shfmt`.
 - Verified on 2026-09-28 inside WSL with only Docker: the server test image builds, `ruff check` and `ruff format --check` pass, and 19 pytest tests pass against a throwaway PostgreSQL 18 container. The panel passes `eslint` and `nuxt typecheck` in the `panel-check` stage. The runtime image builds with the panel.
 - Verified on 2026-09-28 with `scripts/local.sh`: it fails with a clear message when `docker-compose-dev.yml` is missing; `up -b -d` builds the image and brings both services to healthy; the server's PID 1 runs as UID 999 and runs the freshly built image; a row written before `down` is still there after `up`. The panel shell was screenshotted with Playwright (Chromium) in English LTR and Hebrew RTL, light and dark, at 1280x800 and 390x844, including the mobile menu and the language and theme toggles, with the Heebo font loaded and no console errors.
 - Verified on 2026-09-30 inside WSL with only Docker: in the Flutter toolchain container, `dart format` is clean, `flutter analyze` finds no issues, and 10 tests pass (6 server-check tests and 4 golden images). `scripts/local.sh apk` builds a debug APK whose badging reads package `com.tildeck.app`, label `Tildeck`, target SDK 36, with the INTERNET permission. `scripts/local.sh contract` re-exports `server/openapi.json` unchanged and regenerates the Dart client. `scripts/windows.ps1` stopped with a clear message naming the missing Flutter before it was installed (PowerShell 7 and Windows PowerShell 5.1); after the install, `check` passes, `build` produces `out\windows\tildeck.exe` with the working tree unchanged, and the executable starts a responsive window titled Tildeck. The window content could not be captured from the automation session (the Flutter surface is GPU-rendered), so the rendered Windows screen has not been inspected; the same widgets are covered by the golden images. The Windows and Android launcher icons are still Flutter's defaults until the logo is decided.
@@ -35,7 +39,7 @@ Updated on 2026-09-28.
 - End users: developers and operators who manage servers from a Windows computer and an Android phone.
 - Operators: whoever runs a Tildeck sync server, for themselves, a family, or a team. They manage it through a web admin panel.
 
-**Stage.** Pre-implementation. No product code exists.
+**Stage.** Product implementation; see the [Product implementation plan](#product-implementation-plan).
 
 **First release scope (product, after the foundation):**
 
@@ -77,7 +81,7 @@ Updated on 2026-09-28.
 | Sync model | Approved | Own sync server with end-to-end encryption | Shlomi chose this over syncing through third-party storage. |
 | Server technology | Approved | Python with FastAPI, SQLAlchemy (async), asyncpg, and Alembic, managed with `uv` | The same stack as Pay's backend, which Shlomi knows. Proven Pay code (settings registry, settings encryption, activity log, email, migrations) can be reused. |
 | Client and server contract | Approved | The server's OpenAPI document is the contract. The Dart client code for the API is generated from it, and CI fails when the committed OpenAPI document or the generated client is out of date. | Client and server are in different languages; generation plus a CI check keeps them from drifting apart. |
-| Database | Approved | PostgreSQL | Shlomi chose PostgreSQL over SQLite. Cost accepted: a second container, `pg_dump` backups, and major-version upgrade procedures. |
+| Database | Approved | PostgreSQL 16 or newer | Shlomi chose PostgreSQL over SQLite, and chose version 16 as the oldest supported one (2026-12-17). The server tests run on 16 and on the version in the Compose files. Cost accepted: a second container, `pg_dump` backups, and major-version upgrade procedures. |
 | Admin panel | Approved | Web admin panel in the first release, with the look and feel of Shlomi's Pay admin panel | Shlomi's requirement. Management and oversight belong in an admin interface. |
 | Admin panel technology | Approved | Nuxt (Vue) with Tailwind, `@nuxtjs/i18n`, and `@nuxtjs/color-mode`, built as a static single-page app and served by the server | This is the stack of the Pay panel, which is the design reference. Flutter Web cannot reproduce that look without rebuilding it. A static build keeps one server container. |
 | Reuse of Pay code | Approved | Code from Pay (`MosesGroups/payments`) may be reused in Tildeck under Apache-2.0 | Shlomi confirmed the right to release it under this license. |
@@ -116,21 +120,21 @@ A CI guard scans all tracked text files for Hebrew characters and excludes only 
 
 | Component | Responsibility | Expected path | Status | Dependencies or blockers |
 |---|---|---|---|---|
-| Client app | Flutter app for Windows and Android: UI, SSH, terminal, SFTP, local vault, sync client, key derivation, encryption | `app/` | Shell exists | Security model before vault and sync |
-| Sync server | FastAPI service: HTTP API for accounts, devices, and encrypted records; settings registry; email; serves the admin panel; CLI commands for operators | `server/` | Shell exists | None |
+| Client app | Flutter app for Windows and Android: UI, SSH, terminal, SFTP, local vault, sync client, key derivation, encryption | `app/` | Exists | None |
+| Sync server | FastAPI service: HTTP API for accounts, devices, and encrypted records; settings registry; email; serves the admin panel; CLI commands for operators | `server/` | Exists (accounts, devices, sync, admin API); operator CLI commands not built | None |
 | API contract | Committed OpenAPI document exported from the server, including the protocol version and stable error codes | `server/openapi.json` | Exists | Sync server |
 | Generated API client | Dart API client generated from the OpenAPI document and used by the app | `app/packages/tildeck_api/` (generated path package) | Exists | Regenerate with `scripts/local.sh contract` |
-| Admin panel | Web UI for operators: first-run setup, users, devices, settings, activity log | `panel/` | Shell exists | Admin sign-in approval before the screens |
+| Admin panel | Web UI for operators: first-run setup, users, devices, settings, activity log | `panel/` | Exists | None |
 | Database | PostgreSQL storing accounts, devices, encrypted records, settings, and the activity log | Container from the official image | Exists (Compose) | Docker |
-| Database migrations | Versioned, forward-only Alembic migrations applied by the server | `server/app/migrations/` | Exists (initial migration) | Sync server |
+| Database migrations | Versioned, forward-only Alembic migrations applied by the server | `server/app/migrations/` | Exists (0001 to 0006) | Sync server |
 | Workflow scripts | Local, verify, try-PR, release, and the Windows client script | `scripts/` | Exist | Toolchain containers |
-| CI | Path-filtered GitHub Actions | `.github/workflows/` | Written; not run until the repository exists | GitHub repository |
-| Documentation | Foundation plan, security model, self-hosting guide | `docs/` | Foundation plan exists; others planned | None |
+| CI | Path-filtered GitHub Actions | `.github/workflows/` | Runs on GitHub | GitHub repository |
+| Documentation | Foundation plan, security model, self-hosting guide | `docs/` | Foundation plan and security model exist; self-hosting guide planned | None |
 
 **Load-bearing boundaries:**
 
 - Plaintext user secrets exist only in the client. The server API accepts and returns ciphertext and metadata only (record ID, revision, deletion marker, timestamps).
-- Conflicts resolve per record: the highest revision wins, and deletions are kept as tombstones so they propagate to every device.
+- Conflicts resolve per record: the server accepts a change only as the next version of its record and answers any other as a conflict. When the server's version of a record conflicts with a local change still waiting to sync, the client keeps the side with the newer `modified_at` (the server's side on a tie), and an edit wins against a deletion. When the server no longer has a version it accepted earlier, the client holds its change and tells the user instead (see "A server that goes back"). Deletions are kept as tombstones so they propagate to every device.
 - The sync protocol is versioned. The server rejects an unsupported client with a stable error code, and the client shows a localized message.
 - The admin panel talks only to the server's admin API. It never sees vault contents, and an administrator cannot read or decrypt user data.
 - Terminal content is always rendered left-to-right, even when the surrounding UI is right-to-left.
@@ -207,19 +211,19 @@ The foundation task builds infrastructure only. It includes minimal client, serv
 | Order | Deliverable | Status | Acceptance criteria | Required verification |
 |---|---|---|---|---|
 | 1 | Repository baseline | Done, except `.env.example` which comes with deliverable 6 | `git init` with default branch `main`; `LICENSE` (Apache-2.0), `.gitignore`, `.gitattributes`, `CHANGELOG.md` with an `Unreleased` section, `VERSION`; root matches the table above | `git ls-files` matches the root inventory; `.env` and `docker-compose-dev.yml` are ignored and `.env.example` is tracked |
-| 2 | Toolchain containers | Done for Flutter with the Android SDK, Node, and Python with `uv`; the remaining scripts and CI adopt them as they are written | Pinned Flutter-with-Android-SDK, Node, and Python-with-`uv` toolchain images, referenced by digest, used by all Bash scripts | The server, panel, and an Android APK build inside WSL with only Docker installed |
+| 2 | Toolchain containers | Done: the Bash scripts and the containerized CI jobs use the pinned toolchain images; the Windows build job installs the pinned Flutter version on its runner | Pinned Flutter-with-Android-SDK, Node, and Python-with-`uv` toolchain images, referenced by digest, used by all Bash scripts | The server, panel, and an Android APK build inside WSL with only Docker installed |
 | 3 | Server shell and API contract | Done. Endpoints: `/api/health/live`, `/api/health/ready`, `/api/info` | FastAPI app in `server/` managed with `uv`; liveness and readiness endpoints; health check command; Alembic with an initial migration; the version from `VERSION`; settings registry and settings encryption adapted from Pay; exported `server/openapi.json` with the protocol version | pytest passes against a real PostgreSQL container; the image runs as non-root; the exported OpenAPI document matches the committed one |
 | 4 | Admin panel shell | Done | Nuxt static app in `panel/` with English and Hebrew, RTL and LTR, light and dark themes, Heebo, and the Tildeck brand; served by the server | Lint and type checks pass; screenshots of the shell in English LTR and Hebrew RTL, light and dark, at desktop and mobile widths |
-| 5 | Client shell | Done, except the Windows build (deliverable 8). Golden images in `app/test/goldens/` replace device screenshots | Flutter app in `app/` for Windows and Android with application ID `com.tildeck.app`; English and Hebrew localization with RTL; light and dark themes; Dart API client generated from `server/openapi.json` and a call to the server's version endpoint | `flutter analyze` and tests pass; screenshots on Android in English LTR and Hebrew RTL, light and dark |
+| 5 | Client shell | Done. Golden images in `app/test/goldens/` replace device screenshots | Flutter app in `app/` for Windows and Android with application ID `com.tildeck.app`; English and Hebrew localization with RTL; light and dark themes; Dart API client generated from `server/openapi.json` and a call to the server's version endpoint | `flutter analyze` and tests pass; screenshots on Android in English LTR and Hebrew RTL, light and dark |
 | 6 | Docker definitions | Done | Multi-stage server `Dockerfile` with a non-root final stage that includes the built panel; `docker-compose.yml`; a documented way to create `docker-compose-dev.yml` on a new machine; `.env.example` | Both services report healthy; the application process UID is not 0; no `build:` in either Compose file |
 | 7 | Local workflow | Done, including `apk` (debug APK into `out/`) and `contract` (re-export the OpenAPI document and regenerate the Dart client) | `scripts/local.sh` with `build`, `up`, `up -d`, `down`, `status`, and confirmed `nuke` | Stops on the first failed build; fails clearly when `docker-compose-dev.yml` is missing; `down` then `up` preserves database data; `status` shows healthy services and the running image identity |
 | 8 | Windows client script | Done: builds and launches on Windows; the rendered window was not inspected (see current truth) | `scripts/windows.ps1` builds and runs the Windows desktop client using Flutter on Windows | Builds and launches the client shell on Windows; fails clearly when Flutter or Visual Studio build tools are missing |
-| 9 | Verify workflow | Done locally; the CI run comes with deliverable 12 | `scripts/verify.sh` with full and changed-area modes: shell lint and format; Python lint, format, and pytest against a real PostgreSQL container; Dart format, analyze, and tests; panel lint, type checks, and build; Android build; server image build; OpenAPI and generated-client drift check; Hebrew guard; Compose `build:` guard | A full run passes locally in WSL and in CI with the same commands; temporary containers are removed |
+| 9 | Verify workflow | Done; CI runs the same commands | `scripts/verify.sh` with full and changed-area modes: shell lint and format; Python lint, format, and pytest against a real PostgreSQL container; Dart format, analyze, and tests; panel lint, type checks, and build; Android build; server image build; OpenAPI and generated-client drift check; Hebrew guard; Compose `build:` guard | A full run passes locally in WSL and in CI with the same commands; temporary containers are removed |
 | 10 | Try-PR workflow | Done locally (`--ref`); fetching a real pull request waits for the repository | `scripts/try-pr.sh <number>`, `status`, `restore`; disposable worktree; rebuilds only affected areas; restarts only the server container; snapshots the development database before applying PR migrations and restores it on `restore` | The running server image matches the fresh build; the checkout is untouched; the worktree and snapshot are cleaned up |
 | 11 | Release workflow | Script done and exercised against a local origin; the publish workflow is written and linted, not yet run on GitHub | `scripts/release.sh` with a dry run and an explicit target; preflight, clean synchronized `main`, full verify, version bump, closed changelog, immutable tag; CI builds and publishes the APK, Windows package, and server image | The dry run changes nothing; no secrets printed; no tag force-push; no overwrite of a published version |
-| 12 | Path-filtered CI | Written and linted; not yet run on GitHub | Change-detection job; area jobs for app, Windows build, server, panel, scripts, and guards; summary job; cancel superseded PR runs only; manual full run; weekly scheduled full sweep; least-privilege permissions; actions pinned by commit SHA | A docs-only PR skips build jobs and the summary job passes; a panel-only change skips app jobs |
+| 12 | Path-filtered CI | Done: runs on GitHub pull requests with change detection; `summary` is required on `main` | Change-detection job; area jobs for app, Windows build, server, panel, scripts, and guards; summary job; cancel superseded PR runs only; manual full run; weekly scheduled full sweep; least-privilege permissions; actions pinned by commit SHA | A docs-only PR skips build jobs and the summary job passes; a panel-only change skips app jobs |
 | 13 | Dependency management | Done: lockfiles enforced by every install; Dependabot configuration validated | Committed `app/pubspec.lock`, `server/uv.lock`, and `panel/package-lock.json`; installs use them; weekly Dependabot for pub, uv, npm, GitHub Actions, and Docker, with minor and patch updates grouped | Dependabot configuration validates; CI fails on an out-of-date lockfile |
-| 14 | GitHub configuration | Done for a private repository; branch rules, secret scanning, and private vulnerability reporting wait for the public switch | Organization `tildeck` created by Shlomi; repository with the approved visibility; default branch `main`; focused labels; issue templates; `SECURITY.md`; branch rules requiring the CI summary check; Dependabot and secret scanning enabled; Actions default token read-only | Settings reviewed with `gh` after creation |
+| 14 | GitHub configuration | Done: public repository with the ruleset on `main`, secret scanning, push protection, and private vulnerability reporting (verified 2026-11-22) | Organization `tildeck` created by Shlomi; repository with the approved visibility; default branch `main`; focused labels; issue templates; `SECURITY.md`; branch rules requiring the CI summary check; Dependabot and secret scanning enabled; Actions default token read-only | Settings reviewed with `gh` after creation |
 
 Later product phases, each separately approved: security model document, local vault, SSH sessions, accounts and email, sync API, admin panel screens, SFTP.
 
@@ -232,7 +236,7 @@ Approved by Shlomi on 2026-09-30: the working version is the full first-release 
 | 1 | Security model | Approved (2026-09-30) | `docs/security-model.md` defines keys, wrapping, records, accounts, devices, recovery, sync, and the admin panel's boundaries | Shlomi approves it |
 | 2 | SSH sessions and terminal | Done in code and tests; waiting for Shlomi's try on his phone and on Windows | Connect with password or private key; sessions in tabs; host key verification with a clear changed-key warning; terminal always LTR; Android key bar (Esc, Tab, Ctrl, arrows); copy and paste | Tests against a pinned OpenSSH container; APK and Windows build tried by Shlomi |
 | 3 | Local vault and hosts | Done in code and tests; waiting for Shlomi's try on Windows | Master password; hosts in groups; private keys and known host keys stored as encrypted records; auto-lock | Tests that no plaintext reaches storage; APK and Windows build |
-| 4 | Accounts and email | Done on the server; the client uses it in step 5 | Registration by mode, email verification, pre-login, sign-in, new-device approval, recovery, security emails, rate limits, stable error codes | Server tests against PostgreSQL and an SMTP stub |
+| 4 | Accounts and email | Done. The client has used the account API since step 5 | Registration by mode, email verification, pre-login, sign-in, new-device approval, recovery, security emails, rate limits, stable error codes | Server tests against PostgreSQL and an SMTP stub |
 | 5 | End-to-end sync | Done; Shlomi registered and synced through his proxy (2026-10-01) | Pull and push with versions, conflicts, and tombstones; protocol check | Two clients converge in tests; Shlomi syncs his phone and Windows through his HTTPS proxy |
 | 6 | Admin panel screens | Done; Shlomi set up an administrator (2026-10-01). Invitations added | First-run setup with a one-time token, administrator TOTP, users, devices, settings with environment locks, activity log | Panel screenshots in both languages and themes |
 | 7 | SFTP | Done in code and tests; waiting for Shlomi's try | Browse, upload, and download over an open session | Tests against the OpenSSH container |
@@ -309,11 +313,11 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1 | Daily terminal work: snippets (run here, on several hosts, at session start), host tags and search, settings inherited from a group, environment variables, terminal themes and font size, search in the terminal, tab names, split view on desktop, command and connection history | Snippets, host tags and search, group settings, environment variables, terminal themes and font size, search in the terminal, tab names, connection history, autocomplete, and split view done |
+| 1 | Daily terminal work: snippets (run here, on several hosts, at session start), host tags and search, settings inherited from a group, environment variables, terminal themes and font size, search in the terminal, tab names, split view on desktop, command and connection history | Done: snippets, host tags and search, group settings, environment variables, terminal themes and font size, search in the terminal, tab names, command history (the session's commands and the server's history), connection history, autocomplete, and split view |
 | 2 | Connectivity: local, remote, and dynamic (SOCKS) port forwarding, jump hosts, agent forwarding, SOCKS and HTTP proxies, Telnet, a local terminal on Windows | Done: port forwarding, jump hosts, agent forwarding, proxies, Telnet, and a local terminal on the desktop |
-| 3 | Keys and sign-in: key generation (Ed25519, RSA), import and export, SSH certificates, two-factor sign-in for user accounts, biometric unlock (requested by Shlomi; security model addition first) | Key generation, import, export, and SSH certificates done; the designs for two-factor sign-in and biometric unlock approved (2026-10-02), their implementation next |
-| 4 | SFTP: side-by-side local and remote panes, rename, delete, permissions, drag and drop, editing a file in place | Planned |
-| Later | Mosh (no Dart implementation), FIDO2 keys (not in `dartssh2`), serial, AI autocomplete (needs a provider and a privacy decision), cloud imports (AWS, DigitalOcean, Azure), Ansible, SAML SSO | Not started |
+| 3 | Keys and sign-in: key generation (Ed25519, RSA), import and export, SSH certificates, two-factor sign-in for user accounts, biometric unlock (requested by Shlomi; security model addition first) | Done: key generation, import, export, SSH certificates, two-factor sign-in, and biometric unlock (Android biometrics; Windows Hello, which also accepts its PIN) |
+| 4 | SFTP: side-by-side local and remote panes, rename, delete, permissions, drag and drop, editing a file in place | Done: rename, delete, permissions, editing in place, folders, copying between servers, and a transfer queue; side-by-side panes and drag and drop on the desktop |
+| Later | Mosh (no Dart implementation), FIDO2 keys (not in `dartssh2`), AI autocomplete (needs a provider and a privacy decision), cloud imports (AWS, DigitalOcean, Azure), Ansible, SAML SSO | Not started. Serial connections, first listed here, were built (Windows, 2026-10-02) |
 | Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later) | Deferred |
 
 ### Snippets (2026-10-01)
@@ -356,8 +360,11 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Split view (2026-10-01)
 
-- On a screen at least 840 pixels wide with two or more sessions, the Split button shows the selected session and another one side by side. A click on the other side makes it the active one (its tab is selected and the bar shows its actions); the button returns to a single view, and closing a session keeps the split pointing at the right one.
-- Test: two sessions split, the active side changing on a click, and back to one.
+- On a screen at least 840 pixels wide with two or more sessions, the Split button shows every terminal at once, in tab order, in a grid as square as it gets (two side by side, four in two rows, five in rows of three and two, up to 16; with more, the selected one and the newest others). A click on a pane makes it the active one (its tab is selected, its border is drawn in the brand color, and the bar shows its actions); the button returns to a single view of the active one. A files tab is shown alone. (Before 2026-10-02 the split showed two sessions only.)
+- Since 2026-10-04 the split view holds the terminals the user puts there, not every one open: turned on with nothing chosen, it takes the selected terminal and the newest other one; a new connection does not join it; a terminal outside it is shown alone, and selecting one inside it brings it back. Tabs in it are marked with a grid icon.
+- A terminal's tab pulled down out of the bar (sideways the bar scrolls) and dropped on a terminal goes beside it, before or after as the half it is dropped on shows (mirrored in Hebrew); dropped on a terminal shown alone, the two split. A pane's handle moves it to another place the same way, and its other button takes it out of the split view (the tab stays open; if it was the active one, another pane becomes active). The drop halves let clicks through to the terminal.
+- The line between two rows, or between two panes of a row, is dragged to size them (a pane at least 240 pixels wide and a row 140 high, where there is room), and double-clicked to make them even again; sizes are kept while the same layout stays.
+- Test: the split view starting with two terminals, not five; tabs dropped after and before a pane; a terminal outside it shown alone and one inside bringing it back; a column line dragged (only the two beside it change), held at the smallest width, evened by a double click; a row line dragged; a pane's handle moving it; one taken out with the split view staying; a tab dropped on a terminal shown alone splitting them.
 
 ### Port forwarding (2026-10-01)
 
@@ -399,6 +406,113 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 - The client offers its terminal type (TTYPE) and window size (NAWS, sent again on every resize), lets the server echo and suppress go-ahead, and refuses every other option, answering only on a change so negotiation cannot loop. Byte 255 is doubled and a bare CR is sent as CR NUL (RFC 854).
 - `scripts/verify.sh --area app` also starts BusyBox telnetd (`telnet` in `scripts/toolchain/Dockerfile`), which gives a shell without signing in.
 - Tests: negotiation against a fake server (supported and refused options, no loops, terminal type, window size with a 255 in it, a command split across reads, typing escaped, the end of the connection). Against BusyBox telnetd: a shell with the window size it was told, again after a resize, Telnet through an SSH jump host, and a closed port. BusyBox does not ask for the terminal type, so that part is covered by the fake server only.
+
+### The phone, and motion (2026-10-04)
+
+- On a phone, the hosts page names its other pages: Keys, Identities, Snippets, History, and Port forwarding as labelled chips in a row that scrolls sideways, instead of five icons without words. Add host and Quick connect share the width below them.
+- On the desktop, the side panel (a host's or a group's editor) slides in from the side and fades in over 180 ms when it opens. Hover on cards and tabs already moves in 140 ms, and pages fade between each other (phase 1).
+- Phase 5, the last of design-plans/ui-polish-proposal.html.
+- Tests: the phone goldens regenerated; the desktop layout tests open the panel through its entrance.
+
+### Forms in parts, lists as cards (2026-10-04)
+
+- The host editor is in parts, each under a small heading: General (name, group, icon and colour), Connection (protocol, address, jump host, proxy), Sign in (identity, user, password or key, agent forwarding; not for a serial line), Terminal (type, character set, startup snippet, environment), and Tags and notes. The group editor follows the same parts. Their Save (and the group's Clear) sit in a bar under the form, always in reach however long it is (`FormFooter`, `FormSectionTitle` in lib/ui/form_section.dart).
+- Keys, identities, snippets, and known hosts are drawn as the hosts are (`ItemCard`, `ItemGrid` in lib/ui/item_card.dart): on the raised layer, the icon in a tile, rising under the pointer, side by side where there is room, with the hosts' margins on the desktop. An unreadable key's tile is in the danger colour.
+- Phase 4 of design-plans/ui-polish-proposal.html. Next: the phone and motion.
+- Tests: goldens regenerated for every editor and list; the existing editor and list tests pass against the new layout.
+
+### A mark for every host (2026-10-04)
+
+- Each host has a mark: its system's logo (Ubuntu, Debian, Fedora, CentOS, Red Hat, Rocky, Alma, Alpine, Arch, Manjaro, openSUSE, Mint, Kali, NixOS, Gentoo, FreeBSD, OpenBSD; Windows and macOS as plain symbols), on a colour the user chose or else the system's own. It shows on the host's card, in the phone's list, and on its tab, where the connection's state is a dot on its corner.
+- The system is found the first time a host connects over SSH, on a separate exec channel (`cat /etc/os-release || uname -s || ver`), and saved with the host; nothing is typed into the shell. A server that refuses exec channels, or answers with something unknown, keeps the plain mark and is asked again next time. The editor shows the mark, eight colours (and none), and the system, which can be chosen or handed back to detection.
+- Logos are path data from Simple Icons (CC0 as a project), drawn with path_parsing (flutter.dev); each logo's licence and owner is noted in lib/ui/os_logos.dart. Apple's and Raspberry Pi's are left out for their strict trademark rules.
+- Host cards sit on the raised layer and rise a little, with a soft shadow, under the pointer.
+- Fixed from phase 1: the phone's top bar title was drawn in the ink colour on the dark band; the app bar theme no longer sets a title style of its own, so each bar's foreground applies.
+- Phase 3 of design-plans/ui-polish-proposal.html. Next: forms and panels, then the phone and motion.
+- Tests: parsing os-release (ID and ID_LIKE), uname, and Windows' cmd; unknown answers; the fields round-tripping; the editor choosing a colour and handing the system back to detection; goldens with logos, a colour, and marked tabs.
+
+### The window frame (2026-10-04)
+
+- The desktop tabs are drawn as a browser draws them: a lower band, the shown tab in the content's colour and joined to it under a thin brand line, the others plain and lit under the pointer. A tab's close button shows on the shown tab and on the one under the pointer; long names end in an ellipsis. The actions beside the tabs share the band and are compact.
+- A tab is named after its saved host ("Web 01") rather than its address; a name the user gives still wins, and an address stays left to right.
+- Under each desktop terminal, a status line: the connection's state, the user and address, the protocol, the character set, the terminal type, and the size in columns and rows. On a phone the key bar takes that place.
+- A disconnected terminal's banner is a bordered card with a soft shadow instead of a raised Material sheet.
+- Phase 2 of design-plans/ui-polish-proposal.html. Next: host cards with an identity per host, forms and panels, the phone and motion.
+- Tests: new goldens for the desktop sessions (two tabs, the status line, the banner) in English dark and Hebrew light; the shortcut and palette tests follow the new tab markup and names.
+
+### Looks and the UI's foundations (2026-10-04)
+
+- Shlomi asked for the app's look to be chosen in the app, not by him once. Settings, General has Look beside the theme mode: Tildeck (the brand's teal band, the default), Midnight (one calm surface throughout, the band included, in the spirit of Termius), and Daylight (bright and open). Each comes light and dark; the light, dark, or device choice picks the side. It is kept on this device (`palette` in the device settings), like the theme mode. The terminal's color scheme stays its own choice.
+- One set of foundations for every look, in `buildTheme`: a type scale a step smaller on the desktop (body 13.5, titles 14.5 to 18) than on a phone; every button the same shape (radius 8) and height (38 on the desktop, 46 on a phone), as the panel's `.btn`, the outlined one as `.btn-quiet` (a quiet border, the ink colour) instead of Material's pill; fields, segmented buttons, chips, cards, list rows, dialogs, menus, tooltips, snack bars, switches, and scroll bars themed from the same tokens; a `raised` layer for cards above the `surface` of panels and the `page` behind them, with a `shadow` colour per look; quick fades between pages.
+- The language in the desktop sidebar's footer is no longer cut short in Hebrew ("Engli..."): the three icon actions beside it are compact.
+- A disconnected terminal's banner puts its buttons under the text in a narrow pane (under 420 pixels), where they overflowed.
+- The design proposal is design-plans/ui-polish-proposal.html (published to YAAPS); this is its phase 1. Next: the window frame (tabs in the title bar, a status bar), host cards with an identity per host, forms, and the phone.
+- Tests: every golden regenerated; new ones for the main screen in Midnight and Daylight, light and dark, in both languages, and for the Look choice in Settings.
+
+### PuTTY keys (2026-10-04)
+
+- Import a key takes a PuTTY private key file (.ppk), pasted or chosen, as well as OpenSSH and PEM keys: formats 2 and 3, as PuTTYgen writes them, unencrypted or encrypted (AES-256-CBC; format 3 with Argon2id, Argon2i, or Argon2d). RSA, Ed25519, and ECDSA keys (P-256, P-384, P-521) are taken; DSA and Ed448 are refused by name.
+- The file's MAC is checked before anything is used, so a wrong passphrase is told apart from a damaged file. The key is kept in OpenSSH's own format, without a passphrase of its own: the vault, which is encrypted, holds it. Argon2 settings beyond what PuTTY writes (more than 1 GiB of memory, 1000 passes, or 16 lanes) are refused rather than run.
+- Importing hosts from PuTTY's sessions or an SSH configuration brings a .ppk key that has no passphrase; one with a passphrase is listed as unreadable and added on the Keys page.
+- Conversion is `lib/ssh/ppk.dart`, with pointycastle (already a dependency) for AES, SHA, HMAC, and Argon2.
+- Tests: nine key files made by puttygen 0.83 for each verification run (`make_test_key_files` in `scripts/verify.sh`, `keygen` in `scripts/toolchain/Dockerfile`; none are kept in the repository), each first checked to be the format, cipher, and key derivation it stands for, then read into a key with puttygen's own fingerprint whose signature verifies; a missing and a wrong passphrase, an edited file, and a DSA key; the import dialog asking for the passphrase and saving the key; a PuTTY session's .ppk key imported with its host. Without `scripts/verify.sh`, a plain `flutter test` skips only the tests that read these files; `scripts/verify.sh` and CI require them.
+
+### Serial connections (2026-10-02)
+
+- On Windows, a host can be a serial port: Serial in the host editor, beside SSH and Telnet. Its address is the port's name (COM3), picked from the ports on this computer or typed, and its port number is the baud rate (115200 by default; a default 22 or 23 moves to it). The line is 8 data bits, no parity, one stop bit, no flow control, what nearly every console uses.
+- A serial host has nothing to sign in with, connect through, or forward: the editor hides the username, identity, keys, jump host, proxy, agent forwarding, environment, and startup snippet, and a group's jump host does not apply to it. It is not offered as a jump host or a file server.
+- A port that will not open (missing, or in use by another program) says so; a device that goes away is a drop, so automatic reconnection tries again. Android does not show the choice; a serial host synced to a phone fails to open there with the same message.
+- The port is opened with the Windows API directly (`lib/ssh/serial.dart`, through `dart:ffi`): no native library to build or license. One background isolate owns it, writing what is typed and reading what arrives in turn (a read returns as soon as bytes arrive, or after 50 ms), so a slow line never blocks the window. The port is closed only after that isolate has ended. `flutter_libserialport` was tried first and dropped: its Android build no longer works with current Gradle, and the C library it builds is LGPL-3.0.
+- Tests: a session against an in-memory line (the port and baud rate it opens, output shown, typing sent, closing on purpose, a device that goes away, a port that will not open), the label, and the host editor making a serial host with the SSH-only fields hidden, the group's jump host left out, and the connection target it gives. On Windows, a test lists the ports and checks that a missing one will not open; by hand, a real COM1 with nothing attached opened at 9600, took a write, closed in 13 ms and opened again. Not tried with a device that answers.
+
+### Sign-in banner (2026-10-02)
+
+- A server's sign-in banner (sshd's `Banner`, often a legal notice) is shown at the top of the terminal before the shell, as OpenSSH shows it. Only the server being connected to shows one; a jump host's is not shown.
+- The banner is the server's text, so it is shown as text only: line breaks and tabs stay, and every other control character, escape sequences included, is dropped, so a banner cannot move the cursor, change colors, set the window title, or send the terminal commands.
+- Tests: the cleaning (escape and C1 sequences dropped, line breaks kept, an empty banner shows nothing), and against the OpenSSH container, whose banner `scripts/verify.sh` sets with a color escape in it: the banner on the first line, without the color.
+### Terminal type and character set per host (2026-10-02)
+
+- A host chooses the terminal type it announces (TERM over SSH, TTYPE over Telnet, in capitals there): xterm-256color by default, or xterm, vt220, vt100, or linux, for devices that draw badly with the default. A type set elsewhere (an older record, another device) stays offered.
+- A host chooses its character set: UTF-8 by default, or ISO-8859-1 (Latin-1), which older devices and consoles use. Output is read and typing is sent in it; a character Latin-1 does not have is sent as `?`.
+- A serial host has the character set but no terminal type: a serial line does not negotiate one.
+- Records from before have neither field and keep the defaults.
+- Tests: the record with and without the fields; the connection target taking them; a Telnet session reading and writing Latin-1 and announcing vt100 when asked; against the OpenSSH container, TERM in the shell set to the host's type.
+
+### Recent commands (2026-10-02)
+
+- Commands, beside Snippets above an open terminal, lists the session's recent commands, newest first: those run in it, then the server's own history (read for suggestions), each once. A tap puts one on the line, completing what was typed; the user still presses Enter. Each has Save as snippet, which opens the snippet editor with the command filled in.
+- A command is a line known in full when Enter is pressed (the line followed for suggestions; a line changed by Tab completion or an escape sequence is not known). What is typed while the cursor's line asks for a password is never kept. The list is in memory only, up to 200 commands per session, and ends with it.
+- Tests: commands kept once each and newest last, an empty line, a password at a prompt, and a Tab-completed line left out; the session's commands before the server's; a command saved as a snippet from the list.
+
+### Session logs (2026-10-02)
+
+- On the desktop, Settings, Terminal has Save session logs, off by default, kept on this device (not in the vault): each session's output is then saved as text in `Documents\Tildeck\logs`, one file per session named by when it started and what it connects to (`2026-10-02 09-05-07 ops@web.example.com.log`). On Windows a button opens the folder.
+- A log is what the screen showed as plain text: colors, cursor movement, titles, and other escape sequences and control characters are left out, and lines end with a line feed. What is typed and not echoed (a password at a prompt) is not in it; everything shown is.
+- Logs are not encrypted, and the setting says so. A log that cannot be written does not stop the session.
+- Tests: the cleaning; the setting off by default and kept; a Telnet session's output in its file, under its name.
+
+### Workspaces (2026-10-02)
+
+- A workspace is saved hosts opened together, each in its tab, in order: a vault record (`workspace`: a name and host ids), encrypted and synced like hosts. Save tabs as a workspace, in a tab's right-click menu, saves the saved hosts open in terminal tabs (local terminals and quick connections are not saved hosts), asking only for a name.
+- The hosts page lists workspaces above the recent hosts; a tap opens each host as Connect does (a host that asks for its password asks), and a host deleted since is skipped. Removing one is a click on its chip, with Undo. The command palette finds them too.
+- Tests: the record read back the same; a workspace opening its hosts in order without a deleted one; removing and undoing. Saving from the tab menu is not covered by a test.
+
+### Transfer queue (2026-10-02)
+
+- A files tab runs at most two transfers at once (uploads, downloads, copies to another server); the rest wait their turn in order, shown as Waiting in the transfers list. One cancelled while waiting never starts, and the next one waiting takes the free turn. Clear finished leaves running and waiting ones.
+- Tests: against the OpenSSH container, four uploads: two running and two waiting, a waiting one cancelled, the next one taking a turn freed by another cancel, and nothing partial left on the server.
+### Typing in every terminal (2026-10-02)
+
+- With two or more terminals open, a button above the terminal sends what is typed in any of them to all of them, until it is pressed again: the same command on several servers at once. While it is on, the bar says so in red, with how many terminals receive it. It turns off when fewer than two terminals are left.
+- Only the user's own typing and pasting is sent: keys, text, and pastes. The terminal's replies to its program (cursor position, device attributes, mouse reports), the saved password offered at a prompt, a completion picked from the suggestions, and a snippet run with Run are not; a snippet goes to many servers with Run on hosts instead. A terminal that is not connected is skipped.
+- Tests: two Telnet sessions against local servers: typing reaches the other one; a cursor position reply, the saved password, and a snippet do not; turned off, nothing does.
+### Dropping files on a terminal (2026-10-02)
+
+- On the desktop, files and folders dragged from the file manager onto a terminal are taken by it; while they are over it, it says what will happen.
+- On an SSH terminal they are uploaded to the server's home folder: a files tab for that session opens there and shows each upload's progress, one after the other, never over an existing entry (the files tab's own rules). The shell's current folder is not known to the app, so the home folder is used.
+- On a local terminal their paths are typed, separated by spaces, a path with a space in quotes, as other terminals do. Telnet terminals say that files can be dropped on SSH and local terminals.
+- Drops come through `desktop_drop` (Apache-2.0).
+- Tests: the typed paths; against the OpenSSH container, a dropped file and folder uploaded into the open folder. The drag itself (the operating system's part) is not covered by a test.
 
 ### Local terminal (2026-10-01)
 
@@ -559,8 +673,8 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 - Built as approved in docs/security-model.md, "Biometric unlock". The vault file keeps `wrap_bio`, and on Android `BK` as the Keystore encrypted it, under `biometric`; neither syncs. A new master password (here or from another device) and the recovery key remove it; so does the system reporting its key gone (a new fingerprint, a deleted Hello key), after which the user turns it on again.
 - Android (`BiometricChannel.kt`): an AES-256-GCM Keystore key needing a strong biometric for every use (`setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` from Android 11, validity -1 before), invalidated by a new enrollment, in StrongBox when there is one; `BiometricPrompt` with a `CryptoObject` for both encrypting and decrypting `BK`. `MainActivity` became a `FlutterFragmentActivity`, which `BiometricPrompt` needs. New dependency `androidx.biometric:biometric:1.1.0`.
 - Windows (`biometric_channel.cpp`): `KeyCredentialManager` with a Hello key named after the vault; the signature of the fixed challenge gives `BK` in Dart (BLAKE2b, then `crypto_kdf` with `tdbio001`). The WinRT calls run on a worker thread and answer on the platform thread through a window message. The window-owned Hello calls need Windows 11 24H2, so the plain ones are used; while a request is open, the runner finds the Hello dialog's window (`Credential Dialog Xaml Host`) and brings it to the front, since without an owner it can open behind the app.
-- The unlock screen asks at once when biometric unlock is on and offers a button after a cancel; a failure says so and leaves the master password. Settings, Security has the switch where the system offers biometrics; turning it on takes the master password, then the system's check.
-- Tests: for Android-like and Windows-like systems, turning it on with the master password (a wrong one refused), unlocking with it after a restart, a cancel changing nothing, a lost system key turning it off while the master password still works; a key that does not open `wrap_bio` refused; a password change removing it; turning it off deleting the system key; the unlock screen asking at once and again after a cancel; the settings switch on with the password and off; no switch without biometrics. Native code is built (the APK in verify, the Windows release build locally), not exercised: completing a fingerprint or Windows Hello prompt needs a person.
+- The unlock screen asks at once when biometric unlock is on and offers a button after a cancel; a failure says so and leaves the master password. It asks only while the app is in front (`resumed`): the vault locks as the app leaves, and on the way back the screen's first frame comes while the app is still `inactive`, when Android closes a prompt at once (`ERROR_CANCELED`). So it waits for `resumed`, and a prompt the system closes (`interrupted`, apart from the user's own cancel) is asked again the next time the app is in front, without an error. (Fixed 2026-10-04: until then the prompt was closed unseen, and only the master password was left.) Settings, Security has the switch where the system offers biometrics; turning it on takes the master password, then the system's check.
+- Tests: for Android-like and Windows-like systems, turning it on with the master password (a wrong one refused), unlocking with it after a restart, a cancel changing nothing, a lost system key turning it off while the master password still works; a key that does not open `wrap_bio` refused; a password change removing it; turning it off deleting the system key; the unlock screen asking at once and again after a cancel; locked as the app leaves, no prompt until the app is in front (the first frame comes while inactive), then one that unlocks; a prompt the system closes asked again on return, with no error; the settings switch on with the password and off; no switch without biometrics. Native code is built (the APK in verify, the Windows release build locally), not exercised: completing a fingerprint or Windows Hello prompt needs a person.
 
 ### Identities (2026-10-02)
 
@@ -583,7 +697,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Re-approval for a device id in use (2026-10-02)
 
-- From the security review, approved by Shlomi: a sign-in with `AK` and an active device's id issued a token without approval, and device ids are not secret. Now, while that device holds a working token, the sign-in makes it pending (its token stops, `device_reapproval` in the activity log) and it needs approval again; a device whose token expired from idleness, or never had one, still signs in again without approval.
+- From the security review, approved by Shlomi: a sign-in with `AK` and an active device's id issued a token without approval, and device ids are not secret. Now, while that device holds a working token, the sign-in makes it pending (its token stops, `device_reapproval` in the activity log) and it needs approval again; a device whose token expired from idleness still signs in again without approval. A device that was approved but has not collected its token yet also needs approval again: only the claim token of the sign-in that was approved collects it (corrected on 2026-12-17).
 - Tests (the device one fails on the old code): with a live token the device waits and its old token stops, then is approved; after 91 idle days it signs in again directly. Tests that signed in again with a live device now expect the approval answer (202).
 
 ### Terminal options (2026-10-02)
@@ -591,6 +705,87 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 - Holiday plan, wave 2. Settings, Terminal adds the font (the bundled JetBrains Mono, or the system's own monospace fonts: Cascadia Mono, Consolas, Courier New on Windows, Droid Sans Mono on Android, with JetBrains Mono behind a missing one), the line height (1.0 to 1.6), the cursor (block, underline, bar), the bell (a short flash of the screen, the system's alert sound, or nothing), the lines kept above the screen for new sessions (1,000 to 50,000), and copying on select (a selection is copied once it stops changing for 300 ms).
 - They are vault preferences, synced like the color scheme; `TerminalOptions.of` reads them with their defaults and ignores a value outside the choices, from another device or version. Right-click already copied a selection or pasted.
 - Tests: options from the preferences, with odd values ignored; the fonts offered per system; a visual bell flashing and no bell showing nothing; the cursor and font reaching the terminal; a finished selection copied once. Golden: the terminal settings with the new options.
+
+### Nested folders and duplicating hosts (2026-10-02)
+
+- Asked for by Shlomi as Termius basics. A host's group is now a path: "Production/Web" is the Web folder inside Production (spaces around the slashes do not count, and the editor saves the plain form). No model change: an older version shows the whole path as one group.
+- The hosts list (phone and desktop) shows the folders nested, each with its own name, the hosts in it and below it counted, and an arrow that folds it away with everything inside; a search shows matches in folded folders. Folding is per screen and not saved.
+- Settings come from the host's folder and then the folders above it, for what the nearer ones leave empty (`Vault.effectiveGroup`); environment variables add up, the nearest winning. Everything that took a group's settings (username, key, identity, jump host, proxy, startup snippet, environment) uses it.
+- A host's menu duplicates it: a copy with everything but its name ("Name (copy)"), opened for editing.
+- Tests: paths made plain, the folder order with the folders above, folding, counting; settings taken through two levels; the list nesting and folding, a search inside a folded folder, and a duplicate opened for editing.
+
+### Find anything (2026-10-02)
+
+- Termius's command palette (Ctrl+K there). Here Ctrl+Shift+P, as in VS Code: Ctrl+K belongs to the shell (it deletes to the end of the line in bash), and the app's keys keep Shift so the terminal gets the plain ones. Listed among the keyboard shortcuts.
+- One field finds the open tabs, the saved hosts (connecting, with the password asked when not saved), the desktop's sections, and the lock and the shortcuts list. Every word typed must appear in the name, the address, or the kind; arrows choose, Enter runs.
+- Tests: matching by words; on the desktop, Ctrl+Shift+P, typing a host's name and Enter opening its tab, arrows moving the choice, and a section opening in place.
+
+### Encrypted backup (2026-10-02)
+
+- Holiday plan, wave 5. Settings, Backup saves the vault to one JSON file and restores from one. The file holds what the vault file holds for its records: the records still encrypted with `VK`, `vault_id`, the KDF parameters, and `wrap_pw`; never this device's sealed account (the device token) or biometric unlock, and no deleted records. It opens only with the master password the vault had when it was saved, so saving asks for that password first: someone at an unlocked device cannot take away a copy to guess at.
+- Restoring opens the file with its master password (KDF settings outside the allowed range are refused before any key is derived, as from a server) and adds the entries the vault does not have, re-encrypted under this vault's key; what the vault has is never overwritten, the result says how many were added and kept. Records that do not open, or of a kind this version does not know, are left out. A file from a newer backup version is refused with a message.
+- No change to docs/security-model.md: the file is the vault file's own protection, moved.
+- Tests: no token, no plaintext, no deleted record in the file; a wrong password refused; another vault adding only what is new; a file that is not a backup or is newer refused; the panel saving with the master password (a wrong one saves nothing) and restoring a deleted host.
+
+### Snippet folders (2026-10-02)
+
+- Termius organizes snippets in folders ("packages"). A snippet has an optional `folder`; the editor offers the folders already used, and the snippets page lists them by folder, alphabetically, with those in none last. The picker in a session shows "Folder / Name". A snippet from before has none.
+- Tests: the folder kept, and none for an old snippet; the page listing by folder and the editor saving one.
+
+### Authenticated deletions (2026-10-02)
+
+- From the security review, approved by Shlomi: a tombstone carried nothing, so the server could delete any record on every device without detection. A deletion now carries a marker, `{"deleted": true}` sealed under `VK` with the record's own associated data, so it is bound to that record and version (a marker moved from another record does not open). docs/security-model.md, "Sync", records the rule with the approval.
+- A device deletes an entry it has only for a tombstone whose marker opens and says so; otherwise the entry stays and is reported among the damaged records. A tombstone for a record the device does not have is taken as it is. The rule that an edit wins against a concurrent deletion is unchanged. Tombstones from before carry no marker: a device that still has such an entry keeps it, the cost of the change.
+- The server accepts a tombstone with a marker (nonce and ct together, or neither); a live record still needs both. No contract change.
+- Tests: a deletion from another device arrives with its marker and deletes; a bare tombstone and one with a marker taken from another record delete nothing and are reported, a tombstone for a record never seen is taken; the vault file keeps the marker and nothing of the deleted host; the server stores a marker as sent and refuses a half one.
+
+### Reconnecting on its own (2026-10-02)
+
+- From the Termius research. A session tells a drop from an exit: an SSH shell that ends without an exit status or signal dropped (`ConnectProblem.disconnected`); one that exits is a normal close; one the user closes is neither.
+- After a drop, or a failed attempt to come back (unreachable, timeout), the session's panel counts down and replaces the session with a new one: 2, 5, 10, 20, then 30 seconds, five tries, then the user decides. The banner shows the wait and the attempt, with "Reconnect now" and "Cancel". A refused sign-in or a host key question never repeats on its own. An automatic reconnection of a tab in the background does not switch to it.
+- A vault preference (Settings, Terminal, "Reconnect when the connection drops"), on by default.
+- Tests: against OpenSSH, killing the server's process for the connection is a drop while `exit` is not; the panel counting down and reconnecting, waiting longer after a failed attempt, stopping after five, and not reconnecting after an exit, a refused sign-in, a cancel, or with the preference off.
+
+### Importing from CSV and PuTTY, exporting CSV (2026-10-02)
+
+- Holiday plan, wave 4. The import dialog takes a chosen file as a hosts CSV when its header names a host column (a spreadsheet or another tool's CSV export: name or label, host or Hostname/IP, port, user, group or folder, tags, protocol), and as an SSH configuration otherwise; on Windows it also reads PuTTY's saved sessions (`reg query HKCU\Software\SimonTatham\PuTTY\Sessions /s`: names decoded, "user@host" split, Default Settings and serial lines left out, a key file listed; a .ppk key without a passphrase comes in with its host, one with a passphrase is added on the Keys page).
+- The same list, choices, and saving serve every source; a CSV row brings its folder, tags, and Telnet, and the same name twice gets a number. The dialog exports the vault's hosts as CSV (name, host, port, user, folder, tags, protocol), never passwords, keys, or identities.
+- Tests: CSV quoting; other tools' headers, a row without a host, duplicate names; an export read back the same without its password; PuTTY's registry output.
+
+### Importing from MobaXterm (2026-10-02)
+
+- A chosen file with MobaXterm's sessions (its exported .mxtsessions file, or MobaXterm.ini) is recognized by its [Bookmarks] sections and session lines, before the CSV and SSH configuration checks. Its SSH and Telnet sessions are listed with their address, port, user, and folder (SubRep, where `Production\Web` becomes the nested folder `Production/Web`); other kinds (RDP, VNC, FTP, serial and so on) are left out, and the same name twice gets a number.
+- Key files are not brought: MobaXterm's paths point into its own profile (`_ProfileDir_`), so keys are added on the Keys page.
+- The format was written from MobaXterm's session lines (`name=#icon#type%host%port%user%...`, type 0 for SSH and 1 for Telnet), not taken from a published specification.
+- Tests: a sessions file with SSH and Telnet sessions in folders, an RDP session, a repeated name, and other formats not taken for MobaXterm's. Not tried with a file exported by MobaXterm itself.
+
+### Copying between servers (2026-10-02)
+
+- Holiday plan, wave 3 (SFTP between two servers). Termius shows two servers side by side; here the files page offers "Copy to another server" on an entry and on a selection (the right-click menu on the desktop, the entry's menu on a phone): the user picks a saved SSH host, which opens on a connection of its own, and a folder there (its home by default), and the entries are streamed through this device.
+- `FileBrowser.copyTo` walks folders as the folder download does (links and devices left out), never writes over an entry the target has, counts files and bytes in the transfer list (a new direction, shown with its own icon), and removes the partial copy from the target on failure or cancel.
+- Tests: against OpenSSH, with two connections as the two servers, a folder copied whole with an empty folder inside, a second copy refused, and a large file cancelled on its way leaving nothing behind.
+
+### Host notes and opening a folder (2026-10-02)
+
+- Holiday plan (host notes) and the Termius research (open a group at once). A host has free-text notes (up to 4000 characters), edited in the host editor, shown as their first line on the desktop card with the whole text on hover, and matched by the hosts search. A host from before has none.
+- Every folder header has "Open all": each host in the folder and in the folders inside it connects in a tab of its own, one after another (a password is asked for where it is not saved); more than five only after a confirmation.
+- Tests: notes kept, searched, and empty on an old host; a folder opening its own hosts and those of the folder inside it, not the others.
+
+### A server that goes back (2026-10-02)
+
+- From the security review, approved by Shlomi: a server answering a change with "never had it" or an older version made the device re-encrypt its change for that version, so a server could bring back old versions it had kept. Each stored record now knows whether the server has had it (`synced`: accepted from this device or pulled; files from before derive it from `dirty` and the version, and a format 1 file was never synced). For such a record, those answers are not followed: the change waits, `SyncProblem.serverBehind` says the server has older data, and the account page offers "Upload this device's copy" after a confirmation that explains when to do it. A first upload is unchanged.
+- Tests: a restored server is reported and keeps its old version until the user uploads again, then takes the change and another device gets it; a server saying it never had an accepted record is reported. The old test that took a restored server's word now checks the report instead.
+
+### Keyword highlighting (2026-10-02)
+
+- Holiday plan, wave 2 (Termius has it since 7.50). Words in the output stand out on a translucent background: errors in red, warnings in amber, successes in green, matched as whole words in any case, as written (not as patterns). The default lists are in `KeywordRules`; Settings, Terminal turns it off or edits each list (comma-separated), synced as vault preferences.
+- `KeywordHighlighter` scans the lines on the screen and a screen above it shortly after output arrives, marks a line again only when its text changed, and releases the oldest marks past 2000 lines, so long output stays cheap. Search highlights are separate and unchanged.
+- Tests: whole words, case, colors, words with symbols taken as written; the preferences choosing the words or turning it off; new output marked once, a changed line marked again, everything released with the terminal. Goldens: the terminal with the defaults, the settings.
+
+### Snippet variables (2026-10-02)
+
+- Holiday plan, wave 2. `{{name}}` in a snippet's command (letters, digits, `_`, `.`, `-`) is a value asked for when the snippet runs: a dialog shows the command and a field per variable, each once, offering the values typed last for that snippet (in memory, for this run of the app). Run on several hosts, it asks once and sends the same command to each. A startup snippet runs without asking, its variables as written; the editor's help says so. Cancelling runs nothing.
+- Tests: variables found once each in order, filled in, one without a value left as written; the dialog asking, offering the last value, and a cancel running nothing; a snippet without variables run as it is.
 
 ## Required workflow contracts
 
@@ -634,7 +829,6 @@ Recorded during the foundation implementation, on 2026-09-28.
 
 | Question or blocker | Why it matters | Evidence or decision needed | Owner |
 |---|---|---|---|
-| Public release of the repository | Branch rules, secret scanning, and private vulnerability reporting need a public repository on the free plan | Shlomi decides when; then enable those three and require the `summary` check on `main` | Shlomi |
 | Windows package format | Release artifacts and install experience | Zip, MSIX, or installer; unsigned in every case. The publish workflow ships a zip until this is decided | Shlomi, before the first release |
 | Android release signing | A release APK must be signed with a stable key forever | Create the keystore and keep its backup outside the repository; store it in the `release` environment secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. The publish workflow fails clearly without them | Shlomi, before the first release |
 | `xterm` maintenance | The terminal is the core of the client | The risk materialized on 2026-09-30: typing did nothing on Windows, a known xterm 4.0.0 bug with Flutter 3.44 whose fixes upstream never merged. The app now uses a patched copy in `app/third_party/xterm` (see its `PATCHES.md`). Return to the published package when upstream releases the fix, or keep maintaining the copy | Ongoing |

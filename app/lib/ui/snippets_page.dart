@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/snippet_variables.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'item_card.dart';
 
 const _mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.4);
 
@@ -48,36 +50,58 @@ class SnippetsPage extends StatelessWidget {
               ),
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: snippets.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, i) {
-              final snippet = snippets[i];
-              return Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  key: ValueKey('snippet-${snippet.name}'),
-                  leading: Icon(Icons.code_rounded, color: c.brand),
-                  title: Text(snippet.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    snippet.command,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: TextDirection.ltr,
-                    // A command reads left to right, but sits at the start of the row.
-                    textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
-                    style: _mono.copyWith(color: c.muted),
+          // By folder, alphabetically; those in none last.
+          final folders = snippets.map((s) => s.folder).toSet().toList()
+            ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
+          final named = folders.length > 1 || folders.any((f) => f.isNotEmpty);
+          return ListView(
+            padding: listPadding(context),
+            children: [
+              for (final folder in folders) ...[
+                if (named)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(4, 10, 4, 10),
+                    child: Row(
+                      children: [
+                        Icon(Icons.folder_outlined, size: 18, color: c.muted),
+                        const SizedBox(width: 8),
+                        Text(
+                          folder.isEmpty ? t.ungrouped : folder,
+                          key: ValueKey('snippetFolder-$folder'),
+                          style: TextStyle(color: c.muted, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
                   ),
-                  onTap: () => showSnippetEditor(context, vault, snippet: snippet),
-                  trailing: IconButton(
-                    tooltip: t.deleteAction,
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => vault.delete(snippet.id),
-                  ),
+                ItemGrid(
+                  children: [
+                    for (final snippet in snippets.where((s) => s.folder == folder))
+                      ItemCard(
+                        tapKey: ValueKey('snippet-${snippet.name}'),
+                        icon: Icons.code_rounded,
+                        title: snippet.name,
+                        subtitle: Text(
+                          snippet.command,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.ltr,
+                          // A command reads left to right, but sits at the start of the row.
+                          textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+                          style: _mono.copyWith(color: c.muted),
+                        ),
+                        onTap: () => showSnippetEditor(context, vault, snippet: snippet),
+                        trailing: IconButton(
+                          tooltip: t.deleteAction,
+                          iconSize: 19,
+                          color: c.muted,
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => vault.delete(snippet.id),
+                        ),
+                      ),
+                  ],
                 ),
-              );
-            },
+              ],
+            ],
           );
         },
       ),
@@ -85,19 +109,21 @@ class SnippetsPage extends StatelessWidget {
   }
 }
 
-/// Adds or edits a snippet; returns its id.
-Future<String?> showSnippetEditor(BuildContext context, Vault vault, {SnippetEntry? snippet}) {
+/// Adds or edits a snippet, a new one with [command] filled in; returns its
+/// id.
+Future<String?> showSnippetEditor(BuildContext context, Vault vault, {SnippetEntry? snippet, String? command}) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _SnippetEditor(vault: vault, snippet: snippet),
+    builder: (_) => _SnippetEditor(vault: vault, snippet: snippet, command: command),
   );
 }
 
 class _SnippetEditor extends StatefulWidget {
-  const _SnippetEditor({required this.vault, this.snippet});
+  const _SnippetEditor({required this.vault, this.snippet, this.command});
 
   final Vault vault;
   final SnippetEntry? snippet;
+  final String? command;
 
   @override
   State<_SnippetEditor> createState() => _SnippetEditorState();
@@ -106,12 +132,14 @@ class _SnippetEditor extends StatefulWidget {
 class _SnippetEditorState extends State<_SnippetEditor> {
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.snippet?.name);
-  late final _command = TextEditingController(text: widget.snippet?.command);
+  late final _command = TextEditingController(text: widget.snippet?.command ?? widget.command);
+  late final _folder = TextEditingController(text: widget.snippet?.folder);
 
   @override
   void dispose() {
     _name.dispose();
     _command.dispose();
+    _folder.dispose();
     super.dispose();
   }
 
@@ -121,6 +149,7 @@ class _SnippetEditorState extends State<_SnippetEditor> {
       id: widget.snippet?.id ?? widget.vault.newId(),
       name: _name.text.trim(),
       command: _command.text,
+      folder: _folder.text.trim(),
     );
     await widget.vault.put(entry);
     if (mounted) Navigator.pop(context, entry.id);
@@ -147,6 +176,25 @@ class _SnippetEditorState extends State<_SnippetEditor> {
                 decoration: InputDecoration(labelText: t.snippetNameLabel, hintText: t.snippetNameHint),
               ),
               const SizedBox(height: 14),
+              Autocomplete<String>(
+                initialValue: TextEditingValue(text: _folder.text),
+                optionsBuilder: (value) {
+                  final typed = value.text.trim().toLowerCase();
+                  return {
+                    for (final s in widget.vault.snippets)
+                      if (s.folder.isNotEmpty && s.folder.toLowerCase().contains(typed)) s.folder,
+                  };
+                },
+                onSelected: (v) => _folder.text = v,
+                fieldViewBuilder: (context, controller, focus, onSubmit) => TextFormField(
+                  key: const ValueKey('snippetFolder'),
+                  controller: controller,
+                  focusNode: focus,
+                  onChanged: (v) => _folder.text = v,
+                  decoration: InputDecoration(labelText: t.folderLabel, hintText: t.groupHint),
+                ),
+              ),
+              const SizedBox(height: 14),
               TextFormField(
                 key: const ValueKey('snippetCommand'),
                 controller: _command,
@@ -159,7 +207,8 @@ class _SnippetEditorState extends State<_SnippetEditor> {
                 decoration: InputDecoration(
                   labelText: t.snippetCommandLabel,
                   hintText: 'sudo systemctl restart nginx',
-                  helperText: t.snippetCommandHelp,
+                  helperText: t.snippetCommandHelp('{{name}}'),
+                  helperMaxLines: 3,
                   alignLabelWithHint: true,
                 ),
               ),
@@ -260,7 +309,7 @@ class _SnippetPicker extends StatelessWidget {
                           ListTile(
                             key: ValueKey('run-${snippet.name}'),
                             leading: Icon(Icons.play_arrow_rounded, color: c.brand),
-                            title: Text(snippet.name),
+                            title: Text(snippet.folder.isEmpty ? snippet.name : '${snippet.folder} / ${snippet.name}'),
                             subtitle: Text(
                               snippet.command,
                               maxLines: 1,
@@ -339,6 +388,91 @@ class _HostChooserState extends State<_HostChooser> {
                 ]),
           child: Text(t.runOnHostsButton(_chosen.length)),
         ),
+      ],
+    );
+  }
+}
+
+/// Values of a snippet's variables typed this run, offered the next time.
+final _lastValues = <String, Map<String, String>>{};
+
+/// The command of [snippet] to run, its variables asked for first; null
+/// when the user cancels.
+Future<String?> snippetCommandToRun(BuildContext context, SnippetEntry snippet) async {
+  final names = variablesIn(snippet.command);
+  if (names.isEmpty) return snippet.command;
+  final values = await showDialog<Map<String, String>>(
+    context: context,
+    builder: (_) => _VariablesDialog(snippet: snippet, names: names, initial: _lastValues[snippet.id] ?? const {}),
+  );
+  if (values == null) return null;
+  _lastValues[snippet.id] = values;
+  return fillVariables(snippet.command, values);
+}
+
+class _VariablesDialog extends StatefulWidget {
+  const _VariablesDialog({required this.snippet, required this.names, required this.initial});
+
+  final SnippetEntry snippet;
+  final List<String> names;
+  final Map<String, String> initial;
+
+  @override
+  State<_VariablesDialog> createState() => _VariablesDialogState();
+}
+
+class _VariablesDialogState extends State<_VariablesDialog> {
+  late final _fields = {for (final n in widget.names) n: TextEditingController(text: widget.initial[n])};
+
+  @override
+  void dispose() {
+    for (final c in _fields.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _run() => Navigator.pop(context, {for (final MapEntry(:key, :value) in _fields.entries) key: value.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return AlertDialog(
+      title: Text(widget.snippet.name),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.snippet.command,
+                textDirection: TextDirection.ltr,
+                style: _mono.copyWith(color: c.muted),
+              ),
+              for (final (i, name) in widget.names.indexed) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: ValueKey('variable-$name'),
+                  controller: _fields[name],
+                  autofocus: i == 0,
+                  autocorrect: false,
+                  textDirection: TextDirection.ltr,
+                  style: _mono,
+                  textInputAction: i == widget.names.length - 1 ? TextInputAction.done : TextInputAction.next,
+                  onSubmitted: (_) => i == widget.names.length - 1 ? _run() : null,
+                  decoration: InputDecoration(labelText: name),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
+        FilledButton(key: const ValueKey('runWithVariables'), onPressed: _run, child: Text(t.runSnippet)),
       ],
     );
   }

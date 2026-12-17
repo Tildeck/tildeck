@@ -12,7 +12,14 @@ enum VaultStatus { loading, missing, locked, unlocked }
 
 /// One record as stored: everything but the ciphertext is visible metadata.
 class StoredRecord {
-  const StoredRecord({required this.id, required this.version, this.deleted = false, this.sealed, this.dirty = false});
+  const StoredRecord({
+    required this.id,
+    required this.version,
+    this.deleted = false,
+    this.sealed,
+    this.dirty = false,
+    this.synced = false,
+  });
 
   final String id;
 
@@ -29,8 +36,20 @@ class StoredRecord {
   /// Changed on this device and not yet accepted by the sync server.
   final bool dirty;
 
-  StoredRecord copyWith({bool? dirty}) =>
-      StoredRecord(id: id, version: version, deleted: deleted, sealed: sealed, dirty: dirty ?? this.dirty);
+  /// The server has had this record: it accepted a version of it, or this
+  /// device pulled it. A server that later says it never had it, or has an
+  /// older version than it accepted, went back (docs/security-model.md,
+  /// "Sync").
+  final bool synced;
+
+  StoredRecord copyWith({bool? dirty, bool? synced}) => StoredRecord(
+    id: id,
+    version: version,
+    deleted: deleted,
+    sealed: sealed,
+    dirty: dirty ?? this.dirty,
+    synced: synced ?? this.synced,
+  );
 
   /// The same stored content: the same version and the same ciphertext.
   bool sameAs(StoredRecord other) =>
@@ -45,6 +64,7 @@ class StoredRecord {
     'deleted': deleted,
     ...?sealed?.toJson(),
     'dirty': dirty,
+    'synced': synced,
   };
 
   static StoredRecord fromJson(Map<String, dynamic> j, {bool dirtyByDefault = false}) => StoredRecord(
@@ -53,6 +73,10 @@ class StoredRecord {
     deleted: j['deleted'] as bool? ?? false,
     sealed: j['ct'] == null ? null : Sealed.fromJson(j),
     dirty: j['dirty'] as bool? ?? dirtyByDefault,
+    // Files from before kept no flag: a record not dirty was accepted or
+    // pulled, and one above version 1 was accepted at the version below.
+    // A format 1 file (dirtyByDefault) was never synced.
+    synced: j['synced'] as bool? ?? (!dirtyByDefault && (!(j['dirty'] as bool? ?? false) || (j['version'] as int) > 1)),
   );
 }
 
@@ -418,6 +442,29 @@ class Vault extends ChangeNotifier {
   PreferencesEntry get preferences => entry<PreferencesEntry>(PreferencesEntry.fixedId) ?? const PreferencesEntry();
 
   /// The shared settings of the group named [name], if it has any.
+  /// The settings a host in [path] takes: its folder's, then those of the
+  /// folders above it for what the nearer ones leave empty; environment
+  /// variables add up, the nearest winning. Null when no folder on the way
+  /// has settings.
+  GroupEntry? effectiveGroup(String path) {
+    final parts = path.split('/').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+    final chain = [for (var i = parts.length; i > 0; i--) ?groupNamed(parts.take(i).join('/'))];
+    if (chain.isEmpty) return null;
+    if (chain.length == 1) return chain.single;
+    T? first<T extends Object>(T? Function(GroupEntry g) pick) => chain.map<T?>(pick).nonNulls.firstOrNull;
+    return GroupEntry(
+      id: chain.first.id,
+      name: chain.first.name,
+      username: first((g) => g.username?.trim().isEmpty ?? true ? null : g.username),
+      keyId: first((g) => g.keyId),
+      startupSnippetId: first((g) => g.startupSnippetId),
+      env: {for (final g in chain.reversed) ...g.env},
+      jumpHostId: first((g) => g.jumpHostId),
+      proxyId: first((g) => g.proxyId),
+      identityId: first((g) => g.identityId),
+    );
+  }
+
   GroupEntry? groupNamed(String name) {
     final key = name.trim();
     if (key.isEmpty) return null;
@@ -426,6 +473,9 @@ class Vault extends ChangeNotifier {
     }
     return null;
   }
+
+  List<WorkspaceEntry> get workspaces =>
+      _of<WorkspaceEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   List<SnippetEntry> get snippets =>
       _of<SnippetEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -447,7 +497,13 @@ class Vault extends ChangeNotifier {
     );
     final sealed = crypto.encryptRecord(key, _vaultId!, entry.id, version, plain);
     plain.fillRange(0, plain.length, 0);
-    _records[entry.id] = StoredRecord(id: entry.id, version: version, sealed: sealed, dirty: true);
+    _records[entry.id] = StoredRecord(
+      id: entry.id,
+      version: version,
+      sealed: sealed,
+      dirty: true,
+      synced: _records[entry.id]?.synced ?? false,
+    );
     _entries[entry.id] = entry;
     notifyListeners();
     await _save();
@@ -458,7 +514,7 @@ class Vault extends ChangeNotifier {
     _requireUnlocked();
     final current = _records[id];
     if (current == null || current.deleted) return;
-    _records[id] = StoredRecord(id: id, version: _nextVersion(current), deleted: true, dirty: true);
+    _records[id] = _tombstone(id, _nextVersion(current));
     _entries.remove(id);
     notifyListeners();
     await _save();
@@ -473,6 +529,9 @@ class Vault extends ChangeNotifier {
 
   /// Not secret: the server holds the same values.
   String get vaultId => _vaultId!;
+
+  /// Every record as stored, encrypted: for a backup.
+  Iterable<StoredRecord> get storedRecords => _records.values;
   KdfParams get kdf => _kdf!;
   Sealed get wrapPw => _wrapPw!;
 
@@ -555,11 +614,22 @@ class Vault extends ChangeNotifier {
     _requireUnlocked();
     for (final sent in accepted) {
       final local = _records[sent.id];
-      if (local != null && local.dirty && local.sameAs(sent)) _records[sent.id] = local.copyWith(dirty: false);
+      if (local == null) continue;
+      _records[sent.id] = local.dirty && local.sameAs(sent)
+          ? local.copyWith(dirty: false, synced: true)
+          : local.copyWith(synced: true);
     }
     for (final (id, current) in conflicts) {
       final local = _records[id];
       if (local == null || !local.dirty) continue;
+      final behind = current == null || current.version + 1 < local.version;
+      if (behind && local.synced) {
+        // The server lost what it accepted (a restore from a backup, or a
+        // server serving old records on purpose). Taking its word would let
+        // it bring back old versions: the change waits, and the user is told.
+        serverBehind.add(id);
+        continue;
+      }
       if (current == null) {
         // The server has never had this record: it starts at version 1
         // there, whatever its local history, and is re-encrypted for it.
@@ -572,6 +642,24 @@ class Vault extends ChangeNotifier {
         _merge(current);
       }
     }
+    notifyListeners();
+    await _save();
+  }
+
+  /// Records the server says it lost, after it had accepted them: sync
+  /// reports it, and nothing goes back until the user says so.
+  final serverBehind = <String>{};
+
+  /// The user confirmed that the server was restored from a backup: this
+  /// device's records are offered to it again as new, from the versions it
+  /// has now.
+  Future<void> uploadAgain() async {
+    _requireUnlocked();
+    for (final id in serverBehind) {
+      final local = _records[id];
+      if (local != null) _records[id] = local.copyWith(synced: false);
+    }
+    serverBehind.clear();
     notifyListeners();
     await _save();
   }
@@ -595,6 +683,12 @@ class Vault extends ChangeNotifier {
         if (!damaged.contains(remote.id)) damaged.add(remote.id);
         return;
       }
+    } else if (local != null && !local.deleted && !_proven(remote)) {
+      // A deletion without a marker this vault's key opens may come from
+      // the server alone: it never deletes what this device has. The entry
+      // stays, and is reported.
+      if (!damaged.contains(remote.id)) damaged.add(remote.id);
+      return;
     }
 
     if (local != null && local.dirty && _localWins(local, remoteDoc)) {
@@ -602,7 +696,7 @@ class Vault extends ChangeNotifier {
       return;
     }
 
-    _records[remote.id] = remote.copyWith(dirty: false);
+    _records[remote.id] = remote.copyWith(dirty: false, synced: true);
     damaged.remove(remote.id);
     if (remoteDoc == null) {
       _entries.remove(remote.id);
@@ -636,15 +730,34 @@ class Vault extends ChangeNotifier {
   /// A dirty record moved to [version]: re-encrypted, since the version is
   /// bound into the ciphertext. Its content and `modified_at` are unchanged.
   StoredRecord _reencrypt(StoredRecord local, int version) {
-    if (local.deleted || local.sealed == null) {
-      return StoredRecord(id: local.id, version: version, deleted: true, dirty: true);
-    }
+    if (local.deleted || local.sealed == null) return _tombstone(local.id, version);
     final key = _requireUnlocked();
     final plain = crypto.decryptRecord(key, _vaultId!, local.id, local.version, local.sealed!);
     final sealed = crypto.encryptRecord(key, _vaultId!, local.id, version, plain);
     plain.fillRange(0, plain.length, 0);
-    return StoredRecord(id: local.id, version: version, sealed: sealed, dirty: true);
+    return StoredRecord(id: local.id, version: version, sealed: sealed, dirty: true, synced: local.synced);
   }
+
+  /// The deletion of [id] at [version], with its marker: sealed under the
+  /// vault key and bound to the record and version, so other devices can
+  /// tell it came from a device of this vault, not from the server.
+  StoredRecord _tombstone(String id, int version) {
+    final plain = Uint8List.fromList(utf8.encode(jsonEncode(_deletionMarker)));
+    final sealed = crypto.encryptRecord(_requireUnlocked(), _vaultId!, id, version, plain);
+    return StoredRecord(
+      id: id,
+      version: version,
+      deleted: true,
+      sealed: sealed,
+      dirty: true,
+      synced: _records[id]?.synced ?? false,
+    );
+  }
+
+  static const _deletionMarker = {'deleted': true};
+
+  /// Whether a pulled deletion carries a marker this vault's key opens.
+  bool _proven(StoredRecord tombstone) => _decrypt(tombstone)?['deleted'] == true;
 
   Map<String, dynamic>? _decrypt(StoredRecord record, [SecureKey? key]) {
     if (record.sealed == null) return null;

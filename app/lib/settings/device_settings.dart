@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
+
 /// When the vault locks after the app goes to the background (Android).
 enum BackgroundLock {
   immediately(Duration.zero),
@@ -24,36 +26,50 @@ class DeviceSettings {
   const DeviceSettings({
     this.locale,
     this.themeMode = ThemeMode.system,
+    this.palette = ThemePalette.tildeck,
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
+    this.sessionLogs = false,
   });
 
   /// Null follows the device language.
   final Locale? locale;
   final ThemeMode themeMode;
+
+  /// The app's look; [themeMode] picks its light or dark side.
+  final ThemePalette palette;
   final BackgroundLock backgroundLock;
 
   /// Android: keeps the app out of screenshots, screen recordings, and the
   /// recent apps preview.
   final bool blockScreenshots;
 
+  /// Desktop: each session's output is saved as text (not encrypted).
+  final bool sessionLogs;
+
   DeviceSettings copyWith({
     Locale? Function()? locale,
     ThemeMode? themeMode,
+    ThemePalette? palette,
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
+    bool? sessionLogs,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
+    palette: palette ?? this.palette,
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
+    sessionLogs: sessionLogs ?? this.sessionLogs,
   );
 
   Map<String, Object?> toJson() => {
     'locale': locale?.languageCode,
     'theme': themeMode.name,
+    'palette': palette.name,
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
+    'session_logs': sessionLogs,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -64,8 +80,10 @@ class DeviceSettings {
     return DeviceSettings(
       locale: code == 'he' || code == 'en' ? Locale(code as String) : null,
       themeMode: named(ThemeMode.values, json['theme']) ?? ThemeMode.system,
+      palette: named(ThemePalette.values, json['palette']) ?? ThemePalette.tildeck,
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
+      sessionLogs: json['session_logs'] == true,
     );
   }
 
@@ -74,11 +92,13 @@ class DeviceSettings {
       other is DeviceSettings &&
       other.locale == locale &&
       other.themeMode == themeMode &&
+      other.palette == palette &&
       other.backgroundLock == backgroundLock &&
-      other.blockScreenshots == blockScreenshots;
+      other.blockScreenshots == blockScreenshots &&
+      other.sessionLogs == sessionLogs;
 
   @override
-  int get hashCode => Object.hash(locale, themeMode, backgroundLock, blockScreenshots);
+  int get hashCode => Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs);
 }
 
 /// This device's settings, loaded once and written on every change.

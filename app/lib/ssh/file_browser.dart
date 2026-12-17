@@ -69,9 +69,10 @@ String permissionString(int mode) {
   return out.toString();
 }
 
-enum TransferDirection { upload, download }
+enum TransferDirection { upload, download, copy }
 
-enum TransferState { running, done, failed, cancelled }
+/// Queued transfers wait for one of the running ones to finish.
+enum TransferState { queued, running, done, failed, cancelled }
 
 /// An upload or download and its progress: one file, or a folder with
 /// everything in it.
@@ -82,7 +83,7 @@ class Transfer {
   final TransferDirection direction;
   int? total;
   int done = 0;
-  TransferState state = TransferState.running;
+  TransferState state = TransferState.queued;
   FileProblem? problem;
 
   /// Files in a folder transfer, and how many are through.
@@ -92,10 +93,21 @@ class Transfer {
   bool _cancelled = false;
   final _onCancel = <FutureOr<void> Function()>[];
 
-  /// Stops it; what was partly written is removed.
+  /// Completed when its turn comes; while queued, a cancel completes it
+  /// with [_Cancelled] instead.
+  final _turn = Completer<void>();
+
+  bool get finished => state == TransferState.done || state == TransferState.failed || state == TransferState.cancelled;
+
+  /// Stops it; what was partly written is removed. A queued one never
+  /// starts.
   Future<void> cancel() async {
-    if (state != TransferState.running || _cancelled) return;
+    if (finished || _cancelled) return;
     _cancelled = true;
+    if (state == TransferState.queued) {
+      if (!_turn.isCompleted) _turn.completeError(const _Cancelled());
+      return;
+    }
     for (final stop in _onCancel.toList()) {
       await stop();
     }
@@ -465,6 +477,8 @@ class FileBrowser extends ChangeNotifier {
             onError: (Object e) => finished.isCompleted ? null : finished.completeError(e),
             cancelOnError: true,
           );
+      // Cancelled while the file was opening: no one stopped it yet.
+      if (transfer._cancelled) await stop();
       await finished.future;
     } finally {
       transfer._onCancel.remove(stop);
@@ -474,9 +488,46 @@ class FileBrowser extends ChangeNotifier {
     }
   }
 
-  /// Runs [work] for [transfer], recording how it ended; [cleanup] removes
-  /// what a failed or cancelled one left behind.
+  /// At most this many transfers run at once; the rest wait their turn.
+  static const maxRunning = 2;
+  int _running = 0;
+  final _queue = <Transfer>[];
+
+  /// Gives [transfer] a turn now, or when a running one finishes.
+  Future<void> _waitTurn(Transfer transfer) {
+    if (_running < maxRunning) {
+      _running++;
+      transfer._turn.complete();
+    } else {
+      _queue.add(transfer);
+    }
+    return transfer._turn.future;
+  }
+
+  /// A running transfer is through: the next one still waiting starts.
+  void _nextTurn() {
+    while (_queue.isNotEmpty) {
+      final next = _queue.removeAt(0);
+      if (!next._turn.isCompleted) {
+        next._turn.complete();
+        return;
+      }
+    }
+    _running--;
+  }
+
+  /// Runs [work] for [transfer] in its turn, recording how it ended;
+  /// [cleanup] removes what a failed or cancelled one left behind.
   Future<void> _run(Transfer transfer, Future<void> Function() work, {required Future<void> Function() cleanup}) async {
+    try {
+      await _waitTurn(transfer);
+    } on _Cancelled {
+      transfer.state = TransferState.cancelled;
+      _changed();
+      return;
+    }
+    transfer.state = TransferState.running;
+    _changed();
     try {
       await work();
       transfer._checkCancelled();
@@ -489,6 +540,8 @@ class FileBrowser extends ChangeNotifier {
       transfer
         ..state = transfer._cancelled ? TransferState.cancelled : TransferState.failed
         ..problem = transfer._cancelled ? null : _problemOf(e);
+    } finally {
+      _nextTurn();
     }
     _changed();
   }
@@ -577,6 +630,8 @@ class FileBrowser extends ChangeNotifier {
       Future<void> stop() => writer.abort();
       transfer._onCancel.add(stop);
       try {
+        // Cancelled while the file was opening: no one stopped it yet.
+        if (transfer._cancelled) await stop();
         await writer.done;
       } finally {
         transfer._onCancel.remove(stop);
@@ -585,6 +640,75 @@ class FileBrowser extends ChangeNotifier {
     } finally {
       await file.close().catchError((Object _) {});
     }
+  }
+
+  /// Copies [entries] from this server into [target]'s current folder, on
+  /// another server, through this device: files, and folders with
+  /// everything in them, never over an entry that is there. The copy is
+  /// listed among this browser's transfers; a partial one is removed from
+  /// the target on failure or when cancelled.
+  Future<Transfer> copyTo(FileBrowser target, List<RemoteEntry> entries) async {
+    final folder = target.path!;
+    final name = entries.length == 1 ? entries.single.name : '${entries.length}';
+    final transfer = Transfer(name, TransferDirection.copy, null);
+    transfers.insert(0, transfer);
+    _changed();
+    final created = <(String, bool)>[];
+    await _run(
+      transfer,
+      () async {
+        final into = target._sftp!;
+        // What goes where: the folders to make and the files to copy.
+        final folders = <String>[];
+        final files = <(String, String, int)>[];
+        for (final entry in entries) {
+          final top = joinRemote(folder, _safeName(entry.name));
+          if (await target._exists(top)) throw const FileProblemException(FileProblem.exists);
+          if (entry.isDirectory && !entry.isLink) {
+            folders.add(top);
+            final below = <String>[];
+            final inside = <(String, String, int)>[];
+            await _walk(entry.path, '', below, inside, transfer);
+            folders.addAll([for (final b in below) joinRemote(top, b)]);
+            files.addAll([for (final (remote, relative, size) in inside) (remote, joinRemote(top, relative), size)]);
+          } else if (!entry.isDirectory) {
+            files.add((entry.path, top, entry.size ?? 0));
+          }
+        }
+        transfer
+          ..files = files.length
+          ..total = files.fold<int>(0, (sum, f) => sum + f.$3);
+        for (final entry in entries) {
+          created.add((joinRemote(folder, _safeName(entry.name)), entry.isDirectory && !entry.isLink));
+        }
+        for (final f in folders) {
+          transfer._checkCancelled();
+          await into.mkdir(f);
+        }
+        for (final (from, to, _) in files) {
+          transfer._checkCancelled();
+          final source = await _sftp!.open(from);
+          try {
+            await target._uploadFile(transfer, source.read(), to, transfer.done);
+          } finally {
+            await source.close().catchError((Object _) {});
+          }
+          transfer.filesDone++;
+        }
+        if (target.path == folder) await target._list(folder);
+      },
+      cleanup: () async {
+        for (final (path, isDirectory) in created) {
+          try {
+            await target._remove(path, isDirectory: isDirectory);
+          } catch (_) {
+            // Not made yet, or already gone.
+          }
+        }
+        if (target.path == folder) await target._list(folder);
+      },
+    );
+    return transfer;
   }
 
   /// Deletes several entries; stops at the first that fails.
@@ -596,7 +720,7 @@ class FileBrowser extends ChangeNotifier {
   });
 
   void clearFinished() {
-    transfers.removeWhere((t) => t.state != TransferState.running);
+    transfers.removeWhere((t) => t.finished);
     _changed();
   }
 

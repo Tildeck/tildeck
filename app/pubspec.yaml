@@ -11,7 +11,11 @@ environment:
 
 dependencies:
   dartssh2: ^4.1.0
+  # Native calls for serial ports on Windows.
+  ffi: ^2.1.0
   file_picker: ^13.1.0
+  # Files dropped on a terminal from the desktop.
+  desktop_drop: ^0.8.4
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -22,6 +26,8 @@ dependencies:
   intl: any
   # Generated from server/openapi.json by `scripts/local.sh contract`.
   path_provider: ^2.1.5
+  # Draws the systems' logos (lib/ui/os_logos.dart) from SVG path data.
+  path_parsing: ^1.1.0
   # Key generation (RSA) and fingerprints; dartssh2 already depends on it.
   pointycastle: ^4.0.0
   # QR codes for setting up two-factor sign-in in an authenticator app.

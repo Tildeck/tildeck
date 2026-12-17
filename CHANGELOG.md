@@ -6,7 +6,37 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- On a phone, the hosts page names its other pages (keys, identities, snippets, history, forwarding) instead of showing bare icons; on the desktop, the editor panel slides in.
+- The host and group editors in short parts under headings, with Save always in reach; keys, identities, snippets, and known hosts as cards, like the hosts.
+- A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice; on its card, in the list, and on its tab.
+- Desktop tabs drawn as in a browser, named after the saved host, and a status line under each terminal (state, address, protocol, character set, terminal type, size).
+- Choose the app's look in Settings, General: Tildeck, Midnight, or Daylight, each light and dark; and a more polished, consistent UI underneath (type scale, one button family, fields, menus, dialogs).
+- The split view holds only the terminals put there: a tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
+- Split view panes are sized by dragging the lines between them (a double click evens them), and swapped by dragging a pane's handle onto another.
+- Import PuTTY keys (.ppk, formats 2 and 3, with or without a passphrase), pasted or from a file; PuTTY sessions bring their unprotected .ppk keys too.
+- Transfers queue: at most two run at once in a files tab, the rest wait their turn and can be cancelled while waiting.
+- Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
+- Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
+- Serial connections on the desktop: a host can be a serial port (COM3, /dev/ttyUSB0) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
+- Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
+- Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
+- A server's sign-in banner shows at the top of the terminal, as text only.
+- Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
+- Commands: a terminal's recent commands, this session's and the server's history, to run again or save as a snippet.
+- Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
+- Workspaces: save the open tabs' hosts under a name, from a tab's menu, and open them all again from the hosts page or the command palette.
+- Type in every open terminal at once, from a button above the terminal; only what the user types or pastes is sent.
+- Split view shows every open terminal at once, up to 16, in a grid.
+- Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
+- Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
+- Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
+- Files: copy files and folders from one server to another saved server, through this device, from an entry's menu.
+- Host notes, shown on the host and found by search; and opening every host in a folder at once.
 - Terminal settings: the font (JetBrains Mono or the system's monospace fonts), line height, cursor shape, what the bell does (flash, sound, or nothing), how many lines are kept above the screen, and copying on select.
+- Folders inside folders (a slash in the group: Production/Web), shown nested and foldable, with settings taken from the folders above; and duplicating a host.
+- Find anything with Ctrl+Shift+P: connect to a host, switch to an open tab, go to a section, or lock, by typing.
+- Encrypted backup: save the vault to one file, opened only with the master password, and restore what it has into a vault, without a sync server.
+- Snippet folders: a snippet can be put in a folder, and the snippets page lists them by folder.
 - Biometric unlock: a fingerprint or face on Android, Windows Hello on Windows, turned on per device in Settings, Security with the master password, which always keeps working too.
 - Identities: a username with a key or a password, saved once and chosen by any number of hosts or groups; changing it changes all of them.
 - Import hosts from an SSH configuration (~/.ssh/config, or a chosen file): names, addresses, users, ports, key files, and jump hosts, with the hosts already saved left out.
@@ -44,9 +74,22 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A local encrypted vault in the client: a master password, saved hosts in groups, private keys, and trusted host keys, all encrypted on the device; automatic lock after 15 minutes.
 - SSH sessions in the client: connect with a password or a private key, sessions in tabs, host key verification with a warning when a server's key changes, and an on-screen key bar on Android.
 - Project foundation: repository baseline, sync server shell with health checks and a settings registry, admin panel shell, client app shell for Windows and Android, Docker definitions, workflow scripts, and CI.
+- The sync server supports PostgreSQL 16 and newer, so it can use a database server you already run instead of the one in `docker-compose.yml`.
+
+### Changed
+
+- The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
+- Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
+- The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
 
 ### Fixed
 
+- Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.
+- A transfer cancelled just as it started, while its file was opening, kept going; it now stops.
+- Email addresses are checked without a pattern that crafted input could make slow.
+- The terminal tells programs where its cursor is counting from 1, as other terminals do; it was one row and one column short.
+- A sync server that goes back to older data is reported instead of being followed quietly; this device's changes wait until you confirm the server was restored from a backup.
+- A deletion now proves it came from one of your devices: the sync server can no longer delete entries on your devices by itself.
 - Servers that ask for more than a password at sign-in (a one-time code from an authenticator, Duo) now show their questions instead of getting the password for each one; this also works with a key, and a refused password is asked for instead of sent again.
 - A device's id and the master password are no longer enough to get a token for a device that is still signed in: it needs approval again.
 - Server hardening from the security review: an email confirmation link needs a button press (mail scanners open links); link tokens stay out of the access log; a TOTP code sent twice at once signs in once; a disabled account cannot collect an approved device; request bodies are capped before they are read; the device idle limit is at most ten years.
@@ -55,3 +98,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A hostile server could make a download write outside its folder on Windows through a file name; every server name now becomes one safe local name, checked to stay inside the folder.
 - A device that had its own vault and locked while waiting for approval could have that vault replaced by the account's when the approval arrived. It now waits until the vault is open, and a different vault is refused as at sign-in.
 - A host's environment variable that the server does not accept no longer fails the session; it is skipped, as ssh does.
+- Two-factor codes typed with non-ASCII digits are refused like any wrong code instead of failing with a server error.
+- Account changes sent at the same time on the sync server are handled one after the other: an approved device's claim token works once, two-factor sign-in is turned on, off, or reset once and always asked for once it is on, a sign-in or password change sees a change that finished first (a new password, a disabled, deleted, or recovered account, a revoked device), and a revoke waits for a change from that device that has started. A sign-in or administrator change that overlapped turning two-factor sign-in off or deleting the account gets its usual answer instead of a server error.
+- A new device that was approved but has not finished connecting no longer gets access through another sign-in with its id: it waits for approval again, as the security model says.
+
+### Security
+
+- When a database statement fails, the sync server's log shows the statement without its parameters.
+- The admin panel's dependencies are updated with upstream security fixes.

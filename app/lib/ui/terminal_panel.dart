@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/keyword_highlighter.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -25,6 +26,7 @@ class TerminalPanel extends StatefulWidget {
     this.onFontSize,
     this.snippets = const {},
     this.options = const TerminalOptions(),
+    this.onAutoReconnect,
   }) : theme = theme ?? terminalThemes.first.theme;
 
   final TerminalSession session;
@@ -44,6 +46,9 @@ class TerminalPanel extends StatefulWidget {
 
   /// Font, line height, cursor, bell, and copying on selection.
   final TerminalOptions options;
+
+  /// Reconnects on its own after a drop: the attempt number. Null never.
+  final ValueChanged<int>? onAutoReconnect;
 
   @override
   State<TerminalPanel> createState() => _TerminalPanelState();
@@ -77,6 +82,53 @@ class _TerminalPanelState extends State<TerminalPanel> {
     super.initState();
     session.terminal.onBell = _bell;
     session.controller.addListener(_selectionChanged);
+    session.addListener(_maybeReconnect);
+    final keywords = widget.options.keywords;
+    if (keywords != null) _keywords = KeywordHighlighter(session.terminal, session.controller, keywords)..scan();
+    // A session that dropped before this panel was built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _maybeReconnect();
+    });
+  }
+
+  KeywordHighlighter? _keywords;
+  Timer? _reconnectTimer;
+  int _reconnectIn = 0;
+
+  /// The attempt a reconnection now would be: after a drop from a working
+  /// session, the first; after a failed attempt, the next.
+  int get _nextAttempt => session.wasConnected ? 1 : session.reconnectAttempt + 1;
+
+  /// A dropped connection (or a failed attempt to bring it back) tries
+  /// again after a wait, a few times, unless the user said no.
+  void _maybeReconnect() {
+    final retry = widget.onAutoReconnect;
+    if (retry == null || !widget.options.autoReconnect || _reconnectTimer != null) return;
+    if (session.state != SessionState.closed) return;
+    final again = session.wasConnected || session.reconnectAttempt > 0;
+    final problem = session.problem;
+    final transient =
+        problem == ConnectProblem.disconnected ||
+        problem == ConnectProblem.unreachable ||
+        problem == ConnectProblem.timeout;
+    final attempt = _nextAttempt;
+    if (!again || !transient || attempt > reconnectDelays.length) return;
+    _reconnectIn = reconnectDelays[attempt - 1].inSeconds;
+    _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      if (--_reconnectIn <= 0) {
+        timer.cancel();
+        retry(attempt);
+      } else {
+        setState(() {});
+      }
+    });
+    setState(() {});
+  }
+
+  void _cancelReconnect() {
+    _reconnectTimer?.cancel();
+    setState(() => _reconnectIn = -1);
   }
 
   void _bell() {
@@ -110,6 +162,9 @@ class _TerminalPanelState extends State<TerminalPanel> {
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
+    _keywords?.dispose();
+    session.removeListener(_maybeReconnect);
     _flashTimer?.cancel();
     _copyTimer?.cancel();
     session.controller.removeListener(_selectionChanged);
@@ -321,7 +376,13 @@ class _TerminalPanelState extends State<TerminalPanel> {
                           bottom: 12,
                           child: Directionality(
                             textDirection: appDirection,
-                            child: _StatusBanner(session: session, onReconnect: widget.onReconnect),
+                            child: _StatusBanner(
+                              session: session,
+                              onReconnect: widget.onReconnect,
+                              reconnectIn: _reconnectTimer?.isActive == true ? _reconnectIn : null,
+                              attempt: _nextAttempt,
+                              onCancel: _cancelReconnect,
+                            ),
                           ),
                         ),
                     ],
@@ -334,6 +395,8 @@ class _TerminalPanelState extends State<TerminalPanel> {
                   ),
                 if (widget.showKeyBar && session.state == SessionState.connected)
                   KeyBar(session: session, onCopy: _copy, onPaste: _paste),
+                // On the desktop, where there is room: what this terminal is.
+                if (!widget.showKeyBar) _StatusLine(session: session),
               ],
             ),
           ),
@@ -481,13 +544,25 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.keyPassphraseWrong => t.errConnKeyPassphraseWrong,
   ConnectProblem.disconnected => t.errConnDisconnected,
   ConnectProblem.localShellFailed => t.errLocalShell,
+  ConnectProblem.serialFailed => t.errSerial,
 };
 
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.session, required this.onReconnect});
+  const _StatusBanner({
+    required this.session,
+    required this.onReconnect,
+    this.reconnectIn,
+    this.attempt = 1,
+    this.onCancel,
+  });
 
   final TerminalSession session;
   final VoidCallback onReconnect;
+
+  /// Seconds before the next automatic reconnection; null when none waits.
+  final int? reconnectIn;
+  final int attempt;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -503,27 +578,69 @@ class _StatusBanner extends StatelessWidget {
     final via = session.problemVia;
     final shown = !connecting && session.problem != null && via != null ? t.errConnVia(via, message) : message;
 
-    return Material(
-      color: c.surface,
-      elevation: 6,
-      borderRadius: BorderRadius.circular(14),
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.line),
+        boxShadow: [BoxShadow(color: c.shadow, blurRadius: 18, offset: const Offset(0, 6))],
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        child: Row(
-          children: [
-            if (connecting)
-              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
-            else
-              Icon(
-                session.problem == null ? Icons.link_off : Icons.error_outline,
-                color: session.problem == null ? c.muted : c.danger,
-              ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(shown, style: TextStyle(color: c.ink)),
-            ),
-            if (!connecting) TextButton(onPressed: onReconnect, child: Text(t.reconnect)),
-          ],
+        // In a narrow pane the buttons go under the text.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final status = Row(
+              children: [
+                if (connecting)
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
+                else
+                  Icon(
+                    session.problem == null ? Icons.link_off : Icons.error_outline,
+                    color: session.problem == null ? c.muted : c.danger,
+                  ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    reconnectIn == null
+                        ? shown
+                        : '$shown ${t.reconnectingIn(reconnectIn!, attempt, reconnectDelays.length)}',
+                    key: const ValueKey('sessionStatus'),
+                    style: TextStyle(color: c.ink),
+                  ),
+                ),
+              ],
+            );
+            final buttons = [
+              if (reconnectIn != null && onCancel != null)
+                TextButton(key: const ValueKey('cancelReconnect'), onPressed: onCancel, child: Text(t.cancel)),
+              if (!connecting)
+                TextButton(
+                  key: const ValueKey('reconnectNow'),
+                  onPressed: onReconnect,
+                  child: Text(reconnectIn == null ? t.reconnect : t.reconnectNow),
+                ),
+            ];
+            if (buttons.isEmpty) return status;
+            if (box.maxWidth >= 420) {
+              return Row(
+                children: [
+                  Expanded(child: status),
+                  ...buttons,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                status,
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Wrap(children: buttons),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -593,6 +710,97 @@ class KeyBar extends StatelessWidget {
             for (final symbol in ['|', '~', '/', '-', '_', r'$']) key(symbol, () => terminal.textInput(symbol)),
             key(t.copy, onCopy),
             key(t.paste, onPaste),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A thin line under a desktop terminal: whom it is connected to and how,
+/// and its size.
+class _StatusLine extends StatefulWidget {
+  const _StatusLine({required this.session});
+
+  final TerminalSession session;
+
+  @override
+  State<_StatusLine> createState() => _StatusLineState();
+}
+
+class _StatusLineState extends State<_StatusLine> {
+  // The size changes with the window: followed as the terminal changes.
+  late final Terminal _terminal = widget.session.terminal..addListener(_changed);
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _terminal.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final c = context.colors;
+    final target = session.target;
+    final local = target.protocol == ConnectionProtocol.local;
+    final style = TextStyle(fontSize: 11.5, color: c.muted, height: 1.2);
+    return Container(
+      key: const ValueKey('terminalStatusLine'),
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: c.page,
+        border: Border(top: BorderSide(color: c.line)),
+      ),
+      child: Builder(
+        builder: (context) => Row(
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              margin: const EdgeInsetsDirectional.only(end: 8),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: switch (session.state) {
+                  SessionState.connected => c.success,
+                  SessionState.connecting => c.brandBright,
+                  SessionState.closed => session.problem == null ? c.muted : c.danger,
+                },
+              ),
+            ),
+            // One line that gives way in a narrow pane: the address first.
+            Expanded(
+              child: Text(
+                [
+                  target.label,
+                  if (!local) ...[
+                    switch (target.protocol) {
+                      ConnectionProtocol.ssh => 'SSH',
+                      ConnectionProtocol.telnet => 'Telnet',
+                      ConnectionProtocol.serial => 'Serial',
+                      ConnectionProtocol.local => '',
+                    },
+                    target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
+                    if (target.protocol != ConnectionProtocol.serial) target.terminalType,
+                  ],
+                ].join('    '),
+                textDirection: TextDirection.ltr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
+              textDirection: TextDirection.ltr,
+              style: style,
+            ),
           ],
         ),
       ),

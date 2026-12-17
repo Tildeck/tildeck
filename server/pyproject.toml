@@ -16,7 +16,7 @@ dependencies = [
     "pydantic-settings>=2.8",
     "cryptography>=44",
     "argon2-cffi>=23.1",
-    "pyotp>=2.9",
+    "pyotp>=2.11.2",
     "segno>=1.6",
 ]
 
@@ -54,3 +54,13 @@ asyncio_mode = "auto"
 # are loop-bound and break under per-test loops.
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
+# A failure must not print the passwords, keys, and tokens the tests handle:
+# plain asserts show no operand values, short tracebacks show no arguments,
+# and these loggers would record request URLs, mail lines, or SQL parameters.
+addopts = [
+  "--assert=plain",
+  "--tb=short",
+  "--log-disable=httpx",
+  "--log-disable=mail.log",
+  "--log-disable=sqlalchemy.engine.Engine",
+]

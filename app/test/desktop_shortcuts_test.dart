@@ -8,11 +8,12 @@ import 'package:tildeck/app.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
-import 'package:tildeck/theme.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
+
+import 'test_secrets.dart';
 
 void main() {
   testWidgets('tabs by keyboard and mouse, a new connection, the shortcuts list, and the lock', (tester) async {
@@ -24,11 +25,13 @@ void main() {
     final vault = (await tester.runAsync(() async {
       final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
-      await v.create('orange-kettle-winter-42');
+      await v.create(testSecret());
       // Nothing listens on port 1: each session ends at once, which is all
       // the tabs need.
       for (final name in ['Alpha', 'Beta', 'Gamma']) {
-        await v.put(HostEntry(id: v.newId(), name: name, host: '127.0.0.1', port: 1, username: 'ops', password: 'x'));
+        await v.put(
+          HostEntry(id: v.newId(), name: name, host: '127.0.0.1', port: 1, username: 'ops', password: testSecret()),
+        );
       }
       return v;
     }))!;
@@ -68,10 +71,11 @@ void main() {
     /// The tab drawn as chosen, or -1 for the hosts.
     int chosen() {
       for (var i = 0; i < tabs(); i++) {
-        final shape = tester.widget<Material>(find.byKey(ValueKey('tab-$i'))).shape! as RoundedRectangleBorder;
-        if (shape.side.color == tester.element(find.byKey(ValueKey('tab-$i'))).colors.brand) {
-          return i;
-        }
+        final shown = find.descendant(
+          of: find.byKey(ValueKey('tab-$i')),
+          matching: find.byKey(const ValueKey('shownTab')),
+        );
+        if (shown.evaluate().isNotEmpty) return i;
       }
       return -1;
     }

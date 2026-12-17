@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/autocomplete.dart';
+import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -155,12 +156,58 @@ void main() {
       unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
 
       await _until(() => session.state == SessionState.connected);
+      // scripts/verify.sh gives the server a banner with a color escape in it.
+      expect(session.terminal.buffer.lines[0].getText().trimRight(), 'Tildeck test server: authorized use only');
+      expect(session.terminal.buffer.lines[0].getForeground(25), 0, reason: 'no color from the banner');
       session.terminal.textInput('echo "tildeck-$port-shell"\r');
       await _until(() => session.terminal.buffer.getText().contains('tildeck-$port-shell\n'));
 
       session.terminal.textInput('exit\r');
       await _until(() => session.state == SessionState.closed);
       expect(session.problem, isNull, reason: 'a shell that exits is a normal close');
+    });
+
+    test("the host's terminal type reaches the shell as TERM", () async {
+      final session = TerminalSession(
+        ConnectionTarget(host: host!, port: port, username: user, password: password, terminalType: 'vt220'),
+      );
+      addTearDown(session.dispose);
+      session.terminal.resize(100, 30);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      await _until(() => session.state == SessionState.connected);
+      session.terminal.textInput(
+        r'echo "term=$TERM"'
+        '\r',
+      );
+      await _until(() => session.terminal.buffer.getText().contains('term=vt220\n'));
+      session.disconnect();
+    });
+
+    test("the server's system is read once, beside the shell, for the host's mark", () async {
+      final found = <HostOs>[];
+      final session = TerminalSession(target(pass: password))..onOsDetected = found.add;
+      addTearDown(session.dispose);
+      session.terminal.resize(100, 30);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      await _until(() => found.isNotEmpty);
+      // The test server is linuxserver/openssh-server, built on Alpine.
+      expect(found, [HostOs.alpine]);
+      expect(session.os, HostOs.alpine);
+      expect(session.terminal.buffer.getText(), isNot(contains('os-release')), reason: 'nothing typed in the shell');
+      session.disconnect();
+    });
+
+    test('a connection that drops is told apart from a shell that exits', () async {
+      final session = TerminalSession(target(pass: password));
+      addTearDown(session.dispose);
+      session.terminal.resize(100, 30);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      await _until(() => session.state == SessionState.connected);
+      // The server's process for this connection dies: no exit status comes.
+      session.terminal.textInput('kill -9 \$PPID\r');
+      await _until(() => session.state == SessionState.closed);
+      expect(session.problem, ConnectProblem.disconnected);
+      expect(session.wasConnected, isTrue);
     });
 
     test('suggestions come from the server history, and a password prompt is answered', () async {

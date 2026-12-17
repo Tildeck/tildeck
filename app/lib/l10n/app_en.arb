@@ -25,7 +25,7 @@
   "authPrivateKey": "Private key",
   "passwordLabel": "Password",
   "privateKeyLabel": "Private key",
-  "privateKeyHint": "Paste the whole key, including the BEGIN and END lines",
+  "privateKeyHint": "Paste the whole key, including the BEGIN and END lines, or a PuTTY .ppk file",
   "passphraseLabel": "Key passphrase, if it has one",
   "connectButton": "Connect",
   "fieldRequired": "Required",
@@ -844,5 +844,238 @@
     }
   },
   "copyOnSelectLabel": "Copy on select",
-  "copyOnSelectHelp": "Selected text is copied as soon as you select it."
+  "copyOnSelectHelp": "Selected text is copied as soon as you select it.",
+  "duplicateAction": "Duplicate",
+  "copyName": "{name} (copy)",
+  "@copyName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "expandFolder": "Open folder",
+  "collapseFolder": "Fold folder",
+  "paletteTitle": "Find anything",
+  "paletteHint": "Hosts, open tabs, sections, actions",
+  "paletteNoMatch": "Nothing matches.",
+  "paletteOpenTab": "Open tab",
+  "paletteConnect": "Connect",
+  "paletteSection": "Section",
+  "paletteAction": "Action",
+  "settingsBackup": "Backup",
+  "backupIntro": "An encrypted copy of the vault in one file, for keeping or moving without a sync server. It opens only with the master password it was saved under. It holds hosts, keys, identities, snippets, and settings, not this device's sign-in.",
+  "backupExport": "Save an encrypted backup",
+  "backupExportHelp": "Saved to Downloads on the desktop, and where you choose on a phone.",
+  "backupImport": "Restore from a backup",
+  "backupImportHelp": "Adds what the backup has and this vault does not; nothing here is overwritten.",
+  "backupExportPasswordTitle": "Confirm with the master password",
+  "backupExportPasswordBody": "The backup opens with this password, so it is asked for before a copy leaves the device.",
+  "backupImportPasswordTitle": "The backup's master password",
+  "backupImportPasswordBody": "The master password the vault had when the backup was saved.",
+  "backupSaved": "Backup saved: {path}",
+  "@backupSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "backupImported": "{added, plural, =0{Nothing new} =1{1 item added} other{{added} items added}}, {kept, plural, =0{none already here} =1{1 already here} other{{kept} already here}}",
+  "@backupImported": {
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "kept": {
+        "type": "int"
+      }
+    }
+  },
+  "backupNotABackup": "This file is not a Tildeck backup.",
+  "backupNewer": "This backup comes from a newer version of Tildeck. Update Tildeck to restore it.",
+  "backupWrongPassword": "That is not the master password of this backup.",
+  "folderLabel": "Folder",
+  "autoReconnectLabel": "Reconnect when the connection drops",
+  "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
+  "@reconnectingIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "attempt": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "reconnectNow": "Reconnect now",
+  "importFromPutty": "From PuTTY's saved sessions.",
+  "importPutty": "From PuTTY",
+  "exportHostsCsv": "Export as CSV",
+  "hostsExported": "Hosts exported, without passwords or keys: {path}",
+  "@hostsExported": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "copyToServer": "Copy to another server",
+  "copyToServerTitle": "Copy to which server?",
+  "copyToServerNone": "No other saved SSH host to copy to.",
+  "copyToServerWhere": "Into which folder on {server}?",
+  "@copyToServerWhere": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "copyAction": "Copy",
+  "copiedToServer": "Copied to {server}",
+  "@copiedToServer": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "copyToServerFailed": "Could not open the files of {server}.",
+  "@copyToServerFailed": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "notesLabel": "Notes",
+  "notesHint": "What it is for, who to ask, how to reach it",
+  "openFolderHosts": "Open all",
+  "openFolderHostsTitle": "Open {count} sessions?",
+  "@openFolderHostsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "openFolderHostsBody": "Every host in this folder and the folders inside it opens in a tab of its own.",
+  "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
+  "uploadAgain": "Upload this device's copy",
+  "uploadAgainTitle": "Upload this device's copy?",
+  "uploadAgainBody": "Do this only if you know the server was restored from a backup. This device's entries go to the server again as the newest. If you do not know why the server went back, ask its administrator first.",
+  "highlightLabel": "Highlight keywords",
+  "highlightHelp": "Errors, warnings, and successes stand out in the output. Words are separated by commas.",
+  "highlightErrors": "Errors",
+  "highlightWarnings": "Warnings",
+  "highlightSuccess": "Successes",
+  "@snippetCommandHelp": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "runSnippet": "Run",
+  "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
+  "serial": "Serial",
+  "serialPortLabel": "Serial port",
+  "serialPortsFound": "Ports on this computer",
+  "noSerialPorts": "No serial ports found",
+  "baudRateLabel": "Baud rate",
+  "baudRateInvalid": "A number such as 9600 or 115200",
+  "terminalTypeLabel": "Terminal type",
+  "charsetLabel": "Character set",
+  "commandsTitle": "Commands",
+  "noCommandsYet": "Commands run in this session, and the server's history, show here.",
+  "saveAsSnippet": "Save as snippet",
+  "sessionLogsLabel": "Save session logs",
+  "sessionLogsHelp": "Each session's output is saved as text in Documents\\Tildeck\\logs on this computer. Logs are not encrypted: they keep whatever was on the screen.",
+  "openSessionLogs": "Open the logs folder",
+  "workspacesTitle": "Workspaces",
+  "workspaceChip": "{name} · {count}",
+  "@workspaceChip": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteWorkspace": "Remove workspace",
+  "workspaceDeleted": "Workspace {name} removed",
+  "@workspaceDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveWorkspace": "Save tabs as a workspace",
+  "workspaceNameLabel": "Workspace name",
+  "workspaceNameHint": "Morning checks",
+  "workspaceSaved": "{count, plural, =1{Saved {name} with 1 host} other{Saved {name} with {count} hosts}}",
+  "@workspaceSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "paletteWorkspace": "Workspace",
+  "transferQueued": "Waiting",
+  "broadcastInput": "Type in every terminal at once",
+  "broadcastOn": "Typing goes to all {count} terminals",
+  "@broadcastOn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dropUploadTo": "Drop to upload to {host}",
+  "@dropUploadTo": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "dropPastePaths": "Drop to type the paths",
+  "dropNeedsSsh": "Files can be dropped on SSH and local terminals.",
+  "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
+  "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
+  "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",
+  "movePane": "Drag to another place in the split view",
+  "removeFromSplit": "Take out of the split view",
+  "settingsLook": "Look",
+  "paletteTildeck": "Tildeck",
+  "paletteMidnight": "Midnight",
+  "paletteDaylight": "Daylight",
+  "hostLookLabel": "Icon and color",
+  "hostOsLabel": "System",
+  "hostOsDetect": "Detect on the next connection",
+  "tintNone": "No color",
+  "tintTeal": "Teal",
+  "tintBlue": "Blue",
+  "tintGreen": "Green",
+  "tintAmber": "Amber",
+  "tintOrange": "Orange",
+  "tintRed": "Red",
+  "tintPink": "Pink",
+  "tintSlate": "Slate",
+  "formSectionGeneral": "General",
+  "formSectionConnection": "Connection",
+  "formSectionSignIn": "Sign in",
+  "formSectionTerminal": "Terminal",
+  "formSectionDetails": "Tags and notes"
 }

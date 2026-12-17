@@ -9,8 +9,12 @@ import 'package:xterm/xterm.dart';
 
 import '../activity.dart';
 import '../local/local_shell.dart';
+import '../terminal/session_log.dart';
+import '../vault/models.dart' show HostTint;
 import 'autocomplete.dart';
 import 'file_browser.dart';
+import 'host_os.dart';
+import 'serial.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 
@@ -20,19 +24,45 @@ enum SessionState { connecting, connected, closed }
 /// exists before the connection, so the tab can show progress and errors.
 class TerminalSession extends ChangeNotifier {
   /// [scrollback] is how many lines stay above the screen.
-  TerminalSession(this.target, {int scrollback = 10000}) {
-    terminal = Terminal(maxLines: scrollback);
+  /// [openSerial] opens a serial target's port.
+  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort}) {
+    terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
+    line.onEnter = _entered;
   }
 
   final ConnectionTarget target;
+  final SerialOpener openSerial;
   late final Terminal terminal;
+  late final _KeyboardTerminal _keyboard;
+
+  /// Told what the user types or pastes here (not what the app sends, such
+  /// as a saved password), to send it to other sessions too.
+  void Function(String data)? onTyped;
   late final TerminalController controller;
 
   SessionState state = SessionState.connecting;
 
   /// A name the user gave the tab; null shows the connection label.
   String? title;
+
+  /// The saved host's name, when it came from one.
+  String? hostName;
+
+  /// The saved host's system and colour, for its mark on the tab.
+  HostOs? os;
+  HostTint? tint;
+
+  /// Told the system the server runs, read once after connecting when set
+  /// (for a host whose system is not known yet).
+  void Function(HostOs os)? onOsDetected;
+
+  /// What the tab is called: the user's name for it, else the host's,
+  /// else the address.
+  String get displayName => title ?? hostName ?? target.label;
+
+  /// Whether [displayName] is the address, which reads left to right.
+  bool get namedByAddress => title == null && hostName == null;
 
   /// The server's own command history, for suggestions; read over a
   /// separate exec channel after connecting, and never stored.
@@ -43,6 +73,19 @@ class TerminalSession extends ChangeNotifier {
 
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
+
+  /// The commands run in this session, oldest first, each once; in memory
+  /// only. What is typed at a password prompt is not one.
+  final commands = <String>[];
+
+  void _entered(String typed) {
+    final command = typed.trim();
+    if (command.isEmpty || atPasswordPrompt) return;
+    commands
+      ..remove(command)
+      ..add(command);
+    if (commands.length > 200) commands.removeAt(0);
+  }
 
   /// The cursor's line asks for a password.
   bool atPasswordPrompt = false;
@@ -55,12 +98,36 @@ class TerminalSession extends ChangeNotifier {
 
   ConnectProblem? problem;
 
+  /// The session reached the shell once: a later end is a drop, not a
+  /// failure to connect.
+  bool wasConnected = false;
+
+  /// Which automatic reconnection this session is (0 for the first try).
+  int reconnectAttempt = 0;
+
+  SSHSession? _shell;
+
   /// The jump host [problem] happened at, when not the target itself.
   String? problemVia;
 
   SSHClient? _client;
   _Link? _link;
+
+  /// Where the output is saved, when the user turned logs on.
+  SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
+
+  /// The session's bytes as text, in the host's charset.
+  Stream<String> _decode(Stream<List<int>> bytes) => switch (target.charset) {
+    TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
+    TerminalCharset.latin1 => bytes.map(latin1.decode),
+  };
+
+  /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
+  Uint8List _encode(String text) => switch (target.charset) {
+    TerminalCharset.utf8 => utf8.encode(text),
+    TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
+  };
 
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
@@ -72,14 +139,16 @@ class TerminalSession extends ChangeNotifier {
         ConnectionProtocol.ssh => await _openSsh(connector, promptHostKey),
         ConnectionProtocol.telnet => await _openTelnet(connector, promptHostKey),
         ConnectionProtocol.local => _openLocal(),
+        ConnectionProtocol.serial => _openSerial(),
       };
       _link = link;
 
       // Streams can split a multi-byte character; the decoders keep the
       // partial bytes until the rest arrives.
       _subscriptions.add(
-        link.output.transform(const Utf8Decoder(allowMalformed: true)).listen((data) {
+        _decode(link.output).listen((data) {
           terminal.write(data);
+          log?.add(data);
           _checkPrompt();
         }),
       );
@@ -88,20 +157,31 @@ class TerminalSession extends ChangeNotifier {
         userActivity.ping();
         line.feed(data);
         if (autocomplete) notifyListeners();
-        link.write(utf8.encode(applyCtrl(data)));
+        final input = applyCtrl(data);
+        link.write(_encode(input));
+        if (_keyboard.typing) onTyped?.call(input);
       };
       terminal.onResize = (width, height, pixelWidth, pixelHeight) =>
           link.resize(width, height, pixelWidth, pixelHeight);
 
       state = SessionState.connected;
+      wasConnected = true;
       notifyListeners();
       final client = _client;
       if (autocomplete && client != null) unawaited(_loadHistory(client));
+      if (onOsDetected != null && client != null) unawaited(_detectOs(client));
       final startup = target.startupCommand;
       if (startup != null && startup.trim().isNotEmpty) run(startup);
 
       await link.done;
-      _close(null);
+      // A shell that ends without an exit status or signal did not exit:
+      // the connection dropped.
+      // A serial line ends on its own only when the device goes away.
+      final shell = _shell;
+      final dropped = shell != null
+          ? shell.exitCode == null && shell.exitSignal == null
+          : target.protocol == ConnectionProtocol.serial;
+      _close(dropped ? ConnectProblem.disconnected : null);
     } on ConnectException catch (e) {
       problemVia = e.via;
       _close(e.problem);
@@ -111,10 +191,15 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<_Link> _openSsh(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    final client = await connector.connect(target, promptHostKey: promptHostKey);
+    // The banner shows before the shell, as with OpenSSH.
+    final client = await connector.connect(
+      target,
+      promptHostKey: promptHostKey,
+      onBanner: (banner) => terminal.write(bannerText(banner)),
+    );
     _client = client;
-    final shell = await client.shell(
-      pty: SSHPtyConfig(type: 'xterm-256color', width: terminal.viewWidth, height: terminal.viewHeight),
+    final shell = _shell = await client.shell(
+      pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
       environment: target.environment.isEmpty ? null : target.environment,
     );
     return _Link(
@@ -152,9 +237,26 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
+  _Link _openSerial() {
+    final line = openSerial(target.host, target.port);
+    return _Link(
+      output: line.output.cast<List<int>>(),
+      write: line.write,
+      // A serial line has no window size to tell.
+      resize: (_, _, _, _) {},
+      done: line.done,
+      close: line.close,
+    );
+  }
+
   Future<_Link> _openTelnet(SshConnector connector, HostKeyPrompt promptHostKey) async {
     final socket = await connector.openSocket(target, promptHostKey: promptHostKey);
-    final telnet = TelnetChannel(socket, width: terminal.viewWidth, height: terminal.viewHeight);
+    final telnet = TelnetChannel(
+      socket,
+      terminalType: target.terminalType.toUpperCase(),
+      width: terminal.viewWidth,
+      height: terminal.viewHeight,
+    );
     return _Link(
       output: telnet.output.cast<List<int>>(),
       write: telnet.write,
@@ -204,6 +306,19 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _detectOs(SSHClient client) async {
+    try {
+      final out = await client.run(osCommand, stderr: false).timeout(const Duration(seconds: 8));
+      final found = parseOs(utf8.decode(out, allowMalformed: true));
+      if (found == null) return;
+      os = found;
+      onOsDetected?.call(found);
+      notifyListeners();
+    } catch (_) {
+      // A server that refuses exec channels keeps the plain mark.
+    }
+  }
+
   void _checkPrompt() {
     final buffer = terminal.buffer;
     final y = buffer.absoluteCursorY;
@@ -217,7 +332,16 @@ class TerminalSession extends ChangeNotifier {
   /// Completes the typed line with [command], without running it.
   void complete(String command) {
     if (state != SessionState.connected) return;
-    terminal.textInput(completionInput(line.line ?? '', command));
+    _keyboard.fromApp(() => terminal.textInput(completionInput(line.line ?? '', command)));
+  }
+
+  /// Takes [data] as if typed here: what another session broadcast.
+  void receive(String data) {
+    final link = _link;
+    if (state != SessionState.connected || link == null) return;
+    userActivity.ping();
+    line.feed(data);
+    link.write(_encode(data));
   }
 
   /// Answers a password prompt with the password this session signed in
@@ -225,7 +349,7 @@ class TerminalSession extends ChangeNotifier {
   void fillPassword() {
     final password = target.password;
     if (state != SessionState.connected || password == null || !atPasswordPrompt) return;
-    terminal.textInput('$password\r');
+    _keyboard.fromApp(() => terminal.textInput('$password\r'));
     atPasswordPrompt = false;
     notifyListeners();
   }
@@ -238,7 +362,7 @@ class TerminalSession extends ChangeNotifier {
       lines.removeLast();
     }
     if (lines.isEmpty) return;
-    terminal.textInput('${lines.join('\r')}\r');
+    _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
   }
 
   /// Text typed or pasted by the user, sent as if from the keyboard.
@@ -254,6 +378,7 @@ class TerminalSession extends ChangeNotifier {
 
   void _close(ConnectProblem? why) {
     if (state == SessionState.closed) return;
+    unawaited(log?.close());
     problem = why;
     state = SessionState.closed;
     terminal.onOutput = null;
@@ -263,6 +388,8 @@ class TerminalSession extends ChangeNotifier {
 
   /// Ends the session and releases the connection.
   void disconnect() {
+    // Closed here on purpose: not a drop.
+    _shell = null;
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
@@ -293,4 +420,49 @@ class _Link {
   final void Function(int width, int height, int pixelWidth, int pixelHeight) resize;
   final Future<void> done;
   final void Function() close;
+}
+
+/// A terminal that knows whether its input comes from the keyboard: typed
+/// or pasted by the user, not the terminal's own replies to the program
+/// (cursor position, mouse reports) or text the app sends.
+class _KeyboardTerminal extends Terminal {
+  _KeyboardTerminal({super.maxLines});
+
+  bool _app = false;
+  var _depth = 0;
+
+  /// Input is being given by the user right now.
+  bool get typing => _depth > 0 && !_app;
+
+  T _typed<T>(T Function() input) {
+    _depth++;
+    try {
+      return input();
+    } finally {
+      _depth--;
+    }
+  }
+
+  void fromApp(void Function() input) {
+    _app = true;
+    try {
+      input();
+    } finally {
+      _app = false;
+    }
+  }
+
+  @override
+  bool keyInput(TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) =>
+      _typed(() => super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl));
+
+  @override
+  bool charInput(int charCode, {bool alt = false, bool ctrl = false}) =>
+      _typed(() => super.charInput(charCode, alt: alt, ctrl: ctrl));
+
+  @override
+  void textInput(String text) => _typed(() => super.textInput(text));
+
+  @override
+  void paste(String text) => _typed(() => super.paste(text));
 }

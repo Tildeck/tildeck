@@ -20,6 +20,7 @@ import 'package:tildeck/local/local_browser.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/vault/password_rules.dart';
+import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/proxy.dart';
@@ -29,6 +30,7 @@ import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/sync/recovery_key.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/connect_form.dart';
 import 'package:tildeck/ui/file_editor_page.dart';
@@ -53,6 +55,7 @@ import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_certificates.dart';
 import 'fake_sync_server.dart';
+import 'test_secrets.dart';
 
 Future<void> loadFonts() async {
   Future<void> load(String family, List<String> files) async {
@@ -139,13 +142,22 @@ final sampleCertificate = certificateFor(
   before: 1893456000,
 );
 
+/// The recovery key the recovery screens show in these images. Deliberately
+/// invalid display data: the app's decoder refuses it (its padding bits are
+/// not zero), so it is no one's recovery key and opens nothing. A test below
+/// keeps it that way.
+const sampleRecoveryKey = 'K7QD-2M9X-VH4T-8RWC-ZP3N-6YJB-F1GE-5SAK-0T8M-QW2D-HX7C-9VNR-4BJP-E6F';
+
+/// The master password of [sampleVault], new for each run.
+final sampleMasterPassword = testSecret();
+
 /// A vault with sample hosts in two groups, unlocked or locked.
 Future<Vault> sampleVault({required bool unlocked}) async {
   final dir = await Directory.systemTemp.createTemp('tildeck-golden');
   final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
   await vault.load();
-  await vault.create('orange-kettle-winter-42');
-  const key = KeyEntry(id: 'k1', name: 'Laptop Ed25519', privateKey: 'x');
+  await vault.create(sampleMasterPassword);
+  final key = KeyEntry(id: 'k1', name: 'Laptop Ed25519', privateKey: testSecret());
   await vault.put(key);
   for (final h in const [
     HostEntry(
@@ -157,6 +169,7 @@ Future<Vault> sampleVault({required bool unlocked}) async {
       auth: HostAuth.key,
       keyId: 'k1',
       tags: ['nginx', 'eu-west'],
+      os: HostOs.ubuntu,
     ),
     HostEntry(
       id: 'h2',
@@ -166,8 +179,17 @@ Future<Vault> sampleVault({required bool unlocked}) async {
       port: 2222,
       username: 'postgres',
       jumpHostId: 'h1',
+      os: HostOs.debian,
     ),
-    HostEntry(id: 'h3', name: 'Home server', group: 'Home', host: '192.168.1.20', username: 'shlomi'),
+    HostEntry(
+      id: 'h3',
+      name: 'Home server',
+      group: 'Home',
+      host: '192.168.1.20',
+      username: 'shlomi',
+      os: HostOs.alpine,
+      tint: HostTint.amber,
+    ),
     HostEntry(id: 'h4', name: 'Build box', host: 'ci.example.com', username: 'runner'),
   ]) {
     await vault.put(h);
@@ -246,7 +268,11 @@ class SampleBrowser extends FileBrowser {
       ),
     ];
     transfers
-      ..add(Transfer('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000)..done = 13000000)
+      ..add(
+        Transfer('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000)
+          ..done = 13000000
+          ..state = TransferState.running,
+      )
       ..add(
         Transfer('deploy.log', TransferDirection.download, 48213)
           ..done = 48213
@@ -283,6 +309,10 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   setUpAll(loadFonts);
+
+  test('the sample recovery key is not a valid recovery key', () async {
+    expect(RecoveryKeyCodec(await VaultCrypto.load()).decode(sampleRecoveryKey), isNull);
+  });
 
   for (final locale in ['en', 'he']) {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -411,10 +441,7 @@ void main() {
           Scaffold(
             body: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: RecoveryKeyView(
-                recoveryKey: 'K7QD-2M9X-VH4T-8RWC-ZP3N-6YJB-F1GE-5SAK-0T8M-QW2D-HX7C-9VNR-4BJP-E6F',
-                onDone: () {},
-              ),
+              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}),
             ),
           ),
         ),
@@ -425,20 +452,21 @@ void main() {
 
     testWidgets('sync signed in $locale ${mode.name}', (tester) async {
       phone(tester);
-      final server = FakeSyncServer()
+      final server = FakeSyncServer();
+      server
         ..account = {'email': 'shlomi@example.com'}
-        ..devices['me'] = {'id': 'me', 'name': 'Office PC', 'status': 'active', 'token': 'token-a'}
-        ..devices['laptop'] = {'id': 'laptop', 'name': 'Travel laptop', 'status': 'active', 'token': 'token-l'}
-        ..devices['phone'] = {'id': 'phone', 'name': 'Pixel 9', 'status': 'pending', 'token': 'token-p'};
+        ..devices['me'] = {'id': 'me', 'name': 'Office PC', 'status': 'active', 'token': server.tokenA}
+        ..devices['laptop'] = {'id': 'laptop', 'name': 'Travel laptop', 'status': 'active', 'token': testSecret()}
+        ..devices['phone'] = {'id': 'phone', 'name': 'Pixel 9', 'status': 'pending', 'token': testSecret()};
       final services = (await tester.runAsync(() async {
         final vault = await sampleVault(unlocked: true);
         await vault.setAccount(
-          const SyncAccount(
+          SyncAccount(
             server: 'https://sync.example.com',
             email: 'shlomi@example.com',
             deviceId: 'me',
             deviceName: 'Office PC',
-            token: 'token-a',
+            token: server.tokenA,
           ),
         );
         return syncServices(vault, server);
@@ -465,10 +493,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('recoverAddress')), 'https://sync.example.com');
       await tester.enterText(find.byKey(const ValueKey('recoverEmail')), 'shlomi@example.com');
-      await tester.enterText(
-        find.byKey(const ValueKey('recoverKey')),
-        'K7QD-2M9X-VH4T-8RWC-ZP3N-6YJB-F1GE-5SAK-0T8M-QW2D-HX7C-9VNR-4BJP-E6F',
-      );
+      await tester.enterText(find.byKey(const ValueKey('recoverKey')), sampleRecoveryKey);
       // The default device name is the machine's: fixed here for a stable image.
       await tester.enterText(find.byKey(const ValueKey('recoverDeviceName')), 'Office PC');
       await tester.pumpAndSettle();
@@ -540,14 +565,15 @@ void main() {
           ),
         );
         await v.put(
-          const ProxyEntry(
+          ProxyEntry(
             id: 'p1',
             name: 'Office proxy',
             kind: ProxyKind.http,
             host: 'proxy.office.example.com',
             port: 3128,
             username: 'shlomi',
-            password: 'x',
+            // One character, as the image shows it masked: one dot.
+            password: testSecretLetter(),
           ),
         );
         return v;
@@ -645,7 +671,7 @@ void main() {
           KeyEntry(
             id: 'k1',
             name: 'Laptop Ed25519',
-            privateKey: 'x',
+            privateKey: testSecret(),
             keyType: 'ssh-ed25519',
             fingerprint: 'SHA256:3kDbQ0yq8pZs1m8o5kqf2m5bN7r0A9dEo6wQz1cX4sY',
             publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ laptop',
@@ -653,10 +679,10 @@ void main() {
           ),
         );
         await v.put(
-          const KeyEntry(
+          KeyEntry(
             id: 'k2',
             name: 'Old servers',
-            privateKey: 'x',
+            privateKey: testSecret(),
             keyType: 'ssh-rsa',
             fingerprint: 'SHA256:Vt9QwLr2bH6cN1xZs0pK4yF8mE3uJ7aG5dR2oW9nT1k',
             publicKey: 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQ old',
@@ -685,6 +711,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agentForwarding')), findsNothing, reason: 'SSH only');
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/telnet_host_${locale}_${mode.name}.png'));
+    });
+
+    testWidgets('serial host $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+      const console = HostEntry(
+        id: 's1',
+        name: 'Lab router console',
+        group: 'Network',
+        host: 'COM3',
+        port: 9600,
+        username: '',
+        protocol: ConnectionProtocol.serial,
+      );
+      await tester.pumpWidget(screen(locale, mode, HostEditorPage(vault: vault, host: console)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jumpHost')), findsNothing, reason: 'a local port');
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/serial_host_${locale}_${mode.name}.png'));
     });
 
     testWidgets('settings on the desktop $locale ${mode.name}', (tester) async {
@@ -734,7 +778,7 @@ void main() {
       final vault = (await tester.runAsync(() async {
         final v = await sampleVault(unlocked: true);
         await v.put(IdentityEntry(id: 'i1', name: 'Deploy', username: 'deploy', keyId: v.keys.first.id));
-        await v.put(const IdentityEntry(id: 'i2', name: 'Admin', username: 'admin', password: 'secret'));
+        await v.put(IdentityEntry(id: 'i2', name: 'Admin', username: 'admin', password: testSecret()));
         await v.put(const IdentityEntry(id: 'i3', name: 'Backup', username: 'backup'));
         return v;
       }))!;
@@ -811,12 +855,13 @@ void main() {
     testWidgets('waiting for approval $locale ${mode.name}', (tester) async {
       phone(tester);
       final server = FakeSyncServer();
+      final password = sampleMasterPassword;
       final pending = (await tester.runAsync(() async {
         final first = syncServices(await sampleVault(unlocked: true), server);
         await first.accounts.register(
           address: 'https://sync.example.com',
           email: 'shlomi@example.com',
-          password: 'orange-kettle-winter-42',
+          password: password,
           locale: 'en',
           deviceName: 'Office PC',
         );
@@ -827,7 +872,7 @@ void main() {
         return syncServices(empty, server).accounts.signIn(
           address: 'https://sync.example.com',
           email: 'shlomi@example.com',
-          password: 'orange-kettle-winter-42',
+          password: password,
           deviceName: 'Pixel 9',
         );
       }))!;
@@ -918,6 +963,86 @@ void main() {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/forward_editor_${locale}_${mode.name}.png'),
+      );
+    });
+  }
+
+  // The looks to choose from, on the main screen.
+  for (final (palette, locale, mode) in [
+    (ThemePalette.midnight, 'he', ThemeMode.dark),
+    (ThemePalette.midnight, 'en', ThemeMode.light),
+    (ThemePalette.daylight, 'he', ThemeMode.light),
+    (ThemePalette.daylight, 'en', ThemeMode.dark),
+  ]) {
+    testWidgets('desktop hosts in ${palette.name} $locale ${mode.name}', (tester) async {
+      desktop(tester);
+      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+      await tester.pumpWidget(
+        TildeckApp(
+          vault: vault,
+          commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
+          checker: ServerChecker(client: readyServer),
+          connector: SshConnector(knownHosts: MemoryKnownHosts()),
+          showKeyBar: false,
+          settings: DeviceSettingsStore(
+            initial: DeviceSettings(locale: Locale(locale), themeMode: mode, palette: palette),
+          ),
+        ),
+      );
+      await settle(tester);
+      await expectLater(
+        find.byType(TildeckApp),
+        matchesGoldenFile('goldens/desktop_hosts_${palette.name}_${locale}_${mode.name}.png'),
+      );
+    });
+  }
+
+  testWidgets('the look is chosen in the general settings', (tester) async {
+    desktop(tester);
+    final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+    final store = DeviceSettingsStore();
+    final page = SettingsPage(
+      vault: vault,
+      settings: store,
+      sync: syncServices(vault, FakeSyncServer()),
+      initial: SettingsCategory.general,
+    );
+    await tester.pumpWidget(screen('he', ThemeMode.light, page));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('palette-midnight')));
+    await tester.tap(find.byKey(const ValueKey('palette-midnight')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/settings_look_he_light.png'));
+  });
+
+  // Sessions on the desktop: browser tabs, the bar beside them, and the
+  // terminal's status line. Nothing listens on port 1, so both show their
+  // dropped state and its banner.
+  for (final (locale, mode) in [('en', ThemeMode.dark), ('he', ThemeMode.light)]) {
+    testWidgets('desktop sessions $locale ${mode.name}', (tester) async {
+      desktop(tester);
+      final vault = (await tester.runAsync(() async {
+        final v = await sampleVault(unlocked: true);
+        for (final (id, name, os) in [('s1', 'Web 01', HostOs.ubuntu), ('s2', 'Database', HostOs.fedora)]) {
+          await v.put(
+            HostEntry(id: id, name: name, host: '127.0.0.1', port: 1, username: 'ops', password: testSecret(), os: os),
+          );
+        }
+        return v;
+      }))!;
+      await tester.pumpWidget(app(vault, locale, mode));
+      await settle(tester);
+      for (final id in ['s1', 's2']) {
+        await tester.tap(find.byKey(ValueKey('host-$id')));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('nav-hosts')));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('tab-0')));
+      await settle(tester);
+      await expectLater(
+        find.byType(TildeckApp),
+        matchesGoldenFile('goldens/desktop_sessions_${locale}_${mode.name}.png'),
       );
     });
   }

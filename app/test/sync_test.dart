@@ -11,8 +11,9 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
+import 'test_secrets.dart';
 
-const password = 'orange-kettle-winter-42';
+final password = testSecret();
 const address = 'https://sync.example.test';
 
 late Directory dir;
@@ -55,11 +56,11 @@ SyncEngine engineFor(Vault vault) => SyncEngine(
 Vault vaultAt(String name, Clock clock) =>
     Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'), clock: clock.call);
 
-SyncAccount accountFor(String token) => SyncAccount(
+SyncAccount accountFor(String token, String deviceName) => SyncAccount(
   server: address,
   email: 'user@example.test',
   deviceId: VaultCrypto.newId(),
-  deviceName: token,
+  deviceName: deviceName,
   token: token,
 );
 
@@ -69,7 +70,7 @@ Future<Device> firstDevice() async {
   final vault = vaultAt('a', clock);
   await vault.load();
   await vault.create(password);
-  await vault.setAccount(accountFor('token-a'));
+  await vault.setAccount(accountFor(server.tokenA, 'a'));
   return Device('a', vault, clock, engineFor(vault));
 }
 
@@ -88,7 +89,7 @@ Future<Device> secondDevice(Device first) async {
     kdf: first.vault.kdf,
     wrapPw: first.vault.wrapPw,
     vaultKey: vaultKey,
-    account: accountFor('token-b'),
+    account: accountFor(server.tokenB, 'b'),
   );
   return Device('b', vault, clock, engineFor(vault));
 }
@@ -115,7 +116,8 @@ void main() {
     final a = await firstDevice();
     final hostId = a.vault.newId(), keyId = a.vault.newId();
     await a.vault.put(host(hostId, 'Database'));
-    await a.vault.put(KeyEntry(id: keyId, name: 'Laptop', privateKey: 'secret'));
+    final keyMaterial = testSecret();
+    await a.vault.put(KeyEntry(id: keyId, name: 'Laptop', privateKey: keyMaterial));
     await a.sync();
     expect(a.vault.dirtyRecords, isEmpty);
     expect(a.engine.problem, isNull);
@@ -123,7 +125,7 @@ void main() {
     final b = await secondDevice(a);
     await b.sync();
     expect(b.vault.hosts.single.name, 'Database');
-    expect(b.vault.keys.single.privateKey, 'secret');
+    expect(b.vault.keys.single.privateKey == keyMaterial, isTrue, reason: 'the private key');
 
     await b.vault.put(host(hostId, 'Primary database'));
     await b.vault.delete(keyId);
@@ -132,7 +134,43 @@ void main() {
     expect(a.vault.hosts.single.name, 'Primary database');
     expect(a.vault.keys, isEmpty);
     expect(server.records[keyId]!['deleted'], isTrue, reason: 'a deletion is kept as a tombstone');
-    expect(server.records[keyId]!['ct'], isNull);
+    expect(server.records[keyId]!['ct'], isNotNull, reason: 'with its marker, which a.vault checked');
+  });
+
+  test('a deletion from the server alone deletes nothing: without a marker, or with one that does not open', () async {
+    final a = await firstDevice();
+    final first = a.vault.newId(), second = a.vault.newId(), never = a.vault.newId();
+    await a.vault.put(host(first, 'Database'));
+    await a.vault.put(host(second, 'Web'));
+    await a.sync();
+    final b = await secondDevice(a);
+    await b.sync();
+    expect(b.vault.hosts, hasLength(2));
+
+    // The server makes tombstones up: one bare, one with a marker taken from
+    // another record (it opens with the vault key, but not for this record).
+    final borrowed = server.records[second]!;
+    server.records[first] = {
+      'id': first,
+      'version': 2,
+      'deleted': true,
+      'nonce': null,
+      'ct': null,
+      'revision': ++server.revision,
+    };
+    server.records[second] = {...borrowed, 'version': 2, 'deleted': true, 'revision': ++server.revision};
+    // And one for a record no device has: nothing to delete, taken as it is.
+    server.records[never] = {
+      'id': never,
+      'version': 1,
+      'deleted': true,
+      'nonce': null,
+      'ct': null,
+      'revision': ++server.revision,
+    };
+    await b.sync();
+    expect(b.vault.hosts.map((h) => h.name).toSet(), {'Database', 'Web'});
+    expect(b.vault.damaged.toSet(), {first, second});
   });
 
   test('the server never receives plaintext', () async {
@@ -232,7 +270,7 @@ void main() {
     await reopened.load();
     await reopened.unlock(password);
     await reopened.put(host(id, 'v2'));
-    await reopened.setAccount(accountFor('token-a'));
+    await reopened.setAccount(accountFor(server.tokenA, 'a'));
     expect(reopened.dirtyRecords.single.version, 2);
 
     await engineFor(reopened).sync();
@@ -259,7 +297,7 @@ void main() {
     await old.load();
     expect(await old.unlock(password), isTrue);
     expect(old.cursor, 0);
-    expect(old.account, isNull);
+    expect(old.account == null, isTrue, reason: 'no account');
     expect(old.dirtyRecords.map((r) => r.id), [id]);
     expect(old.hosts.single.name, 'Old');
   });
@@ -301,7 +339,7 @@ void main() {
     expect(b.vault.hosts.single.name, 'v2');
   });
 
-  test('a server restored from a backup still takes the next change', () async {
+  test('a server that went back is reported; the change waits until the user uploads again', () async {
     final a = await firstDevice();
     final id = a.vault.newId();
     for (final name in ['v1', 'v2', 'v3']) {
@@ -315,11 +353,32 @@ void main() {
     a.clock.tick();
     await a.vault.put(host(id, 'after restore'));
     await a.sync();
+    expect(a.engine.problem, SyncProblem.serverBehind);
+    expect(a.vault.dirtyRecords, hasLength(1), reason: 'the change waits');
+    expect(server.records[id]!['version'], 1, reason: 'nothing re-encrypted for the old version');
+
+    // The user knows it was restored from a backup.
+    await a.vault.uploadAgain();
+    await a.sync();
+    expect(a.engine.problem, isNull);
     expect(a.vault.dirtyRecords, isEmpty);
     expect(server.records[id]!['version'], 2);
     final b = await secondDevice(a);
     await b.sync();
     expect(b.vault.hosts.single.name, 'after restore');
+  });
+
+  test('a server that says it never had a record it accepted is reported too', () async {
+    final a = await firstDevice();
+    final id = a.vault.newId();
+    await a.vault.put(host(id, 'Database'));
+    await a.sync();
+    server.records.remove(id);
+    a.clock.tick();
+    await a.vault.put(host(id, 'Database 2'));
+    await a.sync();
+    expect(a.engine.problem, SyncProblem.serverBehind);
+    expect(server.records.containsKey(id), isFalse);
   });
 
   test('pushes stay within the server limits on count and size', () {
@@ -356,11 +415,11 @@ void main() {
     expect(a.vault.dirtyRecords, hasLength(1));
 
     server.refuse = null;
-    server.tokens.remove('token-a');
+    server.tokens.remove(server.tokenA);
     await a.sync();
     expect(a.engine.problem, SyncProblem.signedOut);
 
-    server.tokens.add('token-a');
+    server.tokens.add(server.tokenA);
     await a.sync();
     expect(a.engine.problem, isNull);
     expect(a.vault.dirtyRecords, isEmpty);
@@ -368,12 +427,12 @@ void main() {
 
   test('the device token is sealed in the vault file and returns on unlock', () async {
     final a = await firstDevice();
-    expect(a.file.readAsStringSync().contains('token-a'), isFalse);
+    expect(a.file.readAsStringSync().contains(server.tokenA), isFalse, reason: 'the device token');
     expect(a.file.readAsStringSync().contains('user@example.test'), isFalse);
     a.vault.lock();
-    expect(a.vault.account, isNull);
+    expect(a.vault.account == null, isTrue, reason: 'no account');
     await a.vault.unlock(password);
-    expect(a.vault.account!.token, 'token-a');
+    expect(a.vault.account!.token == server.tokenA, isTrue, reason: 'the device token');
   });
 
   test('recovery keys: written with a checksum, forgiving of case and look-alike letters', () async {
@@ -381,23 +440,23 @@ void main() {
     final codec = RecoveryKeyCodec(crypto);
     final key = crypto.newRecoveryKey();
     final written = codec.encode(key);
-    expect(written.replaceAll('-', ''), hasLength(RecoveryKeyCodec.length));
-    expect(written.split('-').first, hasLength(4));
-    expect(codec.decode(written), key);
-    expect(codec.decode(written.toLowerCase().replaceAll('-', ' ')), key);
-    expect(codec.decode(written.replaceAll('0', 'O').replaceAll('1', 'I')), key);
+    expect(written.replaceAll('-', '').length, RecoveryKeyCodec.length);
+    expect(written.split('-').first.length, 4);
+    expect(sameValues(codec.decode(written), key), isTrue, reason: 'read back');
+    expect(sameValues(codec.decode(written.toLowerCase().replaceAll('-', ' ')), key), isTrue, reason: 'any case');
+    expect(sameValues(codec.decode(written.replaceAll('0', 'O').replaceAll('1', 'I')), key), isTrue, reason: 'O and I');
 
     // One wrong character is caught before any network request.
     final chars = written.split('');
     final i = chars.indexWhere((c) => c != '-');
     chars[i] = chars[i] == 'A' ? 'B' : 'A';
-    expect(codec.decode(chars.join()), isNull);
-    expect(codec.decode(written.substring(0, written.length - 1)), isNull);
-    expect(codec.decode('${written}U'), isNull);
+    expect(codec.decode(chars.join()) == null, isTrue, reason: 'refused');
+    expect(codec.decode(written.substring(0, written.length - 1)) == null, isTrue, reason: 'refused');
+    expect(codec.decode('${written}U') == null, isTrue, reason: 'refused');
 
     final keys = crypto.recoveryKeys(Uint8List.fromList(key));
     final again = crypto.recoveryKeys(codec.decode(written)!);
-    expect(keys.authKey.extractBytes(), again.authKey.extractBytes());
-    expect(keys.authKey.extractBytes(), isNot(keys.wrapKey.extractBytes()));
+    expect(sameValues(keys.authKey.extractBytes(), again.authKey.extractBytes()), isTrue, reason: 'the same auth key');
+    expect(sameValues(keys.authKey.extractBytes(), keys.wrapKey.extractBytes()), isFalse, reason: 'two different keys');
   });
 }

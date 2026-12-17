@@ -1,10 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
+import '../terminal/keyword_highlighter.dart';
+import '../terminal/session_log.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -12,13 +15,14 @@ import '../vault/biometric_unlock.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
+import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'desktop_sidebar.dart';
 import 'password_pages.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
-enum SettingsCategory { general, terminal, security, password, account, shortcuts }
+enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts }
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -71,6 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.security => t.settingsSecurity,
     SettingsCategory.password => t.navMasterPassword,
     SettingsCategory.account => t.settingsAccount,
+    SettingsCategory.backup => t.settingsBackup,
     SettingsCategory.shortcuts => t.keyboardShortcuts,
   };
 
@@ -80,6 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.security => Icons.shield_outlined,
     SettingsCategory.password => Icons.password_rounded,
     SettingsCategory.account => Icons.cloud_sync_outlined,
+    SettingsCategory.backup => Icons.save_alt_rounded,
     SettingsCategory.shortcuts => Icons.keyboard_outlined,
   };
 
@@ -107,6 +113,19 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
+    SettingsCategory.backup => Scaffold(
+      appBar: AppBar(title: Text(_title(AppLocalizations.of(context), c))),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            children: [BackupPanel(vault: widget.vault)],
+          ),
+        ),
+      ),
+    ),
     SettingsCategory.shortcuts => Scaffold(
       appBar: AppBar(title: Text(_title(AppLocalizations.of(context), c))),
       body: const Align(
@@ -219,7 +238,12 @@ class SettingsDraft extends ChangeNotifier {
       a.cursorStyle == b.cursorStyle &&
       a.bell == b.bell &&
       a.scrollback == b.scrollback &&
-      a.copyOnSelect == b.copyOnSelect;
+      a.copyOnSelect == b.copyOnSelect &&
+      a.autoReconnect == b.autoReconnect &&
+      a.highlight == b.highlight &&
+      listEquals(a.highlightErrors, b.highlightErrors) &&
+      listEquals(a.highlightWarnings, b.highlightWarnings) &&
+      listEquals(a.highlightSuccess, b.highlightSuccess);
 
   /// A change stored elsewhere (another device, through sync) shows here,
   /// unless something is being edited.
@@ -430,7 +454,132 @@ class _GeneralSettings extends StatelessWidget {
           selected: {device.themeMode},
           onSelectionChanged: (v) => draft.setDevice(device.copyWith(themeMode: v.single)),
         ),
+        _Label(t.settingsLook, t.thisDeviceOnly),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final (palette, name) in [
+              (ThemePalette.tildeck, t.paletteTildeck),
+              (ThemePalette.midnight, t.paletteMidnight),
+              (ThemePalette.daylight, t.paletteDaylight),
+            ])
+              _PaletteChoice(
+                palette: palette,
+                name: name,
+                selected: device.palette == palette,
+                onTap: () => draft.setDevice(device.copyWith(palette: palette)),
+              ),
+          ],
+        ),
       ],
+    );
+  }
+}
+
+/// One look to choose: a small picture of it, light beside dark.
+class _PaletteChoice extends StatelessWidget {
+  const _PaletteChoice({required this.palette, required this.name, required this.selected, required this.onTap});
+
+  final ThemePalette palette;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget sample(Brightness brightness) {
+      final p = TildeckColors.of(palette, brightness);
+      return Expanded(
+        child: Container(
+          color: p.page,
+          child: Row(
+            children: [
+              Container(width: 18, color: p.desk),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        height: 8,
+                        decoration: BoxDecoration(color: p.brand, borderRadius: BorderRadius.circular(3)),
+                      ),
+                      const SizedBox(height: 5),
+                      Container(
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: p.raised,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: p.line),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: p.raised,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: p.line),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: name,
+      child: InkWell(
+        key: ValueKey('palette-${palette.name}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 176,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: selected ? c.brand : c.line, width: selected ? 2 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  height: 72,
+                  // The light side, then the dark: in that order in either direction.
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Row(children: [sample(Brightness.light), sample(Brightness.dark)]),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    if (selected) Icon(Icons.check_circle_rounded, size: 18, color: c.brand),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -568,6 +717,89 @@ class _TerminalSettings extends StatelessWidget {
           onChanged: (v) => draft.setPrefs(prefs.copyWith(copyOnSelect: v)),
           title: Text(t.copyOnSelectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.copyOnSelectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (!Platform.isAndroid && !Platform.isIOS) ...[
+          SwitchListTile(
+            key: const ValueKey('sessionLogs'),
+            contentPadding: EdgeInsets.zero,
+            value: draft.device.sessionLogs,
+            onChanged: (v) => draft.setDevice(draft.device.copyWith(sessionLogs: v)),
+            title: Text(t.sessionLogsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.sessionLogsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          if (Platform.isWindows)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('openSessionLogs'),
+                icon: const Icon(Icons.folder_open_rounded),
+                label: Text(t.openSessionLogs),
+                onPressed: () async {
+                  final dir = await sessionLogsDirectory();
+                  await dir.create(recursive: true);
+                  await Process.run('explorer', [dir.path]);
+                },
+              ),
+            ),
+        ],
+        SwitchListTile(
+          key: const ValueKey('highlightSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.highlight ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(highlight: v)),
+          title: Text(t.highlightLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.highlightHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (prefs.highlight ?? true)
+          for (final (key, label, color, words, set) in [
+            (
+              'highlightErrors',
+              t.highlightErrors,
+              KeywordRules.errorColor,
+              prefs.highlightErrors ?? KeywordRules.defaultErrors,
+              (List<String> v) => prefs.copyWith(highlightErrors: v),
+            ),
+            (
+              'highlightWarnings',
+              t.highlightWarnings,
+              KeywordRules.warningColor,
+              prefs.highlightWarnings ?? KeywordRules.defaultWarnings,
+              (List<String> v) => prefs.copyWith(highlightWarnings: v),
+            ),
+            (
+              'highlightSuccess',
+              t.highlightSuccess,
+              KeywordRules.successColor,
+              prefs.highlightSuccess ?? KeywordRules.defaultSuccess,
+              (List<String> v) => prefs.copyWith(highlightSuccess: v),
+            ),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: TextFormField(
+                key: ValueKey(key),
+                initialValue: words.join(', '),
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: label,
+                  isDense: true,
+                  prefixIcon: Icon(Icons.circle, size: 14, color: color),
+                ),
+                onChanged: (v) => draft.setPrefs(
+                  set([
+                    for (final w in v.split(','))
+                      if (w.trim().isNotEmpty) w.trim(),
+                  ]),
+                ),
+              ),
+            ),
+        SwitchListTile(
+          key: const ValueKey('autoReconnect'),
+          contentPadding: EdgeInsets.zero,
+          value: options.autoReconnect,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(autoReconnect: v)),
+          title: Text(t.autoReconnectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
           key: const ValueKey('autocompleteSwitch'),

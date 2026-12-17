@@ -9,11 +9,13 @@ import '../l10n/app_localizations.dart';
 import '../ssh/certificates.dart';
 import '../ssh/keys.dart';
 import '../ssh/local_files.dart';
+import '../ssh/ppk.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'item_card.dart';
 import 'known_hosts_page.dart';
 import 'terminal_panel.dart' show connectProblemText;
 
@@ -223,91 +225,103 @@ class _KeysPageState extends State<KeysPage> {
             );
           }
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            padding: listPadding(context, bottom: 96),
             children: [
-              for (final key in keys)
-                Builder(
-                  builder: (context) {
-                    final info = _info(key);
-                    return ListTile(
-                      key: ValueKey('key-${key.name}'),
-                      leading: Icon(Icons.key, color: c.brand),
-                      title: Text(key.name),
-                      subtitle: info == null
-                          ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
-                          : _withCertificate(
-                              context,
-                              key,
-                              Text(
-                                // The whole fingerprint: it is what is compared.
-                                '${info.type}\n${info.fingerprint}',
-                                textDirection: TextDirection.ltr,
-                                textAlign: Directionality.of(context) == TextDirection.rtl
-                                    ? TextAlign.right
-                                    : TextAlign.left,
-                                style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
-                              ),
-                            ),
-                      trailing: PopupMenuButton<String>(
-                        key: ValueKey('keyMenu-${key.name}'),
-                        onSelected: (action) async {
-                          switch (action) {
-                            case 'copy':
-                              await Clipboard.setData(ClipboardData(text: info!.publicKey));
-                              _message(t.publicKeyCopied);
-                            case 'install':
-                              await _install(key, info!);
-                            case 'export':
-                              await _export(key);
-                            case 'certificate':
-                              await showDialog<void>(
-                                context: context,
-                                builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
-                              );
-                            case 'removeCertificate':
-                              await vault.put(key.withCertificate(null));
-                            case 'delete':
-                              if (vault.hosts.any((h) => h.keyId == key.id) ||
-                                  vault.groups.any((g) => g.keyId == key.id)) {
-                                _message(t.keyInUse);
-                                return;
+              ItemGrid(
+                minWidth: 420,
+                children: [
+                  for (final key in keys)
+                    Builder(
+                      builder: (context) {
+                        final info = _info(key);
+                        return ItemCard(
+                          key: ValueKey('key-${key.name}'),
+                          icon: Icons.key_rounded,
+                          iconColor: info == null ? c.danger : null,
+                          title: key.name,
+                          subtitle: info == null
+                              ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
+                              : _withCertificate(
+                                  context,
+                                  key,
+                                  Text(
+                                    // The whole fingerprint: it is what is compared.
+                                    '${info.type}\n${info.fingerprint}',
+                                    textDirection: TextDirection.ltr,
+                                    textAlign: Directionality.of(context) == TextDirection.rtl
+                                        ? TextAlign.right
+                                        : TextAlign.left,
+                                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                                  ),
+                                ),
+                          trailing: PopupMenuButton<String>(
+                            key: ValueKey('keyMenu-${key.name}'),
+                            iconSize: 18,
+                            iconColor: c.muted,
+                            onSelected: (action) async {
+                              switch (action) {
+                                case 'copy':
+                                  await Clipboard.setData(ClipboardData(text: info!.publicKey));
+                                  _message(t.publicKeyCopied);
+                                case 'install':
+                                  await _install(key, info!);
+                                case 'export':
+                                  await _export(key);
+                                case 'certificate':
+                                  await showDialog<void>(
+                                    context: context,
+                                    builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
+                                  );
+                                case 'removeCertificate':
+                                  await vault.put(key.withCertificate(null));
+                                case 'delete':
+                                  if (vault.hosts.any((h) => h.keyId == key.id) ||
+                                      vault.groups.any((g) => g.keyId == key.id)) {
+                                    _message(t.keyInUse);
+                                    return;
+                                  }
+                                  await vault.delete(key.id);
                               }
-                              await vault.delete(key.id);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (info != null) ...[
-                            PopupMenuItem(
-                              key: const ValueKey('copyPublicKey'),
-                              value: 'copy',
-                              child: Text(t.copyPublicKey),
-                            ),
-                            if (widget.connect != null)
-                              PopupMenuItem(
-                                key: const ValueKey('installKey'),
-                                value: 'install',
-                                child: Text(t.installKey),
-                              ),
-                            PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
-                            if (key.certificate == null)
-                              PopupMenuItem(
-                                key: const ValueKey('addCertificate'),
-                                value: 'certificate',
-                                child: Text(t.addCertificate),
-                              )
-                            else
-                              PopupMenuItem(
-                                key: const ValueKey('removeCertificate'),
-                                value: 'removeCertificate',
-                                child: Text(t.removeCertificate),
-                              ),
-                          ],
-                          PopupMenuItem(value: 'delete', child: Text(t.deleteAction)),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                            },
+                            itemBuilder: (_) => [
+                              if (info != null) ...[
+                                PopupMenuItem(
+                                  key: const ValueKey('copyPublicKey'),
+                                  value: 'copy',
+                                  child: Text(t.copyPublicKey),
+                                ),
+                                if (widget.connect != null)
+                                  PopupMenuItem(
+                                    key: const ValueKey('installKey'),
+                                    value: 'install',
+                                    child: Text(t.installKey),
+                                  ),
+                                PopupMenuItem(
+                                  key: const ValueKey('exportKey'),
+                                  value: 'export',
+                                  child: Text(t.exportKey),
+                                ),
+                                if (key.certificate == null)
+                                  PopupMenuItem(
+                                    key: const ValueKey('addCertificate'),
+                                    value: 'certificate',
+                                    child: Text(t.addCertificate),
+                                  )
+                                else
+                                  PopupMenuItem(
+                                    key: const ValueKey('removeCertificate'),
+                                    value: 'removeCertificate',
+                                    child: Text(t.removeCertificate),
+                                  ),
+                              ],
+                              PopupMenuItem(value: 'delete', child: Text(t.deleteAction)),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ],
           );
         },
@@ -444,14 +458,30 @@ class _ImportKeyState extends State<_ImportKey> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final entry = keyEntryFor(
-      id: widget.vault.newId(),
-      name: _name.text.trim(),
-      pem: _pem.text,
-      passphrase: _passphrase.text,
-    );
+    final t = AppLocalizations.of(context);
+    var pem = _pem.text;
+    var passphrase = _passphrase.text;
+    // A PuTTY key is turned into an OpenSSH one; the vault keeps it, so it
+    // needs no passphrase of its own there.
+    if (looksLikePpk(pem)) {
+      try {
+        pem = ppkToOpenSsh(pem, passphrase: passphrase);
+        passphrase = '';
+      } on PpkException catch (e) {
+        setState(
+          () => _problem = switch (e.problem) {
+            PpkProblem.passphraseNeeded => t.ppkPassphraseNeeded,
+            PpkProblem.wrongPassphrase => t.ppkWrongPassphrase,
+            PpkProblem.unsupported => t.ppkUnsupported,
+            PpkProblem.malformed => t.keyUnreadable,
+          },
+        );
+        return;
+      }
+    }
+    final entry = keyEntryFor(id: widget.vault.newId(), name: _name.text.trim(), pem: pem, passphrase: passphrase);
     if (entry == null) {
-      setState(() => _problem = AppLocalizations.of(context).keyUnreadable);
+      setState(() => _problem = t.keyUnreadable);
       return;
     }
     await widget.vault.put(entry);
@@ -605,7 +635,7 @@ class _InstallKey extends StatefulWidget {
 }
 
 class _InstallKeyState extends State<_InstallKey> {
-  late final _hosts = widget.vault.hosts.where((h) => !h.isTelnet).toList();
+  late final _hosts = widget.vault.hosts.where((h) => h.isSsh).toList();
   late String? _hostId = _hosts.isEmpty ? null : _hosts.first.id;
   var _working = false;
   String? _problem;

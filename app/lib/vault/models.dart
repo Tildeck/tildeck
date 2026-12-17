@@ -1,5 +1,6 @@
+import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
-import '../ssh/ssh_connector.dart' show ConnectionProtocol;
+import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 
 /// What the vault stores. Each entry is one encrypted record; the record type
 /// is inside the ciphertext, so storage (and later the sync server) cannot
@@ -25,11 +26,15 @@ sealed class VaultEntry {
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
+    WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     _ => null,
   };
 }
 
 enum HostAuth { password, key }
+
+/// A colour the user can give a host, to tell it apart at a glance.
+enum HostTint { teal, blue, green, amber, orange, red, pink, slate }
 
 /// A saved server. Its group is a name; hosts with the same group name are
 /// listed together.
@@ -52,6 +57,11 @@ class HostEntry extends VaultEntry {
     this.proxyId,
     this.protocol = ConnectionProtocol.ssh,
     this.identityId,
+    this.notes = '',
+    this.terminalType,
+    this.charset = TerminalCharset.utf8,
+    this.os,
+    this.tint,
   });
 
   static const recordType = 'host';
@@ -98,7 +108,24 @@ class HostEntry extends VaultEntry {
   /// credentials are not used.
   final String? identityId;
 
+  /// Free text: what the server is for, who to ask, how to reach it.
+  final String notes;
+
+  /// The terminal type to announce (TERM); null is the default.
+  final String? terminalType;
+  final TerminalCharset charset;
+
+  /// The system it runs, for its icon; null until detected or chosen.
+  final HostOs? os;
+
+  /// A colour the user gave it, to tell it apart at a glance.
+  final HostTint? tint;
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
+  bool get isSerial => protocol == ConnectionProtocol.serial;
+
+  /// Sign-in, keys, jump hosts, forwarding and files are SSH's alone.
+  bool get isSsh => protocol == ConnectionProtocol.ssh;
 
   @override
   String get type => recordType;
@@ -121,6 +148,11 @@ class HostEntry extends VaultEntry {
     'proxy_id': proxyId,
     'protocol': protocol.name,
     'identity_id': identityId,
+    'notes': notes,
+    'terminal_type': terminalType,
+    'charset': charset.name,
+    'os': os?.name,
+    'tint': tint?.name,
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -141,9 +173,15 @@ class HostEntry extends VaultEntry {
     proxyId: d['proxy_id'] as String?,
     protocol: ConnectionProtocol.values.byName(d['protocol'] as String? ?? 'ssh'),
     identityId: d['identity_id'] as String?,
+    notes: d['notes'] as String? ?? '',
+    terminalType: d['terminal_type'] as String?,
+    charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
+    os: HostOs.values.asNameMap()[d['os']],
+    tint: HostTint.values.asNameMap()[d['tint']],
   );
 
   String get label {
+    if (isSerial) return port == defaultBaudRate ? host : '$host $port';
     final address = port == (isTelnet ? 23 : 22) ? host : '$host:$port';
     return username.isEmpty ? address : '$username@$address';
   }
@@ -252,11 +290,14 @@ class KnownHostEntry extends VaultEntry {
 /// A saved command or script: run in an open session, on several hosts at
 /// once, or when a host's session starts.
 class SnippetEntry extends VaultEntry {
-  const SnippetEntry({required super.id, required this.name, required this.command});
+  const SnippetEntry({required super.id, required this.name, required this.command, this.folder = ''});
 
   static const recordType = 'snippet';
 
   final String name;
+
+  /// A folder to list it in; empty is none.
+  final String folder;
 
   /// One or more lines, sent to the shell as typed, each followed by Enter.
   final String command;
@@ -265,10 +306,33 @@ class SnippetEntry extends VaultEntry {
   String get type => recordType;
 
   @override
-  Map<String, Object?> dataJson() => {'name': name, 'command': command};
+  Map<String, Object?> dataJson() => {'name': name, 'command': command, 'folder': folder};
 
-  static SnippetEntry fromJson(String id, Map<String, dynamic> d) =>
-      SnippetEntry(id: id, name: d['name'] as String, command: d['command'] as String);
+  static SnippetEntry fromJson(String id, Map<String, dynamic> d) => SnippetEntry(
+    id: id,
+    name: d['name'] as String,
+    command: d['command'] as String,
+    folder: (d['folder'] as String? ?? '').trim(),
+  );
+}
+
+/// Saved hosts opened together, each in its tab, in this order.
+class WorkspaceEntry extends VaultEntry {
+  const WorkspaceEntry({required super.id, required this.name, required this.hostIds});
+
+  static const recordType = 'workspace';
+
+  final String name;
+  final List<String> hostIds;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'name': name, 'host_ids': hostIds};
+
+  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) =>
+      WorkspaceEntry(id: id, name: d['name'] as String, hostIds: [...?(d['host_ids'] as List?)?.cast<String>()]);
 }
 
 /// Settings shared by every host in a group (hosts name their group). A
@@ -446,6 +510,11 @@ class PreferencesEntry extends VaultEntry {
     this.bell,
     this.scrollback,
     this.copyOnSelect,
+    this.autoReconnect,
+    this.highlight,
+    this.highlightErrors,
+    this.highlightWarnings,
+    this.highlightSuccess,
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -481,6 +550,13 @@ class PreferencesEntry extends VaultEntry {
   /// Lines kept above the screen, for new sessions.
   final int? scrollback;
   final bool? copyOnSelect;
+  final bool? autoReconnect;
+
+  /// Keywords that stand out in the terminal; null lists are the defaults.
+  final bool? highlight;
+  final List<String>? highlightErrors;
+  final List<String>? highlightWarnings;
+  final List<String>? highlightSuccess;
 
   PreferencesEntry copyWith({
     String? terminalTheme,
@@ -493,6 +569,11 @@ class PreferencesEntry extends VaultEntry {
     String? bell,
     int? scrollback,
     bool? copyOnSelect,
+    bool? autoReconnect,
+    bool? highlight,
+    List<String>? highlightErrors,
+    List<String>? highlightWarnings,
+    List<String>? highlightSuccess,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -504,6 +585,11 @@ class PreferencesEntry extends VaultEntry {
     bell: bell ?? this.bell,
     scrollback: scrollback ?? this.scrollback,
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
+    autoReconnect: autoReconnect ?? this.autoReconnect,
+    highlight: highlight ?? this.highlight,
+    highlightErrors: highlightErrors ?? this.highlightErrors,
+    highlightWarnings: highlightWarnings ?? this.highlightWarnings,
+    highlightSuccess: highlightSuccess ?? this.highlightSuccess,
   );
 
   @override
@@ -521,6 +607,11 @@ class PreferencesEntry extends VaultEntry {
     'bell': bell,
     'scrollback': scrollback,
     'copy_on_select': copyOnSelect,
+    'auto_reconnect': autoReconnect,
+    'highlight': highlight,
+    'highlight_errors': highlightErrors,
+    'highlight_warnings': highlightWarnings,
+    'highlight_success': highlightSuccess,
   };
 
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
@@ -536,6 +627,11 @@ class PreferencesEntry extends VaultEntry {
     bell: d['bell'] as String?,
     scrollback: d['scrollback'] as int?,
     copyOnSelect: d['copy_on_select'] as bool?,
+    autoReconnect: d['auto_reconnect'] as bool?,
+    highlight: d['highlight'] as bool?,
+    highlightErrors: (d['highlight_errors'] as List?)?.cast<String>(),
+    highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>(),
+    highlightSuccess: (d['highlight_success'] as List?)?.cast<String>(),
   );
 }
 
