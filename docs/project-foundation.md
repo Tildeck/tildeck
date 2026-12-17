@@ -697,7 +697,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Re-approval for a device id in use (2026-10-02)
 
-- From the security review, approved by Shlomi: a sign-in with `AK` and an active device's id issued a token without approval, and device ids are not secret. Now, while that device holds a working token, the sign-in makes it pending (its token stops, `device_reapproval` in the activity log) and it needs approval again; a device whose token expired from idleness, or never had one, still signs in again without approval.
+- From the security review, approved by Shlomi: a sign-in with `AK` and an active device's id issued a token without approval, and device ids are not secret. Now, while that device holds a working token, the sign-in makes it pending (its token stops, `device_reapproval` in the activity log) and it needs approval again; a device whose token expired from idleness still signs in again without approval. A device that was approved but has not collected its token yet also needs approval again: only the claim token of the sign-in that was approved collects it (corrected on 2026-12-17).
 - Tests (the device one fails on the old code): with a live token the device waits and its old token stops, then is approved; after 91 idle days it signs in again directly. Tests that signed in again with a live device now expect the approval answer (202).
 
 ### Terminal options (2026-10-02)

@@ -1442,7 +1442,7 @@
     },
     "/api/account/signin": {
       "post": {
-        "description": "An active device receives its token and the wrapped vault key. A device\nthe account does not know becomes pending and gets a one-time claim token;\nit receives nothing else until another device or an email link approves it.",
+        "description": "An active device whose token expired receives a new one and the wrapped\nvault key. A device the account does not know, one whose token still works,\nand one that has not collected its approval wait for approval: the device\ngets a one-time claim token and nothing else until another device or an\nemail link approves it.",
         "operationId": "signin",
         "parameters": [
           {
@@ -1482,6 +1482,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigninResult"
+                }
+              }
+            },
+            "description": "The device waits for approval"
           },
           "401": {
             "content": {

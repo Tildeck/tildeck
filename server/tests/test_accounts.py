@@ -302,6 +302,35 @@ async def test_an_existing_device_approves_and_revokes(client, mail):
     assert revoked.json() == {"error": "device_revoked"}
 
 
+async def test_an_approval_not_collected_yet_is_not_given_to_another_sign_in(client, mail):
+    keys = Keys("user@example.test")
+    first = await register(client, keys)
+    phone = device("Phone")
+    signin = {"email": keys.email, "auth_key": keys.auth_key, "device": phone}
+
+    async def approve() -> None:
+        assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+
+    async def collect(claim_token: str):
+        body = {"device_id": phone["id"], "claim_token": claim_token}
+        return await client.post("/api/devices/claim", json=body, headers=H)
+
+    asked = (await client.post("/api/account/signin", json=signin, headers=H)).json()
+    await approve()
+
+    again = await client.post("/api/account/signin", json=signin, headers=H)
+    assert again.status_code == 202, again.status_code
+    assert again.json()["status"] == "pending" and again.json()["signed_in"] is None
+    assert (await collect(asked["claim_token"])).json() == {"error": "invalid_token"}
+    assert (await collect(again.json()["claim_token"])).json() == {"error": "device_pending"}
+
+    await approve()
+    collected = await collect(again.json()["claim_token"])
+    assert collected.status_code == 200, collected.status_code
+    token = collected.json()["device_token"]
+    assert (await client.get("/api/account", headers=bearer(token))).status_code == 200
+
+
 async def test_an_unused_device_must_sign_in_again(client, mail, monkeypatch):
     keys = Keys("idle@example.test")
     token = await register(client, keys)

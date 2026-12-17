@@ -500,7 +500,8 @@ async def _invite_for(session: AsyncSession, code: str, email: str) -> Invite:
     "/account/signin",
     response_model=SigninResult,
     operation_id="signin",
-    responses=errors(
+    responses={202: {"model": SigninResult, "description": "The device waits for approval"}}
+    | errors(
         (401, "Wrong credentials"),
         (403, "Account disabled"),
         (409, "This device was revoked"),
@@ -510,9 +511,11 @@ async def _invite_for(session: AsyncSession, code: str, email: str) -> Invite:
 async def signin(
     body: SigninRequest, request: Request, response: Response, session: AsyncSession = Depends(get_db)
 ) -> SigninResult:
-    """An active device receives its token and the wrapped vault key. A device
-    the account does not know becomes pending and gets a one-time claim token;
-    it receives nothing else until another device or an email link approves it."""
+    """An active device whose token expired receives a new one and the wrapped
+    vault key. A device the account does not know, one whose token still works,
+    and one that has not collected its approval wait for approval: the device
+    gets a one-time claim token and nothing else until another device or an
+    email link approves it."""
     email = accounts.normalize_email(body.email)
     await _limit(session, request, email)
     account = await _account_by_email(session, email)
@@ -549,10 +552,12 @@ async def signin(
         raise ApiError(409, ErrorCode.device_revoked)
     if device is not None and device.status == "revoked":
         raise ApiError(409, ErrorCode.device_revoked)
-    if device is not None and device.status == "active" and await _token_live(session, device):
-        # A device id is not a secret (it shows in the activity log and the
-        # panel), so with the key alone it gets no token while the device has
-        # a live one: it waits for approval again, and the old token stops.
+    approval_uncollected = device is not None and device.claim_token_hash is not None
+    if (
+        device is not None
+        and device.status == "active"
+        and (approval_uncollected or await _token_live(session, device))
+    ):
         device.status, device.token_hash = "pending", None
         audit.record(
             session,
@@ -564,8 +569,6 @@ async def signin(
             new_value=device.name,
         )
     elif device is not None and device.status == "active":
-        # Its token expired (or it never had one): the device signs in again
-        # with its own id, without approval.
         token = _issue_token(device)
         await session.commit()
         return SigninResult(
