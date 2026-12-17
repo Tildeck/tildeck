@@ -21,6 +21,7 @@ engine = create_async_engine(
     pool_timeout=5,
     pool_recycle=1800,
     pool_pre_ping=True,
+    hide_parameters=True,
     connect_args={"command_timeout": 30},
 )
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

@@ -102,4 +102,5 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Security
 
+- When a database statement fails, the sync server's log no longer shows the values it was sent.
 - The admin panel's dependencies are updated with upstream security fixes.
