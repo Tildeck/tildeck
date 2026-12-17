@@ -1,6 +1,6 @@
 # Teams: shared vaults (design)
 
-Status: Proposed, 2026-10-02, for Shlomi's approval. Shlomi approved writing this design and nothing more: no code depends on it until he approves it, and it changes docs/security-model.md only when it is approved.
+Status: Approved by Shlomi on 2026-12-17 (proposed on 2026-10-02). Nothing is built yet: the work starts after the first release. The matching change to docs/security-model.md comes with the first phase and needs its own approval.
 
 Termius Team shares hosts, keys, identities, snippets, and port forwards among the members of a team, with roles, and lets each member keep a personal vault beside it. This document designs the same for Tildeck while keeping what docs/security-model.md promises: the server and its operator never see plaintext, cannot change a vault without detection, and a member who leaves loses access to what changes after they leave.
 
@@ -56,17 +56,17 @@ Each shared vault has its own random vault key `SVK`, used exactly like `VK` is 
 - No per-entry permissions inside a shared vault: a vault is the unit of access, as in Termius.
 - No hiding of credentials from readers (above).
 
-## Phases, if approved
+## Phases
 
 1. `AKP` in personal vaults, public key publication and fingerprints, and the membership log, with tests against forged and withheld events.
 2. Shared vaults with one generation: create, invite, accept, sync per vault, roles enforced by the server and checked by apps.
 3. Removal with rotation and lazy re-encryption; readers' restrictions in the UI.
 4. Admin panel views, activity log entries, and the app's Team section.
 
-Each phase is its own pull request with tests, after this document and the matching change to docs/security-model.md are approved.
+Each phase is its own pull request with tests. The first one starts after the first release, and after the matching change to docs/security-model.md is approved.
 
-## Open questions for Shlomi
+## Decisions (Shlomi, 2026-12-17)
 
-1. Is "a reader can extract credentials from their own device" acceptable, stated openly, as Termius does in practice?
-2. Should an admin of the server be able to see that a team exists and who is in it (metadata), as above, or should even that be hidden?
-3. Are two owners per team required, or only recommended?
+1. A reader can extract credentials from their own device. This is accepted, and the app says it openly.
+2. An administrator of the server sees which teams exist and who is in them, and never what their vaults hold.
+3. Two owners per team are recommended, not required.

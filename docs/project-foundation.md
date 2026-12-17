@@ -318,7 +318,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 | 3 | Keys and sign-in: key generation (Ed25519, RSA), import and export, SSH certificates, two-factor sign-in for user accounts, biometric unlock (requested by Shlomi; security model addition first) | Done: key generation, import, export, SSH certificates, two-factor sign-in, and biometric unlock (Android biometrics; Windows Hello, which also accepts its PIN) |
 | 4 | SFTP: side-by-side local and remote panes, rename, delete, permissions, drag and drop, editing a file in place | Done: rename, delete, permissions, editing in place, folders, copying between servers, and a transfer queue; side-by-side panes and drag and drop on the desktop |
 | Later | Mosh (no Dart implementation), FIDO2 keys (not in `dartssh2`), AI autocomplete (needs a provider and a privacy decision), cloud imports (AWS, DigitalOcean, Azure), Ansible, SAML SSO | Not started. Serial connections, first listed here, were built (Windows, 2026-10-02) |
-| Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later) | Deferred |
+| Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later). The design for teams and shared vaults is approved ([teams-design.md](teams-design.md), 2026-12-17); building it starts after the first release | Deferred |
 
 ### Snippets (2026-10-01)
 
