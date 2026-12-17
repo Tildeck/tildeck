@@ -22,5 +22,10 @@
     "eslint": "^10.14.0",
     "typescript": "^5.9.3",
     "vue-tsc": "^3.3.14"
+  },
+  "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "^8.0.2"
+    }
   }
 }
