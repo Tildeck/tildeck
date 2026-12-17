@@ -9,7 +9,8 @@
 #   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI)
 #
 # Areas:
-#   server    ruff, and pytest against a throwaway PostgreSQL
+#   server    ruff, and pytest against a throwaway PostgreSQL, the oldest
+#             supported version and the one in the Compose files
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
 #   app       Dart format, flutter analyze, tests with golden images, debug APK
@@ -141,7 +142,14 @@ verify_server() {
   docker run --rm "$SERVER_TEST_IMAGE" ruff check app tests || return 1
   docker run --rm "$SERVER_TEST_IMAGE" ruff format --check app tests || return 1
 
-  section "server: pytest against a throwaway PostgreSQL"
+  server_tests postgres-oldest || return 1
+  server_tests postgres || return 1
+}
+
+server_tests() {
+  local image
+  image="$(toolchain_image "$1")" || return 1
+  section "server: pytest against a throwaway ${image%%@*}"
   # The database password and the settings encryption key are generated
   # for this run. They reach the containers through the environment of the
   # docker client, never on a command line.
@@ -151,7 +159,7 @@ verify_server() {
   docker network create "$NET" >/dev/null || return 1
   POSTGRES_PASSWORD="$pg_password" docker run -d --name "$PG_CONTAINER" --network "$NET" \
     -e POSTGRES_USER=tildeck -e POSTGRES_PASSWORD -e POSTGRES_DB=tildeck_test \
-    "$(toolchain_image postgres)" >/dev/null || return 1
+    "$image" >/dev/null || return 1
   local waited=0
   until docker exec "$PG_CONTAINER" pg_isready -U tildeck -d tildeck_test >/dev/null 2>&1; do
     sleep 1
@@ -166,6 +174,8 @@ verify_server() {
     TEST_CONFIG_ENCRYPTION_KEY="$test_key" \
     docker run --rm --network "$NET" -e TEST_DATABASE_URL -e TEST_CONFIG_ENCRYPTION_KEY \
     "$SERVER_TEST_IMAGE" pytest -q || return 1
+  docker rm -f -v "$PG_CONTAINER" >/dev/null || return 1
+  docker network rm "$NET" >/dev/null || return 1
 }
 
 verify_panel() {

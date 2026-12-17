@@ -78,6 +78,11 @@ updates:
       toolchain-images:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # The server tests run on the oldest supported major version and on the
+      # one in the Compose files. Both move only on purpose.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   # PostgreSQL in the production and development Compose files.
   - package-ecosystem: "docker-compose"

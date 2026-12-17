@@ -35,5 +35,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 # A throwaway Telnet server (BusyBox telnetd) the client's Telnet tests use.
 FROM busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4 AS telnet
 
-# The throwaway database for server tests. Same image as the Compose files.
+# The throwaway databases for server tests: the oldest PostgreSQL version the
+# server supports, and the same image as the Compose files.
+FROM postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a AS postgres-oldest
 FROM postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336 AS postgres
