@@ -48,10 +48,6 @@ bool get localTerminalsSupported => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-/// The shells found on this computer, the preferred one first. On Windows:
-/// PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, and the WSL
-/// distributions.
-/// Elsewhere: the user's login shell.
 List<LocalShell> findLocalShells({
   bool? windows,
   Map<String, String>? environment,

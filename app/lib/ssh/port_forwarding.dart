@@ -47,10 +47,6 @@ ForwardProblem _bindProblem(SocketException error, int port) {
   return _notHere.contains(code) || noSuchName ? ForwardProblem.addressNotHere : ForwardProblem.failed;
 }
 
-/// Starts [rule] over an authenticated [client]: local forwarding listens
-/// here and connects out from the server, remote forwarding listens on the
-/// server and connects out from here, and dynamic forwarding is a SOCKS5
-/// proxy here that connects out from the server.
 Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) async {
   try {
     final forward = await switch (rule.kind) {
@@ -93,7 +89,6 @@ class _Run {
   late final Reconnection reconnection;
 }
 
-/// while the vault is locked, like open sessions.
 class ForwardManager extends ChangeNotifier {
   ForwardManager({this.now = DateTime.now});
 

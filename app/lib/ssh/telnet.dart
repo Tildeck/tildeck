@@ -23,12 +23,6 @@ abstract final class _T {
   static const ttypeSend = 1;
 }
 
-/// A Telnet session over [socket]: separates the server's option
-/// negotiation from what it prints, answers it, and escapes what is typed.
-///
-/// The client offers its terminal type and window size, lets the server
-/// echo and suppress go-ahead, and refuses every other option. Until the
-/// server echoes, what is typed shows here, except at a password prompt.
 class TelnetChannel {
   TelnetChannel(
     this._socket, {
@@ -68,7 +62,6 @@ class TelnetChannel {
   /// Completes when the connection ends.
   Future<void> get done => _done.future;
 
-  /// Sends what is typed: 255 doubled, and a bare CR as CR NUL.
   void write(List<int> data) {
     final out = BytesBuilder(copy: false);
     for (var i = 0; i < data.length; i++) {

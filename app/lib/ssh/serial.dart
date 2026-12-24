@@ -93,8 +93,6 @@ SerialLine openSerialPort(String name, int baudRate, SerialSettings settings) {
   );
 }
 
-/// Owns the open port: writes what it is sent and reads what arrives, in
-/// turn, until told to stop (false) or the device goes away.
 Future<void> _serialWorker((int, bool, SendPort) args) async {
   final (handle, deviceMayHoldBack, out) = args;
   final kernel = _Kernel32();
