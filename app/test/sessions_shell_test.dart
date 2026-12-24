@@ -385,7 +385,7 @@ void main() {
         tester,
         size: phone,
         locale: locale,
-        hosts: [const HostEntry(id: 'web', name: 'web', host: 'web.test', username: 'ops', password: 'offline')],
+        hosts: [HostEntry(id: 'web', name: 'web', host: 'web.test', username: 'ops', password: testSecret())],
       );
       void expectWhole(String page) {
         for (final text in find.byType(RichText).hitTestable().evaluate()) {
@@ -476,7 +476,7 @@ void main() {
       hosts: [
         telnetHost('alpha'),
         telnetHost('beta'),
-        const HostEntry(id: 'files', name: 'files', host: 'files.test', username: 'ops', password: 'offline'),
+        HostEntry(id: 'files', name: 'files', host: 'files.test', username: 'ops', password: testSecret()),
       ],
       connector: _NoSshConnector(),
     );
@@ -867,13 +867,13 @@ void main() {
       tester,
       hosts: [
         telnetHost('alpha'),
-        const HostEntry(
+        HostEntry(
           id: 'ssh',
           name: 'Secure one',
           host: 'ssh.test',
           username: 'ops',
-          password: 'offline',
-          telnet: TelnetAccess(),
+          password: testSecret(),
+          telnet: const TelnetAccess(),
           opensWithTelnet: true,
         ),
       ],
@@ -902,7 +902,7 @@ void main() {
     final shell = await Shell.start(
       tester,
       size: phone,
-      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      hosts: [HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: testSecret())],
       connector: _NoSshConnector(gate.future),
     );
     await tester.runAsync(
@@ -929,7 +929,7 @@ void main() {
     final shell = await Shell.start(
       tester,
       size: phone,
-      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      hosts: [HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: testSecret())],
       connector: _NoSshConnector(null, knownHosts),
       rules: [
         const PortForwardEntry(
@@ -995,7 +995,7 @@ void main() {
     final shell = await Shell.start(
       tester,
       size: phone,
-      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      hosts: [HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: testSecret())],
       connector: _NoSshConnector(gate.future),
     );
     await shell.tap('hostMenu-nas');
@@ -1083,7 +1083,7 @@ void main() {
   ) async {
     final shell = await Shell.start(
       tester,
-      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      hosts: [HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: testSecret())],
       connector: _NoSshConnector(),
     );
     await tester.tap(shell.key('host-nas'), buttons: kSecondaryButton);

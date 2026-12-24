@@ -205,7 +205,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - When some of a device's entries cannot be read, joining an account's vault stops with a message that says how to bring the rest, instead of losing them.
 - Leaving the page while a joined vault is being saved no longer signs the device out or leaves the vault unusable, and neither does a recovery that could not be saved.
 - Restoring a backup, joining a vault, and undoing a deletion keep the details that a newer version of Tildeck saved.
-- Deleting a group but keeping its hosts keeps the settings and the cloud link of a subgroup whose name is already in use: it gets a number.
+- Deleting a group but keeping its hosts keeps the settings and the cloud link of a subgroup whose name is already in use: it gets a number. So does a subgroup without settings when the group that has its name has some, so that its hosts go on connecting as before.
 - A sync server that was restored from a backup is noticed at every sign-in, and at an unlock while it is still behind what this device last received, also when nothing was edited since, and uploading this device's copy keeps the newer edit of each entry. An entry that another device deleted after the restore can come back with that upload; delete it again then.
 - With the vault locked, a files tab or a transfer that connects again never shows a server whose key changed as a new server.
 - A program in the terminal can no longer keep the vault from locking.

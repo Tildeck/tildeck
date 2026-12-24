@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../cloud/host_ids.dart';
 import 'host_folders.dart';
 import 'models.dart';
 
@@ -29,6 +30,7 @@ class _Joining {
   late final _mySettings = _settingsByGroup(mine);
   late final _myHostGroups = groupPathsOf(mine.whereType<HostEntry>());
 
+  late final _theirLinks = {for (final link in theirs.whereType<CloudLinkEntry>()) link.id: link};
   late final _theirSettings = _settingsByGroup(theirs);
   late final _theirGroups = groupPathsOf(theirs);
   late final _theirContent = {for (final e in theirs) e.id: _content(e)};
@@ -48,12 +50,39 @@ class _Joining {
       mine.forEach(_settle);
     } while (_broughtAs.length != brought);
 
-    final add = mine.where((e) => _broughtAs.containsKey(e.id)).toList();
+    final add = _knownToTheirLinks(mine.where((e) => _broughtAs.containsKey(e.id)).toList());
     final names = numberedNames(
       groupPathsOf(add).where(_standsBesideTheirs).toSet(),
       taken: groupPathsOf(mine.followedBy(theirs)),
     );
     return EntryMerge([for (final e in add) _referringTo(regrouped(e, names), _ids)], mine.length - add.length);
+  }
+
+  List<VaultEntry> _knownToTheirLinks(List<VaultEntry> add) {
+    CloudLinkEntry? newLinkOf(VaultEntry entry) => switch (entry) {
+      HostEntry(:final cloud?) => switch (_theirLinks[_ids[cloud.linkId]]) {
+        final link? when !link.seeds.contains(cloud.idSeed) => link,
+        _ => null,
+      },
+      _ => null,
+    };
+    final used = {
+      ...taken,
+      for (final e in add)
+        if (newLinkOf(e) == null) _ids[e.id]!,
+    };
+    return [
+      for (final e in add)
+        if (newLinkOf(e) case final link?) _madeBy(link, e as HostEntry, used) else e,
+    ];
+  }
+
+  VaultEntry _madeBy(CloudLinkEntry link, HostEntry host, Set<String> used) {
+    final cloud = host.cloud!, id = hostIdFor(link.hostIdSeed, cloud.machine);
+    _ids[host.id] = used.add(id) ? id : newId();
+    return host.changedBy({
+      'cloud': {...cloud.toJson(), 'id_seed': link.hostIdSeed},
+    });
   }
 
   void _settle(VaultEntry entry) {
@@ -66,7 +95,7 @@ class _Joining {
 
   String? _sameThere(VaultEntry entry) {
     if (_groupsAbove(entry).any(_standsBesideTheirs)) return null;
-    if (entry is GroupEntry && !entry.hasSettings && _standsBesideTheirs(canonicalGroup(entry.name))) return null;
+    if (entry is GroupEntry && entry.isOnlyAName && _standsBesideTheirs(canonicalGroup(entry.name))) return null;
     if (_theirIdByPlace[_place(entry)] case final id?) return id;
     final content = _content(entry, _settledId);
     return _theirContent[entry.id] == content ? entry.id : _theirIdByContent[content];
@@ -90,7 +119,7 @@ class _Joining {
 Map<String, List<GroupEntry>> _settingsByGroup(Iterable<VaultEntry> entries) {
   final groups = <String, List<GroupEntry>>{};
   for (final e in entries.whereType<GroupEntry>()) {
-    if (e.hasSettings) groups.putIfAbsent(canonicalGroup(e.name), () => []).add(e);
+    if (!e.isOnlyAName) groups.putIfAbsent(canonicalGroup(e.name), () => []).add(e);
   }
   return groups;
 }
@@ -129,28 +158,21 @@ VaultEntry regrouped(VaultEntry entry, Map<String, String> names) {
   }
 
   return switch (entry) {
-    HostEntry(:final group) when moved(group) != group => _with(entry, {'group': moved(group)}),
-    GroupEntry(:final name) when moved(name) != name => _with(entry, {'name': moved(name)}),
+    HostEntry(:final group) when moved(group) != group => entry.changedBy({'group': moved(group)}),
+    GroupEntry(:final name) when moved(name) != name => entry.changedBy({'name': moved(name)}),
     _ => entry,
   };
 }
 
-VaultEntry _with(VaultEntry entry, Map<String, Object?> changes) =>
-    VaultEntry.fromJson(entry.id, entry.type, {...entry.newerFields, ...entry.dataJson(), ...changes});
-
 String? _place(VaultEntry entry) => switch (entry) {
   PreferencesEntry() => PreferencesEntry.recordType,
   KnownHostEntry(:final host, :final port) => '${KnownHostEntry.recordType} ${host.toLowerCase()}:$port',
-  GroupEntry(:final name, hasSettings: false) => '${GroupEntry.recordType} ${canonicalGroup(name)}',
+  GroupEntry(:final name, isOnlyAName: true) => '${GroupEntry.recordType} ${canonicalGroup(name)}',
   _ => null,
 };
 
 String _content(VaultEntry entry, [String Function(String id)? idThere]) {
-  final data = {
-    for (final MapEntry(:key, :value) in entry.newerFields.entries)
-      if (!_isUnset(value)) key: value,
-    ...entry.dataJson(),
-  };
+  final data = {...entry.newerValues, ...entry.dataJson()};
   switch (entry) {
     case HostEntry():
       data.remove('created_at');
@@ -171,11 +193,6 @@ String _content(VaultEntry entry, [String Function(String id)? idThere]) {
   }
   return jsonEncode([entry.type, idThere == null ? data : _withIds(data, idThere)]);
 }
-
-bool _isUnset(Object? value) => switch (value) {
-  null || false || '' || List(isEmpty: true) || Map(isEmpty: true) => true,
-  _ => false,
-};
 
 Map<String, dynamic> _withIds(Map<String, Object?> data, String Function(String id) idThere) =>
     jsonDecode(jsonEncode(data), reviver: (_, value) => value is String ? idThere(value) : value)

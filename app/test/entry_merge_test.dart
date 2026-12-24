@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/cloud/host_ids.dart';
 import 'package:tildeck/vault/entry_merge.dart';
 import 'package:tildeck/vault/models.dart';
+
+import 'test_secrets.dart';
 
 void main() {
   test('a snippet that both vaults hold is not doubled when it last ran on other hosts', () {
@@ -13,13 +16,14 @@ void main() {
   });
 
   test('an account linked on both devices with the same choices is one link with one host for each machine', () {
+    final token = testSecret();
     List<VaultEntry> linked(String device, {required String name}) {
       final link = CloudLinkEntry(
         id: 'link-$device',
         provider: CloudProvider.hetzner,
         groupId: 'group-$device',
         hostIdSeed: 'seed-$device',
-        credentials: const {'token': 'same'},
+        credentials: {'token': token},
       );
       HostEntry host(String machine, String name) => HostEntry(
         id: '$machine-$device',
@@ -56,8 +60,10 @@ void main() {
       taken: const {},
       newId: () => 'new',
     );
-    expect(merge.add.map((entry) => entry.id), ['db-phone'], reason: 'the user edited it');
-    expect((merge.add.single as HostEntry).cloud?.linkId, 'link-pc');
+    final edited = merge.add.single as HostEntry;
+    expect(edited.name, 'My database', reason: 'the user edited it');
+    expect(edited.id, hostIdFor('seed-pc', 'db'), reason: 'so that the link knows it when it is deleted');
+    expect((edited.cloud?.linkId, edited.cloud?.idSeed), ('link-pc', 'seed-pc'));
   });
   group('two vaults from one backup, whose entries share their ids', () {
     HostEntry web({String? jumpHostId}) => HostEntry(
@@ -78,7 +84,9 @@ void main() {
       destPort: 5432,
     );
     const other = HostEntry(id: 'id-other', name: 'other', host: 'other.test', username: 'ops');
-    KeyEntry key(String name) => KeyEntry(id: 'id-key', name: name, privateKey: 'material of $name');
+    final material = <String, String>{};
+    KeyEntry key(String name, {String id = 'id-key'}) =>
+        KeyEntry(id: id, name: name, privateKey: material.putIfAbsent(name, testSecret));
 
     EntryMerge merged(List<VaultEntry> mine, List<VaultEntry> theirs) {
       var number = 0;
@@ -105,15 +113,14 @@ void main() {
       ('after', (VaultEntry host, VaultEntry key) => [key, host]),
     ]) {
       test('a host listed $order its new key keeps it when the account has that key under another id', () {
-        KeyEntry sameKey(String id) => KeyEntry(id: id, name: 'new', privateKey: 'material of new');
         final mine = [rule, ...arranged(web(), key('new'))];
-        final first = merged(mine, [web(), key('old'), sameKey('id-by-hand'), rule]);
+        final first = merged(mine, [web(), key('old'), key('new', id: 'id-by-hand'), rule]);
         final host = first.add.whereType<HostEntry>().single;
         expect(first.add.whereType<KeyEntry>(), isEmpty);
         expect(host.keyId, 'id-by-hand');
         expect(first.add.whereType<PortForwardEntry>().single.hostId, host.id);
 
-        final afterAnotherDevice = [web(), key('old'), sameKey('id-by-hand'), host];
+        final afterAnotherDevice = [web(), key('old'), key('new', id: 'id-by-hand'), host];
         final second = merged(mine, afterAnotherDevice);
         expect(second.already, 2, reason: 'the first device brought the same host and key');
         expect((second.add.single as PortForwardEntry).hostId, host.id);
@@ -195,11 +202,11 @@ void main() {
         mergeEntries(mine: mine, theirs: theirs, taken: {for (final entry in theirs) entry.id}, newId: () => 'new');
 
     test('is brought beside it when its details differ, with its groups and hosts', () {
-      final merge = merged(const [
-        GroupEntry(id: 'mine', name: 'Production', username: 'deploy', password: 'p'),
-        GroupEntry(id: 'mine-web', name: 'Production/Web', port: 2222),
-        HostEntry(id: 'host', name: 'web', group: 'Production/Web', host: 'web.test', username: ''),
-        HostEntry(id: 'other', name: 'db', group: 'Data', host: 'db.test', username: ''),
+      final merge = merged([
+        GroupEntry(id: 'mine', name: 'Production', username: 'deploy', password: testSecret()),
+        const GroupEntry(id: 'mine-web', name: 'Production/Web', port: 2222),
+        const HostEntry(id: 'host', name: 'web', group: 'Production/Web', host: 'web.test', username: ''),
+        const HostEntry(id: 'other', name: 'db', group: 'Data', host: 'db.test', username: ''),
       ]);
       expect(merge.already, 0);
       expect(
@@ -246,6 +253,33 @@ void main() {
         );
       });
     }
+
+    GroupEntry fromANewerVersion(String id, Object? setting) =>
+        VaultEntry.fromJson(id, GroupEntry.recordType, {'name': 'Production', 'wake_on_lan': setting}) as GroupEntry;
+    const plain = GroupEntry(id: 'plain', name: 'Production');
+    const host = HostEntry(id: 'host', name: 'db', group: 'Production', host: 'db.test', username: '');
+
+    for (final (whose, mine, theirs) in [
+      ('of this vault', fromANewerVersion('newer', true), plain),
+      ('of the account', plain, fromANewerVersion('newer', true)),
+    ]) {
+      test('is brought beside it when only a newer version knows the details $whose', () {
+        final merge = mergeEntries(mine: [mine, host], theirs: [theirs], taken: {theirs.id}, newId: () => 'new');
+        expect(merge.add.whereType<GroupEntry>().single.name, 'Production (2)');
+        expect(merge.add.whereType<GroupEntry>().single.newerFields, mine.newerFields);
+        expect(merge.add.whereType<HostEntry>().single.group, 'Production (2)');
+      });
+    }
+
+    test('is the same one when a newer version saved its details empty', () {
+      final merge = mergeEntries(
+        mine: [fromANewerVersion('newer', false), host],
+        theirs: [plain],
+        taken: {plain.id},
+        newId: () => 'new',
+      );
+      expect((merge.add.single as HostEntry).group, 'Production');
+    });
 
     test('is brought beside it when only the hosts of the account make the group', () {
       final merge = mergeEntries(

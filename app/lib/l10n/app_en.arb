@@ -583,7 +583,7 @@
     }
   },
   "otherVaultReplaceConfirm": "Delete and replace",
-  "otherVaultUnreadable": "{count, plural, =1{1 entry on this device cannot be read, and joining the account would lose it for good} other{{count} entries on this device cannot be read, and joining the account would lose them for good}}. Nothing was changed. To bring the rest, cancel and save a backup in Settings, Backup. Then sign in again, choose to use only the account's vault, and restore the backup.",
+  "otherVaultUnreadable": "{count, plural, =1{1 entry on this device cannot be read, and joining the account would lose it for good} other{{count} entries on this device cannot be read, and joining the account would lose them for good}}. Nothing was changed. To bring the rest, cancel, save a backup in Settings, Backup, and erase this device's vault in Settings, Security. Then restore the backup on the first screen, sign in again, and add this device's entries to the account.",
   "@otherVaultUnreadable": {
     "placeholders": {
       "count": {

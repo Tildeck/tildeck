@@ -92,6 +92,144 @@ void main() {
   Future<Directory> fillDisk(WidgetTester tester, Vault vault) async =>
       (await tester.runAsync(() async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create()))!;
 
+  Future<void> openNewHostPanel(WidgetTester tester, Vault vault) async {
+    await tester.showHosts(vault);
+    await tester.tapKey('addHost');
+  }
+
+  Future<void> openNewHostDialog(WidgetTester tester, Vault vault) async {
+    tester.window(desktopWindow);
+    await tester.pumpWidget(localized(const Scaffold()));
+    showNewHostEditor(tester.element(find.byType(Scaffold)), vault).ignore();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openGroupPanel(WidgetTester tester, Vault vault) async {
+    await tester.showHosts(vault);
+    await tester.tapKey('groupSettings-Office');
+  }
+
+  Future<void> openHostPanel(WidgetTester tester, Vault vault) async {
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+  }
+
+  Future<void> openHostDialog(WidgetTester tester, Vault vault) async {
+    tester.window(desktopWindow);
+    await tester.pumpWidget(localized(const Scaffold()));
+    showHostEditor(tester.element(find.byType(Scaffold)), vault, vault.entry<HostEntry>('web')!).ignore();
+    await tester.pumpAndSettle();
+  }
+
+  for (final (where, open) in [('side panel', openNewHostPanel), ('dialog', openNewHostDialog)]) {
+    testWidgets('undo of a new host in the $where deletes it, unless something else changed it', (tester) async {
+      final vault = await tester.vaultWith([]);
+      Future<void> addHost() async {
+        await open(tester, vault);
+        await tester.type('host', 'front.example.com');
+        await tester.pump(pause);
+        await tester.saved();
+        await tester.type('hostName', 'Front end');
+        await tester.pump(pause);
+        await tester.saved();
+      }
+
+      await addHost();
+      expect(vault.hosts, hasLength(1));
+      await tester.tapKey('undoChanges');
+      expect(vault.hosts, isEmpty);
+
+      await addHost();
+      final id = vault.hosts.single.id;
+      await editElsewhere(tester, vault, id, {'notes': 'rack 4', 'port': 2200, 'own_port': true});
+      await tester.type('port', '2222');
+      await tester.pump(pause);
+      await tester.saved();
+      await tester.tapKey('undoChanges');
+      final kept = vault.entry<HostEntry>(id)!;
+      expect((kept.host, kept.notes), ('front.example.com', 'rack 4'));
+      expect(kept.port, 2200, reason: 'the value that was replaced here');
+
+      await tester.type('port', '2222');
+      await tester.pump(pause);
+      await tester.saved();
+      await tester.tapKey('undoChanges');
+      expect(vault.entry<HostEntry>(id)?.notes, 'rack 4', reason: 'a second undo does not take it for its own either');
+    });
+  }
+
+  testWidgets('undo of a new host keeps it when a newer version of the app added something to it', (tester) async {
+    final vault = await tester.vaultWith([]);
+    await openNewHostPanel(tester, vault);
+    await tester.type('host', 'front.example.com');
+    await tester.pump(pause);
+    await tester.saved();
+    await editElsewhere(tester, vault, vault.hosts.single.id, {'wake_on_lan': true});
+    await tester.tapKey('undoChanges');
+    expect(vault.hosts.single.newerFields, {'wake_on_lan': true});
+  });
+
+  testWidgets('undo of the first settings of a group deletes them, unless something else changed them', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web', group: 'Office')]);
+    Future<void> giveUsername() async {
+      await openGroupPanel(tester, vault);
+      await tester.type('groupUsername', 'deploy');
+      await tester.pump(pause);
+      await tester.saved();
+    }
+
+    await giveUsername();
+    await tester.tapKey('undoChanges');
+    expect(vault.groups, isEmpty);
+    await giveUsername();
+    await editElsewhere(tester, vault, vault.groups.single.id, {'port': 2200});
+    await tester.tapKey('undoChanges');
+    expect((vault.groups.single.name, vault.groups.single.port), ('Office', 2200));
+  });
+
+  testWidgets('discarding a new host that did not reach the disk keeps what another device added to it', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([]);
+    await openNewHostPanel(tester, vault);
+    final full = await fillDisk(tester, vault);
+    await tester.type('host', 'front.example.com');
+    await tester.pump(pause);
+    await tester.saved();
+    await tester.runAsync(full.delete);
+    final host = vault.hosts.single;
+    await tester.runAsync(() => vault.put(HostEntry.fromJson(host.id, {...host.dataJson(), 'notes': 'rack 4'})));
+    await tester.pumpAndSettle();
+    await tester.type('port', 'x');
+    await tester.tapKey('closePanel');
+    await tester.tapKey('discardDraft');
+    expect(vault.hosts.single.notes, 'rack 4');
+  });
+
+  for (final (where, open, field) in [
+    ('host panel', openHostPanel, 'hostName'),
+    ('host dialog', openHostDialog, 'hostName'),
+    ('group panel', openGroupPanel, 'groupUsername'),
+  ]) {
+    testWidgets('the $where says Saved only while everything typed is on the disk', (tester) async {
+      final vault = await tester.vaultWith([sampleHost('web', group: 'Office')]);
+      await open(tester, vault);
+      expect(find.text('Saved'), findsNothing);
+      await tester.type(field, 'first');
+      expect(find.text('Saved'), findsNothing);
+      await tester.pump(pause);
+      await tester.saved();
+      expect(find.text('Saved'), findsOneWidget);
+
+      await tester.type(field, 'second');
+      expect(find.text('Saved'), findsNothing, reason: 'typed, and not saved yet');
+      await tester.pump(pause);
+      expect(find.text('Saved'), findsNothing, reason: 'still being written');
+      await tester.saved();
+      expect(find.text('Saved'), findsOneWidget);
+    });
+  }
+
   Future<HostEntry> onDisk(WidgetTester tester, Vault vault, String password) async => (await tester.runAsync(() async {
     vault.lock();
     await vault.load();

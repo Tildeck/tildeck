@@ -4,12 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/cloud/cloud_machine.dart';
 import 'package:tildeck/cloud/cloud_merge.dart';
 import 'package:tildeck/cloud/cloud_refresher.dart';
+import 'package:tildeck/cloud/host_ids.dart';
 import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'fake_clouds.dart';
 import 'hosts_support.dart';
+import 'test_secrets.dart';
 
 void main() {
   late FakeClouds clouds;
@@ -252,6 +254,47 @@ void main() {
     expect((result.added, vault.hosts.length), (0, 2));
     expect(named('web').cloud!.linkId, 'again');
     expect(vault.entry<HostEntry>('other')!.cloud!.absence, isNull);
+  });
+
+  test('after joining a vault with the same account linked, a deleted machine stays deleted', () async {
+    final password = testSecret();
+    final account = await newVault([const GroupEntry(id: 'group', name: 'Clouds/Work')], password: password);
+    final accountRefresher = CloudRefresher(account, connect: clouds.connect, clock: () => clouds.now);
+    clouds.droplets.addAll([
+      droplet(1, 'web', publicIp: '203.0.113.1'),
+      droplet(2, 'db', publicIp: '203.0.113.2'),
+      droplet(3, 'old', publicIp: '203.0.113.3'),
+    ]);
+    final accountLink = link(id: 'account-link');
+    await account.put(accountLink);
+    await accountRefresher.refresh(accountLink);
+    await account.delete(account.hosts.singleWhere((h) => h.name == 'old').id);
+
+    clouds.droplets.add(droplet(4, 'late', publicIp: '203.0.113.4'));
+    await refresh(link());
+    await vault.put(named('db').copyWith(name: 'My database'));
+    await vault.put(
+      PortForwardEntry(
+        id: 'rule',
+        name: 'Postgres',
+        hostId: named('late').id,
+        bindPort: 5432,
+        destHost: 'localhost',
+        destPort: 5432,
+      ),
+    );
+    await joinAccount(vault, account, password);
+    expect(vault.hosts.map((h) => h.name), ['db', 'late', 'My database', 'old', 'web']);
+    expect(vault.forwards.single.hostId, named('late').id);
+    expect(vault.hosts.map((h) => h.cloud!.linkId).toSet(), {'account-link'});
+
+    Future<CloudResult> refreshAgain() async => (await refresher.refresh(vault.cloudLinks.single))!;
+    expect((await refreshAgain()).added, 0);
+    await vault.delete(named('late').id);
+    expect((await refreshAgain()).deletedByUser, 1);
+    await vault.putAll(const [], deleting: [for (final host in vault.hosts) host.id]);
+    expect((await refreshAgain()).deletedByUser, 4);
+    expect(vault.hosts, isEmpty);
   });
 
   test('a copy of a host is not the machine', () async {
