@@ -122,7 +122,9 @@ class _TransferRow extends StatelessWidget {
     Future<void> use(Future<bool> Function() action) async {
       final problem = await problemWithResult(t, tr, action);
       if (problem == null || !context.mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (ModalRoute.of(context) is ModalBottomSheetRoute) Navigator.pop(context);
+      messenger?.showSnackBar(SnackBar(content: Text(problem)));
     }
 
     Widget button(String action, String tooltip, IconData icon, VoidCallback onPressed) => IconButton(

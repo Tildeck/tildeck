@@ -102,6 +102,21 @@ void main() {
     expect(platform.did, ['open /me/big.log']);
   });
 
+  testWidgets('the sheet of transfers on a phone closes, so that its message can be seen', (tester) async {
+    windowOf(tester, const Size(360, 740));
+    await tester.pumpWidget(fakeApp(Scaffold(body: TransferStrip(center: center))));
+    center.copy([server.entries['/home/deploy/big.log']!], from: server, to: here, folder: '/me');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await here.removeFile('/me/big.log');
+    TransferStrip.open(tester.element(find.byType(TransferStrip)), center).ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('openTransfer-big.log')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TransferList), findsNothing);
+    expect(find.text('big.log is no longer in the folder it was saved to.'), findsOneWidget);
+  });
+
   testWidgets('files and a download cut off by a drop go on by themselves, and a paused one stays paused', (
     tester,
   ) async {
