@@ -141,6 +141,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.
 - A dropped connection comes back in the same terminal, with everything that was on the screen and a line that marks when it dropped and when it returned. Reconnect is also in the tab's menu, and stays possible after the automatic attempts end.
 - Reconnecting uses the host's credentials as they are saved now, and asks again for a password that is not saved.
 - Running a snippet on several hosts offers SSH hosts only.
@@ -172,6 +173,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An entry or setting saved by a newer version no longer stops sync or unlocking: it is kept and synced as it is, and not shown.
 - A vault file that is damaged, from a newer version, or open in another copy of Tildeck shows a clear screen with what to do instead of loading forever, and the unlock button never stays busy after an error.
 - Two running copies of Tildeck can no longer write over each other's vault.
+- Moving to a new sync server from more than one device, or signing out and in, never replaces a newer edit with an older one, and does not bring back what another device deleted.
+- A sync server that was restored from a backup is noticed at every sign-in and unlock, also when nothing was edited since, and uploading this device's copy keeps the newer edit of each entry.
+- With the vault locked, a files tab or a transfer that connects again never shows a server whose key changed as a new server.
+- A program in the terminal can no longer keep the vault from locking.
+- Joining an account's vault keeps the details of a group whose name the account already uses: it is added beside it with a number, with its hosts.
+- An SSH configuration to import is never followed to a network share, and its host patterns can no longer freeze the app; a damaged MobaXterm backup or certificate is reported.
+- Detecting a server's system on first connection never replaces an edit made on another device.
 - Connecting the same vault to a new server or a new account sends every entry, without a warning that the server was restored from a backup.
 - After recovery from the sign-in page the open vault is shown, not the empty form.
 - PuTTY sessions with names in an older code page no longer stop the import.
