@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -124,6 +125,17 @@ void main() {
       expect(client.rtt, 80);
     });
 
+    test('waiting for an answer is counted from the first message without one', () {
+      expect(client.unansweredFor(2900), 0);
+      client.poll(3000);
+      client.poll(6000);
+      expect(client.unansweredFor(7000), 4000);
+      deliver(server.say(from: 0, to: 0, ack: 1), 7100);
+      expect(client.unansweredFor(7200), 1200);
+      deliver(server.say(from: 0, to: 0, ack: 2), 7300);
+      expect(client.unansweredFor(7400), 0);
+    });
+
     test('the end is told until it is acknowledged', () {
       client.close(10);
       expect(server.hear(client.poll(10)).newNum, shutdownState);
@@ -144,7 +156,7 @@ void main() {
       expect(client.heard, isFalse);
       expect(states, isEmpty);
       client.receive(datagram, 3001);
-      expect(utf8.decode(states.single.change.output), 'hi');
+      expect(states.single.change.text, 'hi');
     });
 
     test('a state is taken once, and never after a newer one', () {
@@ -161,6 +173,20 @@ void main() {
       expect(states, isEmpty);
       deliver(server.say(from: 0, to: 5, text: 'whole'), 2);
       expect(states.single.newNum, 5);
+    });
+
+    test('a server that hears nothing does not make the kept states grow', () {
+      for (var state = 1; state <= 500; state++) {
+        deliver(server.say(from: state == 1 ? 0 : state - 1, to: state, text: 'x'), state);
+      }
+      expect(states, hasLength(500));
+      expect(states.last.kept, hasLength(lessThan(40)));
+      expect(states.last.kept, containsAll(<int>[0, 499, 500]));
+    });
+
+    test('a small datagram that unpacks to a huge message is refused', () {
+      final bomb = zlib.encode(Uint8List(64 * 1024 * 1024));
+      expect(() => Instruction.decode(Uint8List.fromList(bomb)), throwsFormatException);
     });
 
     test('another version of the protocol is told apart', () {
@@ -183,20 +209,31 @@ void main() {
 
   group('the screen', () {
     late Terminal terminal;
-    late MoshScreens screens;
+    late ServerScreen server;
 
-    setUp(() {
-      terminal = Terminal()..resize(20, 4);
-      screens = MoshScreens(terminal);
-    });
-
-    void change(int from, int to, String text, {int oldest = 0}) {
-      screens.before(from, oldestNeeded: oldest);
-      terminal.write(text);
-      screens.after(to);
+    void change(int from, int to, String text, {(int, int)? size}) {
+      server
+        ..apply(
+          HostChange(text: text, size: size),
+          from: from,
+          to: to,
+          keep: [0, 1, 2, 3],
+        )
+        ..showOn(terminal);
     }
 
-    List<String> rows() => [for (var y = 0; y < 4; y++) terminal.buffer.lines[y].getText().trimRight()];
+    setUp(() {
+      terminal = Terminal()
+        ..write('\x1b[?1049h')
+        ..resize(20, 4);
+      terminal.onResize = (_, _, _, _) => server.showOn(terminal);
+      server = ServerScreen();
+      change(0, 0, '', size: (20, 4));
+    });
+
+    List<String> rows() => [
+      for (var y = 0; y < terminal.viewHeight; y++) terminal.buffer.lines[y].getText().trimRight(),
+    ];
 
     test('a change from an older state than the one shown draws over that state', () {
       change(0, 1, '\x1b[1;1Hfirst\x1b[2;1H\x1b[31mred');
@@ -208,37 +245,80 @@ void main() {
       expect(terminal.buffer.lines[1].getForeground(5), terminal.buffer.lines[1].getForeground(0));
     });
 
-    test('a change made for another window size does not end the session', () {
-      change(0, 1, '\x1b[1;1Hfirst line here');
-      terminal.resize(10, 3);
-      change(1, 2, '\x1b[2;1Hmore');
-      terminal.resize(30, 6);
-      change(1, 3, '\x1b[2;1Hagain');
-      expect(terminal.buffer.lines[1].getText().trimRight(), 'again');
+    test('output for the old size while the window is smaller is whole when the window returns', () {
+      change(0, 1, '\x1b[1;1Hone\r\ntwo\r\nthree\r\nfour');
+      terminal.resize(5, 2);
+      expect(rows(), ['three', 'four']);
+      change(1, 2, '\x1b[1;1Hfirst line here\x1b[4;5H, five');
+      expect(rows(), ['three', 'four,']);
+      terminal.resize(20, 4);
+      expect(rows(), ['first line here', 'two', 'three', 'four, five']);
+      expect((terminal.buffer.cursorX, terminal.buffer.cursorY), (10, 3));
+    });
+
+    test('a new size from the server applies to the states made after it', () {
+      change(0, 1, '\x1b[4;1Hlast');
+      change(1, 2, '\x1b[6;1Hlower', size: (20, 6));
+      terminal.resize(20, 6);
+      expect(rows()[5], 'lower');
+      change(1, 3, '\x1b[9;1Hstill last');
+      expect(server.terminal.viewHeight, 4);
+      expect(rows().sublist(3), ['still last', '', '']);
+    });
+
+    test('a line that wrapped is still one line', () {
+      change(0, 1, '\x1b[1;1H${'x' * 25}');
+      expect([for (var y = 0; y < 3; y++) terminal.buffer.lines[y].isWrapped], [false, true, false]);
+    });
+
+    test('a bell from the server rings', () {
+      var rings = 0;
+      ServerScreen(onBell: () => rings++).apply(const HostChange(text: '\x07'), from: 0, to: 1, keep: [1]);
+      expect(rings, 1);
     });
   });
 
   group('typing ahead', () {
     late Terminal terminal;
+    late ServerScreen server;
     late TypingPredictor predictor;
+    var state = 0;
+
+    void draw() {
+      server.showOn(terminal);
+      predictor.draw(terminal);
+    }
+
+    void output(String text) {
+      server.apply(
+        HostChange(text: text),
+        from: state,
+        to: state + 1,
+        keep: [state + 1],
+      );
+      state++;
+    }
 
     setUp(() {
-      terminal = Terminal()..resize(30, 4);
-      terminal.write(r'$ ');
-      predictor = TypingPredictor(terminal);
+      state = 0;
+      terminal = Terminal();
+      server = ServerScreen();
+      output(r'$ ');
+      predictor = TypingPredictor(server.terminal);
+      draw();
     });
 
     String line() => terminal.buffer.currentLine.getText().trimRight();
 
-    void type(String text, int stateNum, {double rtt = 200}) => predictor
-      ..typed(text, stateNum: stateNum, rtt: rtt, now: 0)
-      ..draw();
+    void type(String text, int stateNum, {double rtt = 200}) {
+      predictor.typed(text, stateNum: stateNum, rtt: rtt, now: 0);
+      draw();
+    }
 
-    void answer(String output, int echoAck, {double rtt = 200}) {
-      terminal.write(output);
-      predictor
-        ..answered(echoAck, rtt: rtt, now: 0)
-        ..draw();
+    void answer(String text, int? echoAck, {double rtt = 200}) {
+      output(text);
+      predictor.answered(echoAck, rtt: rtt, now: 0);
+      draw();
     }
 
     test('starts once the server has echoed a character, and only when the network is slow', () {
@@ -272,10 +352,44 @@ void main() {
       expect(line(), 'Password:');
     });
 
+    test('a password asked for right after a confirmed key never shows', () {
+      type('l', 1);
+      answer('l', 1);
+      type('y', 2);
+      answer('y Password: ', 2);
+      type('s', 3);
+      expect(line(), r'$ ly Password:');
+      answer('', 3);
+      type('e', 4);
+      expect(line(), r'$ ly Password:');
+    });
+
+    test('a prompt that appears while keys are on their way takes back what was shown', () {
+      type('l', 1);
+      answer('l', 1);
+      type('ab', 2);
+      expect(line(), r'$ lab');
+      answer('\r\nPassword: ', null);
+      expect(line(), 'Password:');
+      type('c', 3);
+      expect(line(), 'Password:');
+    });
+
+    test('an echo that arrives before it is acknowledged keeps the rest shown', () {
+      type('l', 1);
+      answer('l', 1);
+      type('s', 2);
+      type('x', 3);
+      answer('s', null);
+      expect(line(), r'$ lsx');
+      type('y', 4);
+      expect(line(), r'$ lsxy');
+    });
+
     test('typing over text is left to the server, and deleting stops at the prompt', () {
       type('l', 1);
       answer('l', 1);
-      terminal.write('\x1b[1;1H');
+      answer('\x1b[1;1H', null);
       type('x', 2);
       expect(line(), r'$ l');
       answer('', 2);

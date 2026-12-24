@@ -4,19 +4,20 @@ import 'dart:typed_data';
 import 'ocb.dart';
 import 'wire.dart';
 
-typedef HostState = ({int oldNum, int newNum, int oldestNeeded, HostChange change});
+typedef HostState = ({int oldNum, int newNum, List<int> kept, HostChange change});
 
 class _Sent {
-  _Sent(this.num, this.end, this.at);
+  _Sent(this.num, this.end, this.at) : firstAt = at;
   final int num;
   final int end;
+  final int firstAt;
   int at;
 }
 
 class MoshTransport {
   MoshTransport(Uint8List key, {required int now, required this.onState})
     : _ocb = AesOcb(key),
-      lastHeard = now,
+      _lastHeard = now,
       _lastSent = now,
       _sent = [_Sent(0, 0, now - 1000)];
 
@@ -58,7 +59,7 @@ class MoshTransport {
   int? _closingSince;
   int _shutdownsSent = 0;
 
-  int lastHeard;
+  int _lastHeard;
 
   bool heard = false;
 
@@ -69,6 +70,8 @@ class MoshTransport {
   bool incompatible = false;
 
   double? get rtt => _smoothedRtt;
+
+  int unansweredFor(int now) => _sent.length > 1 ? now - _sent[1].firstAt : 0;
 
   int get _retransmitAfter => _smoothedRtt == null ? 1000 : (_smoothedRtt! + 4 * _rttVariation).ceil().clamp(50, 1000);
 
@@ -118,7 +121,7 @@ class MoshTransport {
     final last = _sent.last;
     if (_mayAdvance) {
       at = min(at, max(_pendingSince! + _collect, last.at + _sendInterval));
-    } else if (last.end != _sent.first.end && _lastSent - lastHeard < _quietAfter) {
+    } else if (last.end != _sent.first.end && _lastSent - _lastHeard < _quietAfter) {
       at = min(at, last.at + _retransmitAfter + _ackDelay);
     }
     return at;
@@ -144,14 +147,26 @@ class MoshTransport {
         bytes += _size(_events[end - _firstEvent]);
       }
       final likely = _likely(now);
-      _sent.add(_Sent(nextStateNum, end, now));
-      if (_sent.length > _maxStates) _sent.removeAt(_maxStates ~/ 2);
+      _addSent(end, now);
       if (end == _end) _pendingSince = null;
       final base = _bytes(_between(_sent.first.end, end)) <= 1000 ? _sent.first : likely;
       return _instruction(base, _sent.last.num, end, now);
     }
-    if (_sent.last.end != _sent.first.end) _sent.last.at = now;
+    if (_sent.last.end != _sent.first.end) {
+      _sent.last.at = now;
+    } else {
+      _addSent(_end, now);
+    }
     return _instruction(_sent.first, _sent.last.num, _sent.last.end, now);
+  }
+
+  void _addSent(int end, int now) {
+    _sent.add(_Sent(nextStateNum, end, now));
+    _dropMiddle(_sent);
+  }
+
+  static void _dropMiddle(List<Object> states) {
+    if (states.length > _maxStates) states.removeAt(_maxStates ~/ 2);
   }
 
   List<Uint8List> _instruction(_Sent base, int num, int end, int now) => [
@@ -177,10 +192,10 @@ class MoshTransport {
   void receive(Uint8List datagram, int now) {
     final packet = Packet.open(_ocb, datagram);
     if (packet == null) return;
-    lastHeard = now;
-    heard = true;
     if (packet.sequence >= _expectedSequence) {
       _expectedSequence = packet.sequence + 1;
+      _lastHeard = now;
+      heard = true;
       _toAnswer = (timestamp: packet.timestamp, at: now);
       if (packet.reply case final reply?) _measure((now - reply) & 0xffff);
     }
@@ -230,9 +245,11 @@ class MoshTransport {
     }
     if (serverClosed || (num != shutdownState && num <= _newestReceived)) return;
     if (!_received.contains(instruction.oldNum)) return;
+    final change = HostChange.decode(instruction.diff);
     _received
       ..removeWhere((n) => n < instruction.throwawayNum)
       ..add(num);
+    _dropMiddle(_received);
     _newestReceived = num;
     if (num == shutdownState) {
       serverClosed = true;
@@ -240,11 +257,6 @@ class MoshTransport {
     } else if (instruction.diff.isNotEmpty) {
       _ackBy = min(_ackBy ?? now + _ackDelay, now + _ackDelay);
     }
-    onState((
-      oldNum: instruction.oldNum,
-      newNum: num,
-      oldestNeeded: instruction.throwawayNum,
-      change: HostChange.decode(instruction.diff),
-    ));
+    onState((oldNum: instruction.oldNum, newNum: num, kept: _received, change: change));
   }
 }

@@ -3,11 +3,14 @@ import 'dart:typed_data';
 
 import 'package:xterm/xterm.dart';
 
+import 'wire.dart';
+
 class _Screen {
   _Screen.of(Terminal terminal)
     : width = terminal.viewWidth,
       rows = [
-        for (var y = 0; y < terminal.viewHeight; y++) _row(terminal, y).data.sublist(0, terminal.viewWidth * _cell),
+        for (var y = 0; y < terminal.viewHeight; y++)
+          (cells: _row(terminal, y).data.sublist(0, terminal.viewWidth * _cell), wrapped: _row(terminal, y).isWrapped),
       ],
       cursorX = terminal.buffer.cursorX,
       cursorY = terminal.buffer.cursorY,
@@ -20,13 +23,14 @@ class _Screen {
       reversed = terminal.reverseDisplayMode,
       bracketedPaste = terminal.bracketedPasteMode,
       reportFocus = terminal.reportFocusMode,
+      scrollKeys = terminal.altBufferMouseScrollMode,
       mouse = terminal.mouseMode,
       mouseReport = terminal.mouseReportMode;
 
   static const _cell = 4;
 
   final int width;
-  final List<Uint32List> rows;
+  final List<({Uint32List cells, bool wrapped})> rows;
   final int cursorX;
   final int cursorY;
   final CursorStyle style;
@@ -34,23 +38,28 @@ class _Screen {
   final bool reversed;
   final bool bracketedPaste;
   final bool reportFocus;
+  final bool scrollKeys;
   final MouseMode mouse;
   final MouseReportMode mouseReport;
 
   static BufferLine _row(Terminal terminal, int y) => terminal.buffer.lines[terminal.buffer.scrollBack + y];
 
   void show(Terminal terminal) {
+    final hidden = max(0, cursorY - terminal.viewHeight + 1);
     for (var y = 0; y < terminal.viewHeight; y++) {
       final line = _row(terminal, y);
-      if (y >= rows.length || width < terminal.viewWidth) line.eraseRange(0, terminal.viewWidth, CursorStyle.empty);
-      if (y < rows.length) line.data.setRange(0, min(width, terminal.viewWidth) * _cell, rows[y]);
+      final row = rows.elementAtOrNull(hidden + y);
+      if (row == null || width < terminal.viewWidth) line.eraseRange(0, terminal.viewWidth, CursorStyle.empty);
+      if (row != null) line.data.setRange(0, min(width, terminal.viewWidth) * _cell, row.cells);
+      line.isWrapped = row?.wrapped ?? false;
     }
     terminal
-      ..setCursor(cursorX, cursorY)
+      ..setCursor(cursorX, cursorY - hidden)
       ..setCursorVisibleMode(cursorVisible)
       ..setReverseDisplayMode(reversed)
       ..setBracketedPasteMode(bracketedPaste)
       ..setReportFocusMode(reportFocus)
+      ..setAltBufferMouseScrollMode(scrollKeys)
       ..setMouseMode(mouse)
       ..setMouseReportMode(mouseReport);
     terminal.cursor
@@ -60,28 +69,28 @@ class _Screen {
   }
 }
 
-class MoshScreens {
-  MoshScreens(this.terminal) {
-    terminal.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1h');
+class ServerScreen {
+  ServerScreen({void Function()? onBell}) : terminal = Terminal(onBell: onBell) {
+    terminal.write('\x1b[?1049h\x1b[2J\x1b[H');
     _kept[0] = _Screen.of(terminal);
   }
 
   final Terminal terminal;
   final _kept = <int, _Screen>{};
-  int _shown = 0;
+  int _current = 0;
 
-  void before(int oldNum, {required int oldestNeeded}) {
-    if (oldNum != _shown) {
-      _kept[oldNum]!.show(terminal);
-      _shown = oldNum;
+  void apply(HostChange change, {required int from, required int to, required Iterable<int> keep}) {
+    if (from != _current) {
+      final base = _kept[from]!;
+      terminal.resize(base.width, base.rows.length);
+      base.show(terminal);
     }
-    _kept.removeWhere((state, _) => state < oldestNeeded);
+    if (change.size case (final width, final height)?) terminal.resize(width, height);
+    terminal.write(change.text);
+    _kept[to] = _Screen.of(terminal);
+    _current = to;
+    _kept.removeWhere((state, _) => !keep.contains(state));
   }
 
-  void after(int newNum) {
-    _kept[newNum] = _Screen.of(terminal);
-    _shown = newNum;
-  }
-
-  void restore() => _kept[_shown]!.show(terminal);
+  void showOn(Terminal window) => _kept[_current]!.show(window);
 }

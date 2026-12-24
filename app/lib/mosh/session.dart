@@ -19,9 +19,8 @@ class MoshSession {
     required this.onOutput,
     required this.onSilence,
   }) {
-    _screens = MoshScreens(terminal);
-    _predictor = TypingPredictor(terminal);
-    _connection = MoshConnection(address, server.port, server.key, onState: _show, onSilence: () => onSilence());
+    terminal.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?1h');
+    _connection = MoshConnection(address, server.port, server.key, onState: _take, onSilence: () => onSilence());
     resize(terminal.viewWidth, terminal.viewHeight);
   }
 
@@ -30,8 +29,8 @@ class MoshSession {
   final void Function(String text) onOutput;
   final void Function() onSilence;
 
-  late final MoshScreens _screens;
-  late final TypingPredictor _predictor;
+  late final _screen = ServerScreen(onBell: () => terminal.onBell?.call());
+  late final _predictor = TypingPredictor(_screen.terminal);
   late final MoshConnection _connection;
   final _elapsed = Stopwatch()..start();
   (int, int)? _size;
@@ -45,42 +44,40 @@ class MoshSession {
   bool get incompatible => _connection.incompatible;
   Duration? get silence => _connection.silence;
 
-  void _show(HostState state) {
+  void _take(HostState state) {
     if (_closed) return;
-    if (_predictor.drawn) _screens.restore();
-    _screens.before(state.oldNum, oldestNeeded: state.oldestNeeded);
-    final text = utf8.decode(state.change.output, allowMalformed: true);
-    if (text.isNotEmpty) terminal.write(text);
-    _screens.after(state.newNum);
-    _predictor
-      ..answered(state.change.echoAck, rtt: _connection.rtt, now: _elapsed.elapsedMilliseconds)
-      ..draw();
+    final change = state.change;
+    _screen.apply(change, from: state.oldNum, to: state.newNum, keep: state.kept);
+    _predictor.answered(change.echoAck, rtt: _connection.rtt, now: _elapsed.elapsedMilliseconds);
+    _draw();
     terminal.notifyListeners();
-    if (text.isNotEmpty) onOutput(text.replaceAll(_cursorMove, '\r\n'));
+    if (change.text.isNotEmpty) onOutput(change.text.replaceAll(_cursorMove, '\r\n'));
+  }
+
+  void _draw() {
+    _screen.showOn(terminal);
+    _predictor.draw(terminal);
   }
 
   void write(Uint8List keys) {
-    if (_predictor.drawn) _screens.restore();
-    _predictor
-      ..typed(
-        utf8.decode(keys, allowMalformed: true),
-        stateNum: _connection.nextStateNum,
-        rtt: _connection.rtt,
-        now: _elapsed.elapsedMilliseconds,
-      )
-      ..draw();
-    if (_predictor.drawn) terminal.notifyListeners();
+    _predictor.typed(
+      utf8.decode(keys, allowMalformed: true),
+      stateNum: _connection.nextStateNum,
+      rtt: _connection.rtt,
+      now: _elapsed.elapsedMilliseconds,
+    );
+    _draw();
+    terminal.notifyListeners();
     _connection.write(keys);
   }
 
   void resize(int width, int height) {
-    if (_size == (width, height)) return;
-    _size = (width, height);
-    if (_predictor.drawn) _screens.restore();
-    _predictor
-      ..forget(_connection.nextStateNum)
-      ..draw();
-    _connection.resize(width, height);
+    if (_size != (width, height)) {
+      _size = (width, height);
+      _predictor.forget(_connection.nextStateNum);
+      _connection.resize(width, height);
+    }
+    _draw();
   }
 
   void close() {

@@ -43,6 +43,7 @@ class Relay {
       if (datagram == null) return;
       if (_client?.port != datagram.port) clients++;
       _client = datagram;
+      if (deafServer) return;
       _pass(() => _back?.send(datagram.data, _server, _serverPort));
     });
   }
@@ -63,6 +64,8 @@ class Relay {
 
   int clients = 0;
   bool down = false;
+  bool deafServer = false;
+  Datagram? heard;
   double loss = 0;
   Duration delay = Duration.zero;
   Duration jitter = Duration.zero;
@@ -74,10 +77,14 @@ class Relay {
     final back = _back = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     back.listen((event) {
       final datagram = event == RawSocketEvent.read ? back.receive() : null;
-      if (datagram != null) _pass(() => _front.send(datagram.data, _client!.address, _client!.port));
+      if (datagram != null) _pass(() => _toClient(heard = datagram));
     });
     old?.close();
   }
+
+  void _toClient(Datagram datagram) => _front.send(datagram.data, _client!.address, _client!.port);
+
+  void replay() => _toClient(heard!);
 
   void _pass(void Function() send) {
     if (down || _random.nextDouble() < loss) return;
@@ -342,6 +349,86 @@ void main() {
         await see('after-42');
       }, timeout: const Timeout(Duration(seconds: 90)));
 
+      group('a window that shrinks and returns to its size', () {
+        Future<void> fillScreen() async {
+          await open();
+          await type('clear; seq 7000 7040; echo "full-\$((40 + 2))"\r');
+          await see('full-42');
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+
+        test('while there is no network keeps its lines', () async {
+          await fillScreen();
+          final before = screen();
+          relay.down = true;
+          terminal.resize(100, 14);
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+          terminal.resize(100, 30);
+          relay.down = false;
+          await type('echo "next-\$((40 + 2))"\r');
+          await see('next-42');
+          final lines = screen().split('\n').map((l) => l.trimRight()).toList();
+          final full = lines.indexOf('full-42');
+          expect(lines.sublist(full - 5, full), ['7036', '7037', '7038', '7039', '7040']);
+          expect(lines[full + 1], contains('echo "next-'));
+          expect(lines[full + 2], 'next-42');
+          expect(before, contains('7020'));
+          expect(screen(), contains('7020'));
+        });
+
+        for (final (rows, pause) in const [(29, 0), (20, 0), (20, 5), (14, 30)]) {
+          test('to $rows rows for $pause ms, shows what the server has', () async {
+            await fillScreen();
+            terminal.resize(100, rows);
+            await Future<void>.delayed(Duration(milliseconds: pause));
+            terminal.resize(100, 30);
+            await Future<void>.delayed(const Duration(seconds: 1));
+            final shown = screen();
+            terminal.resize(101, 30);
+            await Future<void>.delayed(const Duration(seconds: 1));
+            String trimmed(String text) => text.split('\n').map((l) => l.trimRight()).join('\n');
+            expect(trimmed(shown), trimmed(screen()));
+          });
+        }
+      });
+
+      test(
+        'a server that no longer hears us is noticed, and is asked from a new port',
+        () async {
+          await open();
+          await type('while sleep 0.2; do date +%N; done\r');
+          await Future<void>.delayed(const Duration(seconds: 2));
+          final clients = relay.clients;
+          relay.deafServer = true;
+          await type('\x03');
+          await until(() => session.silence != null, 'the notice', terminal, seconds: 12);
+          await until(() => relay.clients > clients, 'a new port', terminal, seconds: 12);
+          relay.deafServer = false;
+          await until(() => session.silence == null, 'the end of the notice', terminal);
+          await type('echo "back-\$((40 + 2))"\r');
+          await see('back-42');
+        },
+        timeout: const Timeout(Duration(seconds: 60)),
+      );
+
+      test('an old datagram sent again does not pass for a server that answers', () async {
+        await open();
+        final clients = relay.clients;
+        relay.down = true;
+        final replays = Timer.periodic(const Duration(seconds: 1), (_) => relay.replay());
+        addTearDown(replays.cancel);
+        await until(() => session.silence != null, 'the notice', terminal, seconds: 12);
+        await until(() => relay.clients > clients, 'a new port', terminal, seconds: 12);
+      }, timeout: const Timeout(Duration(seconds: 60)));
+
+      test('a quiet session is not taken for a silent one', () async {
+        await open();
+        final clients = relay.clients;
+        await Future<void>.delayed(const Duration(seconds: 16));
+        expect(silences, 0);
+        expect(relay.clients, clients);
+      }, timeout: const Timeout(Duration(seconds: 60)));
+
       test('a changed client port', () async {
         await open();
         for (var i = 0; i < 3; i++) {
@@ -375,6 +462,27 @@ void main() {
         terminal.textInput('\r');
         await see('[secret]');
       });
+
+      for (final (name, between) in const [('at once', ''), ('later', 'echo; sleep 1; ')]) {
+        test('a password asked for $name after a single key never shows', () async {
+          await open(delay: const Duration(milliseconds: 150));
+          await type('read -n1 -p "Go? " a; ${between}read -s -p " Password: " p; echo "[\$p]"\r');
+          await see('\nGo?');
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          await type('y');
+          await see(between.isEmpty ? 'Go? y Password:' : '\n Password:');
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          for (final key in 'hunter2'.split('')) {
+            terminal.textInput(key);
+            for (var i = 0; i < 6; i++) {
+              expect(terminal.buffer.currentLine.getText().trimRight(), endsWith('Password:'));
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            }
+          }
+          terminal.textInput('\r');
+          await see('[hunter2]');
+        });
+      }
     });
   });
 }

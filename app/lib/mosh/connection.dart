@@ -68,7 +68,7 @@ class MoshConnection {
   int get nextStateNum => _transport.nextStateNum;
 
   Duration? get silence {
-    final silent = _clock.now - _transport.lastHeard;
+    final silent = _transport.unansweredFor(_clock.now);
     return silent > _lateAfter && !_done.isCompleted ? Duration(milliseconds: silent) : null;
   }
 
@@ -140,7 +140,7 @@ class MoshConnection {
       }
     }
     if (_transport.gaveUpClosing) return _release();
-    final silent = now - _transport.lastHeard;
+    final silent = _transport.unansweredFor(now);
     final hop = _broken || silent > _hopAfter;
     if (hop && now - _openedAt! > (_broken ? _hopAfterError : _hopAfter)) unawaited(_open());
     if (_late || silence != null) {

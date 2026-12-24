@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -69,6 +70,23 @@ Iterable<({int field, int number, Uint8List bytes})> _fields(Uint8List data) syn
   }
 }
 
+class _LimitedMessage implements Sink<List<int>> {
+  static const _maxLength = 4 * 1024 * 1024;
+
+  final _out = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> part) {
+    if (_out.length + part.length > _maxLength) throw const FormatException('a message is too large');
+    _out.add(part);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List take() => _out.takeBytes();
+}
+
 class Instruction {
   const Instruction({
     required this.oldNum,
@@ -90,6 +108,14 @@ class Instruction {
 
   static final _random = Random.secure();
 
+  static Uint8List _unpack(Uint8List compressed) {
+    final message = _LimitedMessage();
+    zlib.decoder.startChunkedConversion(message)
+      ..add(compressed)
+      ..close();
+    return message.take();
+  }
+
   Uint8List encode() {
     final message = _Writer()
       ..number(1, version)
@@ -105,7 +131,7 @@ class Instruction {
   static Instruction decode(Uint8List compressed) {
     final numbers = List.filled(6, 0);
     var diff = Uint8List(0);
-    for (final f in _fields(Uint8List.fromList(zlib.decode(compressed)))) {
+    for (final f in _fields(_unpack(compressed))) {
       if (f.field > 0 && f.field < 6) numbers[f.field] = f.number;
       if (f.field == 6) diff = f.bytes;
     }
@@ -163,25 +189,34 @@ Uint8List encodeUserEvents(Iterable<UserEvent> events) {
 }
 
 class HostChange {
-  const HostChange({required this.output, this.echoAck});
+  const HostChange({required this.text, this.size, this.echoAck});
 
-  final Uint8List output;
+  final String text;
+  final (int, int)? size;
   final int? echoAck;
 
   static HostChange decode(Uint8List diff) {
     final output = BytesBuilder(copy: false);
+    (int, int)? size;
     int? echoAck;
     for (final instruction in _fields(diff)) {
       if (instruction.field != 1) continue;
       for (final part in _fields(instruction.bytes)) {
+        var width = 0;
+        var height = 0;
         for (final value in _fields(part.bytes)) {
           if (part.field == 2 && value.field == 4) output.add(value.bytes);
+          if (part.field == 3 && value.field == 5) width = value.number;
+          if (part.field == 3 && value.field == 6) height = value.number;
           if (part.field == 7 && value.field == 8) echoAck = value.number;
         }
+        if (_fits(width) && _fits(height)) size = (width, height);
       }
     }
-    return HostChange(output: output.takeBytes(), echoAck: echoAck);
+    return HostChange(text: utf8.decode(output.takeBytes(), allowMalformed: true), size: size, echoAck: echoAck);
   }
+
+  static bool _fits(int cells) => cells > 0 && cells <= 2000;
 }
 
 class Fragments {

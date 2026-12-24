@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:xterm/xterm.dart';
 
 class _Guess {
@@ -9,12 +11,14 @@ class _Guess {
   final int stateNum;
   final int at;
   final int epoch;
+
+  (int, int) get cursorAfter => (row, char == TypingPredictor._blank ? column : column + 1);
 }
 
 class TypingPredictor {
-  TypingPredictor(this.terminal);
+  TypingPredictor(this.server);
 
-  final Terminal terminal;
+  final Terminal server;
 
   final _guesses = <_Guess>[];
   int _epoch = 1;
@@ -22,11 +26,13 @@ class TypingPredictor {
 
   int? _waitFor;
 
+  (int, int)? _confirmedCursor;
+
   int _start = 0;
   bool _slow = false;
   bool _verySlow = false;
 
-  bool drawn = false;
+  (int, int) get _cursor => (server.buffer.cursorY, server.buffer.cursorX);
 
   void typed(String text, {required int stateNum, required double? rtt, required int now}) {
     _measure(rtt, now);
@@ -35,14 +41,18 @@ class TypingPredictor {
         _waitFor = stateNum;
         continue;
       }
-      final buffer = terminal.buffer;
       final last = _guesses.lastOrNull;
-      final row = last?.row ?? buffer.cursorY;
-      final column = last == null ? buffer.cursorX : (last.char == _blank ? last.column : last.column + 1);
-      if (last == null) _start = column;
+      final (row, column) = last?.cursorAfter ?? _cursor;
+      if (last == null) {
+        _start = column;
+        if (_confirmedCursor != _cursor) {
+          _epoch++;
+          _confirmedCursor = _cursor;
+        }
+      }
       if (char == 0x7f && column > _start) {
         _guess(row, column - 1, _blank, stateNum, now);
-      } else if (_oneCell(char) && column < terminal.viewWidth - 1 && _empty(row, column)) {
+      } else if (_oneCell(char) && column < server.viewWidth - 1 && _empty(row, column)) {
         _guess(row, column, char, stateNum, now);
       } else {
         _startOver(stateNum);
@@ -57,45 +67,46 @@ class TypingPredictor {
 
   void _startOver(int stateNum) {
     _epoch++;
-    _waitFor = stateNum;
+    _waitFor = max(stateNum, _waitFor ?? 0);
   }
 
   void answered(int? echoAck, {required double? rtt, required int now}) {
     _measure(rtt, now);
-    if (echoAck == null) return;
-    while (_guesses.isNotEmpty && _guesses.first.stateNum <= echoAck) {
+    while (_guesses.isNotEmpty && _guesses.first.stateNum <= (echoAck ?? 0)) {
       final guess = _guesses.removeAt(0);
+      _confirmedCursor = guess.cursorAfter;
       if (_guesses.any((g) => g.row == guess.row && g.column == guess.column)) continue;
       final shown = _content(guess.row, guess.column);
       if (shown == guess.char || (_isBlank(shown) && _isBlank(guess.char))) {
         if (!_isBlank(guess.char) && guess.epoch > _confirmedEpoch) _confirmedEpoch = guess.epoch;
       } else {
-        final newest = _guesses.lastOrNull?.stateNum ?? echoAck;
-        _guesses.clear();
-        _startOver(newest);
+        _guessedWrong();
       }
     }
-    if (_waitFor case final wait? when wait <= echoAck) _waitFor = null;
+    if (_guesses.isNotEmpty && _cursor != _confirmedCursor && _guesses.every((g) => _cursor != g.cursorAfter)) {
+      _guessedWrong();
+    }
+    if (_waitFor case final wait? when wait <= (echoAck ?? 0)) _waitFor = null;
   }
+
+  void _guessedWrong() => forget(_guesses.lastOrNull?.stateNum ?? 0);
 
   void forget(int stateNum) {
     _guesses.clear();
     _startOver(stateNum);
   }
 
-  void draw() {
-    drawn = false;
+  void draw(Terminal window) {
     if (!_slow) return;
     final style = CursorStyle();
     if (_verySlow) style.setUnderline();
     for (final guess in _guesses) {
-      if (guess.epoch > _confirmedEpoch || guess.row >= terminal.viewHeight || guess.column >= terminal.viewWidth) {
+      if (guess.epoch > _confirmedEpoch || guess.row >= window.viewHeight || guess.column >= window.viewWidth) {
         break;
       }
       final blank = guess.char == _blank;
-      _line(guess.row).setCell(guess.column, guess.char, blank ? 0 : 1, blank ? CursorStyle.empty : style);
-      terminal.setCursor(blank ? guess.column : guess.column + 1, guess.row);
-      drawn = true;
+      _line(window, guess.row).setCell(guess.column, guess.char, blank ? 0 : 1, blank ? CursorStyle.empty : style);
+      window.setCursor(blank ? guess.column : guess.column + 1, guess.row);
     }
   }
 
@@ -105,10 +116,10 @@ class TypingPredictor {
     _verySlow = waiting > 250 || (rtt ?? 0) > (_verySlow ? 50 : 80);
   }
 
-  BufferLine _line(int row) => terminal.buffer.lines[terminal.buffer.scrollBack + row];
+  static BufferLine _line(Terminal terminal, int row) => terminal.buffer.lines[terminal.buffer.scrollBack + row];
 
   int _content(int row, int column) =>
-      row < terminal.viewHeight && column < terminal.viewWidth ? _line(row).getCodePoint(column) : _blank;
+      row < server.viewHeight && column < server.viewWidth ? _line(server, row).getCodePoint(column) : _blank;
 
   bool _empty(int row, int column) =>
       _isBlank(_content(row, column)) || _guesses.any((g) => g.row == row && g.column == column);
