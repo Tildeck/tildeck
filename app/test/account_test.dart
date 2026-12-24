@@ -9,96 +9,11 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
-import 'fake_sync_server.dart';
+import 'account_support.dart';
 import 'test_secrets.dart';
 
-const address = 'https://sync.example.test';
-const email = 'user@example.test';
-final password = testSecret();
-final newPassword = testSecret();
-
-late Directory dir;
-late FakeSyncServer server;
-final devices = <Device>[];
-
-/// One device: its vault, sync engine, and account service.
-class Device {
-  Device(this.name)
-    : vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json')) {
-    engine = SyncEngine(
-      vault: vault,
-      serverFor: (a) => SyncServer(a, client: server.client),
-      changeDelay: const Duration(days: 1),
-      activeInterval: const Duration(days: 1),
-      interval: const Duration(days: 1),
-    );
-    accounts = AccountService(vault: vault, engine: engine);
-    devices.add(this);
-  }
-
-  final String name;
-  final Vault vault;
-  late final SyncEngine engine;
-  late final AccountService accounts;
-
-  Future<Device> load() async {
-    await vault.load();
-    return this;
-  }
-
-  /// Locks and unlocks again: true when [secret] opens the vault on disk.
-  Future<bool> opensWith(String secret) async {
-    vault.lock();
-    final reopened = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
-    await reopened.load();
-    final ok = await reopened.unlock(secret);
-    if (ok) await vault.unlock(secret);
-    return ok;
-  }
-}
-
-/// The first device: a vault with a host, registered. Returns the recovery key.
-Future<(Device, String)> registered() async {
-  final a = await Device('a').load();
-  await a.vault.create(password);
-  await a.vault.put(HostEntry(id: a.vault.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
-  final rk = await a.accounts.newRecoveryKey(password);
-  await a.accounts.register(
-    address: address,
-    email: email,
-    password: password,
-    recoveryKey: rk,
-    locale: 'en',
-    deviceName: 'Office PC',
-  );
-  await a.engine.sync();
-  return (a, rk);
-}
-
-/// A second device that signed in and was approved.
-Future<Device> secondDevice() async {
-  final b = await Device('b').load();
-  final pending = (await b.accounts.signIn(address: address, email: email, password: password, deviceName: 'Phone'))!;
-  server.devices[pending.pending.deviceId]!['status'] = 'active';
-  expect(await pending.collect(), isTrue);
-  await b.engine.sync();
-  return b;
-}
-
 void main() {
-  setUp(() async {
-    dir = await Directory.systemTemp.createTemp('tildeck-account');
-    server = FakeSyncServer();
-  });
-  tearDown(() async {
-    // Unlocking starts a sync; let every one finish before the files go.
-    for (final d in devices) {
-      await d.engine.sync();
-      d.engine.dispose();
-    }
-    devices.clear();
-    await dir.delete(recursive: true);
-  });
+  useFakeServerForEachTest();
 
   test('changing the master password re-wraps the same vault and signs out the other devices', () async {
     final (a, _) = await registered();
@@ -162,6 +77,7 @@ void main() {
     final typo = '${rk.substring(0, rk.length - 1)}${rk.endsWith('0') ? '1' : '0'}';
     await expectLater(
       c.accounts.recover(
+        keepAccount: neverAsked,
         address: address,
         email: email,
         recoveryKey: typo,
@@ -172,6 +88,7 @@ void main() {
     );
 
     await c.accounts.recover(
+      keepAccount: neverAsked,
       address: address,
       email: email,
       recoveryKey: rk.toLowerCase(),
@@ -194,6 +111,7 @@ void main() {
       device.vault.lock();
       final full = Directory('${dir.path}/${device.name}.json.$pid.tmp')..createSync();
       Future<void> recover() => device.accounts.recover(
+        keepAccount: neverAsked,
         address: address,
         email: email,
         recoveryKey: rk,
@@ -214,6 +132,7 @@ void main() {
     final (a, rk) = await registered();
     a.vault.lock();
     await a.accounts.recover(
+      keepAccount: neverAsked,
       address: address,
       email: email,
       recoveryKey: rk,
@@ -253,7 +172,7 @@ void main() {
     await a.accounts.startTwoFactor();
     await expectLater(a.accounts.confirmTwoFactor(otherCode(server.totpCode)), throwsA(isA<SyncFailure>()));
     await a.accounts.confirmTwoFactor(spaced(server.totpCode));
-    expect(await a.accounts.twoFactorEnabled(), isTrue);
+    expect(await a.twoFactorOn(), isTrue);
 
     final b = await Device('b').load();
     Future<PendingDevice?> signIn([String? code]) =>
@@ -272,6 +191,7 @@ void main() {
 
     final c = await Device('c').load();
     Future<void> recover([String? code]) => c.accounts.recover(
+      keepAccount: neverAsked,
       address: address,
       email: email,
       recoveryKey: rk,
@@ -285,7 +205,7 @@ void main() {
     expect(c.vault.status, VaultStatus.unlocked);
 
     await c.accounts.disableTwoFactor(server.totpCode);
-    expect(await c.accounts.twoFactorEnabled(), isFalse);
+    expect(await c.twoFactorOn(), isFalse);
   });
 
   final ownPassword = testSecret();
@@ -516,6 +436,7 @@ void main() {
     final activeBefore = server.devices.values.where((d) => d['status'] == 'active').length;
     await expectLater(
       other.accounts.recover(
+        keepAccount: neverAsked,
         address: address,
         email: email,
         recoveryKey: rk,

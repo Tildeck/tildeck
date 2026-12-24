@@ -141,6 +141,7 @@ class SyncAccount {
     required this.deviceId,
     required this.deviceName,
     required this.token,
+    this.eraseAt,
   });
 
   /// The server's base address.
@@ -152,12 +153,36 @@ class SyncAccount {
   /// The device token: the bearer for every request.
   final String token;
 
+  final DateTime? eraseAt;
+
+  SyncAccount withEmail(String email) => SyncAccount(
+    server: server,
+    email: email,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    token: token,
+    eraseAt: eraseAt,
+  );
+
+  SyncAccount withEraseAt(DateTime? eraseAt) => SyncAccount(
+    server: server,
+    email: email,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    token: token,
+    eraseAt: eraseAt,
+  );
+
+  bool isSameSignIn(SyncAccount? other) =>
+      other != null && server == other.server && deviceId == other.deviceId && token == other.token;
+
   Map<String, Object> toJson() => {
     'server': server,
     'email': email,
     'device_id': deviceId,
     'device_name': deviceName,
     'token': token,
+    if (eraseAt != null) 'erase_at': eraseAt!.toUtc().toIso8601String(),
   };
 
   static SyncAccount fromJson(Map<String, dynamic> j) => SyncAccount(
@@ -166,6 +191,7 @@ class SyncAccount {
     deviceId: j['device_id'] as String,
     deviceName: j['device_name'] as String,
     token: j['token'] as String,
+    eraseAt: DateTime.tryParse('${j['erase_at']}'),
   );
 }
 
@@ -842,6 +868,14 @@ class Vault extends ChangeNotifier {
     } else {
       _signInTo(account, newAccount: newAccount);
     }
+    notifyListeners();
+    await _save();
+  }
+
+  Future<void> updateAccount(SyncAccount account) async {
+    _requireUnlocked();
+    if (!account.isSameSignIn(_account)) throw StateError('another sign-in');
+    _setAccount(account);
     notifyListeners();
     await _save();
   }
