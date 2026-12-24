@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/serial.dart';
+import 'package:tildeck/ssh/serial_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 
 void main() {
@@ -19,7 +20,7 @@ void main() {
 
   test('a port that does not exist will not open', () {
     expect(
-      () => openSerialPort('COM250', 115200),
+      () => openSerialPort('COM250', 115200, SerialSettings.usual),
       throwsA(isA<ConnectException>().having((e) => e.problem, 'problem', ConnectProblem.serialFailed)),
     );
   }, skip: skip);

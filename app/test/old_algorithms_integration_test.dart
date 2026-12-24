@@ -46,7 +46,7 @@ void main() {
         r'$(ls /usr/sbin/sshd* | head -n 1)'
         ' -f /dev/null -h /tmp/old_host -p $oldPort -o ListenAddress=127.0.0.1 -o PidFile=/tmp/old_pid '
         '-o KexAlgorithms=diffie-hellman-group14-sha1 -o HostKeyAlgorithms=ssh-rsa -o Ciphers=aes128-cbc '
-        '-o MACs=hmac-sha1 -o PubkeyAcceptedAlgorithms=ssh-rsa -o UsePAM=no -o StrictModes=no',
+        '-o MACs=hmac-md5 -o PubkeyAcceptedAlgorithms=ssh-rsa -o UsePAM=no -o StrictModes=no',
       );
       expect(started, isEmpty);
     });
@@ -88,7 +88,7 @@ void main() {
       expect(steps[LogStep.keyExchange], 'diffie-hellman-group14-sha1');
       expect(steps[LogStep.hostKeyAlgorithm], 'ssh-rsa');
       expect(steps[LogStep.cipher], 'aes128-cbc');
-      expect(steps[LogStep.integrity], 'hmac-sha1');
+      expect(steps[LogStep.integrity], 'hmac-md5');
       expect(steps[LogStep.throughJump], server.label);
       expect(steps.keys, contains(LogStep.refused), reason: 'the SHA-2 signature came first');
       expect(steps[LogStep.tryKey], startsWith('ssh-rsa SHA256:'));

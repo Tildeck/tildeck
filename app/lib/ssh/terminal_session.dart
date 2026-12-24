@@ -141,6 +141,12 @@ class TerminalSession extends ChangeNotifier {
   /// The cursor's line asks for a password.
   bool atPasswordPrompt = false;
   bool _atYesNoQuestion = false;
+  bool _atLoginPrompt = false;
+
+  String? get offeredUsername {
+    final offers = target.protocol == ConnectionProtocol.telnet && target.username.isNotEmpty;
+    return offers && _atLoginPrompt && line.line == '' ? target.username : null;
+  }
 
   void rename(String? name) {
     final trimmed = name?.trim();
@@ -182,6 +188,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   bool _asking = false;
+  bool _askedUser = false;
 
   bool get waitsForUser => _asking || (state == SessionState.connected && (atPasswordPrompt || _atYesNoQuestion));
 
@@ -256,7 +263,7 @@ class TerminalSession extends ChangeNotifier {
     reconnection.stop();
     problem = null;
     problemVia = null;
-    failedToConnect = false;
+    failedToConnect = _askedUser = false;
     connectionLog = ConnectionLog();
     state = SessionState.connecting;
     notifyListeners();
@@ -289,7 +296,7 @@ class TerminalSession extends ChangeNotifier {
           userActivity.ping();
           _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
           commandLine.feed(input);
-          if (autocomplete || atPasswordPrompt) notifyListeners();
+          if (autocomplete || atPasswordPrompt || _atLoginPrompt) notifyListeners();
         }
         link.write(_encode(input));
         if (!_keyboard.typing) return;
@@ -309,6 +316,7 @@ class TerminalSession extends ChangeNotifier {
 
       state = SessionState.connected;
       wasConnected = true;
+      _askedUser = false;
       reconnection.connected();
       notifyListeners();
       final client = _client;
@@ -358,7 +366,7 @@ class TerminalSession extends ChangeNotifier {
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
     await vault?.whenUnlocked();
     if (run != _run || state != SessionState.connecting) return declined;
-    _asking = true;
+    _asking = _askedUser = true;
     notifyListeners();
     try {
       final answer = await ask();
@@ -513,7 +521,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   _Link _openSerial() {
-    final line = openSerial(target.host, target.port);
+    final line = openSerial(target.host, target.port, target.serial);
     return _Link(
       output: line.output.cast<List<int>>(),
       write: line.write,
@@ -538,6 +546,7 @@ class TerminalSession extends ChangeNotifier {
       terminalType: target.terminalType.toUpperCase(),
       width: terminal.viewWidth,
       height: terminal.viewHeight,
+      atPasswordPrompt: () => atPasswordPrompt,
     );
     return _Link(
       output: telnet.output.cast<List<int>>(),
@@ -575,9 +584,11 @@ class TerminalSession extends ChangeNotifier {
   void _outputArrived() {
     final prompt = commandLine.awaitsPassword;
     final question = commandLine.asksYesOrNo;
-    final changed = prompt != atPasswordPrompt || question != _atYesNoQuestion;
+    final login = commandLine.awaitsUsername;
+    final changed = prompt != atPasswordPrompt || question != _atYesNoQuestion || login != _atLoginPrompt;
     atPasswordPrompt = prompt;
     _atYesNoQuestion = question;
+    _atLoginPrompt = login;
     if (changed || (autocomplete && line.line == null)) notifyListeners();
   }
 
@@ -627,6 +638,14 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void fillUsername() {
+    final username = offeredUsername;
+    if (state != SessionState.connected || username == null) return;
+    _keyboard.fromApp(() => terminal.textInput('$username\r'));
+    _atLoginPrompt = false;
+    notifyListeners();
+  }
+
   /// Runs a snippet: each line is sent as typed and followed by Enter.
   void run(String command) {
     if (state != SessionState.connected) return;
@@ -662,8 +681,7 @@ class TerminalSession extends ChangeNotifier {
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
-    atPasswordPrompt = false;
-    _atYesNoQuestion = false;
+    atPasswordPrompt = _atYesNoQuestion = _atLoginPrompt = false;
     _asking = false;
     modifiers.release();
     programTitle.value = null;
@@ -678,7 +696,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    reconnection.lost(why);
+    reconnection.lost(why, askedUser: _askedUser);
     notifyListeners();
   }
 

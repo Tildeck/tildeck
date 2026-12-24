@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../cloud/cloud_refresher.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
+import '../settings/device_settings.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
@@ -22,7 +23,9 @@ import 'host_actions.dart';
 import 'host_card.dart';
 import 'host_editor_page.dart';
 import 'import_hosts.dart';
+import 'local_shells.dart';
 import 'quick_connect.dart';
+import 'scroll_into_view.dart';
 import 'tags.dart';
 import 'workspace_chip.dart';
 
@@ -30,14 +33,6 @@ export '../vault/host_list.dart' show hostMatches;
 export '../vault/host_settings.dart' show jumpCandidatesFor, jumpChainOf;
 export 'connect_host.dart' show connectionTargetFor;
 export 'host_editor_page.dart' show HostEditorPage, defaultPortOf, terminalTypes;
-
-String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kind) {
-  LocalShellKind.pwsh => 'PowerShell',
-  LocalShellKind.windowsPowerShell => 'Windows PowerShell',
-  LocalShellKind.cmd => t.shellCmd,
-  LocalShellKind.wsl => 'WSL',
-  LocalShellKind.posix => t.localTerminal,
-};
 
 class HostsPage extends StatefulWidget {
   const HostsPage({
@@ -50,6 +45,7 @@ class HostsPage extends StatefulWidget {
     this.searchFocus,
     this.onFiles,
     this.onOpenWorkspace,
+    this.settings,
   });
 
   final Vault vault;
@@ -69,6 +65,7 @@ class HostsPage extends StatefulWidget {
 
   final ValueChanged<HostEntry>? onFiles;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
+  final DeviceSettingsStore? settings;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -95,14 +92,18 @@ class _HostsPageState extends State<HostsPage> {
   _Panel? _panel;
   bool _dragging = false;
   String? _dropGroup;
+  int _highlighted = 0;
   double _scrollStep = 0;
   Timer? _dragScroll;
 
   Vault get vault => widget.vault;
 
-  List<LocalShell> get _shells => widget.localShells ?? _found;
+  late final _found = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
 
-  late final List<LocalShell> _found = localTerminalsSupported ? findLocalShells() : const [];
+  List<LocalShell> get _shells => switch (widget.localShells ?? _found) {
+    [] => const [],
+    final found => shellsFor(widget.settings?.value ?? const DeviceSettings(), found),
+  };
 
   String get _query => _search.text;
   bool get _filtered => _query.trim().isNotEmpty || _filterTags.isNotEmpty;
@@ -320,14 +321,53 @@ class _HostsPageState extends State<HostsPage> {
 
   Future<void> _connectQuickly(QuickTarget target) => _connect(quickHost(vault, target));
 
-  void _submitSearch(String text) {
-    final target = QuickTarget.parse(text);
-    if (target != null) {
-      _connectQuickly(target);
-      return;
-    }
+  QuickTarget? _quickTarget() {
+    final target = QuickTarget.parse(_query);
+    if (target == null || !target.mayBeSearch) return target;
+    final saved = savedHostAt(vault, target);
+    return saved != null && _visibleHosts().any((host) => host.id == saved.id) ? null : target;
+  }
+
+  List<Object> _results() {
+    if (_query.trim().isEmpty) return const [];
+    final target = _quickTarget();
     final hosts = _visibleHosts();
-    if (text.trim().isNotEmpty && hosts.length == 1) _connect(hosts.single);
+    return target == null
+        ? hosts
+        : target.mayBeSearch
+        ? [...hosts, target]
+        : [target, ...hosts];
+  }
+
+  Object? get _marked {
+    final found = _results();
+    return found.isEmpty ? null : found[_highlighted.clamp(0, found.length - 1)];
+  }
+
+  void _searched() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _highlighted = 0);
+  }
+
+  KeyEventResult _onSearchKey(FocusNode _, KeyEvent event) {
+    final step = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    final found = step == 0 ? 0 : _results().length;
+    if (found == 0 || event is KeyUpEvent) return KeyEventResult.ignored;
+    setState(() => _highlighted = (_highlighted + step).clamp(0, found - 1));
+    return KeyEventResult.handled;
+  }
+
+  void _submitSearch(String _) {
+    switch (_marked) {
+      case final HostEntry host:
+        _connect(host);
+      case final QuickTarget target:
+        _connectQuickly(target);
+    }
   }
 
   List<HostEntry> _recent() {
@@ -343,7 +383,7 @@ class _HostsPageState extends State<HostsPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: vault,
+    listenable: Listenable.merge([vault, widget.settings]),
     builder: (context, _) {
       if (_selected.any((id) => vault.entry<HostEntry>(id) == null)) {
         _selected = {
@@ -442,23 +482,55 @@ class _HostsPageState extends State<HostsPage> {
 
   Widget _searchField(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return TextField(
-      key: const ValueKey('hostSearch'),
-      focusNode: widget.searchFocus,
-      controller: _search,
-      onChanged: (_) => setState(() {}),
-      onSubmitted: _submitSearch,
-      decoration: InputDecoration(
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-        hintText: t.searchOrConnect,
-        isDense: true,
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                tooltip: t.clearSearch,
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () => setState(_search.clear),
-              ),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onSearchKey,
+      child: TextField(
+        key: const ValueKey('hostSearch'),
+        focusNode: widget.searchFocus,
+        controller: _search,
+        onChanged: (_) => _searched(),
+        onSubmitted: _submitSearch,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          hintText: t.searchOrConnect,
+          isDense: true,
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: t.clearSearch,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(_search.clear),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickTile(BuildContext context, QuickTarget target) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final marked = _marked is QuickTarget;
+    return ScrollIntoView(
+      when: marked,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 2),
+        child: Material(
+          color: c.brand.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          child: ListTile(
+            key: const ValueKey('quickTarget'),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: marked ? BorderSide(color: c.brand, width: 1.5) : BorderSide.none,
+            ),
+            leading: Icon(Icons.bolt_rounded, color: c.brand),
+            title: Text(t.connectTo(target.label), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(target.telnet ? 'Telnet' : 'SSH', style: TextStyle(color: c.muted)),
+            onTap: () => _connectQuickly(target),
+          ),
+        ),
       ),
     );
   }
@@ -466,28 +538,11 @@ class _HostsPageState extends State<HostsPage> {
   List<Widget> _notices(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final quick = QuickTarget.parse(_query);
     return [
       if (vault.damaged.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 4),
           child: Text(t.damagedRecords, style: TextStyle(color: c.danger)),
-        ),
-      if (quick != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 2),
-          child: Material(
-            color: c.brand.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            child: ListTile(
-              key: const ValueKey('quickTarget'),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              leading: Icon(Icons.bolt_rounded, color: c.brand),
-              title: Text(t.connectTo(quick.label), style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(quick.telnet ? 'Telnet' : 'SSH', style: TextStyle(color: c.muted)),
-              onTap: () => _connectQuickly(quick),
-            ),
-          ),
         ),
       if (_filterTags.isNotEmpty)
         Padding(
@@ -558,20 +613,7 @@ class _HostsPageState extends State<HostsPage> {
     ];
   }
 
-  Widget _localTerminalButton(AppLocalizations t) => PopupMenuButton<LocalShell>(
-    key: const ValueKey('openLocalTerminal'),
-    tooltip: t.localTerminal,
-    icon: const Icon(Icons.terminal_rounded),
-    onSelected: (shell) => widget.onConnect(ConnectionTarget.local(shell, localShellName(t, shell))),
-    itemBuilder: (_) => [
-      for (final shell in _shells)
-        PopupMenuItem(
-          key: ValueKey('localShell-${shell.kind.name}'),
-          value: shell,
-          child: Text(localShellName(t, shell)),
-        ),
-    ],
-  );
+  Widget _localTerminalButton() => LocalTerminalButton(shells: _shells, onOpen: widget.onConnect);
 
   void _quickConnect() => showQuickConnect(context, vault, asDialog: widget.desktop, onConnect: widget.onConnect);
 
@@ -588,7 +630,7 @@ class _HostsPageState extends State<HostsPage> {
         final twoRows = width < 760;
         final iconsOnly = width < 520;
         final actions = [
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           IconButton(
             key: const ValueKey('importHosts'),
             tooltip: t.importExportTitle,
@@ -810,7 +852,7 @@ class _HostsPageState extends State<HostsPage> {
       child: Row(
         children: [
           Expanded(child: _searchField(context)),
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           PopupMenuButton<HostSort>(
             key: const ValueKey('sortHosts'),
             tooltip: t.sortHosts,
@@ -865,6 +907,12 @@ class _HostsPageState extends State<HostsPage> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final list = _hostList();
+    final quick = _quickTarget();
+    final markedId = switch (_marked) {
+      HostEntry(:final id) => id,
+      _ => null,
+    };
+    final quickFirst = quick != null && (!quick.mayBeSearch || list.isEmpty);
     final groups = [..._shownGroups(list), if (_dragging && !list.byGroup.containsKey('')) ''];
     final asCards = widget.desktop && !(vault.preferences.hostsAsList ?? false);
     final nothing = vault.hosts.isEmpty
@@ -879,7 +927,8 @@ class _HostsPageState extends State<HostsPage> {
         final columns = asCards ? ((width + gap) / (280 + gap)).floor().clamp(1, 6) : 1;
         final lines = <Widget Function()>[
           for (final widget in above) () => widget,
-          if (nothing != null && (QuickTarget.parse(_query) == null || vault.hosts.isEmpty))
+          if (quickFirst) () => _quickTile(context, quick),
+          if (nothing != null && (quick == null || vault.hosts.isEmpty))
             () => Padding(
               padding: const EdgeInsets.only(top: 24, bottom: 12),
               child: Text(nothing, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
@@ -902,9 +951,12 @@ class _HostsPageState extends State<HostsPage> {
               for (var i = 0; i < list.hostsIn(group).length; i += columns)
                 () => _dropsInto(
                   group,
-                  asCards ? _cards(list.hostsIn(group), i, columns, gap) : _rowInList(list.hostsIn(group), i),
+                  asCards
+                      ? _cards(list.hostsIn(group), i, columns, gap, markedId)
+                      : _rowInList(list.hostsIn(group), i, markedId),
                 ),
           ],
+          if (quick != null && !quickFirst) () => _quickTile(context, quick),
         ];
         return ListView.builder(
           key: _listKey,
@@ -917,20 +969,20 @@ class _HostsPageState extends State<HostsPage> {
     );
   }
 
-  Widget _cards(List<HostEntry> hosts, int first, int columns, double gap) => Padding(
+  Widget _cards(List<HostEntry> hosts, int first, int columns, double gap, String? markedId) => Padding(
     padding: EdgeInsets.only(bottom: gap),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = first; i < first + columns; i++) ...[
           if (i > first) SizedBox(width: gap),
-          Expanded(child: i < hosts.length ? _hostCard(hosts[i], HostCardShape.card) : const SizedBox()),
+          Expanded(child: i < hosts.length ? _hostCard(hosts[i], HostCardShape.card, markedId) : const SizedBox()),
         ],
       ],
     ),
   );
 
-  Widget _rowInList(List<HostEntry> hosts, int i) {
+  Widget _rowInList(List<HostEntry> hosts, int i, String? markedId) {
     final c = context.colors;
     const round = Radius.circular(12);
     final border = BorderSide(color: c.line);
@@ -944,7 +996,7 @@ class _HostsPageState extends State<HostsPage> {
         color: c.raised,
         borderRadius: _roundedEnds(first: i == 0, last: i == hosts.length - 1, round: round),
       ),
-      child: _hostCard(hosts[i], HostCardShape.row),
+      child: _hostCard(hosts[i], HostCardShape.row, markedId),
     );
   }
 
@@ -952,21 +1004,24 @@ class _HostsPageState extends State<HostsPage> {
       ? null
       : BorderRadius.vertical(top: first ? round : Radius.zero, bottom: last ? round : Radius.zero);
 
-  Widget _hostCard(HostEntry host, HostCardShape shape) => HostCard(
-    vault: vault,
-    host: host,
-    shape: shape,
-    selected: _selected.contains(host.id),
-    open: _panel?.host?.id == host.id,
-    activeTags: _filterTags,
-    files: widget.onFiles != null,
-    onTap: () => _tap(host),
-    onLongPress: () => _toggle(host),
-    onAction: (action) => _onAction(action, host),
-    onTag: widget.desktop ? _toggleTag : null,
-    dragged: widget.desktop ? () => _selected.contains(host.id) ? _selectedHosts : [host] : null,
-    onDragUpdate: _dragTo,
-    onDragEnd: _endDrag,
+  Widget _hostCard(HostEntry host, HostCardShape shape, String? markedId) => ScrollIntoView(
+    when: markedId == host.id,
+    child: HostCard(
+      vault: vault,
+      host: host,
+      shape: shape,
+      selected: _selected.contains(host.id),
+      open: _panel?.host?.id == host.id || markedId == host.id,
+      activeTags: _filterTags,
+      files: widget.onFiles != null,
+      onTap: () => _tap(host),
+      onLongPress: () => _toggle(host),
+      onAction: (action) => _onAction(action, host),
+      onTag: widget.desktop ? _toggleTag : null,
+      dragged: widget.desktop ? () => _selected.contains(host.id) ? _selectedHosts : [host] : null,
+      onDragUpdate: _dragTo,
+      onDragEnd: _endDrag,
+    ),
   );
 
   void _dragTo(Offset position) {

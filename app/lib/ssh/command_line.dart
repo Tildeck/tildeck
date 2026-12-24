@@ -35,9 +35,13 @@ class CommandLine {
 
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
-  bool get awaitsPassword {
+  bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);
+
+  bool get awaitsUsername => _awaitsAnswerTo(isLoginPrompt);
+
+  bool _awaitsAnswerTo(bool Function(String line) prompt) {
     final line = _aroundCursor();
-    if (line == null || line.after.trim().isNotEmpty || !isPasswordPrompt(line.before)) return false;
+    if (line == null || line.after.trim().isNotEmpty || !prompt(line.before)) return false;
     _forgetFullScreenTyping();
     final text = typed.line;
     return text != null && (text.isEmpty || !line.before.trimRight().endsWith(text.trimRight()));

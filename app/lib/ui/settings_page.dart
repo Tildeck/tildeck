@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
+import '../local/local_shell.dart' show localTerminalsSupported;
 import '../settings/device_settings.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_log.dart';
@@ -29,6 +30,7 @@ import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'key_bar_editor.dart';
+import 'local_shells.dart';
 import 'password_pages.dart';
 import 'shortcut_settings.dart';
 import 'terminal_appearance.dart';
@@ -850,6 +852,11 @@ class _TerminalSettings extends StatelessWidget {
                 Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft))),
           ),
         ],
+        if (localTerminalsSupported) ...[
+          _Label(t.defaultLocalTerminal, t.thisDeviceOnly),
+          LocalShellSettings(device: draft.device, onChanged: draft.setDevice),
+          const SizedBox(height: 8),
+        ],
         if (!Platform.isAndroid && !Platform.isIOS) ...[
           SwitchListTile(
             key: const ValueKey('sessionLogs'),
@@ -969,6 +976,14 @@ class _TerminalSettings extends StatelessWidget {
           onChanged: (v) => draft.setPrefs(prefs.copyWith(autocomplete: v)),
           title: Text(t.autocompleteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
+          key: const ValueKey('detectSystemSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.detectSystem ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(detectSystem: v)),
+          title: Text(t.detectSystemLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.detectSystemHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
           key: const ValueKey('saveCommandsSwitch'),

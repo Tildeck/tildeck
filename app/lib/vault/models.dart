@@ -1,5 +1,6 @@
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
+import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 import '../terminal/pane_tree.dart';
 
@@ -143,6 +144,7 @@ class HostEntry extends VaultEntry {
     this.cloud,
     this.mosh = false,
     this.moshCommand,
+    this.serial = SerialSettings.usual,
   });
 
   static const recordType = 'host';
@@ -280,6 +282,8 @@ class HostEntry extends VaultEntry {
 
   final String? moshCommand;
 
+  final SerialSettings serial;
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
 
@@ -325,6 +329,7 @@ class HostEntry extends VaultEntry {
     'cloud': cloud?.toJson(),
     'mosh': mosh,
     'mosh_command': moshCommand,
+    'serial': ?serial.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -363,6 +368,7 @@ class HostEntry extends VaultEntry {
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
     mosh: d['mosh'] as bool? ?? false,
     moshCommand: d['mosh_command'] as String?,
+    serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
 
   String get label {
@@ -584,7 +590,7 @@ class WorkspaceEntry extends VaultEntry {
   static const recordType = 'workspace';
   static const _localShellMark = 'local:';
 
-  static String idOfLocalShell(String kind) => '$_localShellMark$kind';
+  static String idOfLocalShell(String shell) => '$_localShellMark$shell';
 
   static String? localShellOf(String hostId) =>
       hostId.startsWith(_localShellMark) ? hostId.substring(_localShellMark.length) : null;
@@ -856,6 +862,7 @@ class PreferencesEntry extends VaultEntry {
     this.terminalTheme,
     this.fontSize,
     this.autocomplete,
+    this.detectSystem,
     this.autoLockMinutes,
     this.fontFamily,
     this.lineHeight,
@@ -892,6 +899,7 @@ class PreferencesEntry extends VaultEntry {
 
   /// Suggestions from the server's history and from snippets; null is on.
   final bool? autocomplete;
+  final bool? detectSystem;
 
   /// Minutes without activity before the vault locks; null is
   /// [defaultAutoLockMinutes].
@@ -947,6 +955,7 @@ class PreferencesEntry extends VaultEntry {
     String? terminalTheme,
     double? fontSize,
     bool? autocomplete,
+    bool? detectSystem,
     int? autoLockMinutes,
     String? fontFamily,
     double? lineHeight,
@@ -976,6 +985,7 @@ class PreferencesEntry extends VaultEntry {
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
     autocomplete: autocomplete ?? this.autocomplete,
+    detectSystem: detectSystem ?? this.detectSystem,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     fontFamily: fontFamily ?? this.fontFamily,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -1011,6 +1021,7 @@ class PreferencesEntry extends VaultEntry {
     'terminal_theme': terminalTheme,
     'font_size': fontSize,
     'autocomplete': autocomplete,
+    'detect_system': detectSystem,
     'auto_lock_minutes': autoLockMinutes,
     'font_family': fontFamily,
     'line_height': lineHeight,
@@ -1042,6 +1053,7 @@ class PreferencesEntry extends VaultEntry {
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
     autocomplete: d['autocomplete'] as bool?,
+    detectSystem: d['detect_system'] as bool?,
     // Only a listed choice: a synced value cannot make the lock wait for
     // hours, or never come.
     autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,

@@ -44,6 +44,7 @@ class ShellConnector extends SshConnector {
   ShellConnector() : super(knownHosts: MemoryKnownHosts());
 
   final clients = <ShellClient>[];
+  var asksForCode = false;
 
   @override
   Future<SSHClient> connect(
@@ -58,6 +59,10 @@ class ShellConnector extends SshConnector {
     final client = ShellClient();
     clients.add(client);
     onClient?.call(client);
+    if (asksForCode) {
+      await askLogin!(target: target, name: '', instruction: '', prompts: const []);
+      throw const ConnectException(ConnectProblem.disconnected);
+    }
     return client;
   }
 }
@@ -90,6 +95,26 @@ void main() {
     expect((session.state, session.problem, session.reconnecting), (SessionState.closed, null, false));
     await end(tester);
     expect(connector.clients, hasLength(1));
+  });
+
+  testWidgets('a code the user was asked for while reconnecting is not asked for again and again', (tester) async {
+    var asked = 0;
+    await start(tester);
+    connector.askLogin = ({required target, required name, required instruction, required prompts}) async {
+      asked++;
+      return null;
+    };
+    connector.clients.single.answered.complete();
+    await tester.pump();
+    connector
+      ..asksForCode = true
+      ..clients.single.close();
+    connector.clients.single.server.handleMessage(SSH_Message_Channel_Close(recipientChannel: 0));
+    await tester.pump();
+    expect(session.reconnecting, isTrue);
+    await tester.pump(const Duration(minutes: 5));
+    expect((asked, session.reconnecting, connector.clients.length), (1, false, 2));
+    await end(tester);
   });
 
   testWidgets('a terminal resized while the shell opens tells the server its size', (tester) async {

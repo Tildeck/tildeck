@@ -4,7 +4,6 @@ import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart' show ConnectException;
-import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
@@ -32,13 +31,13 @@ String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManag
   final active = manager.active(rule.id);
   if (active != null) {
     final address = rule.kind == ForwardKind.remote ? t.forwardOnServer : rule.bindHost;
-    return t.forwardListening('$address:${active.boundPort}', active.connections);
+    return t.forwardListening('$address:${active.boundPort}');
   }
   final problem = manager.problemOf(rule.id);
   final reason = problem == null ? null : forwardProblemText(t, rule, problem, manager.causeOf(rule.id));
   final retryIn = manager.retryIn(rule.id);
   if (retryIn != null) {
-    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(rule.id), reconnectDelays.length)}';
+    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(rule.id))}';
   }
   return manager.isOn(rule.id) ? t.statusConnecting : reason ?? t.forwardStopped;
 }
@@ -221,7 +220,7 @@ class _RuleCard extends StatelessWidget {
                 key: ValueKey('forwardOpen-${rule.name}'),
                 tooltip: t.forwardOpenInBrowser,
                 icon: const Icon(Icons.open_in_browser_rounded),
-                onPressed: () => showLink(context, forwardedPage(rule, active.boundPort!)),
+                onPressed: () => showLink(context, forwardedPage(rule, active.boundPort)),
               ),
             Switch(
               key: ValueKey('forwardSwitch-${rule.name}'),

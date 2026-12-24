@@ -24,7 +24,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
 - Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
 - Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
-- Find SSH servers on the local network and add them as hosts, on Windows and Android.
+- Find SSH servers on the local network and add them as hosts, on Windows and Android. A new connection finds them too, and opens one at once without saving it.
 - Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
 - CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
 - A known server can be added as a host.
@@ -32,7 +32,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.
 - Groups of their own: create an empty one, rename or move one with everything in it, and delete one, choosing what happens to its hosts; groups and tags are suggested while typing.
 - Tags: click one, or choose it from the Tags menu on a phone, to see only the hosts that have it, choose several, and rename or delete a tag on every host.
-- Type an address, such as `ssh user@host -p 2222`, `user@host:port`, or `telnet host`, in the hosts search or the command palette to connect at once.
+- Type an address, such as `ssh user@host -p 2222`, `user@host:port`, or `telnet host`, in the hosts search or the command palette to connect at once. A saved host that matches comes first; the arrow keys move between the results, and Enter opens the marked one.
 - Quick connect with a saved key, a pasted PuTTY key, an identity, a jump host, or a proxy, and with an offer to save the host after it connects.
 - Several jump hosts in order for a host or a group.
 - Telnet beside SSH on one host, with its own port, username, and password, and a choice of which one opens.
@@ -47,6 +47,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
+- A switch in Settings, Terminal that stops the command that detects the system of a new host. Amazon Linux is a system of its own.
 - A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
 - When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.
 - Web addresses in a server's sign-in question open in the browser, and its text can be selected and copied, for a device code sign-in.
@@ -90,7 +91,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Transfers queue: at most three run at once, the rest wait their turn and can be cancelled while waiting.
 - Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
-- Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
+- Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, with its data bits, parity, stop bits, and flow control, for routers, switches, and boards with a console. Quick connect opens one without saving it.
 - Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
 - A server's sign-in banner shows at the top of the terminal, as text only.
 - Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
@@ -101,7 +102,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Run a snippet in all open terminals or in those you choose; its variables are asked for once.
 - Tabs, panes, and the list of sessions also show the title a program sets, and a tab waits for you when a program asks a yes or no question such as [y/N].
 - Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
-- Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
+- Sessions, files, and forwarding rules reconnect on their own when the connection drops, for as long as it takes, at most every 30 seconds, counted down with a cancel; and at once when the app comes back to the front, the computer wakes, or the network returns. On by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
 - Files: copy files and folders from one server to another saved server, through this device, from an entry's menu.
 - Host notes, shown on the host and found by search; and opening every host in a folder at once.
@@ -128,8 +129,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Files: rename, permissions, copy the path, and delete (folders with their contents, after asking); hidden files and sorting; go to a path; and a host's files opened directly from its menu, without a terminal.
 - SSH certificates: a key can carry an OpenSSH user certificate, offered first when it signs in, with who it is for and until when shown on the Keys page.
 - Keys: generate Ed25519 or RSA 4096 keys, import from a file, see fingerprints, copy the public key, install it on a server, and export the private key protected by a passphrase.
-- A local terminal on the desktop: PowerShell, Command Prompt, or WSL on Windows, in a tab like a session.
-- Telnet hosts, for devices that have nothing else, through jump hosts and proxies like SSH, with a warning that Telnet is not encrypted.
+- A local terminal on the desktop: PowerShell, Command Prompt, Git Bash, or any WSL distribution on Windows, in a tab like a session. Settings, Terminal chooses which one opens first, or another program with its arguments.
+- Telnet hosts, for devices that have nothing else, through jump hosts and proxies like SSH, with a warning that Telnet is not encrypted. What you type shows also when the device does not echo it, except passwords, and the saved username is offered at the login prompt.
 - Proxies: reach hosts through a SOCKS5 or HTTP proxy, with a password if it asks for one, chosen per host or per group.
 - Agent forwarding per host: the server can sign in onward with the vault's keys during the session, without the keys leaving the device.
 - Jump hosts: connect to a host through another saved host, or a chain of them, set per host or per group.
@@ -154,7 +155,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The icons of Nerd Font prompts, such as Powerlevel10k and Starship, show with every terminal font.
 - History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
-- On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
+- On Android and Windows, an ssh:// or telnet:// link opens the quick connect form with its address filled in. It never connects by itself. On Windows, choose Tildeck for these links in the default apps of the system.
 
 ### Changed
 
@@ -189,6 +190,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
 - A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
 - When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.

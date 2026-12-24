@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'ui/about_settings.dart';
 
-void main() {
+void main(List<String> arguments) {
   registerBundledLicences();
-  runApp(const TildeckApp());
+  runApp(TildeckApp(link: arguments.firstOrNull));
 }

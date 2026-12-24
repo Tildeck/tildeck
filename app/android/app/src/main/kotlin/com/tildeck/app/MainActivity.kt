@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private var background: MethodChannel? = null
+    private var network: NetworkChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         keepRunningOnBack()
@@ -62,6 +63,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         BiometricChannel(this, messenger)
         DocumentsChannel(this, messenger)
+        network = NetworkChannel(this, messenger)
         background = MethodChannel(messenger, "tildeck/background").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -100,6 +102,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         ConnectionService.hide(this)
+        network?.close()
         super.onDestroy()
     }
 

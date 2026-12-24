@@ -207,11 +207,11 @@ void main() {
     addTearDown(() => serialSupported = false);
     final shell = await Shell.start(tester);
     await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyU);
-    await shell.tap('connectSerial');
+    await shell.tap('connect');
     expect(find.text('Required'), findsWidgets);
-    await tester.enterText(shell.key('serialPort'), 'COM7');
-    await tester.enterText(shell.key('serialBaudRate'), '9600');
-    await shell.tap('connectSerial');
+    await tester.enterText(shell.key('host'), 'COM7');
+    await tester.enterText(shell.key('port'), '9600');
+    await shell.tap('connect');
     final target = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.target;
     expect((target.protocol, target.host, target.port), (ConnectionProtocol.serial, 'COM7', 9600));
   });

@@ -6,7 +6,7 @@ import '../ssh/port_forwarding.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'port_forwards_page.dart' show forwardStatusText;
+import 'port_forwards_page.dart' show ConnectRule, forwardStatusText;
 import 'file_texts.dart' show startOf;
 import 'session_bar.dart';
 import 'session_tab.dart';
@@ -20,6 +20,7 @@ class ConnectionsPage extends StatelessWidget {
     required this.vault,
     required this.tabs,
     required this.forwards,
+    required this.connectRule,
     required this.transferring,
     required this.onSelect,
     required this.onClose,
@@ -30,6 +31,7 @@ class ConnectionsPage extends StatelessWidget {
   final Vault vault;
   final List<SessionTab> tabs;
   final ForwardManager forwards;
+  final ConnectRule connectRule;
   final List<TransferConnection> Function() transferring;
   final ValueChanged<SessionTab> onSelect;
   final ValueChanged<SessionTab> onClose;
@@ -53,7 +55,7 @@ class ConnectionsPage extends StatelessWidget {
       builder: (context, _) {
         final rules = [
           for (final rule in vault.forwards)
-            if (forwards.isOn(rule.id)) rule,
+            if (forwards.isOn(rule.id) || forwards.problemOf(rule.id) != null) rule,
         ];
         final transferring = this.transferring();
         if (tabs.isEmpty && rules.isEmpty && transferring.isEmpty) return _empty(context);
@@ -132,24 +134,48 @@ class ConnectionsPage extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final running = forwards.active(rule.id);
+    final failed = !forwards.isOn(rule.id);
+    final host = vault.entry<HostEntry>(rule.hostId);
     return ListTile(
       key: ValueKey('connectionForward-${rule.name}'),
       contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
       leading: SizedBox.square(
         dimension: 34,
-        child: Icon(Icons.swap_horiz_rounded, color: running == null ? c.muted : c.success),
+        child: Icon(
+          Icons.swap_horiz_rounded,
+          color: failed
+              ? c.danger
+              : running == null
+              ? c.muted
+              : c.success,
+        ),
       ),
       title: Text(
         rule.name,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
-      subtitle: Text(forwardStatusText(t, rule, forwards), style: TextStyle(color: c.muted, fontSize: 13)),
-      trailing: IconButton(
-        key: ValueKey('stopForward-${rule.name}'),
-        tooltip: t.stopForward,
-        icon: const Icon(Icons.stop_circle_outlined, size: 22),
-        onPressed: () => forwards.stop(rule.id),
+      subtitle: Text(
+        forwardStatusText(t, rule, forwards),
+        style: TextStyle(color: failed ? c.danger : c.muted, fontSize: 13),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (failed && host != null)
+            IconButton(
+              key: ValueKey('retryForward-${rule.name}'),
+              tooltip: t.tryAgain,
+              icon: const Icon(Icons.refresh_rounded, size: 22),
+              onPressed: () => forwards.start(rule, connectRule(context, host)),
+            ),
+          IconButton(
+            key: ValueKey('stopForward-${rule.name}'),
+            tooltip: failed ? t.removeFromList : t.stopForward,
+            icon: Icon(failed ? Icons.close_rounded : Icons.stop_circle_outlined, size: failed ? 20 : 22),
+            onPressed: () => forwards.stop(rule.id),
+          ),
+        ],
       ),
       onTap: onOpenForwards,
     );

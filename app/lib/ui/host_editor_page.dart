@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../mosh/start.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart';
+import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/host_os.dart';
 import '../theme.dart';
@@ -23,6 +24,7 @@ import 'keys_page.dart';
 import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
+import 'serial_fields.dart';
 import 'tags.dart';
 
 const terminalTypes = ['xterm-256color', 'xterm', 'vt220', 'vt100', 'linux'];
@@ -123,6 +125,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
   var _mosh = false;
+  var _serialLine = SerialSettings.usual;
   DateTime? _createdAt;
 
   List<TextEditingController> get _texts => [
@@ -234,6 +237,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _alsoTelnet = host.telnet != null;
     _opensWithTelnet = host.opensWithTelnet;
     _mosh = host.mosh;
+    _serialLine = host.serial;
     _moshCommand.text = host.moshCommand ?? defaultMoshCommand;
     _createdAt = entry == null || widget.host == null ? entry?.createdAt ?? DateTime.now() : entry.createdAt;
   }
@@ -264,7 +268,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
 
   bool get _portIsValid {
     final port = _pastedAddress?.port ?? _typedPort;
-    return port >= 1 && port <= (_serial ? 4000000 : 65535);
+    return port >= 1 && port <= (_serial ? maxBaudRate : 65535);
   }
 
   int? get _validTelnetPort {
@@ -307,6 +311,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       opensWithTelnet: ssh && _alsoTelnet && _opensWithTelnet,
       mosh: ssh && _mosh,
       moshCommand: ssh ? moshCommandOf(_moshCommand.text) : null,
+      serial: _serial ? _serialLine : SerialSettings.usual,
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
       tags: _tags,
@@ -411,6 +416,8 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                         const SizedBox(height: 8),
                         _groupAndTags(t),
                         _protocols(t),
+                        if (_serial)
+                          SerialLineFields(settings: _serialLine, onChanged: (v) => change(() => _serialLine = v)),
                         if (!_serial) _route(t, group),
                         _session(t, group),
                         _lookAndNotes(t),
@@ -443,19 +450,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               ? InputDecoration(
                   labelText: t.serialPortLabel,
                   hintText: 'COM3',
-                  suffixIcon: PopupMenuButton<String>(
-                    key: const ValueKey('serialPorts'),
-                    icon: const Icon(Icons.usb_rounded),
-                    tooltip: t.serialPortsFound,
-                    onSelected: (v) => _host.text = v,
-                    itemBuilder: (_) {
-                      final ports = serialPortNames();
-                      return [
-                        if (ports.isEmpty) PopupMenuItem(enabled: false, child: Text(t.noSerialPorts)),
-                        for (final p in ports) PopupMenuItem(value: p, child: Text(p)),
-                      ];
-                    },
-                  ),
+                  suffixIcon: SerialPortsButton(onSelected: (v) => _host.text = v),
                 )
               : InputDecoration(labelText: t.addressLabel, hintText: t.hostHint, hintTextDirection: TextDirection.ltr),
         ),

@@ -27,6 +27,7 @@
       }
     }
   },
+  "savedHost": "Saved host",
   "offerSaveHost": "Save {host} to your hosts?",
   "@offerSaveHost": {
     "placeholders": {
@@ -356,6 +357,7 @@
   "alsoTelnetHelp": "A second way in, with its own port and sign-in. Choose it from the menu of the host.",
   "connectsWith": "A click connects with",
   "quickConnect": "Quick connect",
+  "findOnNetwork": "Find a device on this network",
   "deleteAction": "Delete",
   "editAction": "Edit",
   "hostDeleted": "Host deleted",
@@ -1455,6 +1457,14 @@
       }
     }
   },
+  "fillUsername": "Sign in as {name}",
+  "@fillUsername": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fillPassword": "Fill saved password",
   "fillPasswordOf": "Password of {name}",
   "@fillPasswordOf": {
@@ -1466,6 +1476,8 @@
   },
   "autocompleteLabel": "Suggestions while typing",
   "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
+  "detectSystemLabel": "Detect the system of a new host",
+  "detectSystemHelp": "Runs one short command the first time a host connects, to show the right icon. Turn it off for devices that do not accept commands.",
   "splitView": "Split view",
   "focusView": "One large terminal",
   "forwardsTitle": "Port forwarding",
@@ -1486,7 +1498,7 @@
   "forwardServerAddress": "Address on the server",
   "forwardDestination": "Destination",
   "forwardOnServer": "server",
-  "forwardListening": "Listening on {address}, {count, plural, =0{no connections yet} =1{1 connection} other{{count} connections}}",
+  "forwardListening": "Listening on {address}",
   "forwardStopped": "Off",
   "stopForward": "Stop",
   "forwardHostMissing": "Host deleted",
@@ -1540,9 +1552,6 @@
     "placeholders": {
       "address": {
         "type": "String"
-      },
-      "count": {
-        "type": "int"
       }
     }
   },
@@ -1578,7 +1587,7 @@
   "agentForwarding": "Agent forwarding",
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
   "allowOldAlgorithms": "Allow old algorithms",
-  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
+  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, MD5, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
   "proxyLabel": "Proxy",
   "noProxy": "No proxy",
   "addProxy": "New proxy",
@@ -1590,6 +1599,12 @@
   "telnetPasswordHelp": "The device asks for it in the terminal; a saved password is offered at its prompt.",
   "localTerminal": "Local terminal",
   "shellCmd": "Command Prompt",
+  "chooseLocalTerminal": "Choose a local terminal",
+  "defaultLocalTerminal": "Local terminal opens with",
+  "anotherProgram": "Another program",
+  "programPathLabel": "Path of the program",
+  "programArgumentsLabel": "Arguments",
+  "programArgumentsHelp": "Optional. Put an argument that has spaces in quotes.",
   "errLocalShell": "The shell could not start on this computer.",
   "generateKey": "Generate a key",
   "importKey": "Import a key",
@@ -2563,7 +2578,7 @@
   "backupWrongPassword": "That is not the master password of this backup.",
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
-  "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
@@ -2579,16 +2594,13 @@
   "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
   "confirmCloseLabel": "Ask before closing an open connection",
   "confirmCloseHelp": "When a tab or the window closes while a connection is open. Applies to this device.",
-  "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
+  "reconnectingIn": "Reconnecting in {seconds} s (attempt {attempt}).",
   "@reconnectingIn": {
     "placeholders": {
       "seconds": {
         "type": "int"
       },
       "attempt": {
-        "type": "int"
-      },
-      "total": {
         "type": "int"
       }
     }
@@ -2650,6 +2662,19 @@
   "noSerialPorts": "No serial ports found",
   "baudRateLabel": "Baud rate",
   "baudRateInvalid": "A number such as 9600 or 115200",
+  "serialLine": "Line settings",
+  "dataBits": "Data bits",
+  "stopBits": "Stop bits",
+  "parity": "Parity",
+  "parityNone": "None",
+  "parityOdd": "Odd",
+  "parityEven": "Even",
+  "parityMark": "Mark",
+  "paritySpace": "Space",
+  "flowControl": "Flow control",
+  "flowNone": "None",
+  "flowHardware": "RTS/CTS (hardware)",
+  "flowSoftware": "XON/XOFF (software)",
   "terminalTypeLabel": "Terminal type",
   "charsetLabel": "Character set",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",

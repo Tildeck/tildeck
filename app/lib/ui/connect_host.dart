@@ -124,6 +124,7 @@ Future<ConnectionTarget?> _targetFor(
       protocol: host.protocol,
       terminalType: host.terminalType ?? defaultTerminalType,
       charset: host.charset,
+      serial: host.serial,
     );
     if (!saved) rememberUnsaved(target, UnsavedHost(host));
     return target;

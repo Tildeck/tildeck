@@ -63,9 +63,9 @@ import 'pane_frame.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
+import 'local_shells.dart' show localShellName;
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
-import 'serial_dialog.dart';
 import 'server_picker.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
@@ -719,33 +719,39 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.connector.knownHosts.hold(addresses, target.addresses);
   }
 
-  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
+  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) async {
     _keepKnowing(target);
     SSHClient? latest;
+    var askedUser = false;
     Future<T> question<T>(T declined, Future<T> Function() ask) async {
       await widget.vault.whenUnlocked();
       bool ended() => !mounted || (latest?.isClosed ?? false);
       if (ended()) return declined;
+      askedUser = true;
       final answer = await ask();
       return ended() ? declined : answer;
     }
 
-    return widget.connector.connect(
-      target,
-      onClient: (client) {
-        latest = client;
-        onClient?.call(client);
-      },
-      promptHostKey: ({required target, required presented, required status, previous}) async =>
-          status == HostKeyStatus.changed && !widget.vault.isUnlocked
-          ? false
-          : question(
-              false,
-              () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
-            ),
-      askLogin: ({required target, required name, required instruction, required prompts}) =>
-          question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
-    );
+    try {
+      return await widget.connector.connect(
+        target,
+        onClient: (client) {
+          latest = client;
+          onClient?.call(client);
+        },
+        promptHostKey: ({required target, required presented, required status, previous}) async =>
+            status == HostKeyStatus.changed && !widget.vault.isUnlocked
+            ? false
+            : question(
+                false,
+                () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
+              ),
+        askLogin: ({required target, required name, required instruction, required prompts}) =>
+            question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
+      );
+    } on ConnectException catch (e) {
+      throw askedUser ? ConnectException(e.problem, e.detail, e.via, true) : e;
+    }
   }
 
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
@@ -811,7 +817,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..os = host?.os
       ..tint = host?.tint;
     if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
-    if (host != null && host.os == null && host.isSsh) {
+    if (host != null && host.os == null && host.isSsh && (widget.vault.preferences.detectSystem ?? true)) {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
         if (latest == null || latest.os != null) return;
@@ -899,15 +905,20 @@ class _SessionsPageState extends State<SessionsPage> {
     return _open(target, after: _tabs.contains(tab) ? tab : null);
   }
 
-  late final _shells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
+  late final _foundShells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
+
+  List<LocalShell> get _shells => shellsFor(widget.settings.value, _foundShells);
 
   void _openLocal(LocalShell shell) =>
       _open(ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell)));
 
-  Future<void> _openSerial() async {
-    final target = await askSerialPort(context);
-    if (target != null && mounted) _open(target);
-  }
+  void _openSerial() => showQuickConnect(
+    context,
+    widget.vault,
+    asDialog: isDesktopLayout(context),
+    protocol: ConnectionProtocol.serial,
+    onConnect: _open,
+  );
 
   late final _places = ServerPlaces(
     vault: widget.vault,
@@ -1145,7 +1156,7 @@ class _SessionsPageState extends State<SessionsPage> {
   String? _savableId(TerminalTab tab) {
     final target = tab.session.target;
     return switch (target.localShell) {
-      final shell? => WorkspaceEntry.idOfLocalShell(shell.kind.name),
+      final shell? => WorkspaceEntry.idOfLocalShell(shell.id),
       null => widget.vault.entry<HostEntry>(target.hostId)?.id,
     };
   }
@@ -1262,8 +1273,7 @@ class _SessionsPageState extends State<SessionsPage> {
   ConnectionTarget? _localTarget(String savedId) {
     final kind = WorkspaceEntry.localShellOf(savedId);
     if (kind == null || !localTerminalsSupported) return null;
-    final shells = findLocalShells();
-    final shell = shells.where((shell) => shell.kind.name == kind).firstOrNull ?? shells.firstOrNull;
+    final shell = _shells.where((shell) => shell.id == kind).firstOrNull ?? _shells.firstOrNull;
     return shell == null ? null : ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell));
   }
 
@@ -1310,6 +1320,13 @@ class _SessionsPageState extends State<SessionsPage> {
     final t = AppLocalizations.of(context);
     showCommandPalette(context, _tabItems, hint: t.shortcutSwitchTab, empty: t.paletteNoTabs);
   }
+
+  PaletteItem? _quickItem(String query) => quickConnectItem(
+    AppLocalizations.of(context),
+    widget.vault,
+    query,
+    (target) => _connectHost(quickHost(widget.vault, target)),
+  );
 
   void _openPalette() {
     final t = AppLocalizations.of(context);
@@ -1385,7 +1402,7 @@ class _SessionsPageState extends State<SessionsPage> {
             kind: t.settingsTitle,
             run: () => _showSettings(category),
           ),
-    ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
+    ], quick: _quickItem);
   }
 
   List<_TabAction> _tabActions(StripTab tab) {
@@ -1927,6 +1944,7 @@ class _SessionsPageState extends State<SessionsPage> {
       searchFocus: _hostSearch,
       onFiles: _openHostFiles,
       onOpenWorkspace: _openWorkspace,
+      settings: widget.settings,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
@@ -2047,6 +2065,7 @@ class _SessionsPageState extends State<SessionsPage> {
               vault: widget.vault,
               tabs: [..._tabs],
               forwards: _forwards,
+              connectRule: _connectRule,
               transferring: () => _transferringBesides(_tabs),
               onSelect: _select,
               onClose: (tab) => _close([tab]),
