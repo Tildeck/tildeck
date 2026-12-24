@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,6 +31,7 @@ final oldToken = testSecret();
 void main() {
   late Directory dir;
   late FakeSyncServer server;
+  final shownVaults = <Vault>{};
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('tildeck-sync-ui');
@@ -37,16 +39,19 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  Widget app(Vault vault) => TildeckApp(
-    key: ObjectKey(vault),
-    vault: vault,
-    commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
-    checker: ServerChecker(client: server.client),
-    syncClient: server.client,
-    connector: SshConnector(knownHosts: MemoryKnownHosts()),
-    showKeyBar: false,
-    initialLocale: const Locale('en'),
-  );
+  Widget app(Vault vault) {
+    shownVaults.add(vault);
+    return TildeckApp(
+      key: ObjectKey(vault),
+      vault: vault,
+      commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
+      checker: ServerChecker(client: server.client),
+      syncClient: server.client,
+      connector: SshConnector(knownHosts: MemoryKnownHosts()),
+      showKeyBar: false,
+      initialLocale: const Locale('en'),
+    );
+  }
 
   /// Real work (Argon2id in an isolate, file writes) completes outside the
   /// test's fake clock; let it run between frames until [done].
@@ -63,6 +68,15 @@ void main() {
     fail('timed out waiting for $what${error.evaluate().isEmpty ? '' : ': ${tester.widget<Text>(error).data}'}');
   }
 
+  void testVaults(String description, WidgetTesterCallback body) => testWidgets(description, (tester) async {
+    shownVaults.clear();
+    await body(tester);
+    await tester.pumpWidget(const SizedBox());
+    var written = false;
+    unawaited(Future.wait([for (final vault in shownVaults) vault.flush()]).then((_) => written = true));
+    await waitFor(tester, () => written, 'the vaults to be written');
+  });
+
   bool shown(Finder f) => f.evaluate().isNotEmpty;
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -78,7 +92,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('syncDeviceName')), device);
   }
 
-  testWidgets('register on one device, sign in on another, and the vault arrives once approved', (tester) async {
+  testVaults('register on one device, sign in on another, and the vault arrives once approved', (tester) async {
     // Tall enough that every screen of the flow is built whole.
     tester.view.physicalSize = const Size(860, 2000); // the phone layout: below desktopMinWidth
     tester.view.devicePixelRatio = 1;
@@ -160,7 +174,7 @@ void main() {
     expect(b.vaultId, a.vaultId);
   });
 
-  testWidgets('a removed device signs in again as a new one and syncs once approved', (tester) async {
+  testVaults('a removed device signs in again as a new one and syncs once approved', (tester) async {
     tester.view.physicalSize = const Size(860, 2000); // the phone layout: below desktopMinWidth
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -220,7 +234,7 @@ void main() {
     await waitFor(tester, () => shown(find.text('Synced just now')), 'a sync');
   });
 
-  testWidgets('a forgotten master password is reset with the recovery key, then changed again', (tester) async {
+  testVaults('a forgotten master password is reset with the recovery key, then changed again', (tester) async {
     tester.view.physicalSize = const Size(860, 2400); // the phone layout: below desktopMinWidth
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -288,7 +302,7 @@ void main() {
     expect(reopened, isTrue);
   });
 
-  testWidgets('a signed-in device approves a waiting one', (tester) async {
+  testVaults('a signed-in device approves a waiting one', (tester) async {
     final vault = (await tester.runAsync(() async {
       final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
@@ -371,7 +385,7 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets("the account's password is asked, not this device's, and a refusal says that they can differ", (
+  testVaults("the account's password is asked, not this device's, and a refusal says that they can differ", (
     tester,
   ) async {
     tall(tester);
@@ -392,7 +406,7 @@ void main() {
     );
   });
 
-  testWidgets("signing in with another vault on the device: its entries can join the account's", (tester) async {
+  testVaults("signing in with another vault on the device: its entries can join the account's", (tester) async {
     tall(tester);
     final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
     final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
@@ -408,7 +422,7 @@ void main() {
     expect(shown(find.textContaining('restored from a backup')), isFalse);
   });
 
-  testWidgets('entries that cannot be read stop joining, and the message says how to bring the rest', (tester) async {
+  testVaults('entries that cannot be read stop joining, and the message says how to bring the rest', (tester) async {
     tall(tester);
     await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
     final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
@@ -436,7 +450,7 @@ void main() {
     expect(shown(find.byKey(const ValueKey('otherVaultReplaceConfirm'))), isTrue, reason: 'the other way is open');
   });
 
-  testWidgets('Back does nothing while the joined vault is being written', (tester) async {
+  testVaults('Back does nothing while the joined vault is being written', (tester) async {
     tall(tester);
     final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
     final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
@@ -458,7 +472,7 @@ void main() {
     await waitFor(tester, () => mine.waitingChanges == 0, 'the upload');
   });
 
-  testWidgets('or be replaced after a confirmation; leaving the choice changes nothing and removes the device', (
+  testVaults('or be replaced after a confirmation; leaving the choice changes nothing and removes the device', (
     tester,
   ) async {
     tall(tester);
@@ -488,7 +502,7 @@ void main() {
     expect(mine.hosts.map((h) => h.name), ['Database']);
   });
 
-  testWidgets('recovery from the sign-in page of a new device ends in the open vault', (tester) async {
+  testVaults('recovery from the sign-in page of a new device ends in the open vault', (tester) async {
     tall(tester);
     final (_, key) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
     final empty = (await tester.runAsync(() async {
@@ -513,7 +527,7 @@ void main() {
     expect(find.byKey(const ValueKey('syncSignIn')), findsNothing);
   });
 
-  testWidgets('a problem shows with the last sync and what waits; all other devices are signed out at once', (
+  testVaults('a problem shows with the last sync and what waits; all other devices are signed out at once', (
     tester,
   ) async {
     tall(tester);
@@ -548,7 +562,7 @@ void main() {
     expect(details, contains('1 change here waits to be sent.'));
   });
 
-  testWidgets('machines are read from a cloud only after the account is synced', (tester) async {
+  testVaults('machines are read from a cloud only after the account is synced', (tester) async {
     tall(tester);
     final clouds = FakeClouds()..droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
     final (mine, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
