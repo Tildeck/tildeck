@@ -1,5 +1,5 @@
 """What an operator relies on: the health page, the release check, startup
-refusals, migrations in both directions, and database addresses."""
+refusals, migrations, and database addresses."""
 
 import asyncio
 import secrets
@@ -160,7 +160,7 @@ OLD_ACCOUNT = """INSERT INTO accounts (id, email, locale, vault_id, kdf_ops, kdf
     'h', '{}', '{}', 0)"""
 
 
-async def test_migrations_run_in_both_directions_and_keep_existing_rows(spare_database):
+async def test_a_migration_keeps_existing_rows_and_refuses_to_go_back(spare_database):
     def migrate(step, revision: str) -> None:
         step(make_config(), revision)
 
@@ -173,23 +173,18 @@ async def test_migrations_run_in_both_directions_and_keep_existing_rows(spare_da
 
     await run(OLD_ACCOUNT)
     await run("INSERT INTO devices (id, account_id, name, status) VALUES ('d', 'a', 'Laptop', 'active')")
-    await run("INSERT INTO email_tokens VALUES ('t', 'verify', 'a', NULL, now(), NULL)")
 
     await asyncio.to_thread(upgrade_to_head)
     row = (await run("SELECT erase_at, signed_in_at FROM accounts JOIN devices ON account_id = accounts.id")).one()
     assert tuple(row) == (None, None)
-    await run("INSERT INTO email_tokens VALUES ('n', 'email', 'a', NULL, now(), NULL, 'new@example.test')")
-    await run("UPDATE accounts SET erase_at = now() + interval '1 day'")
     await run(
         "INSERT INTO audit_entries (actor, source, action, entity) VALUES (repeat('a', 333), 'user', 'signin', 'account')"
     )
 
-    await asyncio.to_thread(migrate, command.downgrade, "0006")
-    assert (await run("SELECT token_hash FROM email_tokens")).scalars().all() == ["t"]
-    assert (await run("SELECT disabled_at IS NOT NULL FROM accounts")).scalar() is True
-    assert (await run("SELECT length(actor) FROM audit_entries")).scalar() == 200
-    await asyncio.to_thread(upgrade_to_head)
-    assert (await run("SELECT count(*) FROM accounts")).scalar() == 1
+    with pytest.raises(NotImplementedError, match="restore the backup"):
+        await asyncio.to_thread(migrate, command.downgrade, "0006")
+    assert (await run("SELECT length(actor) FROM audit_entries")).scalar() == 333
+    assert (await run("SELECT version_num FROM alembic_version")).scalar() == "0007"
     await spare.dispose()
 
 

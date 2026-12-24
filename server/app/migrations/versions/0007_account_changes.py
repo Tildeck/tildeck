@@ -29,17 +29,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("milestones")
-    op.execute("DELETE FROM email_tokens WHERE purpose = 'email'")
-    op.drop_column("email_tokens", "new_email")
-    op.drop_column("devices", "signed_in_at")
-    op.execute("UPDATE accounts SET disabled_at = now() WHERE erase_at IS NOT NULL AND disabled_at IS NULL")
-    op.drop_index("ix_accounts_erase_at", table_name="accounts")
-    op.drop_column("accounts", "erase_at")
-    op.alter_column(
-        "audit_entries",
-        "actor",
-        type_=sa.String(length=200),
-        existing_type=sa.Text(),
-        postgresql_using="left(actor, 200)",
+    raise NotImplementedError(
+        "Database updates run forward only. To go back, restore the backup made before the upgrade: docs/deployment.md"
     )
