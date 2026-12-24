@@ -51,7 +51,8 @@ function action(entry: Entry): string {
 function detail(entry: Entry): string {
   if (entry.entity === 'setting' && entry.entity_id) {
     const name = te(`settings.keys.${entry.entity_id}.label`) ? t(`settings.keys.${entry.entity_id}.label`) : entry.entity_id
-    return t('activity.settingChange', { name, value: entry.new_value ?? '' })
+    if (entry.new_value === null) return t('activity.settingRemoved', { name })
+    return t('activity.settingChange', { name, value: entry.new_value })
   }
   return entry.new_value ?? entry.old_value ?? ''
 }
@@ -115,7 +116,7 @@ const sourceClass: Record<Entry['source'], string> = {
           <span class="font-semibold">{{ action(entry) }}</span>
           <bdi
             v-if="detail(entry)"
-            class="ms-2 break-all text-sm text-muted"
+            class="ms-2 break-words text-sm text-muted"
           >{{ detail(entry) }}</bdi>
         </div>
         <span

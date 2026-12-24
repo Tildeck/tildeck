@@ -164,6 +164,10 @@
     "intro": "How this server runs. A value set in the server's environment wins and cannot be changed here; secret values are never shown.",
     "saved": "All changes saved.",
     "secretSet": "A value is set. Type a new one to replace it.",
+    "secretRemoving": "Save the changes to remove this value.",
+    "removeSecret": "Remove",
+    "keepSecret": "Keep it",
+    "willRemove": "Will be removed",
     "lockedHelp": "Set in the server's environment. Change it there and restart the server.",
     "origin": {
       "env": "From the environment",
@@ -271,6 +275,7 @@
     "empty": "Nothing has happened yet.",
     "more": "Show older",
     "settingChange": "{name}: {value}",
+    "settingRemoved": "{name}: value removed",
     "sources": {
       "user": "User",
       "admin": "Administrator",
