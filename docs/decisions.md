@@ -134,6 +134,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Terminals side by side are one tab, a workspace, that owns its layout. One terminal can fill it, and a workspace left with one terminal is a plain tab again | It is how Termius groups terminals, and a split survives switching tabs | Agent |
+| A local shell that this computer lacks is not replaced by another, and saving the workspace keeps it for the computer that has it | Commands meant for one shell must not reach another | Agent |
 | Saving a workspace is an explicit step. Connections that were never saved as hosts are left out, and the message says so | A layout that changes by itself would overwrite what the user saved | Agent |
 | Typing in several terminals has one chosen set in the whole app, marked red, and it ends when the vault locks | Input must never reach a terminal the user did not choose | Agent |
 | Default shortcuts are Ctrl+Shift letters, and every one can be changed on the device. A chord with the right Alt is never a shortcut | Shells, tmux, vim, and AltGr typing need the plain Ctrl and Ctrl+Alt letters | Agent |
@@ -153,7 +154,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 
 | Decision | Why | Who |
 |---|---|---|
-| Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt that failed once the sign-in had begun, or that had to ask the user something, is not repeated | A sleeping laptop or a phone without a network needs longer than five tries, but repeated sign-ins could lock an account or send approval requests without end | Agent |
+| Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt is not repeated when a sign-in was cut off, when a server asked something on the way, or when the server refused the terminal. A target that is down behind a jump host that let us in silently is tried again | A sleeping laptop or a server that restarts needs longer than five tries, but repeated sign-ins could lock an account or send approval requests without end |
+| A remote port that is refused after a reconnection is asked for again on the same connection | The dropped connection may still hold the port, and a new sign-in would not help | Agent | Agent |
 | Port forwarding uses the SSH library's own forwarding. The number of connections is no longer shown on a rule | The library's documented feature replaced our own socket code, and it gives no count | Agent |
 | The key exchange list stays as it was, without the library's new post-quantum method | A change of the connection's cryptography is the owner's decision. Open for Shlomi | Agent |
 | An ssh or telnet link fills in the quick connect form and never connects by itself. The Windows installer registers Tildeck for these links without taking them from another program | A web page must not open a connection | Agent |
@@ -184,5 +186,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
 | On Android, erasing the device's vault deletes the logs too | They could otherwise be read in a new vault | Agent |
 | A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
+| A small file beside each log, in the folder `connections`, says which history entry it belongs to | Address and time can fit two sessions, or another device's | Agent |
 | Logs stay until deleted, unless the user sets a limit of a week to a year | Nothing is deleted silently | Agent |
 | The installed Windows app can update itself, by a click only, from the project's own GitHub release, after comparing the size and the SHA-256 that GitHub publishes | The checksum protects against a broken or replaced download, not against a stolen GitHub account; a signed installer would, and signing costs money | Agent |
