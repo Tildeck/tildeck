@@ -76,6 +76,10 @@ flutter:
     # Shown with the other licences (lib/ui/about_settings.dart).
     - assets/fonts/OFL.txt
     - assets/fonts/jetbrains-mono/OFL.txt
+    - assets/fonts/fira-code/OFL.txt
+    - assets/fonts/source-code-pro/OFL.txt
+    - assets/fonts/ubuntu-mono/UFL.txt
+    - assets/fonts/dejavu-sans-mono/LICENSE.txt
     - assets/fonts/nerd-symbols/LICENSE.txt
     # This build's version (lib/updates.dart).
     - pubspec.yaml
@@ -100,6 +104,34 @@ flutter:
         - asset: assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf
           weight: 400
         - asset: assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf
+          weight: 700
+    # The other terminal fonts to choose from, each with its licence beside it:
+    # Fira Code 6.2 and Source Code Pro (SIL Open Font License 1.1), Ubuntu
+    # Mono (Ubuntu Font Licence 1.0), and DejaVu Sans Mono 2.37 (the Bitstream
+    # Vera licence).
+    - family: FiraCode
+      fonts:
+        - asset: assets/fonts/fira-code/FiraCode-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/fira-code/FiraCode-Bold.ttf
+          weight: 700
+    - family: SourceCodePro
+      fonts:
+        - asset: assets/fonts/source-code-pro/SourceCodePro-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/source-code-pro/SourceCodePro-Bold.ttf
+          weight: 700
+    - family: UbuntuMono
+      fonts:
+        - asset: assets/fonts/ubuntu-mono/UbuntuMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ubuntu-mono/UbuntuMono-Bold.ttf
+          weight: 700
+    - family: DejaVuSansMono
+      fonts:
+        - asset: assets/fonts/dejavu-sans-mono/DejaVuSansMono.ttf
+          weight: 400
+        - asset: assets/fonts/dejavu-sans-mono/DejaVuSansMono-Bold.ttf
           weight: 700
     # Symbols Nerd Font Mono, MIT and the licenses of its icon sets
     # (assets/fonts/nerd-symbols/LICENSE.txt): the icons that prompts such

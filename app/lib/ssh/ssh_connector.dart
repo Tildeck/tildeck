@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
 import 'certificates.dart';
+import 'charsets.dart';
 import 'connection_log.dart';
 import 'host_key_order.dart';
 import 'keys.dart' show KeyInfo;
@@ -17,6 +18,8 @@ import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
 import 'watched_socket.dart';
+
+export 'charsets.dart';
 
 const modernAlgorithms = SSHAlgorithms(
   cipher: [
@@ -46,10 +49,6 @@ enum ConnectionProtocol { ssh, telnet, local, serial }
 /// The usual speed of a serial console.
 const defaultBaudRate = 115200;
 
-/// How a session's bytes become text. Old devices and consoles often speak
-/// ISO-8859-1 (Latin-1) rather than UTF-8.
-enum TerminalCharset { utf8, latin1 }
-
 /// The terminal type a session announces when the host sets none.
 const defaultTerminalType = 'xterm-256color';
 
@@ -74,6 +73,7 @@ class ConnectionTarget {
     this.localName,
     this.terminalType = defaultTerminalType,
     this.charset = TerminalCharset.utf8,
+    this.backspaceIsCtrlH = false,
     this.allowOldAlgorithms = false,
     this.onSignedIn,
     this.mosh = false,
@@ -128,6 +128,7 @@ class ConnectionTarget {
   /// What the session tells the server it is (TERM).
   final String terminalType;
   final TerminalCharset charset;
+  final bool backspaceIsCtrlH;
   final bool allowOldAlgorithms;
 
   final void Function()? onSignedIn;
@@ -221,6 +222,7 @@ class ConnectionTarget {
     localName: localName,
     terminalType: terminalType,
     charset: charset,
+    backspaceIsCtrlH: backspaceIsCtrlH,
     allowOldAlgorithms: allowOldAlgorithms,
     onSignedIn: login.onSignedIn,
     mosh: mosh ?? this.mosh,

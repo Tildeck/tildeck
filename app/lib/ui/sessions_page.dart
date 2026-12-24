@@ -26,7 +26,6 @@ import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
-import '../terminal/terminal_themes.dart' show defaultFontSize;
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
@@ -1236,10 +1235,10 @@ class _SessionsPageState extends State<SessionsPage> {
           _reconnect(tab);
         },
         theme: sessionTheme(widget.vault, session).theme,
-        fontSize: _prefs.fontSize ?? defaultFontSize,
+        fontSize: sessionFontSize(widget.vault, session),
         snippets: _snippets,
         identities: widget.vault.identities,
-        options: TerminalOptions.of(_prefs),
+        options: TerminalOptions.of(_prefs, font: sessionFont(widget.vault, session)),
         paneControls: inPane ? _paneControls(tab) : null,
         isAppShortcut: (event) => _shortcutFor(event) != null,
         onSnippets: () => _runSnippet(session),

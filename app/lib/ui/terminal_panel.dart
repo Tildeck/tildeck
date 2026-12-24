@@ -1249,7 +1249,7 @@ class _StatusLineState extends State<_StatusLine> {
                       ConnectionProtocol.serial => 'Serial',
                       ConnectionProtocol.local => '',
                     },
-                    target.mosh || target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
+                    (target.mosh ? TerminalCharset.utf8 : target.charset).label,
                     if (target.protocol != ConnectionProtocol.serial && !target.mosh) target.terminalType,
                   ],
                 ].join('    '),

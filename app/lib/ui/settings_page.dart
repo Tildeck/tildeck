@@ -6,6 +6,7 @@ import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
+import '../ssh/ssh_connector.dart' show defaultTerminalType;
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_log.dart';
 import '../terminal/key_bar_layout.dart';
@@ -28,6 +29,7 @@ import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
 import 'file_settings.dart';
+import 'host_editor_page.dart' show terminalTypes;
 import 'key_bar_editor.dart';
 import 'password_pages.dart';
 import 'terminal_appearance.dart';
@@ -743,6 +745,19 @@ class _TerminalSettings extends StatelessWidget {
           ],
           selected: {options.bell},
           onSelectionChanged: (v) => draft.setPrefs(prefs.copyWith(bell: v.single.name)),
+        ),
+        const SizedBox(height: 22),
+        ChoiceField(
+          fieldKey: const ValueKey('defaultTerminalType'),
+          label: t.terminalTypeLabel,
+          help: t.terminalTypeHelp,
+          value: ChoiceField.idOf(prefs.terminalType),
+          options: {
+            for (final type in {...terminalTypes, ?ChoiceField.idOf(prefs.terminalType)})
+              if (type != defaultTerminalType) type: type,
+          },
+          emptyLabel: defaultTerminalType,
+          onChanged: (type) => draft.setPrefs(prefs.copyWith(terminalType: type ?? '')),
         ),
         _Label(t.scrollbackLabel, t.scrollbackHelp),
         Wrap(

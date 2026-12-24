@@ -225,17 +225,8 @@ class TerminalSession extends ChangeNotifier {
   SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
 
-  /// The session's bytes as text, in the host's charset.
-  Stream<String> _decode(Stream<List<int>> bytes) => switch (_charset) {
-    TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
-    TerminalCharset.latin1 => bytes.map(latin1.decode),
-  };
-
-  /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
-  Uint8List _encode(String text) => switch (_charset) {
-    TerminalCharset.utf8 => utf8.encode(text),
-    TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
-  };
+  Uint8List _keyboardBytes(String input) =>
+      _charset.encode(target.backspaceIsCtrlH ? input.replaceAll('\x7f', '\b') : input);
 
   TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
 
@@ -289,7 +280,7 @@ class TerminalSession extends ChangeNotifier {
       }
 
       _subscriptions.add(
-        _decode(link.output).listen((data) {
+        _charset.decode(link.output).listen((data) {
           terminal.write(data);
           _wrote(data);
         }),
@@ -302,7 +293,7 @@ class TerminalSession extends ChangeNotifier {
           commandLine.feed(input);
           if (autocomplete || atPasswordPrompt) notifyListeners();
         }
-        link.write(_encode(input));
+        link.write(_keyboard.receiving ? _keyboardBytes(input) : _charset.encode(input));
         if (!_keyboard.typing) return;
         for (final other in alsoTypedIn) {
           other._receive(input);
@@ -624,7 +615,7 @@ class TerminalSession extends ChangeNotifier {
     userActivity.ping();
     commandLine.feed(data);
     _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
-    link.write(_encode(data));
+    link.write(_keyboardBytes(data));
   }
 
   void fillPassword([String? saved]) {

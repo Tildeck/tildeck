@@ -122,8 +122,9 @@ Future<ConnectionTarget?> _targetFor(
       jump: jump,
       proxy: proxy,
       protocol: host.protocol,
-      terminalType: host.terminalType ?? defaultTerminalType,
+      terminalType: host.terminalType ?? usualTerminalType(vault),
       charset: host.charset,
+      backspaceIsCtrlH: host.backspaceIsCtrlH,
     );
     if (!saved) rememberUnsaved(target, UnsavedHost(host));
     return target;
@@ -153,8 +154,9 @@ Future<ConnectionTarget?> _targetFor(
         ? null
         : [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: passphrases[k])],
     proxy: proxy,
-    terminalType: asHop ? defaultTerminalType : host.terminalType ?? defaultTerminalType,
+    terminalType: host.terminalType ?? usualTerminalType(vault),
     charset: host.charset,
+    backspaceIsCtrlH: host.backspaceIsCtrlH,
     allowOldAlgorithms: host.allowOldAlgorithms,
     mosh: !asHop && host.mosh,
     moshCommand: host.moshCommand,

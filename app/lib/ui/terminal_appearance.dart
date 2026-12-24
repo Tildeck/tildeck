@@ -43,6 +43,17 @@ NamedTheme sessionTheme(Vault vault, TerminalSession session) => switch (_themed
   final host => themeById(terminalThemeOf(vault, host)),
 };
 
+String? sessionFont(Vault vault, TerminalSession session) => switch (vault.entry<HostEntry>(session.target.hostId)) {
+  null => null,
+  final host => terminalFontOf(vault, host),
+};
+
+double sessionFontSize(Vault vault, TerminalSession session) {
+  final host = vault.entry<HostEntry>(session.target.hostId);
+  final own = host == null ? null : terminalFontSizeOf(vault, host);
+  return (own ?? vault.preferences.fontSize ?? defaultFontSize).clamp(minFontSize, maxFontSize);
+}
+
 class AppearanceList extends StatelessWidget {
   const AppearanceList({super.key, required this.vault, required this.session, this.titled = false, this.onKeyBar});
 
@@ -69,7 +80,7 @@ class AppearanceList extends StatelessWidget {
               Text(t.terminalSettingsTitle, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
             ],
-            TextSizeRow(session: session, defaultSize: prefs.fontSize ?? defaultFontSize),
+            TextSizeRow(session: session, defaultSize: sessionFontSize(vault, session)),
             if (onKeyBar != null) ...[
               const SizedBox(height: 8),
               ListTile(

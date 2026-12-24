@@ -66,14 +66,15 @@ void main() {
     );
   });
 
-  test('the fonts offered are the bundled one and the system ones', () {
+  test('the fonts offered are the bundled ones and those of the system', () {
+    const bundled = ['JetBrainsMono', 'FiraCode', 'SourceCodePro', 'UbuntuMono', 'DejaVuSansMono'];
     expect(terminalFonts(windows: true, android: false).map((f) => f.family), [
-      'JetBrainsMono',
+      ...bundled,
       'Cascadia Mono',
       'Consolas',
       'Courier New',
     ]);
-    expect(terminalFonts(windows: false, android: true).map((f) => f.family), ['JetBrainsMono', 'monospace']);
+    expect(terminalFonts(windows: false, android: true).map((f) => f.family), [...bundled, 'monospace']);
   });
 
   testWidgets('a visual bell flashes the screen; with no bell nothing shows', (tester) async {
