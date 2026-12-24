@@ -6,6 +6,7 @@ import 'package:dartssh2/dartssh2.dart';
 
 import '../local/local_shell.dart';
 import 'certificates.dart';
+import 'host_key_order.dart';
 import 'known_hosts.dart';
 import 'proxy.dart';
 
@@ -340,8 +341,10 @@ class SshConnector {
       }
     }
 
+    final known = await knownHosts.lookup(target.host, target.port);
     client = SSHClient(
       socket,
+      algorithms: SSHAlgorithms(hostkey: hostKeysPreferring(known, const SSHAlgorithms().hostkey)),
       username: target.username,
       identities: identities,
       onUserauthBanner: onBanner,
