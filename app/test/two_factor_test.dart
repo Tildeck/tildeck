@@ -175,5 +175,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('totpCodeContinue')));
     await waitFor(tester, () => shown(find.byKey(const ValueKey('totpTurnOn'))), 'off');
     expect(server.totpEnabled, isFalse);
+
+    server.totpEnabled = true;
+    engine.loadDetails().ignore();
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('totpTurnOff'))), 'on again');
+    server.totpEnabled = false;
+    await tester.tap(find.byKey(const ValueKey('totpTurnOff')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('totpCode')), server.totpCode);
+    await tester.tap(find.byKey(const ValueKey('totpCodeContinue')));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('totpTurnOn'))), 'turned off elsewhere');
+    expect(find.byKey(const ValueKey('totpError')), findsNothing);
   });
 }

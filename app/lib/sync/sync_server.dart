@@ -11,13 +11,18 @@ import '../vault/vault_crypto.dart';
 /// stable error code (server/app/protocol.py); null when there was no
 /// answer or the answer was not a Tildeck error.
 class SyncFailure implements Exception {
-  const SyncFailure(this.status, this.code);
+  const SyncFailure(this.status, this.code, {this.eraseAt, this.deletionDays});
 
   /// 0 when the server was not reached.
   final int status;
   final String? code;
 
+  final DateTime? eraseAt;
+  final int? deletionDays;
+
   bool get unreachable => status == 0 || status >= 500;
+
+  bool get missingOnServer => code != 'device_not_found' && (status == 404 || status == 405);
 
   @override
   String toString() => 'SyncFailure($status, $code)';
@@ -31,10 +36,12 @@ class SignedIn {
     required this.vaultId,
     required this.kdf,
     required this.wrapPw,
+    this.twoFactorSetupRequired = false,
   });
 
   final String token;
   final bool emailVerified;
+  final bool twoFactorSetupRequired;
   final String vaultId;
   final KdfParams kdf;
   final Sealed wrapPw;
@@ -57,6 +64,24 @@ class SigninPending extends SigninOutcome {
 
   /// An approval link was also sent by email.
   final bool emailApproval;
+}
+
+class AccountDetails {
+  const AccountDetails(this._view, {required this.changesAccount});
+
+  final api.AccountView _view;
+
+  final bool changesAccount;
+
+  String get email => _view.email;
+  String? get pendingEmail => _view.pendingEmail;
+  bool get emailChangeAvailable => _view.emailChangeAvailable;
+  int get deletionDays => _view.deletionDays;
+  List<api.DeviceView> get devices => _view.devices;
+
+  bool get twoFactorOn => _view.totpEnabled;
+  bool get twoFactorRequired => _view.totpRequired;
+  DateTime? get twoFactorDue => _view.totpRequiredFrom;
 }
 
 class PullPage {
@@ -111,15 +136,18 @@ class SyncServer {
     } on api.ApiException catch (e) {
       if (e.innerException != null) throw const SyncFailure(0, null);
       String? code;
+      DateTime? eraseAt;
+      int? deletionDays;
       try {
         final body = jsonDecode(e.message ?? '');
         if (body is Map && body['error'] is String) code = body['error'] as String;
+        if (body is Map) eraseAt = DateTime.tryParse('${body['erase_at']}');
+        if (body is Map) deletionDays = int.tryParse('${body['deletion_days']}');
       } on FormatException {
         code = null;
       }
-      throw SyncFailure(e.code, code);
+      throw SyncFailure(e.code, code, eraseAt: eraseAt, deletionDays: deletionDays);
     }
-    // Every call here that returns a value has a body on success.
     if (result == null && null is! T) throw const SyncFailure(0, null);
     return result as T;
   }
@@ -137,6 +165,7 @@ class SyncServer {
   static SignedIn _signedIn(api.SignedIn s) => SignedIn(
     token: s.deviceToken,
     emailVerified: s.emailVerified,
+    twoFactorSetupRequired: s.totpSetupRequired,
     vaultId: s.vault.vaultId,
     kdf: _kdfIn(s.vault.kdf),
     wrapPw: _sealedIn(s.vault.wrapPw),
@@ -190,18 +219,46 @@ class SyncServer {
     required String deviceId,
     required String deviceName,
     String? totpCode,
-  }) async {
-    final res = await _call(
+  }) async => _signinOutcome(
+    await _call(
       () => _account.signin(
-        api.SigninRequest(
-          email: email,
-          authKey: b64(authKey),
-          device: api.DeviceInfo(id: deviceId, name: deviceName),
-          totpCode: totpCode,
-        ),
+        _signinRequest(email, authKey, deviceId, deviceName, totpCode),
         tildeckProtocol: kProtocolVersion,
       ),
-    );
+    ),
+  );
+
+  Future<SigninOutcome> restore({
+    required String email,
+    required List<int> authKey,
+    required String deviceId,
+    required String deviceName,
+    String? totpCode,
+    String? heldToken,
+  }) async => _signinOutcome(
+    await _call(
+      () => _account.restoreAccount(
+        _signinRequest(email, authKey, deviceId, deviceName, totpCode),
+        tildeckProtocol: kProtocolVersion,
+        authorization: heldToken == null ? null : _bearer(heldToken),
+      ),
+    ),
+  );
+
+  static api.SigninRequest _signinRequest(
+    String email,
+    List<int> authKey,
+    String deviceId,
+    String deviceName,
+    String? totpCode,
+  ) => api.SigninRequest(
+    email: email,
+    authKey: b64(authKey),
+    device: api.DeviceInfo(id: deviceId, name: deviceName),
+    totpCode: totpCode,
+  );
+
+  static SigninOutcome _signinOutcome(api.SigninResult res) {
     final signedIn = res.signedIn;
     if (res.status == api.SigninResultStatusEnum.active && signedIn != null) return SigninActive(_signedIn(signedIn));
     final deviceIdOut = res.deviceId, claimToken = res.claimToken;
@@ -221,14 +278,78 @@ class SyncServer {
     return _signedIn(res);
   }
 
-  Future<api.AccountView> account(String token) =>
-      _call(() => _account.getAccount(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+  Future<AccountDetails> account(String token) => _call(() async {
+    final answer = await _account.getAccountWithHttpInfo(
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    );
+    final body = utf8.decode(answer.bodyBytes, allowMalformed: true);
+    if (answer.statusCode >= 400) throw api.ApiException(answer.statusCode, body);
+    final Object? json;
+    try {
+      json = jsonDecode(body);
+    } on FormatException {
+      return null;
+    }
+    final view = api.AccountView.fromJson(json);
+    return view == null ? null : AccountDetails(view, changesAccount: json is Map && json.containsKey('deletion_days'));
+  });
 
   Future<void> approve(String token, String deviceId) =>
       _call(() => _account.approveDevice(deviceId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
 
   Future<void> revoke(String token, String deviceId) =>
       _call(() => _account.revokeDevice(deviceId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<void> revokeOthers(String token) =>
+      _call(() => _account.revokeOtherDevices(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<void> replaceRecoveryKey(
+    String token, {
+    required List<int> authKey,
+    required List<int> recoveryAuthKey,
+    required Sealed wrapRk,
+    String? totpCode,
+  }) => _call(
+    () => _account.replaceRecoveryKey(
+      api.RecoveryKeyChange(
+        authKey: b64(authKey),
+        totpCode: totpCode,
+        recoveryAuthKey: b64(recoveryAuthKey),
+        wrapRk: _sealedOut(wrapRk),
+      ),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> changeEmail(String token, {required List<int> authKey, required String email, String? totpCode}) =>
+      _call(
+        () => _account.changeEmail(
+          api.EmailChange(authKey: b64(authKey), totpCode: totpCode, email: email),
+          tildeckProtocol: kProtocolVersion,
+          authorization: _bearer(token),
+        ),
+      );
+
+  Future<void> cancelEmailChange(String token) =>
+      _call(() => _account.cancelEmailChange(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<DateTime?> deleteAccount(
+    String token, {
+    required List<int> authKey,
+    required int shownDays,
+    String? totpCode,
+  }) async {
+    final res = await _call(
+      () => _account.deleteAccount(
+        api.DeletionRequest(authKey: b64(authKey), deletionDays: shownDays, totpCode: totpCode),
+        tildeckProtocol: kProtocolVersion,
+        authorization: _bearer(token),
+      ),
+    );
+    return res.eraseAt;
+  }
 
   /// A new secret for two-factor sign-in; on only once a code from it is
   /// confirmed.
@@ -282,16 +403,18 @@ class SyncServer {
     ),
   );
 
-  /// Proves the recovery key; returns the vault id and the vault key
-  /// wrapped under the recovery key.
-  Future<(String, Sealed)> startRecovery(String email, List<int> recoveryAuthKey, {String? totpCode}) async {
+  Future<({String vaultId, Sealed wrapRk, DateTime? eraseAt})> startRecovery(
+    String email,
+    List<int> recoveryAuthKey, {
+    String? totpCode,
+  }) async {
     final res = await _call(
       () => _account.startRecovery(
         api.RecoveryStart(email: email, recoveryAuthKey: b64(recoveryAuthKey), totpCode: totpCode),
         tildeckProtocol: kProtocolVersion,
       ),
     );
-    return (res.vaultId, _sealedIn(res.wrapRk));
+    return (vaultId: res.vaultId, wrapRk: _sealedIn(res.wrapRk), eraseAt: res.eraseAt);
   }
 
   /// Sets the new master password, signs out every other device, and signs

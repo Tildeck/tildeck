@@ -13,9 +13,13 @@ part of openapi.api;
 class ErrorBody {
   /// Returns a new [ErrorBody] instance.
   ErrorBody({
+    this.deletionDays,
     this.eraseAt,
     required this.error,
   });
+
+  /// With deletion_days_changed: days a deleted account can be restored now
+  int? deletionDays;
 
   /// With account_deletion_scheduled: when the account's data is erased for good
   DateTime? eraseAt;
@@ -24,20 +28,27 @@ class ErrorBody {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is ErrorBody &&
+    other.deletionDays == deletionDays &&
     other.eraseAt == eraseAt &&
     other.error == error;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (deletionDays == null ? 0 : deletionDays!.hashCode) +
     (eraseAt == null ? 0 : eraseAt!.hashCode) +
     (error.hashCode);
 
   @override
-  String toString() => 'ErrorBody[eraseAt=$eraseAt, error=$error]';
+  String toString() => 'ErrorBody[deletionDays=$deletionDays, eraseAt=$eraseAt, error=$error]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.deletionDays != null) {
+      json[r'deletion_days'] = this.deletionDays;
+    } else {
+      json[r'deletion_days'] = null;
+    }
     if (this.eraseAt != null) {
       json[r'erase_at'] = this.eraseAt!.toUtc().toIso8601String();
     } else {
@@ -64,6 +75,7 @@ class ErrorBody {
       }());
 
       return ErrorBody(
+        deletionDays: mapValueOfType<int>(json, r'deletion_days'),
         eraseAt: mapDateTime(json, r'erase_at', r''),
         error: ErrorCode.fromJson(json[r'error'])!,
       );

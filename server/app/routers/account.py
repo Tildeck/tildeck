@@ -609,10 +609,12 @@ async def _sign_in(
     if device is not None and device.status == "revoked":
         raise ApiError(409, ErrorCode.device_revoked)
     approval_uncollected = device is not None and device.claim_token_hash is not None
+    signed_in = device is not None and await _token_live(session, device)
+    still_signed_in = signed_in and held_token is not None and device.token_hash == accounts.token_hash(held_token)
     if (
         device is not None
         and device.status == "active"
-        and (approval_uncollected or (await _token_live(session, device) and device.token_hash != held_token))
+        and (approval_uncollected or (signed_in and not still_signed_in))
     ):
         device.status, device.token_hash = "pending", None
         audit.record(
@@ -625,7 +627,7 @@ async def _sign_in(
             new_value=device.name,
         )
     elif device is not None and device.status == "active":
-        token = _issue_token(device)
+        token = held_token if still_signed_in else _issue_token(device)
         await session.commit()
         return SigninResult(
             status="active",
@@ -684,7 +686,7 @@ async def restore_account(
     await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
     _succeeded(account.email)
     deletion.restore(session, account, actor=account.email, source="user")
-    held = accounts.token_hash(authorization.removeprefix("Bearer ").strip()) if authorization else None
+    held = authorization.removeprefix("Bearer ").strip() if authorization else None
     result = await _sign_in(session, request, response, account, body.device, held)
     await mail_account(request, session, account, "account_restored")
     return result
@@ -815,12 +817,10 @@ async def confirm_totp(
     """Turns two-factor sign-in on with a code from the new secret."""
     await limit_attempts(session, request, caller.account.email)
     account = await locked_account(session, caller)
-    if account.totp_pending_encrypted is None:
-        raise ApiError(409, ErrorCode.totp_not_enabled)
-    # A secret pending while another is in use (left by an earlier version)
-    # never replaces it: turning it off comes first.
     if account.totp_secret_encrypted is not None:
         raise ApiError(409, ErrorCode.totp_already_enabled)
+    if account.totp_pending_encrypted is None:
+        raise ApiError(409, ErrorCode.totp_not_enabled)
     secret = crypto.decrypt(account.totp_pending_encrypted)
     step = admins.totp_step(secret, body.code, None)
     if step is None:

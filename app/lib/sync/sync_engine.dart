@@ -17,6 +17,10 @@ enum SyncProblem {
   /// The device was revoked, or its token expired: sign in again.
   signedOut,
 
+  twoFactorRequired,
+
+  deletionScheduled,
+
   /// This app and the server speak different sync protocols.
   unsupportedProtocol,
 
@@ -42,7 +46,8 @@ class SyncEngine extends ChangeNotifier {
     this.activeInterval = const Duration(seconds: 15),
     this.interval = const Duration(minutes: 1),
   }) : _serverFor = serverFor ?? SyncServer.new,
-       _lastStatus = vault.status {
+       _lastStatus = vault.status,
+       _signIn = vault.account {
     vault.addListener(_onVault);
   }
 
@@ -86,6 +91,8 @@ class SyncEngine extends ChangeNotifier {
   /// the next round, so one round is rarely followed by more than one.
   static const _pushRounds = 3;
 
+  static const detailsLifetime = Duration(hours: 1);
+
   bool _confirmRevision = true;
 
   bool _running = false;
@@ -119,6 +126,13 @@ class SyncEngine extends ChangeNotifier {
   DateTime? lastSynced;
   SyncProblem? problem;
 
+  AccountDetails? get details => _details;
+  AccountDetails? _details;
+  DateTime? _detailsAt;
+  int _latestDetailsRequest = 0;
+
+  SyncAccount? _signIn;
+
   SyncServer? _server;
   String? _serverAddress;
 
@@ -139,8 +153,17 @@ class SyncEngine extends ChangeNotifier {
       _nextTimer?.cancel();
       _nextTimer = null;
       problem = null;
+      _signIn = null;
+      _forgetDetails();
       if (status == VaultStatus.missing || (status == VaultStatus.unlocked && vault.account == null)) lastSynced = null;
       return;
+    }
+    if (!vault.account!.isSameSignIn(_signIn)) {
+      _signIn = vault.account;
+      problem = null;
+      _forgetDetails();
+    } else if (problem == SyncProblem.deletionScheduled && vault.account!.eraseAt == null) {
+      problem = null;
     }
     if (opened) {
       _confirmRevision = true;
@@ -149,6 +172,80 @@ class SyncEngine extends ChangeNotifier {
     }
     if (_nextTimer == null) _scheduleNext();
     if (!_running) _sendChangesSoon();
+  }
+
+  void _forgetDetails() {
+    _latestDetailsRequest++;
+    _details = null;
+    _detailsAt = null;
+  }
+
+  Future<void> loadDetails() async {
+    final account = vault.account;
+    if (account == null) return;
+    final request = ++_latestDetailsRequest;
+    try {
+      final details = await _answer(account, serverFor(account.server).account(account.token));
+      if (request != _latestDetailsRequest) return;
+      _details = details;
+      _detailsAt = DateTime.now();
+      final now = vault.account!;
+      final email = details.email.isEmpty ? now.email : details.email;
+      if (email != now.email || now.eraseAt != null) {
+        await vault.updateAccount(now.withEmail(email).withEraseAt(null));
+      }
+    } on _AccountChanged {
+      return;
+    } on SyncFailure catch (e) {
+      await noteRefusal(account, e);
+      rethrow;
+    } finally {
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> reloadDetails() async {
+    try {
+      await loadDetails();
+    } on SyncFailure {
+      _forgetDetails();
+      if (!_disposed) notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> _keepDetailsFresh() async {
+    final at = _detailsAt;
+    if (at != null && DateTime.now().difference(at) < detailsLifetime) return;
+    try {
+      await loadDetails();
+    } on SyncFailure {
+      return;
+    }
+  }
+
+  Future<void> noteRefusal(SyncAccount account, SyncFailure failure) async {
+    if (failure.code == 'account_deletion_scheduled' && failure.eraseAt != null) {
+      await noteErasure(account, failure.eraseAt!);
+    } else if (failure.code == 'totp_setup_required') {
+      noteTwoFactorRequired(account);
+    }
+  }
+
+  void noteTwoFactorRequired(SyncAccount account) {
+    if (!account.isSameSignIn(vault.account)) return;
+    problem = SyncProblem.twoFactorRequired;
+    if (_details?.twoFactorRequired != true) _detailsAt = null;
+    notifyListeners();
+  }
+
+  Future<void> noteErasure(SyncAccount account, DateTime eraseAt) async {
+    if (!account.isSameSignIn(vault.account)) return;
+    if (vault.account!.eraseAt != eraseAt) await vault.updateAccount(vault.account!.withEraseAt(eraseAt));
+    if (_disposed || vault.account?.eraseAt != eraseAt) return;
+    problem = SyncProblem.deletionScheduled;
+    _forgetDetails();
+    notifyListeners();
   }
 
   void _sendChangesSoon() {
@@ -201,6 +298,16 @@ class SyncEngine extends ChangeNotifier {
   Future<void> _syncOnce() async {
     final account = vault.account;
     if (vault.status != VaultStatus.unlocked || account == null) return;
+    try {
+      await _exchange(account);
+    } on StateError {
+      return;
+    } on FileSystemException {
+      problem = SyncProblem.notSaved;
+    }
+  }
+
+  Future<void> _exchange(SyncAccount account) async {
     final server = serverFor(account.server);
     try {
       await _receive(server, account);
@@ -210,30 +317,45 @@ class SyncEngine extends ChangeNotifier {
         await _sendAndSeeWhetherServerWentBack(server, account);
       }
       _confirmRevision = false;
+      if (problem == SyncProblem.twoFactorRequired) _detailsAt = null;
       problem = vault.serverBehind.isEmpty ? null : SyncProblem.serverBehind;
       lastSynced = DateTime.now();
+      if (vault.account?.eraseAt != null) await vault.updateAccount(vault.account!.withEraseAt(null));
+      await _keepDetailsFresh();
     } on _AccountChanged {
       return;
     } on SyncFailure catch (e) {
-      if (!identical(vault.account, account)) return;
+      final current = vault.account;
+      if (current == null || !account.isSameSignIn(current)) return;
       _confirmRevision = true;
+      if (e.code == 'account_deletion_scheduled' && e.eraseAt != null) return noteErasure(account, e.eraseAt!);
+      final deletionAhead = current.eraseAt?.isAfter(DateTime.now()) ?? false;
       problem = switch ((e.status, e.code)) {
         (_, 'email_not_verified') => SyncProblem.emailNotConfirmed,
         (_, 'unsupported_protocol') => SyncProblem.unsupportedProtocol,
+        (_, 'totp_setup_required') => SyncProblem.twoFactorRequired,
         (401, _) => SyncProblem.signedOut,
+        _ when e.unreachable && deletionAhead => SyncProblem.deletionScheduled,
+        _ when e.unreachable && problem == SyncProblem.twoFactorRequired => SyncProblem.twoFactorRequired,
         _ when e.unreachable => SyncProblem.unreachable,
         _ => SyncProblem.failed,
       };
-    } on StateError {
-      // The vault locked while syncing; the next unlock syncs again.
-    } on FileSystemException {
-      problem = SyncProblem.notSaved;
+      final notBeingDeleted = switch (problem) {
+        SyncProblem.twoFactorRequired || SyncProblem.emailNotConfirmed => true,
+        SyncProblem.signedOut => deletionAhead,
+        _ => false,
+      };
+      if (notBeingDeleted && current.eraseAt != null) await vault.updateAccount(current.withEraseAt(null));
+      await noteRefusal(account, e);
+      if (problem == SyncProblem.twoFactorRequired || problem == SyncProblem.emailNotConfirmed) {
+        await _keepDetailsFresh();
+      }
     }
   }
 
   Future<T> _answer<T>(SyncAccount account, Future<T> request) async {
     final answer = await request;
-    if (!identical(vault.account, account)) throw const _AccountChanged();
+    if (!account.isSameSignIn(vault.account)) throw const _AccountChanged();
     return answer;
   }
 

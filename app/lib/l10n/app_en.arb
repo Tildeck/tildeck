@@ -559,12 +559,33 @@
   "errorInvalidCredentials": "Wrong email or master password.",
   "errorAccountPassword": "Wrong email or master password. The account's master password can be different from the one that opens this device.",
   "errorEmailTaken": "An account with this email already exists. Sign in to it instead.",
+  "errorSameEmail": "This is already the account's address.",
+  "errorEmailUnavailable": "The server could not send the email. Check the address and try again, or ask whoever runs the server.",
+  "errorAccountRefused": "The server does not accept this password for {email}. Use the account's current one. If the email address was changed, sign out of sync and sign in with the new address.",
+  "@errorAccountRefused": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "errorPasswordElsewhere": "This account has another master password now, probably changed on another device. Sign out of sync, and sign in again with that password.",
+  "errorDeletionScheduled": "This account will be deleted on {date}. To keep it, sign in to it again, or open Settings, Account and sync.",
+  "@errorDeletionScheduled": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "errorTwoFactorRequired": "This server requires two-factor sign-in. Turn it on first, in Settings, Security.",
   "errorRegistrationClosed": "This server does not accept new accounts.",
   "errorRegistrationInvite": "This server creates accounts by invitation only. Enter the invitation code you received.",
   "errorRegistrationNeedsEmail": "This server cannot send email yet, so it cannot accept new accounts.",
   "errorInvalidEmail": "That email address does not look right.",
   "errorRateLimited": "Too many attempts. Wait a few minutes and try again.",
   "errorAccountDisabled": "This account is disabled. Contact the server's administrator.",
+  "errorDeletionDaysChanged": "The server now gives less time to keep a deleted account. Read the new time above, and type the word again if you still want to delete.",
   "errorDeviceRevoked": "This request was removed from the account. Sign in again to ask once more.",
   "errorDifferentVault": "This account holds a different vault than the one on this device. Sign in to it from Settings, Account and sync, to choose what happens to this one.",
   "otherVaultTitle": "This account already has a vault",
@@ -608,6 +629,16 @@
   "recoveryTitle": "Your recovery key",
   "recoveryIntro": "If you forget your master password, this key is the only way back into your vault. Write it down or print it, and keep it somewhere safe. Tildeck shows it only now, and creates your account once you have saved it.",
   "recoverySaved": "I saved my recovery key somewhere safe",
+  "newRecoveryKeyTitle": "New recovery key",
+  "newRecoveryKeyHelp": "If the one you have is lost, or someone may have seen it.",
+  "newRecoveryKeyIntro": "If your recovery key is lost, or someone may have seen it, replace it with a new one. The key you have keeps working until you have saved the new one and replaced it.",
+  "newRecoveryKeyShow": "Show a new key",
+  "newRecoveryKeySave": "Write the new key down or print it, and keep it somewhere safe. Tildeck shows it only now. If you still have the old key, keep it too until Tildeck says that it was replaced.",
+  "newRecoveryKeyReplace": "Replace the old key",
+  "recoveryKeyReplaced": "Your recovery key was replaced. The old one no longer works.",
+  "recoveryKeyUnchanged": "Your old recovery key still works.",
+  "recoveryKeyUnknown": "The server did not answer, so either of the two recovery keys may be the valid one. Keep both, and try again.",
+  "recoveryKeyUnknownLeft": "It is not known which of your two recovery keys works. Keep both until you replace them with a new one.",
   "continueButton": "Continue",
   "signedInAs": "Signed in as {email}",
   "@signedInAs": {
@@ -657,7 +688,55 @@
   "resendEmail": "Send the link again",
   "emailSent": "Sent. Check your inbox.",
   "problemSignedOut": "This device was signed out of the account. Sign in again to keep syncing.",
+  "problemSignedOutAfterDeletion": "This account was set to be deleted on {date}, and this device is no longer signed in to it. If you kept the account, sign in again. The vault stays on this device either way.",
+  "@problemSignedOutAfterDeletion": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "problemUnreachable": "The server is not reachable right now. Tildeck keeps trying.",
+  "accountActionsTitle": "Your account",
+  "problemTwoFactorRequired": "This server requires two-factor sign-in. Turn it on to go on syncing. Your changes here are kept.",
+  "twoFactorDue": "This server will require two-factor sign-in. {days, plural, =0{Less than a day is left} =1{1 day is left} other{{days} days are left}}. Without it, this device stops syncing on {date}.",
+  "@twoFactorDue": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "problemDeletionScheduled": "This account will be deleted on {date}. Nothing syncs until you choose to keep it. The vault stays on this device either way.",
+  "@problemDeletionScheduled": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "keepAccount": "Keep the account",
+  "keepAccountTitle": "Keep this account?",
+  "keepAccountBody": "It will be deleted on {date}. Keeping it cancels the deletion.",
+  "@keepAccountBody": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "keepAccountRecoverBody": "It will be deleted on {date}. Going on keeps it: the deletion is cancelled, and the new master password is set.",
+  "@keepAccountRecoverBody": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "accountKept": "The deletion was cancelled, and the account stays.",
   "devicesTitle": "Devices",
   "thisDevice": "This device",
   "devicePending": "Waiting for approval",
@@ -686,6 +765,62 @@
   "otherDevicesSignedOut": "The other devices were signed out.",
   "signOutOfSync": "Sign out of sync",
   "signOutBody": "This device stops syncing and is removed from the account. The vault stays on this device.",
+  "signOutScheduledBody": "This device forgets the account, which will still be deleted on {date}. Until then you can sign in and keep it, but this device then waits for approval like a new one. The vault stays on this device.",
+  "@signOutScheduledBody": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "changeEmailTitle": "Change email address",
+  "changeEmailHelp": "You sign in with it, and security emails go to it.",
+  "changeEmailIntro": "A link goes to the new address. Nothing changes until it is opened there and confirmed, within 24 hours. The master password and the recovery key stay the same.",
+  "newEmailLabel": "New email address",
+  "changeEmailSend": "Send the link",
+  "changeEmailSent": "A link was sent to {email}. Open it there to confirm the change.",
+  "@changeEmailSent": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "emailPendingHelp": "This will be the account's address once the link sent there is opened and confirmed.",
+  "emailChangeCancel": "Cancel the change",
+  "deleteAccountTitle": "Delete the account",
+  "deleteAccountHelp": "Removes it from the server, with its copy of your vault. The vault stays on this device.",
+  "deleteAccountIntro": "{email} is removed from the server, with its copy of your vault.",
+  "@deleteAccountIntro": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAccountStops": "Syncing stops at once, on all your devices.",
+  "deleteAccountGrace": "{days, plural, =1{For 1 day} other{For {days} days}} you can still sign in and keep the account. Then the server erases its copy for good and removes all devices.",
+  "@deleteAccountGrace": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteAccountAtOnce": "The server erases its copy at once and removes all devices. This cannot be undone.",
+  "deleteAccountVaultStays": "The vault stays on this device with everything in it, and on your other devices as they last synced.",
+  "deleteAccountKeyEnds": "Once the account is erased, the recovery key opens nothing, so a forgotten master password can no longer be replaced.",
+  "deleteConfirmWord": "DELETE",
+  "deleteUnanswered": "The server did not answer, so the account may already be set for deletion. Check the connection and try again.",
+  "accountDeleted": "The account was deleted from the server. The vault stays on this device.",
+  "accountDeletionSet": "The account will be deleted on {date}.",
+  "@accountDeletionSet": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "pendingTitle": "Approve this device",
   "pendingBody": "Open Tildeck on one of your other devices and approve \"{device}\" under Sync.",
   "@pendingBody": {
@@ -1810,7 +1945,7 @@
   "changesSaved": "Saved",
   "done": "Done",
   "totpTitle": "Two-factor sign-in",
-  "totpHelp": "Signing in, changing the master password, and recovery also need a code from an authenticator app.",
+  "totpHelp": "Signing in, recovery, and changes to the account also need a code from an authenticator app.",
   "totpNeedsAccount": "For a sync account: sign in to one to use it.",
   "totpOn": "On",
   "turnOn": "Turn on",
@@ -1825,6 +1960,10 @@
   "totpTurnOffTitle": "Turn off two-factor sign-in",
   "totpTurnedOn": "Two-factor sign-in is on",
   "totpTurnedOff": "Two-factor sign-in is off",
+  "totpRequiredHere": "This server requires it, so it cannot be turned off.",
+  "totpSetupRequired": "This server requires it. Syncing goes on once it is on.",
+  "errorTotpSetupOver": "This setup is no longer valid. Cancel it and start again.",
+  "errorTotpAlreadyOn": "Two-factor sign-in was already turned on, perhaps on another device. Use the codes from that setup.",
   "errorTotpRequired": "This account needs a code from the authenticator app as well.",
   "errorInvalidTotp": "That code is not right. Use the current one from the authenticator app.",
   "unlockBiometric": "Unlock with biometrics",

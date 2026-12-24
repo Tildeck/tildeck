@@ -49,6 +49,7 @@ import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/ui/snippets_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/account_page.dart';
+import 'package:tildeck/ui/delete_account_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -498,6 +499,28 @@ void main() {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/sync_signed_in_${locale}_${mode.name}.png'),
+      );
+    });
+
+    testWidgets('delete the account $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final services = (await tester.runAsync(() async {
+        final vault = await sampleVault(unlocked: true);
+        final account = SyncAccount(
+          server: 'https://sync.example.com',
+          email: 'shlomi@example.com',
+          deviceId: 'me',
+          deviceName: 'Office PC',
+          token: testSecret(),
+        );
+        await vault.setAccount(account);
+        return syncServices(vault, FakeSyncServer());
+      }))!;
+      await tester.pumpWidget(screen(locale, mode, DeleteAccountPage(services: services, days: 7)));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/delete_account_${locale}_${mode.name}.png'),
       );
     });
 

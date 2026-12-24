@@ -16,6 +16,7 @@ lib/model/accepted.dart
 lib/model/account_view.dart
 lib/model/claim_request.dart
 lib/model/conflict.dart
+lib/model/deletion_request.dart
 lib/model/deletion_result.dart
 lib/model/device_info.dart
 lib/model/device_view.dart
@@ -26,7 +27,6 @@ lib/model/kdf_params.dart
 lib/model/liveness.dart
 lib/model/model_sealed.dart
 lib/model/new_password.dart
-lib/model/owner_proof.dart
 lib/model/password_change.dart
 lib/model/prelogin_request.dart
 lib/model/prelogin_response.dart

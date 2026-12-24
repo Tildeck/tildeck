@@ -11,9 +11,11 @@ extension Waits on WidgetTester {
     fail('timed out waiting for $what');
   }
 
-  Future<void> untilSaved(Vault vault) async {
-    var written = false;
-    await runAsync(() async => vault.putAll(const []).whenComplete(() => written = true).ignore());
-    await until(() => written, 'the vault to be saved');
+  Future<void> untilSaved(Vault vault) => untilDone(() => vault.putAll(const []), 'the vault to be saved');
+
+  Future<void> untilDone(Future<void> Function() work, String what) async {
+    var done = false;
+    await runAsync(() async => work().whenComplete(() => done = true).ignore());
+    await until(() => done, what);
   }
 }

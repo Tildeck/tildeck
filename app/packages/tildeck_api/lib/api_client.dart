@@ -191,6 +191,8 @@ class ApiClient {
           return ClaimRequest.fromJson(value);
         case 'Conflict':
           return Conflict.fromJson(value);
+        case 'DeletionRequest':
+          return DeletionRequest.fromJson(value);
         case 'DeletionResult':
           return DeletionResult.fromJson(value);
         case 'DeviceInfo':
@@ -211,8 +213,6 @@ class ApiClient {
           return ModelSealed.fromJson(value);
         case 'NewPassword':
           return NewPassword.fromJson(value);
-        case 'OwnerProof':
-          return OwnerProof.fromJson(value);
         case 'PasswordChange':
           return PasswordChange.fromJson(value);
         case 'PreloginRequest':

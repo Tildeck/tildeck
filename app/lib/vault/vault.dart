@@ -141,6 +141,7 @@ class SyncAccount {
     required this.deviceId,
     required this.deviceName,
     required this.token,
+    this.eraseAt,
   });
 
   /// The server's base address.
@@ -152,12 +153,36 @@ class SyncAccount {
   /// The device token: the bearer for every request.
   final String token;
 
+  final DateTime? eraseAt;
+
+  SyncAccount withEmail(String email) => SyncAccount(
+    server: server,
+    email: email,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    token: token,
+    eraseAt: eraseAt,
+  );
+
+  SyncAccount withEraseAt(DateTime? eraseAt) => SyncAccount(
+    server: server,
+    email: email,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    token: token,
+    eraseAt: eraseAt,
+  );
+
+  bool isSameSignIn(SyncAccount? other) =>
+      other != null && server == other.server && deviceId == other.deviceId && token == other.token;
+
   Map<String, Object> toJson() => {
     'server': server,
     'email': email,
     'device_id': deviceId,
     'device_name': deviceName,
     'token': token,
+    if (eraseAt != null) 'erase_at': eraseAt!.toUtc().toIso8601String(),
   };
 
   static SyncAccount fromJson(Map<String, dynamic> j) => SyncAccount(
@@ -166,6 +191,7 @@ class SyncAccount {
     deviceId: j['device_id'] as String,
     deviceName: j['device_name'] as String,
     token: j['token'] as String,
+    eraseAt: DateTime.tryParse('${j['erase_at']}'),
   );
 }
 
@@ -566,12 +592,15 @@ class Vault extends ChangeNotifier {
   /// here or on another device.
   Future<void> replaceWrap({required KdfParams kdf, required Sealed wrapPw}) async {
     _requireUnlocked();
-    _kdf = kdf;
-    _wrapPw = wrapPw;
-    // A new master password: biometric unlock is turned on again with it.
-    _wrapBio = _protectedBio = null;
+    _takeWrap((kdf: kdf, wrapPw: wrapPw));
     notifyListeners();
     await _save();
+  }
+
+  void _takeWrap(({KdfParams kdf, Sealed wrapPw}) wrap) {
+    _kdf = wrap.kdf;
+    _wrapPw = wrap.wrapPw;
+    _wrapBio = _protectedBio = null;
   }
 
   /// Whether this device can unlock the vault with biometrics.
@@ -834,14 +863,27 @@ class Vault extends ChangeNotifier {
     }
   }
 
-  Future<void> setAccount(SyncAccount? account, {bool newAccount = false}) async {
+  Future<void> setAccount(
+    SyncAccount? account, {
+    bool newAccount = false,
+    ({KdfParams kdf, Sealed wrapPw})? newWrap,
+  }) async {
     _requireUnlocked();
+    if (newWrap != null) _takeWrap(newWrap);
     if (account == null) {
       if (_account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
       _setAccount(null);
     } else {
       _signInTo(account, newAccount: newAccount);
     }
+    notifyListeners();
+    await _save();
+  }
+
+  Future<void> updateAccount(SyncAccount account) async {
+    _requireUnlocked();
+    if (!account.isSameSignIn(_account)) throw StateError('another sign-in');
+    _setAccount(account);
     notifyListeners();
     await _save();
   }

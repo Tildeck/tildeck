@@ -15,7 +15,8 @@ from tests.test_totp import turn_on
 
 
 def delete(client, keys: Keys, token: str, **extra):
-    return client.post("/api/account/delete", json={"auth_key": keys.auth_key, **extra}, headers=bearer(token))
+    body = {"auth_key": keys.auth_key, "deletion_days": 0, **extra}
+    return client.post("/api/account/delete", json=body, headers=bearer(token))
 
 
 def restore(client, keys: Keys, target: dict, token: str | None = None, **extra):
@@ -80,9 +81,10 @@ async def test_signing_in_offers_a_restore_and_restores_nothing_alone(client, ma
 
     restored = await restore(client, keys, keys.device, token)
     assert restored.status_code == 200 and restored.json()["status"] == "active"
-    fresh = restored.json()["signed_in"]["device_token"]
-    assert (await client.get("/api/sync/records", headers=bearer(fresh))).status_code == 200
-    assert (await client.get("/api/sync/records", headers=bearer(phone_token))).status_code == 200
+    kept = restored.json()["signed_in"]["device_token"] == token
+    assert kept, "a device that never gets this answer is still signed in"
+    for held in (token, phone_token):
+        assert (await client.get("/api/sync/records", headers=bearer(held))).status_code == 200
     assert any("was restored" in m.subject for m in mail.sent)
 
 
@@ -203,6 +205,10 @@ async def test_without_a_grace_period_the_account_is_erased_at_once(client, mail
     monkeypatch.setenv("ACCOUNT_DELETION_DAYS", "0")
     keys = Keys("user@example.test")
     token = await register(client, keys)
+    promised = await delete(client, keys, token, deletion_days=7)
+    assert answer(promised) == (409, "deletion_days_changed"), "the user was told of a week"
+    assert promised.json()["deletion_days"] == 0
+    assert await rows("accounts") == 1
     assert (await client.get("/api/account", headers=bearer(token))).json()["deletion_days"] == 0
     res = await delete(client, keys, token)
     assert (res.status_code, res.json()) == (200, {"erase_at": None})

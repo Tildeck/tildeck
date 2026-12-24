@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'choice_card.dart';
+import 'keep_account.dart';
 import 'new_password_fields.dart';
 import 'two_factor.dart';
 import 'vault_screen.dart';
@@ -23,31 +24,39 @@ class PasswordScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final text = Theme.of(context).textTheme;
-    return Scaffold(
-      appBar: AppBar(),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(title, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
-                  const SizedBox(height: 10),
-                  Text(intro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
-                  const SizedBox(height: 28),
-                  ...children,
-                ],
-              ),
-            ),
-          ),
-        ),
+    return PasswordFrame(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
+          const SizedBox(height: 10),
+          Text(intro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
+          const SizedBox(height: 28),
+          ...children,
+        ],
       ),
     );
   }
+}
+
+class PasswordFrame extends StatelessWidget {
+  const PasswordFrame({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 32, 24, 32), child: child),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Changes the master password. The vault and its records stay as they
@@ -217,10 +226,12 @@ class _RecoveryPageState extends State<RecoveryPage> {
           recoveryKey: _key.text,
           newPassword: _password.text,
           deviceName: _deviceName.text.trim(),
+          keepAccount: (eraseAt) => askToKeepAccount(context, eraseAt, recovering: true),
           totpCode: code,
         ),
       );
       s.engine.sync();
+      if (mounted) await offerRequiredTwoFactor(context, s);
       if (s.vault.status == VaultStatus.unlocked) navigator.popUntil((route) => route.isFirst);
     } catch (e) {
       if (mounted) setState(() => _error = accountErrorText(t, e));

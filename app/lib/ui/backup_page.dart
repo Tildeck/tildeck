@@ -24,11 +24,18 @@ Future<String> readPickedText(PickedFile file) async {
 /// Saving the vault to an encrypted file, and adding a backup's entries to
 /// it: no sync server needed.
 class BackupPanel extends StatefulWidget {
-  const BackupPanel({super.key, required this.vault, this.files = const DeviceFiles(), this.clock = DateTime.now});
+  const BackupPanel({
+    super.key,
+    required this.vault,
+    this.files = const DeviceFiles(),
+    this.clock = DateTime.now,
+    this.saveOnly = false,
+  });
 
   final Vault vault;
   final LocalFiles files;
   final DateTime Function() clock;
+  final bool saveOnly;
 
   @override
   State<BackupPanel> createState() => _BackupPanelState();
@@ -126,10 +133,13 @@ class _BackupPanelState extends State<BackupPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(t.backupIntro, style: TextStyle(color: c.muted, height: 1.5)),
-        const SizedBox(height: 22),
+        if (!widget.saveOnly) ...[
+          Text(t.backupIntro, style: TextStyle(color: c.muted, height: 1.5)),
+          const SizedBox(height: 22),
+        ],
         section(const ValueKey('backupExport'), Icons.save_alt_rounded, t.backupExport, t.backupExportHelp, _export),
-        section(const ValueKey('backupImport'), Icons.restore_rounded, t.backupImport, t.backupImportHelp, _import),
+        if (!widget.saveOnly)
+          section(const ValueKey('backupImport'), Icons.restore_rounded, t.backupImport, t.backupImportHelp, _import),
         if (_error != null)
           Text(
             _error!,

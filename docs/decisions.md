@@ -113,3 +113,18 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | When the connection drops while the app asks about a taken name, the question closes and comes back when the transfer goes on. On Android it is also asked again if the file changed since the answer | The answer was given about one file on one connection, and only that file may be replaced | Agent |
 | Undo takes back only values that nothing else changed since, and is hidden when there is nothing to take back | Undo must not delete what another device or another entry added | Agent |
 | Up to eight files of a folder are copied at a time, and connections share the line about evenly. The amount on the way follows the measured speed | Folders of small files were slow, and a large file held up every other request on its connection | Agent |
+
+## The account's pages in the client (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Deleting the account never touches the vault on a device. The page offers an encrypted backup first | The account and the entries are different things, and only the owner's devices can read the entries | Agent |
+| Deleting needs the master password and a typed word, as erasing the vault does | It cannot be undone after the grace period | Agent |
+| A device that takes a deletion back with its own valid sign-in keeps that sign-in. The server changed for this | The server replaced it before, so a lost answer signed the device out, and with one device nobody could approve it again | Agent |
+| After the deletion date a refused device is told that it is signed out, not that the account is gone | A refusal cannot show which of the two happened | Agent |
+| A new recovery key is shown before the server knows it, and a code is asked for only when the key is sent. The page says to keep the old key until the new one replaced it | A code expires while the key is written down, and a lost answer must not leave the user without a key that works | Agent |
+| Deleting stays possible while the server requires two-factor sign-in that is not set up. A new email address and a new recovery key are not offered then | Leaving a server must not need setting up something new on it | Agent |
+| A coming deletion or two-factor deadline shows in Settings and on the account page, not as a system notification | The app sends no notifications of this kind, and the pages are where it is handled | Agent |
+| A server that requires two-factor sign-in keeps working with an older app until the grace ends, and the app shows the days left | Nobody should be cut off by an operator's change | Agent |
+| A request to delete says how many days the user was shown, and the server refuses it when there are fewer now | An operator can change the days while the page is open, and an account erased at once cannot be brought back | Agent |
+| Only the server's own answer counts as a deleted account. A refusal after a lost answer does not | A device that another device signed out gets the same refusal, and the account may still be there | Agent |
