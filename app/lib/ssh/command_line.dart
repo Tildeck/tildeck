@@ -33,6 +33,13 @@ class CommandLine {
     return typed.line ?? _onScreen()?.text;
   }
 
+  bool get echoes {
+    final text = typed.line, prompt = _prompt;
+    final shown = _aroundCursor()?.before;
+    if (text == null || shown == null) return text == null;
+    return shown.endsWith(text) || (prompt != null && shown.startsWith(prompt) && shown.length > prompt.length);
+  }
+
   bool get isEchoed {
     final text = typed.line;
     if (text == null) return _onScreen() != null;

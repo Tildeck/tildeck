@@ -108,7 +108,7 @@ class ShellWord {
   String completedWith(String rest, {required bool isWhole}) =>
       '$line${switch (quote) {
         "'" => rest.replaceAll("'", r"'\''"),
-        '"' => rest.replaceAllMapped(RegExp(r'["$`\\]'), (m) => '\\${m[0]}'),
+        '"' => rest.replaceAllMapped(RegExp(r'["$`\\]'), (m) => '\\${m[0]}').replaceAll('!', r'"\!"'),
         _ => rest.replaceAllMapped(_needsBackslash, (m) => '\\${m[0]}'),
       }}${isWhole ? quote : ''}';
 }

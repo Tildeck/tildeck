@@ -112,8 +112,12 @@ class TerminalSession extends ChangeNotifier {
   bool _ranCommand = false;
   bool _awaitsEcho = false;
 
+  String? lineToComplete() {
+    _awaitsEcho = !commandLine.echoes;
+    return _awaitsEcho ? null : commandLine.text;
+  }
+
   List<Suggestion> wordSuggestions(String typed) {
-    _awaitsEcho = false;
     if (typed.trimLeft().length < shortestTyped) return const [];
     final word = ShellWord.last(typed);
     if (word == null) return const [];
@@ -133,9 +137,11 @@ class TerminalSession extends ChangeNotifier {
       return const [];
     }
     final paths = _paths ??= PathCompletion(
-      run: (command) async {
-        final out = await client.run(command, stderr: false);
-        return _charset.decode(Stream.value(out)).join();
+      run: (command, input) async {
+        final lookup = await client.execute(command);
+        lookup.write(_charset.encode(input));
+        lookup.stdin.close().ignore();
+        return _charset.decode(lookup.stdout.cast()).join();
       },
       changed: notifyListeners,
     );
@@ -163,7 +169,7 @@ class TerminalSession extends ChangeNotifier {
 
   void _folderReported(String address) {
     final folder = folderFromAddress(address);
-    if (folder == null || folder == _reportedFolder) return;
+    if (folder == _reportedFolder) return;
     _reportedFolder = folder;
     notifyListeners();
   }
@@ -633,7 +639,7 @@ class TerminalSession extends ChangeNotifier {
     final prompt = commandLine.awaitsPassword;
     final changed = prompt != atPasswordPrompt;
     atPasswordPrompt = prompt;
-    final echoed = _awaitsEcho && commandLine.isEchoed;
+    final echoed = _awaitsEcho && commandLine.echoes;
     if (changed || echoed || (autocomplete && line.line == null)) notifyListeners();
   }
 
