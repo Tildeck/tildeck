@@ -44,6 +44,7 @@
   "copy": "Copy",
   "paste": "Paste",
   "copied": "Copied",
+  "selectAll": "Select all",
   "errConnUnreachable": "Could not reach the server. Check the address, the port, and your network.",
   "errConnTimeout": "The server did not answer in time. Check the address and your network, then try again.",
   "errConnAuthFailed": "The server rejected the username or the credentials.",
@@ -339,14 +340,50 @@
   },
   "terminalSettingsTitle": "Terminal appearance",
   "fontSizeLabel": "Font size",
-  "fontSizeHelp": "In a terminal, Ctrl and + or - changes it too, and Ctrl and 0 brings back the default.",
+  "fontSizeHelp": "The size sessions open with. In a terminal, Ctrl and + or -, Ctrl and the wheel, or a pinch changes only that session, and Ctrl and 0 brings this size back.",
   "terminalThemeLabel": "Color scheme",
   "searchTerminal": "Search the terminal",
+  "terminalMenu": "More",
+  "clearTerminal": "Clear the terminal",
+  "textSizeLabel": "Text size",
+  "thisSessionOnly": "This session only",
+  "textLarger": "Larger text",
+  "textSmaller": "Smaller text",
+  "resetTextSize": "Back to the default text size",
   "noMatches": "No matches",
   "matchOf": "{current} of {total}",
   "previousMatch": "Previous match",
   "nextMatch": "Next match",
   "closeSearch": "Close search",
+  "openLink": "Open link",
+  "openLinkTitle": "Open this address?",
+  "openLinkShownAs": "The link shows: {text}",
+  "@openLinkShownAs": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "linkNotOpened": "This link could not be opened. Copy it and open it in another app.",
+  "pasteLinesTitle": "Paste {count} lines?",
+  "@pasteLinesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runLinesTitle": "Run {count} lines?",
+  "@runLinesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pasteLinesBody": "Each line runs as soon as it arrives.",
+  "insertAction": "Insert",
   "renameTab": "Rename tab",
   "tabNameLabel": "Tab name",
   "tabNameHelp": "Empty shows the connection again.",
@@ -392,8 +429,16 @@
     }
   },
   "fillPassword": "Fill saved password",
+  "fillPasswordOf": "Password of {name}",
+  "@fillPasswordOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands from the server's own history and from your snippets, and the saved password at a password prompt. The history is read from the server for each session and never stored. Takes effect in new sessions.",
+  "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
   "splitView": "Split view",
   "unsplitView": "Single view",
   "forwardsTitle": "Port forwarding",
@@ -657,6 +702,10 @@
   "shortcutPaste": "Paste in the terminal",
   "shortcutFind": "Find in the terminal",
   "shortcutFontSize": "Larger or smaller text",
+  "shortcutScroll": "Scroll the terminal by a page",
+  "shortcutSuggestion": "Take the suggestion",
+  "shortcutMarkSuggestion": "Choose another suggestion",
+  "ctrlClick": "Ctrl+click",
   "closeOtherTabs": "Close the other tabs",
   "columnName": "Name",
   "columnSize": "Size",
@@ -845,6 +894,41 @@
   },
   "copyOnSelectLabel": "Copy on select",
   "copyOnSelectHelp": "Selected text is copied as soon as you select it.",
+  "rightClickPasteLabel": "Paste with a right click",
+  "rightClickPasteHelp": "Off, a right click opens a menu. When text is selected, a right click copies it either way.",
+  "confirmPasteLabel": "Ask before pasting several lines",
+  "confirmPasteHelp": "Only when every line would run as soon as it is pasted.",
+  "programClipboardLabel": "Let programs copy to the clipboard",
+  "programClipboardHelp": "Such as tmux or vim on the server. They can never read the clipboard.",
+  "gesturesLabel": "Touch gestures",
+  "gestureArrowsLabel": "Hold and drag for arrow keys",
+  "gestureArrowsHelp": "The farther you drag, the faster they repeat.",
+  "gestureTabLabel": "Double tap for Tab",
+  "gestureTabHelp": "Off, a double tap selects a word.",
+  "gesturePagesLabel": "Two fingers for PgUp and PgDn",
+  "gesturePagesHelp": "Off, two fingers scroll.",
+  "keyBarTitle": "Key bar",
+  "keyBarHelp": "The keys above the keyboard: what shows, in which order, and groups of your own.",
+  "keyBarOrderHelp": "Drag a group by its handle to move it. Synced to all your devices.",
+  "restoreDefaults": "Restore defaults",
+  "newKeyGroup": "New group",
+  "editKeyGroup": "Edit group",
+  "keyGroupKeysHelp": "Tap keys below to add them. Tap a key here to remove it.",
+  "keyGroupText": "Or text to type",
+  "addAction": "Add",
+  "done": "Done",
+  "keyGroupBasic": "Main keys",
+  "keyGroupArrows": "Arrows",
+  "keyGroupTools": "Actions",
+  "keyGroupSymbols": "Symbols",
+  "keyGroupControl": "Ctrl keys",
+  "keyGroupNavigation": "Navigation",
+  "keyGroupEditing": "Editing",
+  "keyGroupFunctions": "F1 to F12",
+  "keypadKeys": "Keys",
+  "showKeypad": "More keys",
+  "showKeyboard": "Show the keyboard",
+  "hideKeyboard": "Hide the keyboard",
   "duplicateAction": "Duplicate",
   "copyName": "{name} (copy)",
   "@copyName": {
