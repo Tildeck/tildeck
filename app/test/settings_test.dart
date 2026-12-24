@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
@@ -112,6 +113,10 @@ void main() {
       const DeviceSettings(),
     );
     expect(DeviceSettings.fromJson({'files_split': 9}).filesSplit, 0.8);
+
+    final keys = DeviceSettings(shortcuts: const AppShortcuts().change(AppCommand.lock, const []));
+    expect(DeviceSettings.fromJson(keys.toJson()), keys);
+    expect(DeviceSettings.fromJson(const {}).shortcuts, const AppShortcuts());
   });
 
   testWidgets('the files page shows the download folder and the programs, and a change made elsewhere arrives', (

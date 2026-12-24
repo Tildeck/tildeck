@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'shortcuts.dart';
 
 /// When the vault locks after the app goes to the background (Android).
 enum BackgroundLock {
@@ -32,6 +33,7 @@ class DeviceSettings {
     this.blockScreenshots = false,
     this.sessionLogs = false,
     this.confirmClose = true,
+    this.shortcuts = const AppShortcuts(),
     this.checkUpdates,
     this.downloadFolder,
     this.downloadFolderName,
@@ -56,6 +58,7 @@ class DeviceSettings {
   final bool sessionLogs;
 
   final bool confirmClose;
+  final AppShortcuts shortcuts;
   final bool? checkUpdates;
   final String? downloadFolder;
   final String? downloadFolderName;
@@ -73,6 +76,7 @@ class DeviceSettings {
     bool? blockScreenshots,
     bool? sessionLogs,
     bool? confirmClose,
+    AppShortcuts? shortcuts,
     bool? checkUpdates,
     String? Function()? downloadFolder,
     String? Function()? downloadFolderName,
@@ -87,6 +91,7 @@ class DeviceSettings {
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
     confirmClose: confirmClose ?? this.confirmClose,
+    shortcuts: shortcuts ?? this.shortcuts,
     checkUpdates: checkUpdates ?? this.checkUpdates,
     downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
     downloadFolderName: downloadFolderName != null ? downloadFolderName() : this.downloadFolderName,
@@ -103,6 +108,7 @@ class DeviceSettings {
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
     'confirm_close': confirmClose,
+    'shortcuts': shortcuts.toJson(),
     'check_updates': ?checkUpdates,
     'download_folder': downloadFolder,
     'download_folder_name': downloadFolderName,
@@ -124,6 +130,7 @@ class DeviceSettings {
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
       confirmClose: json['confirm_close'] != false,
+      shortcuts: AppShortcuts.fromJson(json['shortcuts']),
       checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
       downloadFolder: json['download_folder'] is String ? json['download_folder'] as String : null,
       downloadFolderName: json['download_folder_name'] is String ? json['download_folder_name'] as String : null,
@@ -150,6 +157,7 @@ class DeviceSettings {
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
       other.confirmClose == confirmClose &&
+      other.shortcuts == shortcuts &&
       other.checkUpdates == checkUpdates &&
       other.downloadFolder == downloadFolder &&
       other.downloadFolderName == downloadFolderName &&
@@ -166,6 +174,7 @@ class DeviceSettings {
     blockScreenshots,
     sessionLogs,
     confirmClose,
+    shortcuts,
     checkUpdates,
     downloadFolder,
     downloadFolderName,
