@@ -22,6 +22,17 @@ abstract class LocalFiles {
   Future<String?> keep(File downloaded, String name);
 }
 
+Future<String?> saveTextFile(LocalFiles files, String name, String text) async {
+  final file = await files.downloadTarget(name);
+  try {
+    await file.writeAsString(text, flush: true);
+  } on FileSystemException {
+    if (file.existsSync()) await file.delete().catchError((_) => file);
+    rethrow;
+  }
+  return files.keep(file, name);
+}
+
 class DeviceFiles implements LocalFiles {
   const DeviceFiles();
 
