@@ -8,8 +8,10 @@ import '../vault/models.dart';
 
 typedef PasswordOffer = ({String? identity, String password});
 
-List<PasswordOffer> passwordOffers(TerminalSession session, List<IdentityEntry> identities) {
-  if (!session.offersPasswords) return const [];
+List<PasswordOffer> passwordOffers(TerminalSession session, List<IdentityEntry> identities) =>
+    session.offersPasswords ? savedPasswords(session, identities) : const [];
+
+List<PasswordOffer> savedPasswords(TerminalSession session, List<IdentityEntry> identities) {
   final seen = <String>{};
   final sameUser = [
     for (final i in identities)

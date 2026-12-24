@@ -22,6 +22,7 @@ import '../theme.dart';
 import '../vault/models.dart';
 import 'connection_log_view.dart';
 import 'mosh_silence.dart';
+import 'password_picker.dart';
 import 'paste_dialog.dart';
 import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
@@ -328,6 +329,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (widget.onHistory != null) KeyAction.history,
     if (widget.onAppearance != null) KeyAction.appearance,
     KeyAction.paste,
+    KeyAction.password,
     KeyAction.clear,
   };
 
@@ -341,6 +343,9 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         return widget.onAppearance?.call();
       case KeyAction.paste:
         _paste();
+        return;
+      case KeyAction.password:
+        choosePassword(context, session, widget.identities);
         return;
       case KeyAction.clear:
         return _clear();

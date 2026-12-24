@@ -623,6 +623,12 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void typePassword(String password) {
+    if (state != SessionState.connected) return;
+    _keyboard.fromApp(() => terminal.textInput(password));
+    _recorder.skipLine();
+  }
+
   /// Runs a snippet: each line is sent as typed and followed by Enter.
   void run(String command) {
     if (state != SessionState.connected) return;

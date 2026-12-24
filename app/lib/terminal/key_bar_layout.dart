@@ -1,6 +1,6 @@
 import 'package:xterm/xterm.dart';
 
-enum KeyAction { snippets, history, paste, appearance, clear }
+enum KeyAction { snippets, history, paste, password, appearance, clear }
 
 enum StickyKey { ctrl, alt }
 

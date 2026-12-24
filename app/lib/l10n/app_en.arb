@@ -1439,6 +1439,12 @@
     }
   },
   "fillPassword": "Fill saved password",
+  "savedPasswords": "Saved passwords",
+  "passwordOfHost": "This host's password",
+  "noSavedPasswords": "No password is saved for this host. Save one in the host or in an identity.",
+  "typePasswordTitle": "Type the password here?",
+  "typePasswordBody": "Tildeck does not see a password prompt here. The password may show on the screen and stay in the server's command history.",
+  "typePassword": "Type it",
   "fillPasswordOf": "Password of {name}",
   "@fillPasswordOf": {
     "placeholders": {
