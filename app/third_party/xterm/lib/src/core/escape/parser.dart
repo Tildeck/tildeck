@@ -1,6 +1,9 @@
+import 'dart:math' show max;
+
 import 'package:xterm/src/core/color.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
 import 'package:xterm/src/core/escape/handler.dart';
+import 'package:xterm/src/ui/cursor_type.dart';
 import 'package:xterm/src/utils/ascii.dart';
 import 'package:xterm/src/utils/byte_consumer.dart';
 import 'package:xterm/src/utils/char_code.dart';
@@ -104,7 +107,7 @@ class EscapeParser {
     'X'.charCode: _escSkipString,
     '^'.charCode: _escSkipString,
     '_'.charCode: _escSkipString,
-    // 'c'.charCode: _unsupportedHandler,
+    'c'.charCode: _escHandleReset,
     // '#'.charCode: _unsupportedHandler,
     '('.charCode: _escHandleDesignateCharset0, //  SCS - G0
     ')'.charCode: _escHandleDesignateCharset1, //  SCS - G1
@@ -162,6 +165,11 @@ class EscapeParser {
     return true;
   }
 
+  bool _escHandleReset() {
+    handler.reset();
+    return true;
+  }
+
   bool _escHandleDesignateCharset0() {
     if (_queue.isEmpty) return false;
     int name = _queue.consume();
@@ -196,7 +204,13 @@ class EscapeParser {
     final consumed = _consumeCsi();
     if (!consumed) return false;
 
-    final csiHandler = _csiHandlers[_csi.finalByte];
+    final csiHandler = switch ((_csi.prefix, _csi.intermediate)) {
+      (null, null) => _csiHandlers[_csi.finalByte],
+      (_, null) when _takesPrefix(_csi.finalByte) => _csiHandlers[_csi.finalByte],
+      (null, Ascii.space) when _csi.finalByte == Ascii.q =>
+        _csiHandleCursorShape,
+      _ => null,
+    };
 
     if (csiHandler == null) {
       handler.unknownCSI(_csi.finalByte);
@@ -206,6 +220,11 @@ class EscapeParser {
 
     return true;
   }
+
+  static bool _takesPrefix(int finalByte) => switch (finalByte) {
+        Ascii.h || Ascii.l || Ascii.c || Ascii.n || Ascii.J || Ascii.K => true,
+        _ => false,
+      };
 
   /// The last parsed [_Csi]. This is a mutable singletion by design to reduce
   /// object allocations.
@@ -219,10 +238,12 @@ class EscapeParser {
     }
 
     _csi.params.clear();
+    _csi.colonNumbersByParam.clear();
+    _csi.intermediate = null;
 
     // test whether the csi is a `CSI ? Ps ...` or `CSI Ps ...`
     final prefix = _queue.peek();
-    if (prefix >= Ascii.colon && prefix <= Ascii.questionMark) {
+    if (prefix >= Ascii.lessThan && prefix <= Ascii.questionMark) {
       _csi.prefix = prefix;
       _queue.consume();
     } else {
@@ -231,6 +252,8 @@ class EscapeParser {
 
     var param = 0;
     var hasParam = false;
+    List<int>? colonNumbers;
+
     while (true) {
       // The sequence isn't completed, just ignore it.
       if (_queue.isEmpty) {
@@ -240,10 +263,17 @@ class EscapeParser {
       final char = _queue.consume();
 
       if (char == Ascii.semicolon) {
-        if (hasParam) {
-          _csi.params.add(param);
-        }
+        _addParam(param, colonNumbers);
+        colonNumbers = null;
         param = 0;
+        hasParam = true;
+        continue;
+      }
+
+      if (char == Ascii.colon) {
+        (colonNumbers ??= []).add(param);
+        param = 0;
+        hasParam = true;
         continue;
       }
 
@@ -255,19 +285,25 @@ class EscapeParser {
       }
 
       if (char > Ascii.NULL && char < Ascii.num0) {
-        // intermediates.add(char);
+        if (char >= Ascii.space) _csi.intermediate = char;
         continue;
       }
 
       if (char >= Ascii.atSign && char <= Ascii.tilde) {
-        if (hasParam) {
-          _csi.params.add(param);
-        }
+        if (hasParam) _addParam(param, colonNumbers);
 
         _csi.finalByte = char;
         return true;
       }
     }
+  }
+
+  void _addParam(int param, List<int>? colonNumbers) {
+    if (colonNumbers != null) {
+      colonNumbers.add(param);
+      _csi.colonNumbersByParam[_csi.params.length] = colonNumbers;
+    }
+    _csi.params.add(colonNumbers?.first ?? param);
   }
 
   late final _csiHandlers = FastLookupTable<_CsiHandler>({
@@ -282,7 +318,9 @@ class EscapeParser {
     'm'.codeUnitAt(0): _csiHandleSgr,
     'n'.codeUnitAt(0): _csiHandleDeviceStatusReport,
     'r'.codeUnitAt(0): _csiHandleSetMargins,
+    's'.codeUnitAt(0): _csiHandleSaveCursor,
     't'.codeUnitAt(0): _csiWindowManipulation,
+    'u'.codeUnitAt(0): handler.restoreCursor,
     'A'.codeUnitAt(0): _csiHandleCursorUp,
     'B'.codeUnitAt(0): _csiHandleCursorDown,
     'C'.codeUnitAt(0): _csiHandleCursorForward,
@@ -358,15 +396,26 @@ class EscapeParser {
   ///
   /// https://terminalguide.namepad.de/seq/csi_sf/
   void _csiHandleCursorPosition() {
-    var row = 1;
-    var col = 1;
+    final row = _csi.params.elementAtOrNull(0) ?? 1;
+    final col = _csi.params.elementAtOrNull(1) ?? 1;
 
-    if (_csi.params.length == 2) {
-      row = _csi.params[0];
-      col = _csi.params[1];
-    }
+    handler.setCursor(max(col, 1) - 1, max(row, 1) - 1);
+  }
 
-    handler.setCursor(col - 1, row - 1);
+  void _csiHandleSaveCursor() {
+    if (_csi.params.isEmpty) handler.saveCursor();
+  }
+
+  void _csiHandleCursorShape() {
+    final style = _csi.params.firstOrNull ?? 0;
+    final shape = switch (style) {
+      1 || 2 => TerminalCursorType.block,
+      3 || 4 => TerminalCursorType.underline,
+      5 || 6 => TerminalCursorType.verticalBar,
+      _ => null,
+    };
+    if (shape == null && style != 0) return;
+    handler.setCursorShape(shape, blinks: style.isOdd);
   }
 
   /// `ESC [ Ps g` Tab Clear (TBC)
@@ -421,6 +470,10 @@ class EscapeParser {
     // ignore: dead_code
     for (var i = 0; i < _csi.params.length; i++) {
       final param = params[i];
+      if (_csi.colonNumbersByParam[i] case final detail?) {
+        _setDetailedStyle(detail);
+        continue;
+      }
       switch (param) {
         case 0:
           handler.resetCursorStyle();
@@ -454,6 +507,7 @@ class EscapeParser {
           handler.unsetCursorBold();
           continue;
         case 22:
+          handler.unsetCursorBold();
           handler.unsetCursorFaint();
           continue;
         case 23:
@@ -499,22 +553,16 @@ class EscapeParser {
         case 37:
           handler.setForegroundColor16(NamedColor.white);
           continue;
-        case 38:
-          final mode = params[i + 1];
-          switch (mode) {
-            case 2:
-              final r = params[i + 2];
-              final g = params[i + 3];
-              final b = params[i + 4];
-              handler.setForegroundColorRgb(r, g, b);
-              i += 4;
-              break;
-            case 5:
-              final index = params[i + 2];
-              handler.setForegroundColor256(index);
-              i += 2;
-              break;
+        case 38 || 48 || 58:
+          final length = switch (params.elementAtOrNull(i + 1)) {
+            2 => 5,
+            5 => 3,
+            _ => 1,
+          };
+          if (i + length <= params.length) {
+            _setExtendedColor(params.sublist(i, i + length));
           }
+          i += length - 1;
           continue;
         case 39:
           handler.resetForeground();
@@ -543,23 +591,6 @@ class EscapeParser {
           continue;
         case 47:
           handler.setBackgroundColor16(NamedColor.white);
-          continue;
-        case 48:
-          final mode = params[i + 1];
-          switch (mode) {
-            case 2:
-              final r = params[i + 2];
-              final g = params[i + 3];
-              final b = params[i + 4];
-              handler.setBackgroundColorRgb(r, g, b);
-              i += 4;
-              break;
-            case 5:
-              final index = params[i + 2];
-              handler.setBackgroundColor256(index);
-              i += 2;
-              break;
-          }
           continue;
         case 49:
           handler.resetBackground();
@@ -622,6 +653,39 @@ class EscapeParser {
     }
   }
 
+  void _setDetailedStyle(List<int> detail) {
+    switch (detail.first) {
+      case 4:
+        detail[1] == 0
+            ? handler.unsetCursorUnderline()
+            : handler.setCursorUnderline();
+      case 38 || 48 || 58:
+        final hasColorSpace = detail[1] == 2 && detail.length > 5;
+        _setExtendedColor([
+          ...detail.take(2),
+          ...detail.skip(hasColorSpace ? 3 : 2),
+        ]);
+      default:
+        handler.unsupportedStyle(detail.first);
+    }
+  }
+
+  void _setExtendedColor(List<int> color) {
+    if (color.any((value) => value > 255)) return;
+    switch (color) {
+      case [38, 2, final r, final g, final b, ...]:
+        handler.setForegroundColorRgb(r, g, b);
+      case [48, 2, final r, final g, final b, ...]:
+        handler.setBackgroundColorRgb(r, g, b);
+      case [38, 5, final index, ...]:
+        handler.setForegroundColor256(index);
+      case [48, 5, final index, ...]:
+        handler.setBackgroundColor256(index);
+      default:
+        handler.unsupportedStyle(color.first);
+    }
+  }
+
   /// `ESC [ Ps n` Device Status Report [Dispatch] (DSR)
   ///
   /// https://terminalguide.namepad.de/seq/csi_sn/
@@ -648,7 +712,7 @@ class EscapeParser {
     if (_csi.params.isNotEmpty) {
       top = _csi.params[0];
 
-      if (_csi.params.length == 2) {
+      if (_csi.params.length == 2 && _csi.params[1] > 0) {
         bottom = _csi.params[1] - 1;
       }
     }
@@ -1145,15 +1209,17 @@ class _Csi {
   _Csi({
     required this.params,
     required this.finalByte,
-    // required this.intermediates,
   });
 
   int? prefix;
 
   List<int> params;
 
+  final colonNumbersByParam = <int, List<int>>{};
+
+  int? intermediate;
+
   int finalByte;
-  // final List<int> intermediates;
 
   @override
   String toString() {

@@ -17,6 +17,7 @@ import 'package:xterm/src/core/mouse/mode.dart';
 import 'package:xterm/src/core/platform.dart';
 import 'package:xterm/src/core/state.dart';
 import 'package:xterm/src/core/tabs.dart';
+import 'package:xterm/src/ui/cursor_type.dart';
 import 'package:xterm/src/utils/ascii.dart';
 import 'package:xterm/src/utils/circular_buffer.dart';
 
@@ -62,6 +63,8 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// The callback that is called when the terminal receives a unrecognized
   /// escape sequence.
   void Function(String code, List<String> args)? onPrivateOSC;
+
+  void Function(String address)? onFolderChange;
 
   /// The addresses programs linked their output to (OSC 8), each once. Cells
   /// refer to them by position; 0 is no link.
@@ -182,6 +185,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   bool _cursorVisibleMode = true;
 
+  TerminalCursorType? _cursorShape;
+
+  bool _cursorShapeBlinks = false;
+
   bool _appKeypadMode = false;
 
   bool _reportFocusMode = false;
@@ -232,6 +239,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   @override
   bool get cursorVisibleMode => _cursorVisibleMode;
+
+  TerminalCursorType? get cursorShapeOfProgram => _cursorShape;
+
+  bool get cursorBlinks => _cursorBlinkMode || _cursorShapeBlinks;
 
   @override
   bool get appKeypadMode => _appKeypadMode;
@@ -368,6 +379,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     } else {
       textInput(pasted);
     }
+  }
+
+  void focusInput(bool focused) {
+    if (_reportFocusMode) onOutput?.call(_emitter.focus(focused));
   }
 
   // Handle a mouse event and return true if it was handled.
@@ -522,6 +537,33 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   @override
   void designateCharset(int charset, int name) {
     _buffer.charset.designate(charset, name);
+  }
+
+  @override
+  void reset() {
+    _cursorStyle.reset();
+    _cursorStyle.link = 0;
+    _mainBuffer.reset();
+    _altBuffer.reset();
+    _buffer = _mainBuffer;
+    _tabStops.reset();
+    _precedingCodepoint = 0;
+    _insertMode = false;
+    _lineFeedMode = false;
+    _cursorKeysMode = false;
+    _reverseDisplayMode = false;
+    _originMode = false;
+    _autoWrapMode = true;
+    _mouseMode = MouseMode.none;
+    _mouseReportMode = MouseReportMode.normal;
+    _cursorBlinkMode = false;
+    _cursorVisibleMode = true;
+    _cursorShape = null;
+    _cursorShapeBlinks = false;
+    _appKeypadMode = false;
+    _reportFocusMode = false;
+    _altBufferMouseScrollMode = false;
+    _bracketedPasteMode = false;
   }
 
   @override
@@ -760,6 +802,12 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   }
 
   @override
+  void setCursorShape(TerminalCursorType? shape, {required bool blinks}) {
+    _cursorShape = shape;
+    _cursorShapeBlinks = blinks;
+  }
+
+  @override
   void useAltBuffer() {
     _buffer = _altBuffer;
   }
@@ -952,6 +1000,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   void unknownOSC(String ps, List<String> pt) {
     if (ps == '8' && pt.length >= 2) {
       _setLink(pt.sublist(1).join(';'));
+      return;
+    }
+    if (ps == '7') {
+      onFolderChange?.call(pt.join(';'));
       return;
     }
     onPrivateOSC?.call(ps, pt);

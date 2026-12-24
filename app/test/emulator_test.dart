@@ -288,6 +288,204 @@ void main() {
     });
   });
 
+  group('styles', () {
+    int attributes(Terminal terminal, int x) => terminal.buffer.lines[0].getAttributes(x);
+    int foreground(Terminal terminal, int x) => terminal.buffer.lines[0].getForeground(x);
+    int background(Terminal terminal, int x) => terminal.buffer.lines[0].getBackground(x);
+    int rgb(int color) => color | CellColor.rgb;
+    int palette(int index) => index | CellColor.palette;
+
+    test('normal weight ends both bold and faint', () {
+      final terminal = Terminal()..write('\x1b[1;2ma\x1b[22mb');
+      expect((attributes(terminal, 0), attributes(terminal, 1)), (CellAttr.bold | CellAttr.faint, 0));
+    });
+
+    test('keyboard modes and other private sequences are not styles', () {
+      for (final sequence in ['>4;2m', '>4;m', '?4m', '1;4 m', '>1u', '?1r', '?5S']) {
+        final terminal = Terminal()..write('\r\nx\x1b[H\x1b[${sequence}a');
+        expect(attributes(terminal, 0), 0, reason: sequence);
+        expect(shown(terminal, 0, 1), 'a\nx', reason: sequence);
+      }
+    });
+
+    test('colons group the numbers of one style', () {
+      for (final (sequence, expectedForeground, expectedBackground, expectedAttributes) in [
+        ('4:3', 0, 0, CellAttr.underline),
+        ('4;4:0', 0, 0, 0),
+        ('38:2::10:20:30', rgb(0x0a141e), 0, 0),
+        ('38:2:10:20:30', rgb(0x0a141e), 0, 0),
+        ('48:2:1:10:20:30;1', 0, rgb(0x0a141e), CellAttr.bold),
+        ('38:5:208;48:5:17', palette(208), palette(17), 0),
+        ('4:3;58:2::1:2:3;3', 0, 0, CellAttr.underline | CellAttr.italic),
+        ('58:5:1', 0, 0, 0),
+      ]) {
+        final terminal = Terminal()..write('\x1b[${sequence}mx');
+        expect(
+          (foreground(terminal, 0), background(terminal, 0), attributes(terminal, 0)),
+          (expectedForeground, expectedBackground, expectedAttributes),
+          reason: sequence,
+        );
+      }
+    });
+
+    test('colours written with semicolons take their numbers, and a cut one changes nothing', () {
+      for (final (sequence, expectedForeground, expectedAttributes) in [
+        ('38;2;10;20;30;1', rgb(0x0a141e), CellAttr.bold),
+        ('38;5;208;4', palette(208), CellAttr.underline),
+        ('58;5;1;3', 0, CellAttr.italic),
+        ('58;2;1;4;7;3', 0, CellAttr.italic),
+        ('38', 0, 0),
+        ('38;5', 0, 0),
+        ('38;2;1;4', 0, 0),
+        ('38;5;900', 0, 0),
+      ]) {
+        final terminal = Terminal()..write('\x1b[${sequence}mx');
+        expect(
+          (foreground(terminal, 0), attributes(terminal, 0)),
+          (expectedForeground, expectedAttributes),
+          reason: sequence,
+        );
+      }
+    });
+
+    test('an empty first number is a reset', () {
+      final terminal = Terminal()..write('\x1b[4m\x1b[;1mx');
+      expect(attributes(terminal, 0), CellAttr.bold);
+    });
+  });
+
+  group('the cursor', () {
+    (int, int) place(Terminal terminal) => (terminal.buffer.cursorX, terminal.buffer.cursorY);
+
+    test('goes to a row or a column given alone', () {
+      for (final (sequence, expected) in [
+        ('5H', (0, 4)),
+        (';5H', (4, 0)),
+        ('5;H', (0, 4)),
+        ('H', (0, 0)),
+        ('0;0H', (0, 0)),
+        ('3;7f', (6, 2)),
+      ]) {
+        final terminal = Terminal()..write('\x1b[10;10H\x1b[$sequence');
+        expect(place(terminal), expected, reason: sequence);
+      }
+    });
+
+    test('scrolls in the whole screen when the margins have no end', () {
+      final terminal = Terminal()..write('\x1b[5;r');
+      expect((terminal.buffer.marginTop, terminal.buffer.marginBottom), (4, 23));
+    });
+
+    test('is saved and restored, also after the screen got smaller', () {
+      final terminal = Terminal()..write('\x1b[20;30H\x1b[s\x1b[H\x1b[u');
+      expect(place(terminal), (29, 19));
+      terminal
+        ..write('\x1b[H')
+        ..resize(20, 10)
+        ..write('\x1b[ux');
+      expect(place(terminal), (1, 9));
+    });
+
+    test('takes the shape the program asks for, until it gives it back', () {
+      final terminal = Terminal();
+      for (final (style, shape, blinks) in [
+        ('6', TerminalCursorType.verticalBar, false),
+        ('5', TerminalCursorType.verticalBar, true),
+        ('4', TerminalCursorType.underline, false),
+        ('3', TerminalCursorType.underline, true),
+        ('2', TerminalCursorType.block, false),
+        ('1', TerminalCursorType.block, true),
+        ('0', null, false),
+        ('5', TerminalCursorType.verticalBar, true),
+        ('', null, false),
+      ]) {
+        terminal.write('\x1b[$style q');
+        expect((terminal.cursorShapeOfProgram, terminal.cursorBlinks), (shape, blinks), reason: '"$style"');
+      }
+      terminal.write('\x1b[?12h');
+      expect(terminal.cursorBlinks, isTrue);
+      terminal.write('\x1b[?12l\x1b[6 q$terminalModesReset');
+      expect((terminal.cursorShapeOfProgram, terminal.cursorBlinks), (null, false));
+    });
+
+    testWidgets('is drawn in the shape of the program, then in the one the user chose', (tester) async {
+      final terminal = Terminal();
+      Future<void> pump() => tester.pumpWidget(
+        MaterialApp(home: TerminalView(terminal, autofocus: true, cursorType: TerminalCursorType.underline)),
+      );
+      await pump();
+      await tester.pump();
+      final underline = paints..line();
+      expect(render(tester), underline);
+      terminal.write('\x1b[2 q');
+      await tester.pump();
+      expect(render(tester), isNot(underline));
+      terminal.write('\x1b[0 q');
+      await tester.pump();
+      expect(render(tester), underline);
+    });
+
+    testWidgets('blinks while the terminal has the keyboard, and shows again with new output', (tester) async {
+      final terminal = Terminal()..write('\x1b[5 q');
+      await pumpView(tester, terminal);
+      await tester.pump();
+      final cursor = paints..line();
+      expect(render(tester), cursor);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(render(tester), isNot(cursor));
+      terminal.write('x');
+      await tester.pump();
+      expect(render(tester), cursor);
+      await tester.pump(const Duration(milliseconds: 700));
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      expect(render(tester), paints..rect(style: PaintingStyle.stroke));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(render(tester), paints..rect(style: PaintingStyle.stroke));
+    });
+  });
+
+  testWidgets('a program that asks is told when the terminal gets and loses the keyboard', (tester) async {
+    final (terminal, sent) = recorded();
+    await pumpView(tester, terminal);
+    await tester.pump();
+    final focus = FocusManager.instance.primaryFocus!;
+    focus.unfocus();
+    await tester.pump();
+    expect(sent, isEmpty);
+    terminal.write('\x1b[?1004h');
+    focus.requestFocus();
+    await tester.pump();
+    focus.unfocus();
+    await tester.pump();
+    expect(sent, ['\x1b[I', '\x1b[O']);
+  });
+
+  test('a full reset gives back a clean terminal', () {
+    final (terminal, sent) = recorded();
+    terminal
+      ..write([for (var i = 0; i < 60; i++) 'line $i'].join('\r\n'))
+      ..write('\x1b]8;;https://example.com\x07\x1b[3g\x1b[1;31m\x1b[5;10r\x1b[?1;6;1000;1004;1006;2004h\x1b[4h\x1b[5 q')
+      ..write('\x1b[?7;25l\x1b(0\x1b[?1049h\x1b)0\x0e\x1b[7;7Hqqq')
+      ..write('\x1bc\tq');
+    expect(shown(terminal, 0, 0), '        q');
+    expect((terminal.isUsingAltBuffer, terminal.buffer.height, terminal.buffer.cursorY), (false, 24, 0));
+    expect((terminal.buffer.marginTop, terminal.buffer.marginBottom), (0, 23));
+    expect(terminal.buffer.lines[0].getAttributes(8), 0);
+    expect(terminal.buffer.lines[0].getForeground(8), 0);
+    expect(terminal.linkAt(const CellOffset(8, 0)), isNull);
+    expect((terminal.cursorVisibleMode, terminal.autoWrapMode, terminal.insertMode), (true, true, false));
+    expect((terminal.mouseMode, terminal.mouseReportMode), (MouseMode.none, MouseReportMode.normal));
+    expect((terminal.cursorShapeOfProgram, terminal.cursorBlinks), (null, false));
+    terminal
+      ..keyInput(TerminalKey.arrowUp)
+      ..focusInput(true)
+      ..paste('a')
+      ..write('\x1b[?1049h');
+    expect(sent, ['\x1b[A', 'a']);
+    expect(shown(terminal, 0, 23).trim(), isEmpty);
+  });
+
   test('clearing keeps the prompt, and a full-screen program its screen', () {
     final terminal = Terminal()..write('${[for (var i = 0; i < 50; i++) 'line $i'].join('\r\n')}\r\n\$ typed');
     terminal.clearAll();

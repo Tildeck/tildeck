@@ -1,4 +1,5 @@
 import 'package:xterm/src/core/mouse/mode.dart';
+import 'package:xterm/src/ui/cursor_type.dart';
 
 abstract class EscapeHandler {
   void writeChar(int char);
@@ -36,6 +37,8 @@ abstract class EscapeHandler {
   void reverseIndex();
 
   void designateCharset(int charset, int name);
+
+  void reset();
 
   void unkownEscape(int char);
 
@@ -128,6 +131,8 @@ abstract class EscapeHandler {
   void setCursorBlinkMode(bool enabled);
 
   void setCursorVisibleMode(bool enabled);
+
+  void setCursorShape(TerminalCursorType? shape, {required bool blinks});
 
   void useAltBuffer();
 

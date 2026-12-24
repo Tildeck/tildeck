@@ -4,7 +4,7 @@ enum SessionMark { dropped, reconnected }
 
 const terminalModesReset =
     '\x1b\\\x1b]8;;\x1b\\\x1b[?1049l\x1b[r\x1b[0m\x1b(B\x0f\x1b[4l'
-    '\x1b[?1;5;6;9;1000;1002;1003;1004;1005;1006;1015;2004l\x1b[?7;25h\x1b>';
+    '\x1b[?1;5;6;9;1000;1002;1003;1004;1005;1006;1015;2004l\x1b[?7;25h\x1b[?12l\x1b[ q\x1b>';
 
 String timedMark(String time, String text, TextDirection direction) => switch (direction) {
   TextDirection.ltr => '[$time] $text',

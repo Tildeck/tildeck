@@ -11,6 +11,7 @@ import '../platform/open_link.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/color_report.dart';
 import '../terminal/key_bar_layout.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -187,6 +188,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _programSequence(String code, List<String> arguments) {
+    final asksForColor = const {'10', '11', '12'}.contains(code) && arguments.firstOrNull == '?';
+    if (asksForColor) return _tellColors(int.parse(code), arguments.length);
     if (code != '52' || !widget.options.programClipboard || arguments.length < 2) return;
     final encoded = arguments[1];
     if (encoded.isEmpty || encoded == '?' || encoded.length > _maxProgramCopy * 4 ~/ 3 + 4) return;
@@ -199,6 +202,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
     _tellCopied();
+  }
+
+  void _tellColors(int first, int count) {
+    final colors = {10: widget.theme.foreground, 11: widget.theme.background, 12: widget.theme.cursor};
+    for (var code = first; code < first + count; code++) {
+      if (colors[code] case final color?) session.terminal.onOutput?.call(colorReport(code, color));
+    }
   }
 
   void _selectionChanged() {

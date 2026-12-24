@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
+import 'package:tildeck/terminal/terminal_themes.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -212,6 +213,52 @@ void main() {
     shell.print('\x1b]2;\x07');
     await tester.pump();
     expect(shell.session.programTitle.value, isNull);
+  });
+
+  testWidgets('the folder a shell reports is known until the session ends', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    for (final (address, folder) in [
+      ('file://web/srv/my%20app', '/srv/my app'),
+      ('file:///var/log;old', '/var/log;old'),
+      ('file:///C:/Users/ops', 'C:/Users/ops'),
+      ('http://web/etc', 'C:/Users/ops'),
+      ('file://web/%zz', 'C:/Users/ops'),
+      ('file://web/a%0db', 'C:/Users/ops'),
+      ('file://web/', '/'),
+    ]) {
+      shell.print('\x1b]7;$address\x07');
+      await tester.pump();
+      expect(shell.session.reportedFolder, folder, reason: address);
+    }
+    shell.session.disconnect();
+    expect(shell.session.reportedFolder, isNull);
+  });
+
+  testWidgets('a program that asks for the colours gets those of the theme', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    final TerminalTheme(:background, :foreground, :cursor) = terminalThemes.first.theme;
+    String told(int code, Color color) {
+      String pair(int shift) => ((color.toARGB32() >> shift) & 0xff).toRadixString(16).padLeft(2, '0') * 2;
+      return '\x1b]$code;rgb:${pair(16)}/${pair(8)}/${pair(0)}\x1b\\';
+    }
+
+    shell.print('\x1b]11;?\x07\x1b[6n');
+    await tester.pump();
+    expect(
+      shell.sent,
+      startsWith('${told(11, background)}\x1b['),
+      reason: 'answers come in the order of the questions',
+    );
+    shell.forget();
+    shell.print('\x1b]10;?;?;?\x1b\\');
+    await tester.pump();
+    expect(shell.sent, told(10, foreground) + told(11, background) + told(12, cursor));
+    shell.forget();
+    shell.print('\x1b]11;#ffffff\x07\x1b]4;1;?\x07');
+    await tester.pump();
+    expect(shell.sent, isEmpty);
   });
 
   group('search', () {

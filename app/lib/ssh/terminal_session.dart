@@ -11,6 +11,7 @@ import '../activity.dart';
 import '../local/local_shell.dart';
 import '../mosh/session.dart';
 import '../mosh/start.dart';
+import '../terminal/reported_folder.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -40,6 +41,7 @@ class TerminalSession extends ChangeNotifier {
     _recorder = CommandRecorder(terminal, _ran);
     commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
     terminal.onTitleChange = _titled;
+    terminal.onFolderChange = _folderReported;
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
@@ -107,6 +109,17 @@ class TerminalSession extends ChangeNotifier {
   void _titled(String title) {
     final plain = withoutControls(title);
     programTitle.value = plain.isEmpty ? null : plain;
+  }
+
+  String? _reportedFolder;
+
+  String? get reportedFolder => _reportedFolder;
+
+  void _folderReported(String address) {
+    final folder = folderFromAddress(address);
+    if (folder == null || folder == _reportedFolder) return;
+    _reportedFolder = folder;
+    notifyListeners();
   }
 
   void followTyping(bool on) {
@@ -656,6 +669,7 @@ class TerminalSession extends ChangeNotifier {
     _asking = false;
     modifiers.release();
     programTitle.value = null;
+    _reportedFolder = null;
     commandLine.reset();
     _recorder.reset();
     final mosh = _mosh?..close();
