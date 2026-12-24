@@ -52,9 +52,14 @@ Future<GroupRemoval> deleteGroupKeepingHosts(Vault vault, String path) async {
       if (!_inside(path, g.name)) g,
   ];
   final taken = groupPathsOf(outside);
+  final givingSettings = {
+    for (final e in outside.whereType<GroupEntry>())
+      if (!e.isOnlyAName) canonicalGroup(e.name),
+  }.difference({...ancestorsOf(parent), parent});
   final names = numberedNames({
     for (final e in raised)
-      if (e is GroupEntry && taken.contains(e.name) && (e.hasSettings || _cloudLinksOf(vault, [e]).isNotEmpty)) e.name,
+      if (e is GroupEntry && taken.contains(e.name) && (!e.isOnlyAName || _cloudLinksOf(vault, [e]).isNotEmpty)) e.name,
+    ...groupPathsOf(raised.whereType<HostEntry>()).intersection(givingSettings),
   }, taken: taken.union(groupPathsOf(raised)));
   final kept = {for (final e in outside.whereType<GroupEntry>()) canonicalGroup(e.name)};
   final moved = [

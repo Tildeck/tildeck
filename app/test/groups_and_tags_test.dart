@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/vault/groups.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/tags.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
+import 'test_secrets.dart';
 
 void main() {
   List<VaultEntry> tree() => [
@@ -48,12 +50,12 @@ void main() {
   });
 
   test('a subgroup whose name exists outside the deleted group keeps its settings and links under a number', () async {
-    const link = CloudLinkEntry(
+    final link = CloudLinkEntry(
       id: 'link',
       provider: CloudProvider.hetzner,
       groupId: 'inner-cloud',
       hostIdSeed: 'seed',
-      credentials: {'token': 't'},
+      credentials: {'token': testSecret()},
     );
     final vault = await newVault([
       const GroupEntry(id: 'prod', name: 'Prod'),
@@ -90,6 +92,62 @@ void main() {
     expect(vault.cloudLinks.single.groupId, 'inner-cloud');
     await removal.undo(vault);
     expect(places(vault), before);
+  });
+
+  test('a host raised out of a deleted group takes nothing from a group that was already there', () async {
+    const host = HostEntry(id: 'web', name: 'web', group: 'Live/Prod/Web', host: 'web.test', username: '');
+    final vault = await newVault([
+      const GroupEntry(id: 'live', name: 'Live', username: 'live'),
+      const GroupEntry(id: 'prod', name: 'Live/Prod'),
+      const GroupEntry(id: 'outer', name: 'Live/Web', port: 2222, username: 'admin'),
+      const GroupEntry(id: 'outer-deep', name: 'Live/App/EU', port: 2222),
+      const GroupEntry(id: 'inner-api', name: 'Live/Prod/Api'),
+      const GroupEntry(id: 'outer-api', name: 'Live/Api', port: 2222),
+      const GroupEntry(id: 'inner-empty', name: 'Live/Prod/Empty'),
+      const GroupEntry(id: 'outer-empty', name: 'Live/Empty', port: 2222),
+      host,
+      host.copyWith(id: 'direct', group: 'Live/Prod'),
+      host.copyWith(id: 'deep', group: 'Live/Prod/App/EU'),
+      host.copyWith(id: 'near', group: 'Live/Prod/App/US'),
+      host.copyWith(id: 'api', group: 'Live/Prod/Api'),
+    ]);
+    final before = places(vault);
+    Map<String, (String, int)> signIns() => {
+      for (final h in vault.hosts) h.id: (SignIn.of(vault, h).username, portOf(vault, h)),
+    };
+    final signedInAs = signIns();
+    expect(signedInAs.values.toSet(), {('live', 22)});
+    final removal = await deleteGroupKeepingHosts(vault, 'Live/Prod');
+    expect(signIns(), signedInAs);
+    expect(places(vault), {
+      'live': 'Live',
+      'outer': 'Live/Web',
+      'outer-deep': 'Live/App/EU',
+      'outer-api': 'Live/Api',
+      'outer-empty': 'Live/Empty',
+      'inner-api': 'Live/Api (2)',
+      'web': 'Live/Web (2)',
+      'direct': 'Live',
+      'deep': 'Live/App/EU (2)',
+      'near': 'Live/App/US',
+      'api': 'Live/Api (2)',
+    });
+    await removal.undo(vault);
+    expect(places(vault), before);
+  });
+
+  test('details that only a newer version knows also keep a raised group apart', () async {
+    VaultEntry newer(String id, String name) =>
+        VaultEntry.fromJson(id, GroupEntry.recordType, {'name': name, 'wake_on_lan': true});
+    final vault = await newVault([
+      newer('inner', 'Prod/Web'),
+      const GroupEntry(id: 'outer', name: 'Web'),
+      newer('outer-db', 'Db'),
+      sampleHost('db', group: 'Prod/Db'),
+    ]);
+    await deleteGroupKeepingHosts(vault, 'Prod');
+    expect(places(vault), {'inner': 'Web (2)', 'outer': 'Web', 'outer-db': 'Db', 'db': 'Db (2)'});
+    expect(vault.entry<GroupEntry>('inner')!.newerFields, {'wake_on_lan': true});
   });
 
   testWidgets('a group is created empty, renamed, moved and deleted from its menu', (tester) async {
