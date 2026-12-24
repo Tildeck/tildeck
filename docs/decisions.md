@@ -96,3 +96,15 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A refresh never replaces what the user edited, and never deletes a host by itself. Machines that are gone are offered for removal | A wrong filter or a provider error must not cost hosts | Agent |
 | A refresh syncs first. Without a reachable sync server, the button still works | A host deleted on another device could otherwise return; that can still happen when the server cannot be reached, and preventing it needs a change of the security model | Agent |
 | Azure machines inside scale sets are not listed | They come and go by themselves, and nothing here can test it without an account | Agent |
+
+## Files, transfers, and joining after the reviews (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| A files tab and its transfers connect again and go on by themselves after a drop, with the terminals' waits and limit. A paused transfer stays paused | A phone changes networks all the time, and a cut download had to be resumed by hand | Agent |
+| On Android 10 and later downloads go to the phone's Downloads without a question. Another folder is a choice in the settings or with Download to | It is what a phone user expects, and Android's folder picker refuses Downloads itself | Agent |
+| Download to on Android also makes the chosen folder the default | Unchanged behaviour from before Downloads was the default. Open for Shlomi | Agent |
+| Joining an account's vault is refused while this device holds entries it cannot read, and the message says how to bring the rest | They would be lost for good without a word | Agent |
+| Joining, and deleting a group but keeping its hosts, add a numbered group rather than change what a host connects with | A host must not silently get another port, user, or key | Agent |
+| The CSV export writes the port and username a host really uses | A host that takes them from its group was exported with port 22 and no username, and came back as a new host | Agent |
+| An entry deleted on one device can return in two cases: another device moves to a new server first, or uploads again after a restored backup | A deletion carries no time in the approved security model. Closing this needs a change of the model. Open for Shlomi | Agent |
