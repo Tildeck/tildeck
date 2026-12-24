@@ -89,13 +89,16 @@ def _deliver(values: dict[str, str | None], mail: Mail) -> None:
         if values["smtp_security"] == "starttls":
             client.starttls(context=context)
         if values["smtp_username"]:
-            client.login(values["smtp_username"], values["smtp_password"] or "")
+            client.login(values["smtp_username"], values["smtp_password"])
         client.send_message(message)
     logger.info("Sent %r to %s", mail.subject, mail.to)
 
 
 async def missing_settings(session: AsyncSession) -> list[str]:
-    return [key for key in ("smtp_host", "smtp_from", "public_url") if not await settings_store.get_value(session, key)]
+    needed = ["smtp_host", "smtp_from", "public_url"]
+    if await settings_store.get_value(session, "smtp_username"):
+        needed.append("smtp_password")
+    return [key for key in needed if not await settings_store.get_value(session, key)]
 
 
 async def email_configured(session: AsyncSession) -> bool:

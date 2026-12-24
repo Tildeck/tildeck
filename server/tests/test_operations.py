@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.requests import Request
 
-from app import accounts, admins, crypto, main, release_check, reset_administrators, settings_store
+from app import accounts, admins, crypto, mailer, main, release_check, reset_administrators, settings_store
 from app.config import Settings, get_settings
 from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
@@ -36,6 +36,22 @@ async def test_health_says_what_is_missing(panel, monkeypatch):  # noqa: F811
     assert (health["email_missing"], health["public_url_https"]) == ([], False)
     monkeypatch.setenv("PUBLIC_URL", "https://sync.test")
     assert (await panel.get("/api/admin/health")).json()["public_url_https"] is True
+
+
+async def test_a_mail_user_name_needs_its_password(panel, session, mail, monkeypatch):  # noqa: F811
+    await set_up(panel, monkeypatch)
+    monkeypatch.setenv("SMTP_USERNAME", "tildeck")
+    message = {"to": "a@example.test", "locale": "en", "kind": "account_restored"}
+    assert (await panel.get("/api/admin/health")).json()["email_missing"] == ["smtp_password"]
+    assert await mailer.email_configured(session) is False
+    assert await mailer.notify(mail, session, **message) is False and not mail.sent
+
+    monkeypatch.setenv("SMTP_PASSWORD", secrets.token_urlsafe(24))
+    assert (await panel.get("/api/admin/health")).json()["email_missing"] == []
+    assert await mailer.notify(mail, session, **message) is True
+    monkeypatch.delenv("SMTP_USERNAME")
+    monkeypatch.delenv("SMTP_PASSWORD")
+    assert await mailer.email_configured(session) is True, "a relay may need no sign-in"
 
 
 async def test_the_release_check_asks_only_when_it_is_on_and_keeps_the_answer(panel, monkeypatch):  # noqa: F811
