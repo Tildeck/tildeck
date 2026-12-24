@@ -150,6 +150,74 @@ void main() {
     expect(search.servers.map((s) => (search.nameOf(s), s.port)), [('printer', usual.port), ('nas', other.port)]);
   });
 
+  test('a device that announces many ports gets only a few connections', () async {
+    var connections = 0;
+    final servers = <ServerSocket>[];
+    for (var i = 0; i < 40; i++) {
+      final server = await ServerSocket.bind('127.0.0.6', 0);
+      server.listen((client) {
+        connections++;
+        client.destroy();
+      });
+      addTearDown(server.close);
+      servers.add(server);
+    }
+    final responder = await RawDatagramSocket.bind('127.0.0.1', 0);
+    addTearDown(responder.close);
+    responder.listen((event) {
+      final question = event == RawSocketEvent.read ? responder.receive() : null;
+      if (question == null || !String.fromCharCodes(question.data).contains('_workstation')) return;
+      responder.send(
+        answer([
+          for (final (i, server) in servers.indexed)
+            ('s$i._ssh._tcp.local', DnsType.srv, service(server.port, 'nas.local')),
+          ('nas.local', DnsType.a, [127, 0, 0, 6]),
+        ]),
+        question.address,
+        question.port,
+      );
+    });
+    await NetworkSearch(loopback, sshPort: 9, namesAddress: loopback.address, namesPort: responder.port).run();
+    expect(connections, inInclusiveRange(1, 4));
+  });
+
+  test('a name from the network cannot change how the text around it reads', () async {
+    final ssh = await listen('127.0.0.5', 'SSH-2.0-x\r\n');
+    final responder = await RawDatagramSocket.bind('127.0.0.1', 0);
+    addTearDown(responder.close);
+    responder.listen((event) {
+      final question = event == RawSocketEvent.read ? responder.receive() : null;
+      if (question == null || !String.fromCharCodes(question.data).contains('in-addr')) return;
+      responder.send(
+        answer([
+          (
+            '5.0.0.127.in-addr.arpa',
+            DnsType.ptr,
+            [
+              10,
+              ...'web-'.codeUnits,
+              ...[0xe2, 0x80, 0xae, 0x0a],
+              ...'xy'.codeUnits,
+              5,
+              ...'local'.codeUnits,
+              0,
+            ],
+          ),
+        ]),
+        question.address,
+        question.port,
+      );
+    });
+    final search = NetworkSearch(
+      loopback,
+      sshPort: ssh.port,
+      namesAddress: loopback.address,
+      namesPort: responder.port,
+    );
+    await search.run();
+    expect(search.nameOf(search.servers.single), 'web- xy');
+  });
+
   test('stopping ends the search at once and nothing is added after it', () async {
     final slow = await listen('127.0.0.5', 'SSH-2.0-slow\r\n', wait: const Duration(milliseconds: 300));
     final search = NetworkSearch(loopback, sshPort: slow.port, namesAddress: loopback.address, namesPort: 9);

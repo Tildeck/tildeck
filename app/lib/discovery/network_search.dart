@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../vault/outside_text.dart';
 import 'dns_message.dart';
 
 class LocalNetwork {
@@ -75,6 +77,7 @@ class NetworkSearch extends ChangeNotifier {
   final int namesPort;
 
   static const _together = 48;
+  static const _mostAnnouncedPorts = 3;
   static const _connectTime = Duration(milliseconds: 900);
   static const _bannerTime = Duration(milliseconds: 1500);
   static const _namesTime = Duration(seconds: 3);
@@ -88,6 +91,10 @@ class NetworkSearch extends ChangeNotifier {
   final _ports = <(String target, int port)>{};
   final _addresses = <String, String>{};
   final _checked = <String>{};
+  final _waiting = Queue<(String address, int port)>();
+  final _announcedPorts = <String, int>{};
+  var _workers = 0;
+  Completer<void>? _allChecked;
   RawDatagramSocket? _socket;
   bool _stopped = false;
   bool running = false;
@@ -105,6 +112,7 @@ class NetworkSearch extends ChangeNotifier {
   void stop() {
     if (_stopped) return;
     _stopped = true;
+    _waiting.clear();
     _socket?.close();
     running = false;
     notifyListeners();
@@ -113,26 +121,38 @@ class NetworkSearch extends ChangeNotifier {
   Future<void> run() async {
     running = true;
     notifyListeners();
-    final waiting = network.others;
     final names = _listenForNames();
-    await Future.wait([
-      for (var i = 0; i < _together; i++)
-        () async {
-          while (waiting.isNotEmpty && !_stopped) {
-            await _check(waiting.removeAt(0), sshPort);
-            if (_stopped) return;
-            done++;
-            notifyListeners();
-          }
-        }(),
-    ]);
+    _checkSoon([for (final address in network.others) (address, sshPort)]);
     await names;
+    await _allChecked?.future;
     if (!_stopped && servers.any((server) => nameOf(server).isEmpty)) await Future<void>.delayed(_lastNamesTime);
     stop();
   }
 
+  void _checkSoon(Iterable<(String, int)> servers) {
+    if (_stopped) return;
+    _waiting.addAll(servers.where((server) => _checked.add('${server.$1}:${server.$2}')));
+    while (_workers < _together && _waiting.isNotEmpty) {
+      _workers++;
+      _allChecked ??= Completer();
+      _work();
+    }
+  }
+
+  Future<void> _work() async {
+    while (_waiting.isNotEmpty) {
+      final (address, port) = _waiting.removeFirst();
+      await _check(address, port);
+      if (_stopped) break;
+      if (port == sshPort) done++;
+      notifyListeners();
+    }
+    if (--_workers > 0) return;
+    _allChecked?.complete();
+    _allChecked = null;
+  }
+
   Future<void> _check(String address, int port) async {
-    if (!_checked.add('$address:$port')) return;
     final Socket socket;
     try {
       socket = await Socket.connect(address, port, timeout: _connectTime);
@@ -184,15 +204,13 @@ class NetworkSearch extends ChangeNotifier {
       _socket = null;
       return socket.close();
     }
-    final checks = <Future<void>>[];
     socket.listen((event) {
       if (event != RawSocketEvent.read) return;
       final message = socket.receive();
-      if (message != null) checks.addAll(_learn(dnsRecords(message.data)));
+      if (message != null) _learn(dnsRecords(message.data));
     }, onError: (Object _) {});
     _ask([for (final service in _services) (service, DnsType.ptr)]);
     await Future<void>.delayed(_namesTime);
-    await Future.wait(checks);
   }
 
   void _ask(List<DnsQuestion> questions) {
@@ -207,7 +225,7 @@ class NetworkSearch extends ChangeNotifier {
     }
   }
 
-  List<Future<void>> _learn(List<DnsRecord> records) {
+  void _learn(List<DnsRecord> records) {
     for (final record in records) {
       switch (record.type) {
         case DnsType.ptr when _services.contains(record.name):
@@ -228,13 +246,21 @@ class NetworkSearch extends ChangeNotifier {
       }
     }
     notifyListeners();
-    return [
+    _checkSoon([
       for (final (target, port) in _ports)
-        if (_addresses[target] case final address? when port != sshPort) _check(address, port),
-    ];
+        if (_addresses[target] case final address? when port != sshPort && _isFirstFew(address, port)) (address, port),
+    ]);
   }
 
-  static String _shortName(String name) => name.replaceFirst(RegExp(r'\.local\.?$'), '');
+  bool _isFirstFew(String address, int port) {
+    if (_checked.contains('$address:$port')) return false;
+    final before = _announcedPorts[address] ?? 0;
+    if (before == _mostAnnouncedPorts) return false;
+    _announcedPorts[address] = before + 1;
+    return true;
+  }
+
+  static String _shortName(String name) => withoutControls(name.replaceFirst(RegExp(r'\.local\.?$'), ''));
 
   @override
   void notifyListeners() {
