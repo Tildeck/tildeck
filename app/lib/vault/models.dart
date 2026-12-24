@@ -849,6 +849,7 @@ class PreferencesEntry extends VaultEntry {
     this.highlightSuccess,
     this.hostSort,
     this.hostsAsList,
+    this.connectOnDoubleClick,
     this.rightClickPaste,
     this.confirmMultilinePaste,
     this.programClipboard,
@@ -910,6 +911,7 @@ class PreferencesEntry extends VaultEntry {
   final HostSort? hostSort;
 
   final bool? hostsAsList;
+  final bool? connectOnDoubleClick;
   final bool? rightClickPaste;
   final bool? confirmMultilinePaste;
   final bool? programClipboard;
@@ -940,6 +942,7 @@ class PreferencesEntry extends VaultEntry {
     List<String>? highlightSuccess,
     HostSort? hostSort,
     bool? hostsAsList,
+    bool? connectOnDoubleClick,
     bool? rightClickPaste,
     bool? confirmMultilinePaste,
     bool? programClipboard,
@@ -969,6 +972,7 @@ class PreferencesEntry extends VaultEntry {
     highlightSuccess: highlightSuccess ?? this.highlightSuccess,
     hostSort: hostSort ?? this.hostSort,
     hostsAsList: hostsAsList ?? this.hostsAsList,
+    connectOnDoubleClick: connectOnDoubleClick ?? this.connectOnDoubleClick,
     rightClickPaste: rightClickPaste ?? this.rightClickPaste,
     confirmMultilinePaste: confirmMultilinePaste ?? this.confirmMultilinePaste,
     programClipboard: programClipboard ?? this.programClipboard,
@@ -1004,6 +1008,7 @@ class PreferencesEntry extends VaultEntry {
     'highlight_success': highlightSuccess,
     'host_sort': hostSort?.name,
     'hosts_as_list': hostsAsList,
+    'connect_on_double_click': connectOnDoubleClick,
     'right_click_paste': rightClickPaste,
     'confirm_multiline_paste': confirmMultilinePaste,
     'program_clipboard': programClipboard,
@@ -1037,6 +1042,7 @@ class PreferencesEntry extends VaultEntry {
     highlightSuccess: (d['highlight_success'] as List?)?.cast<String>().toList(),
     hostSort: HostSort.values.asNameMap()[d['host_sort']],
     hostsAsList: d['hosts_as_list'] as bool?,
+    connectOnDoubleClick: d['connect_on_double_click'] as bool?,
     rightClickPaste: d['right_click_paste'] as bool?,
     confirmMultilinePaste: d['confirm_multiline_paste'] as bool?,
     programClipboard: d['program_clipboard'] as bool?,

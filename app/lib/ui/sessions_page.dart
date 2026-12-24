@@ -1503,6 +1503,11 @@ class _SessionsPageState extends State<SessionsPage> {
       searchFocus: _hostSearch,
       onFiles: _openHostFiles,
       onOpenWorkspace: _openWorkspace,
+      onOpenSideBySide: (hosts) async {
+        for (final host in hosts) {
+          await _connectHost(host);
+        }
+      },
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

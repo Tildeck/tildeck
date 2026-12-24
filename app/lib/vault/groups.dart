@@ -23,8 +23,8 @@ bool groupNameTaken(Vault vault, String path, {String? renaming}) {
 
 Future<void> createGroup(Vault vault, String path) => vault.put(GroupEntry(id: vault.newId(), name: path));
 
-Future<void> moveGroup(Vault vault, String from, String to) =>
-    vault.putAll(_rebased(vault, from, (inside) => canonicalGroup('$to/$inside')));
+Future<TakeBack> moveGroup(Vault vault, String from, String to) =>
+    changeForNow(vault, entries: _rebased(vault, from, (inside) => canonicalGroup('$to/$inside')));
 
 Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
   final own = [

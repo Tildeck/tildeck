@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -8,13 +7,10 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'host_actions.dart';
 import 'host_avatar.dart';
+import 'mouse_drag.dart';
 import 'tags.dart';
 
 enum HostCardShape { card, row }
-
-bool get _draggingSelectsHosts =>
-    !kIsWeb &&
-    const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform);
 
 class DraggedHosts {
   const DraggedHosts(this.hosts);
@@ -79,14 +75,14 @@ class _HostCardState extends State<HostCard> {
   Widget build(BuildContext context) {
     final dragged = widget.dragged;
     final card = widget.shape == HostCardShape.card ? _card(context) : _row(context);
-    if (dragged == null || !_draggingSelectsHosts) return card;
+    if (dragged == null) return card;
     final hosts = dragged();
-    return Draggable<DraggedHosts>(
+    return MouseDrag(
       data: DraggedHosts(hosts),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
-      onDragUpdate: (d) => widget.onDragUpdate?.call(d.globalPosition),
-      onDragEnd: (_) => widget.onDragEnd?.call(),
-      feedback: _DragChip(hosts: hosts),
+      icon: Icons.dns_outlined,
+      label: hosts.length == 1 ? hosts.single.name : AppLocalizations.of(context).hostsCounted(hosts.length),
+      onMove: (position) => widget.onDragUpdate?.call(position),
+      onEnd: () => widget.onDragEnd?.call(),
       child: card,
     );
   }
@@ -263,41 +259,6 @@ class _HostCardState extends State<HostCard> {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _DragChip extends StatelessWidget {
-  const _DragChip({required this.hosts});
-
-  final List<HostEntry> hosts;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = AppLocalizations.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        margin: const EdgeInsets.only(left: 12, top: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: c.brand,
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: [BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.dns_outlined, size: 16, color: c.brandContrast),
-            const SizedBox(width: 8),
-            Text(
-              hosts.length == 1 ? hosts.single.name : t.hostsCounted(hosts.length),
-              style: TextStyle(color: c.brandContrast, fontWeight: FontWeight.w600, fontSize: 13),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
