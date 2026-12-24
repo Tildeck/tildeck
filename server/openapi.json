@@ -3297,7 +3297,7 @@
         ]
       },
       "post": {
-        "description": "Stores each change that is exactly the next version of its record (1\nfor a new record) and reports the others as conflicts with the current\nrecord. Revisions are assigned in one transaction per push, with the\naccount row locked, so they never collide or go backwards.",
+        "description": "Stores each change that is exactly the next version of its record (1\nfor a new record) and reports the others as conflicts with the current\nrecord. Revisions are assigned in one transaction per push, with the\naccount row locked, so they never collide or go backwards. An answer\ncarries about 8 MiB of current records at most: a change that is in\nneither list was not stored, and is sent again in a later push.",
         "operationId": "pushRecords",
         "parameters": [
           {

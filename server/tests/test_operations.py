@@ -163,7 +163,7 @@ def test_counters_of_clients_that_went_away_are_forgotten(monkeypatch):
 
 
 async def test_a_pull_stays_small_even_with_large_records(client, mail, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(sync_routes, "PULL_BYTES", 200)
+    monkeypatch.setattr(sync_routes, "ANSWER_BYTES", 200)
     auth = await signed_up(client, mail)
     await push(client, auth, *[live(str(uuid.uuid4()), 1) for _ in range(5)])
     sizes, cursor, more = [], 0, True
@@ -172,8 +172,23 @@ async def test_a_pull_stays_small_even_with_large_records(client, mail, monkeypa
         sizes.append(len(page["records"]))
         cursor, more = page["revision"], page["more"]
     assert sizes == [2, 2, 1] and cursor == 5
-    monkeypatch.setattr(sync_routes, "PULL_BYTES", 1)
+    monkeypatch.setattr(sync_routes, "ANSWER_BYTES", 1)
     assert len((await pull(client, auth))["records"]) == 1, "a record over the limit still arrives"
+
+
+async def test_refused_changes_are_answered_a_part_at_a_time(client, mail, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(sync_routes, "ANSWER_BYTES", 200)
+    auth = await signed_up(client, mail)
+    ids = [str(uuid.uuid4()) for _ in range(5)]
+    await push(client, auth, *[live(i, 1) for i in ids])
+    new, waiting, answered = str(uuid.uuid4()), list(ids), []
+    while waiting:
+        body = await push(client, auth, *[live(i, 1) for i in waiting], *([live(new, 1)] if not answered else []))
+        assert [a["id"] for a in body["accepted"]] == ([new] if not answered else [])
+        assert all(c["current"]["ct"] and c["current"]["version"] == 1 for c in body["conflicts"])
+        answered.append([c["id"] for c in body["conflicts"]])
+        waiting = [i for i in waiting if i not in answered[-1]]
+    assert [len(a) for a in answered] == [2, 2, 1]
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app import accounts, clock
 from app.db import get_db
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/api/sync", tags=["sync"], dependencies=[Depends(requ
 MAX_CHANGES = 500
 MAX_CIPHERTEXT = 1024 * 1024  # base64 characters of one record
 PULL_LIMIT = 1000
-PULL_BYTES = 8 * 1024 * 1024
+ANSWER_BYTES = 8 * 1024 * 1024
 
 ACCOUNT_CANNOT_SYNC = (
     403,
@@ -129,7 +130,7 @@ async def _page_and_whether_more_wait(session: AsyncSession, account_id: str, si
             .where(
                 Record.account_id == account_id,
                 measured.c.place <= PULL_LIMIT,
-                or_(measured.c.place == 1, measured.c.size_so_far <= PULL_BYTES),
+                or_(measured.c.place == 1, measured.c.size_so_far <= ANSWER_BYTES),
             )
             .order_by(Record.revision)
         )
@@ -173,7 +174,9 @@ async def push(
     """Stores each change that is exactly the next version of its record (1
     for a new record) and reports the others as conflicts with the current
     record. Revisions are assigned in one transaction per push, with the
-    account row locked, so they never collide or go backwards."""
+    account row locked, so they never collide or go backwards. An answer
+    carries about 8 MiB of current records at most: a change that is in
+    neither list was not stored, and is sent again in a later push."""
     _verified(caller)
     account = await locked_account(session, caller)
     ids = [c.id for c in body.changes]
@@ -182,20 +185,23 @@ async def push(
     # missing and be stored as version 1 again.
     if len(set(ids)) != len(ids):
         raise ApiError(422, ErrorCode.invalid_request)
-    existing = {
-        r.id: r
-        for r in (
-            await session.scalars(select(Record).where(Record.account_id == account.id, Record.id.in_(ids)))
-        ).all()
-    }
-    accepted, conflicts = [], []
+    stored_and_sizes = await session.execute(
+        select(Record, func.coalesce(func.octet_length(Record.ct), 0))
+        .options(defer(Record.ct, raiseload=True))
+        .where(Record.account_id == account.id, Record.id.in_(ids))
+    )
+    existing, sizes = {}, {}
+    for record, size in stored_and_sizes:
+        existing[record.id], sizes[record.id] = record, size
+    accepted, refused, answer_size = [], [], 0
     for change in body.changes:
         current = existing.get(change.id)
         expected = (current.version if current else 0) + 1
         if change.version != expected:
-            conflicts.append(
-                Conflict(id=change.id, reason="version_conflict", current=_stored(current) if current else None)
-            )
+            size = sizes.get(change.id, 0)
+            if not refused or answer_size + size <= ANSWER_BYTES:
+                refused.append(change.id)
+                answer_size += size
             continue
         account.revision += 1
         if current is None:
@@ -209,5 +215,13 @@ async def push(
         current.device_id = caller.device.id
         current.updated_at = clock.now()
         accepted.append(Accepted(id=change.id, version=change.version, revision=account.revision))
+    await session.flush()
+    current_records = await session.scalars(
+        select(Record)
+        .where(Record.account_id == account.id, Record.id.in_(refused))
+        .execution_options(populate_existing=True)
+    )
+    current_by_id = {r.id: _stored(r) for r in current_records}
     await session.commit()
+    conflicts = [Conflict(id=i, reason="version_conflict", current=current_by_id.get(i)) for i in refused]
     return PushResponse(accepted=accepted, conflicts=conflicts, revision=account.revision)
