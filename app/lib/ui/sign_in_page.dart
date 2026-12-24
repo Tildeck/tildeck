@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../sync/account_service.dart';
-import '../theme.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'password_pages.dart';
@@ -31,9 +30,8 @@ class _SignInPageState extends State<SignInPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     return Scaffold(
-      appBar: AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk),
+      appBar: AppBar(),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

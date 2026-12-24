@@ -207,6 +207,8 @@ class UnlockPage extends StatefulWidget {
 
 class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
   final _password = TextEditingController();
+  final _passwordFocus = FocusNode();
+  bool _shown = false;
   bool _busy = false;
   String? _problem;
   bool _biometric = false;
@@ -288,6 +290,7 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -314,7 +317,10 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
       final ok = await widget.vault.unlock(_password.text);
       if (!mounted) return;
       _password.clear();
-      if (!ok) setState(() => _problem = t.wrongPassword);
+      if (!ok) {
+        setState(() => _problem = t.wrongPassword);
+        _passwordFocus.requestFocus();
+      }
     } catch (_) {
       if (mounted) setState(() => _problem = t.unlockFailed);
     } finally {
@@ -331,12 +337,24 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
         TextField(
           key: const ValueKey('unlockPassword'),
           controller: _password,
-          obscureText: true,
+          focusNode: _passwordFocus,
+          obscureText: !_shown,
           autofocus: true,
-          enabled: !_busy,
+          autocorrect: false,
+          enableSuggestions: false,
           textDirection: TextDirection.ltr,
           onSubmitted: (_) => _unlock(),
-          decoration: InputDecoration(labelText: t.masterPasswordLabel, errorText: _problem, errorMaxLines: 3),
+          decoration: InputDecoration(
+            labelText: t.masterPasswordLabel,
+            errorText: _problem,
+            errorMaxLines: 3,
+            suffixIcon: IconButton(
+              key: const ValueKey('showPassword'),
+              tooltip: _shown ? t.hidePassword : t.showPassword,
+              icon: Icon(_shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              onPressed: () => setState(() => _shown = !_shown),
+            ),
+          ),
         ),
         const SizedBox(height: 20),
         FilledButton(

@@ -24,7 +24,7 @@ class PasswordScreen extends StatelessWidget {
     final c = context.colors;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk),
+      appBar: AppBar(),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,

@@ -14,7 +14,6 @@ import '../theme.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart' show UnsafeKdf;
-import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'other_vault_view.dart';
 import 'two_factor.dart';
 
@@ -151,7 +150,6 @@ class _AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final c = context.colors;
 
     return PopScope(
       canPop: _recoveryKey == null && _other == null,
@@ -161,13 +159,7 @@ class _AccountPageState extends State<AccountPage> {
         setState(() => _answerRecoveryKey(false));
       },
       child: Scaffold(
-        appBar: isDesktopLayout(context)
-            ? AppBar(title: Text(t.syncTitle))
-            : AppBar(
-                backgroundColor: c.desk,
-                foregroundColor: c.deskInk,
-                title: Text(t.syncTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
+        appBar: AppBar(title: Text(t.settingsAccount)),
         body: SafeArea(
           child: ListenableBuilder(
             listenable: Listenable.merge([s.vault, s.engine]),
@@ -363,7 +355,15 @@ class _AccountFormState extends State<AccountForm> {
         setState(() => _error = accountErrorText(t, e));
       }
     } catch (e) {
-      if (mounted) setState(() => _error = accountErrorText(t, e));
+      final refusedByServer = !register && e is WrongMasterPassword;
+      if (!mounted) return;
+      setState(
+        () => _error = !refusedByServer
+            ? accountErrorText(t, e)
+            : widget.allowRegister
+            ? t.errorAccountPassword
+            : t.errorInvalidCredentials,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -425,8 +425,8 @@ class _AccountFormState extends State<AccountForm> {
             onFieldSubmitted: (_) => _submit(register: false),
             decoration: InputDecoration(
               labelText: t.masterPasswordLabel,
-              helperText: t.masterPasswordProof,
-              helperMaxLines: 3,
+              helperText: widget.allowRegister ? t.accountOrVaultPassword : t.masterPasswordProof,
+              helperMaxLines: 4,
             ),
           ),
           const SizedBox(height: 14),
@@ -890,7 +890,11 @@ class _SignedInViewState extends State<_SignedInView> {
                       width: 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: working ? c.muted : (problem == null ? c.success : c.danger),
+                        color: problem != null
+                            ? c.danger
+                            : working || synced == null
+                            ? c.muted
+                            : c.success,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1030,29 +1034,43 @@ class _SignedInViewState extends State<_SignedInView> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: pending ? c.brand : c.line),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(device.current ? Icons.computer_rounded : Icons.devices_other_rounded, color: c.muted),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
+            children: [
+              Icon(device.current ? Icons.computer_rounded : Icons.devices_other_rounded, color: c.muted),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(device.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (subtitle != null)
+                      Text(subtitle, style: TextStyle(color: pending ? c.brand : c.muted, fontSize: 13)),
+                  ],
+                ),
+              ),
+              if (!device.current && !pending) ...[
+                const SizedBox(width: 8),
+                TextButton(onPressed: () => _remove(device), child: Text(t.removeDevice)),
+              ],
+            ],
+          ),
+          if (pending) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
               children: [
-                Text(device.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                if (subtitle != null)
-                  Text(subtitle, style: TextStyle(color: pending ? c.brand : c.muted, fontSize: 13)),
+                TextButton(onPressed: () => _remove(device), child: Text(t.removeDevice)),
+                FilledButton(
+                  key: ValueKey('approve-${device.id}'),
+                  onPressed: () => _deviceAction((server, token) => server.approve(token, device.id)),
+                  child: Text(t.approveDevice),
+                ),
               ],
             ),
-          ),
-          if (pending)
-            FilledButton(
-              key: ValueKey('approve-${device.id}'),
-              onPressed: () => _deviceAction((server, token) => server.approve(token, device.id)),
-              child: Text(t.approveDevice),
-            ),
-          if (!device.current) ...[
-            const SizedBox(width: 8),
-            TextButton(onPressed: () => _remove(device), child: Text(t.removeDevice)),
           ],
         ],
       ),

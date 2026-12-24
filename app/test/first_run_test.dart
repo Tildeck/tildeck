@@ -189,6 +189,28 @@ void main() {
     expect(tester.widget<FilledButton>(byKey('unlock')).onPressed, isNotNull);
   });
 
+  testWidgets('after a wrong password the next try is typed at once, and can be seen', (tester) async {
+    phone(tester);
+    final vault = await loaded(tester, create: true);
+    vault.lock();
+    await tester.pumpWidget(gate(vault));
+    final typed = testSecret();
+    await tester.enterText(byKey('unlockPassword'), typed);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    for (var i = 0; i < 1000 && find.text('Wrong master password.').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    EditableText field() =>
+        tester.widget(find.descendant(of: byKey('unlockPassword'), matching: find.byType(EditableText)));
+    expect(field().controller.text, isEmpty);
+    expect(field().focusNode.hasFocus, isTrue);
+    expect(field().obscureText, isTrue);
+    await tester.tap(byKey('showPassword'));
+    await tester.pumpAndSettle();
+    expect(field().obscureText, isFalse);
+  });
+
   testWidgets('a vault file that cannot be read shows what to do, and is kept aside when starting over', (
     tester,
   ) async {

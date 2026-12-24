@@ -370,6 +370,27 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  testWidgets("the account's password is asked, not this device's, and a refusal says that they can differ", (
+    tester,
+  ) async {
+    tall(tester);
+    await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
+    await tester.pumpWidget(app(mine));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
+    await tap(tester, 'openSync');
+    await tester.pumpAndSettle();
+    expect(find.textContaining("To sign in: the account's master password."), findsOneWidget);
+    await fillAccountForm(tester, device: 'Phone');
+    await tester.enterText(find.byKey(const ValueKey('syncPassword')), newPassword);
+    await tap(tester, 'syncSignIn');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('syncError'))), 'the refusal');
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('syncError'))).data,
+      contains('can be different from the one that opens'),
+    );
+  });
+
   testWidgets("signing in with another vault on the device: its entries can join the account's", (tester) async {
     tall(tester);
     final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
