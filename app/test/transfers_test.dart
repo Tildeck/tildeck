@@ -157,6 +157,19 @@ void main() {
     expect(server.textOf('/home/deploy/site/locked.txt'), 'secret');
   });
 
+  test('many small files do not each redraw the list of transfers', () async {
+    for (var i = 0; i < 500; i++) {
+      here.addFile('/me/many/$i.txt', '$i');
+    }
+    var told = 0;
+    center.addListener(() => told++);
+    final clock = Stopwatch()..start();
+    final transfer = upload(['/me/many']).single;
+    await transfer.finished;
+    expect(transfer.filesDone, 500);
+    expect(told, lessThan(10 + clock.elapsedMilliseconds ~/ 100));
+  });
+
   test('links inside a folder are left out and counted', () async {
     here
       ..addFile('/me/site/a.txt', 'a')
