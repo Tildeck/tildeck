@@ -16,6 +16,8 @@ const email = 'user@example.test';
 final password = testSecret();
 final newPassword = testSecret();
 
+Matcher failsWith(String code) => throwsA(isA<SyncFailure>().having((e) => e.code, 'code', code));
+
 late Directory dir;
 late FakeSyncServer server;
 final devices = <Device>[];

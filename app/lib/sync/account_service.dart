@@ -285,7 +285,7 @@ class AccountService {
           return null;
       }
     } on SyncFailure catch (e) {
-      if (e.code == 'invalid_credentials') throw const WrongMasterPassword();
+      if (e.code == 'invalid_credentials' && totpCode != null) throw const SyncFailure(401, 'invalid_totp');
       if (e.code == 'totp_required') throw const TotpRequired();
       if (e.code == 'account_deletion_scheduled' && e.eraseAt != null) throw DeletionScheduled(e.eraseAt!);
       rethrow;

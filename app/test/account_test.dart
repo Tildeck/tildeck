@@ -40,8 +40,7 @@ void main() {
     final b = await secondDevice();
     await a.accounts.changePassword(current: password, newPassword: newPassword, signOutOtherDevices: false);
 
-    // Still signed in, B signs in again with the new password: its own vault
-    // file then opens with the new password, not the old one.
+    server.expireToken(b.vault.account!.deviceId);
     expect(await b.accounts.signIn(address: address, email: email, password: newPassword, deviceName: 'Phone'), isNull);
     expect(await b.opensWith(password), isFalse);
     expect(await b.opensWith(newPassword), isTrue);
@@ -178,7 +177,7 @@ void main() {
     Future<PendingDevice?> signIn([String? code]) =>
         b.accounts.signIn(address: address, email: email, password: password, deviceName: 'Phone', totpCode: code);
     await expectLater(signIn(), throwsA(isA<TotpRequired>()));
-    await expectLater(signIn(otherCode(server.totpCode)), throwsA(isA<WrongMasterPassword>()));
+    await expectLater(signIn(otherCode(server.totpCode)), failsWith('invalid_totp'));
     expect(await signIn(server.totpCode), isNotNull, reason: 'pending approval, past both factors');
 
     await expectLater(

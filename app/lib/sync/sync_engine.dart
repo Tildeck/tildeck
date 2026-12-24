@@ -21,8 +21,6 @@ enum SyncProblem {
 
   deletionScheduled,
 
-  accountErased,
-
   /// This app and the server speak different sync protocols.
   unsupportedProtocol,
 
@@ -163,6 +161,8 @@ class SyncEngine extends ChangeNotifier {
       _signIn = vault.account;
       problem = null;
       _forgetDetails();
+    } else if (problem == SyncProblem.deletionScheduled && vault.account!.eraseAt == null) {
+      problem = null;
     }
     if (opened) {
       _confirmRevision = true;
@@ -226,10 +226,11 @@ class SyncEngine extends ChangeNotifier {
 
   Future<void> noteErasure(SyncAccount account, DateTime eraseAt) async {
     if (!account.isSameSignIn(vault.account)) return;
+    if (vault.account!.eraseAt != eraseAt) await vault.updateAccount(vault.account!.withEraseAt(eraseAt));
+    if (_disposed || vault.account?.eraseAt != eraseAt) return;
     problem = SyncProblem.deletionScheduled;
     _forgetDetails();
-    if (vault.account!.eraseAt != eraseAt) await vault.updateAccount(vault.account!.withEraseAt(eraseAt));
-    if (!_disposed) notifyListeners();
+    notifyListeners();
   }
 
   void _sendChangesSoon() {
@@ -312,19 +313,18 @@ class SyncEngine extends ChangeNotifier {
       final current = vault.account;
       if (current == null || !account.isSameSignIn(current)) return;
       _confirmRevision = true;
-      final erased = current.eraseAt?.isBefore(DateTime.now());
+      if (e.code == 'account_deletion_scheduled' && e.eraseAt != null) return noteErasure(account, e.eraseAt!);
+      final deletionAhead = current.eraseAt?.isAfter(DateTime.now()) ?? false;
       problem = switch ((e.status, e.code)) {
         (_, 'email_not_verified') => SyncProblem.emailNotConfirmed,
         (_, 'unsupported_protocol') => SyncProblem.unsupportedProtocol,
         (_, 'totp_setup_required') => SyncProblem.twoFactorRequired,
-        (_, 'account_deletion_scheduled') when e.eraseAt != null => SyncProblem.deletionScheduled,
-        (401, _) when erased == true => SyncProblem.accountErased,
         (401, _) => SyncProblem.signedOut,
-        _ when e.unreachable && erased == false => SyncProblem.deletionScheduled,
+        _ when e.unreachable && deletionAhead => SyncProblem.deletionScheduled,
         _ when e.unreachable => SyncProblem.unreachable,
         _ => SyncProblem.failed,
       };
-      if (problem == SyncProblem.signedOut && erased == false) await vault.updateAccount(current.withEraseAt(null));
+      if (problem == SyncProblem.signedOut && deletionAhead) await vault.updateAccount(current.withEraseAt(null));
       await noteRefusal(account, e);
       if (problem == SyncProblem.twoFactorRequired || problem == SyncProblem.emailNotConfirmed) {
         await _keepDetailsFresh();

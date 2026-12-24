@@ -8,8 +8,6 @@ import 'package:tildeck/vault/vault.dart';
 import 'account_support.dart';
 import 'test_secrets.dart';
 
-Matcher failsWith(String code) => throwsA(isA<SyncFailure>().having((e) => e.code, 'code', code));
-
 final unanswered = throwsA(isA<SyncFailure>().having((e) => e.unreachable, 'unreachable', isTrue));
 
 Future<void> addHost(Device device, String name) => device.vault.put(
@@ -118,6 +116,7 @@ void main() {
         expect(device.engine.problem, isNull);
       }
       expect(await a.opensWith(password), isTrue);
+      server.expireToken(a.vault.account!.deviceId);
       expect(await signIn(a, as: a.vault.account!.email), isNull);
     });
 
@@ -236,6 +235,33 @@ void main() {
       expect(a.engine.problem, isNull);
     });
 
+    test('and taking it back with a lost answer leaves the device signed in, and can be asked again', () async {
+      final (a, _) = await registered();
+      await a.accounts.deleteAccount(password: password);
+      server.losesAnswersOf.add('/api/account/restore');
+      await expectLater(signIn(a, restore: true), unanswered);
+      expect(server.eraseAt, isNull);
+      server.losesAnswersOf.clear();
+      expect(await signIn(a, restore: true), isNull);
+      await a.engine.sync();
+      expect(a.engine.problem, isNull);
+      expect(server.devices.values.single['status'], 'active');
+    });
+
+    test('and a lock while taking it back leaves the device signed in', () async {
+      final (a, _) = await registered();
+      await a.accounts.deleteAccount(password: password);
+      server.duringAnswer = () async {
+        if (server.eraseAt == null) a.vault.lock();
+      };
+      await expectLater(signIn(a, restore: true), throwsStateError);
+      server.duringAnswer = null;
+      expect(await a.vault.unlock(password), isTrue);
+      await a.engine.sync();
+      expect(a.engine.problem, isNull);
+      expect(a.vault.account!.eraseAt, isNull);
+    });
+
     test('a new device can take it back, and waits for approval', () async {
       final (a, _) = await registered();
       await a.accounts.deleteAccount(password: password);
@@ -248,7 +274,7 @@ void main() {
       expect(a.engine.problem, isNull);
     });
 
-    test('a device that was offline says when, and after the date that the account is gone', () async {
+    test('a device that was offline says when, and after the date that it is signed out', () async {
       final (a, _) = await registered();
       await a.accounts.deleteAccount(password: password);
       server.offline = true;
@@ -261,11 +287,25 @@ void main() {
         ..account = null;
       await a.vault.updateAccount(a.vault.account!.withEraseAt(DateTime.now().subtract(const Duration(hours: 1))));
       await a.engine.sync();
-      expect(a.engine.problem, SyncProblem.accountErased);
-
-      await a.accounts.forgetErasedAccount(a.vault.account!);
-      expect(a.vault.account == null, isTrue);
+      expect(a.engine.problem, SyncProblem.signedOut);
+      expect(a.vault.account!.eraseAt, isNotNull);
       expect(a.vault.hosts.single.name, 'Database');
+    });
+
+    test('a device signed out of an account that was kept can sign in again after the date', () async {
+      final (a, _) = await registered();
+      final b = await secondDevice();
+      await a.accounts.deleteAccount(password: password);
+      await b.engine.sync();
+      await signIn(a, restore: true);
+      server.expireToken(b.vault.account!.deviceId);
+      await b.vault.updateAccount(b.vault.account!.withEraseAt(DateTime.now().subtract(const Duration(hours: 1))));
+      await b.engine.sync();
+      expect(b.engine.problem, SyncProblem.signedOut);
+      expect(await signIn(b), isNull);
+      await b.engine.sync();
+      expect(b.engine.problem, isNull);
+      expect(b.vault.account!.eraseAt, isNull);
     });
 
     test('recovery says so before it keeps the account, and changes nothing when declined', () async {

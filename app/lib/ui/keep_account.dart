@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../sync/account_service.dart';
+import '../sync/sync_server.dart';
 import 'account_page.dart';
 import 'two_factor.dart';
 
@@ -54,8 +55,8 @@ Future<PendingDevice?> signInOrKeepAccount(
     if (!context.mounted || !await askToKeepAccount(context, e.eraseAt)) rethrow;
     try {
       return await signIn(code, restore: true);
-    } on WrongMasterPassword {
-      if (code == null || !context.mounted) rethrow;
+    } on SyncFailure catch (e) {
+      if (e.code != 'invalid_totp' || !context.mounted) rethrow;
       final fresh = await askTotpCode(context);
       if (fresh == null) rethrow;
       return signIn(fresh, restore: true);

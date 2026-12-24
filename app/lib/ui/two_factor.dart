@@ -205,7 +205,11 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
       _error = null;
     });
     try {
-      await widget.services.accounts.disableTwoFactor(code);
+      try {
+        await widget.services.accounts.disableTwoFactor(code);
+      } on SyncFailure catch (e) {
+        if (e.code != 'totp_not_enabled') rethrow;
+      }
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOff)));
     } catch (e) {
@@ -352,12 +356,13 @@ class _EnrollDialogState extends State<_EnrollDialog> {
       if (mounted) Navigator.maybePop(context, true);
     } catch (e) {
       if (!mounted) return;
-      if (_unanswered && e is SyncFailure && _alreadyOn.contains(e.code)) {
+      final alreadyOn = e is SyncFailure && _alreadyOn.contains(e.code);
+      if (_unanswered && alreadyOn) {
         Navigator.maybePop(context, true);
         return;
       }
       _unanswered = _unanswered || (e is SyncFailure && e.unreachable);
-      setState(() => _error = accountErrorText(t, e));
+      setState(() => _error = alreadyOn ? t.errorTotpAlreadyOn : accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

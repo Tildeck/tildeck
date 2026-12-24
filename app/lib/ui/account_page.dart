@@ -40,6 +40,8 @@ class SyncServices {
 
 String momentText(AppLocalizations t, DateTime time) => DateFormat.yMMMd(t.localeName).add_Hm().format(time.toLocal());
 
+bool _refused(Object error) => error is SyncFailure && error.code == 'invalid_credentials';
+
 /// The localized message for a failed account request.
 String accountErrorText(AppLocalizations t, Object error) => switch (error) {
   WrongMasterPassword() => t.errorWrongMasterPassword,
@@ -65,7 +67,7 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'invalid_totp' => t.errorInvalidTotp,
     'totp_setup_required' => t.errorTwoFactorRequired,
     'totp_required_by_server' => t.totpRequiredHere,
-    'totp_already_enabled' || 'totp_not_enabled' => t.errorTotpAlreadyOn,
+    'totp_already_enabled' => t.errorTotpAlreadyOn,
     'email_unavailable' => t.errorEmailUnavailable,
     'email_taken' => t.errorEmailTaken,
     'registration_closed' => t.errorRegistrationClosed,
@@ -87,8 +89,10 @@ String? syncProblemText(AppLocalizations t, SyncProblem? problem, SyncAccount ac
   SyncProblem.emailNotConfirmed => t.problemEmailNotConfirmed(account.email),
   SyncProblem.twoFactorRequired => t.problemTwoFactorRequired,
   SyncProblem.deletionScheduled => t.problemDeletionScheduled(momentText(t, account.eraseAt!)),
-  SyncProblem.accountErased => t.problemAccountErased(momentText(t, account.eraseAt!)),
-  SyncProblem.signedOut => t.problemSignedOut,
+  SyncProblem.signedOut => switch (account.eraseAt) {
+    null => t.problemSignedOut,
+    final eraseAt => t.problemSignedOutAfterDeletion(momentText(t, eraseAt)),
+  },
   SyncProblem.unreachable => t.problemUnreachable,
   SyncProblem.unsupportedProtocol => t.errorUnsupportedProtocol,
   SyncProblem.failed => t.errorSyncFailed,
@@ -370,15 +374,9 @@ class _AccountFormState extends State<AccountForm> {
         setState(() => _error = accountErrorText(t, e));
       }
     } catch (e) {
-      final refusedByServer = !register && e is WrongMasterPassword;
       if (!mounted) return;
-      setState(
-        () => _error = !refusedByServer
-            ? accountErrorText(t, e)
-            : widget.allowRegister
-            ? t.errorAccountPassword
-            : t.errorInvalidCredentials,
-      );
+      final hasOwnPassword = widget.allowRegister && _refused(e);
+      setState(() => _error = hasOwnPassword ? t.errorAccountPassword : accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -733,6 +731,7 @@ class _SignedInViewState extends State<_SignedInView> {
   bool _loading = true;
   bool _sent = false;
   bool _syncingNow = false;
+  bool _signingIn = false;
 
   SyncServices get s => widget.services;
 
@@ -826,6 +825,7 @@ class _SignedInViewState extends State<_SignedInView> {
     final typed = await askMasterPassword(context, title: t.signInButton, action: t.signInButton);
     if (typed == null || typed.isEmpty || !mounted) return;
     await _signedInAgain(
+      account,
       signInOrKeepAccount(
         context,
         s.accounts,
@@ -839,7 +839,6 @@ class _SignedInViewState extends State<_SignedInView> {
 
   Future<void> _keepAccount() async {
     final t = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final account = s.vault.account!;
     final typed = await askMasterPassword(
       context,
@@ -848,22 +847,20 @@ class _SignedInViewState extends State<_SignedInView> {
       action: t.keepAccount,
     );
     if (typed == null || typed.isEmpty || !mounted) return;
-    final kept = withSecondFactor(
-      context,
-      (code) => s.accounts.signIn(
-        address: account.server,
-        email: account.email,
-        password: typed,
-        deviceName: account.deviceName,
-        totpCode: code,
-        restore: true,
-      ),
-    );
     await _signedInAgain(
-      kept.then((pending) {
-        messenger.showSnackBar(SnackBar(content: Text(t.accountKept)));
-        return pending;
-      }),
+      account,
+      withSecondFactor(
+        context,
+        (code) => s.accounts.signIn(
+          address: account.server,
+          email: account.email,
+          password: typed,
+          deviceName: account.deviceName,
+          totpCode: code,
+          restore: true,
+        ),
+      ),
+      said: t.accountKept,
     );
   }
 
@@ -891,23 +888,32 @@ class _SignedInViewState extends State<_SignedInView> {
     await _loadDevices();
   }
 
-  Future<void> _signedInAgain(Future<PendingDevice?> signingIn) async {
+  Future<void> _signedInAgain(SyncAccount account, Future<PendingDevice?> signingIn, {String? said}) async {
     final t = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _signingIn = true);
     try {
       final pending = await signingIn;
-      if (pending != null) {
-        if (!mounted) return pending.abandon();
+      if (pending == null) await s.engine.sync();
+      if (said != null && s.engine.problem != SyncProblem.signedOut) {
+        messenger.showSnackBar(SnackBar(content: Text(said)));
+      }
+      if (pending == null) {
+        await _loadDevices();
+      } else if (mounted) {
         widget.onPending(pending);
       } else {
-        await s.engine.sync();
-        await _loadDevices();
+        pending.abandon();
       }
     } on DifferentVault catch (e) {
       if (e.choice != null) widget.onOtherVault(e.choice!);
     } catch (e) {
+      final reason = _refused(e) ? t.errorAccountRefused(account.email) : accountErrorText(t, e);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(accountErrorText(t, e))));
+        messenger.showSnackBar(SnackBar(content: Text(reason), duration: const Duration(seconds: 10)));
       }
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
     }
   }
 
@@ -924,7 +930,11 @@ class _SignedInViewState extends State<_SignedInView> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t.signOutOfSync)),
+          FilledButton(
+            key: const ValueKey('signOutConfirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t.signOutOfSync),
+          ),
         ],
       ),
     );
@@ -948,7 +958,7 @@ class _SignedInViewState extends State<_SignedInView> {
     final working = _syncingNow || (engine.running && synced == null && engine.problem == null);
     final problem = working ? null : syncProblemText(t, engine.problem, account);
     final waiting = s.vault.waitingChanges;
-    final ending = const {SyncProblem.deletionScheduled, SyncProblem.accountErased}.contains(engine.problem);
+    final ending = engine.problem == SyncProblem.deletionScheduled;
     final blocked = engine.problem == SyncProblem.twoFactorRequired;
     final details = engine.details;
     final devices = [
@@ -1023,17 +1033,11 @@ class _SignedInViewState extends State<_SignedInView> {
                 spacing: 12,
                 runSpacing: 8,
                 children: [
-                  if (engine.problem == SyncProblem.deletionScheduled)
+                  if (ending)
                     FilledButton(
                       key: const ValueKey('keepAccount'),
-                      onPressed: _keepAccount,
-                      child: Text(t.keepAccount),
-                    )
-                  else if (engine.problem == SyncProblem.accountErased)
-                    FilledButton(
-                      key: const ValueKey('disconnectAccount'),
-                      onPressed: () => s.accounts.forgetErasedAccount(account),
-                      child: Text(t.disconnectAccount),
+                      onPressed: _signingIn ? null : _keepAccount,
+                      child: Text(_signingIn ? t.working : t.keepAccount),
                     )
                   else if (blocked)
                     FilledButton(
@@ -1075,8 +1079,8 @@ class _SignedInViewState extends State<_SignedInView> {
                   if (engine.problem == SyncProblem.signedOut)
                     OutlinedButton(
                       key: const ValueKey('signInAgain'),
-                      onPressed: _signInAgain,
-                      child: Text(t.signInButton),
+                      onPressed: _signingIn ? null : _signInAgain,
+                      child: Text(_signingIn ? t.working : t.signInButton),
                     ),
                   if (engine.problem == SyncProblem.emailNotConfirmed)
                     OutlinedButton(
@@ -1141,16 +1145,15 @@ class _SignedInViewState extends State<_SignedInView> {
             },
           ),
         const SizedBox(height: 28),
-        if (engine.problem != SyncProblem.accountErased)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              key: const ValueKey('signOutOfSync'),
-              style: TextButton.styleFrom(foregroundColor: c.danger),
-              onPressed: _signOut,
-              child: Text(t.signOutOfSync),
-            ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            key: const ValueKey('signOutOfSync'),
+            style: TextButton.styleFrom(foregroundColor: c.danger),
+            onPressed: _signOut,
+            child: Text(t.signOutOfSync),
           ),
+        ),
       ],
     );
   }

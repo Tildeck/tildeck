@@ -70,6 +70,8 @@ class FakeSyncServer {
 
   bool get _twoFactorBlocks => totpRequired && !totpEnabled && !(totpDue?.isAfter(DateTime.now()) ?? false);
 
+  void expireToken(String deviceId) => tokens.remove(devices[deviceId]!['token']);
+
   void confirmEmail() {
     account!['email'] = pendingEmail;
     pendingEmail = null;
@@ -255,7 +257,7 @@ class FakeSyncServer {
     }
     if (request.method == 'POST' && (path == '/api/account/totp/confirm' || path == '/api/account/totp/disable')) {
       final confirming = path.endsWith('confirm');
-      if (confirming && totpEnabled) return _error(409, 'totp_not_enabled');
+      if (confirming == totpEnabled) return _error(409, 'totp_not_enabled');
       if (!confirming && totpRequired) return _error(409, 'totp_required_by_server');
       if (body['code'] != totpCode) return _error(401, 'invalid_totp');
       totpEnabled = confirming;
@@ -354,10 +356,7 @@ class FakeSyncServer {
     if (known != null && known['status'] == 'revoked') return _error(409, 'device_revoked');
     eraseAt = null;
     if (known == null || known['status'] != 'active') return _waitForApproval(body);
-    final holdsToken = authorization == 'Bearer ${known['token']}';
-    tokens.remove(known['token']);
-    if (!holdsToken) return _waitForApproval(body);
-    known['token'] = testSecret();
+    if (authorization != 'Bearer ${known['token']}') return _signInKnown(known, body);
     return _json({'status': 'active', 'signed_in': _signedIn(known)});
   }
 
@@ -367,10 +366,13 @@ class FakeSyncServer {
     if (eraseAt != null) return _scheduled();
     final known = devices[(body['device'] as Map<String, dynamic>)['id']];
     if (known != null && known['status'] == 'revoked') return _error(409, 'device_revoked');
-    if (known != null && known['status'] == 'active') {
-      return _json({'status': 'active', 'signed_in': _signedIn(known)});
-    }
-    return _waitForApproval(body);
+    return known != null && known['status'] == 'active' ? _signInKnown(known, body) : _waitForApproval(body);
+  }
+
+  http.Response _signInKnown(Map<String, dynamic> known, Map<String, dynamic> body) {
+    if (tokens.remove(known['token'])) return _waitForApproval(body);
+    known['token'] = testSecret();
+    return _json({'status': 'active', 'signed_in': _signedIn(known)});
   }
 
   http.Response _waitForApproval(Map<String, dynamic> body) {

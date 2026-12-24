@@ -88,6 +88,12 @@ void main() {
     return tester.widget<SelectableText>(keyed('recoveryKey')).data!;
   }
 
+  Future<void> keep(WidgetTester tester) async {
+    await tap(tester, 'keepAccount');
+    await type(tester, 'signInAgainPassword', password);
+    await tap(tester, 'masterPasswordContinue');
+  }
+
   testApp('a new recovery key is sent only after it was saved', (tester) async {
     final vault = await openAccount(tester);
     final before = server.account!['recovery_auth_key'];
@@ -240,16 +246,16 @@ void main() {
     expect(shown('syncNow'), isFalse);
 
     final id = vault.account!.deviceId;
-    await tap(tester, 'keepAccount');
-    await type(tester, 'signInAgainPassword', password);
-    await tap(tester, 'masterPasswordContinue');
+    await keep(tester);
     await tester.until(() => shown('syncNow') && shown('openDeleteAccount'), 'the kept account');
     expect(server.eraseAt, isNull);
     expect(vault.account!.deviceId, id);
     await leave(tester, vault);
   });
 
-  testApp('an erased account can be disconnected, and the vault stays', (tester) async {
+  testApp('after the deletion date a signed-out device can sign in again or leave, and the vault stays', (
+    tester,
+  ) async {
     final vault = await openAccount(tester);
     server
       ..account = null
@@ -261,12 +267,76 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(tester, 'openSync');
-    await tester.until(() => shown('disconnectAccount'), 'the erased account');
-    expect(find.text(t.signOutOfSync), findsNothing);
-    await tap(tester, 'disconnectAccount');
+    await tester.until(() => shown('signInAgain'), 'the signed-out state');
+    expect(find.textContaining('This account was set to be deleted on'), findsOneWidget);
+    await tap(tester, 'signInAgain');
+    await type(tester, 'signInAgainPassword', password);
+    await tap(tester, 'masterPasswordContinue');
+    await say(tester, t.errorAccountRefused(email));
+    await tap(tester, 'signOutOfSync');
+    await tap(tester, 'signOutConfirm');
     await tester.until(() => shown('syncAddress'), 'the sign-in form');
     expect(vault.account, isNull);
     expect(vault.hosts.single.name, 'Database');
+    await leave(tester, vault);
+  });
+
+  Future<Vault> openDeleted(WidgetTester tester) async {
+    final vault = (await tester.runAsync(() async {
+      final (a, _) = await registered();
+      await a.accounts.deleteAccount(password: password);
+      return a.handOver();
+    }))!;
+    await start(tester, vault);
+    await tap(tester, 'openSync');
+    return vault;
+  }
+
+  testApp('keeping the account asks for a right code, and survives a lost answer', (tester) async {
+    final vault = await openDeleted(tester);
+    server.totpEnabled = true;
+    await keep(tester);
+    await type(tester, 'totpCode', otherCode(server.totpCode));
+    await tap(tester, 'totpCodeContinue');
+    await say(tester, t.errorInvalidTotp);
+    expect(server.eraseAt, isNotNull);
+
+    server
+      ..totpEnabled = false
+      ..losesAnswersOf.add('/api/account/restore');
+    final answer = Completer<void>();
+    server.duringAnswer = () => answer.future;
+    await keep(tester);
+    expect(enabled(tester, 'keepAccount'), isFalse);
+    answer.complete();
+    server.duringAnswer = null;
+    await say(tester, t.errorUnreachable);
+    expect(server.eraseAt, isNull);
+
+    server.losesAnswersOf.clear();
+    await keep(tester);
+    await say(tester, t.accountKept);
+    await tester.until(() => shown('syncNow'), 'the kept account');
+    expect(vault.account!.eraseAt, isNull);
+    await leave(tester, vault);
+  });
+
+  testApp('a device signed out while the account was kept elsewhere is not told that it syncs again', (tester) async {
+    final vault = await openDeleted(tester);
+    server
+      ..eraseAt = null
+      ..expireToken(vault.account!.deviceId);
+    await keep(tester);
+    await tester.until(() => shown('signInAgain'), 'the signed-out state');
+    expect(find.text(t.accountKept), findsNothing);
+    await leave(tester, vault);
+  });
+
+  testApp('an address changed elsewhere is named when the server refuses the password', (tester) async {
+    final vault = await openDeleted(tester);
+    server.account!['email'] = 'new@example.test';
+    await keep(tester);
+    await say(tester, t.errorAccountRefused(email));
     await leave(tester, vault);
   });
 
