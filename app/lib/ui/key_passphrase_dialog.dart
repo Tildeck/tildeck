@@ -16,18 +16,42 @@ Future<String?> keyPassphraseFor(BuildContext context, Vault vault, KeyEntry key
 String? knownKeyPassphrase(Vault vault, KeyEntry key) =>
     KeyPassphrases.of(vault)[key] ?? (privateKeyIsProtected(key.privateKey) ? null : '');
 
-Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key, {bool save = false}) =>
-    showDialog<String>(
-      context: context,
-      builder: (_) => _KeyPassphraseDialog(vault: vault, keyEntry: key, save: save),
-    );
+Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key, {bool save = false}) async {
+  final typed = await askPassphraseOf(context, name: key.name, privateKey: key.privateKey, alwaysSaves: save);
+  if (typed == null) return null;
+  if (typed.save) {
+    final latest = vault.entry<KeyEntry>(key.id) ?? key;
+    await vault.put(KeyEntry.fromJson(key.id, {...latest.dataJson(), 'passphrase': typed.passphrase}));
+  } else {
+    KeyPassphrases.of(vault).remember(key.id, typed.passphrase);
+  }
+  return typed.passphrase;
+}
+
+Future<KeyUnlock?> askPassphraseOf(
+  BuildContext context, {
+  required String name,
+  required String privateKey,
+  bool alwaysSaves = false,
+  bool canSkip = false,
+}) => showDialog<KeyUnlock>(
+  context: context,
+  barrierDismissible: !canSkip,
+  builder: (_) => _KeyPassphraseDialog(name: name, privateKey: privateKey, alwaysSaves: alwaysSaves, canSkip: canSkip),
+);
 
 class _KeyPassphraseDialog extends StatefulWidget {
-  const _KeyPassphraseDialog({required this.vault, required this.keyEntry, required this.save});
+  const _KeyPassphraseDialog({
+    required this.name,
+    required this.privateKey,
+    required this.alwaysSaves,
+    required this.canSkip,
+  });
 
-  final Vault vault;
-  final KeyEntry keyEntry;
-  final bool save;
+  final String name;
+  final String privateKey;
+  final bool alwaysSaves;
+  final bool canSkip;
 
   @override
   State<_KeyPassphraseDialog> createState() => _KeyPassphraseDialogState();
@@ -35,7 +59,7 @@ class _KeyPassphraseDialog extends StatefulWidget {
 
 class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
   final _passphrase = TextEditingController();
-  late var _save = widget.save;
+  late var _save = widget.alwaysSaves || widget.canSkip;
   var _working = false;
   var _wrong = false;
 
@@ -49,9 +73,8 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
     final passphrase = _passphrase.text;
     if (passphrase.isEmpty || _working) return;
     setState(() => _working = true);
-    final key = widget.keyEntry;
     try {
-      await openPrivateKeyInBackground(key.privateKey, passphrase: passphrase);
+      await openPrivateKeyInBackground(widget.privateKey, passphrase: passphrase);
     } on PrivateKeyException {
       if (mounted) {
         setState(() {
@@ -61,13 +84,7 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
       }
       return;
     }
-    if (_save) {
-      final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
-      await widget.vault.put(KeyEntry.fromJson(key.id, {...latest.dataJson(), 'passphrase': passphrase}));
-    } else {
-      KeyPassphrases.of(widget.vault).remember(key.id, passphrase);
-    }
-    if (mounted) Navigator.pop(context, passphrase);
+    if (mounted) Navigator.pop(context, (passphrase: passphrase, save: _save));
   }
 
   @override
@@ -75,7 +92,7 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return AlertDialog(
-      title: Text(t.keyPassphraseTitle(widget.keyEntry.name)),
+      title: Text(t.keyPassphraseTitle(widget.name)),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -96,12 +113,15 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
                 errorText: _wrong ? t.keyPassphraseWrong : null,
               ),
             ),
-            if (!widget.save)
+            if (!widget.alwaysSaves)
               SwitchListTile(
                 key: const ValueKey('savePassphrase'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(t.savePassphrase),
-                subtitle: Text(t.askPassphraseOnce, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                subtitle: Text(
+                  widget.canSkip ? t.savePassphraseHelp : t.askPassphraseOnce,
+                  style: TextStyle(color: c.muted, fontSize: 12.5),
+                ),
                 value: _save,
                 onChanged: (v) => setState(() => _save = v),
               ),
@@ -109,7 +129,11 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: _working ? null : () => Navigator.pop(context), child: Text(t.cancel)),
+        TextButton(
+          key: const ValueKey('noKeyPassphrase'),
+          onPressed: _working ? null : () => Navigator.pop(context),
+          child: Text(widget.canSkip ? t.importSkipKey : t.cancel),
+        ),
         FilledButton(
           key: const ValueKey('useKeyPassphrase'),
           onPressed: _working ? null : _open,

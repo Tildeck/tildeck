@@ -1,13 +1,12 @@
-import 'package:dartssh2/dartssh2.dart' show OpenSSHKeyPair;
-
-import '../ssh/keys.dart';
 import '../ssh/known_hosts_file.dart';
 import '../ssh/private_keys.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
 import 'host_settings.dart';
 import 'imported_host.dart';
+import 'key_passphrases.dart';
 import 'models.dart';
+import 'new_key.dart';
 import 'vault.dart';
 
 class ImportResult {
@@ -66,6 +65,10 @@ Iterable<ServerAddress> _servers(Vault vault, ImportFound found) => {
   for (final h in vault.hosts) (host: h.host, port: portOf(vault, h)),
 };
 
+typedef UnlockKey = Future<KeyUnlock?> Function(String name, String privateKey);
+
+Future<KeyUnlock?> _noPassphrase(String name, String privateKey) async => null;
+
 Future<ImportResult> importFound(
   Vault vault,
   ImportFound found, {
@@ -75,10 +78,18 @@ Future<ImportResult> importFound(
   bool passwords = false,
   required Future<String?> Function(String path) readKeyFile,
   required String defaultUser,
+  UnlockKey unlockKey = _noPassphrase,
 }) async {
-  final import = _Import(vault, found, passwords: passwords, readKeyFile: readKeyFile, defaultUser: defaultUser);
+  final import = _Import(
+    vault,
+    found,
+    passwords: passwords,
+    readKeyFile: readKeyFile,
+    defaultUser: defaultUser,
+    unlockKey: unlockKey,
+  );
   for (final key in found.keys) {
-    if (keys.contains(key.name)) import.addKey(key.name, key.text);
+    if (keys.contains(key.name)) await import.addKey(key.name, key.text);
   }
   final chosen = [
     for (final host in found.hosts)
@@ -87,19 +98,29 @@ Future<ImportResult> importFound(
   await import.addHosts(chosen);
   if (serverKeys) import.addServerKeys();
   import.result.unusable.addAll(found.unusable);
-  await vault.putAll(import.entries);
+  await vault.putAllOrNone(import.entries);
+  import.passphrasesNotSaved.forEach(KeyPassphrases.of(vault).remember);
   return import.result;
 }
 
 class _Import {
-  _Import(this.vault, this.found, {required this.passwords, required this.readKeyFile, required this.defaultUser});
+  _Import(
+    this.vault,
+    this.found, {
+    required this.passwords,
+    required this.readKeyFile,
+    required this.defaultUser,
+    required this.unlockKey,
+  });
 
   final Vault vault;
   final ImportFound found;
   final bool passwords;
   final Future<String?> Function(String path) readKeyFile;
   final String defaultUser;
+  final UnlockKey unlockKey;
 
+  final passphrasesNotSaved = <String, String>{};
   final entries = <VaultEntry>[];
   final result = ImportResult();
   final _added = DateTime.now();
@@ -110,35 +131,44 @@ class _Import {
 
   Iterable<T> _all<T extends VaultEntry>(Iterable<T> saved) => saved.followedBy(entries.whereType<T>());
 
-  String? addKey(String name, String file) {
-    final OpenSSHKeyPair pair;
+  Future<String?> addKey(String name, String file) async {
+    KeyUnlock? unlock;
+    if (_needsPassphrase(file)) unlock = await unlockKey(name, file);
+    final KeyEntry entry;
     try {
-      pair = openPrivateKey(file);
+      entry = await newKeyEntry(
+        vault,
+        name: name,
+        pem: file,
+        passphrase: unlock?.passphrase ?? '',
+        savePassphrase: unlock?.save ?? true,
+      );
     } on PrivateKeyException {
       result.unusable.add((name: name, issue: ImportIssue.keyUnreadable));
       return null;
     }
-    final info = KeyInfo.of(pair, comment: name);
-    final same = _all(vault.keys).where((k) => k.fingerprint == info.fingerprint).firstOrNull;
+    final same = _all(vault.keys).where((k) => k.fingerprint == entry.fingerprint).firstOrNull;
     if (same != null) return same.id;
-    final entry = KeyEntry(
-      id: vault.newId(),
-      name: name,
-      privateKey: pair.toPem(),
-      keyType: info.type,
-      fingerprint: info.fingerprint,
-      publicKey: info.publicKey,
-    );
+    if (unlock != null && !unlock.save) passphrasesNotSaved[entry.id] = unlock.passphrase;
     entries.add(entry);
     result.keys.add(name);
     return entry.id;
+  }
+
+  static bool _needsPassphrase(String file) {
+    try {
+      openPrivateKey(file);
+    } on PrivateKeyException catch (e) {
+      return e.problem == PrivateKeyProblem.passphraseNeeded;
+    }
+    return false;
   }
 
   Future<String?> _keyIn(String path) async {
     if (_keyIds.containsKey(path)) return _keyIds[path];
     final text = await readKeyFile(path);
     if (text == null) result.unusable.add((name: path, issue: ImportIssue.keyFileMissing));
-    return _keyIds[path] = text == null ? null : addKey(path.split(RegExp(r'[\\/]')).last, text);
+    return _keyIds[path] = text == null ? null : await addKey(path.split(RegExp(r'[\\/]')).last, text);
   }
 
   Future<void> addHosts(List<ImportedHost> chosen) async {
@@ -163,7 +193,7 @@ class _Import {
       final id = await _keyIn(path);
       keyId ??= id;
     }
-    final jumps = [for (final hop in host.jumps) await _jumpHost(hop)];
+    final jumps = [for (final hop in host.jumps) await _jumpHost(hop, keyFile: host.jumpKeyFile)];
     entries.add(
       HostEntry(
         id: id,
@@ -181,6 +211,7 @@ class _Import {
         group: host.group,
         tags: host.tags,
         protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
+        agentForwarding: host.agentForwarding,
         createdAt: _added,
       ),
     );
@@ -204,7 +235,7 @@ class _Import {
 
   static final _hop = RegExp(r'^(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
 
-  Future<String> _jumpHost(String hop) async {
+  Future<String> _jumpHost(String hop, {String? keyFile}) async {
     final written = _byAlias.containsKey(hop) ? null : _hop.firstMatch(hop.replaceFirst('ssh://', ''));
     final user = written?[1];
     final name = written?[2] ?? written?[3] ?? written?[4] ?? hop;
@@ -216,7 +247,7 @@ class _Import {
       user: user ?? known?.user,
       port: port ?? known?.port,
       password: known?.password,
-      identityFiles: known?.identityFiles ?? const [],
+      identityFiles: known?.identityFiles ?? [?keyFile],
       jumps: known?.jumps ?? const [],
       proxy: known?.proxy,
       group: known?.group ?? '',

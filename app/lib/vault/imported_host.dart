@@ -13,11 +13,13 @@ class ImportedHost {
     this.password,
     this.identityFiles = const [],
     this.jumps = const [],
+    this.jumpKeyFile,
     this.proxy,
     this.forwards = const [],
     this.group = '',
     this.tags = const [],
     this.telnet = false,
+    this.agentForwarding = false,
   });
 
   final String alias;
@@ -27,11 +29,13 @@ class ImportedHost {
   final String? password;
   final List<String> identityFiles;
   final List<String> jumps;
+  final String? jumpKeyFile;
   final ProxyConfig? proxy;
   final List<ImportedForward> forwards;
   final String group;
   final List<String> tags;
   final bool telnet;
+  final bool agentForwarding;
 
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);
@@ -49,6 +53,8 @@ enum ImportIssue {
   keyUnreadable,
   sessionKind,
   proxyKind,
+  passwordLeftOut,
+  sameName,
   tunnel,
   includeMissing,
   hiddenServerNames,
@@ -75,6 +81,24 @@ class ImportFound {
   final KnownHostsFile? knownHosts;
   final List<Unusable> unusable;
   final bool passwordProtected;
+
+  static ImportFound all(List<ImportFound> parts) {
+    if (parts.length == 1) return parts.single;
+    final hosts = <String, ImportedHost>{};
+    final sameName = <Unusable>[];
+    for (final host in parts.expand((part) => part.hosts)) {
+      if (hosts.putIfAbsent(host.alias, () => host) != host) {
+        sameName.add((name: host.alias, issue: ImportIssue.sameName));
+      }
+    }
+    return ImportFound(
+      hosts: hosts.values.toList(),
+      keys: [for (final part in parts) ...part.keys],
+      knownHosts: KnownHostsFile.all([for (final part in parts) ?part.knownHosts]),
+      unusable: [for (final part in parts) ...part.unusable, ...sameName],
+      passwordProtected: parts.any((part) => part.passwordProtected),
+    );
+  }
 
   bool get hasPasswords => hosts.any((h) => h.password != null || h.proxy?.password != null);
 }

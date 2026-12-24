@@ -33,17 +33,59 @@ ImportFound parseMobaXterm(String text) {
       unusable.add((name: name, issue: ImportIssue.sessionKind));
       continue;
     }
-    final user = fields.length > 2 ? fields[2].trim() : '';
+    String? field(int at) => switch (at < fields.length ? _plain(fields[at].trim()) : '') {
+      '' => null,
+      final value => value,
+    };
+    final alias = names.of(name);
+    final secure = type == ssh;
+    final (jumps, readable) = secure ? _gateways(field(7), field(8), field(9)) : (const <String>[], true);
+    if (secure && (!readable || field(19) != null)) unusable.add((name: alias, issue: ImportIssue.proxyKind));
     hosts.add(
       ImportedHost(
-        alias: names.of(name),
+        alias: alias,
         hostName: host,
-        user: user.isEmpty ? null : user,
-        port: fields.length > 1 ? int.tryParse(fields[1].trim()) : null,
+        user: field(2),
+        port: int.tryParse(field(1) ?? ''),
+        identityFiles: [if (secure) ?_keyPath(field(13))],
+        jumps: jumps,
+        jumpKeyFile: secure ? _keyPath(field(14)) : null,
         group: folder,
         telnet: type == telnet,
       ),
     );
   }
   return ImportFound(hosts: hosts, unusable: unusable);
+}
+
+String _plain(String field) => field
+    .replaceAll('__PERCENT__', '%')
+    .replaceAll('__DIEZE__', '#')
+    .replaceAll('__PTVIRG__', ';')
+    .replaceAll('__DBLQUO__', '"')
+    .replaceAll('__PIPE__', '|');
+
+String? _keyPath(String? field) {
+  const folders = {'_ProfileDir_': '~', '_MyDocuments_': r'~\Documents', '_DesktopDir_': r'~\Desktop'};
+  var path = field;
+  for (final MapEntry(key: name, value: folder) in folders.entries) {
+    path = path?.replaceFirst(name, folder);
+  }
+  return path;
+}
+
+(List<String>, bool) _gateways(String? hosts, String? ports, String? users) {
+  if (hosts == null) return (const [], true);
+  final names = hosts.split('|');
+  final portOf = (ports ?? '').split('|'), userOf = (users ?? '').split('|');
+  final hops = <String>[];
+  for (final (i, name) in names.indexed) {
+    final host = name.trim();
+    if (host.isEmpty || host.contains(RegExp(r'[\s@/\\]'))) return (const [], false);
+    final user = i < userOf.length ? userOf[i].trim() : '';
+    final port = i < portOf.length ? int.tryParse(portOf[i].trim()) : null;
+    final address = host.contains(':') ? '[$host]' : host;
+    hops.add('${user.isEmpty ? '' : '$user@'}$address${port == null || port == 22 ? '' : ':$port'}');
+  }
+  return (hops, true);
 }

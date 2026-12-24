@@ -18,7 +18,7 @@ final sessions = [
   r'SubRep=Production\Web',
   r'ImgNum=41',
   r'web01=#109#0%web01.example.com%22%deploy%%-1%-1%%%22%%0%0%0%_ProfileDir_\.ssh\id_ed25519%%-1%0%0%0%%1080%%0%0%1#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%-1%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1#0# #-1',
-  r'web02=#109#0%web02.example.com%2222%%%-1%-1%%%22%%0%0%0%%%-1%0%0%0%%1080%%0%0%1#MobaFont%10#0# #-1',
+  r'web02=#109#0%web02.example.com%2222%%%-1%-1%%gate1.example.com__PIPE__gate2.example.com%22__PIPE__2200%jump__PIPE__%0%0%0%%%-1%0%0%0%%1080%%0%0%1#MobaFont%10#0# #-1',
   r'Desktop=#91#4%10.0.0.9%3389%%-1%0%0%0%-1%0%0%-1#MobaFont%10#0# #-1',
   r'',
   r'[Bookmarks_2]',
@@ -52,7 +52,9 @@ void main() {
       reason: 'no RDP; the same name twice gets a number',
     );
     expect(found.unusable, [(name: 'Desktop', issue: ImportIssue.sessionKind)]);
-    expect(hosts.every((h) => h.identityFiles.isEmpty), isTrue, reason: "MobaXterm's key paths are its own");
+    expect(hosts[1].identityFiles, [r'~\.ssh\id_ed25519'], reason: "MobaXterm's own name for the profile folder");
+    expect(hosts[2].jumps, ['jump@gate1.example.com', 'gate2.example.com:2200']);
+    expect([...hosts[0].identityFiles, ...hosts[1].jumps, ...hosts[3].jumps], isEmpty);
   });
 
   test('a MobaXterm backup is read from its zip or as plain text; one with a password is refused', () async {

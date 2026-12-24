@@ -12,8 +12,10 @@ import 'package:tildeck/ui/import_hosts.dart';
 import 'package:tildeck/vault/host_import.dart';
 import 'package:tildeck/vault/import_source.dart';
 import 'package:tildeck/vault/imported_host.dart';
+import 'package:tildeck/vault/key_passphrases.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'generated_keys.dart';
 import 'hosts_support.dart';
@@ -263,6 +265,57 @@ void main() {
     expect(found.knownHosts, isNotNull);
   });
 
+  test('a host without a key file is linked to the first default key of this computer', () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    final vault = await newVault([]);
+    void write(String path, String text) => File('${home.path}/.ssh/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    write('config', 'Host web\n  ForwardAgent yes\n');
+    for (final name in ['id_ecdsa', 'id_ed25519']) {
+      write(name, await generateKey(KeyKind.ed25519, vault.crypto.sodium, name));
+    }
+    final source = ImportSource(files: FakeFiles(), environment: {'HOME': home.path, 'USER': 'me'});
+    final found = (await source.readComputer())!;
+    expect(found.keys.map((k) => k.name), ['id_ecdsa', 'id_ed25519']);
+    final result = await importAll(vault, found, readKeyFile: source.readKeyFile);
+    expect(result.keys, ['id_ecdsa', 'id_ed25519'], reason: 'each key once');
+    final web = vault.hosts.single;
+    expect((vault.entry<KeyEntry>(web.keyId)!.name, web.agentForwarding), ('id_ecdsa', true));
+  });
+
+  test('a protected key is asked about once, and is kept with or without its passphrase', () async {
+    final vault = await newVault([]);
+    final passphrase = testSecret();
+    final pem = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'k', passphrase: passphrase);
+    for (final save in [true, false]) {
+      final asked = <String>[];
+      final vault = await newVault([]);
+      await importFound(
+        vault,
+        ImportFound(
+          hosts: [
+            for (final alias in ['a', 'b']) ImportedHost(alias: alias, identityFiles: const ['~/.ssh/id_rsa']),
+          ],
+        ),
+        hosts: {'a', 'b'},
+        keys: {},
+        readKeyFile: (_) async => pem,
+        defaultUser: 'me',
+        unlockKey: (name, _) async {
+          asked.add(name);
+          return (passphrase: passphrase, save: save);
+        },
+      );
+      expect(asked, ['id_rsa']);
+      final key = vault.keys.single;
+      expect(vault.hosts.map((host) => host.keyId).toSet(), {key.id});
+      expect(key.passphrase == (save ? passphrase : null), isTrue);
+      expect(KeyPassphrases.of(vault)[key] == passphrase, isTrue, reason: 'not asked again until the vault locks');
+    }
+  });
+
   test('a configuration never makes the computer read from a network share its author chose', () async {
     final home = await Directory.systemTemp.createTemp('tildeck-home');
     addTearDown(() => home.delete(recursive: true));
@@ -371,6 +424,73 @@ void main() {
     await tester.tapKey('importPasswords');
     await tester.tapKey('importHostsConfirm');
     expect(vault.hosts.single.password == password, isTrue);
+  });
+
+  testWidgets('a write that fails during an import says so, and trying again adds everything', (tester) async {
+    tester.window(const Size(1200, 1600));
+    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-full')))!;
+    addTearDown(() => dir.delete(recursive: true));
+    final vault = (await tester.runAsync(() async {
+      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await vault.load();
+      await vault.create(testSecret());
+      return vault;
+    }))!;
+    final source = ImportSource(
+      files: FakeFiles(picked: fileOf('hosts.csv', 'name,host\nweb,web.test\ndb,db.test\n')),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tap(byKey('importPickFile'));
+    await appears(tester, 'import-web');
+    final fullDisk = Directory('${dir.path}/vault.json.$pid.tmp')..createSync();
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importProblem');
+    expect(vault.hosts, isEmpty, reason: 'nothing that is not on the disk is shown as saved');
+    expect(find.text('Already saved'), findsNothing);
+    fullDisk.deleteSync();
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
+    expect(find.text('2 hosts added'), findsOneWidget);
+    expect(vault.hosts, hasLength(2));
+  });
+
+  testWidgets('a protected key is unlocked on the import page, and stays out when that is refused', (tester) async {
+    tester.window(const Size(1200, 1600));
+    final vault = await tester.vaultWith([]);
+    final passphrase = testSecret();
+    final pem = (await tester.runAsync(
+      () => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'k', passphrase: passphrase),
+    ))!;
+    final source = ImportSource(
+      files: FakeFiles(picked: fileOf('work', pem)),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tap(byKey('importPickFile'));
+    await appears(tester, 'importKey-work');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'askKeyPassphrase');
+    await tester.type('askKeyPassphrase', passphrase);
+    await tester.tap(byKey('useKeyPassphrase'));
+    await appears(tester, 'importResult');
+    expect(vault.keys.single.name, 'work');
+    expect(vault.keys.single.passphrase == passphrase, isTrue);
+
+    await tester.tapKey('importDone');
+    await tester.runAsync(() => vault.delete(vault.keys.single.id));
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tap(byKey('importPickFile'));
+    await appears(tester, 'importKey-work');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'noKeyPassphrase');
+    await tester.tap(byKey('noKeyPassphrase'));
+    await appears(tester, 'importResult');
+    expect(vault.keys, isEmpty);
+    expect(find.text('work'), findsOneWidget, reason: 'named as left out');
   });
 
   testWidgets('without a folder of its own the phone starts with choosing a file', (tester) async {

@@ -1,17 +1,23 @@
+import 'dart:io' show FileSystemException;
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ssh/known_hosts_file.dart';
+import '../ssh/local_files.dart';
 import '../theme.dart';
 import '../vault/ansible_export.dart';
 import '../vault/host_csv.dart';
 import '../vault/host_import.dart';
 import '../vault/import_source.dart';
 import '../vault/imported_host.dart';
+import '../vault/key_passphrases.dart';
 import '../vault/vault.dart';
 import 'cloud_accounts.dart';
 import 'discovery_page.dart';
+import 'file_drop.dart';
 import 'form_section.dart';
+import 'key_passphrase_dialog.dart';
 import 'page_or_dialog.dart';
 
 Future<ImportResult?> showImportHosts(
@@ -20,7 +26,7 @@ Future<ImportResult?> showImportHosts(
   ImportSource source = const ImportSource(),
 }) => showPageOrDialog(context, ({required asDialog}) => _ImportPage(vault: vault, source: source, asDialog: asDialog));
 
-enum _From { computer, file, putty }
+enum _From { computer, file, putty, dropped }
 
 class _ImportPage extends StatefulWidget {
   const _ImportPage({required this.vault, required this.source, required this.asDialog});
@@ -43,6 +49,8 @@ class _ImportPageState extends State<_ImportPage> {
   var _withPasswords = false;
   var _busy = false;
   String? _saved;
+  String? _problem;
+  final _unlocked = <String, KeyUnlock>{};
   ImportResult? _result;
 
   @override
@@ -51,15 +59,25 @@ class _ImportPageState extends State<_ImportPage> {
     if (widget.source.computerOffered) _read(_From.computer);
   }
 
-  Future<void> _read(_From from) async {
-    setState(() => _busy = true);
+  Future<ImportFound> _readDropped(List<String> paths) async =>
+      ImportFound.all([for (final path in paths) await widget.source.readFile(await droppedFile(path))]);
+
+  Future<void> _read(_From from, {List<String> dropped = const []}) async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
     ImportFound? found;
     try {
       found = await switch (from) {
         _From.computer => widget.source.readComputer(),
         _From.file => widget.source.pickFile(),
         _From.putty => widget.source.readPuttySessions(),
+        _From.dropped => _readDropped(dropped),
       };
+    } on Exception {
+      if (mounted) setState(() => _problem = AppLocalizations.of(context).importNotRead);
+      return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -85,8 +103,21 @@ class _ImportPageState extends State<_ImportPage> {
   bool get _canImport =>
       _chosenHosts.isNotEmpty || _chosenKeys.isNotEmpty || (_withServerKeys && _serverKeys.isNotEmpty);
 
+  Future<KeyUnlock?> _unlockKey(String name, String privateKey) async {
+    if (_unlocked[privateKey] case final unlocked?) return unlocked;
+    if (!mounted) return null;
+    setState(() => _busy = false);
+    final unlock = await askPassphraseOf(context, name: name, privateKey: privateKey, canSkip: true);
+    if (mounted) setState(() => _busy = true);
+    if (unlock != null) _unlocked[privateKey] = unlock;
+    return unlock;
+  }
+
   Future<void> _import() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
     try {
       final result = await importFound(
         widget.vault,
@@ -97,8 +128,11 @@ class _ImportPageState extends State<_ImportPage> {
         passwords: _withPasswords,
         readKeyFile: widget.source.readKeyFile,
         defaultUser: widget.source.defaultUser,
+        unlockKey: _unlockKey,
       );
       if (mounted) setState(() => _result = result);
+    } on FileSystemException {
+      if (mounted) setState(() => _problem = AppLocalizations.of(context).importNotSaved);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -110,10 +144,13 @@ class _ImportPageState extends State<_ImportPage> {
   }
 
   Future<void> _saveFile(String name, String text, String Function(String path) saved) async {
-    final file = await widget.source.files.downloadTarget(name);
-    await file.writeAsString(text, flush: true);
-    final kept = await widget.source.files.keep(file, name);
-    if (mounted && kept != null) setState(() => _saved = saved(kept));
+    setState(() => _problem = _saved = null);
+    try {
+      final kept = await saveTextFile(widget.source.files, name, text);
+      if (mounted && kept != null) setState(() => _saved = saved(kept));
+    } on Exception {
+      if (mounted) setState(() => _problem = AppLocalizations.of(context).fileNotSaved);
+    }
   }
 
   void _openInstead(Future<void> Function(BuildContext context, Vault vault) open) {
@@ -138,28 +175,43 @@ class _ImportPageState extends State<_ImportPage> {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        children: result == null ? _choices(context, t) : [_ImportReport(result)],
-      ),
-      bottomNavigationBar: FormFooter(
-        children: [
-          if (result != null)
-            FilledButton(
-              key: const ValueKey('importDone'),
-              onPressed: () => Navigator.pop(context, result),
-              child: Text(t.done),
+      body: result == null
+          ? FileDrop(
+              label: t.dropToImport,
+              onDropped: (paths) {
+                if (!_busy && paths.isNotEmpty) _read(_From.dropped, dropped: paths);
+              },
+              child: _page(_choices(context, t)),
             )
-          else
-            FilledButton(
-              key: const ValueKey('importHostsConfirm'),
-              onPressed: _busy || !_canImport ? null : _import,
-              child: Text(_chosenHosts.isEmpty ? t.importAction : t.importCount(_chosenHosts.length)),
-            ),
+          : _page([_ImportReport(result)]),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_problem case final problem?) _Problem(problem),
+          FormFooter(
+            children: [
+              if (result != null)
+                FilledButton(
+                  key: const ValueKey('importDone'),
+                  onPressed: () => Navigator.pop(context, result),
+                  child: Text(t.done),
+                )
+              else
+                FilledButton(
+                  key: const ValueKey('importHostsConfirm'),
+                  onPressed: _busy || !_canImport ? null : _import,
+                  child: Text(_chosenHosts.isEmpty ? t.importAction : t.importCount(_chosenHosts.length)),
+                ),
+            ],
+          ),
         ],
       ),
     );
   }
+
+  Widget _page(List<Widget> children) =>
+      ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: children);
 
   List<Widget> _choices(BuildContext context, AppLocalizations t) {
     final c = context.colors;
@@ -370,6 +422,30 @@ class _ImportPageState extends State<_ImportPage> {
   }
 }
 
+class _Problem extends StatelessWidget {
+  const _Problem(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      key: const ValueKey('importProblem'),
+      color: Color.alphaBlend(c.danger.withValues(alpha: 0.1), c.surface),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
+        ],
+      ),
+    );
+  }
+}
+
 class _ImportReport extends StatelessWidget {
   const _ImportReport(this.result);
 
@@ -445,6 +521,8 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.keyUnreadable => t.importKeyUnreadable,
     ImportIssue.sessionKind => t.importSessionKind,
     ImportIssue.proxyKind => t.importProxyKind,
+    ImportIssue.passwordLeftOut => t.importPasswordLeftOut,
+    ImportIssue.sameName => t.importSameName,
     ImportIssue.tunnel => t.importTunnel,
     ImportIssue.includeMissing => t.importIncludeMissing,
     ImportIssue.hiddenServerNames => t.importHiddenNames,
