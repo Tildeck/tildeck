@@ -6,12 +6,11 @@ change is exactly the next version of its record and stamps it with the
 next revision of the account, which is the cursor clients pull from.
 """
 
-from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import accounts, clock
@@ -102,15 +101,34 @@ def _stored(r: Record) -> StoredRecord:
     return StoredRecord(id=r.id, version=r.version, deleted=r.deleted, nonce=r.nonce, ct=r.ct, revision=r.revision)
 
 
-def _first_page(waiting: Sequence[tuple[str, int]]) -> list[str]:
-    """The records of one answer: as many as fit in PULL_LIMIT and PULL_BYTES, and always at least one."""
-    ids, size = [], 0
-    for record_id, record_size in waiting[:PULL_LIMIT]:
-        size += record_size
-        if ids and size > PULL_BYTES:
-            break
-        ids.append(record_id)
-    return ids
+async def _page_and_whether_more_wait(session: AsyncSession, account_id: str, since: int) -> tuple[list[Record], bool]:
+    size = func.coalesce(func.octet_length(Record.ct), 0).label("size")
+    waiting = (
+        select(Record.id, Record.revision, size)
+        .where(Record.account_id == account_id, Record.revision > since)
+        .order_by(Record.revision)
+        .limit(PULL_LIMIT + 1)
+        .subquery()
+    )
+    measured = select(
+        waiting.c.id,
+        func.row_number().over(order_by=waiting.c.revision).label("place"),
+        func.sum(waiting.c.size).over(order_by=waiting.c.revision).label("size_so_far"),
+        func.count().over().label("total"),
+    ).subquery()
+    rows = (
+        await session.execute(
+            select(Record, measured.c.total)
+            .join(measured, measured.c.id == Record.id)
+            .where(
+                Record.account_id == account_id,
+                measured.c.place <= PULL_LIMIT,
+                or_(measured.c.place == 1, measured.c.size_so_far <= PULL_BYTES),
+            )
+            .order_by(Record.revision)
+        )
+    ).all()
+    return [record for record, _ in rows], bool(rows) and len(rows) < rows[0].total
 
 
 def _verified(caller: Caller) -> None:
@@ -132,22 +150,7 @@ async def pull(
     """Every record, tombstones included, stored after revision `since`, in
     revision order."""
     _verified(caller)
-    waiting = (
-        await session.execute(
-            select(Record.id, func.coalesce(func.octet_length(Record.ct), 0))
-            .where(Record.account_id == caller.account.id, Record.revision > since)
-            .order_by(Record.revision)
-            .limit(PULL_LIMIT + 1)
-        )
-    ).all()
-    ids = _first_page(waiting)
-    more = len(ids) < len(waiting)
-    page = (
-        await session.scalars(
-            select(Record).where(Record.account_id == caller.account.id, Record.id.in_(ids)).order_by(Record.revision)
-        )
-    ).all()
-    # With nothing new, the cursor moves to the account's latest revision.
+    page, more = await _page_and_whether_more_wait(session, caller.account.id, since)
     cursor = page[-1].revision if page else max(since, caller.account.revision)
     return PullResponse(records=[_stored(r) for r in page], revision=cursor, more=more)
 
