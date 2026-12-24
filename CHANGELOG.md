@@ -87,7 +87,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
-- The sync server refuses to start when an environment variable holds a value its setting does not accept, and names the variable, instead of using it.
+- The sync server refuses to start when an environment variable holds a value its setting does not accept, or a password that is still a placeholder, and names the variable, instead of using it.
 - Clients with IPv6 addresses are counted per /64 network in the sign-in limits, so one client cannot get around them by changing its address.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
@@ -101,6 +101,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Signing out the other devices, changing the password, or using the recovery key can no longer be undone by an approval of a new device sent at the same moment.
 - Two registrations with the same address at the same moment: the second is told that the address is taken instead of getting a server error.
 - The admin panel in Hebrew shows dates and sizes in the right order.
+- Emptying a setting in the admin panel returns it to its default and shows that default, instead of an empty field.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
