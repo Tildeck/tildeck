@@ -493,6 +493,64 @@ void main() {
       expect(shell.commands, ['git status']);
     });
 
+    Future<void> hold(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.tab,
+      LogicalKeyboardKey.arrowRight,
+    ]) {
+      testWidgets('a held ${key.keyLabel} only inserts, until it is pressed again', (tester) async {
+        final shell = await typing(tester, 'git');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        shell.forget();
+        await hold(tester, key);
+        expect(shell.sent, ' push --tags');
+        await tester.sendKeyUpEvent(key);
+        await press(tester, key);
+        expect(shell.sent, isNot(' push --tags'));
+      });
+    }
+
+    testWidgets('a held Escape only hides them', (tester) async {
+      final shell = await typing(tester, 'git');
+      await hold(tester, LogicalKeyboardKey.escape);
+      expect(shell.sent, 'git');
+    });
+
+    testWidgets('a held Enter does not answer the question about the lines of a snippet', (tester) async {
+      const deploy = SnippetEntry(id: 's', name: 'Deploy the site', command: 'cd /srv\ngit pull\n');
+      final shell = await typing(tester, 'site', snippets: [deploy]);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await hold(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, isEmpty);
+      expect(find.text('Run 2 lines?'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.commands, ['cd /srv']);
+    });
+
+    testWidgets('Enter works at once after its release was missed while the terminal was gone', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpWidget(const SizedBox());
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await showPanel(tester, shell);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git push --tags']);
+    });
+
     testWidgets('Enter runs what was typed while nothing is marked', (tester) async {
       final shell = await typing(tester, 'git');
       await press(tester, LogicalKeyboardKey.enter);

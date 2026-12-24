@@ -459,8 +459,22 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         ? _markShortcut(key)
         : _suggestionShortcut(key);
     if (run == null) return KeyEventResult.ignored;
+    final marks = key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp;
+    if (!marks) _takeRepeats(event.physicalKey);
     run();
     return KeyEventResult.handled;
+  }
+
+  static void _takeRepeats(PhysicalKeyboardKey held) {
+    final focus = FocusManager.instance;
+    KeyEventResult take(KeyEvent event) {
+      if (event.physicalKey != held) return KeyEventResult.ignored;
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      focus.removeEarlyKeyEventHandler(take);
+      return KeyEventResult.ignored;
+    }
+
+    focus.addEarlyKeyEventHandler(take);
   }
 
   VoidCallback? _actionOf(AppCommand command) => switch (command) {

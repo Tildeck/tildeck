@@ -101,6 +101,20 @@ void main() {
       expect(shell.connector.last('alpha.test').typed, endsWith('first\rlast'));
     });
 
+    testWidgets('of several lines asks first also where a paste arrives as one', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      final alpha = shell.connector.last('alpha.test')..send('\x1b[?2004h');
+      await shell.settle();
+      await share(shell, 'first\nlast');
+      await shell.tap('shareTo-0');
+      expect(alpha.typed, isNot(contains('first')));
+      expect(find.text('Paste 2 lines?'), findsOneWidget);
+      expect(find.textContaining('runs as soon as it arrives'), findsNothing);
+      await shell.tap('confirmLines');
+      expect(alpha.typed, endsWith('\x1b[200~first\rlast\x1b[201~'));
+    });
+
     testWidgets('that holds nothing a terminal can take says so', (tester) async {
       final shell = await Shell.start(tester, size: const Size(360, 740));
       await open(shell, 'alpha');

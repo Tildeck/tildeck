@@ -8,10 +8,10 @@ String withoutFinalLineBreak(String text) => text.replaceFirst(RegExp(r'(\r\n|\r
 
 List<String> linesOf(String text) => withoutFinalLineBreak(text).split(RegExp(r'\r\n|\r|\n'));
 
-Future<bool> confirmLines(BuildContext context, String text, {String? title, String? action}) async =>
+Future<bool> confirmLines(BuildContext context, String text, {String? title, String? action, bool runs = true}) async =>
     await showDialog<bool>(
       context: context,
-      builder: (_) => _LinesDialog(lines: linesOf(text), title: title, action: action),
+      builder: (_) => _LinesDialog(lines: linesOf(text), title: title, action: action, runs: runs),
     ) ??
     false;
 
@@ -23,11 +23,12 @@ Future<bool> confirmSnippetLines(BuildContext context, TerminalSession session, 
 }
 
 class _LinesDialog extends StatelessWidget {
-  const _LinesDialog({required this.lines, this.title, this.action});
+  const _LinesDialog({required this.lines, this.title, this.action, required this.runs});
 
   final List<String> lines;
   final String? title;
   final String? action;
+  final bool runs;
 
   static const _shownLines = 200;
 
@@ -43,8 +44,7 @@ class _LinesDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(t.pasteLinesBody, style: TextStyle(color: c.muted)),
-            const SizedBox(height: 12),
+            if (runs) ...[Text(t.pasteLinesBody, style: TextStyle(color: c.muted)), const SizedBox(height: 12)],
             Flexible(
               child: Container(
                 constraints: const BoxConstraints(maxHeight: 240),

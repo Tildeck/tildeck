@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -79,6 +80,25 @@ class FakeReleases extends http.BaseClient {
           ..followRedirects = request.followRedirects
           ..headers.addAll(request.headers);
     return _wire.send(wired);
+  }
+}
+
+class _LateInstaller extends UpdateInstaller {
+  _LateInstaller({required super.folder, required super.client, required super.launch});
+
+  final arrives = Completer<void>();
+  var downloaded = false;
+
+  @override
+  Future<File> download(
+    ReleaseSetup setup, {
+    required void Function(int received) onProgress,
+    required bool Function() stopped,
+  }) async {
+    final file = await super.download(setup, onProgress: onProgress, stopped: () => false);
+    downloaded = true;
+    await arrives.future;
+    return file;
   }
 }
 
@@ -208,9 +228,9 @@ void main() {
       await tester.pumpWidget(localized(const Scaffold()));
     }
 
-    void begin(WidgetTester tester) => showUpdateDialog(
+    void begin(WidgetTester tester, {UpdateInstaller? using}) => showUpdateDialog(
       tester.element(find.byType(Scaffold)),
-      installer: installer(),
+      installer: using ?? installer(),
       setup: releases.setup,
       closing: (openWork: () => open, close: () async => closed++),
     );
@@ -241,6 +261,36 @@ void main() {
       await tester.until(() => closed == 1, 'the app to close');
       expect(started, hasLength(1));
     });
+
+    for (final (how, cancel) in <(String, Future<void> Function(WidgetTester))>[
+      ('Cancel', (tester) => tester.tap(byKey('cancelUpdate'))),
+      ('Back', (tester) => tester.binding.handlePopRoute()),
+      (
+        'the lock of the vault',
+        (tester) async => Navigator.of(tester.element(find.byType(Scaffold))).popUntil((route) => route.isFirst),
+      ),
+    ]) {
+      testWidgets('does not start when the download ends while $how closes the dialog', (tester) async {
+        await show(tester);
+        final slow = _LateInstaller(
+          folder: () async => dir,
+          client: releases,
+          launch: (program, arguments) async => started.add((program, arguments)),
+        );
+        begin(tester, using: slow);
+        await tester.until(() => slow.downloaded, 'the download');
+        await cancel(tester);
+        await tester.pump();
+        expect(find.byType(AlertDialog), findsOneWidget, reason: 'it is still closing');
+        slow.arrives.complete();
+        await tester.pump();
+        await tester.until(() => closed == 1 || leftovers().isEmpty, 'the end of the update');
+        await tester.pumpAndSettle();
+        expect(started, isEmpty);
+        expect(closed, 0);
+        expect(leftovers(), isEmpty);
+      });
+    }
 
     testWidgets('says when the file is not the published one, and can be tried again', (tester) async {
       await show(tester);

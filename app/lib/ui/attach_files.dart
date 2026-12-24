@@ -88,8 +88,7 @@ class Attachments {
   Future<void> give(TerminalSession session, Shared shared) async {
     if (shared.files.entries.isNotEmpty) return _send(session, shared.files);
     final text = shared.text!;
-    final runsLines = session.runsPastedLines && linesOf(text).length > 1;
-    if (runsLines && !await confirmLines(_context, text)) return;
+    if (linesOf(text).length > 1 && !await confirmLines(_context, text, runs: session.runsPastedLines)) return;
     session.pasteHere(text);
   }
 
