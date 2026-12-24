@@ -19,4 +19,7 @@ Upstream has not published a release since 2024-02 and has not merged the fixes 
 11. `lib/src/terminal.dart`: a terminal can share the links of another (`linksOf`), so that cells copied from the screen of a Mosh server keep theirs. Covered by `app/test/mosh_transport_test.dart`.
 12. `lib/src/ui/infinite_scroll_view.dart`: the scroll view of the alternate screen adds nothing for screen readers. With it, a full-screen program that ended while a dialog or another tab covered the terminal broke Flutter's semantics tree. Covered by `app/test/sessions_shell_test.dart`.
 
-Patches 3 to 8 are covered by `app/test/emulator_test.dart`, and the parts the app uses by its terminal tests.
+13. `lib/src/core/clusters.dart`, `buffer.dart`, `line.dart`, `lib/src/ui/painter.dart`: combining marks, joiners, variation selectors, and direction marks stay with the character before them. Upstream gives each a column, so the cursor and the rest of the line are shifted from where the shell has them.
+14. `lib/src/terminal_view.dart`: on Android, a character typed with AltGr reaches the program. Upstream takes AltGr, which Android reports as the right Alt, for Meta and sends Escape and the plain letter.
+
+Patches 3 to 8, 13, and 14 are covered by `app/test/emulator_test.dart`, and the parts the app uses by its terminal tests.

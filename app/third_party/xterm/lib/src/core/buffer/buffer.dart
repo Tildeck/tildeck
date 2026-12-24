@@ -4,7 +4,9 @@ import 'package:xterm/src/core/buffer/cell_offset.dart';
 import 'package:xterm/src/core/buffer/line.dart';
 import 'package:xterm/src/core/buffer/range_line.dart';
 import 'package:xterm/src/core/buffer/range.dart';
+import 'package:xterm/src/core/cell.dart';
 import 'package:xterm/src/core/charset.dart';
+import 'package:xterm/src/core/clusters.dart';
 import 'package:xterm/src/core/cursor.dart';
 import 'package:xterm/src/core/reflow.dart';
 import 'package:xterm/src/core/state.dart';
@@ -110,6 +112,10 @@ class Buffer {
     codePoint = charset.translate(codePoint);
 
     final cellWidth = unicodeV11.wcwidth(codePoint);
+    if (cellWidth == 0 && codePoint != 0) {
+      _joinToPrevious(codePoint);
+      return;
+    }
     final splitsWideChar = cellWidth == 2 &&
         _cursorX == terminal.viewWidth - 1 &&
         terminal.viewWidth > 1;
@@ -131,6 +137,21 @@ class Buffer {
     if (cellWidth == 2) {
       writeChar(0);
     }
+  }
+
+  void _joinToPrevious(int mark) {
+    final isControl = mark < 0xa0;
+    if (_cursorX == 0 || isControl) return;
+    final line = currentLine;
+    var x = _cursorX - 1;
+    if (x > 0 && line.getWidth(x - 1) == 2) x--;
+    final character = line.getCodePoint(x);
+    if (character == 0) return;
+    line.setContent(
+      x,
+      CellClusters.join(character, mark) |
+          (line.getWidth(x) << CellContent.widthShift),
+    );
   }
 
   /// The line at the current cursor position.

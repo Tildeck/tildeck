@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/terminal/session_marks.dart';
+import 'package:tildeck/terminal/terminal_text.dart';
 import 'package:xterm/xterm.dart';
 
 String shown(Terminal terminal, int fromLine, int toLine) =>
@@ -43,6 +44,39 @@ void main() {
       final terminal = Terminal()..resize(5, 5);
       terminal.write('ab\u6f22\u5b57c');
       expect(shown(terminal, 0, 1), 'ab\u6f22\u5b57c');
+    });
+  });
+
+  group('characters without a column of their own', () {
+    test('leave the cursor where the shell has it, and are copied', () {
+      for (final (name, text, column) in [
+        ('a decomposed accent', 'cafe\u0301', 4),
+        ('vowel points', '\u05e9\u05b8\u05dc\u05d5\u05b9\u05dd', 4),
+        ('a mark after a wide character', '\u6f22\u0301b', 3),
+        ('direction marks', 'a\u2066bc\u2069', 3),
+        ('a joined emoji', '\u{1F468}\u200d\u{1F469}', 4),
+        ('two marks', 'a\u0301\u0327b', 2),
+      ]) {
+        final terminal = Terminal()..write(text);
+        expect(terminal.buffer.cursorX, column, reason: name);
+        expect(shown(terminal, 0, 0), text, reason: name);
+      }
+      expect((Terminal()..write('\u200fab')).buffer.cursorX, 2);
+    });
+
+    test('stay with their character at the edge and when the terminal is resized', () {
+      final terminal = Terminal()..resize(4, 5);
+      terminal.write('cafe\u0301s');
+      expect(terminal.buffer.cursorX, 1);
+      terminal.resize(10, 5);
+      expect(shown(terminal, 0, 0), 'cafe\u0301s');
+    });
+
+    test('are found where they are shown', () {
+      final terminal = Terminal()..write('cafe\u0301 bar');
+      final line = LogicalLine.at(terminal, 0);
+      final at = line.text.indexOf('bar');
+      expect(line.span(at, at + 3), const CellSpan(CellOffset(5, 0), CellOffset(8, 0)));
     });
   });
 
@@ -150,6 +184,35 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(sent, ['\x01', '\x16']);
     });
+
+    testWidgets(
+      'on Android, AltGr types its character and right Alt with a plain key is Meta',
+      (tester) async {
+        final (terminal, sent) = recorded();
+        await pumpView(tester, terminal);
+        Future<bool> press(LogicalKeyboardKey alt, LogicalKeyboardKey key, String? character) async {
+          await tester.sendKeyDownEvent(alt);
+          final handled = await tester.sendKeyDownEvent(key, character: character);
+          await tester.sendKeyUpEvent(key);
+          await tester.sendKeyUpEvent(alt);
+          return handled;
+        }
+
+        for (final (key, character) in [
+          (LogicalKeyboardKey.keyQ, '@'),
+          (LogicalKeyboardKey.digit7, '{'),
+          (LogicalKeyboardKey.keyE, '\u20ac'),
+        ]) {
+          expect(await press(LogicalKeyboardKey.altRight, key, character), isFalse, reason: 'the text input types it');
+        }
+        expect(sent, isEmpty);
+        await press(LogicalKeyboardKey.altRight, LogicalKeyboardKey.keyQ, null);
+        await press(LogicalKeyboardKey.altRight, LogicalKeyboardKey.keyQ, 'q');
+        await press(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.keyQ, '@');
+        expect(sent, ['\x1bq', '\x1bq', '\x1bq']);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
 
     test('arrows follow the cursor key mode, and carry their modifiers', () {
       final (terminal, sent) = recorded();

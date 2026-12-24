@@ -22,7 +22,7 @@ class LogicalLine {
       final width = line.getTrimmedLength(line.length).clamp(0, line.length);
       for (var x = 0; x < width; x++) {
         final code = line.getCodePoint(x);
-        final character = code == 0 ? ' ' : String.fromCharCode(code);
+        final character = code == 0 ? ' ' : CellClusters.textOf(code);
         text.write(character);
         for (var i = 0; i < character.length; i++) {
           cells.add(CellOffset(x, y));

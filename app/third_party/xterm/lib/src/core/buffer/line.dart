@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:xterm/src/core/buffer/cell_offset.dart';
 import 'package:xterm/src/core/cell.dart';
+import 'package:xterm/src/core/clusters.dart';
 import 'package:xterm/src/core/cursor.dart';
 import 'package:xterm/src/utils/circular_buffer.dart';
 import 'package:xterm/src/utils/unicode_v11.dart';
@@ -345,7 +346,7 @@ class BufferLine with IndexedItem {
         final isWideTail = i > 0 && getWidth(i - 1) == 2;
         if (!isWideTail) builder.writeCharCode(0x20);
       } else if (i + getWidth(i) <= to) {
-        builder.writeCharCode(codePoint);
+        builder.write(CellClusters.textOf(codePoint));
       }
     }
 

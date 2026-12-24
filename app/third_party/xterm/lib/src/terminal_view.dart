@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -448,6 +449,8 @@ class TerminalViewState extends State<TerminalView> {
       return KeyEventResult.ignored;
     }
 
+    if (_isAltGrCharacter(event)) return KeyEventResult.ignored;
+
     final handled = widget.terminal.keyInput(
       key,
       ctrl: HardwareKeyboard.instance.isControlPressed,
@@ -464,6 +467,19 @@ class TerminalViewState extends State<TerminalView> {
     }
 
     return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  bool _isAltGrCharacter(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final character = event.character;
+    return defaultTargetPlatform == TargetPlatform.android &&
+        keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight) &&
+        !keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altLeft) &&
+        !keyboard.isControlPressed &&
+        character != null &&
+        character.runes.length == 1 &&
+        character.runes.first > 0x20 &&
+        character.toLowerCase() != event.logicalKey.keyLabel.toLowerCase();
   }
 
   bool _isMetaCharacter(KeyEvent event) {
