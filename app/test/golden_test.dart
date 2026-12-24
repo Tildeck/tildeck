@@ -1174,6 +1174,7 @@ void main() {
       EditableText.debugDeterministicCursor = true;
       addTearDown(() => EditableText.debugDeterministicCursor = false);
       await shell.tap('openPalette');
+      await shell.settle(30);
       await look('palette');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await shell.settle();
