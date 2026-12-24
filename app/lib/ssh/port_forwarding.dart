@@ -66,6 +66,7 @@ Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) asyn
     };
     return ActiveForward(rule, client, forward);
   } catch (e) {
+    if (client.isClosed) throw const ConnectException(ConnectProblem.disconnected);
     client.close();
     throw ForwardException(switch (e) {
       SocketException() => _bindProblem(e, rule.bindPort),

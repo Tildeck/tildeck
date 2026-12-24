@@ -41,6 +41,20 @@ class SignedInClient extends SSHClient {
   }) async => OpenForward();
 }
 
+class LostClient extends SignedInClient {
+  @override
+  Future<SSHPortForward> forwardLocalPort(
+    String remoteHost,
+    int remotePort, {
+    String bindHost = '127.0.0.1',
+    int? bindPort,
+    SSHForwardErrorHandler? onConnectionError,
+  }) async {
+    close();
+    throw SSHStateError('closed');
+  }
+}
+
 class OpenForward implements SSHPortForward {
   final _closed = Completer<void>();
 
@@ -98,6 +112,22 @@ void main() {
     expect(manager.causeOf(rule.id)?.problem, ConnectProblem.authFailed);
     await manager.stop(rule.id);
     expect(manager.problemOf(rule.id), isNull);
+  });
+
+  test('a rule whose connection drops again just after the sign-in goes on trying', () async {
+    final manager = ForwardManager();
+    addTearDown(manager.dispose);
+    final clients = [SignedInClient(), LostClient(), SignedInClient()];
+    var used = 0;
+    await manager.start(rule, ({required attended}) async => clients[used++]);
+    clients.first.close();
+    await settled();
+    Reconnection.tryAllNow();
+    await settled();
+    expect((used, manager.retryIn(rule.id) != null), (2, true));
+    Reconnection.tryAllNow();
+    await settled();
+    expect(manager.active(rule.id), isNotNull);
   });
 
   testWidgets('on a phone a rule that failed stays in Connections with its reason, to try again or put away', (
