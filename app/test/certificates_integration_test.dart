@@ -77,10 +77,7 @@ void main() {
       test(
         'a ${kind.name} key signs in with its certificate, and not without it',
         () async {
-          final pem = switch (kind) {
-            KeyKind.ed25519 => generateEd25519(crypto.sodium, 'cert'),
-            KeyKind.rsa4096 => await generateRsa4096('cert'),
-          };
+          final pem = await generateKey(kind, crypto.sodium, 'cert');
           final info = readKey(pem)!;
           final line = await sign(info.publicKey, '-n $user -V -5m:+1h');
 
@@ -100,7 +97,7 @@ void main() {
     }
 
     test('a certificate for another user, or an expired one, does not sign in', () async {
-      final pem = generateEd25519(crypto.sodium, 'cert');
+      final pem = await generateKey(KeyKind.ed25519, crypto.sodium, 'cert');
       final info = readKey(pem)!;
 
       final otherUser = await sign(info.publicKey, '-n someone-else -V -5m:+1h');
@@ -111,7 +108,7 @@ void main() {
       expect(await problem(connect(key: pem, certificate: expired)), ConnectProblem.authFailed);
 
       // Another key's certificate is not this key's.
-      final other = generateEd25519(crypto.sodium, 'other');
+      final other = await generateKey(KeyKind.ed25519, crypto.sodium, 'other');
       expect(certificateMatches(readCertificate(otherUser)!, other), isFalse);
     });
   });

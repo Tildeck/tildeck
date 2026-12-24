@@ -7,6 +7,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../l10n/app_localizations.dart';
 import '../ssh/certificates.dart';
+import '../ssh/key_install.dart';
 import '../ssh/keys.dart';
 import '../ssh/local_files.dart';
 import '../ssh/ppk.dart';
@@ -72,7 +73,7 @@ class _KeysPageState extends State<KeysPage> {
 
   KeyInfo? _info(KeyEntry key) {
     if (key.publicKey != null) {
-      return KeyInfo(type: key.keyType ?? '', fingerprint: key.fingerprint ?? '', publicKey: key.publicKey!);
+      return KeyInfo.ofPublicKey(key.publicKey!);
     }
     return _read.putIfAbsent(key.id, () => readKey(key.privateKey, passphrase: key.passphrase, comment: key.name));
   }
@@ -127,7 +128,7 @@ class _KeysPageState extends State<KeysPage> {
     final t = AppLocalizations.of(context);
     final passphrase = await showDialog<String>(context: context, builder: (_) => const _ExportKey());
     if (passphrase == null || !mounted) return;
-    final pem = exportKey(key.privateKey, passphrase: key.passphrase, newPassphrase: passphrase);
+    final pem = await exportKey(key.privateKey, passphrase: key.passphrase, newPassphrase: passphrase);
     final name = _fileName(key);
     final file = await widget.files.downloadTarget(name);
     await file.writeAsString('$pem\n');
@@ -355,10 +356,7 @@ class _GenerateKeyState extends State<_GenerateKey> {
     if (!_form.currentState!.validate()) return;
     setState(() => _working = true);
     final name = _name.text.trim();
-    final pem = switch (_kind) {
-      KeyKind.ed25519 => generateEd25519(widget.vault.crypto.sodium, name),
-      KeyKind.rsa4096 => await generateRsa4096(name),
-    };
+    final pem = await generateKey(_kind, widget.vault.crypto.sodium, name);
     final entry = keyEntryFor(id: widget.vault.newId(), name: name, pem: pem)!;
     await widget.vault.put(entry);
     if (mounted) Navigator.pop(context, entry.id);
@@ -651,8 +649,7 @@ class _InstallKeyState extends State<_InstallKey> {
     SSHClient? client;
     try {
       client = await widget.connect(context, host);
-      final out = utf8.decode(await client.run(installKeyCommand(widget.publicKey)), allowMalformed: true);
-      if (!out.contains('tildeck-key-installed')) throw StateError(out.trim());
+      await installKey(client, widget.publicKey);
       if (mounted) Navigator.pop(context, host.name);
     } on ConnectException catch (e) {
       if (mounted) setState(() => _problem = connectProblemText(t, e.problem));

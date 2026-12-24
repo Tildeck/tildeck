@@ -65,7 +65,7 @@ void main() {
       await v.create(testSecret());
       return v;
     }))!;
-    final other = generateEd25519(vault.crypto.sodium, 'other');
+    final other = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'other');
     final files = TempFiles(dir);
     final exportPassphrase = testSecret();
 

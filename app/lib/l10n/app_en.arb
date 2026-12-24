@@ -52,6 +52,7 @@
   "errConnKeyPassphraseRequired": "This key is protected by a passphrase. Enter it and connect again.",
   "errConnKeyPassphraseWrong": "The key passphrase is wrong.",
   "errConnDisconnected": "The connection closed unexpectedly.",
+  "errConnNoCommonAlgorithm": "The server and Tildeck have no encryption method in common. If this is an old device, edit the host and turn on Allow old algorithms.",
   "hostKeyNewTitle": "Trust this server?",
   "hostKeyNewBody": "This is the first connection to {host}. Make sure the fingerprint matches the server's key before you trust it.",
   "@hostKeyNewBody": {

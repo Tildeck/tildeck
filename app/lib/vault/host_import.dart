@@ -1,5 +1,5 @@
 import '../ssh/keys.dart';
-import '../ssh/ppk.dart';
+import '../ssh/private_keys.dart';
 import '../ssh/ssh_config.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
 import 'models.dart';
@@ -48,9 +48,7 @@ Future<HostImportResult> importSshHosts(
       if (keyIds.containsKey(path)) continue;
       final name = path.split(RegExp(r'[\\/]')).last;
       final file = await readFile(path);
-      // A PuTTY key (as PuTTY sessions name them) comes in as OpenSSH when it
-      // has no passphrase; one with a passphrase is added on the Keys page.
-      final text = file != null && looksLikePpk(file) ? _openPpk(file) : file;
+      final text = file == null ? null : _withoutPassphrase(file);
       final info = text == null ? null : readKey(text, comment: name);
       if (text == null || info == null) {
         keyIds[path] = null;
@@ -109,10 +107,10 @@ Future<HostImportResult> importSshHosts(
   return HostImportResult(hosts: chosen.length, keys: keysAdded, unreadableKeys: unreadable);
 }
 
-String? _openPpk(String text) {
+String? _withoutPassphrase(String text) {
   try {
-    return ppkToOpenSsh(text);
-  } on PpkException {
+    return openPrivateKey(text).toPem();
+  } on PrivateKeyException {
     return null;
   }
 }

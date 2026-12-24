@@ -8,36 +8,63 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pointycastle/export.dart' as pc;
 import 'package:sodium/sodium_sumo.dart';
 
-enum KeyKind { ed25519, rsa4096 }
+import 'private_keys.dart';
 
-/// A new Ed25519 key in OpenSSH format. The vault encrypts it at rest, so it
-/// has no passphrase of its own.
-String generateEd25519(SodiumSumo sodium, String comment) {
-  final pair = sodium.crypto.sign.keyPair();
-  try {
-    // libsodium's secret key is OpenSSH's: the seed followed by the public key.
-    return OpenSSHEd25519KeyPair(pair.publicKey, pair.secretKey.extractBytes(), comment).toPem();
-  } finally {
-    pair.secretKey.dispose();
-  }
+enum KeyFamily { ed25519, ecdsa, rsa }
+
+enum KeyKind {
+  ed25519(KeyFamily.ed25519, 256),
+  ecdsa256(KeyFamily.ecdsa, 256),
+  ecdsa384(KeyFamily.ecdsa, 384),
+  ecdsa521(KeyFamily.ecdsa, 521),
+  rsa2048(KeyFamily.rsa, 2048),
+  rsa3072(KeyFamily.rsa, 3072),
+  rsa4096(KeyFamily.rsa, 4096);
+
+  const KeyKind(this.family, this.bits);
+  final KeyFamily family;
+  final int bits;
 }
 
-/// A new 4096-bit RSA key in OpenSSH format, for servers too old for
-/// Ed25519. Generating one takes seconds, so it runs off the UI thread.
-Future<String> generateRsa4096(String comment) => generateRsa(4096, comment);
+Future<String> generateKey(KeyKind kind, SodiumSumo sodium, String comment, {String passphrase = ''}) async {
+  if (kind.family == KeyFamily.ed25519) {
+    final pair = sodium.crypto.sign.keyPair();
+    try {
+      final key = OpenSSHEd25519KeyPair(pair.publicKey, pair.secretKey.extractBytes(), comment);
+      return await _protected(key, passphrase);
+    } finally {
+      pair.secretKey.dispose();
+    }
+  }
+  return Isolate.run(
+    () => (kind.family == KeyFamily.rsa ? _rsa(kind.bits, comment) : _ecdsa(kind.bits, comment)).toPem(
+      passphrase: passphrase,
+    ),
+  );
+}
 
-/// A new RSA key of [bits]; tests use a smaller one to stay fast.
+Future<String> _protected(OpenSSHKeyPair key, String passphrase) =>
+    passphrase.isEmpty ? Future.value(key.toPem()) : Isolate.run(() => key.toPem(passphrase: passphrase));
+
 @visibleForTesting
-Future<String> generateRsa(int bits, String comment) => Isolate.run(() => _rsa(bits, comment));
+Future<String> generateRsa(int bits, String comment) => Isolate.run(() => _rsa(bits, comment).toPem());
 
-String _rsa(int bits, String comment) {
+pc.SecureRandom _random() {
   final seed = Random.secure();
-  final random = pc.FortunaRandom()
-    ..seed(pc.KeyParameter(Uint8List.fromList(List.generate(32, (_) => seed.nextInt(256)))));
+  return pc.FortunaRandom()..seed(pc.KeyParameter(Uint8List.fromList(List.generate(32, (_) => seed.nextInt(256)))));
+}
+
+OpenSSHKeyPair _ecdsa(int bits, String comment) {
+  final curve = 'nistp$bits';
+  final generator = pc.ECKeyGenerator()
+    ..init(pc.ParametersWithRandom(pc.ECKeyGeneratorParameters(curveNamed(curve)), _random()));
+  return ecdsaKeyPair(curve, generator.generateKeyPair().privateKey.d!, comment);
+}
+
+OpenSSHKeyPair _rsa(int bits, String comment) {
   final generator = pc.RSAKeyGenerator()
-    ..init(pc.ParametersWithRandom(pc.RSAKeyGeneratorParameters(BigInt.from(65537), bits, 64), random));
-  final pair = generator.generateKeyPair();
-  final private = pair.privateKey;
+    ..init(pc.ParametersWithRandom(pc.RSAKeyGeneratorParameters(BigInt.from(65537), bits, 64), _random()));
+  final private = generator.generateKeyPair().privateKey;
   final p = private.p!;
   final q = private.q!;
   return OpenSSHRsaKeyPair(
@@ -48,63 +75,85 @@ String _rsa(int bits, String comment) {
     p,
     q,
     comment,
-  ).toPem();
+  );
 }
 
-/// What a private key shows: its type, fingerprint, and public key line.
 class KeyInfo {
-  const KeyInfo({required this.type, required this.fingerprint, required this.publicKey});
-
-  /// As OpenSSH names it: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256.
+  const KeyInfo({
+    required this.type,
+    required this.bits,
+    required this.fingerprint,
+    required this.publicKey,
+    required this.comment,
+  });
   final String type;
-
-  /// SHA256:..., as ssh-keygen -l shows it.
+  final int bits;
   final String fingerprint;
-
-  /// One line for authorized_keys: type, key, and comment.
   final String publicKey;
+  final String comment;
+
+  factory KeyInfo.of(OpenSSHKeyPair pair, {String comment = ''}) =>
+      KeyInfo._fromBlob(pair.toPublicKey().encode(), comment.isEmpty ? pair.comment?.trim() ?? '' : comment);
+  static KeyInfo? ofPublicKey(String line) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length < 2) return null;
+    try {
+      return KeyInfo._fromBlob(base64.decode(parts[1]), parts.skip(2).join(' '));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  factory KeyInfo._fromBlob(Uint8List blob, String comment) {
+    final fields = <Uint8List>[];
+    for (var at = 0; at < blob.length;) {
+      final length = ByteData.sublistView(blob, at, at + 4).getUint32(0);
+      fields.add(Uint8List.sublistView(blob, at + 4, at + 4 + length));
+      at += 4 + length;
+    }
+    final type = ascii.decode(fields.first);
+    final digest = pc.SHA256Digest().process(blob);
+    final safeComment = comment.replaceAll(RegExp(r'[^A-Za-z0-9@._+-]'), '-');
+    return KeyInfo(
+      type: type,
+      bits: switch (type) {
+        'ssh-rsa' => _bitLength(fields[2]),
+        'ssh-ed25519' => 256,
+        _ => int.tryParse(RegExp(r'\d+$').stringMatch(type) ?? '') ?? 0,
+      },
+      fingerprint: 'SHA256:${base64.encode(digest).replaceAll('=', '')}',
+      publicKey: '$type ${base64.encode(blob)}${safeComment.isEmpty ? '' : ' $safeComment'}',
+      comment: safeComment,
+    );
+  }
 }
 
-/// Reads [pem]; null when it is not a key, or its passphrase is missing or
-/// wrong.
+int _bitLength(Uint8List number) {
+  final significant = number.skipWhile((byte) => byte == 0).toList();
+  return significant.isEmpty ? 0 : (significant.length - 1) * 8 + significant.first.bitLength;
+}
+
 KeyInfo? readKey(String pem, {String? passphrase, String comment = ''}) {
-  final List<SSHKeyPair> pairs;
   try {
-    pairs = SSHKeyPair.fromPem(pem.trim(), (passphrase?.isEmpty ?? true) ? null : passphrase);
-  } catch (_) {
+    return KeyInfo.of(openPrivateKey(pem, passphrase: passphrase), comment: comment);
+  } on PrivateKeyException {
     return null;
   }
-  if (pairs.isEmpty) return null;
-  final blob = pairs.first.toPublicKey().encode();
-  // The blob starts with the type name, its length first (RFC 4253, 6.6).
-  final length = ByteData.sublistView(blob, 0, 4).getUint32(0);
-  final type = ascii.decode(Uint8List.sublistView(blob, 4, 4 + length));
-  final digest = pc.SHA256Digest().process(blob);
-  final fingerprint = 'SHA256:${base64.encode(digest).replaceAll('=', '')}';
-  // A comment goes into a shell command when the key is installed: keep it
-  // to characters that need no quoting.
-  final safeComment = comment.replaceAll(RegExp(r'[^A-Za-z0-9@._+-]'), '-');
-  final line = '$type ${base64.encode(blob)}${safeComment.isEmpty ? '' : ' $safeComment'}';
-  return KeyInfo(type: type, fingerprint: fingerprint, publicKey: line);
 }
 
-/// [pem] again, encrypted with [passphrase] in OpenSSH's own format, for a
-/// file that leaves the vault; or as is when there is no passphrase.
-String exportKey(String pem, {String? passphrase, String? newPassphrase}) {
-  final pair = SSHKeyPair.fromPem(pem.trim(), (passphrase?.isEmpty ?? true) ? null : passphrase).first;
-  final next = (newPassphrase?.isEmpty ?? true) ? null : newPassphrase;
-  if (pair is OpenSSHKeyPair) return pair.toPem(passphrase: next);
-  if (next == null) return pair.toPem();
-  throw UnsupportedError('Only OpenSSH keys can be exported with a passphrase.');
-}
+Future<String> exportKey(String pem, {String? passphrase, String newPassphrase = ''}) =>
+    Isolate.run(() => openPrivateKey(pem, passphrase: passphrase).toPem(passphrase: newPassphrase));
 
-/// The command that adds [publicKey] to the account's authorized_keys on a
-/// server, once, creating the file with the modes sshd insists on.
-String installKeyCommand(String publicKey) {
-  if (publicKey.contains("'") || publicKey.contains('\n')) {
-    throw ArgumentError('A public key line has no quotes or line breaks.');
-  }
-  return "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && "
-      "(grep -qxF '$publicKey' ~/.ssh/authorized_keys || echo '$publicKey' >> ~/.ssh/authorized_keys) && "
-      "echo tildeck-key-installed";
+const _openSshHeader = '-----BEGIN OPENSSH PRIVATE KEY-----';
+
+/// [pem] as the vault keeps it: an OpenSSH file as it is, any other format
+/// turned into one without a passphrase, or with [keepPassphrase] still
+/// protected by the same one.
+Future<String> keyForVault(String pem, {String? passphrase, bool keepPassphrase = false}) async {
+  if (pem.contains(_openSshHeader)) return pem.trim();
+  return exportKey(
+    pem,
+    passphrase: passphrase,
+    newPassphrase: keepPassphrase && privateKeyIsProtected(pem) ? passphrase ?? '' : '',
+  );
 }

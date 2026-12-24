@@ -8,8 +8,10 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/key_install.dart';
 import 'package:tildeck/ssh/keys.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/private_keys.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
@@ -51,10 +53,7 @@ void main() {
       test(
         'a new ${kind.name} key is installed with the password, then signs in alone',
         () async {
-          final pem = switch (kind) {
-            KeyKind.ed25519 => generateEd25519(crypto.sodium, 'tildeck-integration'),
-            KeyKind.rsa4096 => await generateRsa4096('tildeck-integration'),
-          };
+          final pem = await generateKey(kind, crypto.sodium, 'tildeck-integration');
           final info = readKey(pem, comment: 'tildeck-integration')!;
 
           // Before: the key alone is refused.
@@ -65,8 +64,8 @@ void main() {
 
           final admin = await connect(pass: password);
           addTearDown(admin.close);
-          expect(await run(admin, installKeyCommand(info.publicKey)), 'tildeck-key-installed');
-          expect(await run(admin, installKeyCommand(info.publicKey)), 'tildeck-key-installed');
+          expect(await installKey(admin, info.publicKey), KeyInstallResult.added);
+          expect(await installKey(admin, info.publicKey), KeyInstallResult.alreadyThere);
           final blob = info.publicKey.split(' ')[1];
           expect(await run(admin, 'grep -c "$blob" ~/.ssh/authorized_keys'), '1', reason: 'installed once');
 
@@ -83,10 +82,10 @@ void main() {
     }
 
     test('an exported key with a passphrase opens with ssh-keygen', () async {
-      final pem = generateEd25519(crypto.sodium, 'tildeck-export');
+      final pem = await generateKey(KeyKind.ed25519, crypto.sodium, 'tildeck-export');
       final info = readKey(pem, comment: 'tildeck-export')!;
       final passphrase = testSecret();
-      final file = exportKey(pem, newPassphrase: passphrase);
+      final file = await exportKey(pem, newPassphrase: passphrase);
       final admin = await connect(pass: password);
       addTearDown(admin.close);
       final b64 = base64.encode(utf8.encode(file));
@@ -100,5 +99,93 @@ void main() {
       expect(refused, isNot(contains(info.publicKey.split(' ')[1])));
       expect(refused, isNot(endsWith('exit:0')));
     });
+
+    test('a key is added on a line of its own, with the modes sshd wants, to the usual file and to another', () async {
+      final info = readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'lines'))!;
+      final other = readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'other'))!;
+      final admin = await connect(pass: password);
+      addTearDown(admin.close);
+      addTearDown(() => run(admin, "sed -i '/lines\$/d' ~/.ssh/authorized_keys; rm -rf ~/keys-dir"));
+
+      await run(admin, "mkdir -p ~/.ssh; printf '# ${info.publicKey}' >> ~/.ssh/authorized_keys; chmod 777 ~/.ssh");
+      expect(await installKey(admin, info.publicKey), KeyInstallResult.added, reason: 'a comment is not the key');
+      expect(await run(admin, 'tail -n 1 ~/.ssh/authorized_keys'), info.publicKey);
+      expect(await run(admin, 'stat -c %a ~/.ssh ~/.ssh/authorized_keys'), '700\n600');
+
+      expect(await installKey(admin, info.publicKey, path: "~/keys-dir/it's mine"), KeyInstallResult.added);
+      expect(await installKey(admin, other.publicKey, path: "~/keys-dir/it's mine"), KeyInstallResult.added);
+      expect(await run(admin, 'cat ~/keys-dir/*'), '${info.publicKey}\n${other.publicKey}');
+      await expectLater(
+        installKey(admin, info.publicKey, path: '/proc/nowhere/keys'),
+        throwsA(isA<KeyInstallException>().having((e) => e.detail, 'detail', isNotEmpty)),
+      );
+    });
+
+    test('only the key itself says whether the server takes it', () async {
+      final pem = await generateKey(KeyKind.ed25519, crypto.sodium, 'check');
+      final connector = SshConnector(knownHosts: MemoryKnownHosts())
+        ..askLogin = ({required target, required name, required instruction, required prompts}) async =>
+            fail('the user is asked nothing');
+      final target = ConnectionTarget(host: host!, port: port, username: user, privateKey: pem);
+      expect(await connector.acceptsKey(target, promptHostKey: trust), isFalse);
+      final admin = await connect(pass: password);
+      addTearDown(admin.close);
+      await installKey(admin, readKey(pem)!.publicKey);
+      expect(await connector.acceptsKey(target, promptHostKey: trust), isTrue);
+    });
+
+    final passphrase = testSecret();
+    for (final (name, options) in [
+      ('PKCS#1', "-t rsa -b 2048 -m PEM -N ''"),
+      ('PKCS#1 with a passphrase', '-t rsa -b 2048 -m PEM -N $passphrase'),
+      ('PKCS#8 RSA', "-t rsa -b 2048 -m PKCS8 -N ''"),
+      ('PKCS#8 RSA with a passphrase', '-t rsa -b 2048 -m PKCS8 -N $passphrase'),
+      ('SEC1 P-256', "-t ecdsa -b 256 -m PEM -N ''"),
+      ('SEC1 P-384 with a passphrase', '-t ecdsa -b 384 -m PEM -N $passphrase'),
+      ('PKCS#8 P-521 with a passphrase', '-t ecdsa -b 521 -m PKCS8 -N $passphrase'),
+      ('OpenSSH P-521 with a passphrase', '-t ecdsa -b 521 -N $passphrase'),
+    ]) {
+      test('a $name file from ssh-keygen is read, kept as OpenSSH, and is the same key', () async {
+        final admin = await connect(pass: password);
+        addTearDown(admin.close);
+        final text = await run(
+          admin,
+          'rm -f /tmp/format /tmp/format.pub; ssh-keygen -q $options -C someone@laptop -f /tmp/format && cat /tmp/format',
+        );
+        final publicKey = await run(admin, 'cat /tmp/format.pub; rm -f /tmp/format /tmp/format.pub');
+        final protected = name.contains('passphrase');
+        String blob(String line) => line.split(' ')[1];
+
+        expect(privateKeyIsProtected(text), protected);
+        if (protected) {
+          expect(
+            () => openPrivateKey(text, passphrase: 'wrong'),
+            throwsA(isA<PrivateKeyException>().having((e) => e.problem, 'problem', PrivateKeyProblem.wrongPassphrase)),
+          );
+        }
+        expect(blob(readKey(text, passphrase: passphrase)!.publicKey), blob(publicKey));
+
+        final kept = await keyForVault(text, passphrase: passphrase, keepPassphrase: true);
+        expect(kept, startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'));
+        expect(privateKeyIsProtected(kept), protected);
+        final info = readKey(kept, passphrase: passphrase)!;
+        expect(blob(info.publicKey), blob(publicKey));
+        expect('${info.type} ${info.bits}', publicKeyKinds[options.split(' ').take(4).join(' ')]);
+
+        final opened = await run(
+          admin,
+          "echo ${base64.encode(utf8.encode('$kept\n'))} | base64 -d > /tmp/kept; chmod 600 /tmp/kept; "
+          "ssh-keygen -y -P '${protected ? passphrase : ''}' -f /tmp/kept; rm -f /tmp/kept",
+        );
+        expect(blob(opened), blob(publicKey), reason: 'ssh-keygen opens what the vault keeps');
+      });
+    }
   });
 }
+
+const publicKeyKinds = {
+  '-t rsa -b 2048': 'ssh-rsa 2048',
+  '-t ecdsa -b 256': 'ecdsa-sha2-nistp256 256',
+  '-t ecdsa -b 384': 'ecdsa-sha2-nistp384 384',
+  '-t ecdsa -b 521': 'ecdsa-sha2-nistp521 521',
+};

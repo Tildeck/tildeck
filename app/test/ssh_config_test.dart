@@ -84,7 +84,7 @@ void main() {
       vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
       await vault.create(testSecret());
-      ed25519 = generateEd25519(vault.crypto.sodium, 'test');
+      ed25519 = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'test');
     });
     tearDown(() => dir.delete(recursive: true));
 

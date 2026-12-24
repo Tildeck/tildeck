@@ -9,8 +9,8 @@ void main() {
   late VaultCrypto crypto;
   setUpAll(() async => crypto = await VaultCrypto.load());
 
-  test('a certificate is read: who it is for, until when, and which key', () {
-    final pem = generateEd25519(crypto.sodium, 'k');
+  test('a certificate is read: who it is for, until when, and which key', () async {
+    final pem = await generateKey(KeyKind.ed25519, crypto.sodium, 'k');
     final line = certificateFor(readKey(pem)!.publicKey, principals: ['deploy', 'root'], before: 1893456000);
     final c = readCertificate(line)!;
     expect(c.type, 'ssh-ed25519-cert-v01@openssh.com');
@@ -21,17 +21,19 @@ void main() {
     expect(c.expiredAt(DateTime.utc(2029)), isFalse);
     expect(c.expiredAt(DateTime.utc(2031)), isTrue);
     expect(certificateMatches(c, pem), isTrue);
-    expect(certificateMatches(c, generateEd25519(crypto.sodium, 'other')), isFalse);
+    expect(certificateMatches(c, await generateKey(KeyKind.ed25519, crypto.sodium, 'other')), isFalse);
   });
 
-  test('forever is no end date, and any user is no principals', () {
-    final c = readCertificate(certificateFor(readKey(generateEd25519(crypto.sodium, 'k'))!.publicKey, principals: []))!;
+  test('forever is no end date, and any user is no principals', () async {
+    final c = readCertificate(
+      certificateFor(readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'k'))!.publicKey, principals: []),
+    )!;
     expect(c.validBefore, isNull);
     expect(c.principals, isEmpty);
   });
 
-  test('what is not a user certificate is not read', () {
-    final key = readKey(generateEd25519(crypto.sodium, 'k'))!.publicKey;
+  test('what is not a user certificate is not read', () async {
+    final key = readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'k'))!.publicKey;
     expect(readCertificate(key), isNull, reason: 'a public key');
     expect(readCertificate(certificateFor(key, kind: 2)), isNull, reason: 'a host certificate');
     expect(readCertificate('not base64 at all!'), isNull);

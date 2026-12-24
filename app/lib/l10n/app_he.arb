@@ -42,6 +42,7 @@
   "errConnKeyPassphraseRequired": "המפתח הזה מוגן בסיסמה. צריך להזין אותה ולהתחבר שוב.",
   "errConnKeyPassphraseWrong": "סיסמת המפתח שגויה.",
   "errConnDisconnected": "החיבור נסגר באופן לא צפוי.",
+  "errConnNoCommonAlgorithm": "לשרת ול-Tildeck אין שיטת הצפנה משותפת. אם זה התקן ישן, אפשר לערוך את השרת ולהפעיל \"אישור אלגוריתמים ישנים\".",
   "hostKeyNewTitle": "לסמוך על השרת הזה?",
   "hostKeyNewBody": "זה החיבור הראשון אל {host}. כדאי לוודא שטביעת האצבע תואמת את המפתח של השרת לפני שמאשרים.",
   "hostKeyChangedTitle": "המפתח של השרת השתנה",

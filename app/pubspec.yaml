@@ -28,7 +28,10 @@ dependencies:
   path_provider: ^2.1.5
   # Draws the systems' logos (lib/ui/os_logos.dart) from SVG path data.
   path_parsing: ^1.1.0
-  # Key generation (RSA) and fingerprints; dartssh2 already depends on it.
+  # The public half of an Ed25519 key from a PKCS#8 file; dartssh2 already
+  # depends on it.
+  pinenacl: ^0.6.0
+  # Key generation and fingerprints; dartssh2 already depends on it.
   pointycastle: ^4.0.0
   # QR codes for setting up two-factor sign-in in an authenticator app.
   qr_flutter: ^4.1.0

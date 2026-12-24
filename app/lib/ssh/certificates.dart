@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'private_keys.dart';
+
 /// What an OpenSSH user certificate (a -cert.pub file) says, as far as the
 /// client shows it. The server checks the rest.
 class CertificateInfo {
@@ -107,7 +109,7 @@ CertificateInfo? readCertificate(String text) {
 /// Whether [certificate] certifies the public key of [privateKey].
 bool certificateMatches(CertificateInfo certificate, String privateKey, {String? passphrase}) {
   try {
-    final pair = SSHKeyPair.fromPem(privateKey.trim(), (passphrase?.isEmpty ?? true) ? null : passphrase).first;
+    final pair = openPrivateKey(privateKey, passphrase: passphrase);
     final own = pair.toPublicKey().encode();
     if (own.length != certificate.keyBlob.length) return false;
     for (var i = 0; i < own.length; i++) {
