@@ -157,16 +157,17 @@ def expires_in(delta: timedelta):
     return clock.now() + delta
 
 
+IPV6_SUBSCRIBER_PREFIX = 64
+
+
 def client_address(request: Request) -> str:
-    """The address a client is counted under. An IPv6 client is counted by its /64 network, which is what one
-    subscriber gets, so it cannot start over by moving to another address of its own."""
     host = request.client.host if request.client else "unknown"
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         return host
     if address.version == 6 and address.ipv4_mapped is None:
-        return str(ipaddress.ip_network((address, 64), strict=False))
+        return str(ipaddress.ip_network((address, IPV6_SUBSCRIBER_PREFIX), strict=False))
     return str(address)
 
 

@@ -195,8 +195,6 @@ def _validate(spec: SettingSpec, value: str) -> None:
 
 
 def invalid_environment() -> list[str]:
-    """The environment variables that set a managed setting to a value it does not accept, or a secret one to a
-    placeholder."""
     invalid = []
     for spec in REGISTRY.values():
         value = env_value(spec)
@@ -238,9 +236,6 @@ async def get_days(session: AsyncSession, key: str) -> timedelta:
 
 
 async def set_value(session: AsyncSession, key: str, value: str, *, actor: str, source: str = "user") -> None:
-    """Store a value and log the change; an empty value forgets the stored
-    one, so the setting is at its default again. Raises SettingLocked when
-    the environment owns the field."""
     spec = _spec(key)
     if env_value(spec) is not None:
         raise SettingLocked(key)

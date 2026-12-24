@@ -96,10 +96,6 @@ class Device(Base):
 
 
 class EmailToken(Base):
-    """A one-time link sent by email: address verification, approval of a
-    pending device, or confirmation of a new address. Stored as a SHA-256
-    hash; single use; expires."""
-
     __tablename__ = "email_tokens"
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)

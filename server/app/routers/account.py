@@ -258,7 +258,6 @@ def _vault_keys(account: Account) -> VaultKeys:
 
 
 async def mail_account(request: Request, session: AsyncSession, account: Account, kind: str, **values: str) -> bool:
-    """A security message to an account's owner."""
     return await notify(request.app.state.mailer, session, to=account.email, locale=account.locale, kind=kind, **values)
 
 
@@ -348,7 +347,6 @@ async def signed_in_device(
 
 
 async def current_device(caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)) -> Caller:
-    """The signed-in device, unless the server waits for its account to turn two-factor sign-in on."""
     if await totp_policy.is_blocked(session, caller.account, caller.device):
         raise ApiError(403, ErrorCode.totp_setup_required)
     return caller
@@ -380,7 +378,6 @@ async def locked_account(session: AsyncSession, caller: Caller) -> Account:
 async def prove_owner(
     session: AsyncSession, request: Request, caller: Caller, auth_key: str, totp_code: str | None
 ) -> Account:
-    """The caller's account, locked, after the master password's key and, with two-factor sign-in on, a code."""
     email = caller.account.email
     await limit_attempts(session, request, email)
     account = await locked_account(session, caller)
@@ -513,8 +510,6 @@ async def register(body: RegisterRequest, request: Request, session: AsyncSessio
 
 
 async def _claim_address(session: AsyncSession, email: str) -> None:
-    """Writes the new account now, so that of two registrations of one address at once the later is told it is
-    taken."""
     try:
         await session.flush()
     except IntegrityError:
@@ -561,7 +556,7 @@ async def signin(
     and one that has not collected its approval wait for approval: the device
     gets a one-time claim token and nothing else until another device or an
     email link approves it."""
-    account = await _authenticate(session, request, body)
+    account = await _first_factor(session, request, body)
     if deletion.is_scheduled(account):
         await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=False)
         _succeeded(account.email)
@@ -571,8 +566,7 @@ async def signin(
     return await _sign_in(session, request, response, account, body.device)
 
 
-async def _authenticate(session: AsyncSession, request: Request, body: SigninRequest) -> Account:
-    """The account whose key the request carries, locked. Its second factor is the caller's to check."""
+async def _first_factor(session: AsyncSession, request: Request, body: SigninRequest) -> Account:
     email = accounts.normalize_email(body.email)
     await limit_attempts(session, request, email)
     account = await _account_by_email(session, email)
@@ -608,8 +602,6 @@ async def _sign_in(
     info: DeviceInfo,
     held_token: str | None = None,
 ) -> SigninResult:
-    """Signs the device in or leaves it waiting for approval. A device that still holds its working token
-    ([held_token]) needs no new approval."""
     email = account.email
     device = await _lock_device(session, info.id)
     if device is not None and device.account_id != account.id:
@@ -686,7 +678,7 @@ async def restore_account(
     """Takes the deletion of an account back and signs the device in, with
     the same answer as a sign-in. A device that kept its token sends it too
     and needs no new approval; the other devices' tokens work again."""
-    account = await _authenticate(session, request, body)
+    account = await _first_factor(session, request, body)
     if not deletion.is_scheduled(account):
         raise ApiError(409, ErrorCode.deletion_not_scheduled)
     await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
@@ -995,7 +987,6 @@ async def _set_password(session: AsyncSession, account: Account, new: NewPasswor
 
 
 async def revoke_others(session: AsyncSession, account: Account, keep: str | None) -> int:
-    """Revokes the account's devices but one, and says how many."""
     result = await session.execute(
         update(Device)
         .where(Device.account_id == account.id, Device.status != "revoked", Device.id != (keep or ""))

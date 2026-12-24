@@ -42,8 +42,6 @@ logging.getLogger("uvicorn.access").addFilter(_HideLinkTokens())
 
 
 def assert_startup_config() -> None:
-    """Refuse to start on an environment value a setting does not accept, and
-    in production on placeholder configuration."""
     invalid = settings_store.invalid_environment()
     if invalid:
         raise RuntimeError(

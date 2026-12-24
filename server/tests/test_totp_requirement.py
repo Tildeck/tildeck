@@ -1,5 +1,3 @@
-"""A server that requires two-factor sign-in of every account."""
-
 from datetime import timedelta
 
 import pytest

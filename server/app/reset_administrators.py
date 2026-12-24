@@ -1,9 +1,3 @@
-"""Removes every administrator, for an operator who lost the password or the
-authenticator. The next start prints a new setup token.
-
-    python -m app.reset_administrators
-"""
-
 import asyncio
 
 from sqlalchemy import delete, select

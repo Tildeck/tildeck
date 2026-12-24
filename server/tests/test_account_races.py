@@ -17,7 +17,7 @@ from sqlalchemy import text
 from app import accounts, admins, crypto
 from app.db import engine
 from app.main import app
-from tests.test_accounts import (  # noqa: F401 - mail is a fixture
+from tests.test_accounts import (  # noqa: F401
     H,
     Keys,
     b64,

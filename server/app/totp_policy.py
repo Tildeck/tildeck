@@ -1,5 +1,3 @@
-"""The operator's setting that every account uses two-factor sign-in."""
-
 from datetime import datetime
 
 from sqlalchemy import delete
@@ -17,7 +15,6 @@ async def is_required(session: AsyncSession) -> bool:
 
 
 async def note_when_required(session: AsyncSession) -> None:
-    """Remembers when the requirement began, however the setting is set: the grace is counted from then."""
     if await is_required(session):
         await session.execute(
             insert(Milestone).values(name=REQUIRED_SINCE, reached_at=clock.now()).on_conflict_do_nothing()
@@ -27,8 +24,6 @@ async def note_when_required(session: AsyncSession) -> None:
 
 
 async def setup_deadline(session: AsyncSession, account: Account, device: Device) -> datetime | None:
-    """When the device stops syncing unless the account turns two-factor sign-in on: at once for a sign-in made
-    under the requirement, after the grace for an earlier one. None when nothing is asked of the account."""
     if account.totp_secret_encrypted is not None or not await is_required(session):
         return None
     milestone = await session.get(Milestone, REQUIRED_SINCE)

@@ -425,7 +425,6 @@ async def delete_user(
 async def restore_user(
     account_id: str, request: Request, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
 ) -> Response:
-    """Takes back the deletion the owner asked for, during its grace period."""
     account = await _account(session, account_id, lock=True)
     if deletion.is_due(account):
         raise ApiError(404, ErrorCode.not_found)
@@ -449,8 +448,6 @@ async def change_user_email(
     caller: Caller = Depends(current_admin),
     session: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Changes the address an account signs in with. The administrator
-    vouches for it, so it counts as confirmed; both addresses are told."""
     email = accounts.normalize_email(body.email)
     if not accounts.is_email(email):
         raise ApiError(422, ErrorCode.invalid_email)
@@ -532,9 +529,6 @@ async def change_settings(
     return Response(status_code=204)
 
 
-# --- Health ------------------------------------------------------------------
-
-
 class ServerHealth(BaseModel):
     email_missing: list[str]
     public_url: str | None
@@ -547,8 +541,6 @@ class ServerHealth(BaseModel):
 async def server_health(
     caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
 ) -> ServerHealth:
-    """What an operator should look at: email, the public address, and, when
-    the update check is on, whether a newer release exists."""
     public_url = await settings_store.get_value(session, "public_url") or None
     asks = await settings_store.get_value(session, "update_check") == "on"
     email_missing = await mailer.missing_settings(session)

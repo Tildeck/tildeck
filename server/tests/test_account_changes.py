@@ -1,6 +1,3 @@
-"""What a signed-in user changes about their own account: the recovery key,
-the email address, and the other devices."""
-
 import pytest
 from sqlalchemy import text
 

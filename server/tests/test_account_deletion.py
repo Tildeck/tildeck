@@ -1,6 +1,3 @@
-"""Deleting one's own account: locked at once, restorable for a while, then
-erased for good by the server itself."""
-
 import asyncio
 import uuid
 from datetime import timedelta

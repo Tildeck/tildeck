@@ -1,6 +1,3 @@
-"""Changes a signed-in user makes to their own account: a new recovery key, a
-new email address, signing out the other devices, and deleting the account."""
-
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -93,8 +90,6 @@ async def replace_recovery_key(
 
 
 async def set_address(session: AsyncSession, account: Account, email: str, *, actor: str, source: str) -> None:
-    """Moves the locked account to a confirmed address and commits. Links sent to the old address stop working.
-    Raises email_taken when another account has the address."""
     old, account_id = account.email, account.id
     account.email = email
     account.email_verified_at = clock.now()

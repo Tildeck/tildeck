@@ -1,6 +1,3 @@
-"""Whether a newer Tildeck release exists. Asked of GitHub, by this server,
-only while the operator has turned the check on."""
-
 import asyncio
 import json
 import logging
@@ -50,9 +47,6 @@ def _fetch() -> str | None:
 class ReleaseCheck:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
-        self.forget()
-
-    def forget(self) -> None:
         self._state = ReleaseState(state="unknown")
         self._expires = 0.0
 
@@ -71,7 +65,7 @@ class ReleaseCheck:
             latest, running = _parts(tag), _parts(get_app_version())
             if latest is None or running is None:
                 raise ValueError("unexpected version")
-        except Exception as error:  # noqa: BLE001 - without an answer the panel says so
+        except Exception as error:  # noqa: BLE001
             logger.warning("Could not ask GitHub for the latest release: %s", error)
             return ReleaseState(state="unknown"), KEEP_FAILURE_SECONDS
         name = ".".join(str(part) for part in latest)

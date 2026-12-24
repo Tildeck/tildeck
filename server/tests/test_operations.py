@@ -1,6 +1,3 @@
-"""What an operator relies on: the health page, the release check, startup
-refusals, migrations, and database addresses."""
-
 import asyncio
 import secrets
 import urllib.error
@@ -43,7 +40,7 @@ async def test_health_says_what_is_missing(panel, monkeypatch):  # noqa: F811
 async def test_the_release_check_asks_only_when_it_is_on_and_keeps_the_answer(panel, monkeypatch):  # noqa: F811
     await set_up(panel, monkeypatch)
     monkeypatch.setenv("APP_VERSION", "1.9.0")
-    release_check.releases.forget()
+    monkeypatch.setattr(release_check, "releases", release_check.ReleaseCheck())
     asked = []
     answers = {"tag": "v1.10.0"}
 
@@ -65,9 +62,8 @@ async def test_the_release_check_asks_only_when_it_is_on_and_keeps_the_answer(pa
 
     for tag, state in (("v1.9.0", "current"), (None, "current"), (OSError("offline"), "unknown"), ("x", "unknown")):
         answers["tag"] = tag
-        release_check.releases.forget()
+        monkeypatch.setattr(release_check, "releases", release_check.ReleaseCheck())
         assert (await release())["state"] == state, tag
-    release_check.releases.forget()
 
 
 def test_no_release_yet_is_not_a_failure(monkeypatch):
@@ -135,15 +131,20 @@ async def test_a_pull_stays_small_even_with_large_records(client, mail, monkeypa
 
 @pytest.fixture
 async def spare_database(monkeypatch):
-    """An empty database of its own, reached by a user whose password needs escaping in a URL."""
     suffix = secrets.token_hex(6)
-    name, user, password = f"spare_{suffix}_test", f"spare_{suffix}", f"p@ss%/:{secrets.token_urlsafe(16)}"
+    name, user, password_to_escape_in_a_url = (
+        f"spare_{suffix}_test",
+        f"spare_{suffix}",
+        f"p@ss%/:{secrets.token_urlsafe(16)}",
+    )
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-        await conn.execute(text(f"CREATE ROLE {user} LOGIN PASSWORD '{password}'".replace(":", "\\:")))
+        await conn.execute(
+            text(f"CREATE ROLE {user} LOGIN PASSWORD '{password_to_escape_in_a_url}'".replace(":", "\\:"))
+        )
         await conn.execute(text(f"CREATE DATABASE {name} OWNER {user}"))
     here = make_url(get_settings().DATABASE_URL)
-    url = f"postgresql+asyncpg://{user}:{quote(password, safe='')}@{here.host}:{here.port}/{name}"
+    url = f"postgresql+asyncpg://{user}:{quote(password_to_escape_in_a_url, safe='')}@{here.host}:{here.port}/{name}"
     monkeypatch.setenv("DATABASE_URL", url)
     get_settings.cache_clear()
     yield url

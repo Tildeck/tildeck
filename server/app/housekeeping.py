@@ -1,7 +1,3 @@
-"""What the server does on its own while it runs: erases accounts whose grace
-period ended and forgets expired links, sessions, and attempt counters.
-Safe with several processes on one database."""
-
 import asyncio
 import logging
 
@@ -23,7 +19,7 @@ async def run(app: FastAPI) -> None:
     while True:
         try:
             await tidy(app.state.mailer)
-        except Exception:  # noqa: BLE001 - the next round tries again
+        except Exception:  # noqa: BLE001
             logger.exception("Housekeeping failed; it runs again in %s seconds", INTERVAL_SECONDS)
         await asyncio.sleep(INTERVAL_SECONDS)
 
@@ -41,8 +37,8 @@ async def erase_due_accounts(mailer: Mailer) -> None:
     for account_id in due:
         try:
             await _erase_if_due(mailer, account_id)
-        except Exception:  # noqa: BLE001 - one account must not keep the others from being erased
-            logger.exception("Could not erase account %s; it is tried again", account_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not erase account %s; the others go on, and it is tried again", account_id)
 
 
 async def _erase_if_due(mailer: Mailer, account_id: str) -> None:

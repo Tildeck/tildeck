@@ -1,6 +1,3 @@
-"""Deleting an account: a grace period in which its owner or an administrator
-can restore it, then its data is erased for good."""
-
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 

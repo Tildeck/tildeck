@@ -1,12 +1,3 @@
-"""The pages behind links in emails: address verification, approval of a new
-device, and confirmation of a new address. Plain server-rendered pages in the
-account's language.
-
-All need a button press: mail scanners open links on their own, and that
-must never confirm an address or approve a device.
-These routes are not part of the API contract.
-"""
-
 import html
 
 from fastapi import APIRouter, Depends, Request

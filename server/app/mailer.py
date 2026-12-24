@@ -95,7 +95,6 @@ def _deliver(values: dict[str, str | None], mail: Mail) -> None:
 
 
 async def missing_settings(session: AsyncSession) -> list[str]:
-    """The settings email still needs before it can be sent, links included."""
     return [key for key in ("smtp_host", "smtp_from", "public_url") if not await settings_store.get_value(session, key)]
 
 
@@ -104,8 +103,6 @@ async def email_configured(session: AsyncSession) -> bool:
 
 
 async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str) -> bool:
-    """Sends a localized message when email is configured. A failure is logged, never raised: what the message
-    reports has already happened."""
     if not await email_configured(session):
         return False
     values.setdefault("server", await settings_store.get_value(session, "public_url") or "Tildeck")
@@ -119,6 +116,6 @@ async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str,
             ),
         )
         return True
-    except Exception as exc:  # noqa: BLE001 - mail delivery must not undo the action
+    except Exception as exc:  # noqa: BLE001
         logger.error("Could not send a %s message: %s", kind, exc)
         return False
