@@ -1,5 +1,6 @@
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
+import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 
 part 'cloud_link.dart';
@@ -142,6 +143,7 @@ class HostEntry extends VaultEntry {
     this.cloud,
     this.mosh = false,
     this.moshCommand,
+    this.serial = SerialSettings.usual,
   });
 
   static const recordType = 'host';
@@ -279,6 +281,8 @@ class HostEntry extends VaultEntry {
 
   final String? moshCommand;
 
+  final SerialSettings serial;
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
 
@@ -324,6 +328,7 @@ class HostEntry extends VaultEntry {
     'cloud': cloud?.toJson(),
     'mosh': mosh,
     'mosh_command': moshCommand,
+    'serial': ?serial.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -362,6 +367,7 @@ class HostEntry extends VaultEntry {
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
     mosh: d['mosh'] as bool? ?? false,
     moshCommand: d['mosh_command'] as String?,
+    serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
 
   String get label {

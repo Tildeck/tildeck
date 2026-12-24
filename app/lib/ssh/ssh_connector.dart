@@ -16,6 +16,7 @@ import 'known_hosts.dart';
 import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
+import 'serial_settings.dart';
 import 'watched_socket.dart';
 
 const modernAlgorithms = SSHAlgorithms(
@@ -54,6 +55,7 @@ enum ConnectionProtocol { ssh, telnet, local, serial }
 
 /// The usual speed of a serial console.
 const defaultBaudRate = 115200;
+const maxBaudRate = 4000000;
 
 /// How a session's bytes become text. Old devices and consoles often speak
 /// ISO-8859-1 (Latin-1) rather than UTF-8.
@@ -87,6 +89,7 @@ class ConnectionTarget {
     this.onSignedIn,
     this.mosh = false,
     this.moshCommand,
+    this.serial = SerialSettings.usual,
   });
 
   /// A local terminal: [host] and [username] are unused.
@@ -143,6 +146,8 @@ class ConnectionTarget {
 
   final bool mosh;
   final String? moshCommand;
+
+  final SerialSettings serial;
 
   String get label {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
@@ -234,6 +239,7 @@ class ConnectionTarget {
     onSignedIn: login.onSignedIn,
     mosh: mosh ?? this.mosh,
     moshCommand: moshCommand,
+    serial: serial,
   );
 }
 

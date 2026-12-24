@@ -9,6 +9,7 @@ import 'package:tildeck/platform/network_return.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/reconnection.dart';
 import 'package:tildeck/ssh/serial.dart';
+import 'package:tildeck/ssh/serial_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/session_marks.dart';
@@ -97,7 +98,7 @@ void main() {
   testWidgets('reconnecting a serial line waits until its port is free', (tester) async {
     final events = <String>[];
     var inUse = false;
-    SerialLine open(String port, int baudRate) {
+    SerialLine open(String port, int baudRate, SerialSettings settings) {
       events.add(inUse ? 'refused' : 'opened');
       if (inUse) throw const ConnectException(ConnectProblem.serialFailed);
       inUse = true;

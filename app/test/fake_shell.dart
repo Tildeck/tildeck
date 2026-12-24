@@ -27,7 +27,7 @@ class FakeShell {
         password: password,
         protocol: ConnectionProtocol.serial,
       ),
-      openSerial: (_, _) => SerialLine(output: _output.stream, write: _received, done: _done.future, close: _close),
+      openSerial: (_, _, _) => SerialLine(output: _output.stream, write: _received, done: _done.future, close: _close),
     );
   }
 

@@ -519,7 +519,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   _Link _openSerial() {
-    final line = openSerial(target.host, target.port);
+    final line = openSerial(target.host, target.port, target.serial);
     return _Link(
       output: line.output.cast<List<int>>(),
       write: line.write,
