@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     APP_ENV: Literal["development", "production"] = "development"
     CONFIG_ENCRYPTION_KEY: str
+    POSTGRES_PASSWORD: str | None = None
     # Directory INSIDE the container holding the built admin panel. The image
     # ships it; a checkout running outside a container may point elsewhere or
     # leave it missing, in which case only the API is served.
@@ -54,6 +55,8 @@ class Settings(BaseSettings):
             problems.append(f"CONFIG_ENCRYPTION_KEY is too short: at least {MIN_KEY_LENGTH} characters are required")
         if is_placeholder(self.DATABASE_URL):
             problems.append("DATABASE_URL contains a placeholder")
+        if self.POSTGRES_PASSWORD and is_placeholder(self.POSTGRES_PASSWORD):
+            problems.append("POSTGRES_PASSWORD is a placeholder")
         return problems
 
 

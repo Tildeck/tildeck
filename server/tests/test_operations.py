@@ -6,18 +6,19 @@ from urllib.parse import quote
 
 import pytest
 from alembic import command
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.requests import Request
 
-from app import accounts, main, release_check, reset_administrators
-from app.config import get_settings
-from app.db import engine
+from app import accounts, admins, crypto, main, release_check, reset_administrators, settings_store
+from app.config import Settings, get_settings
+from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
+from app.models import Account
 from app.routers import sync as sync_routes
-from tests.test_accounts import mail  # noqa: F401
+from tests.test_accounts import Keys, mail, register  # noqa: F401
 from tests.test_admin import clean, panel, set_up  # noqa: F401
 from tests.test_sync import live, pull, push, signed_up
 
@@ -91,6 +92,36 @@ def test_a_placeholder_left_in_a_secret_setting_stops_the_start(monkeypatch):
         main.assert_startup_config()
     monkeypatch.setenv("SMTP_PASSWORD", secrets.token_urlsafe(24))
     main.assert_startup_config()
+
+
+def test_a_placeholder_database_password_stops_a_production_start(monkeypatch):
+    def problems() -> list[str]:
+        return [p for p in Settings().production_problems() if p.startswith("POSTGRES_PASSWORD")]
+
+    monkeypatch.setenv("POSTGRES_PASSWORD", "change-me")
+    assert problems() == ["POSTGRES_PASSWORD is a placeholder"]
+    monkeypatch.setenv("POSTGRES_PASSWORD", secrets.token_urlsafe(24))
+    assert not problems()
+    monkeypatch.delenv("POSTGRES_PASSWORD")
+    assert not problems(), "a server with its own PostgreSQL has none"
+
+
+@pytest.mark.parametrize("holder", ["setting", "administrator", "account"])
+async def test_another_encryption_key_stops_a_production_start(client, mail, monkeypatch, holder):  # noqa: F811
+    await register(client, Keys("user@example.test"))
+    async with async_session() as session:
+        if holder == "setting":
+            await settings_store.set_value(session, "smtp_port", "465", actor="admin@test")
+        elif holder == "administrator":
+            session.add(admins.new_admin("operator", "h", secrets.token_hex(16), 0))
+        else:
+            await session.execute(update(Account).values(totp_secret_encrypted=crypto.encrypt(secrets.token_hex(16))))
+        await session.commit()
+        monkeypatch.setattr(get_settings(), "APP_ENV", "production")
+        await settings_store.assert_startup_state(session)
+        monkeypatch.setattr(get_settings(), "CONFIG_ENCRYPTION_KEY", secrets.token_hex(32))
+        with pytest.raises(RuntimeError, match="CONFIG_ENCRYPTION_KEY"):
+            await settings_store.assert_startup_state(session)
 
 
 def _request_from(host: str) -> Request:

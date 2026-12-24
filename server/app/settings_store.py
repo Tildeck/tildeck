@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import audit, crypto
 from app.accounts import is_email
 from app.config import is_placeholder
-from app.models import Setting
+from app.models import Account, Admin, Setting
 
 logger = logging.getLogger("tildeck.settings")
 
@@ -296,22 +296,27 @@ async def describe_all(session: AsyncSession) -> list[dict]:
 
 
 async def assert_startup_state(session: AsyncSession) -> None:
-    """Every stored value must decrypt with the current key. In production a
-    failure aborts startup; in development it is logged loudly and the broken
-    rows stay unreadable until the key is restored."""
     from app.config import get_settings
 
+    stored = [(row.key, row.value_encrypted) for row in (await session.scalars(select(Setting))).all()]
+    for name, secret in (
+        ("administrators' authenticators", Admin.totp_secret_encrypted),
+        ("users' authenticators", Account.totp_secret_encrypted),
+    ):
+        any_secret = await session.scalar(select(secret).where(secret.is_not(None)).limit(1))
+        if any_secret is not None:
+            stored.append((name, any_secret))
     broken = []
-    for row in (await session.scalars(select(Setting))).all():
+    for name, value in stored:
         try:
-            crypto.decrypt(row.value_encrypted)
+            crypto.decrypt(value)
         except crypto.DecryptionFailed:
-            broken.append(row.key)
+            broken.append(name)
     if broken:
         message = (
-            "stored settings cannot be decrypted with the current CONFIG_ENCRYPTION_KEY: "
+            "stored values cannot be decrypted with the current CONFIG_ENCRYPTION_KEY: "
             + ", ".join(sorted(broken))
-            + ". Restore the original key, or set a new one and re-enter the values."
+            + ". Restore the original key."
         )
         if get_settings().APP_ENV == "production":
             raise RuntimeError(message)
