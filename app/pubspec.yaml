@@ -12,6 +12,8 @@ environment:
 dependencies:
   # Reads MobaXterm's backup files, which are zip archives.
   archive: ^4.3.0
+  # The time between two clicks, which tests set.
+  clock: ^1.1.2
   dartssh2: ^4.1.0
   # Native calls for serial ports on Windows.
   ffi: ^2.1.0

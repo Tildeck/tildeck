@@ -1,5 +1,6 @@
 import 'dart:math' show min;
 
+import 'package:clock/clock.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -80,7 +81,7 @@ class FileSelection extends ChangeNotifier {
   }
 
   bool isDoubleClick(RemoteEntry entry) {
-    final now = DateTime.now();
+    final now = clock.now();
     final again = _lastClick?.path == entry.path && now.difference(_lastClick!.at) < const Duration(milliseconds: 400);
     _lastClick = again ? null : (path: entry.path, at: now);
     return again;

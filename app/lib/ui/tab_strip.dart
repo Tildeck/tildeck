@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kMiddleMouseButton;
 import 'package:flutter/material.dart';
@@ -247,7 +248,7 @@ class _BrowserTabState extends State<_BrowserTab> {
   Offset _pressedAt = Offset.zero;
 
   void _tap() {
-    final now = DateTime.now();
+    final now = clock.now();
     final again = _lastTap != null && now.difference(_lastTap!) < kDoubleTapTimeout;
     _lastTap = again ? null : now;
     again ? widget.onRename?.call() : widget.onTap();
