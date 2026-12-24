@@ -9,6 +9,14 @@ import 'certificates.dart';
 import 'known_hosts.dart';
 import 'proxy.dart';
 
+const ciphersFastInDartFirst = [
+  SSHCipherType.chacha20poly1305,
+  SSHCipherType.aes256ctr,
+  SSHCipherType.aes128ctr,
+  SSHCipherType.aes256gcm,
+  SSHCipherType.aes128gcm,
+];
+
 enum ConnectionProtocol { ssh, telnet, local, serial }
 
 /// The usual speed of a serial console.
@@ -342,6 +350,7 @@ class SshConnector {
 
     client = SSHClient(
       socket,
+      algorithms: const SSHAlgorithms(cipher: ciphersFastInDartFirst),
       username: target.username,
       identities: identities,
       onUserauthBanner: onBanner,
