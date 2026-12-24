@@ -6,7 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
-import 'package:tildeck/ui/host_folders.dart';
+import 'package:tildeck/vault/host_folders.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -72,11 +73,12 @@ void main() {
 
   testWidgets('a host takes its folder settings, then those of the folders above', (tester) async {
     final vault = await openVault(tester);
-    final merged = vault.effectiveGroup('Prod/Web')!;
-    expect((merged.username, merged.keyId), ('web', 'k1'));
+    final merged = GroupSettings.of(vault, 'Prod/Web');
+    expect((merged.username?.value, merged.keyId?.value), ('web', 'k1'));
+    expect((merged.username?.group, merged.keyId?.group), ('Prod/Web', 'Prod'), reason: 'and where each comes from');
     expect(merged.env, {'A': '1', 'B': '2'}, reason: 'variables add up, the nearest winning');
-    expect(vault.effectiveGroup('Prod / Web / Deeper')!.username, 'web', reason: 'a folder without settings');
-    expect(vault.effectiveGroup('Elsewhere'), isNull);
+    expect(GroupSettings.of(vault, 'Prod / Web / Deeper').username?.value, 'web', reason: 'a folder without settings');
+    expect(GroupSettings.of(vault, 'Elsewhere').username, isNull);
 
     late BuildContext context;
     await tester.pumpWidget(

@@ -50,6 +50,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Jump hosts and proxy'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('addProxy')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('proxyName')), 'Office');

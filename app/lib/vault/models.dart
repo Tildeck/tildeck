@@ -33,6 +33,22 @@ sealed class VaultEntry {
 
 enum HostAuth { password, key }
 
+class TelnetAccess {
+  const TelnetAccess({this.port = 23, this.username = '', this.password});
+
+  final int port;
+  final String username;
+  final String? password;
+
+  Map<String, Object?> toJson() => {'port': port, 'username': username, 'password': password};
+
+  static TelnetAccess fromJson(Map<String, dynamic> d) => TelnetAccess(
+    port: d['port'] as int? ?? 23,
+    username: d['username'] as String? ?? '',
+    password: d['password'] as String?,
+  );
+}
+
 /// A colour the user can give a host, to tell it apart at a glance.
 enum HostTint { teal, blue, green, amber, orange, red, pink, slate }
 
@@ -45,6 +61,7 @@ class HostEntry extends VaultEntry {
     this.group = '',
     required this.host,
     this.port = 22,
+    this.ownPort = false,
     required this.username,
     this.auth = HostAuth.password,
     this.password,
@@ -53,15 +70,22 @@ class HostEntry extends VaultEntry {
     this.tags = const [],
     this.env = const {},
     this.jumpHostId,
+    this.earlierJumpHostIds = const [],
+    this.noJumpHost = false,
     this.agentForwarding = false,
     this.proxyId,
+    this.noProxy = false,
+    this.noStartupSnippet = false,
     this.protocol = ConnectionProtocol.ssh,
+    this.telnet,
+    this.opensWithTelnet = false,
     this.identityId,
     this.notes = '',
     this.terminalType,
     this.charset = TerminalCharset.utf8,
     this.os,
     this.tint,
+    this.createdAt,
   });
 
   static const recordType = 'host';
@@ -70,6 +94,9 @@ class HostEntry extends VaultEntry {
   final String group;
   final String host;
   final int port;
+
+  final bool ownPort;
+
   final String username;
   final HostAuth auth;
 
@@ -89,9 +116,13 @@ class HostEntry extends VaultEntry {
   /// only those its AcceptEnv allows).
   final Map<String, String> env;
 
-  /// Another saved host to connect through (like ssh -J). That host may
-  /// have its own, which makes a chain.
   final String? jumpHostId;
+
+  final List<String> earlierJumpHostIds;
+
+  List<String> get jumpHostIds => jumpHostId == null ? const [] : [...earlierJumpHostIds, jumpHostId!];
+
+  final bool noJumpHost;
 
   /// Lets the server use the vault's keys while connected (like ssh -A),
   /// for signing in from it onward. The keys never leave this device.
@@ -101,8 +132,16 @@ class HostEntry extends VaultEntry {
   /// connects directly (not through a jump host).
   final String? proxyId;
 
+  final bool noProxy;
+
+  final bool noStartupSnippet;
+
   /// SSH, or Telnet for devices that have nothing else.
   final ConnectionProtocol protocol;
+
+  final TelnetAccess? telnet;
+
+  final bool opensWithTelnet;
 
   /// The [IdentityEntry] to sign in as; then the host's own username and
   /// credentials are not used.
@@ -121,6 +160,59 @@ class HostEntry extends VaultEntry {
   /// A colour the user gave it, to tell it apart at a glance.
   final HostTint? tint;
 
+  final DateTime? createdAt;
+
+  ConnectionProtocol get opensWith => telnet != null && opensWithTelnet ? ConnectionProtocol.telnet : protocol;
+
+  HostEntry get overTelnet => switch (telnet) {
+    null => this,
+    final access => copyWith(
+      protocol: ConnectionProtocol.telnet,
+      port: access.port,
+      ownPort: true,
+      username: access.username,
+      password: () => access.password,
+      auth: HostAuth.password,
+    ),
+  };
+
+  HostEntry copyWith({
+    String? id,
+    String? name,
+    String? group,
+    String? host,
+    int? port,
+    bool? ownPort,
+    String? username,
+    HostAuth? auth,
+    String? Function()? password,
+    String? Function()? keyId,
+    String? Function()? identityId,
+    List<String>? jumpHostIds,
+    ConnectionProtocol? protocol,
+    List<String>? tags,
+    DateTime? createdAt,
+  }) => fromJson(id ?? this.id, {
+    ...dataJson(),
+    'name': ?name,
+    'group': ?group,
+    'host': ?host,
+    'port': ?port,
+    'own_port': ?ownPort,
+    'username': ?username,
+    'auth': ?auth?.name,
+    if (password != null) 'password': password(),
+    if (keyId != null) 'key_id': keyId(),
+    if (identityId != null) 'identity_id': identityId(),
+    if (jumpHostIds != null) ...{
+      'jump_host_id': jumpHostIds.lastOrNull,
+      'earlier_jump_host_ids': jumpHostIds.isEmpty ? const <String>[] : jumpHostIds.sublist(0, jumpHostIds.length - 1),
+    },
+    'protocol': ?protocol?.name,
+    'tags': ?tags,
+    'created_at': ?createdAt?.toUtc().toIso8601String(),
+  });
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
 
@@ -136,6 +228,7 @@ class HostEntry extends VaultEntry {
     'group': group,
     'host': host,
     'port': port,
+    'own_port': ownPort,
     'username': username,
     'auth': auth.name,
     'password': password,
@@ -144,15 +237,22 @@ class HostEntry extends VaultEntry {
     'tags': tags,
     'env': env,
     'jump_host_id': jumpHostId,
+    'earlier_jump_host_ids': earlierJumpHostIds,
+    'no_jump_host': noJumpHost,
     'agent_forwarding': agentForwarding,
     'proxy_id': proxyId,
+    'no_proxy': noProxy,
+    'no_startup_snippet': noStartupSnippet,
     'protocol': protocol.name,
+    'telnet': telnet?.toJson(),
+    'opens_with_telnet': opensWithTelnet,
     'identity_id': identityId,
     'notes': notes,
     'terminal_type': terminalType,
     'charset': charset.name,
     'os': os?.name,
     'tint': tint?.name,
+    'created_at': createdAt?.toUtc().toIso8601String(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -161,6 +261,7 @@ class HostEntry extends VaultEntry {
     group: d['group'] as String? ?? '',
     host: d['host'] as String,
     port: d['port'] as int? ?? 22,
+    ownPort: d['own_port'] as bool? ?? false,
     username: d['username'] as String,
     auth: HostAuth.values.byName(d['auth'] as String? ?? 'password'),
     password: d['password'] as String?,
@@ -169,8 +270,14 @@ class HostEntry extends VaultEntry {
     tags: [...?(d['tags'] as List?)?.cast<String>()],
     env: {...?(d['env'] as Map?)?.cast<String, String>()},
     jumpHostId: d['jump_host_id'] as String?,
+    earlierJumpHostIds: [...?(d['earlier_jump_host_ids'] as List?)?.cast<String>()],
+    noJumpHost: d['no_jump_host'] as bool? ?? false,
     agentForwarding: d['agent_forwarding'] as bool? ?? false,
     proxyId: d['proxy_id'] as String?,
+    noProxy: d['no_proxy'] as bool? ?? false,
+    noStartupSnippet: d['no_startup_snippet'] as bool? ?? false,
+    telnet: d['telnet'] == null ? null : TelnetAccess.fromJson((d['telnet'] as Map).cast<String, dynamic>()),
+    opensWithTelnet: d['opens_with_telnet'] as bool? ?? false,
     protocol: ConnectionProtocol.values.byName(d['protocol'] as String? ?? 'ssh'),
     identityId: d['identity_id'] as String?,
     notes: d['notes'] as String? ?? '',
@@ -178,6 +285,7 @@ class HostEntry extends VaultEntry {
     charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
+    createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
   );
 
   String get label {
@@ -342,10 +450,13 @@ class GroupEntry extends VaultEntry {
     required super.id,
     required this.name,
     this.username,
+    this.password,
+    this.port,
     this.keyId,
     this.startupSnippetId,
     this.env = const {},
     this.jumpHostId,
+    this.earlierJumpHostIds = const [],
     this.proxyId,
     this.identityId,
   });
@@ -354,14 +465,20 @@ class GroupEntry extends VaultEntry {
 
   final String name;
   final String? username;
+  final String? password;
 
-  /// A [KeyEntry] id for hosts that sign in with a key and choose none.
+  final int? port;
+
   final String? keyId;
   final String? startupSnippetId;
   final Map<String, String> env;
 
   /// The host the group's hosts connect through, unless they choose one.
   final String? jumpHostId;
+
+  final List<String> earlierJumpHostIds;
+
+  List<String> get jumpHostIds => jumpHostId == null ? const [] : [...earlierJumpHostIds, jumpHostId!];
 
   /// The proxy for the group's hosts, unless they choose one.
   final String? proxyId;
@@ -370,6 +487,19 @@ class GroupEntry extends VaultEntry {
   /// their own.
   final String? identityId;
 
+  bool get hasSettings =>
+      (username ?? '').isNotEmpty ||
+      password != null ||
+      port != null ||
+      keyId != null ||
+      startupSnippetId != null ||
+      env.isNotEmpty ||
+      jumpHostId != null ||
+      proxyId != null ||
+      identityId != null;
+
+  GroupEntry renamed(String name) => fromJson(id, {...dataJson(), 'name': name});
+
   @override
   String get type => recordType;
 
@@ -377,10 +507,13 @@ class GroupEntry extends VaultEntry {
   Map<String, Object?> dataJson() => {
     'name': name,
     'username': username,
+    'password': password,
+    'port': port,
     'key_id': keyId,
     'startup_snippet_id': startupSnippetId,
     'env': env,
     'jump_host_id': jumpHostId,
+    'earlier_jump_host_ids': earlierJumpHostIds,
     'proxy_id': proxyId,
     'identity_id': identityId,
   };
@@ -389,10 +522,13 @@ class GroupEntry extends VaultEntry {
     id: id,
     name: d['name'] as String,
     username: d['username'] as String?,
+    password: d['password'] as String?,
+    port: d['port'] as int?,
     keyId: d['key_id'] as String?,
     startupSnippetId: d['startup_snippet_id'] as String?,
     env: {...?(d['env'] as Map?)?.cast<String, String>()},
     jumpHostId: d['jump_host_id'] as String?,
+    earlierJumpHostIds: [...?(d['earlier_jump_host_ids'] as List?)?.cast<String>()],
     proxyId: d['proxy_id'] as String?,
     identityId: d['identity_id'] as String?,
   );
@@ -496,6 +632,8 @@ Map<String, String>? parseEnv(String text) {
 
 String formatEnv(Map<String, String> env) => [for (final e in env.entries) '${e.key}=${e.value}'].join('\n');
 
+enum HostSort { name, lastUsed, added }
+
 /// The user's preferences, one record with a fixed id on every device, so
 /// they sync and a change on one device reaches the others.
 class PreferencesEntry extends VaultEntry {
@@ -515,6 +653,8 @@ class PreferencesEntry extends VaultEntry {
     this.highlightErrors,
     this.highlightWarnings,
     this.highlightSuccess,
+    this.hostSort,
+    this.hostsAsList,
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -558,6 +698,10 @@ class PreferencesEntry extends VaultEntry {
   final List<String>? highlightWarnings;
   final List<String>? highlightSuccess;
 
+  final HostSort? hostSort;
+
+  final bool? hostsAsList;
+
   PreferencesEntry copyWith({
     String? terminalTheme,
     double? fontSize,
@@ -574,6 +718,8 @@ class PreferencesEntry extends VaultEntry {
     List<String>? highlightErrors,
     List<String>? highlightWarnings,
     List<String>? highlightSuccess,
+    HostSort? hostSort,
+    bool? hostsAsList,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -590,6 +736,8 @@ class PreferencesEntry extends VaultEntry {
     highlightErrors: highlightErrors ?? this.highlightErrors,
     highlightWarnings: highlightWarnings ?? this.highlightWarnings,
     highlightSuccess: highlightSuccess ?? this.highlightSuccess,
+    hostSort: hostSort ?? this.hostSort,
+    hostsAsList: hostsAsList ?? this.hostsAsList,
   );
 
   @override
@@ -612,6 +760,8 @@ class PreferencesEntry extends VaultEntry {
     'highlight_errors': highlightErrors,
     'highlight_warnings': highlightWarnings,
     'highlight_success': highlightSuccess,
+    'host_sort': hostSort?.name,
+    'hosts_as_list': hostsAsList,
   };
 
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
@@ -632,6 +782,8 @@ class PreferencesEntry extends VaultEntry {
     highlightErrors: (d['highlight_errors'] as List?)?.cast<String>(),
     highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>(),
     highlightSuccess: (d['highlight_success'] as List?)?.cast<String>(),
+    hostSort: HostSort.values.asNameMap()[d['host_sort']],
+    hostsAsList: d['hosts_as_list'] as bool?,
   );
 }
 

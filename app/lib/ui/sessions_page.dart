@@ -43,6 +43,8 @@ import 'server_picker.dart';
 import 'snippets_page.dart';
 import 'settings_page.dart';
 import 'hosts_page.dart';
+import 'quick_connect.dart';
+import 'save_after_connecting.dart';
 import 'terminal_panel.dart';
 
 /// The main screen: saved hosts, and open SSH sessions in tabs. Terminals
@@ -356,10 +358,7 @@ class _SessionsPageState extends State<SessionsPage> {
           title: host.name,
           detail: host.label,
           kind: t.paletteConnect,
-          run: () async {
-            final target = await connectionTargetFor(context, widget.vault, host);
-            if (target != null && mounted) _open(target);
-          },
+          run: () => _connectTo(host),
         ),
       if (desktop)
         for (final (section, icon, label) in [
@@ -395,7 +394,12 @@ class _SessionsPageState extends State<SessionsPage> {
         kind: t.paletteAction,
         run: () => showShortcuts(context),
       ),
-    ]);
+    ], quick: (query) => quickConnectItem(t, query, (target) => _connectTo(quickHost(widget.vault, target))));
+  }
+
+  Future<void> _connectTo(HostEntry host) async {
+    final target = await connectionTargetFor(context, widget.vault, host);
+    if (target != null && mounted) _open(target);
   }
 
   /// Takes the app's keys before whatever has the focus (a terminal, a
@@ -428,7 +432,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   /// An authenticated connection to a saved host, for a forwarding rule.
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
+    final target = await connectionTargetFor(context, widget.vault, host, protocol: ConnectionProtocol.ssh);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return widget.connector.connect(
       target,
@@ -482,6 +486,7 @@ class _SessionsPageState extends State<SessionsPage> {
     });
     session.addListener(_reportConnections);
     _reportConnections();
+    if (replacing == null) offerToSaveWhenConnected(context, widget.vault, session);
     // A local shell is not a server: it stays out of the synced history.
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {

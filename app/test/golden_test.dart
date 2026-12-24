@@ -328,7 +328,16 @@ void main() {
 
       testWidgets('quick connect form $locale ${mode.name}', (tester) async {
         phone(tester);
-        await tester.pumpWidget(screen(locale, mode, Scaffold(body: ConnectForm(onConnect: (_) {}))));
+        final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+        await tester.pumpWidget(
+          screen(
+            locale,
+            mode,
+            Scaffold(
+              body: ConnectForm(vault: vault, onConnect: (_) {}),
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const ValueKey('host')), sampleTarget.host);
         await tester.enterText(find.byKey(const ValueKey('username')), sampleTarget.username);

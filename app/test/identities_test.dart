@@ -60,10 +60,11 @@ void main() {
       ),
     );
 
-    // No identity of its own: the group's, over the group's username.
     const inGroup = HostEntry(id: 'h1', name: 'Web', group: 'Production', host: 'web.example.com', username: 'root');
     var target = (await connectionTargetFor(context, vault, inGroup))!;
-    expect((target.username, target.privateKey == deployKey, target.password == null), ('deploy', true, true));
+    expect((target.username, target.privateKey == deployKey, target.password == null), ('root', true, true));
+    final nameless = inGroup.copyWith(username: '');
+    expect((await connectionTargetFor(context, vault, nameless))!.username, 'deploy');
 
     // Its own identity wins over the group's.
     final own = HostEntry.fromJson('h2', {...inGroup.dataJson(), 'identity_id': 'i-pw'});

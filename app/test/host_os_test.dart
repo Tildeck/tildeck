@@ -101,6 +101,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Icon, color and notes'));
+    await tester.tap(find.text('Icon, color and notes'));
+    await tester.pumpAndSettle();
     HostAvatar preview() => tester.widget<HostAvatar>(find.byKey(const ValueKey('hostLookPreview')));
     expect((preview().os, preview().tint), (HostOs.ubuntu, null));
 

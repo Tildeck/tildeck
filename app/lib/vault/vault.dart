@@ -393,9 +393,14 @@ class Vault extends ChangeNotifier {
     return true;
   }
 
+  final beforeLock = <VoidCallback>{};
+
   /// Forgets the vault key and every decrypted entry.
   void lock() {
     if (status != VaultStatus.unlocked) return;
+    for (final save in beforeLock.toList()) {
+      save();
+    }
     _vaultKey?.dispose();
     _vaultKey = null;
     _entries.clear();
@@ -441,28 +446,9 @@ class Vault extends ChangeNotifier {
   /// The user's preferences; the defaults until something is chosen.
   PreferencesEntry get preferences => entry<PreferencesEntry>(PreferencesEntry.fixedId) ?? const PreferencesEntry();
 
-  /// The shared settings of the group named [name], if it has any.
-  /// The settings a host in [path] takes: its folder's, then those of the
-  /// folders above it for what the nearer ones leave empty; environment
-  /// variables add up, the nearest winning. Null when no folder on the way
-  /// has settings.
-  GroupEntry? effectiveGroup(String path) {
+  List<GroupEntry> groupChain(String path) {
     final parts = path.split('/').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-    final chain = [for (var i = parts.length; i > 0; i--) ?groupNamed(parts.take(i).join('/'))];
-    if (chain.isEmpty) return null;
-    if (chain.length == 1) return chain.single;
-    T? first<T extends Object>(T? Function(GroupEntry g) pick) => chain.map<T?>(pick).nonNulls.firstOrNull;
-    return GroupEntry(
-      id: chain.first.id,
-      name: chain.first.name,
-      username: first((g) => g.username?.trim().isEmpty ?? true ? null : g.username),
-      keyId: first((g) => g.keyId),
-      startupSnippetId: first((g) => g.startupSnippetId),
-      env: {for (final g in chain.reversed) ...g.env},
-      jumpHostId: first((g) => g.jumpHostId),
-      proxyId: first((g) => g.proxyId),
-      identityId: first((g) => g.identityId),
-    );
+    return [for (var i = parts.length; i > 0; i--) ?groupNamed(parts.take(i).join('/'))];
   }
 
   GroupEntry? groupNamed(String name) {
@@ -482,7 +468,16 @@ class Vault extends ChangeNotifier {
   T? entry<T extends VaultEntry>(String? id) => id == null ? null : _entries[id] as T?;
 
   /// Adds or replaces an entry as a change for the server.
-  Future<void> put(VaultEntry entry) async {
+  Future<void> put(VaultEntry entry) => putAll([entry]);
+
+  Future<void> putAll(Iterable<VaultEntry> entries, {Iterable<String> deleting = const []}) async {
+    entries.forEach(_stage);
+    deleting.forEach(_stageDeletion);
+    notifyListeners();
+    await _save();
+  }
+
+  void _stage(VaultEntry entry) {
     final key = _requireUnlocked();
     final version = _nextVersion(_records[entry.id]);
     final plain = Uint8List.fromList(
@@ -505,19 +500,17 @@ class Vault extends ChangeNotifier {
       synced: _records[entry.id]?.synced ?? false,
     );
     _entries[entry.id] = entry;
-    notifyListeners();
-    await _save();
   }
 
   /// Deletes an entry, keeping a tombstone for its record.
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => putAll(const [], deleting: [id]);
+
+  void _stageDeletion(String id) {
     _requireUnlocked();
     final current = _records[id];
     if (current == null || current.deleted) return;
     _records[id] = _tombstone(id, _nextVersion(current));
     _entries.remove(id);
-    notifyListeners();
-    await _save();
   }
 
   /// A clean record's change is its next version; a dirty one's stays at

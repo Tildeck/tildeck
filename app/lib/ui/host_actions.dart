@@ -1,0 +1,250 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/ssh_command.dart';
+import '../vault/host_folders.dart';
+import '../vault/host_settings.dart';
+import '../vault/models.dart';
+import '../vault/tags.dart';
+import '../vault/vault.dart';
+import 'confirm_delete.dart';
+import 'group_dialogs.dart';
+import 'identities_page.dart';
+import 'tags.dart';
+import 'undo.dart';
+
+enum HostAction {
+  connect,
+  connectSsh,
+  connectTelnet,
+  files,
+  edit,
+  select,
+  move,
+  duplicate,
+  copyCommand,
+  copyLink,
+  delete,
+}
+
+List<PopupMenuEntry<HostAction>> hostMenu(AppLocalizations t, HostEntry host, {required bool files}) => [
+  if (host.telnet == null)
+    PopupMenuItem(key: const ValueKey('hostConnect'), value: HostAction.connect, child: Text(t.connectButton))
+  else ...[
+    PopupMenuItem(
+      key: const ValueKey('hostConnectSsh'),
+      value: HostAction.connectSsh,
+      child: Text(t.connectWith('SSH')),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('hostConnectTelnet'),
+      value: HostAction.connectTelnet,
+      child: Text(t.connectWith('Telnet')),
+    ),
+  ],
+  if (files && host.isSsh)
+    PopupMenuItem(key: const ValueKey('hostFiles'), value: HostAction.files, child: Text(t.filesTitle)),
+  const PopupMenuDivider(),
+  PopupMenuItem(key: const ValueKey('hostEdit'), value: HostAction.edit, child: Text(t.editAction)),
+  PopupMenuItem(key: const ValueKey('hostSelect'), value: HostAction.select, child: Text(t.selectAction)),
+  PopupMenuItem(key: const ValueKey('hostMove'), value: HostAction.move, child: Text(t.moveToGroup)),
+  PopupMenuItem(key: const ValueKey('hostDuplicate'), value: HostAction.duplicate, child: Text(t.duplicateAction)),
+  if (host.isSsh) ...[
+    const PopupMenuDivider(),
+    PopupMenuItem(key: const ValueKey('hostCopyCommand'), value: HostAction.copyCommand, child: Text(t.copySshCommand)),
+    PopupMenuItem(key: const ValueKey('hostCopyLink'), value: HostAction.copyLink, child: Text(t.copySshLink)),
+  ],
+  const PopupMenuDivider(),
+  PopupMenuItem(key: const ValueKey('hostDelete'), value: HostAction.delete, child: Text(t.deleteAction)),
+];
+
+SshAddress _addressOf(Vault vault, HostEntry host) {
+  final effective = withInheritedAddress(vault, host);
+  return SshAddress(host: effective.host, port: effective.port, username: effective.username);
+}
+
+String sshCommandFor(Vault vault, HostEntry host) => sshCommand(
+  _addressOf(vault, host),
+  jumps: [for (final hop in jumpChainOf(vault, host).reversed) _addressOf(vault, hop)],
+);
+
+String sshLinkFor(Vault vault, HostEntry host) => sshLink(_addressOf(vault, host));
+
+Future<void> copyForHost(BuildContext context, String text) async {
+  final t = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  await Clipboard.setData(ClipboardData(text: text));
+  messenger.showSnackBar(SnackBar(content: Text(t.copiedText(text))));
+}
+
+Future<void> _change(
+  BuildContext context,
+  Vault vault,
+  List<HostEntry> hosts,
+  HostEntry Function(HostEntry host) edit,
+  String Function(AppLocalizations t, int count) message,
+) async {
+  if (hosts.isEmpty) return;
+  await vault.putAll(hosts.map(edit));
+  if (!context.mounted) return;
+  showUndo(context, message(AppLocalizations.of(context), hosts.length), () => vault.putAll(hosts));
+}
+
+Future<void> moveHosts(BuildContext context, Vault vault, List<HostEntry> hosts, String group) => _change(
+  context,
+  vault,
+  [
+    for (final h in hosts)
+      if (canonicalGroup(h.group) != group) h,
+  ],
+  (host) => host.copyWith(group: group),
+  (t, count) => group.isEmpty ? t.hostsMovedOut(count) : t.hostsMoved(count, group),
+);
+
+Future<void> moveHostsWithDialog(BuildContext context, Vault vault, List<HostEntry> hosts) async {
+  final group = await showGroupPicker(context, vault, title: AppLocalizations.of(context).moveHostsTitle(hosts.length));
+  if (group != null && context.mounted) await moveHosts(context, vault, hosts, group);
+}
+
+Future<void> addTagsWithDialog(BuildContext context, Vault vault, List<HostEntry> hosts) async {
+  final tags = await showDialog<List<String>>(
+    context: context,
+    builder: (_) => _AddTagsDialog(known: tagCounts(vault).keys.toList(), hosts: hosts.length),
+  );
+  if (tags == null || tags.isEmpty || !context.mounted) return;
+  await _change(
+    context,
+    vault,
+    hosts,
+    (host) => host.copyWith(tags: tags.fold<List<String>>(host.tags, withTag)),
+    (t, count) => t.hostsTagged(count),
+  );
+}
+
+class _AddTagsDialog extends StatefulWidget {
+  const _AddTagsDialog({required this.known, required this.hosts});
+
+  final List<String> known;
+  final int hosts;
+
+  @override
+  State<_AddTagsDialog> createState() => _AddTagsDialogState();
+}
+
+class _AddTagsDialogState extends State<_AddTagsDialog> {
+  final _field = GlobalKey<TagsFieldState>();
+  var _tags = const <String>[];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(t.addTagsTitle(widget.hosts)),
+      content: SizedBox(
+        width: 360,
+        child: TagsField(
+          key: _field,
+          known: widget.known,
+          tags: _tags,
+          autofocus: true,
+          onChanged: (tags) => setState(() => _tags = tags),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
+        FilledButton(
+          key: const ValueKey('confirmTags'),
+          onPressed: () {
+            _field.currentState!.takeTyped();
+            Navigator.pop(context, _tags);
+          },
+          child: Text(t.save),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> setSignInWithDialog(BuildContext context, Vault vault, List<HostEntry> hosts) async {
+  final chosen = await showDialog<VaultEntry>(
+    context: context,
+    builder: (_) => _SignInChooser(vault: vault, hosts: hosts.length),
+  );
+  if (chosen == null || !context.mounted) return;
+  await _change(
+    context,
+    vault,
+    [
+      for (final h in hosts)
+        if (h.isSsh) h,
+    ],
+    (host) => chosen is KeyEntry
+        ? host.copyWith(auth: HostAuth.key, keyId: () => chosen.id, identityId: () => null)
+        : host.copyWith(identityId: () => chosen.id),
+    (t, count) => t.hostsSignInSet(count),
+  );
+}
+
+class _SignInChooser extends StatelessWidget {
+  const _SignInChooser({required this.vault, required this.hosts});
+
+  final Vault vault;
+  final int hosts;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(t.setSignInTitle(hosts)),
+      content: SizedBox(
+        width: 380,
+        child: vault.keys.isEmpty && vault.identities.isEmpty
+            ? Text(t.noKeysOrIdentities)
+            : ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final identity in vault.identities)
+                    ListTile(
+                      key: ValueKey('signInWith-${identity.id}'),
+                      leading: const Icon(Icons.badge_outlined),
+                      title: Text(identity.name),
+                      subtitle: Text(identityCredentials(t, vault, identity)),
+                      onTap: () => Navigator.pop(context, identity),
+                    ),
+                  for (final key in vault.keys)
+                    ListTile(
+                      key: ValueKey('signInWith-${key.id}'),
+                      leading: const Icon(Icons.key_rounded),
+                      title: Text(key.name),
+                      subtitle: key.keyType == null ? null : Text(key.keyType!),
+                      onTap: () => Navigator.pop(context, key),
+                    ),
+                ],
+              ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel))],
+    );
+  }
+}
+
+Future<List<HostEntry>> duplicateHosts(BuildContext context, Vault vault, List<HostEntry> hosts) async {
+  final t = AppLocalizations.of(context);
+  final copies = [
+    for (final host in hosts) host.copyWith(id: vault.newId(), name: t.copyName(host.name), createdAt: DateTime.now()),
+  ];
+  await vault.putAll(copies);
+  return copies;
+}
+
+Future<bool> deleteHosts(BuildContext context, Vault vault, List<HostEntry> hosts) async {
+  final t = AppLocalizations.of(context);
+  final name = hosts.length == 1 ? hosts.single.name : t.hostsCounted(hosts.length);
+  final ids = {for (final h in hosts) h.id};
+  if (hosts.isEmpty || !await confirmDeletingUsed(context, vault, ids, name)) return false;
+  await vault.putAll(const [], deleting: ids);
+  if (context.mounted) {
+    showUndo(context, hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), () => vault.putAll(hosts));
+  }
+  return true;
+}

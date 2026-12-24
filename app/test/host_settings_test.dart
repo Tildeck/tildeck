@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/proxy.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/vault/host_settings.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/usage.dart';
+import 'package:tildeck/vault/vault.dart';
+
+import 'hosts_support.dart';
+import 'test_secrets.dart';
+
+void main() {
+  HostEntry host(String id, {Map<String, Object?> also = const {}}) =>
+      HostEntry.fromJson(id, {'name': id, 'host': '$id.example.com', 'username': '', ...also});
+  HostEntry inOffice(String id, {Map<String, Object?> also = const {}}) => host(id, also: {'group': 'Office', ...also});
+
+  final groupPassword = testSecret();
+  final ownPassword = testSecret();
+  final keyText = testSecret();
+
+  Future<Vault> office(List<VaultEntry> hosts) => newVault([
+    KeyEntry(id: 'key', name: 'Office key', privateKey: keyText),
+    IdentityEntry(id: 'identity', name: 'Office account', username: 'office', keyId: 'key'),
+    const ProxyEntry(id: 'proxy', name: 'Office proxy', kind: ProxyKind.http, host: 'proxy.example.com', port: 3128),
+    const SnippetEntry(id: 'snippet', name: 'tmux', command: 'tmux'),
+    host('jump'),
+    const GroupEntry(
+      id: 'group',
+      name: 'Office',
+      identityId: 'identity',
+      port: 2200,
+      jumpHostId: 'jump',
+      proxyId: 'proxy',
+      startupSnippetId: 'snippet',
+    ),
+    ...hosts,
+  ]);
+
+  test("a host's own sign-in wins over the identity of its group", () async {
+    final vault = await office([
+      inOffice('plain'),
+      inOffice('named', also: {'username': 'root'}),
+      inOffice('own', also: {'username': 'root', 'password': ownPassword}),
+    ]);
+    SignIn signIn(String id) => SignIn.of(vault, vault.entry<HostEntry>(id)!);
+    expect((signIn('plain').username, signIn('plain').keyId), ('office', 'key'));
+    expect((signIn('named').username, signIn('named').keyId), ('root', 'key'));
+    expect(signIn('own').username, 'root');
+    expect(signIn('own').password == ownPassword, isTrue);
+    expect(signIn('own').keyId, isNull, reason: 'its own password, not the key of the group');
+  });
+
+  test('a group gives a port and a password to the hosts that name none', () async {
+    final vault = await newVault([
+      GroupEntry(id: 'group', name: 'Office', username: 'ops', password: groupPassword, port: 2200),
+      inOffice('plain'),
+      inOffice('other', also: {'port': 2222}),
+      inOffice('usual', also: {'port': 22, 'own_port': true}),
+      inOffice('switch', also: {'port': 23, 'protocol': 'telnet'}),
+    ]);
+    int port(String id) => portOf(vault, vault.entry<HostEntry>(id)!);
+    expect((port('plain'), port('other'), port('usual'), port('switch')), (2200, 2222, 22, 23));
+    expect(SignIn.of(vault, vault.entry<HostEntry>('plain')!).password == groupPassword, isTrue);
+  });
+
+  test('a host can refuse the jump host, proxy and snippet of its group; an old entry takes them', () async {
+    final vault = await office([
+      inOffice('old', also: {'jump_host_id': null, 'proxy_id': null, 'startup_snippet_id': null}),
+      inOffice('none', also: {'no_jump_host': true, 'no_proxy': true, 'no_startup_snippet': true}),
+    ]);
+    final old = vault.entry<HostEntry>('old')!;
+    final none = vault.entry<HostEntry>('none')!;
+    expect(jumpChainOf(vault, old).map((h) => h.id), ['jump']);
+    expect(ProxyChoice.of(vault, old).proxy?.id, 'proxy');
+    expect(startupSnippetIdOf(vault, old), 'snippet');
+    expect(jumpChainOf(vault, none), isEmpty);
+    expect(ProxyChoice.of(vault, none).proxy, isNull);
+    expect(startupSnippetIdOf(vault, none), isNull);
+  });
+
+  test('jump hosts are reached in the order of the list, and an older single one still works', () async {
+    final vault = await newVault([
+      host('a'),
+      host('b'),
+      host('c', also: {'jump_host_id': 'a'}),
+      host(
+        'several',
+        also: {
+          'earlier_jump_host_ids': ['a', 'b'],
+          'jump_host_id': 'c',
+        },
+      ),
+      host('older', also: {'jump_host_id': 'c'}),
+      host('loop1', also: {'jump_host_id': 'loop2'}),
+      host('loop2', also: {'jump_host_id': 'loop1'}),
+      host(
+        'missing',
+        also: {
+          'earlier_jump_host_ids': ['deleted'],
+          'jump_host_id': 'a',
+        },
+      ),
+    ]);
+    JumpRoute route(String id) => JumpRoute.of(vault, vault.entry<HostEntry>(id)!);
+    expect(route('several').nearestFirst.map((h) => h.id), ['c', 'b', 'a']);
+    expect(route('older').nearestFirst.map((h) => h.id), ['c', 'a']);
+    expect(route('loop1').nearestFirst.map((h) => h.id), ['loop2']);
+    expect(route('missing').brokenAt?.id, 'missing');
+  });
+
+  test('a version that knows one jump host reads the one next to the host', () {
+    final several = HostEntry.fromJson('h', {
+      'name': 'h',
+      'host': 'h',
+      'username': '',
+    }).copyWith(jumpHostIds: ['first', 'last']);
+    expect(several.dataJson()['jump_host_id'], 'last');
+    expect(HostEntry.fromJson('h', several.dataJson().cast()).jumpHostIds, ['first', 'last']);
+  });
+
+  Future<BuildContext> context(WidgetTester tester) async {
+    late BuildContext found;
+    await tester.pumpWidget(
+      localized(
+        Builder(
+          builder: (context) {
+            found = context;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    return found;
+  }
+
+  testWidgets('a deleted jump host, proxy or key stops the connection instead of connecting without it', (
+    tester,
+  ) async {
+    final withPassword = {'username': 'root', 'password': ownPassword};
+    final vault = await tester.vaultWith([
+      host('jump', also: {...withPassword, 'proxy_id': 'deleted'}),
+      host('noJump', also: {...withPassword, 'jump_host_id': 'deleted'}),
+      host('noProxy', also: {...withPassword, 'proxy_id': 'deleted'}),
+      host('noKey', also: {'username': 'root', 'auth': 'key', 'key_id': 'deleted'}),
+      host('behind', also: {...withPassword, 'jump_host_id': 'jump'}),
+    ]);
+    for (final (id, says) in [('noJump', 'jump host'), ('noProxy', 'proxy'), ('noKey', 'key'), ('behind', 'proxy')]) {
+      final page = await context(tester);
+      ConnectionTarget? target;
+      var answered = false;
+      connectionTargetFor(page, vault, vault.entry<HostEntry>(id)!).then((t) {
+        target = t;
+        answered = true;
+      });
+      await tester.pumpAndSettle();
+      expect(byKey('brokenReference'), findsOneWidget, reason: id);
+      expect(find.textContaining(says), findsWidgets, reason: id);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect((answered, target), (true, null), reason: id);
+    }
+  });
+
+  testWidgets('a host with SSH and Telnet connects with either one, each with its own sign-in', (tester) async {
+    final telnetPassword = testSecret();
+    final vault = await tester.vaultWith([
+      HostEntry(
+        id: 'switch',
+        name: 'Switch',
+        host: 'switch.example.com',
+        port: 2222,
+        username: 'root',
+        password: ownPassword,
+        telnet: TelnetAccess(port: 2023, username: 'admin', password: telnetPassword),
+        opensWithTelnet: true,
+      ),
+    ]);
+    final both = vault.entry<HostEntry>('switch')!;
+    final page = await context(tester);
+    final usual = (await connectionTargetFor(page, vault, both))!;
+    expect((usual.protocol, usual.port, usual.username), (ConnectionProtocol.telnet, 2023, 'admin'));
+    expect(usual.password == telnetPassword, isTrue);
+    if (!page.mounted) return;
+    final ssh = (await connectionTargetFor(page, vault, both, protocol: ConnectionProtocol.ssh))!;
+    expect((ssh.protocol, ssh.port, ssh.username), (ConnectionProtocol.ssh, 2222, 'root'));
+    final stored = both.dataJson();
+    expect(
+      (stored['protocol'], stored['port'], stored['username']),
+      ('ssh', 2222, 'root'),
+      reason: 'an older version reads the SSH part',
+    );
+  });
+
+  test('whatever uses an entry is named before it is deleted', () async {
+    final vault = await office([
+      inOffice(
+        'web',
+        also: {
+          'earlier_jump_host_ids': ['jump'],
+          'jump_host_id': 'other',
+        },
+      ),
+      host('other'),
+      const PortForwardEntry(id: 'rule', name: 'Database', hostId: 'jump', bindPort: 5432, destPort: 5432),
+    ]);
+    expect(namesUsing(vault, {'jump'}), unorderedEquals(['web', 'Office', 'Database']));
+    expect(namesUsing(vault, {'proxy'}), ['Office']);
+    expect(namesUsing(vault, {'other', 'web'}), isEmpty, reason: 'what is deleted together does not count');
+  });
+}
