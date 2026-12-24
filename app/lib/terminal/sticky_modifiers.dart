@@ -2,6 +2,14 @@ import 'package:flutter/foundation.dart';
 
 enum Latch { off, once, locked }
 
+const _firstHebrewLetter = 0x05d0;
+const _latinKeysOfHebrewLetters = 'tcdsvuzjyhlfkonibxg;p.mera,';
+
+String latinKeyOf(String character) {
+  final letter = character.codeUnitAt(0) - _firstHebrewLetter;
+  return letter >= 0 && letter < _latinKeysOfHebrewLetters.length ? _latinKeysOfHebrewLetters[letter] : character;
+}
+
 String? controlCharacter(String character) {
   if (character.length != 1) return null;
   if (character == '?') return '\x7f';
@@ -65,7 +73,8 @@ class StickyModifiers extends ChangeNotifier {
   String applyTo(String text) {
     if (text.runes.length != 1 || (_ctrl == Latch.off && _alt == Latch.off)) return text;
     final held = take();
-    final typed = held.ctrl ? controlCharacter(text) ?? text : text;
+    final key = latinKeyOf(text);
+    final typed = held.ctrl ? controlCharacter(key) ?? key : key;
     return held.alt ? '\x1b$typed' : typed;
   }
 }

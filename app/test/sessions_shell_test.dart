@@ -1098,6 +1098,20 @@ void main() {
     tab.dispose();
     expect(second.disposed, isTrue);
   });
+
+  testWidgets('a message on the screen leaves when the vault locks', (tester) async {
+    final shell = await Shell.start(tester);
+    ScaffoldMessenger.of(
+      tester.element(find.byType(Scaffold).first),
+    ).showSnackBar(const SnackBar(content: Text('a message')));
+    await tester.pump();
+    expect(find.text('a message'), findsOneWidget);
+
+    shell.vault.lock();
+    await tester.pump();
+    expect(find.text('a message'), findsNothing);
+    await shell.settle();
+  });
 }
 
 class _HeldHosts extends MemoryKnownHosts {

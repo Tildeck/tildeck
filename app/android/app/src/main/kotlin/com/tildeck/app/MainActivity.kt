@@ -18,7 +18,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var background: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) keepRunningOnBack()
+        keepRunningOnBack()
         super.onCreate(savedInstanceState)
     }
 

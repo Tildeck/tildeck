@@ -39,6 +39,19 @@ void main() {
     expect(held.applyTo('b'), '\x1bb');
   });
 
+  test('a held modifier on a Hebrew keyboard uses the letter printed on the same key', () {
+    const lettersOnKeysACVZ = ['\u05e9', '\u05d1', '\u05d4', '\u05d6'];
+    final held = StickyModifiers()
+      ..tapCtrl()
+      ..tapCtrl();
+    expect(lettersOnKeysACVZ.map(held.applyTo), ['\x01', '\x03', '\x16', '\x1a']);
+    held
+      ..release()
+      ..tapAlt();
+    expect(held.applyTo('\u05e0'), '\x1bb');
+    expect(held.applyTo('\u05e0'), '\u05e0');
+  });
+
   test('stored key groups keep their order, and what this version does not know is left out', () {
     final layout = KeyBarLayout.fromJson([
       {'id': 'arrows', 'shown': false},

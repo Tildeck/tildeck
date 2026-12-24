@@ -205,6 +205,11 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
 
   /// Host keys trusted before the vault existed move into it once.
   void _onVault() {
+    if (_vault.status == VaultStatus.locked) {
+      _messenger.currentState
+        ?..clearSnackBars()
+        ..removeCurrentSnackBar();
+    }
     if (_vault.status != VaultStatus.unlocked || _importedLegacyKnownHosts || widget.vault != null) return;
     _importedLegacyKnownHosts = true;
     _supportFile('known_hosts.json').then(_knownHosts.importLegacyFile);
