@@ -177,7 +177,9 @@ void main() {
 
     await tester.pumpWidget(screen('en', ThemeMode.light, IdentitiesPage(vault: vault)));
     await tester.pumpAndSettle();
-    await tester.tap(byKey('deleteIdentity-Deploy'));
+    await tester.tap(byKey('identityMenu-Deploy'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('deleteIdentity'));
     await tester.pumpAndSettle();
     expect(find.textContaining('web-01', findRichText: true), findsOneWidget);
     await tester.tap(byKey('deleteUsed'));
