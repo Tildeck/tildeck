@@ -57,6 +57,10 @@ class TerminalSidePanel extends StatelessWidget {
                   Expanded(
                     child: SegmentedButton<SidePanelView>(
                       showSelectedIcon: false,
+                      style: SegmentedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13),
+                      ),
                       segments: [
                         ButtonSegment(value: SidePanelView.snippets, label: Text(t.snippetsTitle)),
                         ButtonSegment(value: SidePanelView.commands, label: Text(t.commandsTitle)),
