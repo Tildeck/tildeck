@@ -97,7 +97,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
 - Workspaces: save the open tabs' hosts under a name, from a tab's menu, and open them all again from the hosts page or the command palette.
 - Type in every open terminal at once, from a button above the terminal; only what the user types or pastes is sent.
-- Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
+- Give files to an SSH terminal without leaving it: drop them on it, paste copied files or a copied picture, or use the attach key of the phone's key bar. They upload over the same connection, into the folder the shell reports or the home folder (a copied picture into a new private folder), a taken name asks, and their quoted paths then wait at the prompt.
+- Share files, pictures, or text from another Android app to an open terminal, also when the vault has to be unlocked first.
+- Drop or paste files on a local terminal: their paths are typed, quoted for PowerShell, the command prompt, or WSL, which gets the path as Linux sees it.
+- A password key in the phone's key bar types a saved password of the host, without Enter; where no password prompt is recognised, it asks first.
+- Edit in terminal, in the menu of a server's file: a terminal on the same server opens it in the server's own editor, or in the one set in Settings, Files.
 - Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
 - Files: copy files and folders from one server to another saved server, through this device, from an entry's menu.
@@ -150,7 +154,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
 - A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
-- On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
+- On Android, an ssh:// or telnet:// link opens the quick connect form with its address filled in. It never connects by itself.
+- On Android, a notification when a session in the background waits for a password, and a tap on the notification of the open connections leads to the only one, or to their list.
+- Settings, Terminal says when Android limits Tildeck in the background, and opens the system page where that is changed.
 
 ### Changed
 
@@ -301,6 +307,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Texts and error messages that were cut or broken inside a word on narrow phones.
 - A key made for a hardware security key says so on import.
 - A server that drops the connection while it opens is always reported as a dropped connection.
+- Connecting or disconnecting a hardware keyboard on Android no longer closes the open sessions.
+- An ssh:// link that arrives while the vault locks is no longer lost.
 - On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 
 ### Security
