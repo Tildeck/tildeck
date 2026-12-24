@@ -370,13 +370,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final sessions = [for (final tab in _terminals) tab.session];
     if (sessions.length < 2) _broadcast = false;
     for (final session in sessions) {
-      session.onTyped = _broadcast
-          ? (data) {
-              for (final other in sessions) {
-                if (other != session) other.receive(data);
-              }
-            }
-          : null;
+      session.alsoTypedIn = _broadcast ? [...sessions.where((other) => other != session)] : const [];
     }
   }
 

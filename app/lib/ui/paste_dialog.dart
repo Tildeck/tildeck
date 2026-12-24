@@ -17,7 +17,7 @@ Future<bool> confirmLines(BuildContext context, String text, {String? title, Str
 
 Future<bool> confirmSnippetLines(BuildContext context, TerminalSession session, String command) async {
   final lines = linesOf(command).length;
-  if (lines < 2 || session.terminal.bracketedPasteMode) return true;
+  if (lines < 2 || !session.runsPastedLines) return true;
   final t = AppLocalizations.of(context);
   return confirmLines(context, command, title: t.runLinesTitle(lines), action: t.runSnippet);
 }

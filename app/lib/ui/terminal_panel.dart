@@ -257,7 +257,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       session.controller.clearSelection();
       setState(() => _touchedAt = null);
     }
-    final runsLines = !session.terminal.bracketedPasteMode && linesOf(text).length > 1;
+    final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
     session.paste(text);
     _toEnd();

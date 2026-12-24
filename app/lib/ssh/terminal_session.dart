@@ -41,6 +41,12 @@ class TerminalSession extends ChangeNotifier {
     _recorder = CommandRecorder(terminal, _ran);
     commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
     terminal.onTitleChange = _titled;
+    _keyboard.onPasted = (text) {
+      if (state != SessionState.connected) return;
+      for (final other in alsoTypedIn) {
+        other._pasteHere(text);
+      }
+    };
   }
 
   ConnectionTarget target;
@@ -55,9 +61,7 @@ class TerminalSession extends ChangeNotifier {
   late final Terminal terminal;
   late final _KeyboardTerminal _keyboard;
 
-  /// Told what the user types or pastes here (not what the app sends, such
-  /// as a saved password), to send it to other sessions too.
-  void Function(String data)? onTyped;
+  Iterable<TerminalSession> alsoTypedIn = const [];
   late final TerminalController controller;
 
   SessionState state = SessionState.connecting;
@@ -276,7 +280,10 @@ class TerminalSession extends ChangeNotifier {
           if (autocomplete || atPasswordPrompt) notifyListeners();
         }
         link.write(_encode(input));
-        if (_keyboard.typing) onTyped?.call(input);
+        if (!_keyboard.typing) return;
+        for (final other in alsoTypedIn) {
+          other._receive(input);
+        }
       };
       terminal.onResize = (width, height, pixelWidth, pixelHeight) {
         link.resize(width, height, pixelWidth, pixelHeight);
@@ -561,19 +568,33 @@ class TerminalSession extends ChangeNotifier {
 
   bool get offersPasswords => atPasswordPrompt && line.line == '';
 
-  void complete(String command) {
+  void complete(String command) => _replaceLine(command, whenUnknown: command);
+
+  void eraseTyped() => _replaceLine('', whenUnknown: '');
+
+  void _replaceLine(String command, {required String whenUnknown}) {
     if (state != SessionState.connected) return;
-    final input = commandLine.inputFor(command) ?? command;
+    final input = commandLine.inputFor(command) ?? whenUnknown;
+    _enterHere(input);
+    for (final other in alsoTypedIn) {
+      other._enterHere(other.commandLine.inputFor(command) ?? input);
+    }
+  }
+
+  void _enterHere(String input) {
+    if (state != SessionState.connected || input.isEmpty) return;
     _keyboard.fromApp(() => terminal.textInput(input));
   }
 
-  void eraseTyped() {
-    final input = commandLine.inputFor('');
-    if (state == SessionState.connected && input != null) _keyboard.fromApp(() => terminal.textInput(input));
+  void _pasteHere(String text) {
+    if (state == SessionState.connected) _keyboard.pasteHere(text);
   }
 
-  /// Takes [data] as if typed here: what another session broadcast.
-  void receive(String data) {
+  bool get runsPastedLines =>
+      !terminal.bracketedPasteMode ||
+      alsoTypedIn.any((other) => other.state == SessionState.connected && !other.terminal.bracketedPasteMode);
+
+  void _receive(String data) {
     final link = _link;
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
@@ -602,7 +623,6 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
   }
 
-  /// Text typed or pasted by the user, sent as if from the keyboard.
   void paste(String text) {
     if (state == SessionState.connected) terminal.paste(text);
   }
@@ -760,6 +780,13 @@ class _KeyboardTerminal extends Terminal {
   @override
   void textInput(String text) => _typed(() => super.textInput(text));
 
+  void Function(String text)? onPasted;
+
+  void pasteHere(String text) => fromApp(() => _typed(() => super.paste(text)));
+
   @override
-  void paste(String text) => _typed(() => super.paste(text));
+  void paste(String text) {
+    pasteHere(text);
+    onPasted?.call(text);
+  }
 }

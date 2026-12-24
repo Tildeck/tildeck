@@ -203,6 +203,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A setting stored by another page or another device no longer shows as an unsaved change on an open settings page.
 - With a finger, the files table scrolls instead of dragging files.
 - A server that drops the connection the moment it opens is reported as a lost connection everywhere, and a jump host that does so is named.
+- While typing goes to all sessions, an accepted suggestion or a command from the history also reaches all of them, pasted text is wrapped the way each session needs, and pasting several lines asks first when any of the sessions would run them.
 - The arrow keys work in programs that ask for their own form of them.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
