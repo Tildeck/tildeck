@@ -20,6 +20,7 @@ class TerminalSearch extends ChangeNotifier {
   CellAnchor? _currentAnchor;
   final _marks = <TerminalHighlight>[];
   Timer? _timer;
+  var _lastScan = Duration.zero;
   bool _following = false;
 
   int get count => _hits.length;
@@ -53,9 +54,12 @@ class TerminalSearch extends ChangeNotifier {
     _choose(-1);
   }
 
+  static const _shortestPause = Duration(milliseconds: 200);
+
   void _outputArrived() {
     if (_query.isEmpty) return;
-    _timer ??= Timer(const Duration(milliseconds: 200), () {
+    final pause = _lastScan * 5;
+    _timer ??= Timer(pause < _shortestPause ? _shortestPause : pause, () {
       _timer = null;
       final anchor = _currentAnchor;
       final place = anchor != null && anchor.attached ? anchor.offset : null;
@@ -66,6 +70,7 @@ class TerminalSearch extends ChangeNotifier {
   }
 
   void _scan() {
+    final time = Stopwatch()..start();
     final needle = _query.toLowerCase();
     final found = <CellSpan>[];
     if (needle.isNotEmpty) {
@@ -83,6 +88,7 @@ class TerminalSearch extends ChangeNotifier {
       }
     }
     _hits = found.reversed.toList();
+    _lastScan = time.elapsed;
   }
 
   void _choose(int index) {
