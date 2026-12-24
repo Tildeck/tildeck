@@ -1,6 +1,7 @@
 package com.tildeck.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -15,6 +16,15 @@ import io.flutter.plugin.common.MethodChannel
 
 // A FragmentActivity: BiometricPrompt needs one.
 class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        const val EXTRA_LINK = "link"
+
+        // Android opens a second copy of the app beside one that was started with another intent than the launcher's.
+        fun launchIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+    }
+
     private var background: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +39,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
         })
     }
+
+    override fun getInitialRoute(): String? = intent.getStringExtra(EXTRA_LINK) ?: super.getInitialRoute()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,6 +90,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ConnectionService.ACTION_DISCONNECT) background?.invokeMethod("disconnectAll", null)
+        intent.getStringExtra(EXTRA_LINK)?.let { flutterEngine?.navigationChannel?.pushRouteInformation(it) }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

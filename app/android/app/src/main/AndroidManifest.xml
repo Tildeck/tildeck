@@ -33,7 +33,6 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>
         </activity>
         <!-- An ssh:// link fills the quick connect form of the window that is already open. -->
         <activity
