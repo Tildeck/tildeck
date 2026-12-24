@@ -740,12 +740,12 @@ class _SignedInViewState extends State<_SignedInView> {
   @override
   void initState() {
     super.initState();
-    _loadDevices();
+    _loadDevices(opening: true);
   }
 
-  Future<void> _loadDevices() async {
+  Future<void> _loadDevices({bool opening = false}) async {
     try {
-      await s.engine.loadDetails();
+      await (opening ? s.engine.loadDetails() : s.engine.reloadDetails());
     } catch (e) {
       final refused = e is SyncFailure && !e.unreachable;
       if (refused && s.engine.problem == null) s.engine.sync().ignore();

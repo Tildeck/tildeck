@@ -241,12 +241,13 @@ void main() {
         ..totpRequired = true;
       expect(await signIn(a, restore: true), isNull);
       expect(a.vault.account!.eraseAt, isNull);
+      await a.engine.sync();
       await b.engine.sync();
       expect(b.vault.account!.eraseAt, isNull);
       server.offline = true;
       for (final device in [a, b]) {
         await device.engine.sync();
-        expect(device.engine.problem, SyncProblem.unreachable);
+        expect(device.engine.problem, SyncProblem.twoFactorRequired);
       }
     });
 
@@ -482,6 +483,38 @@ void main() {
     );
     expect(details.twoFactorDue, isNull);
     expect(details.devices.single.name, 'Office PC');
+  });
+
+  test('an older answer about the account does not replace a newer one', () async {
+    final (a, _) = await registered();
+    final slow = Completer<void>();
+    var asked = 0;
+    server.duringAnswer = () => asked++ == 0 ? slow.future : Future.value();
+    final first = a.engine.loadDetails();
+    await untilTrue(() => asked == 1);
+    server.totpEnabled = true;
+    await a.engine.loadDetails();
+    slow.complete();
+    await first;
+    expect(a.engine.details!.twoFactorOn, isTrue);
+  });
+
+  test('reading the account clears a deletion that another device took back', () async {
+    final (a, _) = await registered();
+    await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
+    server.eraseAt = null;
+    await a.engine.loadDetails();
+    expect(a.vault.account!.eraseAt, isNull);
+    expect(a.engine.problem, isNull);
+  });
+
+  test('a two-factor stop is still known when the connection drops', () async {
+    final (a, _) = await registered();
+    server.totpRequired = true;
+    await a.engine.sync();
+    server.offline = true;
+    await a.engine.sync();
+    expect(a.engine.problem, SyncProblem.twoFactorRequired);
   });
 
   test('account details that a change made stale are forgotten when they cannot be read again', () async {

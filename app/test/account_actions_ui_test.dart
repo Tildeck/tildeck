@@ -212,9 +212,12 @@ void main() {
     await change();
     expect(find.text('new@example.test'), findsOneWidget);
     expect(shown('openChangeEmail'), isFalse);
+    server.losesAnswersOf.add('/api/account');
     await tap(tester, 'cancelEmailChange');
-    await tester.until(() => shown('openChangeEmail'), 'the cancelled change');
+    await tester.until(() => !shown('pendingEmail'), 'the cancelled change');
     expect(server.pendingEmail, isNull);
+    server.losesAnswersOf.clear();
+    await tap(tester, 'syncNow');
 
     await change();
     server.confirmEmail();

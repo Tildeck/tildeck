@@ -129,6 +129,7 @@ class SyncEngine extends ChangeNotifier {
   AccountDetails? get details => _details;
   AccountDetails? _details;
   DateTime? _detailsAt;
+  int _latestDetailsRequest = 0;
 
   SyncAccount? _signIn;
 
@@ -174,6 +175,7 @@ class SyncEngine extends ChangeNotifier {
   }
 
   void _forgetDetails() {
+    _latestDetailsRequest++;
     _details = null;
     _detailsAt = null;
   }
@@ -181,13 +183,16 @@ class SyncEngine extends ChangeNotifier {
   Future<void> loadDetails() async {
     final account = vault.account;
     if (account == null) return;
+    final request = ++_latestDetailsRequest;
     try {
       final details = await _answer(account, serverFor(account.server).account(account.token));
+      if (request != _latestDetailsRequest) return;
       _details = details;
       _detailsAt = DateTime.now();
       final now = vault.account!;
-      if (details.email.isNotEmpty && details.email != now.email) {
-        await vault.updateAccount(now.withEmail(details.email));
+      final email = details.email.isEmpty ? now.email : details.email;
+      if (email != now.email || now.eraseAt != null) {
+        await vault.updateAccount(now.withEmail(email).withEraseAt(null));
       }
     } on _AccountChanged {
       return;
@@ -331,6 +336,7 @@ class SyncEngine extends ChangeNotifier {
         (_, 'totp_setup_required') => SyncProblem.twoFactorRequired,
         (401, _) => SyncProblem.signedOut,
         _ when e.unreachable && deletionAhead => SyncProblem.deletionScheduled,
+        _ when e.unreachable && problem == SyncProblem.twoFactorRequired => SyncProblem.twoFactorRequired,
         _ when e.unreachable => SyncProblem.unreachable,
         _ => SyncProblem.failed,
       };
