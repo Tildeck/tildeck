@@ -281,6 +281,7 @@
       "admin_signin": "Administrator signed in",
       "admin_signin_failed": "Administrator sign-in failed",
       "administrators_removed": "Every administrator removed on the server",
+      "settings_removed": "Stored settings removed on the server",
       "setting_changed": "Setting changed",
       "account_registered": "Account created",
       "account_disabled": "Account disabled",

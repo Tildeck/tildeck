@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 import pytest
 from alembic import command
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -16,7 +16,7 @@ from app import accounts, admins, crypto, mailer, main, release_check, reset_adm
 from app.config import Settings, get_settings
 from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
-from app.models import Account
+from app.models import Account, AuditEntry
 from app.routers import sync as sync_routes
 from tests.test_accounts import Keys, mail, register  # noqa: F401
 from tests.test_admin import clean, panel, set_up  # noqa: F401
@@ -259,3 +259,25 @@ async def test_an_operator_who_is_locked_out_gets_a_new_setup(panel, monkeypatch
     await set_up(panel, monkeypatch)
     log = (await panel.get("/api/admin/activity")).json()["entries"]
     assert any(e["action"] == "administrators_removed" and e["new_value"] == "operator" for e in log)
+
+
+async def test_a_lost_encryption_key_removes_only_what_it_encrypted(panel, session, mail, monkeypatch):  # noqa: F811
+    await set_up(panel, monkeypatch)
+    await settings_store.set_value(session, "device_idle_days", "60", actor="operator")
+    auth = await signed_up(panel, mail)
+    account = (await session.scalars(select(Account))).one()
+    account.totp_secret_encrypted, account.totp_last_step = crypto.encrypt("secret"), 7
+    await session.commit()
+    monkeypatch.setattr(get_settings(), "CONFIG_ENCRYPTION_KEY", secrets.token_hex(32))
+    monkeypatch.setattr(get_settings(), "APP_ENV", "production")
+    with pytest.raises(RuntimeError, match="device_idle_days"):
+        await settings_store.assert_startup_state(session)
+
+    assert await reset_administrators.reset_administrators(encryption_key_lost=True) == ["operator"]
+    session.expire_all()
+    await settings_store.assert_startup_state(session)
+    account = (await session.scalars(select(Account))).one()
+    assert (account.totp_secret_encrypted, account.totp_last_step) == (None, None)
+    assert (await panel.get("/api/account", headers=auth)).status_code == 200, "devices stay signed in"
+    log = {(e.action, e.new_value) for e in (await session.scalars(select(AuditEntry))).all()}
+    assert {("settings_removed", "device_idle_days"), ("totp_disabled", account.email)} <= log

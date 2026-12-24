@@ -241,7 +241,7 @@ A restore does not reach the devices, and most of them say nothing about it. A d
 
 To put a whole vault back, its owner chooses one device, the one with the newest data. A device that signs out and in again needs approval, from another signed-in device or by email. The account has the master password and the recovery key that it had when the dump was made. Which way to take depends on the approval:
 
-- When the account has another signed-in device, or the server sends email, choose **Sign out of sync** in the app's sync settings and sign in again.
+- When another device of the account still syncs with the restored server, or the server sends email and the panel shows the account's address as confirmed, choose **Sign out of sync** in the app's sync settings and sign in again.
 - Otherwise the owner needs the recovery key, and must not sign out without it. With the key at hand, choose **Sign out of sync**, lock the app, and choose **Forgot your master password?** on the unlock screen. This sets a new master password, needs no approval, and signs out every other device.
 
 Then choose **Upload this device's copy** if it is offered. Do this on one device only: another one could replace newer entries with its older ones.
@@ -371,7 +371,7 @@ The proxy then reaches the server at `http://tildeck-server:8080`.
 
 First look for `CONFIG_ENCRYPTION_KEY` in every copy of `.env`: with the original key, nothing below is needed. Without it, the settings stored in the panel and every two-factor secret cannot be read again. Vaults are not affected, because this key does not protect them.
 
-This removes what cannot be read. Accounts and vaults stay. **Two-factor sign-in is turned off for every user**, so tell them to turn it on again, and you enter the settings again in the panel. It makes a backup first and changes nothing when that fails. Before you run it, replace the value of `CONFIG_ENCRYPTION_KEY` in `.env` with the output of `openssl rand -hex 32`.
+This removes what cannot be read, the administrators included, in one step. Accounts and vaults stay, and the activity log names what was removed. **Two-factor sign-in is turned off for every user**, so tell them to turn it on again, and you enter the settings again in the panel. It makes a backup first and changes nothing when that fails. Before you run it, replace the value of `CONFIG_ENCRYPTION_KEY` in `.env` with the output of `openssl rand -hex 32`.
 
 ```bash
 (
@@ -379,10 +379,7 @@ This removes what cannot be read. Accounts and vaults stay. **Two-factor sign-in
   cd ~/tildeck
   ./backup.sh
   docker compose stop server
-  docker compose run --rm -T server python -m app.reset_administrators
-  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-    -c "DELETE FROM settings" \
-    -c "UPDATE accounts SET totp_secret_encrypted = NULL, totp_pending_encrypted = NULL, totp_last_step = NULL"'
+  docker compose run --rm -T server python -m app.reset_administrators --encryption-key-lost
   docker compose up -d --wait
   docker compose logs --no-log-prefix server | grep 'setup token' | tail -n 1
 )
