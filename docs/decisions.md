@@ -49,7 +49,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 
 | Decision | Why | Who |
 |---|---|---|
-| The server's account actions merge only after Shlomi approves the paragraphs marked as proposed in the security model | The model says so | Agent |
+| The additions to the security model for the account actions are approved, and the server's account actions merge | He approved both on 2026-12-24, in answer to the request for this pull request | Shlomi |
 | A deleted account can be restored for 7 days, a setting | A stolen password or a mistake must not cost the data at once | Agent |
 | The recovery key takes a deletion back | It can already take over a live account, so refusing it here would only lock out the owner | Agent |
 | An address change never says that the new address has an account | Any signed-in user could otherwise look up who has one | Agent |
