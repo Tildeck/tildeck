@@ -82,7 +82,6 @@ class UpdateInstaller {
     }
     try {
       final response = await _ask(requests, setup.url);
-      final digest = SHA256Digest();
       final out = await file.open(mode: FileMode.writeOnly);
       var received = 0;
       try {
@@ -90,7 +89,6 @@ class UpdateInstaller {
           if (stopped()) throw const UpdateException(UpdateProblem.download);
           received += chunk.length;
           if (received > setup.size) throw const UpdateException(UpdateProblem.mismatch);
-          digest.update(Uint8List.fromList(chunk), 0, chunk.length);
           await out.writeFrom(chunk);
           onProgress(received);
         }
@@ -98,10 +96,7 @@ class UpdateInstaller {
         await out.close();
       }
       if (received < setup.size) throw const UpdateException(UpdateProblem.download);
-      final sum = Uint8List(digest.digestSize);
-      digest.doFinal(sum, 0);
-      final sha256 = [for (final byte in sum) byte.toRadixString(16).padLeft(2, '0')].join();
-      if (sha256 != setup.sha256) throw const UpdateException(UpdateProblem.mismatch);
+      await _check(file, setup);
       return file;
     } on UpdateException {
       await discard(file);
@@ -132,11 +127,26 @@ class UpdateInstaller {
     throw const UpdateException(UpdateProblem.download);
   }
 
-  Future<void> start(File setup) async {
+  static Future<void> _check(File file, ReleaseSetup setup) async {
+    final digest = SHA256Digest();
+    await for (final piece in file.openRead()) {
+      digest.update(Uint8List.fromList(piece), 0, piece.length);
+    }
+    final sum = Uint8List(digest.digestSize);
+    digest.doFinal(sum, 0);
+    final sha256 = [for (final byte in sum) byte.toRadixString(16).padLeft(2, '0')].join();
+    if (sha256 != setup.sha256) throw const UpdateException(UpdateProblem.mismatch);
+  }
+
+  Future<void> start(File file, ReleaseSetup setup) async {
     try {
-      await launch(setup.path, const ['/SILENT', '/TILDECKUPDATE=yes']);
+      await _check(file, setup);
+      await launch(file.path, const ['/SILENT', '/TILDECKUPDATE=yes']);
+    } on UpdateException {
+      await discard(file);
+      rethrow;
     } catch (_) {
-      await discard(setup);
+      await discard(file);
       throw const UpdateException(UpdateProblem.notStarted);
     }
   }

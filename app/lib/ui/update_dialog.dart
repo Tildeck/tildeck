@@ -83,7 +83,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Future<void> _install() async {
     setState(() => _starting = true);
     try {
-      await widget.installer.start(_file!);
+      await widget.installer.start(_file!, widget.setup);
       await widget.closing.close();
     } on UpdateException catch (e) {
       if (!mounted) return;

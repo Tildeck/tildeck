@@ -153,7 +153,7 @@ void main() {
     expect(await file.readAsBytes(), releases.file);
     expect(progress.last, releases.file.length);
     expect(releases.asked.map((url) => url.scheme).toSet(), {'https'});
-    await update.start(file);
+    await update.start(file, releases.setup);
     expect(started.single.$1, file.path);
     expect(started.single.$2, ['/SILENT', '/TILDECKUPDATE=yes']);
     await update.clear();
@@ -168,6 +168,14 @@ void main() {
     expect(leftovers(), isEmpty);
     releases.file = [...releases.file, 1];
     await expectLater(download(setup), failsWith(UpdateProblem.mismatch));
+    expect(leftovers(), isEmpty);
+  });
+
+  test('a file that was replaced after the download is not started', () async {
+    final file = await download();
+    await file.writeAsBytes([...releases.file]..[5] ^= 1);
+    await expectLater(installer().start(file, releases.setup), failsWith(UpdateProblem.mismatch));
+    expect(started, isEmpty);
     expect(leftovers(), isEmpty);
   });
 
