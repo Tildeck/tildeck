@@ -19,11 +19,12 @@ interface SettingRow {
 }
 
 const GROUPS: { id: string, keys: string[] }[] = [
-  { id: 'general', keys: ['public_url', 'registration_mode'] },
+  { id: 'general', keys: ['public_url', 'registration_mode', 'update_check'] },
   { id: 'email', keys: ['smtp_host', 'smtp_port', 'smtp_security', 'smtp_username', 'smtp_password', 'smtp_from'] },
+  { id: 'accounts', keys: ['require_totp', 'require_totp_grace_days', 'account_deletion_days'] },
   { id: 'security', keys: ['device_idle_days', 'signin_limit_per_account', 'signin_limit_per_address'] },
 ]
-const LTR = new Set(['public_url', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from', 'device_idle_days', 'signin_limit_per_account', 'signin_limit_per_address'])
+const LTR = new Set(['public_url', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from', 'device_idle_days', 'signin_limit_per_account', 'signin_limit_per_address', 'require_totp_grace_days', 'account_deletion_days'])
 
 const { data: rows, error, status, refresh } = useAsyncData('admin-settings', () => call<SettingRow[]>('/settings'), { server: false })
 const drafts = reactive<Record<string, string>>({})

@@ -75,6 +75,8 @@ function retry() {
       </div>
     </section>
 
+    <ServerChecks />
+
     <nav
       class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
       :aria-label="t('shell.areas')"

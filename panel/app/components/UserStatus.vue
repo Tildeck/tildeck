@@ -1,7 +1,5 @@
 <script setup lang="ts">
-// An account's state in one badge: disabled wins, then an unconfirmed
-// address (it cannot sync yet), then active.
-defineProps<{ user: { disabled: boolean, email_verified: boolean } }>()
+defineProps<{ user: { disabled: boolean, email_verified: boolean, erase_at: string | null } }>()
 const { t } = useI18n()
 </script>
 
@@ -10,6 +8,10 @@ const { t } = useI18n()
     v-if="user.disabled"
     class="badge bg-danger/10 text-danger"
   >{{ t('users.disabled') }}</span>
+  <span
+    v-else-if="user.erase_at"
+    class="badge bg-danger/10 text-danger"
+  >{{ t('users.deleting') }}</span>
   <span
     v-else-if="!user.email_verified"
     class="badge bg-warning/10 text-warning"

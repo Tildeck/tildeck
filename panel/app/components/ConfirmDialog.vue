@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Confirmation before an action that cannot be undone or that locks someone
 // out. The native dialog traps focus and closes on Escape.
-const props = defineProps<{ open: boolean, title: string, body: string, confirmLabel: string, danger?: boolean, busy?: boolean }>()
+const props = defineProps<{ open: boolean, title: string, body: string, confirmLabel: string, danger?: boolean, busy?: boolean, blocked?: boolean }>()
 const emit = defineEmits<{ confirm: [], cancel: [] }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -24,6 +24,7 @@ watch(() => props.open, (open) => {
     <p class="mt-2 text-sm leading-relaxed text-muted">
       {{ body }}
     </p>
+    <slot />
     <div class="mt-6 flex justify-end gap-2">
       <button
         type="button"
@@ -37,7 +38,7 @@ watch(() => props.open, (open) => {
         type="button"
         class="btn"
         :class="danger ? 'btn-danger' : 'btn-primary'"
-        :disabled="busy"
+        :disabled="busy || blocked"
         @click="emit('confirm')"
       >
         {{ busy ? t('common.working') : confirmLabel }}

@@ -11,6 +11,7 @@ interface UserRow {
   email: string
   email_verified: boolean
   disabled: boolean
+  erase_at: string | null
   created_at: string
   last_seen_at: string | null
   devices: number
