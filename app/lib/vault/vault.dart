@@ -729,7 +729,7 @@ class Vault extends ChangeNotifier {
           'v': entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
           'type': entry.type,
           'modified_at': editedAt ?? _now,
-          'data': {..._newerFields(entry), ...entry.dataJson()},
+          'data': {...entry.newerFields, ..._newerFieldsStoredFor(entry), ...entry.dataJson()},
         }),
       ),
     );
@@ -738,16 +738,10 @@ class Vault extends ChangeNotifier {
     return StoredRecord(id: entry.id, version: version, sealed: sealed).inPlaceOf(_records[entry.id]);
   }
 
-  Map<String, Object?> _newerFields(VaultEntry entry) {
-    final stored = _records[entry.id], shown = _entries[entry.id];
-    if (stored == null || shown == null || shown.type != entry.type) return const {};
-    final data = _decrypt(stored)?['data'];
-    if (data is! Map<String, dynamic>) return const {};
-    final known = shown.dataJson().keys.toSet();
-    return {
-      for (final MapEntry(:key, :value) in data.entries)
-        if (!known.contains(key)) key: value,
-    };
+  Map<String, Object?> _newerFieldsStoredFor(VaultEntry entry) {
+    final record = _records[entry.id];
+    final stored = record == null ? null : _entryOf(entry.id, _decrypt(record));
+    return stored?.type == entry.type ? stored!.newerFields : const {};
   }
 
   /// Deletes an entry, keeping a tombstone for its record.

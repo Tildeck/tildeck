@@ -59,6 +59,58 @@ void main() {
     expect(merge.add.map((entry) => entry.id), ['db-phone'], reason: 'the user edited it');
     expect((merge.add.single as HostEntry).cloud?.linkId, 'link-pc');
   });
+  group('two vaults from one backup, whose entries share their ids', () {
+    HostEntry web({String? jumpHostId}) => HostEntry(
+      id: 'id-web',
+      name: 'web',
+      host: 'web.test',
+      username: 'ops',
+      auth: HostAuth.key,
+      keyId: 'id-key',
+      jumpHostId: jumpHostId,
+    );
+    const rule = PortForwardEntry(
+      id: 'id-rule',
+      name: 'Postgres',
+      hostId: 'id-web',
+      bindPort: 5432,
+      destHost: 'db',
+      destPort: 5432,
+    );
+    const other = HostEntry(id: 'id-other', name: 'other', host: 'other.test', username: 'ops');
+    KeyEntry key(String name) => KeyEntry(id: 'id-key', name: name, privateKey: 'material of $name');
+
+    EntryMerge merged(List<VaultEntry> mine, List<VaultEntry> theirs) {
+      var number = 0;
+      return mergeEntries(
+        mine: mine,
+        theirs: theirs,
+        taken: {for (final entry in theirs) entry.id},
+        newId: () => 'new-${++number}',
+      );
+    }
+
+    test('a key that differs brings the host that signs in with it, and what uses that host', () {
+      final merge = merged([rule, web(), key('mine'), other], [rule, web(), key('theirs'), other]);
+      expect(merge.already, 1);
+      final host = merge.add.whereType<HostEntry>().single, brought = merge.add.whereType<KeyEntry>().single;
+      expect(brought.name, 'mine');
+      expect(host.keyId, brought.id);
+      expect(merge.add.whereType<PortForwardEntry>().single.hostId, host.id);
+      expect({'id-key', 'id-web', 'id-rule'}.intersection({for (final entry in merge.add) entry.id}), isEmpty);
+    });
+
+    test('nothing is added when nothing differs, however the entries refer to each other', () {
+      final all = [
+        rule,
+        web(jumpHostId: 'id-other'),
+        key('same'),
+        other.copyWith(jumpHostIds: ['id-web']),
+      ];
+      expect(merged(all, all).already, 4);
+    });
+  });
+
   group('a group named like one of the account', () {
     const theirs = [
       GroupEntry(id: 'theirs', name: 'Production', username: 'admin'),
@@ -101,6 +153,22 @@ void main() {
       ]);
       expect(same.already, 2);
       expect((same.add.single as HostEntry).group, 'Production/Web');
+    });
+
+    test('is brought beside it when only the hosts of the account make the group', () {
+      final merge = mergeEntries(
+        mine: const [
+          GroupEntry(id: 'mine', name: 'Production', port: 2222),
+          HostEntry(id: 'host', name: 'db', group: 'Production', host: 'db.test', username: ''),
+        ],
+        theirs: const [
+          HostEntry(id: 'their-host', name: 'web', group: 'Production/Web', host: 'web.test', username: ''),
+        ],
+        taken: {'their-host'},
+        newId: () => 'new',
+      );
+      expect((merge.add.first as GroupEntry).name, 'Production (2)');
+      expect((merge.add.last as HostEntry).group, 'Production (2)');
     });
   });
 }
