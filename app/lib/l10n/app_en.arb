@@ -1469,7 +1469,7 @@
   "forwardServerAddress": "Address on the server",
   "forwardDestination": "Destination",
   "forwardOnServer": "server",
-  "forwardListening": "Listening on {address}, {count, plural, =0{no connections yet} =1{1 connection} other{{count} connections}}",
+  "forwardListening": "Listening on {address}",
   "forwardStopped": "Off",
   "stopForward": "Stop",
   "forwardHostMissing": "Host deleted",
@@ -1523,9 +1523,6 @@
     "placeholders": {
       "address": {
         "type": "String"
-      },
-      "count": {
-        "type": "int"
       }
     }
   },

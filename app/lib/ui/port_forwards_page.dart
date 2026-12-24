@@ -31,7 +31,7 @@ String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManag
   final active = manager.active(rule.id);
   if (active != null) {
     final address = rule.kind == ForwardKind.remote ? t.forwardOnServer : rule.bindHost;
-    return t.forwardListening('$address:${active.boundPort}', active.connections);
+    return t.forwardListening('$address:${active.boundPort}');
   }
   final problem = manager.problemOf(rule.id);
   final reason = problem == null ? null : forwardProblemText(t, rule, problem, manager.causeOf(rule.id));
@@ -220,7 +220,7 @@ class _RuleCard extends StatelessWidget {
                 key: ValueKey('forwardOpen-${rule.name}'),
                 tooltip: t.forwardOpenInBrowser,
                 icon: const Icon(Icons.open_in_browser_rounded),
-                onPressed: () => showLink(context, forwardedPage(rule, active.boundPort!)),
+                onPressed: () => showLink(context, forwardedPage(rule, active.boundPort)),
               ),
             Switch(
               key: ValueKey('forwardSwitch-${rule.name}'),

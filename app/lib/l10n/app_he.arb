@@ -631,7 +631,7 @@
   "forwardServerAddress": "כתובת בשרת",
   "forwardDestination": "יעד",
   "forwardOnServer": "שרת",
-  "forwardListening": "מאזין ב-{address}, {count, plural, =0{עוד אין חיבורים} =1{חיבור אחד} other{{count} חיבורים}}",
+  "forwardListening": "מאזין ב-{address}",
   "forwardStopped": "כבוי",
   "stopForward": "עצירה",
   "forwardHostMissing": "השרת נמחק",

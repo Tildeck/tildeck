@@ -8,39 +8,17 @@ import '../vault/models.dart';
 import 'reconnection.dart';
 import 'ssh_connector.dart';
 
-/// A rule that is running: its connection, and what it listens on.
 class ActiveForward {
-  ActiveForward(this.rule, this._client);
+  ActiveForward(this.rule, this._client, this._forward);
 
   final PortForwardEntry rule;
   final SSHClient _client;
+  final SSHPortForward _forward;
 
-  ServerSocket? _server;
-  SSHRemoteForward? _remote;
-  SSHDynamicForward? _dynamic;
-  final _open = <Socket>{};
-
-  /// The port actually listened on (a rule may ask for any free port).
-  int? boundPort;
-
-  /// Connections carried so far.
-  int connections = 0;
+  int get boundPort => _forward.port;
 
   Future<void> stop() async {
-    await _server?.close();
-    final remote = _remote;
-    if (remote != null) {
-      // SSHRemoteForward.close() cancels without waiting, and closing the
-      // client next would fail that request unhandled: cancel first.
-      try {
-        await _client.cancelForwardRemote(remote).timeout(const Duration(seconds: 2));
-      } catch (_) {}
-      remote.close();
-    }
-    await _dynamic?.close();
-    for (final s in _open.toList()) {
-      s.destroy();
-    }
+    await _forward.close().timeout(const Duration(seconds: 2), onTimeout: () {});
     _client.close();
   }
 }
@@ -74,81 +52,31 @@ ForwardProblem _bindProblem(SocketException error, int port) {
 /// server and connects out from here, and dynamic forwarding is a SOCKS5
 /// proxy here that connects out from the server.
 Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) async {
-  final active = ActiveForward(rule, client);
   try {
-    switch (rule.kind) {
-      case ForwardKind.local:
-        final server = await ServerSocket.bind(rule.bindHost, rule.bindPort);
-        active._server = server;
-        active.boundPort = server.port;
-        server.listen((socket) async {
-          active.connections++;
-          active._open.add(socket);
-          try {
-            final channel = await client.forwardLocal(rule.destHost, rule.destPort);
-            _pipe(socket, channel, () => active._open.remove(socket));
-          } catch (_) {
-            socket.destroy();
-            active._open.remove(socket);
-          }
-        });
-      case ForwardKind.remote:
-        final remote = await client.forwardRemote(host: rule.bindHost, port: rule.bindPort);
-        if (remote == null) throw const ForwardException(ForwardProblem.refusedByServer);
-        active._remote = remote;
-        active.boundPort = remote.port;
-        remote.connections.listen((channel) async {
-          active.connections++;
-          try {
-            final socket = await Socket.connect(rule.destHost, rule.destPort, timeout: const Duration(seconds: 10));
-            active._open.add(socket);
-            _pipe(socket, channel, () => active._open.remove(socket));
-          } catch (_) {
-            channel.destroy();
-          }
-        });
-      case ForwardKind.dynamic:
-        final socks = await client.forwardDynamic(bindHost: rule.bindHost, bindPort: rule.bindPort);
-        active._dynamic = socks;
-        active.boundPort = socks.port;
-    }
-  } on SocketException catch (e) {
+    final forward = await switch (rule.kind) {
+      ForwardKind.local => client.forwardLocalPort(
+        rule.destHost,
+        rule.destPort,
+        bindHost: rule.bindHost,
+        bindPort: rule.bindPort,
+      ),
+      ForwardKind.remote => client.forwardRemotePort(
+        rule.destHost,
+        rule.destPort,
+        bindHost: rule.bindHost,
+        bindPort: rule.bindPort,
+      ),
+      ForwardKind.dynamic => client.forwardDynamic(bindHost: rule.bindHost, bindPort: rule.bindPort),
+    };
+    return ActiveForward(rule, client, forward);
+  } catch (e) {
     client.close();
-    throw ForwardException(_bindProblem(e, rule.bindPort));
-  } on ForwardException {
-    client.close();
-    rethrow;
-  } catch (_) {
-    client.close();
-    throw const ForwardException(ForwardProblem.failed);
+    throw ForwardException(switch (e) {
+      SocketException() => _bindProblem(e, rule.bindPort),
+      SSHForwardError() => ForwardProblem.refusedByServer,
+      _ => ForwardProblem.failed,
+    });
   }
-  return active;
-}
-
-/// Copies bytes both ways until either side closes, then closes the other.
-void _pipe(Socket socket, SSHForwardChannel channel, VoidCallback onClosed) {
-  var closed = false;
-  void close() {
-    if (closed) return;
-    closed = true;
-    socket.destroy();
-    channel.destroy();
-    onClosed();
-  }
-
-  socket.listen(
-    (data) => channel.sink.add(data),
-    onDone: () => channel.sink.close(),
-    onError: (_) => close(),
-    cancelOnError: true,
-  );
-  channel.stream.listen(
-    (Uint8List data) => socket.add(data),
-    onDone: close,
-    onError: (_) => close(),
-    cancelOnError: true,
-  );
-  channel.done.then((_) => close(), onError: (_) => close());
 }
 
 typedef RuleConnect = Future<SSHClient> Function({required bool attended});

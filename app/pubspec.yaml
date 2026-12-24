@@ -14,7 +14,7 @@ dependencies:
   archive: ^4.3.0
   # The time between two clicks, which tests set.
   clock: ^1.1.2
-  dartssh2: ^4.1.0
+  dartssh2: ^4.5.0
   # Native calls for serial ports on Windows.
   ffi: ^2.1.0
   file_picker: ^13.1.0

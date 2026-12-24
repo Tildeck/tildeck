@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +28,36 @@ class UnreachableConnector extends SshConnector {
   }) async => throw const ConnectException(ConnectProblem.unreachable);
 }
 
+class SignedInClient extends SSHClient {
+  SignedInClient() : super(FakeConnection(), username: 'ops', keepAliveInterval: null);
+
+  @override
+  Future<SSHPortForward> forwardLocalPort(
+    String remoteHost,
+    int remotePort, {
+    String bindHost = '127.0.0.1',
+    int? bindPort,
+    SSHForwardErrorHandler? onConnectionError,
+  }) async => OpenForward();
+}
+
+class OpenForward implements SSHPortForward {
+  final _closed = Completer<void>();
+
+  @override
+  String get host => '127.0.0.1';
+  @override
+  int get port => 3000;
+  @override
+  bool get isClosed => _closed.isCompleted;
+  @override
+  Future<void> get done => _closed.future;
+  @override
+  Future<void> close() async {
+    if (!isClosed) _closed.complete();
+  }
+}
+
 void main() {
   const rule = PortForwardEntry(id: 'f1', name: 'Grafana', hostId: 'h1', bindPort: 0, destHost: 'g', destPort: 3000);
 
@@ -38,7 +70,7 @@ void main() {
     final clients = <SSHClient>[];
     await manager.start(rule, ({required attended}) async {
       if (failure case final problem?) throw ConnectException(problem);
-      final client = SSHClient(FakeConnection(), username: 'ops', keepAliveInterval: null);
+      final client = SignedInClient();
       clients.add(client);
       return client;
     });
