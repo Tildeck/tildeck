@@ -44,6 +44,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   UpdateProblem? _problem;
   var _starting = false;
 
+  bool get _open => mounted && ModalRoute.of(context)!.isActive;
+
   @override
   void initState() {
     super.initState();
@@ -66,17 +68,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       final file = await widget.installer.download(
         widget.setup,
         onProgress: (received) {
-          if (mounted) setState(() => _received = received);
+          if (_open) setState(() => _received = received);
         },
-        stopped: () => !mounted,
+        stopped: () => !_open,
       );
-      if (!mounted) return widget.installer.discard(file);
+      if (!_open) return await widget.installer.discard(file);
       _file = file;
       final open = widget.closing.openWork();
       if (open.connections.isEmpty && open.unsaved.isEmpty) return await _install();
       setState(() => _interrupted = open);
     } on UpdateException catch (e) {
-      if (mounted) setState(() => _problem = e.problem);
+      if (_open) setState(() => _problem = e.problem);
     }
   }
 
