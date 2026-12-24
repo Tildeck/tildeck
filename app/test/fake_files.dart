@@ -33,6 +33,7 @@ mixin MemoryFiles on FileStore {
   Completer<void>? removalsWaitFor;
   Completer<void>? listsWaitFor;
   Completer<void>? draftsWaitFor;
+  Completer<void>? infoWaitsFor;
   var writesUntilGate = 0;
   var _clock = 0;
 
@@ -123,6 +124,7 @@ mixin MemoryFiles on FileStore {
 
   @override
   Future<RemoteEntry?> info(String path) async {
+    await infoWaitsFor?.future;
     _check(path);
     return entries[path];
   }

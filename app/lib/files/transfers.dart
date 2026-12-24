@@ -309,7 +309,7 @@ class TransferCenter extends ChangeNotifier {
     final waits = store.reconnection?.waiting != null;
     for (final t in transfers.where((t) => t.from == store || t.to == store).toList()) {
       final stops = switch (t.state) {
-        TransferState.running => t._stopAs == null && t.question == null,
+        TransferState.running => t._stopAs == null,
         TransferState.queued => !waits,
         _ => false,
       };
@@ -699,6 +699,7 @@ class TransferCenter extends ChangeNotifier {
     if (draft != null) {
       final now = await from.info(job.source.path);
       if (now == null) throw const FileProblemException(FileProblem.notFound);
+      _checkStopped(t);
       final same = now.size == job.source.size && now.modified == job.source.modified;
       final arrived = same && !draft.inPlace ? (await to.info(draft.path))?.size ?? 0 : 0;
       final sure = min(arrived, job.offset) - to.unsureTail;
@@ -765,6 +766,7 @@ class TransferCenter extends ChangeNotifier {
   }
 
   Future<bool> _startsWithCopy(Transfer t, _Job job, Draft draft) async {
+    _checkStopped(t);
     final int? copy;
     try {
       copy = await _checksum(t.to.read(draft.path), job.offset, t._stop);
@@ -773,6 +775,7 @@ class TransferCenter extends ChangeNotifier {
       if (folderIsWriteOnly) return true;
       rethrow;
     }
+    _checkStopped(t);
     return copy != null && copy == await _checksum(t.from.read(job.source.path), job.offset, t._stop);
   }
 

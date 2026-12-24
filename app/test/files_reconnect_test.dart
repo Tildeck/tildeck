@@ -286,6 +286,114 @@ void main() {
     );
   });
 
+  Future<Transfer> asking(WidgetTester tester) async {
+    here.addFile('/me/big.log', 'mine');
+    final entry = browser.entries.firstWhere((entry) => entry.name == 'big.log');
+    final transfer = center.copy([entry], from: server, to: here, folder: '/me').single;
+    await tester.pump();
+    expect(transfer.question, isNotNull);
+    return transfer;
+  }
+
+  for (final (how, prepare) in <(String, void Function(WidgetTester))>[
+    ('the setting off', (_) => server.mayReconnect = false),
+    ('a refused sign-in', (_) => server.refusal = ConnectProblem.authFailed),
+    ('the tries cancelled', (_) {}),
+  ]) {
+    testWidgets('with $how, an answer given after a drop does not connect again', (tester) async {
+      await show(tester);
+      final transfer = await asking(tester);
+      final question = transfer.question!;
+      prepare(tester);
+      server.drop();
+      await tester.pump();
+      if (how == 'the tries cancelled') await tester.tap(find.byKey(const ValueKey('filesCancelReconnect')));
+      await seconds(tester, 5);
+      final tries = server.tries;
+      server.online = true;
+      question.answer(ConflictAnswer.replace);
+      await seconds(tester, 60);
+      expect((server.tries, browser.dropped), (tries, true));
+      expect((transfer.state, transfer.question), (TransferState.interrupted, null));
+      expect(here.textOf('/me/big.log'), 'mine');
+
+      center.resume(transfer);
+      await seconds(tester, 1);
+      expect(transfer.question, isNotNull, reason: 'it asks again');
+      transfer.question!.answer(ConflictAnswer.replace);
+      await seconds(tester, 1);
+      expect((transfer.state, here.textOf('/me/big.log')), (TransferState.done, text * 400));
+    });
+  }
+
+  testWidgets('a question that a drop took away is asked again once the connection is back', (tester) async {
+    await show(tester);
+    final transfer = await asking(tester);
+    server.drop();
+    await tester.pump();
+    expect((transfer.question, transfer.reconnecting), (null, true));
+    server.online = true;
+    await seconds(tester, 2);
+    transfer.question!.answer(ConflictAnswer.replace);
+    await seconds(tester, 1);
+    expect((transfer.state, here.textOf('/me/big.log')), (TransferState.done, text * 400));
+  });
+
+  testWidgets('the other files of a folder stop too when one asks and the connection drops', (tester) async {
+    server
+      ..addFile('/home/deploy/site/a.txt', text * 400)
+      ..addFile('/home/deploy/site/b.txt', text * 400);
+    here
+      ..addFile('/me/site/a.txt', 'mine')
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 2;
+    await show(tester);
+    final site = browser.entries.firstWhere((entry) => entry.name == 'site');
+    final transfer = center.copy([site], from: server, to: here, folder: '/me').single;
+    await tester.pump();
+    transfer.question!.answer(ConflictAnswer.replace);
+    await tester.pump();
+    final question = transfer.question!;
+    server.mayReconnect = false;
+    server.drop();
+    await tester.pump();
+    final tries = server.tries;
+    server.online = true;
+    question.answer(ConflictAnswer.replace);
+    here.writesWaitFor!.complete();
+    here.writesWaitFor = null;
+    await seconds(tester, 5);
+    expect((server.tries, transfer.state), (tries, TransferState.interrupted));
+  });
+
+  testWidgets('a copy between two servers does not connect the one that dropped while the other answered', (
+    tester,
+  ) async {
+    await show(tester);
+    final target = FakeServer()
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 2;
+    final entry = browser.entries.firstWhere((entry) => entry.name == 'big.log');
+    final transfer = center.copy([entry], from: server, to: target, folder: '/home/deploy').single;
+    await tester.pump();
+    expect(transfer.done, 2048);
+    center.pause(transfer);
+    await tester.pump();
+    target
+      ..writesWaitFor = null
+      ..mayReconnect = false;
+    server.infoWaitsFor = Completer();
+    center.resume(transfer);
+    await tester.pump();
+    target.drop();
+    target.online = true;
+    final tries = target.tries;
+    server.infoWaitsFor!.complete();
+    server.infoWaitsFor = null;
+    await seconds(tester, 5);
+    expect((target.tries, transfer.state), (tries, TransferState.interrupted));
+  });
+
   testWidgets('a file that is being created when the connection ends does not connect again', (tester) async {
     server.addFile('/home/deploy/site/a.txt', 'a');
     await show(tester);
