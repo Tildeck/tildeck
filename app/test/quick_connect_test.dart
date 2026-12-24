@@ -47,6 +47,24 @@ void main() {
     }
   });
 
+  testWidgets('Enter on the whole name or address of a saved host opens it, not another one that contains it', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([
+      sampleHost('dev-web'),
+      sampleHost('web'),
+      sampleHost('a').copyWith(name: 'Attic', host: '10.0.0.50'),
+      sampleHost('b').copyWith(name: 'Box', host: '10.0.0.5', port: 2222),
+    ]);
+    final opened = await tester.showHosts(vault);
+    for (final (text, id) in [('web.example.com', 'web'), ('Web', 'web'), ('10.0.0.5', 'b')]) {
+      await tester.type('hostSearch', text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(opened.last.hostId, id, reason: text);
+    }
+  });
+
   testWidgets('arrows move over the found hosts, in sight, and Enter opens the marked one', (tester) async {
     final vault = await tester.vaultWith([for (var i = 10; i < 40; i++) sampleHost('web$i')]);
     final opened = await tester.showHosts(vault);
@@ -96,6 +114,7 @@ void main() {
                 PaletteItem(
                   icon: Icons.dns,
                   title: 'db.prod',
+                  detail: 'old-db.example.com',
                   kind: 'Connect',
                   target: PaletteTarget.server,
                   run: () => saved++,
@@ -123,6 +142,13 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect((saved, chosen?.host), (1, '10.0.0.2'));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.type('paletteQuery', 'db.example.com');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((saved, chosen?.host), (1, 'db.example.com'), reason: 'not another host that contains this address');
   });
 
   group('the quick connect form', () {

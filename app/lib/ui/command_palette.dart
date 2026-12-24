@@ -39,9 +39,9 @@ List<PaletteItem> ranked(List<PaletteItem> items, String query, {PaletteItem? ty
   if (typedAddress == null) return [for (final match in found) match.item];
   bool isSavedServer(({PaletteItem item, int score, int order}) match) =>
       match.item.target == PaletteTarget.server && match.score >= firmMatch;
+  final servers = [for (final match in found.where(isSavedServer)) match.item];
   return [
-    for (final match in found.where(isSavedServer)) match.item,
-    typedAddress,
+    if (typedAddress.target == PaletteTarget.server) ...[typedAddress, ...servers] else ...[...servers, typedAddress],
     for (final match in found)
       if (!isSavedServer(match)) match.item,
   ];

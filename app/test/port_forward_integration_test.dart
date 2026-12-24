@@ -272,6 +272,38 @@ void main() {
       );
     });
 
+    test('a rule stopped while its connections are open ends them, and starts again on the same port', () async {
+      final target = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+      addTearDown(target.close);
+      target.listen((socket) => socket.write('here'));
+      for (final kind in [ForwardKind.local, ForwardKind.remote]) {
+        final rule = PortForwardEntry(
+          id: kind.name,
+          name: 'x',
+          hostId: 'h',
+          kind: kind,
+          bindPort: await freePort(),
+          destHost: '127.0.0.1',
+          destPort: kind == ForwardKind.local ? 2222 : target.port,
+        );
+        for (var round = 0; round < 2; round++) {
+          final active = await startForward(rule, await connect());
+          final Stream<List<int>> stream;
+          if (kind == ForwardKind.local) {
+            stream = (await Socket.connect('127.0.0.1', rule.bindPort)).asBroadcastStream();
+          } else {
+            final through = await connect();
+            addTearDown(through.close);
+            stream = (await through.forwardLocal('127.0.0.1', rule.bindPort)).stream.asBroadcastStream();
+          }
+          final ended = stream.handleError((_) {}).drain<void>();
+          await stream.first.timeout(const Duration(seconds: 10));
+          await active.stop().timeout(const Duration(seconds: 3));
+          await ended.timeout(const Duration(seconds: 5));
+        }
+      }
+    });
+
     test('a rule that drops connects again on its own, and one that is stopped does not', () async {
       final manager = ForwardManager();
       addTearDown(manager.dispose);

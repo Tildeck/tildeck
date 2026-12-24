@@ -29,7 +29,8 @@ List<LocalShell> shellsFor(DeviceSettings settings, List<LocalShell> found) {
   final program = settings.localShellProgram;
   final shells = [
     ...found,
-    if (program != null) LocalShell(LocalShellKind.custom, program, argumentsIn(settings.localShellArguments)),
+    if (program != null)
+      LocalShell(LocalShellKind.custom, program.replaceAll('"', ''), argumentsIn(settings.localShellArguments)),
   ];
   final chosen = shells.where((shell) => shell.id == settings.localShell).firstOrNull;
   return chosen == null

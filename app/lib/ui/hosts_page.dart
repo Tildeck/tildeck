@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -305,7 +307,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   void _searched() {
     if (_dragScroll.controller.hasClients) _dragScroll.controller.jumpTo(0);
-    setState(() => _highlighted = 0);
+    final typed = _query.trim().toLowerCase();
+    final whole = _results().indexWhere(
+      (found) => found is HostEntry && (found.host.toLowerCase() == typed || found.name.toLowerCase() == typed),
+    );
+    setState(() => _highlighted = max(whole, 0));
   }
 
   KeyEventResult _onSearchKey(FocusNode _, KeyEvent event) {

@@ -60,25 +60,17 @@ class LocalTerminalButton extends StatelessWidget {
 }
 
 class LocalShellSettings extends StatefulWidget {
-  const LocalShellSettings({
-    super.key,
-    required this.device,
-    required this.onChanged,
-    this.shells,
-    this.platform = const FilesPlatform(),
-  });
+  const LocalShellSettings({super.key, required this.device, required this.onChanged});
 
   final DeviceSettings device;
   final ValueChanged<DeviceSettings> onChanged;
-  final List<LocalShell>? shells;
-  final FilesPlatform platform;
 
   @override
   State<LocalShellSettings> createState() => _LocalShellSettingsState();
 }
 
 class _LocalShellSettingsState extends State<LocalShellSettings> {
-  late final _found = widget.shells ?? findLocalShells();
+  late final _found = findLocalShells();
   late final _program = TextEditingController(text: widget.device.localShellProgram);
   late final _arguments = TextEditingController(text: widget.device.localShellArguments);
 
@@ -106,7 +98,7 @@ class _LocalShellSettingsState extends State<LocalShellSettings> {
       widget.onChanged(_device.copyWith(localShellProgram: () => path.trim().isEmpty ? null : path.trim()));
 
   Future<void> _browse() async {
-    final path = await widget.platform.chooseProgram();
+    final path = await const FilesPlatform().chooseProgram();
     if (path == null || !mounted) return;
     _program.text = path;
     _setProgram(path);

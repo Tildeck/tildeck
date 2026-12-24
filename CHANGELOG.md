@@ -113,7 +113,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Drop or paste files on a local terminal: their paths are typed, quoted for PowerShell, the command prompt, or WSL, which gets the path as Linux sees it.
 - A password key in the phone's key bar types a saved password of the host, without Enter; where no password prompt is recognised, it asks first.
 - Edit in terminal, in the menu of a server's file: a terminal on the same server opens it in the server's own editor, or in the one set in Settings, Files.
-- Sessions, files, and forwarding rules reconnect on their own when the connection drops, for as long as it takes, at most every 30 seconds, counted down with a cancel; and at once when the app comes back to the front, the computer wakes, or the network returns. On by default, in Settings, Terminal.
+- Sessions, files, and forwarding rules reconnect on their own when the connection drops, for as long as it takes, at most every 30 seconds, counted down with a cancel; and at once when the app comes back to the front, the computer wakes, or the network returns. For sessions and files this can be turned off in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
 - Files: copy files and folders from one server to another saved server, through this device, from an entry's menu.
 - Host notes, shown on the host and found by search; and opening every host in a folder at once.

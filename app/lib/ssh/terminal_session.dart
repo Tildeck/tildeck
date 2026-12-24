@@ -261,7 +261,6 @@ class TerminalSession extends ChangeNotifier {
   }
 
   bool _asking = false;
-  bool _askedUser = false;
 
   bool get waitsForUser => _asking || (state == SessionState.connected && (atPasswordPrompt || _atYesNoQuestion));
 
@@ -327,7 +326,7 @@ class TerminalSession extends ChangeNotifier {
     reconnection.stop();
     problem = null;
     problemVia = null;
-    failedToConnect = _askedUser = false;
+    failedToConnect = false;
     connectionLog = ConnectionLog();
     state = SessionState.connecting;
     notifyListeners();
@@ -380,7 +379,6 @@ class TerminalSession extends ChangeNotifier {
 
       state = SessionState.connected;
       wasConnected = true;
-      _askedUser = false;
       reconnection.connected();
       notifyListeners();
       final client = _client;
@@ -410,7 +408,7 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       problemVia = e.via;
       if (e.problem.isMosh) connectionLog.fail(target.label, e.problem, e.detail);
-      _close(e.problem);
+      _close(e.problem, duringSignIn: e.duringSignIn);
     } catch (e) {
       if (run != _run) return;
       if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
@@ -429,7 +427,7 @@ class TerminalSession extends ChangeNotifier {
 
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
     if (run != _run || state != SessionState.connecting) return declined;
-    _asking = _askedUser = true;
+    _asking = true;
     notifyListeners();
     try {
       await vault?.whenUnlocked();
@@ -749,7 +747,7 @@ class TerminalSession extends ChangeNotifier {
     return selection == null ? null : terminal.buffer.getText(selection);
   }
 
-  void _close(ConnectProblem? why) {
+  void _close(ConnectProblem? why, {bool duringSignIn = false}) {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
     problem = why;
@@ -776,7 +774,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    reconnection.lost(why, askedUser: _askedUser);
+    reconnection.lost(why, duringSignIn: duringSignIn);
     notifyListeners();
   }
 
