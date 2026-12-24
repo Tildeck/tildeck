@@ -51,6 +51,27 @@ void main() {
     expect(const PaneLeaf('a').without('a'), isNull);
   });
 
+  test('the neighbour of a pane is the one that shares most of that side, and never one further away', () {
+    final panes = const PaneLeaf('a')
+        .withBeside('a', PaneSide.end, 'b')
+        .withBeside('b', PaneSide.below, 'c')
+        .withBeside('c', PaneSide.below, 'd')
+        .withBeside('d', PaneSide.end, 'e');
+    for (final (from, side, to) in [
+      ('a', PaneSide.end, 'b'),
+      ('a', PaneSide.start, null),
+      ('b', PaneSide.start, 'a'),
+      ('b', PaneSide.below, 'c'),
+      ('c', PaneSide.above, 'b'),
+      ('d', PaneSide.start, 'a'),
+      ('e', PaneSide.start, 'd'),
+      ('e', PaneSide.above, 'c'),
+      ('e', PaneSide.below, null),
+    ]) {
+      expect(panes.neighbour(from, side), to, reason: '$from ${side.name}');
+    }
+  });
+
   test('a new group is a near square', () {
     expect(shape(PaneNode.grid(['a'])), 0);
     expect(shape(PaneNode.grid(['a', 'b'])), split('row', [0, 1], [0.5, 0.5]));

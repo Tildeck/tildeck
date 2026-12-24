@@ -1,6 +1,6 @@
 import 'dart:math' show sqrt;
 
-import 'package:flutter/painting.dart' show Axis;
+import 'package:flutter/painting.dart' show Axis, Rect;
 
 enum PaneSide {
   start(Axis.horizontal, first: true),
@@ -66,6 +66,34 @@ sealed class PaneNode<T extends Object> {
   PaneNode<T>? without(T gone) => mapped((pane) => pane == gone ? null : pane);
 
   PaneNode<T> withBeside(T target, PaneSide side, T added);
+
+  Map<T, Rect> _placesIn(Rect box);
+
+  T? neighbour(T from, PaneSide side) {
+    final places = _placesIn(const Rect.fromLTWH(0, 0, 1, 1));
+    final here = places.remove(from)!;
+    final across = side.axis == Axis.horizontal;
+    const rounding = 1e-6;
+    double gap(Rect other) => switch (side) {
+      PaneSide.start => here.left - other.right,
+      PaneSide.end => other.left - here.right,
+      PaneSide.above => here.top - other.bottom,
+      PaneSide.below => other.top - here.bottom,
+    };
+    double shared(Rect other) {
+      final both = here.intersect(
+        across ? Rect.fromLTRB(0, other.top, 1, other.bottom) : Rect.fromLTRB(other.left, 0, other.right, 1),
+      );
+      return across ? both.height : both.width;
+    }
+
+    final beside = [
+      for (final MapEntry(key: pane, value: place) in places.entries)
+        if (gap(place).abs() < rounding && shared(place) > rounding) (pane, shared(place)),
+    ];
+    if (beside.isEmpty) return null;
+    return beside.reduce((best, next) => next.$2 > best.$2 + rounding ? next : best).$1;
+  }
 }
 
 final class PaneLeaf<T extends Object> extends PaneNode<T> {
@@ -89,6 +117,9 @@ final class PaneLeaf<T extends Object> extends PaneNode<T> {
   PaneNode<T> withBeside(T target, PaneSide side, T added) => pane != target
       ? this
       : PaneNode._joined(side.axis, side.first ? [PaneLeaf(added), this] : [this, PaneLeaf(added)]);
+
+  @override
+  Map<T, Rect> _placesIn(Rect box) => {pane: box};
 }
 
 final class PaneSplit<T extends Object> extends PaneNode<T> {
@@ -121,4 +152,22 @@ final class PaneSplit<T extends Object> extends PaneNode<T> {
   @override
   PaneNode<T> withBeside(T target, PaneSide side, T added) =>
       PaneNode._joined(axis, [for (final child in children) child.withBeside(target, side, added)], shares);
+
+  @override
+  Map<T, Rect> _placesIn(Rect box) {
+    final places = <T, Rect>{};
+    var at = 0.0;
+    for (final (i, child) in children.indexed) {
+      final share = shares[i];
+      places.addAll(
+        child._placesIn(
+          axis == Axis.horizontal
+              ? Rect.fromLTWH(box.left + at * box.width, box.top, share * box.width, box.height)
+              : Rect.fromLTWH(box.left, box.top + at * box.height, box.width, share * box.height),
+        ),
+      );
+      at += share;
+    }
+    return places;
+  }
 }
