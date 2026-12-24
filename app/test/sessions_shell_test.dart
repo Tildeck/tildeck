@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/updates.dart';
@@ -18,6 +19,7 @@ import 'package:tildeck/vault/models.dart';
 
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
+import 'test_secrets.dart';
 
 const phone = Size(360, 740);
 const desktop = Size(1280, 800);
@@ -138,6 +140,16 @@ void main() {
       await shell.back();
       expect(shell.shows('openKeys'), isTrue);
     });
+  });
+
+  testWidgets('on a phone, Back ends the selection of hosts and stays where it is', (tester) async {
+    final shell = await Shell.start(tester, size: phone);
+    await tester.longPress(shell.key('host-alpha'));
+    await shell.settle();
+    expect(shell.shows('selectionBar'), isTrue);
+    await shell.back();
+    expect(shell.shows('selectionBar'), isFalse);
+    expect(shell.shows('host-alpha'), isTrue);
   });
 
   testWidgets('no change of the layout, the tab, the split view, or the lock ever rebuilds a session', (tester) async {
@@ -343,6 +355,59 @@ void main() {
     expect(screen, allOf(contains('first run'), contains('Connected again'), contains('second run')));
   });
 
+  testWidgets('a reconnection takes the host as it is saved now, on the protocol the tab was opened with', (
+    tester,
+  ) async {
+    const unreachable = '127.0.0.1';
+    final both = HostEntry(
+      id: 'switch',
+      name: 'switch',
+      host: unreachable,
+      port: 1,
+      username: 'ops',
+      password: testSecret(),
+      telnet: const TelnetAccess(),
+    );
+    final shell = await Shell.start(tester, hosts: [both]);
+    await shell.tap('hostMenu-switch');
+    await shell.tap('hostConnectTelnet');
+    TerminalSession session() => tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+    Future<void> reconnect() async {
+      await tester.longPress(shell.key('tab-0'));
+      await shell.settle();
+      await shell.tap('tabReconnect');
+    }
+
+    shell.vault.put(HostEntry.fromJson('switch', {...both.dataJson(), 'host': 'switch2.test'})).ignore();
+    await reconnect();
+    expect(session().target.protocol, ConnectionProtocol.telnet);
+    expect(shell.connector.opened['switch2.test'], hasLength(1));
+
+    shell.vault.put(HostEntry.fromJson('switch', {...both.dataJson(), 'telnet': null})).ignore();
+    await reconnect();
+    expect(session().target.protocol, ConnectionProtocol.ssh);
+    expect(session().target.host, unreachable);
+  });
+
+  testWidgets('an address typed in the search opens a tab, and saving it is offered once', (tester) async {
+    final shell = await Shell.start(tester, hosts: []);
+    await tester.enterText(shell.key('hostSearch'), 'telnet 10.0.0.9');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await shell.settle();
+    expect(shell.shows('offerToSave'), isTrue);
+    await tester.tap(find.text('Save'));
+    await shell.settle(30);
+    expect(
+      [for (final host in shell.vault.hosts) (host.host, host.protocol)],
+      [('10.0.0.9', ConnectionProtocol.telnet)],
+    );
+    await tester.longPress(shell.key('tab-0'));
+    await shell.settle();
+    await shell.tap('tabDuplicate');
+    expect(shell.connector.opened['10.0.0.9'], hasLength(2));
+    expect(shell.shows('offerToSave'), isFalse);
+  });
+
   testWidgets('a background tab marks new output, and one that asks for a password waits for the user', (tester) async {
     final shell = await Shell.start(tester);
     await open(shell, 'alpha');
@@ -416,8 +481,17 @@ void main() {
       tester,
       hosts: [
         telnetHost('alpha'),
-        const HostEntry(id: 'ssh', name: 'Secure one', host: 'ssh.test', username: 'ops', password: 'offline'),
+        const HostEntry(
+          id: 'ssh',
+          name: 'Secure one',
+          host: 'ssh.test',
+          username: 'ops',
+          password: 'offline',
+          telnet: TelnetAccess(),
+          opensWithTelnet: true,
+        ),
       ],
+      connector: _NoSshConnector(),
     );
     await tester.runAsync(
       () => shell.vault.put(SnippetEntry(id: shell.vault.newId(), name: 'Uptime', command: 'uptime')),
@@ -428,6 +502,12 @@ void main() {
     final dialog = find.byType(AlertDialog);
     expect(find.descendant(of: dialog, matching: find.text('Secure one')), findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('alpha')), findsNothing);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Secure one')));
+    await shell.settle();
+    await tester.tap(find.descendant(of: dialog, matching: find.byType(FilledButton)));
+    await shell.settle();
+    final opened = tester.widgetList<TerminalPanel>(find.byType(TerminalPanel)).map((panel) => panel.session.target);
+    expect(opened.map((target) => (target.host, target.protocol)), contains(('ssh.test', ConnectionProtocol.ssh)));
   });
 
   testWidgets('a forward is stopped from the connections while it still connects', (tester) async {

@@ -1,11 +1,8 @@
-import '../ssh/ssh_config.dart';
+import 'imported_host.dart';
 import 'models.dart';
 
-/// Hosts as CSV, for moving them in and out of a spreadsheet or another
-/// tool's CSV export. No passwords or keys go out.
 const _columns = ['name', 'host', 'port', 'username', 'group', 'tags', 'protocol'];
 
-/// The header names other tools use, mapped to ours.
 const _aliases = {
   'name': 'name',
   'label': 'name',
@@ -16,10 +13,13 @@ const _aliases = {
   'hostname/ip': 'host',
   'address': 'host',
   'ip': 'host',
+  'ip address': 'host',
+  'server': 'host',
   'port': 'port',
   'username': 'username',
   'user': 'username',
   'login': 'username',
+  'password': 'password',
   'group': 'group',
   'groups': 'group',
   'folder': 'group',
@@ -28,9 +28,12 @@ const _aliases = {
   'protocol': 'protocol',
 };
 
-/// Rows of [text]: commas between fields, double quotes around a field that
-/// holds commas, quotes ("" for one), or line breaks.
-List<List<String>> parseCsv(String text) {
+const hostsCsvTemplate =
+    'name,host,port,username,password,group,tags,protocol\r\n'
+    'Web server,web.example.com,22,deploy,,Production/Web,nginx;eu-west,ssh\r\n'
+    'Core switch,10.0.0.2,23,admin,,Network,,telnet\r\n';
+
+List<List<String>> parseCsv(String text, {String separator = ','}) {
   final rows = <List<String>>[];
   var row = <String>[];
   final field = StringBuffer();
@@ -62,7 +65,7 @@ List<List<String>> parseCsv(String text) {
       }
     } else if (ch == '"') {
       quoted = true;
-    } else if (ch == ',') {
+    } else if (ch == separator) {
       endField();
     } else if (ch == '\n') {
       endRow();
@@ -75,55 +78,65 @@ List<List<String>> parseCsv(String text) {
   return rows;
 }
 
-/// Whether [text] looks like a hosts CSV: a header with a host column.
-bool looksLikeHostsCsv(String text) {
-  final first = text.split('\n').first.toLowerCase();
-  return first.contains(',') && first.split(',').any((h) => _aliases[h.trim().replaceAll('"', '')] == 'host');
+List<String?> _columnsIn(List<String> header) => [for (final h in header) _aliases[h.trim().toLowerCase()]];
+
+String _withoutSeparatorHint(String text) => text.replaceFirst(RegExp(r'^sep=.\r?\n', caseSensitive: false), '');
+
+String? _separatorOf(String text) {
+  final header = _withoutSeparatorHint(text).split('\n').first;
+  for (final separator in [',', ';', '\t']) {
+    final names = parseCsv(header, separator: separator).firstOrNull ?? const [];
+    if (names.length > 1 && _columnsIn(names).contains('host')) return separator;
+  }
+  return null;
 }
 
-/// The hosts in a CSV with a header row. Rows without a host are skipped.
-/// Tags are separated by semicolons (or by commas inside the field).
-List<SshConfigHost> parseHostsCsv(String text) {
-  final rows = parseCsv(text);
-  if (rows.isEmpty) return const [];
-  final header = [for (final h in rows.first) _aliases[h.trim().toLowerCase()]];
-  String? get(List<String> row, String column) {
-    final i = header.indexOf(column);
-    if (i < 0 || i >= row.length) return null;
-    final value = row[i].trim();
-    return value.isEmpty ? null : value;
-  }
+bool looksLikeHostsCsv(String text) => _separatorOf(text) != null;
 
-  final names = <String>{};
-  return [
-    for (final row in rows.skip(1))
-      if (get(row, 'host') case final host?)
-        () {
-          final telnet = get(row, 'protocol')?.toLowerCase() == 'telnet';
-          var name = get(row, 'name') ?? host;
-          // Names identify hosts in the import: the same one twice gets a number.
-          for (var n = 2; !names.add(name); n++) {
-            name = '${get(row, 'name') ?? host} ($n)';
-          }
-          return SshConfigHost(
-            alias: name,
-            hostName: host,
-            user: get(row, 'username'),
-            port: int.tryParse(get(row, 'port') ?? ''),
-            group: get(row, 'group') ?? '',
-            tags: [
-              for (final tag in (get(row, 'tags') ?? '').split(RegExp('[;,]')))
-                if (tag.trim().isNotEmpty) tag.trim(),
-            ],
-            telnet: telnet,
-          );
-        }(),
-  ];
+ImportFound parseHostsCsv(String text) {
+  final separator = _separatorOf(text);
+  if (separator == null) return const ImportFound();
+  final rows = parseCsv(_withoutSeparatorHint(text), separator: separator);
+  final columns = _columnsIn(rows.first);
+  final names = UniqueNames();
+  final hosts = <ImportedHost>[];
+  final unusable = <Unusable>[];
+  for (final (number, row) in rows.indexed.skip(1)) {
+    String? get(String column) {
+      final i = columns.indexOf(column);
+      return i < 0 || i >= row.length || row[i].trim().isEmpty ? null : row[i].trim();
+    }
+
+    final host = get('host');
+    final protocol = get('protocol')?.toLowerCase() ?? 'ssh';
+    final telnet = protocol == 'telnet';
+    if (host == null || !(telnet || protocol.startsWith('ssh'))) {
+      unusable.add((name: get('name') ?? host ?? '#${number + 1}', issue: ImportIssue.sessionKind));
+      continue;
+    }
+    final passwordColumn = columns.indexOf('password');
+    final password = passwordColumn < 0 || passwordColumn >= row.length ? '' : row[passwordColumn];
+    hosts.add(
+      ImportedHost(
+        alias: names.of(get('name') ?? host),
+        hostName: host,
+        user: get('username'),
+        port: int.tryParse(get('port') ?? ''),
+        password: password.isEmpty ? null : password,
+        group: get('group') ?? '',
+        tags: [
+          for (final tag in (get('tags') ?? '').split(RegExp('[;,|]')))
+            if (tag.trim().isNotEmpty) tag.trim(),
+        ],
+        telnet: telnet,
+      ),
+    );
+  }
+  return ImportFound(hosts: hosts, unusable: unusable);
 }
 
 String _field(String value) => value.contains(RegExp(r'[",\n\r]')) ? '"${value.replaceAll('"', '""')}"' : value;
 
-/// The vault's hosts as CSV: no passwords, keys, or identities.
 String hostsToCsv(Iterable<HostEntry> hosts) {
   final lines = [
     _columns.join(','),

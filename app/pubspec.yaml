@@ -10,6 +10,8 @@ environment:
   sdk: ^3.12.0
 
 dependencies:
+  # Reads MobaXterm's backup files, which are zip archives.
+  archive: ^4.3.0
   dartssh2: ^4.1.0
   # Native calls for serial ports on Windows.
   ffi: ^2.1.0
@@ -37,6 +39,8 @@ dependencies:
     path: packages/tildeck_api
   # Opens web pages in the browser (lib/platform/open_link.dart).
   url_launcher: ^6.3.3
+  # Reads SecureCRT's exported sessions.
+  xml: ^7.0.1
   # A patched copy of xterm 4.0.0: see third_party/xterm/PATCHES.md.
   xterm:
     path: third_party/xterm

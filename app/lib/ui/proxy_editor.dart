@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/proxy.dart';
 import '../theme.dart';
+import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'choice_field.dart';
+import 'confirm_delete.dart';
 
 /// Adds or edits a proxy; returns its id, or null when cancelled or deleted.
 Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? proxy}) => showDialog<String>(
@@ -15,12 +18,20 @@ Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? 
 /// A proxy picker for a host or a group, with buttons to add one or edit the
 /// chosen one.
 class ProxyField extends StatelessWidget {
-  const ProxyField({super.key, required this.vault, required this.value, required this.onChanged, this.helperText});
+  const ProxyField({
+    super.key,
+    required this.vault,
+    required this.value,
+    required this.onChanged,
+    this.inherited,
+    this.canRefuse = true,
+  });
 
   final Vault vault;
   final String? value;
   final ValueChanged<String?> onChanged;
-  final String? helperText;
+  final Inherited<String>? inherited;
+  final bool canRefuse;
 
   @override
   Widget build(BuildContext context) {
@@ -31,16 +42,17 @@ class ProxyField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: DropdownButtonFormField<String?>(
-            // Rebuilt when the list changes, so a new proxy can be chosen.
+          child: ChoiceField(
             key: ValueKey('proxyChoice-${proxies.length}-$value'),
-            initialValue: chosen?.id,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: t.proxyLabel, helperText: helperText, helperMaxLines: 3),
-            items: [
-              DropdownMenuItem(value: null, child: Text(t.noProxy)),
-              for (final p in proxies) DropdownMenuItem(value: p.id, child: Text(p.name)),
-            ],
+            label: t.proxyLabel,
+            value: value,
+            options: {for (final p in proxies) p.id: p.name},
+            emptyLabel: t.noProxy,
+            inherited: switch (inherited) {
+              null => null,
+              final from => t.choiceFromGroup(vault.entry<ProxyEntry>(from.value)?.name ?? t.deletedEntry, from.group),
+            },
+            noneLabel: canRefuse ? t.noProxy : null,
             onChanged: onChanged,
           ),
         ),
@@ -118,7 +130,9 @@ class _ProxyEditorState extends State<_ProxyEditor> {
   }
 
   Future<void> _delete() async {
-    await widget.vault.delete(widget.proxy!.id);
+    final proxy = widget.proxy!;
+    if (!await confirmDeletingUsed(context, widget.vault, {proxy.id}, proxy.name)) return;
+    await widget.vault.delete(proxy.id);
     if (mounted) Navigator.pop(context);
   }
 

@@ -27,18 +27,23 @@ class PaletteItem {
 }
 
 /// Finds anything by typing: Ctrl+Shift+P on the desktop.
-Future<void> showCommandPalette(BuildContext context, List<PaletteItem> items) async {
+Future<void> showCommandPalette(
+  BuildContext context,
+  List<PaletteItem> items, {
+  PaletteItem? Function(String query)? quick,
+}) async {
   final chosen = await showDialog<PaletteItem>(
     context: context,
-    builder: (_) => _CommandPalette(items: items),
+    builder: (_) => _CommandPalette(items: items, quick: quick),
   );
   chosen?.run();
 }
 
 class _CommandPalette extends StatefulWidget {
-  const _CommandPalette({required this.items});
+  const _CommandPalette({required this.items, this.quick});
 
   final List<PaletteItem> items;
+  final PaletteItem? Function(String query)? quick;
 
   @override
   State<_CommandPalette> createState() => _CommandPaletteState();
@@ -56,7 +61,10 @@ class _CommandPaletteState extends State<_CommandPalette> {
     super.dispose();
   }
 
-  List<PaletteItem> get _shown => widget.items.where((i) => i.matches(_query.text)).take(_maxShown).toList();
+  List<PaletteItem> get _shown => [
+    ?widget.quick?.call(_query.text),
+    ...widget.items.where((i) => i.matches(_query.text)).take(_maxShown),
+  ];
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;

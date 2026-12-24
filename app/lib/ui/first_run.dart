@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -301,19 +299,8 @@ class _FirstStepsPageState extends State<FirstStepsPage> {
   bool _added = false;
 
   Future<void> _import() async {
-    final t = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final result = await showImportHosts(context, widget.vault);
-    if (result == null) return;
-    final skipped = result.unreadableKeys.length;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          skipped == 0 ? t.importedHosts(result.hosts, result.keys) : t.importedHostsKeysSkipped(result.hosts, skipped),
-        ),
-      ),
-    );
-    if (mounted) setState(() => _imported = result.hosts > 0);
+    if (result != null && mounted) setState(() => _imported = !result.addedNothing);
   }
 
   Future<void> _addHost() async {
@@ -352,7 +339,7 @@ class _FirstStepsPageState extends State<FirstStepsPage> {
             key: const ValueKey('firstImport'),
             icon: Icons.file_download_outlined,
             title: t.firstStepsImport,
-            help: Platform.isWindows ? t.firstStepsImportHelp : t.firstStepsImportHelpFile,
+            help: t.firstStepsImportHelp,
             done: _imported,
             onTap: _import,
           ),

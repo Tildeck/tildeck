@@ -1,0 +1,85 @@
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/quick_target.dart';
+import '../ssh/ssh_connector.dart';
+import '../vault/host_settings.dart';
+import '../vault/models.dart';
+import '../vault/vault.dart';
+import 'command_palette.dart';
+import 'connect_form.dart';
+
+HostEntry quickHost(Vault vault, QuickTarget target) =>
+    _savedHostAt(vault, target) ??
+    HostEntry(
+      id: vault.newId(),
+      name: target.host,
+      host: target.host,
+      port: target.portOrUsual,
+      ownPort: target.port != null,
+      username: target.username,
+      protocol: target.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
+    );
+
+HostEntry? _savedHostAt(Vault vault, QuickTarget target) {
+  final matches = [
+    for (final host in vault.hosts)
+      if ((target.telnet ? host.isTelnet : host.isSsh) && host.host.toLowerCase() == target.host.toLowerCase())
+        if (withInheritedAddress(vault, host) case final address
+            when address.port == target.portOrUsual && (target.username.isEmpty || address.username == target.username))
+          host,
+  ];
+  return target.username.isEmpty && matches.length > 1 ? null : matches.firstOrNull;
+}
+
+PaletteItem? quickConnectItem(AppLocalizations t, String query, ValueChanged<QuickTarget> connect) {
+  final target = QuickTarget.parse(query);
+  if (target == null) return null;
+  return PaletteItem(
+    icon: Icons.bolt_rounded,
+    title: t.connectTo(target.label),
+    kind: target.telnet ? 'Telnet' : 'SSH',
+    run: () => connect(target),
+  );
+}
+
+Future<void> showQuickConnect(
+  BuildContext context,
+  Vault vault, {
+  required bool asDialog,
+  required ValueChanged<ConnectionTarget> onConnect,
+}) {
+  Widget page(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(AppLocalizations.of(context).quickConnect),
+      automaticallyImplyLeading: !asDialog,
+      actions: [
+        if (asDialog)
+          IconButton(
+            tooltip: AppLocalizations.of(context).close,
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.pop(context),
+          ),
+      ],
+    ),
+    body: ConnectForm(
+      vault: vault,
+      onConnect: (target) {
+        Navigator.pop(context);
+        onConnect(target);
+      },
+    ),
+  );
+  if (!asDialog) return Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+  return showDialog<void>(
+    context: context,
+    builder: (dialog) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 520,
+        height: (MediaQuery.sizeOf(dialog).height * 0.8).clamp(320, 680),
+        child: page(dialog),
+      ),
+    ),
+  );
+}

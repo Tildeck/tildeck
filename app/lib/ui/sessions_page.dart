@@ -44,11 +44,14 @@ import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
 import 'pane_grid.dart';
 import 'port_forwards_page.dart';
+import 'quick_connect.dart';
+import 'save_after_connecting.dart';
 import 'server_picker.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
 import 'session_tab.dart';
 import 'settings_page.dart';
+import 'sign_in_dialog.dart';
 import 'snippets_page.dart';
 import 'tab_strip.dart';
 import 'terminal_panel.dart';
@@ -403,12 +406,13 @@ class _SessionsPageState extends State<SessionsPage> {
     HostEntry host, {
     void Function(SSHClient client)? onClient,
   }) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
+    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return _connect(target, onClient: onClient);
   }
 
-  Future<ConnectionTarget?> _targetOf(HostEntry host) => connectionTargetFor(context, widget.vault, host);
+  Future<ConnectionTarget?> _targetOf(HostEntry host, {ConnectionProtocol? protocol}) =>
+      connectionTargetFor(context, widget.vault, host, protocol: protocol);
 
   Future<void> _connectHost(HostEntry host) async {
     final target = await _targetOf(host);
@@ -436,6 +440,7 @@ class _SessionsPageState extends State<SessionsPage> {
     }
     final tab = TerminalTab(session);
     _add(tab, after: after);
+    offerToSaveWhenConnected(context, widget.vault, session);
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {
       final log = await _openLog(target);
@@ -464,10 +469,11 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<ConnectionTarget?> _freshTarget(TerminalSession session) async {
-    if (widget.vault.entry<HostEntry>(session.target.hostId) case final host?) return _targetOf(host);
+    final host = widget.vault.entry<HostEntry>(session.target.hostId);
+    if (host != null) return _targetOf(host, protocol: session.target.protocol);
     if (session.problem != ConnectProblem.authFailed) return session.target;
-    final password = await askPassword(context, session.target.label);
-    return password == null ? null : session.target.copyWith(password: password);
+    final typed = await showSignInDialog(context, label: session.target.label);
+    return typed == null ? null : withTypedPassword(session.target, typed.password!);
   }
 
   Future<void> _reconnect(SessionTab tab) async {
@@ -538,7 +544,7 @@ class _SessionsPageState extends State<SessionsPage> {
         if (command == null) return;
         for (final host in hosts) {
           if (!mounted) return;
-          final target = await _targetOf(host);
+          final target = await _targetOf(host, protocol: ConnectionProtocol.ssh);
           if (target != null && mounted) unawaited(_open(target, runOnce: command));
         }
     }
@@ -636,7 +642,7 @@ class _SessionsPageState extends State<SessionsPage> {
         kind: t.paletteAction,
         run: () => showShortcuts(context),
       ),
-    ]);
+    ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
   }
 
   List<_TabAction> _tabActions(SessionTab tab) => [

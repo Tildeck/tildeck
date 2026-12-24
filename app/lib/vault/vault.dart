@@ -260,6 +260,7 @@ class Vault extends ChangeNotifier {
 
   Future<void> erase() async {
     if (status != VaultStatus.locked && status != VaultStatus.unlocked) throw StateError('no vault to erase');
+    _finishEditing();
     _vaultKey?.dispose();
     _vaultKey = null;
     _forgetContents();
@@ -348,6 +349,7 @@ class Vault extends ChangeNotifier {
     required bool bringEntries,
   }) async {
     final oldKey = _requireUnlocked();
+    _finishEditing();
     final mine = _entries.values.toList();
     final restore = _snapshotContents();
 
@@ -548,9 +550,18 @@ class Vault extends ChangeNotifier {
     return true;
   }
 
+  final beforeClosing = <VoidCallback>{};
+
+  void _finishEditing() {
+    for (final finish in beforeClosing.toList()) {
+      finish();
+    }
+  }
+
   /// Forgets the vault key and every decrypted entry.
   void lock() {
     if (status != VaultStatus.unlocked) return;
+    _finishEditing();
     _vaultKey?.dispose();
     _vaultKey = null;
     _entries.clear();
@@ -587,40 +598,16 @@ class Vault extends ChangeNotifier {
   /// Records a connection and keeps the history within [historyLimit].
   Future<void> logConnection(ConnectionLogEntry entry) async {
     await put(entry);
-    final old = history.skip(historyLimit).toList();
-    if (old.isEmpty) return;
-    for (final e in old) {
-      _markDeleted(e.id);
-    }
-    notifyListeners();
-    await _save();
+    final old = [for (final e in history.skip(historyLimit)) e.id];
+    if (old.isNotEmpty) await putAll(const [], deleting: old);
   }
 
   /// The user's preferences; the defaults until something is chosen.
   PreferencesEntry get preferences => entry<PreferencesEntry>(PreferencesEntry.fixedId) ?? const PreferencesEntry();
 
-  /// The shared settings of the group named [name], if it has any.
-  /// The settings a host in [path] takes: its folder's, then those of the
-  /// folders above it for what the nearer ones leave empty; environment
-  /// variables add up, the nearest winning. Null when no folder on the way
-  /// has settings.
-  GroupEntry? effectiveGroup(String path) {
+  List<GroupEntry> groupChain(String path) {
     final parts = path.split('/').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-    final chain = [for (var i = parts.length; i > 0; i--) ?groupNamed(parts.take(i).join('/'))];
-    if (chain.isEmpty) return null;
-    if (chain.length == 1) return chain.single;
-    T? first<T extends Object>(T? Function(GroupEntry g) pick) => chain.map<T?>(pick).nonNulls.firstOrNull;
-    return GroupEntry(
-      id: chain.first.id,
-      name: chain.first.name,
-      username: first((g) => g.username?.trim().isEmpty ?? true ? null : g.username),
-      keyId: first((g) => g.keyId),
-      startupSnippetId: first((g) => g.startupSnippetId),
-      env: {for (final g in chain.reversed) ...g.env},
-      jumpHostId: first((g) => g.jumpHostId),
-      proxyId: first((g) => g.proxyId),
-      identityId: first((g) => g.identityId),
-    );
+    return [for (var i = parts.length; i > 0; i--) ?groupNamed(parts.take(i).join('/'))];
   }
 
   GroupEntry? groupNamed(String name) {
@@ -646,12 +633,13 @@ class Vault extends ChangeNotifier {
   /// Adds or replaces an entry as a change for the server.
   Future<void> put(VaultEntry entry) => putAll([entry]);
 
-  Future<void> putAll(Iterable<VaultEntry> entries) async {
+  Future<void> putAll(Iterable<VaultEntry> entries, {Iterable<String> deleting = const []}) async {
     _requireUnlocked();
     for (final entry in entries) {
       _records[entry.id] = _sealEntry(entry, _nextVersion(_records[entry.id]));
       _entries[entry.id] = entry;
     }
+    deleting.forEach(_markDeleted);
     notifyListeners();
     await _save();
   }
@@ -691,19 +679,13 @@ class Vault extends ChangeNotifier {
   }
 
   /// Deletes an entry, keeping a tombstone for its record.
-  Future<void> delete(String id) async {
-    _requireUnlocked();
-    if (!_markDeleted(id)) return;
-    notifyListeners();
-    await _save();
-  }
+  Future<void> delete(String id) => putAll(const [], deleting: [id]);
 
-  bool _markDeleted(String id) {
+  void _markDeleted(String id) {
     final current = _records[id];
-    if (current == null || current.deleted) return false;
+    if (current == null || current.deleted) return;
     _records[id] = _tombstone(id, _nextVersion(current));
     _entries.remove(id);
-    return true;
   }
 
   /// A clean record's change is its next version; a dirty one's stays at

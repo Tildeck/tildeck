@@ -7,9 +7,11 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
+import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'hosts_support.dart';
 import 'test_secrets.dart';
 
 Future<void> waitFor(WidgetTester tester, bool Function() done) async {
@@ -63,5 +65,23 @@ void main() {
     await tester.tap(find.text('Undo'));
     await waitFor(tester, () => vault.knownHosts.length == 2);
     expect((await tester.runAsync(() => known.check('web.example.com', 22, key)))!, HostKeyStatus.trusted);
+  });
+
+  testWidgets('a known server that is not saved becomes a host', (tester) async {
+    tester.window(phoneScreen);
+    final vault = await tester.vaultWith([
+      sampleHost('web'),
+      for (final (id, port) in [('web', 22), ('db', 2222)])
+        KnownHostEntry(id: 'k-$id', host: '$id.example.com', port: port, keyType: 'ssh-ed25519', fingerprint: 'x'),
+    ]);
+    await tester.pumpWidget(localized(KnownHostsPage(vault: vault)));
+    await tester.pumpAndSettle();
+    expect(byKey('addAsHost-web.example.com'), findsNothing, reason: 'it is saved already');
+    await tester.tapKey('addAsHost-db.example.com:2222');
+    await tester.type('username', 'postgres');
+    await tester.tapKey('saveHost');
+    final db = vault.hosts.firstWhere((h) => h.host == 'db.example.com');
+    expect((db.port, db.username), (2222, 'postgres'));
+    expect(byKey('addAsHost-db.example.com:2222'), findsNothing);
   });
 }

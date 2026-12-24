@@ -298,11 +298,18 @@ void main() {
 
     final b = await withOwnVault();
     final sameKey = KeyEntry(id: b.vault.newId(), name: 'Laptop', privateKey: keyText);
+    final sameHost = b.vault.newId();
     await b.vault.putAll([
       sameKey,
       const KnownHostEntry(id: 'kh-b', host: 'WEB', port: 22, keyType: 'ssh-ed25519', fingerprint: 'SHA256:B'),
       const PreferencesEntry(fontSize: 11),
-      HostEntry(id: b.vault.newId(), name: 'Database', host: 'db.example.com', username: 'ops'),
+      HostEntry(
+        id: sameHost,
+        name: 'Database',
+        host: 'db.example.com',
+        username: 'ops',
+        createdAt: DateTime.utc(2026, 11, 3),
+      ),
       HostEntry(id: shared, name: 'Same id', host: 'two.example.com', username: 'ops'),
       HostEntry(
         id: b.vault.newId(),
@@ -312,6 +319,7 @@ void main() {
         auth: HostAuth.key,
         keyId: sameKey.id,
         jumpHostId: shared,
+        earlierJumpHostIds: [sameHost],
       ),
     ]);
 
@@ -334,7 +342,7 @@ void main() {
       expect(vault.preferences.fontSize, 20);
       final brought = vault.hosts.firstWhere((h) => h.name == 'Only here');
       expect(brought.keyId, accountKey.id);
-      expect(vault.entry<HostEntry>(brought.jumpHostId)!.host, 'two.example.com');
+      expect(brought.jumpHostIds.map((id) => vault.entry<HostEntry>(id)!.host), ['db.example.com', 'two.example.com']);
       expect(vault.entry<HostEntry>(shared)!.host, 'one.example.com');
     }
     expect(await b.opensWith(password), isTrue, reason: "the account's master password opens it now");

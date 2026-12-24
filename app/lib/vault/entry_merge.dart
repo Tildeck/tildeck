@@ -45,7 +45,11 @@ String? _place(VaultEntry entry) => switch (entry) {
   _ => null,
 };
 
-String _content(VaultEntry entry) => jsonEncode([entry.type, entry.dataJson()]);
+String _content(VaultEntry entry) {
+  final data = {...entry.dataJson()};
+  if (entry is HostEntry) data.remove('created_at');
+  return jsonEncode([entry.type, data]);
+}
 
 VaultEntry _referringTo(VaultEntry entry, Map<String, String> ids) {
   if (ids.isEmpty) return entry;

@@ -43,9 +43,7 @@ abstract class KnownHosts {
   Future<HostKeyStatus> check(String host, int port, KnownHost presented) async {
     final known = await lookup(host, port);
     if (known == null) return HostKeyStatus.unknown;
-    return known.type == presented.type && known.fingerprint == presented.fingerprint
-        ? HostKeyStatus.trusted
-        : HostKeyStatus.changed;
+    return known.fingerprint == presented.fingerprint ? HostKeyStatus.trusted : HostKeyStatus.changed;
   }
 
   static String keyFor(String host, int port) => '${host.toLowerCase()}:$port';
