@@ -24,13 +24,14 @@ import 'choice_card.dart';
 import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
+import 'file_settings.dart';
 import 'key_bar_editor.dart';
 import 'password_pages.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
-enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts, about }
+enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -82,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _title(AppLocalizations t, SettingsCategory c) => switch (c) {
     SettingsCategory.general => t.settingsGeneral,
     SettingsCategory.terminal => t.settingsTerminal,
+    SettingsCategory.files => t.filesTitle,
     SettingsCategory.security => t.settingsSecurity,
     SettingsCategory.password => t.navMasterPassword,
     SettingsCategory.account => t.settingsAccount,
@@ -93,6 +95,7 @@ class _SettingsPageState extends State<SettingsPage> {
   IconData _icon(SettingsCategory c) => switch (c) {
     SettingsCategory.general => Icons.tune_rounded,
     SettingsCategory.terminal => Icons.terminal_rounded,
+    SettingsCategory.files => Icons.folder_outlined,
     SettingsCategory.security => Icons.shield_outlined,
     SettingsCategory.password => Icons.password_rounded,
     SettingsCategory.account => Icons.cloud_sync_outlined,
@@ -128,6 +131,11 @@ class _SettingsPageState extends State<SettingsPage> {
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => _TerminalSettings(draft: _draft, commands: widget.commands, touch: _mobileOptions),
+    ),
+    SettingsCategory.files => _SettingsForm(
+      title: _title(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => FileSettings(device: _draft.device, onChanged: _draft.setDevice),
     ),
     SettingsCategory.security => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
@@ -269,7 +277,7 @@ class SettingsDraft extends ChangeNotifier {
   DeviceSettings _deviceBefore;
   PreferencesEntry _prefsBefore;
 
-  bool get dirty => device != store.value || !_samePrefs(prefs, vault.preferences);
+  bool get dirty => device != _deviceBefore || !_samePrefs(prefs, _prefsBefore);
 
   static bool _samePrefs(PreferencesEntry a, PreferencesEntry b) =>
       jsonEncode(a.dataJson()) == jsonEncode(b.dataJson());
@@ -277,7 +285,7 @@ class SettingsDraft extends ChangeNotifier {
   /// A change stored elsewhere (another device, through sync) shows here,
   /// unless something is being edited.
   void _stored() {
-    if (device == _deviceBefore && _samePrefs(prefs, _prefsBefore)) reset();
+    if (!dirty) reset();
   }
 
   void setDevice(DeviceSettings value) {

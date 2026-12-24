@@ -16,6 +16,29 @@ import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
 
+const modernAlgorithms = SSHAlgorithms(
+  cipher: [
+    SSHCipherType.chacha20poly1305,
+    SSHCipherType.aes256ctr,
+    SSHCipherType.aes128ctr,
+    SSHCipherType.aes256gcm,
+    SSHCipherType.aes128gcm,
+  ],
+);
+
+final withOldAlgorithms = SSHAlgorithms(
+  kex: [...modernAlgorithms.kex, SSHKexType.dhGexSha1, SSHKexType.dh14Sha1, SSHKexType.dh1Sha1],
+  hostkey: [...modernAlgorithms.hostkey, SSHHostkeyType.rsaSha1],
+  cipher: [
+    ...modernAlgorithms.cipher,
+    SSHCipherType.aes192ctr,
+    SSHCipherType.aes256cbc,
+    SSHCipherType.aes192cbc,
+    SSHCipherType.aes128cbc,
+  ],
+  mac: modernAlgorithms.mac,
+);
+
 enum ConnectionProtocol { ssh, telnet, local, serial }
 
 /// The usual speed of a serial console.
@@ -482,7 +505,7 @@ class SshConnector {
     }
 
     final known = await knownHosts.lookup(target.host, target.port);
-    final algorithms = target.allowOldAlgorithms ? _withOldAlgorithms : const SSHAlgorithms();
+    final algorithms = target.allowOldAlgorithms ? withOldAlgorithms : modernAlgorithms;
     client = SSHClient(
       socket,
       username: target.username,
@@ -640,20 +663,6 @@ class SshConnector {
 Uint8List _uint32(int value) => Uint8List(4)..buffer.asByteData().setUint32(0, value);
 
 typedef _Identity = ({SSHIdentity identity, String label});
-
-const _standard = SSHAlgorithms();
-final _withOldAlgorithms = SSHAlgorithms(
-  kex: [..._standard.kex, SSHKexType.dhGexSha1, SSHKexType.dh14Sha1, SSHKexType.dh1Sha1],
-  hostkey: [..._standard.hostkey, SSHHostkeyType.rsaSha1],
-  cipher: [
-    ..._standard.cipher,
-    SSHCipherType.aes192ctr,
-    SSHCipherType.aes256cbc,
-    SSHCipherType.aes192cbc,
-    SSHCipherType.aes128cbc,
-  ],
-  mac: _standard.mac,
-);
 
 /// CSI (7-bit and the C1 form), OSC ended by BEL or ST, and two-character
 /// escape sequences.

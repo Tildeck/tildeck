@@ -41,6 +41,7 @@ sealed class VaultEntry {
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     SnippetFolderEntry.recordType => SnippetFolderEntry.fromJson(id, data),
     CommandHistoryEntry.recordType => CommandHistoryEntry.fromJson(id, data),
+    FavoriteFolderEntry.recordType => FavoriteFolderEntry.fromJson(id, data),
     _ => null,
   };
 }
@@ -546,6 +547,24 @@ class WorkspaceEntry extends VaultEntry {
 
   static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) =>
       WorkspaceEntry(id: id, name: d['name'] as String, hostIds: [...?(d['host_ids'] as List?)?.cast<String>()]);
+}
+
+class FavoriteFolderEntry extends VaultEntry {
+  const FavoriteFolderEntry({required super.id, required this.server, required this.path});
+
+  static const recordType = 'favorite_folder';
+
+  final String server;
+  final String path;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'server': server, 'path': path};
+
+  static FavoriteFolderEntry fromJson(String id, Map<String, dynamic> d) =>
+      FavoriteFolderEntry(id: id, server: d['server'] as String, path: d['path'] as String);
 }
 
 /// Settings shared by every host in a group (hosts name their group). A

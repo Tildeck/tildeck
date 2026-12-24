@@ -9,13 +9,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../files/files_platform.dart';
+import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
+import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
 import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
+import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
@@ -62,6 +66,7 @@ import 'tab_strip.dart';
 import 'terminal_appearance.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
+import 'transfers_view.dart';
 import 'vault_sections.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -144,6 +149,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
     widget.vault.addListener(_vaultChanged);
     _forwards.addListener(_forwardsChanged);
+    TransferCenter.instance.addListener(_reportConnections);
     _background.onDisconnectAll = _disconnectAll;
     widget.connector
       ..askLogin = _askLogin
@@ -163,6 +169,9 @@ class _SessionsPageState extends State<SessionsPage> {
       tab.changes.removeListener(_reportConnections);
       tab.dispose();
     }
+    TransferCenter.instance
+      ..removeListener(_reportConnections)
+      ..cancelAll().ignore();
     _releaseHostsOfRules();
     _forwards.dispose();
     _commands.dispose();
@@ -288,12 +297,36 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<AppExitResponse> _exitRequested() async {
-    final count = _tabs.where((tab) => tab.closingInterrupts).length + _forwards.running;
+    final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
+    final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
     final t = AppLocalizations.of(context);
     final sure = count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
     await _commands.save();
     return AppExitResponse.exit;
+  }
+
+  List<TransferConnection> _transferringBesides(Iterable<SessionTab> tabs) {
+    final counted = {for (final tab in tabs) ...tab.connections};
+    final found = <Object, TransferConnection>{};
+    for (final transfer in TransferCenter.instance.active) {
+      for (final (:label, :store) in transfer.servers) {
+        final connection = store.connection;
+        if (counted.contains(connection)) continue;
+        found[connection] = (label: label, transfers: (found[connection]?.transfers ?? 0) + 1);
+      }
+    }
+    return found.values.toList();
+  }
+
+  List<SessionTab> get _openTabs {
+    final terminals = _terminals.where((tab) => tab.open).toList();
+    final counted = {for (final tab in terminals) ...tab.connections};
+    final files = [
+      for (final tab in _tabs.whereType<FilesTab>())
+        if (tab.open && tab.connections.where(counted.add).toList().isNotEmpty) tab,
+    ];
+    return [...terminals, ...files];
   }
 
   void _reportConnections() {
@@ -302,16 +335,14 @@ class _SessionsPageState extends State<SessionsPage> {
     scheduleMicrotask(() {
       _reporting = false;
       if (!mounted) return;
-      final open = [
-        for (final tab in _tabs)
-          if (tab.open &&
-              !(tab is FilesTab && _terminals.any((other) => other.open && other.session == tab.sharedWith)))
-            tab,
-      ];
+      final open = _openTabs;
       _background
           .update(
             AppLocalizations.of(context),
-            sessions: [for (final tab in open) tab.title],
+            sessions: [
+              for (final tab in open) tab.title,
+              for (final connection in _transferringBesides(open)) connection.label,
+            ],
             forwards: _forwards.running,
           )
           .ignore();
@@ -326,8 +357,8 @@ class _SessionsPageState extends State<SessionsPage> {
     for (final tab in _terminals.where((tab) => tab.open)) {
       tab.session.disconnect();
     }
-    final files = _tabs.whereType<FilesTab>().toList();
-    for (final tab in files) {
+    TransferCenter.instance.disconnectAll();
+    for (final tab in _tabs.whereType<FilesTab>()) {
       tab.disconnect();
     }
   }
@@ -425,7 +456,10 @@ class _SessionsPageState extends State<SessionsPage> {
     SSHClient? latest;
     Future<T> question<T>(T declined, Future<T> Function() ask) async {
       await widget.vault.whenUnlocked();
-      return !mounted || (latest?.isClosed ?? false) ? declined : ask();
+      bool ended() => !mounted || (latest?.isClosed ?? false);
+      if (ended()) return declined;
+      final answer = await ask();
+      return ended() ? declined : answer;
     }
 
     return widget.connector.connect(
@@ -446,14 +480,10 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<SSHClient> _connectFor(
-    BuildContext context,
-    HostEntry host, {
-    void Function(SSHClient client)? onClient,
-  }) async {
+  Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
     final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
-    return _connect(target, onClient: onClient);
+    return _connect(target);
   }
 
   RuleConnect _connectRule(BuildContext context, HostEntry host) {
@@ -587,19 +617,40 @@ class _SessionsPageState extends State<SessionsPage> {
     if (target != null && mounted) await _open(target, after: _tabs.contains(tab) ? tab : null);
   }
 
+  late final _places = ServerPlaces(
+    vault: widget.vault,
+    connect: _connectFiles,
+    open: () => [
+      for (final session in {
+        for (final TerminalTab(:session) in _terminals)
+          if (session.isSsh && session.state == SessionState.connected) session.target.label: session,
+      }.values)
+        (label: session.target.label, files: () => _browserOf(session)),
+    ],
+  );
+
+  Future<SSHClient> _connectFiles(HostEntry host, void Function(SSHClient client) opening) async {
+    final target = mounted
+        ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
+        : null;
+    if (target == null) throw const FileProblemException(FileProblem.disconnected);
+    return _connect(target, onClient: opening);
+  }
+
+  FileBrowser _browserOf(TerminalSession session) => filesOver(
+    (opening) => _connect(session.target, onClient: opening),
+    shared: () => switch (session.client) {
+      null => null,
+      final client => openSftpOn(client),
+    },
+  );
+
   FilesTab _filesOf(TerminalSession session) => FilesTab(
-    address: '${session.target.username}@${session.target.host}',
+    _browserOf(session),
+    address: session.target.label,
     hostName: session.hostName,
     origin: session,
     terminalTarget: () async => session.target,
-    connect: (tab, opening) async {
-      if (session.connectionOpen) {
-        session.share(tab);
-        return (client: session.client!, release: () => session.unshare(tab), sharedWith: session);
-      }
-      final client = await _connect(session.target, onClient: opening);
-      return (client: client, release: client.close, sharedWith: null);
-    },
   );
 
   void _openFilesOf(TerminalSession session) {
@@ -607,17 +658,10 @@ class _SessionsPageState extends State<SessionsPage> {
     shown == null ? _add(_filesOf(session)) : _select(shown);
   }
 
-  void _openHostFiles(HostEntry host) => _add(
-    FilesTab(
-      address: host.label,
-      hostName: host.name,
-      terminalTarget: () => _targetOf(host),
-      connect: (tab, opening) async {
-        final client = await _connectFor(context, host, onClient: opening);
-        return (client: client, release: client.close, sharedWith: null);
-      },
-    ),
-  );
+  void _openHostFiles(HostEntry host) {
+    final side = _places.filesOf(host);
+    _add(FilesTab(side.browser, address: side.title, hostName: host.name, terminalTarget: () => _targetOf(host)));
+  }
 
   Future<void> _openTerminalOf(FilesTab files) async {
     final origin = _terminals.where((tab) => tab.session == files.origin).firstOrNull;
@@ -689,13 +733,18 @@ class _SessionsPageState extends State<SessionsPage> {
     }
     final tab = _filesOf(session);
     await tab.browser.start();
-    if (!mounted) {
-      tab.dispose();
-      tab.browser.dispose();
-      return;
-    }
+    if (!mounted) return tab.dispose();
     _add(tab);
-    await uploadDropped(tab.browser, paths);
+    final folder = tab.browser.path;
+    if (folder == null) return;
+    final dropped = await localChoice(paths);
+    TransferCenter.instance.copy(
+      dropped.entries,
+      from: dropped.store,
+      to: tab.browser.store,
+      folder: folder,
+      toLabel: tab.address,
+    );
   }
 
   List<String> get _openHostIds => {for (final tab in _terminals) ?tab.session.target.hostId}.toList();
@@ -992,50 +1041,11 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
   );
 
-  Widget _filesPanel(FilesTab tab) => ListenableBuilder(
-    listenable: tab.changes,
-    builder: (context, _) {
-      final t = AppLocalizations.of(context);
-      final c = context.colors;
-      return Column(
-        children: [
-          Expanded(
-            child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(appBarTheme: Theme.of(context).appBarTheme.copyWith(toolbarHeight: sessionBarHeight)),
-              child: FilesPage(
-                key: ObjectKey(tab.browser),
-                browser: tab.browser,
-                title: tab.address,
-                otherServer: (context) => pickOtherServer(context, widget.vault, _connectFor, except: tab.address),
-              ),
-            ),
-          ),
-          if (tab.failed)
-            Container(
-              key: const ValueKey('filesDisconnected'),
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(top: BorderSide(color: c.line)),
-              ),
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
-              child: Row(
-                children: [
-                  Icon(Icons.link_off, color: c.muted),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(t.disconnected)),
-                  TextButton(
-                    key: const ValueKey('filesReconnect'),
-                    onPressed: () => _reconnect(tab),
-                    child: Text(t.reconnect),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      );
-    },
+  Widget _filesPanel(FilesTab tab) => Theme(
+    data: Theme.of(
+      context,
+    ).copyWith(appBarTheme: Theme.of(context).appBarTheme.copyWith(toolbarHeight: sessionBarHeight)),
+    child: FilesPage(browser: tab.browser, title: tab.address, settings: widget.settings, places: _places),
   );
 
   Widget _terminalPanel(TerminalTab tab, {required bool inPane}) {
@@ -1067,6 +1077,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return DropTarget(
+      enable: _visible.contains(tab),
       onDragEntered: (_) => setState(() => _dragOver = tab),
       onDragExited: (_) => setState(() => _dragOver = null),
       onDragDone: (detail) {
@@ -1298,6 +1309,7 @@ class _SessionsPageState extends State<SessionsPage> {
                       ],
                     ),
                   ),
+                  if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                 ],
               ),
             ),
@@ -1371,7 +1383,12 @@ class _SessionsPageState extends State<SessionsPage> {
                 left: current != null,
                 right: current != null,
                 bottom: current != null,
-                child: _content(_phoneHome()),
+                child: Column(
+                  children: [
+                    Expanded(child: _content(_phoneHome())),
+                    if (current is! FilesTab) TransferStrip(center: TransferCenter.instance),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1429,6 +1446,7 @@ class _SessionsPageState extends State<SessionsPage> {
               vault: widget.vault,
               tabs: [..._tabs],
               forwards: _forwards,
+              transferring: () => _transferringBesides(_tabs),
               onSelect: _select,
               onClose: (tab) => _close([tab]),
               onNew: _newConnection,
@@ -1481,10 +1499,10 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Widget _connectionsBadge(Widget icon) => ListenableBuilder(
-    listenable: Listenable.merge([_forwards, for (final tab in _tabs) tab.changes]),
+    listenable: Listenable.merge([_forwards, TransferCenter.instance, for (final tab in _tabs) tab.changes]),
     builder: (context, _) {
       final c = context.colors;
-      final count = _tabs.length + _forwards.running;
+      final count = _tabs.length + _transferringBesides(_tabs).length + _forwards.running;
       final waiting = _tabs.any((tab) => tab.waitsForUser);
       return Badge(
         isLabelVisible: count > 0,

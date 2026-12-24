@@ -49,6 +49,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         BiometricChannel(this, messenger)
+        DocumentsChannel(this, messenger)
         background = MethodChannel(messenger, "tildeck/background").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

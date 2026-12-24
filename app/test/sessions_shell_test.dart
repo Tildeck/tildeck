@@ -9,18 +9,22 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/file_dialogs.dart';
 import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/session_tab.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/updates.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/when_unlocked.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
+import 'fake_files.dart';
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
@@ -708,7 +712,124 @@ void main() {
     gate.complete();
     await shell.settle();
     expect(calls.last.method, 'hide');
-    expect(shell.shows('filesReconnect'), isTrue);
+    expect(shell.shows('filesRetry'), isTrue);
+  });
+
+  ({Transfer transfer, FakeServer server}) sendFile(WidgetTester tester, {String name = 'a.txt', bool taken = false}) {
+    final server = FakeServer({if (taken) '/home/deploy/$name': 'theirs'});
+    if (!taken) server.writesWaitFor = Completer();
+    final here = FakeLocalStore({'/me/$name': 'mine'});
+    final center = TransferCenter.instance;
+    addTearDown(() async {
+      await center.cancelAll();
+    });
+    final transfer = center
+        .copy([here.entries['/me/$name']!], from: here, to: server, folder: '/home/deploy', toLabel: 'ops@store')
+        .single;
+    return (transfer: transfer, server: server);
+  }
+
+  testWidgets('a transfer whose files are closed counts as a connection, and Disconnect all cuts it off', (
+    tester,
+  ) async {
+    final calls = recordBackgroundCalls(tester);
+    final shell = await Shell.start(tester, size: phone);
+    await open(shell, 'alpha');
+    await shell.back();
+    final (:transfer, server: _) = sendFile(tester);
+    await shell.settle();
+    expect(calls.last.method, 'show');
+    expect(calls.last.arguments, containsPair('title', '2 connections are open'));
+    expect(calls.last.arguments, containsPair('text', 'alpha, ops@store'));
+
+    expect(find.descendant(of: shell.key('placeConnections'), matching: find.text('2')), findsOneWidget);
+    await shell.tap('placeConnections');
+    expect(shell.shows('connection-0'), isTrue);
+    await shell.tap('connectionTransfers-ops@store');
+    expect(shell.shows('pauseTransfer-a.txt'), isTrue, reason: 'the list of transfers opened');
+    await shell.back();
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'tildeck/background',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('disconnectAll')),
+      (_) {},
+    );
+    await shell.settle();
+    expect(transfer.state, TransferState.interrupted);
+    expect(shell.connector.last('alpha.test').closed, isTrue);
+    expect(calls.last.method, 'hide');
+    expect(shell.shows('connectionTransfers-ops@store'), isFalse);
+  });
+
+  testWidgets('closing the window asks while only a transfer is running', (tester) async {
+    final shell = await Shell.start(tester);
+    sendFile(tester);
+    await shell.settle();
+    final response = tester.binding.handleRequestAppExit();
+    await shell.settle();
+    expect(find.textContaining('1 connection is open'), findsOneWidget);
+    await shell.tap('keepOpen');
+    expect(await response, AppExitResponse.cancel);
+  });
+
+  testWidgets('erasing the vault ends its transfers, and the next vault does not list them', (tester) async {
+    final shell = await Shell.start(tester);
+    final (:transfer, :server) = sendFile(tester);
+    await shell.settle();
+    await shell.lock();
+    expect(transfer.state, TransferState.running);
+    await tester.runAsync(shell.vault.erase);
+    await shell.settle();
+    expect(transfer.state, TransferState.cancelled);
+    expect(server.namesIn('/home/deploy'), isEmpty);
+    expect(TransferCenter.instance.transfers, isEmpty);
+  });
+
+  testWidgets('a question about a taken name waits for the unlock, and never shows over the lock screen', (
+    tester,
+  ) async {
+    final shell = await Shell.start(
+      tester,
+      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      connector: _NoSshConnector(),
+    );
+    await tester.tap(shell.key('host-nas'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('hostFiles');
+    await shell.lock();
+    final (:transfer, server: _) = sendFile(tester, taken: true);
+    await shell.settle();
+    expect(transfer.question, isNotNull);
+    expect(find.byType(ConflictDialog), findsNothing);
+    await shell.unlock();
+    expect(find.byType(ConflictDialog), findsOneWidget);
+    await shell.tap('conflictSkip');
+    expect(transfer.state, TransferState.skipped);
+  });
+
+  testWidgets('a files tab is named after the servers it shows, and follows their connections', (tester) async {
+    final main = FakeServer(), other = FakeServer();
+    main.online = false;
+    final browser = FakeServerBrowser(main);
+    final tab = FilesTab(browser, address: 'ops@nas', hostName: 'NAS', terminalTarget: () async => null);
+    var told = 0;
+    tab.changes.addListener(() => told++);
+    expect((tab.title, tab.titleIsAddress, tab.state), ('NAS', false, SessionState.connecting));
+    await browser.start();
+    expect((tab.state, tab.failed), (SessionState.closed, true));
+
+    final second = FakeServerBrowser(other);
+    browser.sides
+      ..add((browser: FakeLocalBrowser(FakeLocalStore()), title: ''))
+      ..add((browser: second, title: 'ops@db'));
+    browser.openedChanged();
+    expect((tab.title, tab.titleIsAddress, tab.state), ('ops@db', true, SessionState.connected));
+    told = 0;
+    other.drop();
+    expect(told, greaterThan(0));
+    expect(tab.state, SessionState.closed);
+    tab.dispose();
+    expect(second.disposed, isTrue);
   });
 }
 

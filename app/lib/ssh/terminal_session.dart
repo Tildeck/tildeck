@@ -20,10 +20,10 @@ import 'autocomplete.dart';
 import 'command_line.dart';
 import 'command_recorder.dart';
 import 'connection_log.dart';
-import 'file_browser.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
 import 'serial.dart';
+import 'shared_connection.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 
@@ -176,18 +176,10 @@ class TerminalSession extends ChangeNotifier {
 
   final _clients = <SSHClient>[];
 
-  final _guests = <Object>{};
-
-  void share(Object guest) => _guests.add(guest);
-
-  void unshare(Object guest) {
-    _guests.remove(guest);
-    if (_guests.isEmpty && state == SessionState.closed) _closeClients();
-  }
-
-  SSHClient? get client => _client;
-
-  bool get connectionOpen => _client != null && !_client!.isClosed;
+  SSHClient? get client => switch (_client) {
+    final client? when !client.isClosed => client,
+    _ => null,
+  };
 
   SSHSession? _shell;
 
@@ -470,14 +462,6 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
-  Future<SftpClient> openSftp() async {
-    final client = _client;
-    if (client == null || client.isClosed) {
-      throw const FileProblemException(FileProblem.disconnected);
-    }
-    return client.sftp();
-  }
-
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
@@ -581,17 +565,22 @@ class TerminalSession extends ChangeNotifier {
       terminal.write(terminalModesReset);
       if (why != null) _mark(SessionMark.dropped);
     }
-    if (_guests.isEmpty) _closeClients();
+    _closeClients();
     _maybeReconnect();
     notifyListeners();
   }
 
   void _closeClients() {
-    for (final client in _clients) {
-      client.close();
+    final clients = [..._clients], main = _client;
+    void close() {
+      for (final client in clients) {
+        client.close();
+      }
     }
+
     _clients.clear();
     _client = null;
+    main == null ? close() : closeWhenFree(main, close);
   }
 
   void _release() {
@@ -615,14 +604,7 @@ class TerminalSession extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (_guests.isEmpty) {
-      disconnect();
-    } else {
-      cancelReconnect();
-      _run++;
-      _link?.close();
-      _close(null);
-    }
+    disconnect();
     _connector?.knownHosts.release(this);
     unawaited(log?.close());
     modifiers.dispose();

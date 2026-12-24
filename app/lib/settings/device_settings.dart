@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -32,6 +33,11 @@ class DeviceSettings {
     this.sessionLogs = false,
     this.confirmClose = true,
     this.checkUpdates,
+    this.downloadFolder,
+    this.downloadFolderName,
+    this.openWith = const {},
+    this.filesSplit = 0.5,
+    this.filesOnePane = false,
   });
 
   /// Null follows the device language.
@@ -51,6 +57,13 @@ class DeviceSettings {
 
   final bool confirmClose;
   final bool? checkUpdates;
+  final String? downloadFolder;
+  final String? downloadFolderName;
+
+  final Map<String, String> openWith;
+
+  final double filesSplit;
+  final bool filesOnePane;
 
   DeviceSettings copyWith({
     Locale? Function()? locale,
@@ -61,6 +74,11 @@ class DeviceSettings {
     bool? sessionLogs,
     bool? confirmClose,
     bool? checkUpdates,
+    String? Function()? downloadFolder,
+    String? Function()? downloadFolderName,
+    Map<String, String>? openWith,
+    double? filesSplit,
+    bool? filesOnePane,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -70,6 +88,11 @@ class DeviceSettings {
     sessionLogs: sessionLogs ?? this.sessionLogs,
     confirmClose: confirmClose ?? this.confirmClose,
     checkUpdates: checkUpdates ?? this.checkUpdates,
+    downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
+    downloadFolderName: downloadFolderName != null ? downloadFolderName() : this.downloadFolderName,
+    openWith: openWith ?? this.openWith,
+    filesSplit: filesSplit ?? this.filesSplit,
+    filesOnePane: filesOnePane ?? this.filesOnePane,
   );
 
   Map<String, Object?> toJson() => {
@@ -81,6 +104,11 @@ class DeviceSettings {
     'session_logs': sessionLogs,
     'confirm_close': confirmClose,
     'check_updates': ?checkUpdates,
+    'download_folder': downloadFolder,
+    'download_folder_name': downloadFolderName,
+    'open_with': openWith,
+    'files_split': filesSplit,
+    'files_one_pane': filesOnePane,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -97,6 +125,18 @@ class DeviceSettings {
       sessionLogs: json['session_logs'] == true,
       confirmClose: json['confirm_close'] != false,
       checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
+      downloadFolder: json['download_folder'] is String ? json['download_folder'] as String : null,
+      downloadFolderName: json['download_folder_name'] is String ? json['download_folder_name'] as String : null,
+      openWith: {
+        if (json['open_with'] case final Map<String, dynamic> programs)
+          for (final MapEntry(:key, :value) in programs.entries)
+            if (value is String) key: value,
+      },
+      filesSplit: switch (json['files_split']) {
+        final num share => share.toDouble().clamp(0.2, 0.8),
+        _ => 0.5,
+      },
+      filesOnePane: json['files_one_pane'] == true,
     );
   }
 
@@ -110,7 +150,12 @@ class DeviceSettings {
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
       other.confirmClose == confirmClose &&
-      other.checkUpdates == checkUpdates;
+      other.checkUpdates == checkUpdates &&
+      other.downloadFolder == downloadFolder &&
+      other.downloadFolderName == downloadFolderName &&
+      mapEquals(other.openWith, openWith) &&
+      other.filesSplit == filesSplit &&
+      other.filesOnePane == filesOnePane;
 
   @override
   int get hashCode => Object.hash(
@@ -122,6 +167,11 @@ class DeviceSettings {
     sessionLogs,
     confirmClose,
     checkUpdates,
+    downloadFolder,
+    downloadFolderName,
+    Object.hashAllUnordered(openWith.keys),
+    filesSplit,
+    filesOnePane,
   );
 }
 

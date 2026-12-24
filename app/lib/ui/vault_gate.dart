@@ -165,14 +165,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
       onPointerDown: (_) => _touch(),
       child: Stack(
         children: [
-          if (_content != null)
-            Offstage(
-              offstage: locked,
-              child: ExcludeFocus(
-                excluding: locked,
-                child: TickerMode(enabled: !locked, child: _content!),
-              ),
-            ),
+          if (_content != null) Visibility(visible: !locked, maintainState: true, child: _content!),
           if (locked)
             switch (status) {
               VaultStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),

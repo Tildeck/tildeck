@@ -717,29 +717,211 @@
   "upload": "Upload",
   "parentFolder": "Parent folder",
   "folderEmpty": "This folder is empty.",
+  "filesOpening": "Opening the files",
+  "filterHint": "Filter by name",
+  "nothingMatches": "No name here matches the filter.",
+  "itemCount": "{count, plural, =0{No items} =1{1 item} other{{count} items}}",
+  "spaceLeft": "{free} free of {total}",
+  "@spaceLeft": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@itemCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "transfersTitle": "Transfers",
   "clearFinished": "Clear finished",
   "transferDone": "Done",
-  "fileSaved": "Saved to {location}",
-  "folderCreated": "Folder {name} created",
-  "folderNameLabel": "Folder name",
-  "create": "Create",
-  "fileErrorNoSftp": "This server does not offer file transfer (SFTP).",
-  "fileErrorDenied": "The server refused: no permission here.",
-  "fileErrorNotFound": "It is no longer there. Refresh the folder.",
-  "fileErrorExists": "Something with this name is already here. Nothing was replaced.",
-  "fileErrorDisconnected": "The connection closed. Reconnect the session and open the files again.",
-  "fileErrorFailed": "The server could not do that.",
-  "@fileSaved": {
+  "transferPaused": "Paused",
+  "transferInterrupted": "The connection dropped. Resume to go on from here.",
+  "transferSkipped": "Skipped",
+  "transferAsks": "Something with this name is already there",
+  "transferAnswer": "Choose",
+  "transferPause": "Pause",
+  "transferResume": "Resume",
+  "transferSpeed": "{size}/s",
+  "sizeProgress": "{done} of {total}",
+  "timeLeftSeconds": "{seconds, plural, =1{1 second left} other{{seconds} seconds left}}",
+  "timeLeftMinutes": "{minutes, plural, =1{1 minute left} other{{minutes} minutes left}}",
+  "timeLeftHours": "{hours} h {minutes} min left",
+  "transferFilesFailed": "{count, plural, =1{1 file failed} other{{count} files failed}}: {problem}",
+  "linksLeftOut": "{count, plural, =1{1 link was left out} other{{count} links were left out}}",
+  "partialLeft": "A partial file was left behind: {path}",
+  "transfersRunning": "{count, plural, =1{1 transfer} other{{count} transfers}}",
+  "transfersInterrupted": "{count, plural, =1{1 cut off} other{{count} cut off}}",
+  "transfersFailed": "{count, plural, =1{1 failed} other{{count} failed}}",
+  "transfersAllDone": "{count, plural, =1{1 transfer ended} other{{count} transfers ended}}",
+  "removeFromList": "Remove from the list",
+  "conflictFileTitle": "This file already exists",
+  "conflictFolderTitle": "This folder already exists",
+  "conflictBody": "{name} is already on {place}.",
+  "conflictMergeHelp": "Merging adds what is missing and asks about files in both.",
+  "conflictExisting": "There now",
+  "conflictIncoming": "Coming",
+  "conflictForRest": "Do the same for the rest",
+  "conflictReplace": "Replace",
+  "conflictMerge": "Merge",
+  "conflictKeepBoth": "Keep both",
+  "conflictSkip": "Skip",
+  "@conflictBody": {
     "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "@transfersAllDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersInterrupted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersRunning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@partialLeft": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@linksLeftOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transferFilesFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeLeftHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@timeLeftMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@timeLeftSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "@sizeProgress": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@transferSpeed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "fileSaved": "Saved to {location}",
+  "filesSavedTo": "{count} items saved to {location}",
+  "showInFolder": "Show in folder",
+  "shareFile": "Share",
+  "noProgramOpens": "{name} could not be opened. No program here takes it.",
+  "openingFile": "Opening {name}",
+  "@openingFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@noProgramOpens": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@filesSavedTo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
       "location": {
         "type": "String"
       }
     }
   },
-  "@folderCreated": {
+  "folderNameLabel": "Folder name",
+  "create": "Create",
+  "fileErrorNoSftp": "This server does not offer file transfer (SFTP).",
+  "fileErrorDenied": "There is no permission to do that here.",
+  "fileErrorNotFound": "It is no longer there. Refresh the folder.",
+  "fileErrorExists": "Something with this name is already here. Nothing was replaced.",
+  "fileErrorDisconnected": "The connection closed. Reconnect to go on.",
+  "fileErrorFailed": "The server could not do that.",
+  "fileErrorBadName": "That name cannot be used here. Choose another one.",
+  "fileErrorLocalDenied": "This device refused: the file or folder is protected or in use.",
+  "fileErrorNoSpace": "There is no space left there. Free some and try again.",
+  "fileErrorFolderAccessLost": "Tildeck can no longer use that folder. Choose a download folder again.",
+  "fileErrorNotEncodable": "The file uses an older character set (Latin-1) that has no place for some of these characters.",
+  "@fileSaved": {
     "placeholders": {
-      "name": {
+      "location": {
         "type": "String"
       }
     }
@@ -1277,8 +1459,9 @@
   "renameAction": "Rename",
   "newNameLabel": "New name",
   "deleteEntryTitle": "Delete from the server?",
-  "deleteFileBody": "{name} will be deleted from the server. This cannot be undone.",
-  "deleteFolderBody": "The folder {name} and everything in it will be deleted from the server. This cannot be undone.",
+  "deleteLocalTitle": "Delete from this computer?",
+  "deleteFileBody": "{name} will be deleted. This cannot be undone.",
+  "deleteFolderBody": "The folder {name} and everything in it will be deleted. This cannot be undone.",
   "entryDeleted": "{name} deleted.",
   "permissionsTitle": "Permissions",
   "permissionOwner": "Owner",
@@ -1290,14 +1473,63 @@
   "copyPath": "Copy the path",
   "pathCopied": "Path copied.",
   "download": "Download",
+  "downloadTo": "Download to",
   "viewOptions": "View",
   "showHiddenFiles": "Show hidden files",
   "sortByName": "Sort by name",
   "sortBySize": "Sort by size",
   "sortByModified": "Sort by date",
+  "sortByKind": "Sort by type",
   "goToFolder": "Go to a folder",
   "folderPathLabel": "Path",
+  "places": "Favorites and recent folders",
+  "addFavorite": "Add this folder to favorites",
+  "removeFavorite": "Remove this folder from favorites",
+  "favorites": "Favorites",
+  "recentFolders": "Recent",
+  "homeFolder": "Home folder",
   "open": "Open",
+  "openDefaultProgram": "Open in its program",
+  "openWithProgram": "Open with another program",
+  "cannotShowTitle": "Not shown here",
+  "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
+  "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
+  "imageUnreadable": "This picture could not be shown. Download it instead.",
+  "copyWatching": "Open in another program. What you save there goes back to the server.",
+  "copyUploading": "Saving to the server",
+  "copyUploaded": "Saved on the server at {time}",
+  "copyChangedOnServer": "Changed on the server too. Nothing was replaced.",
+  "copyFailed": "Not saved on the server. {problem}",
+  "replaceOnServer": "Replace on the server",
+  "stopFollowing": "Stop following and remove the copy",
+  "@copyFailed": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "@copyUploaded": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@cannotShowDownload": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@cannotShowOpen": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "@deleteFileBody": {
     "placeholders": {
       "name": {
@@ -1320,10 +1552,37 @@
     }
   },
   "editFile": "Edit",
-  "fileErrorTooLarge": "Too large to edit here (over 2 MB). Download it instead.",
+  "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
   "fileErrorChanged": "The file changed on the server since it was opened.",
   "fileSavedOnServer": "Saved on the server.",
+  "goneFromServerTitle": "No longer on the server",
+  "goneFromServerBody": "{name} was deleted or moved since you opened it. Saving now creates it again.",
+  "saveUtf8Title": "Save as UTF-8?",
+  "saveUtf8Body": "The file uses an older character set (Latin-1) that has no place for some of what you typed. Programs that read the file must accept UTF-8.",
+  "saveUtf8": "Save as UTF-8",
+  "reconnectAndSave": "Reconnect and save",
+  "findInFile": "Find in the file",
+  "findPrevious": "Previous match",
+  "findNext": "Next match",
+  "lineOf": "Line {line} of {total}",
+  "@lineOf": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@goneFromServerBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "changedOnServerTitle": "Changed on the server",
   "changedOnServerBody": "{name} changed on the server since you opened it. Saving now replaces those changes.",
   "saveAnyway": "Save anyway",
@@ -1348,7 +1607,7 @@
   "unsavedNewBody": "What you entered is not saved.",
   "uploadFolder": "Upload a folder",
   "selectedCount": "{count} selected",
-  "deleteSeveralBody": "{count, plural, =1{1 item} other{{count} items}} will be deleted from the server, folders with everything in them. This cannot be undone.",
+  "deleteSeveralBody": "{count, plural, =1{1 item} other{{count} items}} will be deleted, folders with everything in them. This cannot be undone.",
   "filesProgress": "{done} of {total} files",
   "transferCancelled": "Cancelled",
   "@selectedCount": {
@@ -1405,12 +1664,24 @@
   "columnName": "Name",
   "columnSize": "Size",
   "columnModified": "Modified",
+  "columnKind": "Type",
   "thisComputer": "This computer",
-  "downloadToPane": "Download to this computer's folder",
-  "downloadToDownloads": "Download to Downloads",
-  "uploadToServer": "Upload to the server",
-  "hideThisComputer": "Hide this computer",
-  "showThisComputer": "Show this computer beside the server",
+  "changeSide": "Show other files here",
+  "otherServer": "Another server",
+  "chooseServer": "Which server?",
+  "openServers": "Connected now",
+  "savedServers": "Saved servers",
+  "twoSides": "Two sides",
+  "oneSide": "One side",
+  "swapSides": "Swap sides",
+  "copyToSide": "Copy to {place}",
+  "@copyToSide": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
   "dragBetweenPanes": "Drag files from one side to the other to copy them.",
   "errorUnsafeKdf": "This server asked for settings that would protect the master password too weakly. Nothing was sent. The server may be misconfigured, or not the one you meant.",
   "errorInsecureAddress": "An http:// address would send everything unencrypted. Use https://; http:// works only for a server on this computer.",
@@ -1419,6 +1690,14 @@
   "settingsTerminal": "Terminal",
   "settingsSecurity": "Security",
   "settingsAccount": "Account and sync",
+  "downloadFolderLabel": "Download folder",
+  "downloadFolderSystem": "The system's Downloads folder",
+  "downloadFolderAsk": "Asked for at the first download",
+  "choose": "Choose",
+  "useDefault": "Use the default",
+  "programsLabel": "Programs for server files",
+  "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
   "settingsTheme": "Theme",
@@ -1832,25 +2111,11 @@
   "copyToServer": "Copy to another server",
   "copyToServerTitle": "Copy to which server?",
   "copyToServerNone": "No other saved SSH host to copy to.",
-  "copyToServerWhere": "Into which folder on {server}?",
-  "@copyToServerWhere": {
-    "placeholders": {
-      "server": {
-        "type": "String"
-      }
-    }
-  },
-  "copyAction": "Copy",
-  "copiedToServer": "Copied to {server}",
-  "@copiedToServer": {
-    "placeholders": {
-      "server": {
-        "type": "String"
-      }
-    }
-  },
-  "copyToServerFailed": "Could not open the files of {server}.",
-  "@copyToServerFailed": {
+  "chooseFolder": "Choose a folder",
+  "noFoldersHere": "No folders inside this one.",
+  "copyHere": "Copy here",
+  "copyingTo": "Copying to {server}",
+  "@copyingTo": {
     "placeholders": {
       "server": {
         "type": "String"

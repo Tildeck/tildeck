@@ -622,6 +622,10 @@ class Vault extends ChangeNotifier {
   List<WorkspaceEntry> get workspaces =>
       _of<WorkspaceEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+  List<FavoriteFolderEntry> favoriteFolders(String server) =>
+      _of<FavoriteFolderEntry>().where((folder) => folder.server == server).toList()
+        ..sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+
   List<SnippetEntry> get snippets =>
       _of<SnippetEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   List<SnippetFolderEntry> get snippetFolders => _of<SnippetFolderEntry>().toList();

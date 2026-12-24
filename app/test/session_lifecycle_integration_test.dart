@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart' show Size;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/ssh/connection_log.dart';
+import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/shared_connection.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -82,6 +84,19 @@ HostEntry server() => HostEntry(
   username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
   password: env['TILDECK_TEST_SSH_PASSWORD'],
 );
+
+List<MethodCall> recordBackground(WidgetTester tester) {
+  backgroundConnectionsSupported = true;
+  addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+  const channel = MethodChannel('tildeck/background');
+  final calls = <MethodCall>[];
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+    calls.add(call);
+    return true;
+  });
+  addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+  return calls;
+}
 
 const dropConnection = r'kill -9 $PPID';
 
@@ -191,16 +206,18 @@ void main() {
       final connector = RecordingConnector(knownHosts: knownHosts);
       final session = open(connector, Prompts());
       await until(() => session.state == SessionState.connected);
-      final files = Object();
-      session.share(files);
-      final sftp = await session.openSftp();
+      final files = FileBrowser(() => openSftpOn(session.client!));
+      await files.start();
+      expect(files.path, startsWith('/'));
       session.run('exit');
       await until(() => session.state == SessionState.closed);
       expect(session.problem, isNull);
-      expect(await sftp.absolute('.'), startsWith('/'));
+      await files.refresh();
+      expect(files.problem, isNull);
       session.dispose();
-      expect(await sftp.absolute('.'), startsWith('/'));
-      session.unshare(files);
+      await files.refresh();
+      expect(files.problem, isNull);
+      files.dispose();
       expect(connector.clients.single.isClosed, isTrue);
     });
 
@@ -217,15 +234,8 @@ void main() {
     });
 
     testWidgets('a working forward asks to show notifications, once for all that opens', (tester) async {
-      backgroundConnectionsSupported = true;
-      addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
-      const channel = MethodChannel('tildeck/background');
-      final calls = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call.method);
-        return true;
-      });
-      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      final calls = recordBackground(tester);
+      Iterable<String> methods() => calls.map((call) => call.method);
       final shell = await Shell.start(
         tester,
         size: const Size(360, 740),
@@ -244,21 +254,70 @@ void main() {
       await shell.tap('openForwards');
       await shell.tap('forwardSwitch-db');
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
-      expect(calls, isNot(contains('askForNotifications')));
+      expect(methods(), isNot(contains('askForNotifications')));
       await tester.tap(shell.key('trustHostKey'));
       await shell.until(() => find.textContaining(':$bindPort,').evaluate().isNotEmpty, 'the forward');
       await shell.settle();
-      expect(calls.where((method) => method == 'askForNotifications'), hasLength(1));
+      expect(methods().where((method) => method == 'askForNotifications'), hasLength(1));
 
       await shell.back();
       await shell.tap('host-server');
       await shell.until(() => shell.shows('openFiles'), 'the terminal');
-      expect(calls.where((method) => method == 'askForNotifications'), hasLength(1));
+      expect(methods().where((method) => method == 'askForNotifications'), hasLength(1));
       tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.disconnect();
       await shell.back();
       await shell.tap('placeConnections');
       await shell.tap('stopForward-db');
-      await shell.until(() => calls.last == 'hide', 'the notification to go');
+      await shell.until(() => calls.last.method == 'hide', 'the notification to go');
+    });
+
+    testWidgets('files over a terminal count as one connection, and alone they keep it', (tester) async {
+      final calls = recordBackground(tester);
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [server()],
+      );
+      Object? title() => (calls.last.arguments as Map?)?['title'];
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      await shell.tap('openFiles');
+      await shell.until(() => find.text('/config').evaluate().isNotEmpty, 'the files');
+      expect(title(), '1 connection is open');
+      session.run('exit');
+      await shell.until(() => session.state == SessionState.closed, 'the terminal to end');
+      await shell.settle();
+      expect(title(), '1 connection is open', reason: 'the files still use it');
+      await shell.tap('sessionMenu');
+      await shell.tap('tabClose');
+      await shell.until(() => calls.last.method == 'hide', 'the notification to go');
+    });
+
+    testWidgets('a host key trusted after Disconnect all is not kept', (tester) async {
+      recordBackground(tester);
+      final known = MemoryKnownHosts();
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: known),
+        hosts: [server()],
+      );
+      await shell.tap('hostMenu-server');
+      await shell.tap('hostFiles');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tildeck/background',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('disconnectAll')),
+        (_) {},
+      );
+      await shell.settle();
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('filesRetry'), 'the files to give up');
+      expect(await known.lookup(host!, port), isNull);
     });
 
     testWidgets('files on a phone outlive the terminal and the lock, and come back after a drop', (tester) async {

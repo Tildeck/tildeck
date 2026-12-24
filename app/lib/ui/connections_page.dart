@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/port_forwarding.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'port_forwards_page.dart' show forwardStatusText;
+import 'file_texts.dart' show startOf;
 import 'session_bar.dart';
 import 'session_tab.dart';
+import 'transfers_view.dart';
+
+typedef TransferConnection = ({String label, int transfers});
 
 class ConnectionsPage extends StatelessWidget {
   const ConnectionsPage({
@@ -15,6 +20,7 @@ class ConnectionsPage extends StatelessWidget {
     required this.vault,
     required this.tabs,
     required this.forwards,
+    required this.transferring,
     required this.onSelect,
     required this.onClose,
     required this.onNew,
@@ -24,6 +30,7 @@ class ConnectionsPage extends StatelessWidget {
   final Vault vault;
   final List<SessionTab> tabs;
   final ForwardManager forwards;
+  final List<TransferConnection> Function() transferring;
   final ValueChanged<SessionTab> onSelect;
   final ValueChanged<SessionTab> onClose;
   final VoidCallback onNew;
@@ -34,14 +41,22 @@ class ConnectionsPage extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final text = Theme.of(context).textTheme;
+    Widget heading(String title) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 20, 0, 8),
+      child: Text(
+        title,
+        style: text.labelLarge?.copyWith(color: c.muted, fontWeight: FontWeight.w700),
+      ),
+    );
     return ListenableBuilder(
-      listenable: Listenable.merge([vault, forwards]),
+      listenable: Listenable.merge([vault, forwards, TransferCenter.instance]),
       builder: (context, _) {
         final rules = [
           for (final rule in vault.forwards)
             if (forwards.isOn(rule.id)) rule,
         ];
-        if (tabs.isEmpty && rules.isEmpty) return _empty(context);
+        final transferring = this.transferring();
+        if (tabs.isEmpty && rules.isEmpty && transferring.isEmpty) return _empty(context);
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -58,14 +73,12 @@ class ConnectionsPage extends StatelessWidget {
                         onClose: () => onClose(tab),
                       ),
                   ]),
+                if (transferring.isNotEmpty) ...[
+                  heading(t.transfersTitle),
+                  _card(c, [for (final connection in transferring) _transfers(context, connection)]),
+                ],
                 if (rules.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(4, 20, 0, 8),
-                    child: Text(
-                      t.forwardsTitle,
-                      style: text.labelLarge?.copyWith(color: c.muted, fontWeight: FontWeight.w700),
-                    ),
-                  ),
+                  heading(t.forwardsTitle),
                   _card(c, [for (final rule in rules) _forward(context, rule)]),
                 ],
                 const SizedBox(height: 20),
@@ -95,6 +108,25 @@ class ConnectionsPage extends StatelessWidget {
       ],
     ),
   );
+
+  Widget _transfers(BuildContext context, TransferConnection connection) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return ListTile(
+      key: ValueKey('connectionTransfers-${connection.label}'),
+      contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 16),
+      leading: SizedBox.square(dimension: 34, child: Icon(Icons.swap_vert_rounded, color: c.success)),
+      title: Text(
+        connection.label,
+        textDirection: TextDirection.ltr,
+        textAlign: startOf(context),
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(t.transfersRunning(connection.transfers), style: TextStyle(color: c.muted, fontSize: 13)),
+      onTap: () => TransferStrip.open(context, TransferCenter.instance),
+    );
+  }
 
   Widget _forward(BuildContext context, PortForwardEntry rule) {
     final t = AppLocalizations.of(context);

@@ -92,6 +92,58 @@ void main() {
     expect(again.value, const DeviceSettings());
   });
 
+  test('the files settings survive a restart, and wrong ones fall back', () {
+    const files = DeviceSettings(
+      downloadFolder: r'D:\Down',
+      downloadFolderName: 'Down',
+      openWith: {'txt': r'C:\editor.exe'},
+      filesSplit: 0.7,
+      filesOnePane: true,
+    );
+    expect(DeviceSettings.fromJson(files.toJson()), files);
+    expect(
+      DeviceSettings.fromJson({
+        'download_folder': 7,
+        'open_with': {'txt': 1},
+        'files_split': 'wide',
+        'files_one_pane': 'no',
+      }),
+      const DeviceSettings(),
+    );
+    expect(DeviceSettings.fromJson({'files_split': 9}).filesSplit, 0.8);
+  });
+
+  testWidgets('the files page shows the download folder and the programs, and a change made elsewhere arrives', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore(
+      initial: const DeviceSettings(downloadFolder: '/down', openWith: {'sql': '/bin/sql', 'txt': '/bin/edit'}),
+    );
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.files)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('/down'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('resetDownloadFolder')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('removeProgram-sql')));
+    await tester.pumpAndSettle();
+    expect(store.value.openWith, hasLength(2), reason: 'nothing is stored before saving');
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.pumpAndSettle();
+    expect(store.value.downloadFolder, isNull);
+    expect(store.value.openWith, {'txt': '/bin/edit'});
+
+    await store.update(store.value.copyWith(openWith: {'log': '/bin/less'}));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('program-log')), findsOneWidget);
+    expect(find.byKey(const ValueKey('saveBar')), findsNothing);
+  });
+
   test('a synced lock time is only ever one of the choices', () {
     PreferencesEntry from(Object? minutes) =>
         PreferencesEntry.fromJson(PreferencesEntry.fixedId, {'auto_lock_minutes': minutes});

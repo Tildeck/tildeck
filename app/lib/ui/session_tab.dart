@@ -1,4 +1,3 @@
-import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -19,7 +18,8 @@ sealed class SessionTab {
   int? get reconnectIn => null;
   bool get unread => false;
   bool get waitsForUser => false;
-  bool get closingInterrupts;
+  bool get closingInterrupts => false;
+  Set<Object> get connections;
   bool get open => state != SessionState.closed || reconnectIn != null;
 
   void dispose();
@@ -60,6 +60,9 @@ final class TerminalTab extends SessionTab {
   bool get closingInterrupts => state == SessionState.connected;
 
   @override
+  Set<Object> get connections => {?session.client};
+
+  @override
   void dispose() {
     session.dispose();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -69,117 +72,80 @@ final class TerminalTab extends SessionTab {
   }
 }
 
-typedef FilesConnection = ({SSHClient client, VoidCallback release, TerminalSession? sharedWith});
-typedef FilesConnector = Future<FilesConnection> Function(FilesTab tab, void Function(SSHClient client) opening);
-
 final class FilesTab extends SessionTab {
-  FilesTab({required this.address, required this.terminalTarget, required this._connect, this.hostName, this.origin}) {
-    _browser = _newBrowser();
+  FilesTab(this.browser, {required this.address, required this.terminalTarget, this.hostName, this.origin}) {
+    _follow();
   }
 
+  final FileBrowser browser;
   final String address;
   final String? hostName;
   final TerminalSession? origin;
   final Future<ConnectionTarget?> Function() terminalTarget;
-  final FilesConnector _connect;
-
-  late FileBrowser _browser;
-  FileBrowser get browser => _browser;
 
   final _changes = _Changes();
-  final _opening = <SSHClient>[];
-  FilesConnection? _connection;
-  String? _folderToRestore;
-  bool _lost = false;
-  bool _disposed = false;
+  var _followed = <FileBrowser>{};
 
-  TerminalSession? get sharedWith => _connection?.sharedWith;
+  Set<FileBrowser> get _servers => {browser, ...browser.shownServers};
 
-  FileBrowser _newBrowser() {
-    FilesConnection? mine;
-    late final FileBrowser browser;
-    browser = FileBrowser(() async {
-      final connection = await _connect(this, _opening.add);
-      if (_disposed || browser != _browser) {
-        connection.release();
-        throw const FileProblemException(FileProblem.disconnected);
-      }
-      mine = _connection = connection;
-      connection.client.done.then((_) => _dropped(connection), onError: (_) => _dropped(connection));
-      return connection.client.sftp();
-    }, onClose: () => mine?.release());
-    return browser..addListener(_browserChanged);
+  void _follow() {
+    final now = _servers;
+    for (final gone in _followed.difference(now)) {
+      gone.removeListener(_changed);
+    }
+    for (final added in now.difference(_followed)) {
+      added.addListener(_changed);
+    }
+    _followed = now;
   }
 
-  void _dropped(FilesConnection connection) {
-    if (_connection != connection || _disposed) return;
-    _connection = null;
-    _lost = true;
+  void _changed() {
+    _follow();
     _changes.notify();
   }
 
-  void _browserChanged() {
-    final folder = _folderToRestore;
-    if (folder != null && _browser.path != null && !_browser.loading) {
-      _folderToRestore = null;
-      _browser.open(folder);
-    }
-    _changes.notify();
-  }
-
-  void disconnect() {
-    _closeOpening();
-    if (_connection case final connection?) {
-      connection.release();
-      _dropped(connection);
-    }
-  }
-
-  void _closeOpening() {
-    for (final client in _opening) {
-      client.close();
-    }
-    _opening.clear();
-  }
+  void disconnect() => browser.disconnect();
 
   void reconnect() {
-    final old = _browser..removeListener(_browserChanged);
-    _folderToRestore = old.path;
-    _connection = null;
-    _lost = false;
-    _browser = _newBrowser()
-      ..showHidden = old.showHidden
-      ..sortBy = old.sortBy;
-    _changes.notify();
+    final shown = browser.shownServers;
+    final lost = shown.where((server) => !server.store.connected);
+    for (final server in lost.isEmpty ? shown : lost) {
+      server.reconnect();
+    }
   }
 
   @override
   Listenable get changes => _changes;
 
-  @override
-  String get title => hostName ?? address;
+  List<String> get _names => browser.shownNames(hostName ?? address);
 
   @override
-  bool get titleIsAddress => hostName == null;
+  String get title => _names.join(' · ');
 
   @override
-  SessionState get state => _connection != null
-      ? SessionState.connected
-      : failed
-      ? SessionState.closed
-      : SessionState.connecting;
+  bool get titleIsAddress => hostName == null || !_names.contains(hostName);
 
   @override
-  bool get failed => _lost || (_connection == null && !_browser.loading && _browser.problem != null);
+  SessionState get state {
+    final shown = browser.shownServers;
+    if (shown.any((server) => server.store.connected)) return SessionState.connected;
+    return shown.any((server) => server.loading || (!server.dropped && server.problem == null))
+        ? SessionState.connecting
+        : SessionState.closed;
+  }
 
   @override
-  bool get closingInterrupts => _browser.transfers.any((transfer) => !transfer.finished);
+  bool get failed => state == SessionState.closed;
+
+  @override
+  Set<Object> get connections => {for (final server in _servers) server.store.connection};
 
   @override
   void dispose() {
-    _disposed = true;
-    _browser.removeListener(_browserChanged);
-    _closeOpening();
+    for (final server in _followed) {
+      server.removeListener(_changed);
+    }
+    browser.dispose();
   }
 }
 
