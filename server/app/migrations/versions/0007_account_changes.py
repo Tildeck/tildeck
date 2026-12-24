@@ -16,6 +16,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    op.alter_column("audit_entries", "actor", type_=sa.Text(), existing_type=sa.String(length=200))
     op.add_column("accounts", sa.Column("erase_at", sa.DateTime(timezone=True), nullable=True))
     op.create_index("ix_accounts_erase_at", "accounts", ["erase_at"])
     op.add_column("devices", sa.Column("signed_in_at", sa.DateTime(timezone=True), nullable=True))
@@ -35,3 +36,10 @@ def downgrade() -> None:
     op.execute("UPDATE accounts SET disabled_at = now() WHERE erase_at IS NOT NULL AND disabled_at IS NULL")
     op.drop_index("ix_accounts_erase_at", table_name="accounts")
     op.drop_column("accounts", "erase_at")
+    op.alter_column(
+        "audit_entries",
+        "actor",
+        type_=sa.String(length=200),
+        existing_type=sa.Text(),
+        postgresql_using="left(actor, 200)",
+    )

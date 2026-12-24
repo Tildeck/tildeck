@@ -23,7 +23,7 @@ from app.models import Account, Admin, AdminSession, AuditEntry, Device, Invite,
 from app.protocol import ApiError, ErrorCode
 from app.release_check import ReleaseState
 from app.routers.account import mail_account, revoke_device
-from app.routers.account_changes import address_taken, set_address
+from app.routers.account_changes import set_address
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
@@ -455,8 +455,6 @@ async def change_user_email(
     old, locale = account.email, account.locale
     if email == old:
         return Response(status_code=204)
-    if await address_taken(session, email):
-        raise ApiError(409, ErrorCode.email_taken)
     await set_address(session, account, email, actor=caller.name, source="admin")
     for address in (old, email):
         await mailer.notify(

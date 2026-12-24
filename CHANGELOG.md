@@ -7,6 +7,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Added
 
 - The sync server lets a user replace the recovery key, change the account's email address through a link sent to the new one, sign out every other device at once, and delete the account, which can be restored for 7 days (or as many as the administrator sets). Each needs the master password, and the authenticator code when it is on, except signing out devices; each is reported by email in English and Hebrew.
+- The recovery key also takes back an account that is about to be deleted, so someone who learned the master password cannot lock its owner out for good.
 - An administrator can require two-factor sign-in for every account, with days for the devices that are already signed in, and change a user's email address, restore a deleted account, or erase it at once.
 - The admin panel's overview shows whether the public address and email are set up, and, when turned on in the settings, whether a newer release exists.
 - A guide for running the server: first start, HTTPS proxy, backups, restore, upgrades, and an existing PostgreSQL server ([docs/deployment.md](docs/deployment.md)).
@@ -97,6 +98,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
 - An answer to a sync is limited in size as well as in number of entries, so a vault with large entries no longer needs one huge answer.
 - Many sign-ins at the same time no longer run the server's container out of memory.
+- Signing out the other devices, changing the password, or using the recovery key can no longer be undone by an approval of a new device sent at the same moment.
 - Two registrations with the same address at the same moment: the second is told that the address is taken instead of getting a server error.
 - The admin panel in Hebrew shows dates and sizes in the right order.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.

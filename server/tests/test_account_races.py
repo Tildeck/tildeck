@@ -17,7 +17,17 @@ from sqlalchemy import text
 from app import accounts, admins, crypto
 from app.db import engine
 from app.main import app
-from tests.test_accounts import H, Keys, b64, bearer, device, mail, register, verify  # noqa: F401 - mail is a fixture
+from tests.test_accounts import (  # noqa: F401 - mail is a fixture
+    H,
+    Keys,
+    b64,
+    bearer,
+    device,
+    link_from,
+    mail,
+    register,
+    verify,
+)
 from tests.test_admin import clean  # noqa: F401 - a fixture
 from tests.test_totp import Phone, turn_on
 
@@ -680,3 +690,46 @@ async def test_a_claim_that_waits_on_disabling_the_account_is_refused(panel, cli
     # back, the device still collects its approval with it.
     assert (await panel.post(f"/api/admin/users/{account_id}/enable", headers=csrf)).status_code == 204
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).status_code == 200
+
+
+@pytest.mark.parametrize("by_link", [False, True])
+async def test_an_approval_that_waits_on_signing_out_the_others_is_refused(client, mail, by_link):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    await verify(client, mail, keys)
+    waiting = device("Phone")
+    assert (await signin(client, keys, waiting)()).status_code == 202
+    link = link_from(next(m for m in reversed(mail.sent) if "new device" in m.subject), "approve")
+
+    race = await in_order(
+        LOCK_ACCOUNT,
+        {"e": keys.email},
+        lambda: client.post("/api/devices/revoke-others", headers=bearer(token)),
+        (lambda: client.post(link))
+        if by_link
+        else (lambda: client.post(f"/api/devices/{waiting['id']}/approve", headers=bearer(token))),
+    )
+
+    assert [answer(a) for a in race.answers] == [(200, None), (410, None) if by_link else (409, "device_revoked")], race
+    assert race.queued, race
+    assert await device_column(waiting["id"], "status") == "revoked"
+    assert answer(await signin(client, keys, waiting)()) == (409, "device_revoked")
+
+
+async def test_an_approval_from_a_device_that_was_just_signed_out_is_refused(client, mail):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    _, stolen = await collected(client, keys, token)
+    waiting = device("Tablet")
+    assert (await signin(client, keys, waiting)()).status_code == 202
+
+    race = await in_order(
+        LOCK_ACCOUNT,
+        {"e": keys.email},
+        lambda: client.post("/api/devices/revoke-others", headers=bearer(token)),
+        lambda: client.post(f"/api/devices/{waiting['id']}/approve", headers=bearer(stolen)),
+    )
+
+    assert [answer(a) for a in race.answers] == [(200, None), (401, "unauthorized")], race
+    assert race.queued, race
+    assert await device_column(waiting["id"], "status") == "revoked"

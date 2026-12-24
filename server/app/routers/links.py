@@ -61,11 +61,16 @@ def _page(
     return HTMLResponse(content, status_code=status, headers=_SECURITY_HEADERS)
 
 
-async def _usable(session: AsyncSession, token: str, purpose: str) -> tuple[EmailToken, Account] | None:
+async def _usable(
+    session: AsyncSession, token: str, purpose: str, *, lock: bool = False
+) -> tuple[EmailToken, Account] | None:
+    owner = select(Account).join(EmailToken).where(EmailToken.token_hash == accounts.token_hash(token))
+    if lock:
+        owner = owner.with_for_update(of=Account)
+    account = await session.scalar(owner)
     link = await session.get(EmailToken, accounts.token_hash(token))
     if link is None or link.purpose != purpose or link.used_at is not None or link.expires_at < clock.now():
         return None
-    account = await session.get(Account, link.account_id)
     if account is None or account.disabled_at is not None or deletion.is_scheduled(account):
         return None
     return link, account
@@ -89,7 +94,7 @@ async def verify_page(token: str, request: Request, session: AsyncSession = Depe
 
 @router.post("/verify/{token}")
 async def verify_email(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
-    found = await _usable(session, token, "verify")
+    found = await _usable(session, token, "verify", lock=True)
     if found is None:
         return _invalid(request)
     link, account = found
@@ -125,12 +130,15 @@ async def approve_page(token: str, request: Request, session: AsyncSession = Dep
 
 @router.post("/approve/{token}")
 async def approve_confirm(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
-    found = await _pending(session, token)
+    found = await _usable(session, token, "approve", lock=True)
     if found is None:
         return _invalid(request)
-    link, account, device = found
+    link, account = found
     link.used_at = clock.now()
-    await approve_device(request, session, account, device, f"{account.email} (email link)")
+    try:
+        await approve_device(request, session, account, link.device_id or "", f"{account.email} (email link)")
+    except ApiError:
+        return _invalid(request)
     return _page(account.locale, "approved_title", "approved_body")
 
 
@@ -149,12 +157,7 @@ async def new_address_page(token: str, request: Request, session: AsyncSession =
 
 @router.post("/email/{token}")
 async def confirm_new_address(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
-    found = await _usable(session, token, "email")
-    if found is None:
-        return _invalid(request)
-    await session.execute(select(Account.id).where(Account.id == found[1].id).with_for_update())
-    session.expire_all()
-    found = await _usable(session, token, "email")
+    found = await _usable(session, token, "email", lock=True)
     if found is None:
         return _invalid(request)
     link, account = found

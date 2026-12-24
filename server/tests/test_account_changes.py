@@ -127,19 +127,39 @@ async def test_a_new_address_takes_effect_only_when_its_link_is_confirmed(client
     assert (await signin(client, keys)()).status_code == 202
 
 
-async def test_an_address_with_an_account_is_refused_and_a_late_one_cannot_be_confirmed(client, mail):  # noqa: F811
+async def test_an_address_with_an_account_is_refused_only_to_who_reads_its_mail(client, mail):  # noqa: F811
     keys, other = Keys("user@example.test"), Keys("other@example.test")
     token = await register(client, keys)
     await register(client, other)
-    assert answer(await request_address(client, keys, token, "Other@example.test")) == (409, "email_taken")
     assert answer(await request_address(client, keys, token, "not an address")) == (422, "invalid_email")
+    assert answer(await request_address(client, keys, token, "User@example.test")) == (409, "email_taken")
 
-    assert (await request_address(client, keys, token, "wanted@example.test")).status_code == 204
-    link = link_from(message_to(mail, "wanted@example.test", "Confirm"), "email")
-    await register(client, Keys("wanted@example.test"))
-    refused = await client.post(link)
+    taken = await request_address(client, keys, token, "Other@example.test")
+    free = await request_address(client, keys, token, "free@example.test")
+    assert answer(taken) == answer(free) == (204, None), "the answer does not tell who has an account"
+
+    assert answer(await request_address(client, keys, token, "Other@example.test")) == (204, None)
+    refused = await client.post(link_from(message_to(mail, "other@example.test", "Confirm your new"), "email"))
     assert refused.status_code == 409 and "already has a Tildeck account" in refused.text
     assert (await view(client, token))["email"] == keys.email
+
+
+async def test_an_account_with_the_longest_address_can_still_do_everything(client, mail):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    long = f"{'a' * 60}@{'b.' * 124}example"
+    assert len(long) > 300
+    assert (await request_address(client, keys, token, long)).status_code == 204
+    assert (await client.post(link_from(message_to(mail, long, "Confirm"), "email"))).status_code == 200
+    keys.email = long
+
+    assert answer(await signin(client, keys, auth_key=b64(32))()) == (401, "invalid_credentials")
+    assert (await signin(client, keys)()).status_code == 202
+    approval = link_from(message_to(mail, long, "new device"), "approve")
+    assert (await client.post(approval)).status_code == 200
+    assert (await replace_key(client, keys, token, b64(32))).status_code == 204
+    deletion = await client.post("/api/account/delete", json={"auth_key": keys.auth_key}, headers=bearer(token))
+    assert deletion.status_code == 200
 
 
 async def test_two_accounts_confirming_one_address_at_once_give_it_to_the_first(client, mail):  # noqa: F811

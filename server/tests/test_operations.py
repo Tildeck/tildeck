@@ -171,10 +171,14 @@ async def test_migrations_run_in_both_directions_and_keep_existing_rows(spare_da
     assert tuple(row) == (None, None)
     await run("INSERT INTO email_tokens VALUES ('n', 'email', 'a', NULL, now(), NULL, 'new@example.test')")
     await run("UPDATE accounts SET erase_at = now() + interval '1 day'")
+    await run(
+        "INSERT INTO audit_entries (actor, source, action, entity) VALUES (repeat('a', 333), 'user', 'signin', 'account')"
+    )
 
     await asyncio.to_thread(migrate, command.downgrade, "0006")
     assert (await run("SELECT token_hash FROM email_tokens")).scalars().all() == ["t"]
     assert (await run("SELECT disabled_at IS NOT NULL FROM accounts")).scalar() is True
+    assert (await run("SELECT length(actor) FROM audit_entries")).scalar() == 200
     await asyncio.to_thread(upgrade_to_head)
     assert (await run("SELECT count(*) FROM accounts")).scalar() == 1
     await spare.dispose()

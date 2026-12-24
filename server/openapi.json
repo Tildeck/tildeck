@@ -717,6 +717,19 @@
       },
       "RecoveryWrap": {
         "properties": {
+          "erase_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account is to be erased then; completing the recovery takes that back",
+            "title": "Erase At"
+          },
           "vault_id": {
             "title": "Vault Id",
             "type": "string"
@@ -1410,7 +1423,7 @@
         ]
       },
       "post": {
-        "description": "Sends a confirmation link to the new address and tells the current\none. Nothing changes until the link is confirmed, within 24 hours.",
+        "description": "Sends a confirmation link to the new address and tells the current\none. Nothing changes until the link is confirmed, within 24 hours. An\naddress that belongs to another account gets the same answer; only the\npage behind the link says so, to whoever reads that address's mail.",
         "operationId": "changeEmail",
         "parameters": [
           {
@@ -1488,7 +1501,7 @@
                 }
               }
             },
-            "description": "The address has an account"
+            "description": "The account has this address already"
           },
           "422": {
             "content": {
@@ -1787,7 +1800,7 @@
     },
     "/api/account/recovery/complete": {
       "post": {
-        "description": "Sets a new master password with the recovery key, signs out every\ndevice, and signs in this one.",
+        "description": "Sets a new master password with the recovery key, signs out every\ndevice, and signs in this one. Takes the deletion of the account back,\nso whoever learned the password cannot lock its owner out for good.",
         "operationId": "completeRecovery",
         "parameters": [
           {

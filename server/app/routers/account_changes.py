@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,10 +91,6 @@ async def replace_recovery_key(
     return Response(status_code=204)
 
 
-async def address_taken(session: AsyncSession, email: str) -> bool:
-    return await session.scalar(select(Account.id).where(Account.email == email)) is not None
-
-
 async def set_address(session: AsyncSession, account: Account, email: str, *, actor: str, source: str) -> None:
     """Moves the locked account to a confirmed address and commits. Links sent to the old address stop working.
     Raises email_taken when another account has the address."""
@@ -127,7 +123,7 @@ async def set_address(session: AsyncSession, account: Account, email: str, *, ac
     responses=errors(
         (401, "Wrong current credentials"),
         (403, "Not allowed now"),
-        (409, "The address has an account"),
+        (409, "The account has this address already"),
         (422, "Not an email address"),
         (429, "Too many requests"),
         (503, "The confirmation link cannot be sent"),
@@ -140,14 +136,16 @@ async def change_email(
     session: AsyncSession = Depends(get_db),
 ) -> Response:
     """Sends a confirmation link to the new address and tells the current
-    one. Nothing changes until the link is confirmed, within 24 hours."""
+    one. Nothing changes until the link is confirmed, within 24 hours. An
+    address that belongs to another account gets the same answer; only the
+    page behind the link says so, to whoever reads that address's mail."""
     if not await email_configured(session):
         raise ApiError(503, ErrorCode.email_unavailable)
     email = accounts.normalize_email(body.email)
     if not accounts.is_email(email):
         raise ApiError(422, ErrorCode.invalid_email)
     account = await prove_owner(session, request, caller, body.auth_key, body.totp_code)
-    if await address_taken(session, email):
+    if email == account.email:
         raise ApiError(409, ErrorCode.email_taken)
     if not limiter.take(f"address-change:{account.id}", ADDRESS_CHANGES_PER_WINDOW):
         raise ApiError(429, ErrorCode.rate_limited)

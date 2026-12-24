@@ -139,7 +139,7 @@ class AccountApi {
 
   /// Change Email
   ///
-  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours.
+  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours. An address that belongs to another account gets the same answer; only the page behind the link says so, to whoever reads that address's mail.
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -185,7 +185,7 @@ class AccountApi {
 
   /// Change Email
   ///
-  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours.
+  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours. An address that belongs to another account gets the same answer; only the page behind the link says so, to whoever reads that address's mail.
   ///
   /// Parameters:
   ///
@@ -332,7 +332,7 @@ class AccountApi {
 
   /// Recovery Complete
   ///
-  /// Sets a new master password with the recovery key, signs out every device, and signs in this one.
+  /// Sets a new master password with the recovery key, signs out every device, and signs in this one. Takes the deletion of the account back, so whoever learned the password cannot lock its owner out for good.
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -373,7 +373,7 @@ class AccountApi {
 
   /// Recovery Complete
   ///
-  /// Sets a new master password with the recovery key, signs out every device, and signs in this one.
+  /// Sets a new master password with the recovery key, signs out every device, and signs in this one. Takes the deletion of the account back, so whoever learned the password cannot lock its owner out for good.
   ///
   /// Parameters:
   ///

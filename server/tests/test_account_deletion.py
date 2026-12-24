@@ -11,7 +11,7 @@ from app import clock, housekeeping
 from app.db import engine
 from app.main import app
 from tests.test_account_races import LOCK_ACCOUNT, answer, collected, entries, in_order, recovery, signin, stored
-from tests.test_accounts import H, Keys, b64, bearer, device, link_from, mail, register, verify  # noqa: F401
+from tests.test_accounts import H, Keys, b64, bearer, device, link_from, mail, register, sealed, verify  # noqa: F401
 from tests.test_admin import clean, panel, set_up  # noqa: F401
 from tests.test_sync import live, push
 from tests.test_totp import turn_on
@@ -63,7 +63,6 @@ async def test_a_deleted_account_is_locked_at_once_everywhere(client, mail):  # 
     claim = {"device_id": waiting["id"], "claim_token": asked.json()["claim_token"]}
     assert answer(await client.post("/api/devices/claim", json=claim, headers=H)) == (409, "device_pending")
     assert (await client.post(approve_link)).status_code == 410
-    assert answer(await recovery(client, keys, device())()) == (403, "account_deletion_scheduled")
     assert any("will be deleted" in m.subject for m in mail.sent)
 
 
@@ -88,6 +87,40 @@ async def test_signing_in_offers_a_restore_and_restores_nothing_alone(client, ma
     assert (await client.get("/api/sync/records", headers=bearer(fresh))).status_code == 200
     assert (await client.get("/api/sync/records", headers=bearer(phone_token))).status_code == 200
     assert any("was restored" in m.subject for m in mail.sent)
+
+
+async def test_the_recovery_key_takes_back_an_account_that_a_thief_deleted(client, mail):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    new = {"kdf": keys.kdf, "auth_key": b64(32), "wrap_pw": sealed()}
+    change = {"auth_key": keys.auth_key, "new": new}
+    assert (await client.post("/api/account/password", json=change, headers=bearer(token))).status_code == 204
+    deleted = await delete(client, keys, token, auth_key=new["auth_key"])
+    assert deleted.status_code == 200
+    proof = {"email": keys.email, "recovery_auth_key": keys.recovery_auth_key}
+
+    offered = await client.post("/api/account/recovery/start", json=proof, headers=H)
+    assert offered.status_code == 200
+    assert offered.json()["erase_at"] == deleted.json()["erase_at"], "the app can say what completing takes back"
+    assert await stored(keys.email, "erase_at IS NOT NULL"), "starting restores nothing"
+
+    recovered = await recovery(client, keys, device())()
+    assert recovered.status_code == 200
+    assert await stored(keys.email, "erase_at IS NULL")
+    fresh = bearer(recovered.json()["device_token"])
+    assert (await client.get("/api/account", headers=fresh)).status_code == 200
+    assert answer(await client.get("/api/account", headers=bearer(token))) == (401, "unauthorized")
+    assert await entries("account_restored") == 1 and await entries("recovery_used") == 1
+    assert any("was restored" in m.subject for m in mail.sent)
+    again = await client.post("/api/account/recovery/start", json=proof, headers=H)
+    assert again.json()["erase_at"] is None
+
+
+async def test_the_recovery_key_is_too_late_once_erasing_is_due(client, mail, monkeypatch):  # noqa: F811
+    keys = Keys("user@example.test")
+    await delete(client, keys, await register(client, keys))
+    later(monkeypatch, days=7, seconds=1)
+    assert answer(await recovery(client, keys, device())()) == (401, "recovery_failed")
 
 
 async def test_a_device_without_its_token_restores_but_waits_for_approval(client, mail):  # noqa: F811

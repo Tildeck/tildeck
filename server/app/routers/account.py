@@ -157,6 +157,9 @@ class RecoveryStart(BaseModel):
 class RecoveryWrap(BaseModel):
     vault_id: str
     wrap_rk: Sealed
+    erase_at: datetime | None = Field(
+        default=None, description="The account is to be erased then; completing the recovery takes that back"
+    )
 
 
 class RecoveryComplete(RecoveryStart):
@@ -872,8 +875,12 @@ async def _own_device(session: AsyncSession, caller: Caller, device_id: str) -> 
     return device
 
 
-async def approve_device(request: Request, session: AsyncSession, account: Account, device: Device, actor: str) -> None:
-    """Shared by the in-app approval and the email link."""
+async def approve_device(request: Request, session: AsyncSession, account: Account, device_id: str, actor: str) -> None:
+    device = await _lock_device(session, device_id)
+    if device is None or device.account_id != account.id:
+        raise ApiError(404, ErrorCode.device_not_found)
+    if device.status != "pending":
+        raise ApiError(409, ErrorCode.device_revoked if device.status == "revoked" else ErrorCode.invalid_token)
     device.status = "active"
     device.approved_at = clock.now()
     audit.record(
@@ -898,10 +905,8 @@ async def approve_device(request: Request, session: AsyncSession, account: Accou
 async def approve(
     device_id: str, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
 ) -> Response:
-    device = await _own_device(session, caller, device_id)
-    if device.status != "pending":
-        raise ApiError(409, ErrorCode.device_revoked if device.status == "revoked" else ErrorCode.invalid_token)
-    await approve_device(request, session, caller.account, device, caller.account.email)
+    account = await locked_account(session, caller)
+    await approve_device(request, session, account, device_id, account.email)
     return Response(status_code=204)
 
 
@@ -1046,7 +1051,6 @@ async def _recovery_account(
     _succeeded(email)
     if account.disabled_at is not None:
         raise ApiError(403, ErrorCode.account_disabled)
-    _refuse_scheduled(account)
     return account
 
 
@@ -1061,7 +1065,9 @@ async def recovery_start(
 ) -> RecoveryWrap:
     """Proves the recovery key and returns the vault key wrapped by it."""
     account = await _recovery_account(session, request, body, completing=False)
-    return RecoveryWrap(vault_id=account.vault_id, wrap_rk=Sealed.model_validate_json(account.wrap_rk))
+    return RecoveryWrap(
+        vault_id=account.vault_id, wrap_rk=Sealed.model_validate_json(account.wrap_rk), erase_at=account.erase_at
+    )
 
 
 @router.post(
@@ -1074,7 +1080,8 @@ async def recovery_complete(
     body: RecoveryComplete, request: Request, session: AsyncSession = Depends(get_db)
 ) -> SignedIn:
     """Sets a new master password with the recovery key, signs out every
-    device, and signs in this one."""
+    device, and signs in this one. Takes the deletion of the account back,
+    so whoever learned the password cannot lock its owner out for good."""
     account = await _recovery_account(session, request, body, completing=True)
     # The device it signs in is locked before the others are signed out, and
     # another account's device ends the request at once, so two recoveries
@@ -1102,6 +1109,11 @@ async def recovery_complete(
     audit.record(
         session, actor=account.email, source="user", action="recovery_used", entity="account", entity_id=account.id
     )
+    was_scheduled = deletion.is_scheduled(account)
+    if was_scheduled:
+        deletion.restore(session, account, actor=account.email, source="user")
     await session.commit()
     await mail_account(request, session, account, "recovery_used")
+    if was_scheduled:
+        await mail_account(request, session, account, "account_restored")
     return await _signed_in(session, account, device, token)
