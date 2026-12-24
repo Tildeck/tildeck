@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/activity.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -76,8 +77,13 @@ void main() {
 
     // The program asks the terminal where its cursor is: the answer is for
     // that program only.
+    var activity = 0;
+    void active() => activity++;
+    userActivity.addListener(active);
+    addTearDown(() => userActivity.removeListener(active));
     a.client!.add(utf8.encode('\x1b[6n'));
     await _until(() => RegExp(r'\x1b\[\d+;\d+R').hasMatch(a.text), 'cursor report');
+    expect(activity, 0, reason: 'nobody typed, so the vault may lock');
     one.terminal.write('Password: ');
     one.atPasswordPrompt = true;
     one.fillPassword();
@@ -94,6 +100,7 @@ void main() {
     one.onTyped = null;
     one.terminal.textInput('w');
     await _until(() => a.text.endsWith('w'));
+    expect(activity, greaterThan(0));
     expect(b.text.endsWith('w'), isFalse, reason: 'off again');
   });
 }

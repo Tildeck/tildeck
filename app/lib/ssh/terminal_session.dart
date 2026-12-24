@@ -268,9 +268,9 @@ class TerminalSession extends ChangeNotifier {
         }),
       );
       terminal.onOutput = (data) {
-        userActivity.ping();
         final input = _keyboard.typing ? modifiers.applyTo(data) : data;
         if (_keyboard.receiving) {
+          userActivity.ping();
           _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
           commandLine.feed(input);
           if (autocomplete || atPasswordPrompt) notifyListeners();
