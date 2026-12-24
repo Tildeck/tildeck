@@ -76,6 +76,7 @@ Future<void> loadFonts() async {
   await load('JetBrainsMono', [
     for (final w in ['Regular', 'Bold']) 'assets/fonts/jetbrains-mono/JetBrainsMono-$w.ttf',
   ]);
+  await load('SymbolsNerdFontMono', ['assets/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf']);
 
   // Material icons ship with the SDK; tests otherwise draw them as boxes.
   final sdk =
