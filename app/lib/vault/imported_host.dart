@@ -40,7 +40,7 @@ class ImportedHost {
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);
 
-  static final _hopHost = RegExp(r'^((?:ssh://)?(?:.+@)?)([^@:]+)((?::\d+)?)$');
+  static final _hopHost = RegExp(r'^(ssh://)?(.+@)?([^@:]+)(:\d+)?$');
 
   ImportedHost renamed(Map<String, String> names) => ImportedHost(
     alias: names[alias] ?? alias,
@@ -51,7 +51,8 @@ class ImportedHost {
     identityFiles: identityFiles,
     jumps: [
       for (final hop in jumps)
-        names[hop] ?? hop.replaceFirstMapped(_hopHost, (m) => '${m[1]}${names[m[2]] ?? m[2]}${m[3]}'),
+        names[hop] ??
+            hop.replaceFirstMapped(_hopHost, (m) => '${m[1] ?? ''}${m[2] ?? ''}${names[m[3]] ?? m[3]}${m[4] ?? ''}'),
     ],
     jumpKeyFile: jumpKeyFile,
     proxy: proxy,

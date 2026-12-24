@@ -82,11 +82,15 @@ void main() {
     });
 
     testWidgets('never presses Enter, and reaches only the chosen terminal while typing goes to all', (tester) async {
-      final shell = await Shell.start(tester);
-      await shell.tap('host-alpha');
-      await shell.tap('newTab');
-      await shell.tap('host-beta');
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.back();
+      await open(shell, 'beta');
+      await shell.tap('sessionMenu');
       await shell.tap('broadcast');
+      await shell.tap('chooseTerminal-0');
+      await shell.tap('useChosenTerminals');
+      expect(shell.shows('broadcastOff'), isTrue);
       await share(shell, 'reboot\x0f\r\n');
       await shell.tap('shareTo-0');
       expect(shell.connector.last('alpha.test').typed, endsWith('reboot'));
@@ -140,7 +144,7 @@ void main() {
       }
     }
 
-    await shell.tap('showShortcuts');
+    await shell.tap('openPalette');
     await drop();
     expect(find.byType(SnackBar), findsNothing);
     await shell.back();
