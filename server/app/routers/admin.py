@@ -427,6 +427,8 @@ async def restore_user(
 ) -> Response:
     """Takes back the deletion the owner asked for, during its grace period."""
     account = await _account(session, account_id, lock=True)
+    if deletion.is_due(account):
+        raise ApiError(404, ErrorCode.not_found)
     if deletion.is_scheduled(account):
         deletion.restore(session, account, actor=caller.name, source="admin")
         await session.commit()

@@ -235,6 +235,23 @@ async def test_an_administrator_sees_restores_and_erases(panel, client, mail, mo
     assert any("was deleted" in m.subject for m in mail.sent)
 
 
+async def test_nobody_restores_an_account_whose_data_is_due_to_be_erased(panel, client, mail, monkeypatch):  # noqa: F811
+    csrf, _ = await set_up(panel, monkeypatch)
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    path = f"/api/admin/users/{await stored(keys.email, 'id')}"
+    await delete(client, keys, token)
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE accounts SET erase_at = now() - interval '1 second'"))
+
+    assert answer(await panel.post(f"{path}/restore", headers=csrf)) == (404, "not_found")
+    assert answer(await restore(client, keys, keys.device, token)) == (401, "invalid_credentials")
+    assert answer(await recovery(client, keys, device())()) == (401, "recovery_failed")
+    assert await stored(keys.email, "erase_at IS NOT NULL")
+    assert await entries("account_restored") == 0
+    assert not any("was restored" in m.subject for m in mail.sent)
+
+
 async def test_a_push_that_waits_on_the_deletion_stores_nothing(client, mail):  # noqa: F811
     keys = Keys("user@example.test")
     token = await register(client, keys)
