@@ -52,6 +52,7 @@ class TildeckApp extends StatefulWidget {
     this.settings,
     this.biometricPlatform,
     this.updates,
+    this.link,
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -85,6 +86,8 @@ class TildeckApp extends StatefulWidget {
 
   final UpdateChecker? updates;
 
+  final String? link;
+
   @override
   State<TildeckApp> createState() => _TildeckAppState();
 }
@@ -92,7 +95,9 @@ class TildeckApp extends StatefulWidget {
 class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late UpdateChecker? _updates = widget.updates;
-  final _openedLink = ValueNotifier(QuickTarget.parse(PlatformDispatcher.instance.defaultRouteName));
+  late final _openedLink = ValueNotifier(
+    QuickTarget.ofLink(widget.link ?? PlatformDispatcher.instance.defaultRouteName),
+  );
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -125,6 +130,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
       : null;
   final _networkReturn = NetworkReturn();
+  static const _links = MethodChannel('tildeck/link');
   late final VaultKnownHosts _knownHosts = VaultKnownHosts(_vault);
   late final SshConnector _connector = widget.connector ?? SshConnector(knownHosts: _knownHosts);
   late final Future<CommonPasswords> _commonPasswords = widget.commonPasswords != null
@@ -147,6 +153,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _startUpdates();
     _unfinished?.start().ignore();
     if (widget.vault == null) _networkReturn.listen();
+    _links.setMethodCallHandler((call) async => _openLink('${call.arguments}'));
   }
 
   Future<void> _startUpdates() async {
@@ -179,7 +186,11 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
 
   @override
   Future<bool> didPushRouteInformation(RouteInformation route) async {
-    final target = QuickTarget.parse('${route.uri}');
+    return _openLink('${route.uri}');
+  }
+
+  bool _openLink(String link) {
+    final target = QuickTarget.ofLink(link);
     if (target != null) _openedLink.value = target;
     return target != null;
   }
@@ -206,6 +217,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _engine.dispose();
     _unfinished?.dispose();
     _networkReturn.dispose();
+    _links.setMethodCallHandler(null);
     _openedLink.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();

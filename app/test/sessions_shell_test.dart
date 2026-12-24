@@ -379,6 +379,27 @@ void main() {
     expect(shell.shows('host-alpha'), isTrue);
   });
 
+  testWidgets('on Windows a link reaches the window that is open, and only a link does', (tester) async {
+    final shell = await Shell.start(tester);
+    Future<void> handOver(String argument) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tildeck/link',
+        const StandardMethodCodec().encodeMethodCall(MethodCall('open', argument)),
+        (_) {},
+      );
+      await shell.settle();
+    }
+
+    await handOver('ssh -p 22 new.test');
+    await handOver('file:///C:/new.test');
+    expect(shell.shows('quickProtocol'), isFalse);
+    await handOver('telnet://switch.test:2300');
+    expect(find.text('switch.test'), findsOneWidget);
+    expect(find.text('2300'), findsOneWidget);
+    expect(shell.shows('username'), isFalse, reason: 'Telnet has no sign-in of its own');
+    expect(shell.connector.opened, isEmpty);
+  });
+
   testWidgets('no text is cut or broken inside a word on a narrow phone', (tester) async {
     for (final locale in ['en', 'he']) {
       final shell = await Shell.start(

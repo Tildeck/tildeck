@@ -151,7 +151,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
 - A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
-- On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
+- On Android and Windows, an ssh:// or telnet:// link opens the quick connect form with its address filled in. It never connects by itself. On Windows, choose Tildeck for these links in the default apps of the system.
 
 ### Changed
 

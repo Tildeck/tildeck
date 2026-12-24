@@ -17,9 +17,13 @@ class QuickTarget {
     return username.isEmpty ? address : '$username@$address';
   }
 
+  static final _linkStart = RegExp(r'^(ssh|telnet)://', caseSensitive: false);
+
+  static QuickTarget? ofLink(String text) => _linkStart.hasMatch(text) ? parse(text) : null;
+
   static QuickTarget? parse(String text) {
     final typed = text.trim();
-    final link = RegExp(r'^(ssh|telnet)://', caseSensitive: false).firstMatch(typed);
+    final link = _linkStart.firstMatch(typed);
     if (link != null) return _link(typed, telnet: link[1]!.toLowerCase() == 'telnet');
     final words = typed.split(RegExp(r'\s+'));
     return switch (words.first.toLowerCase()) {
