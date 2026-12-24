@@ -14,6 +14,8 @@ import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 
+import 'test_secrets.dart';
+
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
 final port = int.tryParse(env['TILDECK_TEST_SSH_PORT'] ?? '') ?? 2222;
@@ -281,6 +283,39 @@ void main() {
       await _until(() => session.terminal.buffer.getText().contains('startup-42\n'));
       session.run('cd /tmp\r\npwd');
       await _until(() => session.terminal.buffer.getText().contains('/tmp\n'));
+    });
+
+    test('typed commands are remembered as the shell shows them, and hidden input never', () async {
+      final ran = <String>[];
+      final session = TerminalSession(target(pass: password).withStartupCommand('echo startup'))
+        ..runOnce = 'echo "once-\$((40 + 2))"'
+        ..onCommand = ran.add;
+      addTearDown(session.dispose);
+      session.terminal.resize(100, 30);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      String screen() => session.terminal.buffer.getText();
+      await _until(() => screen().contains('once-42\n'));
+      expect(screen(), isNot(contains('startup')), reason: 'one command, in place of the startup one');
+      ran.clear();
+
+      Future<void> type(String keys) async {
+        for (final key in keys.split('')) {
+          session.terminal.textInput(key);
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      await type('echo "typed-\$((1 + 1))"\r');
+      await _until(() => screen().contains('typed-2\n'));
+      await type('read -s hidden; echo "read-\$((2 + 1))"\r');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final secret = testSecret();
+      await type('$secret\r');
+      await _until(() => screen().contains('read-3\n'));
+      await type('pwd\r');
+      await _until(() => ran.contains('pwd'));
+      expect(ran.any((c) => c.contains(secret)), isFalse);
+      expect(ran, ['echo "typed-\$((1 + 1))"', 'read -s hidden; echo "read-\$((2 + 1))"', 'pwd']);
     });
   });
 }
