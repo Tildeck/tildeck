@@ -92,7 +92,15 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => showCommandPalette(
               context,
-              [PaletteItem(icon: Icons.dns, title: 'db.prod', kind: 'Connect', run: () => saved++)],
+              [
+                PaletteItem(
+                  icon: Icons.dns,
+                  title: 'db.prod',
+                  kind: 'Connect',
+                  target: PaletteTarget.server,
+                  run: () => saved++,
+                ),
+              ],
               quick: (query) =>
                   quickConnectItem(AppLocalizations.of(context), vault, query, (target) => chosen = target),
             ),
