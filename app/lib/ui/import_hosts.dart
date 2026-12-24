@@ -11,6 +11,7 @@ import '../vault/imported_host.dart';
 import '../vault/vault.dart';
 import 'cloud_accounts.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'discovery_page.dart';
 import 'form_section.dart';
 
 Future<ImportResult?> showImportHosts(BuildContext context, Vault vault, {ImportSource source = const ImportSource()}) {
@@ -179,6 +180,7 @@ class _ImportPageState extends State<_ImportPage> {
           if (widget.source.puttyOffered) _sourceButton('importPutty', Icons.dns_outlined, t.importPutty, _From.putty),
           _sourceButton('importPickFile', Icons.folder_open_outlined, t.importChooseFile, _From.file),
           _elsewhereButton('importCloud', Icons.cloud_outlined, t.importCloud, showCloudAccounts),
+          _elsewhereButton('importNetwork', Icons.lan_outlined, t.importNetwork, showDiscovery),
         ],
       ),
       const SizedBox(height: 10),
