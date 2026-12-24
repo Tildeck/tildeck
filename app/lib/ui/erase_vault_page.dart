@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -75,6 +77,10 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
         ],
         if (_hasAccount && widget.vault.account == null) ...[
           Text(t.eraseDeviceStays, style: TextStyle(color: c.muted, height: 1.5)),
+          const SizedBox(height: 16),
+        ],
+        if (Platform.isAndroid) ...[
+          Text(t.eraseLogsToo, style: TextStyle(color: c.muted, height: 1.5)),
           const SizedBox(height: 16),
         ],
         TextField(

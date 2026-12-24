@@ -283,7 +283,7 @@ class FileEditorPageState extends State<FileEditorPage> {
                       child: DefaultCodeLineNumber(controller: controller, notifier: notifier),
                     ),
                     leadingDivider: VerticalDivider(width: 1, color: c.line),
-                    findBuilder: (context, controller, _) => _FindBar(controller: controller),
+                    findBuilder: (context, controller, _) => EditorFindBar(controller: controller),
                     shortcutOverrideActions: {
                       CodeShortcutSaveIntent: CallbackAction<CodeShortcutSaveIntent>(
                         onInvoke: (_) => _dirty ? _save() : null,
@@ -341,8 +341,8 @@ bool isDesktop(BuildContext context) => switch (Theme.of(context).platform) {
   _ => false,
 };
 
-class _FindBar extends StatelessWidget implements PreferredSizeWidget {
-  const _FindBar({required this.controller});
+class EditorFindBar extends StatelessWidget implements PreferredSizeWidget {
+  const EditorFindBar({super.key, required this.controller});
 
   final CodeFindController controller;
 

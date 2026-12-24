@@ -32,6 +32,7 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.sessionLogDays,
     this.confirmClose = true,
     this.shortcuts = const AppShortcuts(),
     this.checkUpdates,
@@ -58,8 +59,10 @@ class DeviceSettings {
   /// recent apps preview.
   final bool blockScreenshots;
 
-  /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
+  final int? sessionLogDays;
+
+  static const sessionLogDayChoices = [7, 30, 90, 365];
 
   final bool confirmClose;
   final AppShortcuts shortcuts;
@@ -84,6 +87,7 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    int? Function()? sessionLogDays,
     bool? confirmClose,
     AppShortcuts? shortcuts,
     bool? checkUpdates,
@@ -103,6 +107,7 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    sessionLogDays: sessionLogDays != null ? sessionLogDays() : this.sessionLogDays,
     confirmClose: confirmClose ?? this.confirmClose,
     shortcuts: shortcuts ?? this.shortcuts,
     checkUpdates: checkUpdates ?? this.checkUpdates,
@@ -124,6 +129,7 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'session_log_days': ?sessionLogDays,
     'confirm_close': confirmClose,
     'shortcuts': shortcuts.toJson(),
     'check_updates': ?checkUpdates,
@@ -150,6 +156,10 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      sessionLogDays: switch (json['session_log_days']) {
+        final int days when sessionLogDayChoices.contains(days) => days,
+        _ => null,
+      },
       confirmClose: json['confirm_close'] != false,
       shortcuts: AppShortcuts.fromJson(json['shortcuts']),
       checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
@@ -181,6 +191,7 @@ class DeviceSettings {
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
+      other.sessionLogDays == sessionLogDays &&
       other.confirmClose == confirmClose &&
       other.shortcuts == shortcuts &&
       other.checkUpdates == checkUpdates &&
@@ -202,6 +213,7 @@ class DeviceSettings {
     backgroundLock,
     blockScreenshots,
     sessionLogs,
+    sessionLogDays,
     confirmClose,
     shortcuts,
     checkUpdates,

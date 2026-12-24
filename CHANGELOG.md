@@ -177,6 +177,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An import unlocks a key file that has a passphrase, asked for once on its page, and brings the key and the gateway of MobaXterm sessions and the ForwardAgent of an SSH configuration.
 - On Android, a notification when a session in the background waits for a password, and a tap on the notification of the open connections leads to the only one, or to their list.
 - Settings, Terminal says when Android limits Tildeck in the background, and opens the system page where that is changed.
+- A page of session logs, opened from History, from a host's menu, or from Settings, Terminal: by date or by host, with a search in names and text. A log opens in a read-only page with find and copy; on the computer its folder opens, on a phone a copy is saved; and one, several, or all logs can be deleted.
+- Session logs on Android too, in the app's private storage and off until turned on. Phone backups leave them out, and erasing the device's vault deletes them.
+- A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
+- A search in History by name, address, or device, and a button on a connection's line that opens its session log.
+- On Windows, Update now: the installed app downloads the release's setup file, checks it against the checksum GitHub publishes, names the open connections and the files with unsaved changes, and then updates and opens again. A file that does not match is deleted. The portable app and Android open the releases page as before.
 
 ### Changed
 
@@ -210,6 +215,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
 - Snippets, identities, and port forwarding rules are edited like hosts: beside the list and saved as you type on the desktop, with an undo, and on a page of their own on the phone.
 - A host in an SSH configuration that names no key file is linked to the first default key (id_rsa, id_ecdsa, id_ed25519) that exists, as ssh would use it.
+- Settings says that session logs are saved as text without encryption, and its button opens the page of session logs instead of the folder.
 
 ### Fixed
 
@@ -291,6 +297,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
 - Pasting a very long line into the terminal no longer freezes the app.
 - Saved session logs no longer contain leftovers of colour codes.
+- Two sessions to one server that start in the same second no longer write into one session log, and a session that showed nothing leaves no empty log.
 - Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
 - A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.
 - Logging out of a server that sends no exit status no longer counts as a dropped connection, and a server that ends every connection at once is given up on instead of being tried for ever.

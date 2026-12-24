@@ -2,21 +2,86 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../l10n/app_localizations.dart';
+import '../settings/device_settings.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
+import '../terminal/session_logs.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'host_editor_page.dart' show showNewHostEditor;
+import 'log_view_page.dart';
+import 'logs_page.dart';
 import 'quick_connect.dart' show quickHost;
+import 'search_box.dart';
 import 'undo.dart';
 
-class HistoryPage extends StatelessWidget {
-  const HistoryPage({super.key, required this.vault, required this.onReconnect});
+class HistoryPage extends StatefulWidget {
+  const HistoryPage({super.key, required this.vault, required this.onReconnect, this.logs, this.settings});
 
   final Vault vault;
   final void Function(HostEntry host) onReconnect;
+  final SessionLogs? logs;
+  final DeviceSettingsStore? settings;
+
+  @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  Vault get vault => widget.vault;
+
+  var _query = '';
+  var _saved = const <SavedLog>[];
+  Object? _newest;
+
+  @override
+  void initState() {
+    super.initState();
+    vault.addListener(_onVault);
+    _onVault();
+  }
+
+  @override
+  void dispose() {
+    vault.removeListener(_onVault);
+    super.dispose();
+  }
+
+  void _onVault() {
+    final newest = vault.history.firstOrNull;
+    final state = (newest?.id, newest?.endedAt);
+    if (state == _newest) return;
+    _newest = state;
+    _readLogs();
+  }
+
+  Future<void> _readLogs() async {
+    try {
+      final saved = await widget.logs?.saved();
+      if (saved != null && mounted) setState(() => _saved = saved);
+    } catch (_) {
+      return;
+    }
+  }
+
+  Future<void> _openLogs() async {
+    await openLogs(context, logs: widget.logs!, vault: vault, settings: widget.settings!);
+    await _readLogs();
+  }
+
+  Future<void> _openLog(SavedLog log, LogOwners owners) async {
+    final address = owners.addressOf(log);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            LogViewPage(logs: widget.logs!, log: log, title: owners.hostOf(log)?.name ?? address, address: address),
+      ),
+    );
+    await _readLogs();
+  }
 
   Future<void> _clear(BuildContext context) async {
     final show = undoOf(context);
@@ -40,6 +105,20 @@ class HistoryPage extends StatelessWidget {
       appBar: AppBar(
         title: Text(t.historyTitle),
         actions: [
+          if (widget.logs != null)
+            MediaQuery.sizeOf(context).width < 480
+                ? IconButton(
+                    key: const ValueKey('openLogs'),
+                    tooltip: t.logsTitle,
+                    icon: const Icon(Icons.article_outlined),
+                    onPressed: _openLogs,
+                  )
+                : TextButton.icon(
+                    key: const ValueKey('openLogs'),
+                    icon: const Icon(Icons.article_outlined, size: 18),
+                    label: Text(t.logsTitle),
+                    onPressed: _openLogs,
+                  ),
           ListenableBuilder(
             listenable: vault,
             builder: (context, _) => TextButton(
@@ -60,12 +139,45 @@ class HistoryPage extends StatelessWidget {
               child: Text(t.historyEmpty, style: TextStyle(color: c.muted)),
             );
           }
+          final owners = LogOwners(vault);
+          final shown = [
+            for (final (i, entry) in history.indexed)
+              if (matchesWords(_query, [?vault.entry<HostEntry>(entry.hostId)?.name, entry.label, ?entry.device]))
+                (i, entry),
+          ];
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: history.length,
-            separatorBuilder: (_, _) => Divider(height: 1, color: c.line),
-            itemBuilder: (context, i) {
-              final entry = history[i];
+            itemCount: shown.isEmpty ? 2 : shown.length + 1,
+            separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : Divider(height: 1, color: c.line),
+            itemBuilder: (context, row) {
+              if (row == 0) {
+                return Padding(
+                  padding: EdgeInsets.symmetric(horizontal: isDesktopLayout(context) ? 28 : 16),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: isDesktopLayout(context) ? 340 : double.infinity),
+                      child: SearchBox(
+                        fieldKey: const ValueKey('searchHistory'),
+                        hint: t.searchHistory,
+                        onChanged: (query) => setState(() => _query = query),
+                      ),
+                    ),
+                  ),
+                );
+              }
+              if (shown.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Text(
+                    t.noMatches,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: c.muted),
+                  ),
+                );
+              }
+              final (i, entry) = shown[row - 1];
+              final log = owners.logOf(entry, _saved);
               final saved = vault.entry<HostEntry>(entry.hostId);
               final address = saved == null ? _addressOf(entry) : null;
               final host = saved ?? (address == null ? null : quickHost(vault, address));
@@ -96,21 +208,33 @@ class HistoryPage extends StatelessWidget {
                     Text(details, style: TextStyle(color: c.muted, fontSize: 12)),
                   ],
                 ),
-                trailing: host == null
-                    ? null
-                    : unsaved
-                    ? IconButton(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (log != null)
+                      IconButton(
+                        key: ValueKey('historyLog-$i'),
+                        tooltip: t.openLog,
+                        color: c.brand,
+                        icon: const Icon(Icons.article_outlined),
+                        onPressed: () => _openLog(log, owners),
+                      ),
+                    if (unsaved)
+                      IconButton(
                         key: ValueKey('saveHistory-$i'),
                         tooltip: t.saveAsHost,
                         icon: const Icon(Icons.bookmark_add_outlined),
                         onPressed: () => showNewHostEditor(context, vault, template: host),
                       )
-                    : Icon(Icons.replay_rounded, color: c.muted),
+                    else if (host != null)
+                      SizedBox(width: 48, child: Icon(Icons.replay_rounded, color: c.muted)),
+                  ],
+                ),
                 onTap: host == null
                     ? null
                     : () {
                         Navigator.maybePop(context);
-                        onReconnect(host);
+                        widget.onReconnect(host);
                       },
               );
             },

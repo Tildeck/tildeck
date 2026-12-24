@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../updates.dart';
 import 'choice_card.dart';
 import 'settings_page.dart' show SettingsDraft;
+import 'update_dialog.dart';
 
 void registerBundledLicences() {
   LicenseRegistry.addLicense(() async* {
@@ -27,9 +28,10 @@ void registerBundledLicences() {
 }
 
 class AboutSettings extends StatelessWidget {
-  const AboutSettings({super.key, required this.draft, this.openLink = openLinkOutside});
+  const AboutSettings({super.key, required this.draft, this.closing, this.openLink = openLinkOutside});
 
   final SettingsDraft draft;
+  final AppClosing? closing;
   final OpenLink openLink;
 
   @override
@@ -62,7 +64,10 @@ class AboutSettings extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 28),
-        if (updates != null) ...[_Updates(updates: updates, openLink: openLink), const SizedBox(height: 6)],
+        if (updates != null) ...[
+          _Updates(updates: updates, closing: closing, openLink: openLink),
+          const SizedBox(height: 6),
+        ],
         SwitchListTile(
           key: const ValueKey('checkUpdates'),
           contentPadding: EdgeInsets.zero,
@@ -100,9 +105,10 @@ class AboutSettings extends StatelessWidget {
 }
 
 class _Updates extends StatelessWidget {
-  const _Updates({required this.updates, required this.openLink});
+  const _Updates({required this.updates, required this.closing, required this.openLink});
 
   final UpdateChecker updates;
+  final AppClosing? closing;
   final OpenLink openLink;
 
   @override
@@ -116,6 +122,7 @@ class _Updates extends StatelessWidget {
       UpdateState.failed => (t.updatesFailed, c.danger),
     };
     final checking = updates.state == UpdateState.checking;
+    final setup = updates.setup, closing = this.closing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -131,7 +138,19 @@ class _Updates extends StatelessWidget {
           spacing: 12,
           runSpacing: 8,
           children: [
-            if (updates.state == UpdateState.available)
+            if (setup != null && closing != null)
+              FilledButton(
+                key: const ValueKey('updateNow'),
+                onPressed: () => showUpdateDialog(
+                  context,
+                  installer: updates.installer!,
+                  setup: setup,
+                  closing: closing,
+                  openLink: openLink,
+                ),
+                child: Text(t.updateNow),
+              )
+            else if (updates.state == UpdateState.available)
               FilledButton(
                 key: const ValueKey('openReleases'),
                 onPressed: () => showLink(context, releasesPage, open: openLink),

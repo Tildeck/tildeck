@@ -20,6 +20,7 @@ enum HostAction {
   connectSsh,
   connectTelnet,
   files,
+  logs,
   edit,
   select,
   move,
@@ -29,7 +30,12 @@ enum HostAction {
   delete,
 }
 
-List<PopupMenuEntry<HostAction>> hostMenu(AppLocalizations t, HostEntry host, {required bool files}) => [
+List<PopupMenuEntry<HostAction>> hostMenu(
+  AppLocalizations t,
+  HostEntry host, {
+  required bool files,
+  required bool logs,
+}) => [
   if (host.telnet == null)
     PopupMenuItem(key: const ValueKey('hostConnect'), value: HostAction.connect, child: Text(t.connectButton))
   else ...[
@@ -46,6 +52,7 @@ List<PopupMenuEntry<HostAction>> hostMenu(AppLocalizations t, HostEntry host, {r
   ],
   if (files && host.isSsh)
     PopupMenuItem(key: const ValueKey('hostFiles'), value: HostAction.files, child: Text(t.filesTitle)),
+  if (logs) PopupMenuItem(key: const ValueKey('hostLogs'), value: HostAction.logs, child: Text(t.logsTitle)),
   const PopupMenuDivider(),
   PopupMenuItem(key: const ValueKey('hostEdit'), value: HostAction.edit, child: Text(t.editAction)),
   PopupMenuItem(key: const ValueKey('hostSelect'), value: HostAction.select, child: Text(t.selectAction)),

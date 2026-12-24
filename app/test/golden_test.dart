@@ -39,6 +39,7 @@ import 'package:tildeck/ui/file_editor_page.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/history_page.dart';
+import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/key_bar_editor.dart';
@@ -60,8 +61,10 @@ import 'package:xterm/xterm.dart' show TerminalView;
 import 'fake_certificates.dart';
 import 'fake_files.dart';
 import 'fake_sync_server.dart';
+import 'log_support.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 Future<void> loadFonts() async {
   Future<void> load(String family, List<String> files) async {
@@ -884,6 +887,30 @@ void main() {
       await tester.pumpWidget(screen(locale, mode, HistoryPage(vault: vault, onReconnect: (_) {})));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/history_${locale}_${mode.name}.png'));
+    });
+
+    testWidgets('session logs $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final (vault, logs) = (await tester.runAsync(() async {
+        final (logs, dir) = await newLogs();
+        final at = DateTime(2026, 9, 30, 9);
+        await saveLog(dir, 'deploy@prod-web-01.example.com', at, 'uptime\n' * 900);
+        await saveLog(dir, 'postgres@db.internal.example.com:2222', at.add(const Duration(hours: 3)), 'vacuum\n');
+        await saveLog(dir, 'root@10.0.0.7', at.subtract(const Duration(days: 1)), 'reboot\n');
+        return (await sampleVault(unlocked: true), logs);
+      }))!;
+      await tester.pumpWidget(
+        screen(locale, mode, LogsPage(logs: logs, vault: vault, settings: DeviceSettingsStore())),
+      );
+      await tester.until(
+        () => find
+            .byKey(const ValueKey('log-2026-09-30 09-00-00 deploy@prod-web-01.example.com.log'))
+            .evaluate()
+            .isNotEmpty,
+        'the logs',
+      );
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/logs_${locale}_${mode.name}.png'));
     });
 
     testWidgets('waiting for approval $locale ${mode.name}', (tester) async {

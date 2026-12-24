@@ -9,7 +9,7 @@ import '../local/local_shell.dart' show localTerminalsSupported;
 import '../settings/device_settings.dart';
 import '../ssh/ssh_connector.dart' show defaultTerminalType;
 import '../terminal/keyword_highlighter.dart';
-import '../terminal/session_log.dart';
+import '../terminal/session_logs.dart';
 import '../terminal/key_bar_layout.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
@@ -34,10 +34,12 @@ import 'file_settings.dart';
 import 'host_editor_page.dart' show terminalTypes;
 import 'key_bar_editor.dart';
 import 'local_shells.dart';
+import 'logs_page.dart';
 import 'password_pages.dart';
 import 'shortcut_settings.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
+import 'update_dialog.dart';
 
 /// The groups of the settings area.
 enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
@@ -82,10 +84,14 @@ class SettingsPage extends StatefulWidget {
     this.mobileOptions,
     this.biometrics,
     this.commands,
+    this.logs,
+    this.closing,
   });
 
   final Vault vault;
   final CommandStore? commands;
+  final SessionLogs? logs;
+  final AppClosing? closing;
   final DeviceSettingsStore settings;
   final SyncServices sync;
   final SettingsCategory initial;
@@ -147,7 +153,8 @@ class SettingsPageState extends State<SettingsPage> {
     SettingsCategory.terminal => _SettingsForm(
       title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => _TerminalSettings(draft: _draft, commands: widget.commands, touch: _mobileOptions),
+      content: () =>
+          _TerminalSettings(draft: _draft, commands: widget.commands, logs: widget.logs, touch: _mobileOptions),
     ),
     SettingsCategory.files => _SettingsForm(
       title: settingsTitle(AppLocalizations.of(context), c),
@@ -167,7 +174,7 @@ class SettingsPageState extends State<SettingsPage> {
     SettingsCategory.about => _SettingsForm(
       title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => AboutSettings(draft: _draft),
+      content: () => AboutSettings(draft: _draft, closing: widget.closing),
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
@@ -654,9 +661,10 @@ class _PaletteChoice extends StatelessWidget {
 }
 
 class _TerminalSettings extends StatelessWidget {
-  const _TerminalSettings({required this.draft, required this.commands, required this.touch});
+  const _TerminalSettings({required this.draft, required this.commands, required this.logs, required this.touch});
 
   final CommandStore? commands;
+  final SessionLogs? logs;
 
   final SettingsDraft draft;
   final bool touch;
@@ -884,30 +892,39 @@ class _TerminalSettings extends StatelessWidget {
           LocalShellSettings(device: draft.device, onChanged: draft.setDevice),
           const SizedBox(height: 8),
         ],
-        if (!Platform.isAndroid && !Platform.isIOS) ...[
-          SwitchListTile(
-            key: const ValueKey('sessionLogs'),
-            contentPadding: EdgeInsets.zero,
-            value: draft.device.sessionLogs,
-            onChanged: (v) => draft.setDevice(draft.device.copyWith(sessionLogs: v)),
-            title: Text(t.sessionLogsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(t.sessionLogsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        SwitchListTile(
+          key: const ValueKey('sessionLogs'),
+          contentPadding: EdgeInsets.zero,
+          value: draft.device.sessionLogs,
+          onChanged: (v) => draft.setDevice(draft.device.copyWith(sessionLogs: v)),
+          title: Text(t.sessionLogsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+            '${touch ? t.sessionLogsHelpPhone : t.sessionLogsHelp} ${t.sessionLogsNotEncrypted}',
+            style: TextStyle(color: c.muted, fontSize: 13),
           ),
-          if (Platform.isWindows)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const ValueKey('openSessionLogs'),
-                icon: const Icon(Icons.folder_open_rounded),
-                label: Text(t.openSessionLogs),
-                onPressed: () async {
-                  final dir = await sessionLogsDirectory();
-                  await dir.create(recursive: true);
-                  await Process.run('explorer', [dir.path]);
-                },
-              ),
+        ),
+        const SizedBox(height: 6),
+        ChoiceField(
+          fieldKey: const ValueKey('sessionLogDays'),
+          label: t.logKeepLabel,
+          value: draft.device.sessionLogDays?.toString(),
+          options: {for (final days in DeviceSettings.sessionLogDayChoices) '$days': t.logKeepDays(days)},
+          emptyLabel: t.logKeepForever,
+          help: t.logKeepHelp,
+          onChanged: (days) =>
+              draft.setDevice(draft.device.copyWith(sessionLogDays: () => days == null ? null : int.parse(days))),
+        ),
+        if (logs case final logs?)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('openSessionLogs'),
+              icon: const Icon(Icons.article_outlined),
+              label: Text(t.openSessionLogs),
+              onPressed: () => openLogs(context, logs: logs, vault: draft.vault, settings: draft.store),
             ),
-        ],
+          ),
+        const SizedBox(height: 8),
         SwitchListTile(
           key: const ValueKey('highlightSwitch'),
           contentPadding: EdgeInsets.zero,

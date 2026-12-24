@@ -44,6 +44,7 @@ class HostsPage extends StatefulWidget {
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
+    this.onLogs,
     this.onOpenWorkspace,
     this.settings,
     this.onOpenSideBySide,
@@ -65,6 +66,7 @@ class HostsPage extends StatefulWidget {
   final FocusNode? searchFocus;
 
   final ValueChanged<HostEntry>? onFiles;
+  final ValueChanged<HostEntry>? onLogs;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
   final DeviceSettingsStore? settings;
   final ValueChanged<List<HostEntry>>? onOpenSideBySide;
@@ -243,6 +245,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         await _connect(host, protocol: ConnectionProtocol.telnet);
       case HostAction.files:
         widget.onFiles?.call(host);
+      case HostAction.logs:
+        widget.onLogs?.call(host);
       case HostAction.edit:
         await _edit(host);
       case HostAction.select:
@@ -909,6 +913,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       open: idInPanel == host.id || markedId == host.id,
       activeTags: _filterTags,
       files: widget.onFiles != null,
+      logs: widget.onLogs != null,
       onTap: () => _tap(host),
       onLongPress: () => toggleSelected(host.id),
       onAction: (action) => _onAction(action, host),

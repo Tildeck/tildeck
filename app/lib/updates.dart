@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
+import 'update_installer.dart';
+
 final projectPage = Uri.parse('https://github.com/Tildeck/tildeck');
 final releasesPage = Uri.parse('https://github.com/Tildeck/tildeck/releases/latest');
 final _latestRelease = Uri.parse('https://api.github.com/repos/Tildeck/tildeck/releases/latest');
@@ -33,6 +35,7 @@ class UpdateChecker extends ChangeNotifier {
     required this.version,
     this.client,
     this.resolveFile,
+    this.installer,
     this.releaseBuild = kReleaseMode,
     this.clock = DateTime.now,
   });
@@ -42,12 +45,16 @@ class UpdateChecker extends ChangeNotifier {
   final DateTime Function() clock;
 
   final Future<File> Function()? resolveFile;
+  final UpdateInstaller? installer;
 
   static const every = Duration(days: 1);
 
   UpdateState state = UpdateState.idle;
 
   String? available;
+  ReleaseSetup? _setup;
+
+  ReleaseSetup? get setup => installer == null || state != UpdateState.available ? null : _setup;
 
   DateTime? _lastCheck;
   bool _loaded = false;
@@ -83,10 +90,12 @@ class UpdateChecker extends ChangeNotifier {
           .get(_latestRelease, headers: {'Accept': 'application/vnd.github+json', 'User-Agent': 'Tildeck'})
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) throw HttpException('${response.statusCode}');
-      final tag = (jsonDecode(response.body) as Map<String, dynamic>)['tag_name'] as String;
+      final release = jsonDecode(response.body) as Map<String, dynamic>;
+      final tag = release['tag_name'] as String;
       final latest = tag.startsWith('v') ? tag.substring(1) : tag;
       final newer = isNewerVersion(latest, version);
       available = newer ? latest : null;
+      _setup = newer ? ReleaseSetup.of(release, latest) : null;
       _set(newer ? UpdateState.available : UpdateState.current);
     } catch (_) {
       _set(UpdateState.failed);

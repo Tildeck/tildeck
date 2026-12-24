@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert' show jsonEncode;
 import 'dart:io';
 import 'dart:math' show min;
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
@@ -30,6 +30,7 @@ import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/pane_tree.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_logs.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
 import '../theme.dart';
@@ -60,6 +61,7 @@ import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'local_shells.dart' show localShellName;
 import 'login_prompt_dialog.dart';
+import 'logs_page.dart';
 import 'pane_frame.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
@@ -80,6 +82,7 @@ import 'terminal_chooser.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
+import 'update_dialog.dart';
 import 'vault_sections.dart';
 import 'workspace_chip.dart' show renameWorkspace;
 
@@ -95,6 +98,8 @@ class SessionsPage extends StatefulWidget {
     required this.settings,
     this.biometrics,
     required this.openedLink,
+    required this.wantsUpdate,
+    required this.logs,
   });
 
   final Vault vault;
@@ -103,6 +108,8 @@ class SessionsPage extends StatefulWidget {
   final DeviceSettingsStore settings;
   final BiometricUnlock? biometrics;
   final ValueNotifier<QuickTarget?> openedLink;
+  final ValueNotifier<bool> wantsUpdate;
+  final SessionLogs logs;
   final bool showKeyBar;
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
@@ -203,9 +210,20 @@ class _SessionsPageState extends State<SessionsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
-    if (!sharingSupported) return;
-    DocumentStore.onShared = _takeShared;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _takeShared());
+    widget.wantsUpdate.addListener(_showUpdate);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
+    if (sharingSupported) {
+      DocumentStore.onShared = _takeShared;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _takeShared());
+    }
+  }
+
+  Future<void> _showUpdate() async {
+    if (!widget.wantsUpdate.value) return;
+    await widget.vault.whenUnlocked();
+    if (!mounted || !widget.wantsUpdate.value) return;
+    widget.wantsUpdate.value = false;
+    _showSettings(SettingsCategory.about);
   }
 
   Future<void> _takeShared() async {
@@ -250,6 +268,7 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.vault.removeListener(_vaultChanged);
     widget.settings.removeListener(_settingsChanged);
     widget.openedLink.removeListener(_fillFromLink);
+    widget.wantsUpdate.removeListener(_showUpdate);
     _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
       tab.changes.removeListener(_reportConnections);
@@ -522,21 +541,44 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<AppExitResponse> _exitRequested() async {
     final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
     final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
-    final unsaved = {
-      for (final tab in _tabs.whereType<FilesTab>())
-        for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
-    };
+    final unsaved = _unsavedFiles;
     final t = AppLocalizations.of(context);
     final sure = unsaved.isNotEmpty
         ? await _confirmDiscard(unsaved)
         : count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
+    await _windDown();
+    return AppExitResponse.exit;
+  }
+
+  Set<String> get _unsavedFiles => {
+    for (final tab in _tabs.whereType<FilesTab>())
+      for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
+  };
+
+  Future<void> _windDown() async {
     await _commands.save();
     await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([
       for (final tab in _terminals) tab.session.endMosh(),
     ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
-    return AppExitResponse.exit;
+  }
+
+  OpenWork _openWork() {
+    final open = _openTabs;
+    return (
+      connections: [
+        for (final tab in open) tab.title,
+        for (final connection in _transferringBesides(open)) connection.label,
+        if (_forwards.running > 0) AppLocalizations.of(context).updateForwards(_forwards.running),
+      ],
+      unsaved: _unsavedFiles.toList(),
+    );
+  }
+
+  Future<void> _closeApp() async {
+    await _windDown();
+    await ServicesBinding.instance.exitApplication(AppExitType.required);
   }
 
   Future<bool> _confirmDiscard(Set<String> names) async {
@@ -890,20 +932,25 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _start(TerminalTab tab) async {
     final session = tab.session;
     if (widget.settings.value.sessionLogs) {
-      final log = await _openLog(session.target);
+      final log = await _startLog(session.target);
       if (!mounted || !_tabs.contains(tab)) return log?.close();
       session.log = log;
     }
     await session.start(widget.connector, _askHostKey);
   }
 
-  Future<SessionLog?> _openLog(ConnectionTarget target) async {
+  Future<SessionLog?> _startLog(ConnectionTarget target) async {
+    final now = DateTime.now();
+    widget.logs.deleteOlderThan(widget.settings.value.sessionLogDays, now).ignore();
     try {
-      return await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
+      return await widget.logs.start(target.label, now);
     } catch (_) {
       return null;
     }
   }
+
+  void _openLogsOf(HostEntry host) =>
+      openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
 
   String _markText(SessionMark mark) {
     if (!mounted) return '';
@@ -1995,6 +2042,7 @@ class _SessionsPageState extends State<SessionsPage> {
       sections: isDesktopLayout(context) ? null : _vaultSections(),
       searchFocus: _hostSearch,
       onFiles: _openHostFiles,
+      onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
       onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
@@ -2004,7 +2052,12 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
     DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
     DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
-    DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
+    DeskSection.history => HistoryPage(
+      vault: widget.vault,
+      onReconnect: _connectHost,
+      logs: widget.logs,
+      settings: widget.settings,
+    ),
     DeskSection.settings => SettingsPage(
       key: _settingsPage,
       vault: widget.vault,
@@ -2012,6 +2065,8 @@ class _SessionsPageState extends State<SessionsPage> {
       sync: widget.sync,
       biometrics: widget.biometrics,
       commands: _commands,
+      logs: widget.logs,
+      closing: (openWork: _openWork, close: _closeApp),
     ),
   };
 
