@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/host_editor_page.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 void main() {
   const pause = Duration(milliseconds: 600);
@@ -36,6 +41,119 @@ void main() {
     expect(web().host, 'front.example.com', reason: 'an invalid form is not saved');
     await tester.tapKey('undoChanges');
     expect((web().name, web().host), ('web', 'web.example.com'));
+  });
+
+  Future<void> editElsewhere(WidgetTester tester, Vault vault, String id, Map<String, Object?> change) async {
+    final entry = vault.entry<VaultEntry>(id)!;
+    await tester.runAsync(() => vault.put(VaultEntry.fromJson(id, entry.type, {...entry.dataJson(), ...change})));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('undo takes back only what was typed here, not what another device changed meanwhile', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+    await editElsewhere(tester, vault, 'web', {'notes': 'rack 4', 'username': 'root'});
+    await tester.type('hostName', 'Front end');
+    await tester.type('host', 'front.example.com');
+    await tester.type('username', 'deploy');
+    await tester.pump(pause);
+    await tester.saved();
+    await editElsewhere(tester, vault, 'web', {'port': 2200, 'own_port': true, 'host': 'new.example.com'});
+    await tester.tapKey('undoChanges');
+    final web = vault.entry<HostEntry>('web')!;
+    expect(web.name, 'web');
+    expect((web.notes, web.port), ('rack 4', 2200));
+    expect(web.username, 'root', reason: 'the value it replaced, not the older one of the open form');
+    expect(web.host, 'new.example.com', reason: 'changed elsewhere after it was saved here');
+    expect(tester.widget<TextFormField>(byKey('hostName')).controller!.text, 'web');
+    expect(tester.widget<TextFormField>(byKey('username')).controller!.text, 'root');
+    await tester.tapKey('saveHost');
+    expect(vault.entry<HostEntry>('web')!.dataJson(), web.dataJson());
+  });
+
+  testWidgets('undo in the group editor keeps what another device changed meanwhile', (tester) async {
+    final vault = await tester.vaultWith([
+      sampleHost('web', group: 'Office'),
+      const GroupEntry(id: 'g', name: 'Office', username: 'office'),
+    ]);
+    tester.window(desktopWindow);
+    await tester.pumpWidget(localized(GroupEditorPage(vault: vault, name: 'Office', onDone: () {})));
+    await tester.pumpAndSettle();
+    await tester.type('groupUsername', 'deploy');
+    await tester.pump(pause);
+    await tester.saved();
+    await editElsewhere(tester, vault, 'g', {'port': 2200});
+    await tester.tapKey('undoChanges');
+    final group = vault.entry<GroupEntry>('g')!;
+    expect((group.username, group.port), ('office', 2200));
+  });
+
+  Future<Directory> fillDisk(WidgetTester tester, Vault vault) async =>
+      (await tester.runAsync(() async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create()))!;
+
+  Future<HostEntry> onDisk(WidgetTester tester, Vault vault, String password) async => (await tester.runAsync(() async {
+    vault.lock();
+    await vault.load();
+    await vault.unlock(password);
+    return vault.entry<HostEntry>('web')!;
+  }))!;
+
+  testWidgets('an edit that did not reach the disk says so, stays in the form, and is saved again', (tester) async {
+    final password = testSecret();
+    final vault = (await tester.runAsync(() => newVault([sampleHost('web')], password: password)))!;
+    await tester.showHosts(vault);
+    final full = await fillDisk(tester, vault);
+    await openEditor(tester, 'web');
+    await tester.type('hostName', 'Front end');
+    await tester.pump(pause);
+    await tester.saved();
+    expect(find.text('Saved'), findsNothing);
+    expect(find.textContaining('Check that there is free space'), findsOneWidget);
+    await tester.tapKey('saveHost');
+    expect(byKey('hostName'), findsOneWidget, reason: 'done, but not saved');
+    await tester.tapKey('closePanel');
+    expect(byKey('discardDraft'), findsOneWidget);
+    await tester.tapKey('keepEditing');
+
+    await tester.runAsync(full.delete);
+    await tester.tapKey('saveHost');
+    expect(byKey('hostName'), findsNothing);
+    expect((await onDisk(tester, vault, password)).name, 'Front end');
+  });
+
+  testWidgets('what is typed while a save is under way is still unsaved after it', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+    await tester.type('hostName', 'Front');
+    await tester.pump(pause);
+    await tester.enterText(byKey('hostName'), 'Front end');
+    await tester.untilSaved(vault);
+    await tester.pump(pause);
+    await tester.saved();
+    expect(vault.entry<HostEntry>('web')!.name, 'Front end');
+    await tester.tapKey('undoChanges');
+    expect(vault.entry<HostEntry>('web')!.name, 'web');
+  });
+
+  testWidgets('on the phone a save that failed keeps the form open, and discarding it changes nothing', (tester) async {
+    final password = testSecret();
+    final vault = (await tester.runAsync(() => newVault([sampleHost('web')], password: password)))!;
+    await tester.showHosts(vault, desktop: false);
+    final full = await fillDisk(tester, vault);
+    await openEditor(tester, 'web');
+    await tester.type('hostName', 'Front end');
+    await tester.tapKey('saveHost');
+    await tester.tapKey('saveHost');
+    expect(byKey('hostName'), findsOneWidget);
+    expect(find.textContaining('Check that there is free space'), findsOneWidget);
+    await goBack(tester);
+    await tester.tapKey('discardDraft');
+    expect((byKey('hostName').evaluate().isEmpty, vault.entry<HostEntry>('web')!.name), (true, 'web'));
+    await tester.runAsync(full.delete);
+    await tester.saved();
+    expect((await onDisk(tester, vault, password)).name, 'web');
   });
 
   testWidgets('opening another host keeps the edits of the first', (tester) async {

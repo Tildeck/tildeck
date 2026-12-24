@@ -264,11 +264,11 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       !_unlinked && (super.hasUnsavedChanges || (widget.link != null && _changedGroup != null));
 
   @override
-  Future<void> saveDraft() => Future.wait([
-    if (vault.status == VaultStatus.unlocked)
-      if (_changedGroup case final group?) vault.put(group),
-    super.saveDraft(),
-  ]);
+  Future<bool> saveDraft() async {
+    final group = vault.status == VaultStatus.unlocked ? _changedGroup : null;
+    final saved = await Future.wait([if (group != null) reachesDisk(vault.put(group)), super.saveDraft()]);
+    return !saved.contains(false);
+  }
 
   @override
   void showInvalidFields() {
@@ -295,7 +295,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       setState(() => _problems = listing.problems);
       return;
     }
-    await saveDraft();
+    if (!await saveDraft()) return;
     await _refresher.apply(entryId, listing);
     await saveAndClose();
   }
@@ -352,7 +352,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [if (_problems.isNotEmpty) _failure(t), _footer(t)],
+          children: [if (_problems.isNotEmpty) _failure(t), if (saveFailed) saveFailure(), _footer(t)],
         ),
       ),
     );
