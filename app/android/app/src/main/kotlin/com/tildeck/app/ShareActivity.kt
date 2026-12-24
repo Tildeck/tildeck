@@ -6,6 +6,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Parcelable
 
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,10 +29,10 @@ class ShareActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun files(): List<Uri> {
         val shared = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM).orEmpty()
         } else {
-            listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            listOf(intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM))
         }
-        return shared.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+        return shared.filterIsInstance<Uri>().filter { it.scheme == ContentResolver.SCHEME_CONTENT }
     }
 }
