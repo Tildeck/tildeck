@@ -55,6 +55,7 @@ import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_certificates.dart';
 import 'fake_sync_server.dart';
+import 'shell_harness.dart';
 import 'test_secrets.dart';
 
 Future<void> loadFonts() async {
@@ -641,7 +642,7 @@ void main() {
       await tester.pumpWidget(app(vault, locale, mode));
       await settle(tester);
       expect(find.byKey(const ValueKey('nav-hosts')), findsOneWidget, reason: 'the sidebar');
-      expect(find.byKey(const ValueKey('hostsTab')), findsNothing, reason: 'the sidebar takes its place');
+      expect(find.byKey(const ValueKey('placeHosts')), findsNothing, reason: 'the sidebar takes its place');
       await expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/desktop_hosts_${locale}_${mode.name}.png'));
 
       // A host opens for editing in a panel beside the grid.
@@ -1044,6 +1045,49 @@ void main() {
         find.byType(TildeckApp),
         matchesGoldenFile('goldens/desktop_sessions_${locale}_${mode.name}.png'),
       );
+    });
+  }
+
+  for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
+    testWidgets('open sessions on a phone $locale ${mode.name}', (tester) async {
+      HostEntry device(String id, String name, HostTint? tint) => HostEntry(
+        id: id,
+        name: name,
+        host: '$id.example.com',
+        port: 23,
+        username: '',
+        protocol: ConnectionProtocol.telnet,
+        tint: tint,
+      );
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        locale: locale,
+        mode: mode,
+        keyBar: true,
+        hosts: [
+          device('core', 'Core switch, second floor', HostTint.amber),
+          device('edge', 'Edge router', null),
+          device('lab', 'Lab switch', HostTint.pink),
+        ],
+      );
+      for (final id in ['core', 'edge', 'lab']) {
+        await shell.tap('host-$id');
+        shell.connector.last('$id.example.com').send('Welcome to $id\r\n$id> ');
+        await shell.settle();
+        if (id != 'lab') await shell.tap('sessionBack');
+      }
+      shell.connector.last('core.example.com').send('\r\nPassword: ');
+      shell.connector.last('edge.example.com').send('show version\r\n');
+      shell.connector.last('lab.example.com').hangUp();
+      await shell.settle(30);
+      Future<void> look(String name) async =>
+          expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/phone_${name}_${locale}_${mode.name}.png'));
+      await look('session');
+      await shell.tap('sessionBack');
+      await shell.tap('placeConnections');
+      await shell.settle(30);
+      await look('connections');
     });
   }
 }
