@@ -830,6 +830,8 @@ Map<String, String>? parseEnv(String text) {
   return result;
 }
 
+const unreadableEnv = {'': ''};
+
 String formatEnv(Map<String, String> env) => [for (final e in env.entries) '${e.key}=${e.value}'].join('\n');
 
 enum HostSort { name, lastUsed, added }

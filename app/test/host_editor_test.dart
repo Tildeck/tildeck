@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/host_editor_page.dart';
@@ -165,7 +166,8 @@ void main() {
     await tester.pump(pause);
     await tester.saved();
     await editElsewhere(tester, vault, vault.hosts.single.id, {'wake_on_lan': true});
-    await tester.tapKey('undoChanges');
+    expect(byKey('undoChanges'), findsNothing, reason: 'nothing here can be taken back');
+    await tester.tapKey('saveHost');
     expect(vault.hosts.single.newerFields, {'wake_on_lan': true});
   });
 
@@ -183,8 +185,43 @@ void main() {
     expect(vault.groups, isEmpty);
     await giveUsername();
     await editElsewhere(tester, vault, vault.groups.single.id, {'port': 2200});
-    await tester.tapKey('undoChanges');
+    expect(byKey('undoChanges'), findsNothing, reason: 'nothing here can be taken back');
+    await tester.tapKey('saveGroup');
     expect((vault.groups.single.name, vault.groups.single.port), ('Office', 2200));
+  });
+
+  testWidgets('undo of the first settings of a group is not offered once a cloud account fills it', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web', group: 'Office')]);
+    await openGroupPanel(tester, vault);
+    await tester.type('groupUsername', 'deploy');
+    await tester.pump(pause);
+    await tester.saved();
+    expect(byKey('undoChanges'), findsOneWidget);
+    final link = CloudLinkEntry(
+      id: 'link',
+      provider: CloudProvider.hetzner,
+      groupId: vault.groups.single.id,
+      hostIdSeed: 'seed',
+      credentials: {'token': testSecret()},
+    );
+    await tester.runAsync(() => vault.put(link));
+    await tester.pumpAndSettle();
+    expect(byKey('undoChanges'), findsNothing);
+  });
+
+  testWidgets('undo deletes a new host also after its first connection told which system it runs', (tester) async {
+    final vault = await tester.vaultWith([]);
+    await openNewHostPanel(tester, vault);
+    await tester.type('host', 'front.example.com');
+    await tester.pump(pause);
+    await tester.saved();
+    final host = vault.hosts.single;
+    final detected = HostEntry.fromJson(host.id, {...host.dataJson(), 'os': HostOs.ubuntu.name});
+    await tester.runAsync(() => vault.putAll(const [], refreshed: [detected]));
+    await tester.pumpAndSettle();
+    expect(vault.hosts.single.os, HostOs.ubuntu);
+    await tester.tapKey('undoChanges');
+    expect(vault.hosts, isEmpty);
   });
 
   testWidgets('discarding a new host that did not reach the disk keeps what another device added to it', (
@@ -227,6 +264,35 @@ void main() {
       expect(find.text('Saved'), findsNothing, reason: 'still being written');
       await tester.saved();
       expect(find.text('Saved'), findsOneWidget);
+    });
+  }
+
+  for (final (where, open, name, environment, part, save) in [
+    ('host panel', openHostPanel, 'hostName', 'hostEnv', 'part-session', 'saveHost'),
+    ('host dialog', openHostDialog, 'hostName', 'hostEnv', 'part-session', 'saveHost'),
+    ('group panel', openGroupPanel, 'groupUsername', 'groupEnv', null, 'saveGroup'),
+  ]) {
+    testWidgets('an unfinished environment variable in the $where is not Saved, and closing asks about it', (
+      tester,
+    ) async {
+      final vault = await tester.vaultWith([sampleHost('web', group: 'Office')]);
+      await open(tester, vault);
+      await tester.type(name, 'first');
+      await tester.pump(pause);
+      await tester.saved();
+      expect(find.text('Saved'), findsOneWidget);
+      if (part != null) await tester.openPart(part);
+      await tester.type(environment, 'LANG');
+      await tester.pump(pause);
+      await tester.saved();
+      expect(find.text('Saved'), findsNothing);
+      await tester.tapKey('closePanel');
+      expect(byKey('discardDraft'), findsOneWidget);
+      await tester.tapKey('keepEditing');
+      await tester.type(environment, 'LANG=C');
+      await tester.tapKey(save);
+      final env = part == null ? vault.groups.single.env : vault.entry<HostEntry>('web')!.env;
+      expect(env, {'LANG': 'C'});
     });
   }
 

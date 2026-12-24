@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' show FileSystemException;
 
 import 'package:flutter/material.dart';
@@ -7,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
+import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'form_section.dart';
 
@@ -29,6 +30,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   void fillFrom(E? entry);
   void keepUnfinished(E draft) {}
   Iterable<VaultEntry> get savedAlongside => const [];
+  Set<String> get filledInByTheApp => const {};
   void showInvalidFields();
 
   Map<String, Object?> _givenToVault = const {};
@@ -49,22 +51,20 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   static const _typingPause = Duration(milliseconds: 500);
 
   bool get savesWhileTyping => onPanelDone != null;
-  bool get canUndo => _beforeEditing.isNotEmpty;
+  bool get canUndo => _beforeEditing.isNotEmpty && (_isOnlyOurs || _stillOurs(_beforeEditing).isNotEmpty);
   bool get saveFailed => _saveFailed;
   bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty;
 
   Map<String, Object?> get _changes => {
     for (final MapEntry(:key, :value) in draft.dataJson().entries)
-      if (!_same(value, _givenToVault[key])) key: value,
+      if (!sameData(value, _givenToVault[key])) key: value,
   };
-
-  static bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
   void startEditing() {
     _opened = vault.entry<E>(entryId);
     _givenToVault = draft.dataJson();
     vault.beforeClosing.add(_saveBeforeClosing);
-    vault.addListener(_closeWhenDeleted);
+    vault.addListener(_vaultChanged);
     guard?._leave = mayLeave;
   }
 
@@ -129,12 +129,19 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     _alongsideOnDisk.clear();
   }
 
-  bool _isStillOurs(String key, Map<String, Object?>? latest) => _same(latest?[key], _givenToVault[key]);
+  bool _isStillOurs(String key, Map<String, Object?>? latest) => sameData(latest?[key], _givenToVault[key]);
 
   bool get _isOnlyOurs => switch (vault.entry<E>(entryId)) {
-    final entry? when _wroteAllOfIt => entry.newerFields.isEmpty && _same(entry.dataJson(), _givenToVault),
+    final entry? when _wroteAllOfIt =>
+      entry.newerFields.isEmpty && sameData(_typed(entry.dataJson()), _typed(_givenToVault)) && !_isInUse,
     _ => false,
   };
+
+  Map<String, Object?> _typed(Map<String, Object?> data) =>
+      {...data}..removeWhere((key, _) => filledInByTheApp.contains(key));
+
+  bool get _isInUse =>
+      !EntryUsers.of(vault, {entryId}).isEmpty || vault.cloudLinks.any((link) => link.groupId == entryId);
 
   VaultEntry _withLatest(Map<String, Object?> changes) => switch (vault.entry<E>(entryId)) {
     null => draft,
@@ -146,8 +153,10 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       vault.status == VaultStatus.unlocked &&
       vault.entry<E>(entryId) == null;
 
-  void _closeWhenDeleted() {
-    if (savesWhileTyping && _wasDeleted) _close();
+  void _vaultChanged() {
+    if (!savesWhileTyping) return;
+    if (_wasDeleted) return _close();
+    if (mounted) setState(() {});
   }
 
   Future<void> undoChanges() async {
@@ -228,7 +237,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     }
   }
 
-  bool _holds(VaultEntry entry) => _same(vault.entry<VaultEntry>(entry.id)?.dataJson(), entry.dataJson());
+  bool _holds(VaultEntry entry) => sameData(vault.entry<VaultEntry>(entry.id)?.dataJson(), entry.dataJson());
 
   Future<_Leaving?> _askBeforeLeaving() {
     final t = AppLocalizations.of(context);
@@ -348,7 +357,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   void dispose() {
     _saveSoon?.cancel();
     vault.beforeClosing.remove(_saveBeforeClosing);
-    vault.removeListener(_closeWhenDeleted);
+    vault.removeListener(_vaultChanged);
     if (guard?._leave == mayLeave) guard?._leave = null;
     if (savesWhileTyping && !_left && !_wasDeleted && hasUnsavedChanges && vault.status == VaultStatus.unlocked) {
       if (draftIsValid) {

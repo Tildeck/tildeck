@@ -310,7 +310,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
       tags: _tags,
-      env: parseEnv(_env.text) ?? const {},
+      env: parseEnv(_env.text) ?? unreadableEnv,
       agentForwarding: _agentForwarding,
       allowOldAlgorithms: ssh && _allowOldAlgorithms,
       identityId: ssh ? _identityId : null,
@@ -334,6 +334,9 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   @override
   bool get draftIsValid =>
       _host.text.trim().isNotEmpty && _portIsValid && _telnetIsValid && parseEnv(_env.text) != null;
+
+  @override
+  Set<String> get filledInByTheApp => const {'os'};
 
   @override
   void keepUnfinished(HostEntry draft) =>

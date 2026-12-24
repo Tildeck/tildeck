@@ -107,7 +107,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     port: _typedPort,
     keyId: _keyId,
     startupSnippetId: _snippetId,
-    env: parseEnv(_env.text) ?? const {},
+    env: parseEnv(_env.text) ?? unreadableEnv,
     jumpHostId: _jumpHostIds.lastOrNull,
     earlierJumpHostIds: _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
     proxyId: _proxyId,
