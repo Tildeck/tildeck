@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
+import '../mosh/start.dart';
 import '../ssh/host_os.dart';
 import '../ssh/serial.dart';
 import '../ssh/ssh_connector.dart';
@@ -21,6 +22,7 @@ import 'server_picker.dart';
 import 'identities_page.dart';
 import 'import_hosts.dart';
 import 'keys_page.dart';
+import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'snippets_page.dart';
 
@@ -153,6 +155,8 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     protocol: host.protocol,
     terminalType: host.terminalType ?? defaultTerminalType,
     charset: host.charset,
+    mosh: host.mosh && host.isSsh,
+    moshCommand: host.moshCommand,
   );
 }
 
@@ -1188,6 +1192,8 @@ class _HostEditorPageState extends State<HostEditorPage> {
   late TerminalCharset _charset = widget.host?.charset ?? TerminalCharset.utf8;
   late HostOs? _os = widget.host?.os;
   late HostTint? _tint = widget.host?.tint;
+  late bool _mosh = widget.host?.mosh ?? false;
+  late final _moshCommand = TextEditingController(text: widget.host?.moshCommand ?? defaultMoshCommand);
   late ConnectionProtocol _protocol = widget.host?.protocol ?? ConnectionProtocol.ssh;
   bool get _telnet => _protocol == ConnectionProtocol.telnet;
   bool get _serial => _protocol == ConnectionProtocol.serial;
@@ -1195,7 +1201,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
 
   @override
   void dispose() {
-    for (final c in [_name, _group, _host, _port, _username, _password, _tags, _env, _notes]) {
+    for (final c in [_name, _group, _host, _port, _username, _password, _tags, _env, _notes, _moshCommand]) {
       c.dispose();
     }
     super.dispose();
@@ -1230,6 +1236,8 @@ class _HostEditorPageState extends State<HostEditorPage> {
         charset: _charset,
         os: _os,
         tint: _tint,
+        mosh: _mosh,
+        moshCommand: moshCommandOf(_moshCommand.text),
       ),
     );
     if (!mounted) return;
@@ -1614,6 +1622,13 @@ class _HostEditorPageState extends State<HostEditorPage> {
                           helperMaxLines: 3,
                           alignLabelWithHint: true,
                         ),
+                      ),
+                    if (_ssh)
+                      MoshFields(
+                        enabled: _mosh,
+                        onEnabled: (v) => setState(() => _mosh = v),
+                        command: _moshCommand,
+                        indirect: (_jumpHostId ?? groupJump?.id ?? _proxyId ?? groupProxy?.id) != null,
                       ),
                     FormSectionTitle(t.formSectionDetails, key: const ValueKey('section-details')),
                     TextFormField(

@@ -661,6 +661,7 @@ class _SessionsPageState extends State<SessionsPage> {
           session: session,
           showKeyBar: widget.showKeyBar,
           onReconnect: () => _open(session.target, replacing: i),
+          onPlainSsh: () => _open(session.target.withoutMosh(), replacing: i),
           onAutoReconnect: (attempt) => _open(session.target, replacing: i, attempt: attempt),
           theme: themeById(prefs.terminalTheme).theme,
           fontSize: prefs.fontSize ?? defaultFontSize,
@@ -731,7 +732,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _openFiles(TerminalSession session) {
     final target = session.target;
-    _showFiles(FileBrowser(session.openSftp), '${target.username}@${target.host}');
+    _showFiles(session.browseFiles(), '${target.username}@${target.host}');
   }
 
   /// The terminal a drag is over, to show where the files will go.
@@ -751,7 +752,7 @@ class _SessionsPageState extends State<SessionsPage> {
       return;
     }
     final target = session.target;
-    final browser = FileBrowser(session.openSftp);
+    final browser = session.browseFiles();
     await browser.start();
     if (!mounted) {
       browser.dispose();

@@ -9,6 +9,8 @@ import 'package:xterm/xterm.dart';
 
 import '../activity.dart';
 import '../local/local_shell.dart';
+import '../mosh/session.dart';
+import '../mosh/start.dart';
 import '../terminal/session_log.dart';
 import '../vault/models.dart' show HostTint;
 import 'autocomplete.dart';
@@ -120,22 +122,29 @@ class TerminalSession extends ChangeNotifier {
 
   SSHClient? _client;
   _Link? _link;
+  MoshSession? _mosh;
+
+  Duration? get silence => state == SessionState.connected ? _mosh?.silence : null;
+
+  Future<SSHClient> Function()? _connectAgain;
 
   /// Where the output is saved, when the user turned logs on.
   SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
 
   /// The session's bytes as text, in the host's charset.
-  Stream<String> _decode(Stream<List<int>> bytes) => switch (target.charset) {
+  Stream<String> _decode(Stream<List<int>> bytes) => switch (_charset) {
     TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
     TerminalCharset.latin1 => bytes.map(latin1.decode),
   };
 
   /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
-  Uint8List _encode(String text) => switch (target.charset) {
+  Uint8List _encode(String text) => switch (_charset) {
     TerminalCharset.utf8 => utf8.encode(text),
     TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
   };
+
+  TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
 
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
@@ -144,6 +153,7 @@ class TerminalSession extends ChangeNotifier {
   Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) async {
     try {
       final link = switch (target.protocol) {
+        ConnectionProtocol.ssh when target.mosh => await _openMosh(connector, promptHostKey),
         ConnectionProtocol.ssh => await _openSsh(connector, promptHostKey),
         ConnectionProtocol.telnet => await _openTelnet(connector, promptHostKey),
         ConnectionProtocol.local => _openLocal(),
@@ -157,8 +167,7 @@ class TerminalSession extends ChangeNotifier {
       _subscriptions.add(
         _decode(link.output).listen((data) {
           terminal.write(data);
-          log?.add(data);
-          _checkPrompt();
+          _wrote(data);
         }),
       );
       terminal.onOutput = (data) {
@@ -177,8 +186,15 @@ class TerminalSession extends ChangeNotifier {
       wasConnected = true;
       notifyListeners();
       final client = _client;
-      if (autocomplete && client != null) unawaited(_loadHistory(client));
-      if (onOsDetected != null && client != null) unawaited(_detectOs(client));
+      final asked = Future.wait([
+        if (autocomplete && client != null) _loadHistory(client),
+        if (onOsDetected != null && client != null) _detectOs(client),
+      ]);
+      if (target.mosh) {
+        unawaited(asked.whenComplete(() => client?.close()));
+      } else {
+        unawaited(asked);
+      }
       final startup = target.startupCommand;
       if (startup != null && startup.trim().isNotEmpty) run(startup);
 
@@ -199,7 +215,12 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
-  Future<_Link> _openSsh(SshConnector connector, HostKeyPrompt promptHostKey) async {
+  void _wrote(String data) {
+    log?.add(data);
+    _checkPrompt();
+  }
+
+  Future<SSHClient> _signIn(SshConnector connector, HostKeyPrompt promptHostKey) async {
     // The banner shows before the shell, as with OpenSSH.
     final client = await connector.connect(
       target,
@@ -212,7 +233,11 @@ class TerminalSession extends ChangeNotifier {
       client.close();
       throw const ConnectException(ConnectProblem.disconnected);
     }
-    _client = client;
+    return client;
+  }
+
+  Future<_Link> _openSsh(SshConnector connector, HostKeyPrompt promptHostKey) async {
+    final client = _client = await _signIn(connector, promptHostKey);
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
       environment: target.environment.isEmpty ? null : target.environment,
@@ -223,6 +248,41 @@ class TerminalSession extends ChangeNotifier {
       resize: shell.resizeTerminal,
       done: shell.done,
       close: shell.close,
+    );
+  }
+
+  static const _moshAnswer = Duration(seconds: 10);
+
+  Future<_Link> _openMosh(SshConnector connector, HostKeyPrompt promptHostKey) async {
+    if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
+    _connectAgain = () => connector.connect(target, promptHostKey: promptHostKey);
+    final client = _client = await _signIn(connector, promptHostKey);
+    final MoshServer server;
+    try {
+      server = await startMoshServer(client, command: target.moshCommand, environment: target.environment);
+    } on MoshStartException catch (e) {
+      client.close();
+      terminal.write(bannerText(e.output));
+      throw ConnectException(switch (e.problem) {
+        MoshStartProblem.missing => ConnectProblem.moshMissing,
+        MoshStartProblem.failed => ConnectProblem.moshFailed,
+      });
+    }
+    final address = (client.socket as DirectSocket).address;
+    final session = _mosh = MoshSession(terminal, address, server, onOutput: _wrote, onSilence: notifyListeners);
+    await Future.any([session.ready, session.done]).timeout(_moshAnswer, onTimeout: () {});
+    if (session.incompatible || !session.answered) {
+      session.close();
+      client.close();
+      throw ConnectException(session.incompatible ? ConnectProblem.moshFailed : ConnectProblem.moshBlocked);
+    }
+    session.resize(terminal.viewWidth, terminal.viewHeight);
+    return _Link(
+      output: const Stream.empty(),
+      write: session.write,
+      resize: (width, height, _, _) => session.resize(width, height),
+      done: session.done,
+      close: session.close,
     );
   }
 
@@ -289,6 +349,13 @@ class TerminalSession extends ChangeNotifier {
       throw const FileProblemException(FileProblem.disconnected);
     }
     return client.sftp();
+  }
+
+  FileBrowser browseFiles() {
+    final connect = _connectAgain;
+    if (connect == null) return FileBrowser(openSftp);
+    SSHClient? own;
+    return FileBrowser(() async => (own = await connect()).sftp(), onClose: () => own?.close());
   }
 
   /// Ctrl from the on-screen key bar: it applies to the next character typed
@@ -411,6 +478,7 @@ class TerminalSession extends ChangeNotifier {
       subscription.cancel();
     }
     _link?.close();
+    _mosh?.close();
     _client?.close();
     _close(null);
   }

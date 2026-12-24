@@ -62,6 +62,8 @@ class HostEntry extends VaultEntry {
     this.charset = TerminalCharset.utf8,
     this.os,
     this.tint,
+    this.mosh = false,
+    this.moshCommand,
   });
 
   static const recordType = 'host';
@@ -121,6 +123,10 @@ class HostEntry extends VaultEntry {
   /// A colour the user gave it, to tell it apart at a glance.
   final HostTint? tint;
 
+  final bool mosh;
+
+  final String? moshCommand;
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
 
@@ -153,6 +159,8 @@ class HostEntry extends VaultEntry {
     'charset': charset.name,
     'os': os?.name,
     'tint': tint?.name,
+    'mosh': mosh,
+    'mosh_command': moshCommand,
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -178,6 +186,8 @@ class HostEntry extends VaultEntry {
     charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
+    mosh: d['mosh'] as bool? ?? false,
+    moshCommand: d['mosh_command'] as String?,
   );
 
   String get label {

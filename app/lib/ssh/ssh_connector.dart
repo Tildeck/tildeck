@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 
 import '../local/local_shell.dart';
+import '../mosh/start.dart' show DirectSocket;
 import 'certificates.dart';
 import 'known_hosts.dart';
 import 'proxy.dart';
@@ -42,6 +43,8 @@ class ConnectionTarget {
     this.localName,
     this.terminalType = defaultTerminalType,
     this.charset = TerminalCharset.utf8,
+    this.mosh = false,
+    this.moshCommand,
   });
 
   /// A local terminal: [host] and [username] are unused.
@@ -93,6 +96,9 @@ class ConnectionTarget {
   final String terminalType;
   final TerminalCharset charset;
 
+  final bool mosh;
+  final String? moshCommand;
+
   String get label {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
     if (protocol == ConnectionProtocol.serial) return port == defaultBaudRate ? host : '$host $port';
@@ -102,7 +108,11 @@ class ConnectionTarget {
   }
 
   /// The same target with another command to run once the shell opens.
-  ConnectionTarget withStartupCommand(String? command) => ConnectionTarget(
+  ConnectionTarget withStartupCommand(String? command) => _copy(command, mosh);
+
+  ConnectionTarget withoutMosh() => _copy(startupCommand, false);
+
+  ConnectionTarget _copy(String? startupCommand, bool mosh) => ConnectionTarget(
     host: host,
     port: port,
     username: username,
@@ -110,7 +120,7 @@ class ConnectionTarget {
     privateKey: privateKey,
     passphrase: passphrase,
     certificate: certificate,
-    startupCommand: command,
+    startupCommand: startupCommand,
     environment: environment,
     hostId: hostId,
     jump: jump,
@@ -121,6 +131,8 @@ class ConnectionTarget {
     localName: localName,
     terminalType: terminalType,
     charset: charset,
+    mosh: mosh,
+    moshCommand: moshCommand,
   );
 }
 
@@ -140,6 +152,18 @@ enum ConnectProblem {
 
   /// A serial port could not open: missing, or in use.
   serialFailed,
+
+  moshIndirect,
+
+  moshMissing,
+  moshFailed,
+
+  moshBlocked;
+
+  bool get isMosh => switch (this) {
+    moshIndirect || moshMissing || moshFailed || moshBlocked => true,
+    _ => false,
+  };
 }
 
 class ConnectException implements Exception {
@@ -288,7 +312,7 @@ class SshConnector {
           ? await via.forwardLocal(target.host, target.port).timeout(timeout)
           : proxy != null
           ? await connectThroughProxy(proxy, target.host, target.port, timeout: timeout)
-          : await SSHSocket.connect(target.host, target.port, timeout: timeout);
+          : await DirectSocket.connect(target.host, target.port, timeout: timeout);
     } on ProxyException catch (e) {
       throw switch (e.problem) {
         ProxyProblem.unreachable => ConnectException(ConnectProblem.unreachable, e.detail, proxy!.label),
