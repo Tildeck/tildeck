@@ -36,6 +36,7 @@ class DocumentStore extends FileStore {
     path: path,
     isDirectory: document['folder'] == true,
     isLink: false,
+    isSpecial: document['foreign'] == true,
     size: document['size'] as int?,
     modified: switch (document['modified']) {
       final int at => DateTime.fromMillisecondsSinceEpoch(at),
@@ -259,5 +260,50 @@ class DocumentStore extends FileStore {
   @override
   Future<void> discard(Draft draft) async {
     if (!draft.inPlace && _uris.containsKey(draft.path)) await removeFile(draft.path);
+  }
+}
+
+class PhoneDownloads extends DocumentStore {
+  PhoneDownloads._(String root) : super._({'/': root});
+
+  static const label = 'Download';
+
+  static Future<bool> get available async => await DocumentStore._call<String>('downloads') != null;
+
+  static Future<PhoneDownloads?> open() async => switch (await DocumentStore._call<String>('downloads')) {
+    final root? => PhoneDownloads._(root),
+    null => null,
+  };
+
+  @override
+  String safeName(String name) {
+    final safe = super.safeName(name);
+    return safe.startsWith('.') ? '_$safe' : safe;
+  }
+
+  @override
+  Future<String?> _find(String path) async {
+    final known = _uris[path];
+    if (known != null) return known;
+    final folder = path == '/' ? null : await _find(parentOf(path));
+    if (folder == null) return null;
+    final found = await DocumentStore._call<Map<Object?, Object?>>('find', {
+      'folder': folder,
+      'name': path.substring(path.lastIndexOf('/') + 1),
+    });
+    if (found != null) _uris[path] = found['uri']! as String;
+    return _uris[path];
+  }
+
+  @override
+  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+    final path = await super.commit(draft, length, replace: replace);
+    final uri = _uris[path]!;
+    final name = await DocumentStore.nameOf(uri);
+    if (name == null || path.endsWith('/$name')) return path;
+    _uris.remove(path);
+    final given = joinRemote(parentOf(path), name);
+    _uris[given] = uri;
+    return given;
   }
 }

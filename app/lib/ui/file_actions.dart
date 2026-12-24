@@ -161,7 +161,7 @@ class FileActions {
     if (done.length > 1) return say(t.filesSavedTo(done.length, done.first.toLabel));
     final one = done.single;
     say(
-      t.fileSaved(platform.isAndroid ? '${one.toLabel}/${one.name}' : one.result!),
+      t.fileSaved(platform.isAndroid ? '${one.toLabel}${one.result}' : one.result!),
       action: one.entry.isDirectory
           ? platform.hasLocalFiles
                 ? SnackBarAction(label: t.showInFolder, onPressed: () => platform.showLocal(one.result!))

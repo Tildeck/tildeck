@@ -6,14 +6,22 @@ import '../settings/device_settings.dart';
 import '../theme.dart';
 import 'file_texts.dart';
 
-class FileSettings extends StatelessWidget {
+class FileSettings extends StatefulWidget {
   const FileSettings({super.key, required this.device, required this.onChanged, this.platform = const FilesPlatform()});
 
   final DeviceSettings device;
   final ValueChanged<DeviceSettings> onChanged;
   final FilesPlatform platform;
 
+  @override
+  State<FileSettings> createState() => _FileSettingsState();
+}
+
+class _FileSettingsState extends State<FileSettings> {
+  late final Future<bool> _asks = widget.platform.asksForDownloadFolder();
+
   Future<void> _choose() async {
+    final FileSettings(:device, :onChanged, :platform) = widget;
     final folder = await platform.chooseDownloadFolder(from: device.downloadFolder);
     if (folder == null) return;
     onChanged(device.copyWith(downloadFolder: () => folder.address, downloadFolderName: () => folder.name));
@@ -21,6 +29,7 @@ class FileSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final FileSettings(:device, :onChanged, :platform) = widget;
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final programs = device.openWith.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
@@ -55,7 +64,11 @@ class FileSettings extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: device.downloadFolder == null
-                        ? Text(platform.isAndroid ? t.downloadFolderAsk : t.downloadFolderSystem)
+                        ? FutureBuilder(
+                            future: _asks,
+                            builder: (_, asks) =>
+                                Text(asks.data == true ? t.downloadFolderAsk : t.downloadFolderSystem),
+                          )
                         : Text(
                             device.downloadFolderName ?? device.downloadFolder!,
                             key: const ValueKey('downloadFolder'),

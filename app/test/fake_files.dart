@@ -359,6 +359,11 @@ class FakeFilesPlatform extends FilesPlatform {
   Future<DownloadPlace?> downloadPlace(DeviceSettingsStore settings, {bool choose = false}) async =>
       (store: downloads, folder: choose ? '/me/elsewhere' : '/me', label: choose ? '/me/elsewhere' : '/me');
 
+  bool asks = false;
+
+  @override
+  Future<bool> asksForDownloadFolder() async => asks;
+
   @override
   Future<({String address, String name})?> chooseDownloadFolder({String? from}) async =>
       (address: '/me/elsewhere', name: '/me/elsewhere');

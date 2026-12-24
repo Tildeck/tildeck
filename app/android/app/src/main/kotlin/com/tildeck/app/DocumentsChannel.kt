@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.OsConstants
 import androidx.activity.ComponentActivity
@@ -25,6 +27,7 @@ import java.io.OutputStream
 
 class DocumentsChannel(private val activity: ComponentActivity, messenger: BinaryMessenger) {
     private val resolver = activity.contentResolver
+    private val downloads = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) PhoneDownloads(resolver) else null
     private val open = HashMap<Int, Closeable>()
     private var lastId = 0
     private var pending: MethodChannel.Result? = null
@@ -92,15 +95,23 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
 
     private fun handle(call: MethodCall): Any? {
         fun uri(name: String = "uri"): Uri = Uri.parse(call.argument<String>(name)!!)
+        fun name() = call.argument<String>("name")!!
         fun offset() = call.argument<Number>("offset")!!.toLong()
         return when (call.method) {
             "canUse" -> canUse(uri())
             "list" -> children(uri())
-            "info" -> describe(uri())
-            "create" -> create(uri("folder"), call.argument<String>("name")!!, call.argument<Boolean>("isFolder")!!)
-            "rename" -> (DocumentsContract.renameDocument(resolver, uri(), call.argument<String>("name")!!) ?: uri()).toString()
+            "downloads" -> downloads?.root()
+            "find" -> downloads!!.find(uri("folder"), name())
+            "info" -> inDownloads(uri()).let { if (it == null) describe(uri()) else it.describe(uri()) }
+            "create" -> {
+                val folder = uri("folder")
+                val isFolder = call.argument<Boolean>("isFolder")!!
+                inDownloads(folder)?.create(folder, name(), isFolder) ?: create(folder, name(), isFolder)
+            }
+            "rename" -> inDownloads(uri())?.rename(uri(), name())
+                ?: (DocumentsContract.renameDocument(resolver, uri(), name()) ?: uri()).toString()
             "delete" -> {
-                DocumentsContract.deleteDocument(resolver, uri())
+                inDownloads(uri())?.delete(uri()) ?: DocumentsContract.deleteDocument(resolver, uri())
                 null
             }
             "openRead" -> keep(openRead(uri(), offset()))
@@ -114,11 +125,15 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
                 open.remove(call.argument<Int>("id")!!)?.close()
                 null
             }
-            "view" -> show(Intent(Intent.ACTION_VIEW).setDataAndType(uri(), resolver.getType(uri())))
+            "view" -> show(Intent(Intent.ACTION_VIEW).setDataAndType(uri(), typeOf(uri())))
             "share" -> share(uri())
             else -> throw UnsupportedOperationException(call.method)
         }
     }
+
+    private fun inDownloads(uri: Uri): PhoneDownloads? = downloads?.takeIf { uri.authority == MediaStore.AUTHORITY }
+
+    private fun typeOf(uri: Uri): String? = inDownloads(uri)?.typeOf(uri) ?: resolver.getType(uri)
 
     private fun keep(stream: Closeable): Int {
         open[++lastId] = stream
@@ -214,7 +229,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
 
     private fun share(uri: Uri): Boolean {
         val send = Intent(Intent.ACTION_SEND)
-            .setType(resolver.getType(uri) ?: "application/octet-stream")
+            .setType(typeOf(uri) ?: "application/octet-stream")
             .putExtra(Intent.EXTRA_STREAM, uri)
         send.clipData = ClipData.newRawUri(null, uri)
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
