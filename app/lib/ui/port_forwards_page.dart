@@ -194,6 +194,7 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
         final rules = _vault.forwards;
         return endsSelectionFirst(
           besideEditor(
+            closed: !_vault.isUnlocked,
             Scaffold(
               appBar: _bar(t, noHost: noHost),
               body: rules.isEmpty

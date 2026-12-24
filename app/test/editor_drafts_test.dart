@@ -11,6 +11,7 @@ import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 typedef _Form = ({
   String name,
@@ -127,6 +128,95 @@ void main() {
       expect(form.saved(vault), isEmpty);
     });
   }
+
+  testWidgets('an unfinished draft keeps what another device changed until it is opened again', (tester) async {
+    tester.window(desktopWindow);
+    const saved = SnippetEntry(id: 's', name: 'Disk', command: 'df');
+    final password = testSecret();
+    final vault = (await tester.runAsync(() => newVault([saved], password: password)))!;
+    await tester.pumpWidget(localized(SnippetsPage(vault: vault)));
+    await tester.pumpAndSettle();
+    await tester.tapKey('snippet-Disk');
+    await tester.type('snippetName', '');
+    vault.lock();
+    await tester.pumpWidget(localized(const Scaffold()));
+    await tester.untilUnlocked(vault, password);
+    await tester.runAsync(() => vault.put(saved.copyWith(folder: 'Work')));
+    await tester.pumpWidget(localized(SnippetsPage(vault: vault)));
+    await tester.pumpAndSettle();
+    expect(textIn(tester, 'snippetName'), '', reason: 'the unfinished draft is back');
+    await tester.type('snippetName', 'Disk use');
+    await tester.tapKey('saveSnippet');
+    final now = vault.snippets.single;
+    expect((now.name, now.folder), ('Disk use', 'Work'));
+  });
+
+  testWidgets('a password typed beside the list leaves the screen while the vault is locked', (tester) async {
+    tester.window(desktopWindow);
+    final password = testSecret(), typed = testSecret();
+    final vault = (await tester.runAsync(() => newVault([], password: password)))!;
+    await tester.pumpWidget(localized(IdentitiesPage(vault: vault)));
+    await tester.pumpAndSettle();
+    await tester.tapKey('addIdentity');
+    await tester.type('identityPassword', typed);
+    vault.lock();
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsNothing, reason: 'nothing of the vault stays readable in memory');
+    await tester.untilUnlocked(vault, password);
+    expect(textIn(tester, 'identityPassword') == typed, isTrue);
+    expect(vault.identities, isEmpty);
+  });
+
+  testWidgets('a copied rule changed beside the list is as it was left after a lock', (tester) async {
+    tester.window(desktopWindow);
+    final password = testSecret();
+    const rule = PortForwardEntry(id: 'r', name: 'Db', hostId: 'web', bindPort: 9000, destHost: 'db', destPort: 1);
+    final vault = (await tester.runAsync(() => newVault([sampleHost('web'), rule], password: password)))!;
+    await tester.pumpWidget(localized(forms.last.page(vault)));
+    await tester.pumpAndSettle();
+    await tester.tapKey('forwardMenu-Db');
+    await tester.tapKey('duplicateForward');
+    await tester.type('forwardName', 'Copy');
+    vault.lock();
+    await tester.pumpAndSettle();
+    await tester.untilUnlocked(vault, password);
+    expect(textIn(tester, 'forwardName'), 'Copy');
+    await tester.tapKey('saveForward');
+    expect(vault.forwards.map((rule) => rule.name), ['Copy', 'Db']);
+  });
+
+  testWidgets('a key that is still being made can be left without a question', (tester) async {
+    tester.window(desktopWindow);
+    final vault = await tester.vaultWith([]);
+    await tester.pumpWidget(localized(const Scaffold()));
+    showKeyGenerator(tester.element(find.byType(Scaffold)), vault).ignore();
+    await tester.pumpAndSettle();
+    await tester.type('keyName', 'Laptop');
+    await tester.tap(find.text('ECDSA'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('generate'));
+    await tester.pump();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.until(() => vault.keys.isNotEmpty, 'the key');
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('choosing another kind of proxy counts as a change when the form closes', (tester) async {
+    tester.window(desktopWindow);
+    const proxy = ProxyEntry(id: 'p', name: 'Office', host: 'proxy.test', port: 1080);
+    final vault = await tester.vaultWith([proxy]);
+    await tester.pumpWidget(localized(const Scaffold()));
+    showProxyEditor(tester.element(find.byType(Scaffold)), vault, proxy: proxy).ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('HTTP'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(byKey('keepEditing'), findsOneWidget);
+  });
 
   for (final (name, field, open) in <(String, String, Future<Object?> Function(BuildContext, Vault))>[
     ('an imported key', 'keyPem', showKeyEditor),

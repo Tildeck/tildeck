@@ -109,7 +109,9 @@ class _ProxyEditorState extends State<_ProxyEditor> {
   late final _typedIn = [_name, _host, _port, _username, _password];
   late final List<String> _opened;
 
-  bool _hasTyped() => !listEquals(_opened, [for (final text in _typedIn) text.text]);
+  bool _hasTyped() =>
+      _kind != (widget.proxy?.kind ?? ProxyKind.socks5) ||
+      !listEquals(_opened, [for (final text in _typedIn) text.text]);
 
   @override
   void initState() {
