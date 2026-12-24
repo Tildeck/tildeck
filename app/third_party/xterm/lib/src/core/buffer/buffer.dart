@@ -110,7 +110,10 @@ class Buffer {
     codePoint = charset.translate(codePoint);
 
     final cellWidth = unicodeV11.wcwidth(codePoint);
-    if (_cursorX >= terminal.viewWidth) {
+    final splitsWideChar = cellWidth == 2 &&
+        _cursorX == terminal.viewWidth - 1 &&
+        terminal.viewWidth > 1;
+    if (_cursorX >= terminal.viewWidth || splitsWideChar) {
       index();
       setCursorX(0);
       if (terminal.autoWrapMode) {
@@ -182,15 +185,14 @@ class Buffer {
   /// Erases the line from the cursor to the end of the line, including the
   /// cursor position.
   void eraseLineFromCursor() {
-    currentLine.isWrapped = false;
+    if (_cursorX == 0) currentLine.isWrapped = false;
     currentLine.eraseRange(_cursorX, viewWidth, terminal.cursor);
   }
 
   /// Erases the line from the start of the line to the cursor, including the
   /// cursor.
   void eraseLineToCursor() {
-    currentLine.isWrapped = false;
-    currentLine.eraseRange(0, _cursorX, terminal.cursor);
+    currentLine.eraseRange(0, _cursorX + 1, terminal.cursor);
   }
 
   /// Erases the line at the current cursor position.
@@ -369,6 +371,26 @@ class Buffer {
     }
 
     lines.trimStart(scrollBack);
+  }
+
+  /// Clears everything but the line the cursor is on, which moves to the top.
+  void clearAroundCursor() {
+    var first = absoluteCursorY;
+    while (first > 0 && lines[first].isWrapped) {
+      first--;
+    }
+    var last = absoluteCursorY;
+    while (last + 1 < height && lines[last + 1].isWrapped) {
+      last++;
+    }
+    if (last - first >= viewHeight) return clearScrollback();
+    final cursorRow = absoluteCursorY - first;
+    final kept = [for (var i = first; i <= last; i++) lines[i]];
+    while (kept.length < viewHeight) {
+      kept.add(_newEmptyLine());
+    }
+    lines.replaceWith(kept);
+    _cursorY = cursorRow;
   }
 
   /// Clears the viewport and scrollback buffer. Then fill with empty lines.
@@ -558,7 +580,7 @@ class Buffer {
   String getText([BufferRange? range]) {
     range ??= BufferRangeLine(
       CellOffset(0, 0),
-      CellOffset(viewWidth - 1, height - 1),
+      CellOffset(viewWidth, height - 1),
     );
 
     range = range.normalized;

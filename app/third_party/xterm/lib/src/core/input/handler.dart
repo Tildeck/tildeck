@@ -116,7 +116,7 @@ class KeytabInputHandler implements TerminalInputHandler {
       alt: event.alt,
       shift: event.shift,
       newLineMode: event.state.lineFeedMode,
-      appCursorKeys: event.state.appKeypadMode,
+      appCursorKeys: event.state.cursorKeysMode,
       appKeyPad: event.state.appKeypadMode,
       appScreen: event.altBuffer,
       macos: event.platform == TerminalTargetPlatform.macos,
@@ -177,7 +177,16 @@ class CtrlInputHandler implements TerminalInputHandler {
       return String.fromCharCode(input);
     }
 
-    return null;
+    return switch (key) {
+      TerminalKey.digit2 => '\x00',
+      TerminalKey.bracketLeft || TerminalKey.digit3 => '\x1b',
+      TerminalKey.backslash || TerminalKey.digit4 => '\x1c',
+      TerminalKey.bracketRight || TerminalKey.digit5 => '\x1d',
+      TerminalKey.digit6 => '\x1e',
+      TerminalKey.slash || TerminalKey.minus || TerminalKey.digit7 => '\x1f',
+      TerminalKey.digit8 => '\x7f',
+      _ => null,
+    };
   }
 }
 
@@ -188,7 +197,7 @@ class AltInputHandler implements TerminalInputHandler {
 
   @override
   String? call(TerminalKeyboardEvent event) {
-    if (!event.alt || event.ctrl || event.shift) {
+    if (!event.alt || event.ctrl) {
       return null;
     }
 
@@ -200,11 +209,36 @@ class AltInputHandler implements TerminalInputHandler {
 
     if (key.index >= TerminalKey.keyA.index &&
         key.index <= TerminalKey.keyZ.index) {
-      final charCode = key.index - TerminalKey.keyA.index + 65;
+      final charCode =
+          key.index - TerminalKey.keyA.index + (event.shift ? 65 : 97);
       final input = [0x1b, charCode];
       return String.fromCharCodes(input);
     }
 
-    return null;
+    if (event.shift) return null;
+
+    if (key == TerminalKey.digit0) return '\x1b0';
+    if (key.index >= TerminalKey.digit1.index &&
+        key.index <= TerminalKey.digit9.index) {
+      return '\x1b${key.index - TerminalKey.digit1.index + 1}';
+    }
+
+    final symbol = _altSymbols[key];
+    return symbol == null ? null : '\x1b$symbol';
   }
 }
+
+const _altSymbols = {
+  TerminalKey.space: ' ',
+  TerminalKey.minus: '-',
+  TerminalKey.equal: '=',
+  TerminalKey.bracketLeft: '[',
+  TerminalKey.bracketRight: ']',
+  TerminalKey.backslash: '\\',
+  TerminalKey.semicolon: ';',
+  TerminalKey.quote: "'",
+  TerminalKey.backquote: '`',
+  TerminalKey.comma: ',',
+  TerminalKey.period: '.',
+  TerminalKey.slash: '/',
+};

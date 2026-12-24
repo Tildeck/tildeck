@@ -37,7 +37,7 @@ key Return-Shift+NewLine : "\r\n"
 
 key Return+Shift         : "\EOM"
 
-key Backspace  +Alt : "\x17"
+key Backspace  +Alt : "\E\x7f"
 
 # Backspace and Delete codes are preserving CTRL-H.
 #
@@ -72,25 +72,15 @@ key Down  -Shift-AnyMod+Ansi-AppCuKeys : "\E[B"
 key Right -Shift-AnyMod+Ansi-AppCuKeys : "\E[C"
 key Left  -Shift-AnyMod+Ansi-AppCuKeys : "\E[D"
 
-key Up    -Shift+AnyMod+Ansi           : "\E[1;5A"
-key Down  -Shift+AnyMod+Ansi           : "\E[1;5B"
-
-# Right / Left with Control
-key Right -Shift-Alt+Control+Ansi      : "\E[1;5C"
-key Left  -Shift-Alt+Control+Ansi      : "\E[1;5D"
-
-# Right / Left with Alt not on a Mac
-key Right -Shift+Alt-Control+Ansi-Mac  : "\E[1;5C"
-key Left  -Shift+Alt-Control+Ansi-Mac  : "\E[1;5D"
+key Up    +AnyMod+Ansi                 : "\E[1;*A"
+key Down  +AnyMod+Ansi                 : "\E[1;*B"
 
 # Right / Left with Alt on a Mac
 key Right -Shift+Alt-Control+Ansi+Mac  : "\Ef"
 key Left  -Shift+Alt-Control+Ansi+Mac  : "\Eb"
 
-key Up    +Shift+AppScreen             : "\E[1;*A"
-key Down  +Shift+AppScreen             : "\E[1;*B"
-key Left  +Shift+AppScreen             : "\E[1;*D"
-key Right +Shift+AppScreen             : "\E[1;*C"
+key Right +AnyMod+Ansi                 : "\E[1;*C"
+key Left  +AnyMod+Ansi                 : "\E[1;*D"
 
 # Keypad keys with NumLock ON
 # (see https://web.archive.org/web/20070807181942/http://www.nw.com/nw/WWW/products/wizcon/vt100.html
@@ -159,10 +149,10 @@ key Delete      -AnyMod  : "\E[3~"
 key Insert      +AnyMod  : "\E[2;*~"
 key Delete      +AnyMod  : "\E[3;*~"
 
-key PgUp -Shift-AnyMod  : "\E[5~"
-key PgDown  -Shift-AnyMod  : "\E[6~"
-key PgUp -Shift+AnyMod  : "\E[5;*~"
-key PgDown  -Shift+AnyMod  : "\E[6;*~"
+key PgUp   -AnyMod  : "\E[5~"
+key PgDown -AnyMod  : "\E[6~"
+key PgUp   +AnyMod  : "\E[5;*~"
+key PgDown +AnyMod  : "\E[6;*~"
 
 # Function keys
 key F1  -AnyMod  : "\EOP"
@@ -178,10 +168,10 @@ key F10 -AnyMod  : "\E[21~"
 key F11 -AnyMod  : "\E[23~"
 key F12 -AnyMod  : "\E[24~"
 
-key F1  +AnyMod  : "\EO*P"
-key F2  +AnyMod  : "\EO*Q"
-key F3  +AnyMod  : "\EO*R"
-key F4  +AnyMod  : "\EO*S"
+key F1  +AnyMod  : "\E[1;*P"
+key F2  +AnyMod  : "\E[1;*Q"
+key F3  +AnyMod  : "\E[1;*R"
+key F4  +AnyMod  : "\E[1;*S"
 key F5  +AnyMod  : "\E[15;*~"
 key F6  +AnyMod  : "\E[17;*~"
 key F7  +AnyMod  : "\E[18;*~"
@@ -195,15 +185,6 @@ key F12 +AnyMod  : "\E[24;*~"
 
 key Space +Control : "\x00"
 
-# Some keys are used by konsole to cause operations.
-# The scroll* operations refer to the history buffer.
-
-key Up    +Shift-AppScreen  : scrollLineUp
-key PgUp  +Shift-AppScreen  : scrollPageUp
-key Home  +Shift-AppScreen  : scrollUpToTop
-key Down  +Shift-AppScreen  : scrollLineDown
-key PgDown  +Shift-AppScreen  : scrollPageDown
-key End   +Shift-AppScreen  : scrollDownToBottom
 ''';
 
 void main() {

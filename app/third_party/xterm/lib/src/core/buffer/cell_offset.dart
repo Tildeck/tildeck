@@ -7,6 +7,8 @@ class CellOffset {
 
   const CellOffset(this.x, this.y);
 
+  CellOffset moveRight() => CellOffset(x + 1, y);
+
   bool isEqual(CellOffset other) {
     return other.x == x && other.y == y;
   }
