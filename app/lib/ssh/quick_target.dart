@@ -7,6 +7,8 @@ class QuickTarget {
   final bool telnet;
   final bool isCommand;
 
+  bool get mayBeSearch => !isCommand && username.isEmpty && port == null;
+
   int get portOrUsual => port ?? (telnet ? 23 : 22);
 
   String get label {

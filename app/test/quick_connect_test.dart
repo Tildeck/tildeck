@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -31,6 +32,46 @@ void main() {
     expect(vault.hosts, hasLength(1), reason: 'nothing is saved without asking');
   });
 
+  testWidgets('a saved host that the typed text may mean comes before a new address', (tester) async {
+    final vault = await tester.vaultWith([
+      sampleHost('db', name: 'db.prod'),
+      sampleHost('box').copyWith(name: 'Box', host: '10.0.0.5', port: 2222),
+    ]);
+    final opened = await tester.showHosts(vault);
+    for (final (text, id) in [('db.prod', 'db'), ('db.exam', 'db'), ('10.0.0.5', 'box')]) {
+      await tester.type('hostSearch', text);
+      expect(byKey('quickTarget'), findsOneWidget, reason: 'the address itself stays offered');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(opened.last.hostId, id, reason: text);
+    }
+  });
+
+  testWidgets('arrows move over the found hosts, in sight, and Enter opens the marked one', (tester) async {
+    final vault = await tester.vaultWith([for (var i = 10; i < 40; i++) sampleHost('web$i')]);
+    final opened = await tester.showHosts(vault);
+    Future<void> press(LogicalKeyboardKey key, int times) async {
+      for (var i = 0; i < times; i++) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        await tester.pump();
+      }
+    }
+
+    await tester.type('hostSearch', 'web');
+    await press(LogicalKeyboardKey.arrowDown, 27);
+    await press(LogicalKeyboardKey.arrowUp, 2);
+    expect(byKey('host-web35').hitTestable(), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(opened.single.hostId, 'web35');
+
+    await tester.type('hostSearch', 'web1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(opened.last.hostId, 'web10', reason: 'typing marks the first again');
+  });
+
   testWidgets('an address that is already saved connects with its saved sign-in', (tester) async {
     final vault = await tester.vaultWith([sampleHost('web')]);
     final opened = await tester.showHosts(vault);
@@ -39,15 +80,22 @@ void main() {
     expect(opened.single.hostId, 'web');
   });
 
-  testWidgets('the command palette offers the typed address first', (tester) async {
+  testWidgets('the command palette offers a typed command first, and after the saved host that a name may mean', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([sampleHost('db', name: 'db.prod')]);
     QuickTarget? chosen;
+    var saved = 0;
     await tester.pumpWidget(
       localized(
         Builder(
           builder: (context) => TextButton(
-            onPressed: () => showCommandPalette(context, [
-              PaletteItem(icon: Icons.dns, title: 'web', kind: 'Connect', run: () {}),
-            ], quick: (query) => quickConnectItem(AppLocalizations.of(context), query, (target) => chosen = target)),
+            onPressed: () => showCommandPalette(
+              context,
+              [PaletteItem(icon: Icons.dns, title: 'db.prod', kind: 'Connect', run: () => saved++)],
+              quick: (query) =>
+                  quickConnectItem(AppLocalizations.of(context), vault, query, (target) => chosen = target),
+            ),
             child: const Text('open'),
           ),
         ),
@@ -59,6 +107,14 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect((chosen?.host, chosen?.port, chosen?.telnet), ('10.0.0.2', 2023, true));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.type('paletteQuery', 'db.prod');
+    expect(find.text('Connect to db.prod'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((saved, chosen?.host), (1, '10.0.0.2'));
   });
 
   group('the quick connect form', () {
@@ -96,6 +152,14 @@ void main() {
       await tester.tapKey('connect');
       expect((opened.single.username, opened.single.password), ('root', ''));
       expect(opened.single.jump?.host, 'jump.example.com');
+    });
+
+    testWidgets('offers the saved hosts that match while an address is typed', (tester) async {
+      final opened = await show(tester, [sampleHost('web', name: 'Shop'), sampleHost('db')]);
+      await tester.type('host', 'root@web.exam');
+      expect(byKey('savedMatch-db'), findsNothing);
+      await tester.tapKey('savedMatch-web');
+      expect(opened.single.hostId, 'web');
     });
 
     testWidgets('uses a saved key or an identity', (tester) async {

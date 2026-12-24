@@ -14,7 +14,12 @@ void main() {
   final wifi = LocalNetwork(interface: 'Wi-Fi', address: InternetAddress('192.168.1.20'));
   final lab = LocalNetwork(interface: 'Ethernet', address: InternetAddress('10.0.5.4'));
 
-  Future<List<FakeSearch>> open(WidgetTester tester, Vault vault, List<LocalNetwork> networks) async {
+  Future<List<FakeSearch>> open(
+    WidgetTester tester,
+    Vault vault,
+    List<LocalNetwork> networks, {
+    ValueChanged<HostEntry>? onConnect,
+  }) async {
     tester.window(const Size(360, 900));
     final searches = <FakeSearch>[];
     await tester.pumpWidget(
@@ -25,6 +30,7 @@ void main() {
               MaterialPageRoute<void>(
                 builder: (_) => DiscoveryPage(
                   vault: vault,
+                  onConnect: onConnect,
                   findNetworks: () async => networks,
                   searchIn: (network) {
                     searches.add(FakeSearch(network));
@@ -66,6 +72,26 @@ void main() {
     expect((added.name, added.host, added.port, added.username), ('nas', '192.168.1.7', 22, 'admin'));
     expect(added.group, 'Home');
     expect(byKey('discoverStart'), findsNothing);
+  });
+
+  testWidgets('from a new connection, a found device is connected to at once and nothing is saved', (tester) async {
+    const saved = HostEntry(id: 'saved', name: 'Router', host: '192.168.1.1', port: 2222, username: 'root');
+    final vault = await tester.vaultWith([saved]);
+    final chosen = <HostEntry>[];
+    Future<void> connect(String id) async {
+      final searches = await open(tester, vault, [wifi], onConnect: chosen.add);
+      await tester.tapKey('discoverStart');
+      searches.single.find([nas, router], names: {'192.168.1.7': 'nas'}, done: 253);
+      await tester.pumpAndSettle();
+      await tester.tapKey('connect-$id');
+    }
+
+    await connect('192.168.1.7:22');
+    expect((chosen.last.name, chosen.last.host, chosen.last.port), ('nas', '192.168.1.7', 22));
+    expect(byKey('discoverStart'), findsNothing);
+    await connect('192.168.1.1:2222');
+    expect(chosen.last.id, 'saved');
+    expect(vault.hosts, hasLength(1));
   });
 
   testWidgets('the search can be stopped, and leaving the page stops it', (tester) async {

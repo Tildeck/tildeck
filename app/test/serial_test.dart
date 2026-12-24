@@ -9,9 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/serial.dart';
+import 'package:tildeck/ssh/serial_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/connect_form.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -26,8 +28,10 @@ class FakeLine {
   final done = Completer<void>();
   String? port;
   int? baudRate;
+  SerialSettings? settings;
 
-  SerialLine open(String port, int baudRate) {
+  SerialLine open(String port, int baudRate, SerialSettings settings) {
+    this.settings = settings;
     this.port = port;
     this.baudRate = baudRate;
     return SerialLine(
@@ -57,6 +61,19 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> choose(WidgetTester tester, {String? open, required String field, required String option}) async {
+  if (open != null) {
+    await tester.ensureVisible(find.byKey(ValueKey(open)));
+    await tester.tap(find.byKey(ValueKey(open)));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(find.byKey(ValueKey(field)));
+  await tester.tap(find.byKey(ValueKey(field)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   const target = ConnectionTarget(host: 'COM3', port: 9600, username: '', protocol: ConnectionProtocol.serial);
   final connector = SshConnector(knownHosts: MemoryKnownHosts());
@@ -82,6 +99,61 @@ void main() {
     expect(session.problem, isNull, reason: 'closed on purpose is not a drop');
   });
 
+  ByteData portSetUp(SerialSettings settings) {
+    final dcb = ByteData(28);
+    settings.writeTo(dcb, 9600);
+    return dcb;
+  }
+
+  test('a port is set up with 8N1 and no flow control unless the host says otherwise', () {
+    final usual = portSetUp(SerialSettings.usual);
+    expect(usual.getUint32(4, Endian.little), 9600);
+    expect(usual.getUint32(8, Endian.little), 0x1011);
+    expect([usual.getUint8(18), usual.getUint8(19), usual.getUint8(20)], [8, 0, 0]);
+
+    final modbus = portSetUp(
+      const SerialSettings(dataBits: 7, parity: SerialParity.even, stopBits: SerialStopBits.two),
+    );
+    expect(modbus.getUint32(8, Endian.little), 0x1013);
+    expect([modbus.getUint8(18), modbus.getUint8(19), modbus.getUint8(20)], [7, 2, 2]);
+
+    expect(portSetUp(const SerialSettings(flow: SerialFlow.hardware)).getUint32(8, Endian.little), 0x2015);
+    final software = portSetUp(const SerialSettings(flow: SerialFlow.software));
+    expect(software.getUint32(8, Endian.little), 0x1311);
+    expect([software.getUint8(21), software.getUint8(22)], [0x11, 0x13]);
+  });
+
+  test('stop bits follow the data bits, as serial chips allow', () {
+    const two = SerialSettings(stopBits: SerialStopBits.two);
+    expect(two.copyWith(dataBits: 5).label, '5N1.5');
+    expect(two.copyWith(dataBits: 5).copyWith(dataBits: 7).label, '7N2');
+    expect(two.copyWith(parity: SerialParity.even).label, '8E2');
+  });
+
+  test('line settings are kept with the host, and a host saved before they existed opens as 8N1', () {
+    const settings = SerialSettings(dataBits: 7, parity: SerialParity.odd, flow: SerialFlow.hardware);
+    const plain = HostEntry(
+      id: 'h',
+      name: 'Switch',
+      host: 'COM3',
+      port: 9600,
+      username: '',
+      protocol: ConnectionProtocol.serial,
+    );
+    expect(plain.dataJson().containsKey('serial'), isFalse);
+    expect(HostEntry.fromJson('h', plain.dataJson().cast()).serial, SerialSettings.usual);
+    final set = HostEntry.fromJson('h', {...plain.dataJson(), 'serial': settings.toJson()});
+    expect(set.serial, settings);
+    expect(set.copyWith(name: 'Core').serial, settings);
+    expect(
+      HostEntry.fromJson('h', {
+        ...plain.dataJson(),
+        'serial': {'data_bits': 9, 'parity': 'later', 'stop_bits': 3},
+      }).serial,
+      SerialSettings.usual,
+    );
+  });
+
   test('a device that goes away is a drop, and a port that will not open says so', () async {
     final line = FakeLine();
     final session = TerminalSession(target, openSerial: line.open);
@@ -93,7 +165,7 @@ void main() {
 
     final failing = TerminalSession(
       target,
-      openSerial: (_, _) => throw const ConnectException(ConnectProblem.serialFailed),
+      openSerial: (_, _, _) => throw const ConnectException(ConnectProblem.serialFailed),
     );
     await failing.start(connector, _noPrompt);
     expect(failing.problem, ConnectProblem.serialFailed);
@@ -161,6 +233,10 @@ void main() {
     expect(find.byKey(const ValueKey('serialPorts')), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('host')), 'COM3');
+    await choose(tester, open: 'part-serialLine', field: 'parity', option: 'Even');
+    await choose(tester, field: 'dataBits', option: '7');
+    await choose(tester, field: 'flowControl', option: 'RTS/CTS (hardware)');
+    expect(find.text('7E1 · RTS/CTS (hardware)'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('saveHost')));
     await tester.tap(find.byKey(const ValueKey('saveHost')));
     await waitFor(tester, () => vault.hosts.length == 2);
@@ -185,5 +261,56 @@ void main() {
       (connect.protocol, connect.host, connect.port, connect.jump),
       (ConnectionProtocol.serial, 'COM3', 115200, null),
     );
+    expect(connect.serial, const SerialSettings(dataBits: 7, parity: SerialParity.even, flow: SerialFlow.hardware));
+    final line = FakeLine();
+    final session = TerminalSession(connect, openSerial: line.open);
+    unawaited(session.start(connector, _noPrompt));
+    await tester.pump();
+    expect(line.settings, connect.serial);
+    session.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('a serial line opens from quick connect without saving a host', (tester) async {
+    serialSupported = true;
+    addTearDown(() => serialSupported = Platform.isWindows);
+    final dir = Directory.systemTemp.createTempSync('tildeck-serial-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final vault = (await tester.runAsync(() async {
+      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await v.load();
+      await v.create(testSecret());
+      return v;
+    }))!;
+    final opened = <ConnectionTarget>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ConnectForm(vault: vault, onConnect: opened.add),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Serial'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('password')), findsNothing);
+    expect(find.byKey(const ValueKey('quickRoute')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('host')), 'COM4');
+    await tester.enterText(find.byKey(const ValueKey('port')), '9600');
+    await choose(tester, open: 'part-serialLine', field: 'stopBits-8', option: '2');
+    await tester.ensureVisible(find.byKey(const ValueKey('connect')));
+    await tester.tap(find.byKey(const ValueKey('connect')));
+    await tester.pumpAndSettle();
+    final target = opened.single;
+    expect((target.protocol, target.host, target.port), (ConnectionProtocol.serial, 'COM4', 9600));
+    expect(target.serial, const SerialSettings(stopBits: SerialStopBits.two));
+    expect(vault.hosts, isEmpty);
   });
 }

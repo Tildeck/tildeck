@@ -7,7 +7,14 @@ import '../theme.dart';
 /// One thing the palette can do: open a tab, connect to a host, go to a
 /// section, or run an action.
 class PaletteItem {
-  const PaletteItem({required this.icon, required this.title, required this.kind, this.detail, required this.run});
+  const PaletteItem({
+    required this.icon,
+    required this.title,
+    required this.kind,
+    this.detail,
+    this.afterMatches = false,
+    required this.run,
+  });
 
   final IconData icon;
   final String title;
@@ -17,6 +24,7 @@ class PaletteItem {
 
   /// More to match and show: a host's address, say.
   final String? detail;
+  final bool afterMatches;
   final VoidCallback run;
 
   bool matches(String query) {
@@ -61,10 +69,14 @@ class _CommandPaletteState extends State<_CommandPalette> {
     super.dispose();
   }
 
-  List<PaletteItem> get _shown => [
-    ?widget.quick?.call(_query.text),
-    ...widget.items.where((i) => i.matches(_query.text)).take(_maxShown),
-  ];
+  List<PaletteItem> get _shown {
+    final quick = widget.quick?.call(_query.text);
+    return [
+      if (quick != null && !quick.afterMatches) quick,
+      ...widget.items.where((i) => i.matches(_query.text)).take(_maxShown),
+      if (quick != null && quick.afterMatches) quick,
+    ];
+  }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;

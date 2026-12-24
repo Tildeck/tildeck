@@ -933,6 +933,13 @@ class _SessionsPageState extends State<SessionsPage> {
     if (name != null && _tabs.contains(tab)) tab.session.rename(name);
   }
 
+  PaletteItem? _quickItem(String query) => quickConnectItem(
+    AppLocalizations.of(context),
+    widget.vault,
+    query,
+    (target) => _connectHost(quickHost(widget.vault, target)),
+  );
+
   void _openPalette() {
     final t = AppLocalizations.of(context);
     showCommandPalette(context, [
@@ -977,7 +984,7 @@ class _SessionsPageState extends State<SessionsPage> {
         kind: t.paletteAction,
         run: () => showShortcuts(context),
       ),
-    ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
+    ], quick: _quickItem);
   }
 
   List<_TabAction> _tabActions(SessionTab tab) => [

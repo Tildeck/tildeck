@@ -10,7 +10,7 @@ import 'command_palette.dart';
 import 'connect_form.dart';
 
 HostEntry quickHost(Vault vault, QuickTarget target) =>
-    _savedHostAt(vault, target) ??
+    savedHostAt(vault, target) ??
     HostEntry(
       id: vault.newId(),
       name: target.host,
@@ -21,7 +21,7 @@ HostEntry quickHost(Vault vault, QuickTarget target) =>
       protocol: target.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
     );
 
-HostEntry? _savedHostAt(Vault vault, QuickTarget target) {
+HostEntry? savedHostAt(Vault vault, QuickTarget target) {
   final matches = [
     for (final host in vault.hosts)
       if ((target.telnet ? host.isTelnet : host.isSsh) && host.host.toLowerCase() == target.host.toLowerCase())
@@ -32,13 +32,23 @@ HostEntry? _savedHostAt(Vault vault, QuickTarget target) {
   return target.username.isEmpty && matches.length > 1 ? null : matches.firstOrNull;
 }
 
-PaletteItem? quickConnectItem(AppLocalizations t, String query, ValueChanged<QuickTarget> connect) {
+List<HostEntry> savedHostsLike(Vault vault, String typed) {
+  final text = (QuickTarget.parse(typed)?.host ?? typed.trim()).toLowerCase();
+  if (text.length < 2) return const [];
+  return [
+    for (final host in vault.hosts)
+      if (host.name.toLowerCase().contains(text) || host.host.toLowerCase().contains(text)) host,
+  ];
+}
+
+PaletteItem? quickConnectItem(AppLocalizations t, Vault vault, String query, ValueChanged<QuickTarget> connect) {
   final target = QuickTarget.parse(query);
-  if (target == null) return null;
+  if (target == null || (target.mayBeSearch && savedHostAt(vault, target) != null)) return null;
   return PaletteItem(
     icon: Icons.bolt_rounded,
     title: t.connectTo(target.label),
     kind: target.telnet ? 'Telnet' : 'SSH',
+    afterMatches: target.mayBeSearch,
     run: () => connect(target),
   );
 }
