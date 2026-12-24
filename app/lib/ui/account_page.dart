@@ -155,6 +155,7 @@ class _AccountPageState extends State<AccountPage> {
       canPop: _recoveryKey == null && _other == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_other?.switching ?? false) return;
         if (_other != null) return _leaveOther();
         setState(() => _answerRecoveryKey(false));
       },

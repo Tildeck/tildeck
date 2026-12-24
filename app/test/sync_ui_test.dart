@@ -12,6 +12,7 @@ import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/recovery_key.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/ui/vault_screen.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -405,6 +406,56 @@ void main() {
     expect(mine.hosts.map((h) => h.name), ['Backup box', 'Database']);
     await waitFor(tester, () => mine.waitingChanges == 0, 'the upload');
     expect(shown(find.textContaining('restored from a backup')), isFalse);
+  });
+
+  testWidgets('entries that cannot be read stop joining, and the message says how to bring the rest', (tester) async {
+    tall(tester);
+    await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
+    final ownId = mine.vaultId;
+    await tester.runAsync(() async {
+      final file = File('${dir.path}/b.json');
+      final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final sound = (j['records'] as List).single as Map<String, dynamic>;
+      (j['records'] as List).add({...sound, 'id': mine.newId()});
+      file.writeAsStringSync(jsonEncode(j));
+      mine.lock();
+      await mine.load();
+      await mine.unlock(newPassword);
+    });
+    await signInToTheOtherVault(tester, mine);
+    await tap(tester, 'otherVaultBring');
+    await waitFor(tester, () => shown(find.textContaining('cannot be read')), 'the refusal');
+    final said = tester.widget<ErrorLine>(find.byKey(const ValueKey('otherVaultError'))).message!;
+    expect(said, startsWith('1 entry on this device cannot be read'));
+    expect(said, contains('save a backup'));
+    expect((mine.vaultId, mine.damaged.length), (ownId, 1));
+    await tester.pumpAndSettle();
+    await tap(tester, 'otherVaultReplace');
+    await tester.pumpAndSettle();
+    expect(shown(find.byKey(const ValueKey('otherVaultReplaceConfirm'))), isTrue, reason: 'the other way is open');
+  });
+
+  testWidgets('Back does nothing while the joined vault is being written', (tester) async {
+    tall(tester);
+    final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
+    final ownId = mine.vaultId;
+    await signInToTheOtherVault(tester, mine);
+    await tester.ensureVisible(find.byKey(const ValueKey('otherVaultBring')));
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('otherVaultBring')));
+      while (mine.vaultId == ownId) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await tester.binding.handlePopRoute();
+    });
+    await tester.pump();
+    expect(shown(find.byKey(const ValueKey('syncSignIn'))), isFalse, reason: 'not back to the sign-in form');
+    await waitFor(tester, () => shown(find.text('Signed in as user@example.test')), 'the account');
+    expect(mine.vaultId, account.vaultId);
+    expect(server.devices.values.firstWhere((d) => d['name'] == 'Laptop')['status'], 'active');
+    await waitFor(tester, () => mine.waitingChanges == 0, 'the upload');
   });
 
   testWidgets('or be replaced after a confirmation; leaving the choice changes nothing and removes the device', (

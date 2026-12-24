@@ -87,6 +87,10 @@ class OtherVault {
   final Sealed _wrapPw;
   final String _vaultId;
   SecureKey? _vaultKey;
+  bool _switching = false;
+  bool _leftWhileSwitching = false;
+
+  bool get switching => _switching;
 
   Future<({int added, int already})> bringEntries() => _switch(bringEntries: true);
 
@@ -97,21 +101,30 @@ class OtherVault {
     if (key == null) throw StateError('abandoned');
     final everything = await _service.engine.serverFor(account.server).pullAll(account.token);
     if (_vaultKey == null) throw StateError('abandoned');
-    final result = await _service.vault.switchTo(
-      vaultId: _vaultId,
-      kdf: _kdf,
-      wrapPw: _wrapPw,
-      vaultKey: key,
-      account: account,
-      records: everything.records,
-      cursor: everything.revision,
-      bringEntries: bringEntries,
-    );
     _vaultKey = null;
-    return result;
+    _switching = true;
+    try {
+      return await _service.vault.switchTo(
+        vaultId: _vaultId,
+        kdf: _kdf,
+        wrapPw: _wrapPw,
+        vaultKey: key,
+        account: account,
+        records: everything.records,
+        cursor: everything.revision,
+        bringEntries: bringEntries,
+      );
+    } catch (_) {
+      _vaultKey = key;
+      if (_leftWhileSwitching) await abandon();
+      rethrow;
+    } finally {
+      _switching = false;
+    }
   }
 
   Future<void> abandon() async {
+    if (_switching) _leftWhileSwitching = true;
     final key = _vaultKey;
     if (key == null) return;
     _vaultKey = null;

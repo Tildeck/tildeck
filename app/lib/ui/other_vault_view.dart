@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../sync/account_service.dart';
 import '../sync/sync_server.dart';
 import '../theme.dart';
+import '../vault/vault.dart' show UnreadableEntries;
 import 'account_page.dart';
 import 'choice_card.dart';
 import 'vault_screen.dart';
@@ -40,6 +41,8 @@ class _OtherVaultViewState extends State<OtherVaultView> {
           ? t.problemEmailNotConfirmed(widget.other.account.email)
           : accountErrorText(t, e);
       if (mounted) setState(() => _error = text);
+    } on UnreadableEntries catch (e) {
+      if (mounted) setState(() => _error = t.otherVaultUnreadable(e.count));
     } catch (_) {
       if (mounted) setState(() => _error = t.problemNotSaved);
     } finally {

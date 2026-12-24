@@ -14,6 +14,12 @@ enum VaultStatus { loading, missing, locked, unlocked, unreadable }
 
 enum VaultProblem { damaged, newerVersion, openElsewhere }
 
+class UnreadableEntries implements Exception {
+  const UnreadableEntries(this.count);
+
+  final int count;
+}
+
 /// One record as stored: everything but the ciphertext is visible metadata.
 class StoredRecord {
   const StoredRecord({
@@ -394,6 +400,8 @@ class Vault extends ChangeNotifier {
   }) async {
     final oldKey = _requireUnlocked();
     _finishEditing();
+    final unreadable = damaged.where((id) => _records.containsKey(id) && !_entries.containsKey(id)).length;
+    if (bringEntries && unreadable > 0) throw UnreadableEntries(unreadable);
     final mine = _entries.values.toList();
     final restore = _snapshotContents();
 
@@ -425,7 +433,13 @@ class Vault extends ChangeNotifier {
       return (added: merge.add.length, already: merge.already);
     } catch (_) {
       restore();
-      _vaultKey = oldKey;
+      if (status == VaultStatus.unlocked) {
+        _vaultKey = oldKey;
+      } else {
+        oldKey.dispose();
+        _entries.clear();
+        _account = null;
+      }
       notifyListeners();
       rethrow;
     }
