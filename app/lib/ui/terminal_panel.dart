@@ -485,14 +485,20 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   VoidCallback? _markShortcut(LogicalKeyboardKey key) => switch (key) {
-    _ when _suggestions.isEmpty => null,
+    _ when !_choosable => null,
     LogicalKeyboardKey.arrowDown => () => _mark(1),
     LogicalKeyboardKey.arrowUp => () => _mark(-1),
     _ => null,
   };
 
+  bool get _choosable {
+    final view = _view.currentState;
+    if (_suggestions.isEmpty || view == null || !_scroll.hasClients) return false;
+    return !_popsUp || _scroll.position.extentAfter < view.renderTerminal.lineHeight;
+  }
+
   VoidCallback? _suggestionShortcut(LogicalKeyboardKey key) {
-    if (_suggestions.isEmpty) return null;
+    if (!_choosable) return null;
     final chosen = _suggestions[_marked.clamp(0, _suggestions.length - 1)];
     return switch (key) {
       LogicalKeyboardKey.arrowRight when session.commandLine.cursorAtEnd => () => _accept(chosen),
@@ -516,12 +522,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         widget.options.autocomplete &&
         !session.suggestionsPaused &&
         !session.atPasswordPrompt;
-    final typed = follows ? session.commandLine.text : null;
-    if (typed != _suggestedFor) {
-      _suggestedFor = typed;
-      _marked = -1;
-    }
-    _suggestions = typed == null || _dismissedLine == session.line.number
+    final typed = follows && _dismissedLine != session.line.number ? session.lineToComplete() : null;
+    final choosing = _marked >= 0 && typed == _suggestedFor;
+    if (choosing) return;
+    _suggestedFor = typed;
+    _marked = -1;
+    _suggestions = typed == null
         ? const []
         : suggest(
             typed,
@@ -532,7 +538,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
             words: session.wordSuggestions(typed),
             limit: _popsUp ? 8 : 6,
           );
-    if (_marked >= _suggestions.length) _marked = -1;
   }
 
   Future<void> _accept(Suggestion suggestion) async {

@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:xterm/src/core/color.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
@@ -230,6 +230,8 @@ class EscapeParser {
   /// object allocations.
   final _csi = _Csi(finalByte: 0, params: []);
 
+  static const _maxNumber = 65535;
+
   /// Parse a CSI from the head of the queue. Return false if the CSI isn't
   /// complete. After a CSI is successfully parsed, [_csi] is updated.
   bool _consumeCsi() {
@@ -253,6 +255,7 @@ class EscapeParser {
     var param = 0;
     var hasParam = false;
     List<int>? colonNumbers;
+    final begin = _queue.totalConsumed;
 
     while (true) {
       // The sequence isn't completed, just ignore it.
@@ -261,6 +264,13 @@ class EscapeParser {
       }
 
       final char = _queue.consume();
+
+      final isCut = char == Ascii.ESC;
+      if (isCut) _queue.rollback();
+      if (isCut || _queue.totalConsumed - begin > _maxStringLength) {
+        _csi.finalByte = Ascii.NULL;
+        return true;
+      }
 
       if (char == Ascii.semicolon) {
         _addParam(param, colonNumbers);
@@ -279,8 +289,7 @@ class EscapeParser {
 
       if (char >= Ascii.num0 && char <= Ascii.num9) {
         hasParam = true;
-        param *= 10;
-        param += char - Ascii.num0;
+        param = min(param * 10 + char - Ascii.num0, _maxNumber);
         continue;
       }
 
@@ -741,14 +750,6 @@ class EscapeParser {
       case 7: // Refresh/Redraw Terminal Window
         return;
       case 8: // Set Terminal Window Size (in characters)
-        // This CSI contains 2 more parameters: width and height.
-        if (_csi.params.length != 3) {
-          return;
-        }
-        final rows = _csi.params[1];
-        final cols = _csi.params[2];
-        handler.resize(cols, rows);
-        return;
       // Window handling is currently no in the scope of the package.
       case 9: // Maximize Terminal Window
       case 10: // Alias: Maximize Terminal Window

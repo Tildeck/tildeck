@@ -36,7 +36,6 @@ class SuggestionPopup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final direction = Directionality.of(context);
     return CustomSingleChildLayout(
       delegate: _AtCursor(view, terminal, scroll, padding),
       child: DecoratedBox(
@@ -76,7 +75,6 @@ class SuggestionPopup extends StatelessWidget {
                       color: c.raised,
                       child: Text(
                         marked < 0 ? t.suggestionKeys : t.suggestionKeysMarked,
-                        textDirection: direction,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11.5, color: c.muted),

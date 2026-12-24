@@ -39,6 +39,7 @@ void main() {
       expect(complete('cat '), r"cat it\'s\ \$5\;\ rm");
       expect(complete('cat "'), r'''cat "it's \$5; rm"''');
       expect(complete("cat '"), r"cat 'it'\''s $5; rm'");
+      expect(ShellWord.last('cat "a')!.completedWith('b!rm c', isWhole: true), r'''cat "ab"\!"rm c"''');
     });
   });
 
@@ -68,7 +69,7 @@ void main() {
   });
 
   group('paths', () {
-    late List<String> asked;
+    late List<({String command, String folder})> asked;
     late int changes;
     late Completer<String>? held;
     late String answer;
@@ -79,8 +80,8 @@ void main() {
       held = null;
       answer = 'tildeck-folder\nhosts\nhost name\nhosts.d/\n.hosts\nother\nho\u202est\n';
       paths = PathCompletion(
-        run: (command) {
-          asked.add(command);
+        run: (command, input) {
+          asked.add((command: command, folder: input));
           return held?.future ?? Future.value(answer);
         },
         changed: () => changes++,
@@ -107,9 +108,9 @@ void main() {
 
     test('are looked up in the folder the shell reports', () async {
       await suggested('cat ho', folder: '/srv/my site');
-      expect(asked.single, endsWith(" sh '/srv/my site/'"));
+      expect(asked.single.folder, '/srv/my site/\n');
       await suggested('cat logs/ho', folder: '/srv');
-      expect(asked.last, endsWith(" sh '/srv/logs/'"));
+      expect(asked.last.folder, '/srv/logs/\n');
     });
 
     test('are looked up again on the next line when the folder is not reported', () async {
@@ -118,22 +119,21 @@ void main() {
       expect(asked, hasLength(1));
       await suggested('cat ho', number: 1);
       expect(asked, hasLength(2));
-      expect(asked.last, endsWith(" sh './'"));
+      expect(asked.last.folder, './\n');
     });
 
     test('at home are asked for with the home folder of the server', () async {
       expect(await suggested('cat ~/ho'), contains('cat ~/hosts'));
-      expect(asked.single, allOf(contains(r'cd "$HOME"'), endsWith(" sh './'")));
+      expect((asked.single.command.contains(r'cd "$HOME"'), asked.single.folder), (true, './\n'));
       expect(await suggested('cat ~root/ho'), isEmpty);
     });
 
-    test('never put the folder in the command as anything but text', () async {
-      await suggested(r'''cat "/a'; reboot '/x''');
-      expect(asked.single, endsWith(r"""sh '/a'\''; reboot '\''/'"""));
-      asked.clear();
-      await suggested(r'cat /a\\/x');
-      await suggested('cat "/a!b/x');
-      expect(asked, isEmpty);
+    test('run the same command whatever the folder is called', () async {
+      await suggested(r'cat /srv/ho');
+      await suggested('cat ho', folder: '/x&calc&');
+      await suggested('cat ho', folder: "/x'; calc; '");
+      expect({for (final (:command, folder: _) in asked) command}, hasLength(1));
+      expect([for (final (command: _, :folder) in asked) folder], ['/srv/\n', '/x&calc&/\n', "/x'; calc; '/\n"]);
     });
 
     test('are not looked up for options and names of commands', () async {

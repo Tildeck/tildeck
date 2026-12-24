@@ -11,7 +11,7 @@ typedef _Listing = ({List<String> names, Duration at});
 class PathCompletion {
   PathCompletion({required this.run, required this.changed});
 
-  final Future<String> Function(String command) run;
+  final Future<String> Function(String command, String input) run;
   final void Function() changed;
 
   static const _keptFor = Duration(seconds: 15);
@@ -19,7 +19,6 @@ class PathCompletion {
   static const _mark = 'tildeck-folder';
   static const _maxFolders = 32;
   static const _foldersOnly = {'cd', 'pushd', 'rmdir'};
-  static final _unsafeFolder = RegExp(r'[\x00-\x1f\x7f\\!]');
   static final _unsafeName = RegExp('[\\x00-\\x1f\\x7f-\\x9f\\ufffd\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]');
 
   final _listings = <(int?, _Folder), _Listing>{};
@@ -35,7 +34,7 @@ class PathCompletion {
     final isCommand = word.before.isEmpty && !word.isRedirected;
     if (isCommand && !word.text.contains('/')) return const [];
     final folder = _folderOf(word, shellFolder);
-    if (folder == null || _unsafeFolder.hasMatch(folder.path)) return const [];
+    if (folder == null) return const [];
     final names = _namesIn(folder, lineNumber);
     final typed = word.text.substring(word.text.lastIndexOf('/') + 1);
     final foldersOnly = !word.isRedirected && _foldersOnly.contains(word.before.firstOrNull);
@@ -72,7 +71,7 @@ class PathCompletion {
     if (_looking || _closed) return;
     _looking = true;
     try {
-      final lines = (await run(_listCommand(key.$2)).timeout(_patience)).split('\n');
+      final lines = (await run(_command(key.$2.from), '${key.$2.path}\n').timeout(_patience)).split('\n');
       final start = lines.indexWhere((line) => line.trimRight() == _mark);
       if (start < 0) {
         _refused = true;
@@ -97,16 +96,14 @@ class PathCompletion {
     }
   }
 
-  static String _listCommand(_Folder folder) {
-    final path = "'${folder.path.replaceAll("'", r"'\''")}'";
-    return "sh -c '${switch (folder.from) {
-      _From.root => '',
-      _From.home => _goHome,
-      _From.shell => _goToTheShell,
-    }}$_list' sh $path";
-  }
+  static String _command(_From from) =>
+      "sh -c 'IFS= read -r folder; ${switch (from) {
+        _From.root => '',
+        _From.home => _goHome,
+        _From.shell => _goToTheShell,
+      }}$_list'";
 
-  static const _list = 'echo $_mark; ls -1ApL "\$1" 2>/dev/null | head -n 2000';
+  static const _list = 'echo $_mark; ls -1ApL "\$folder" 2>/dev/null | head -n 2000';
   static const _goHome = r'cd "$HOME" || exit; ';
   static const _goToTheShell =
       r'read -r _ _ _ up _ < /proc/$PPID/stat; shells=; '
@@ -114,6 +111,8 @@ class PathCompletion {
       r'for child in $(cat /proc/$parent/task/$parent/children); do '
       r'case $(readlink /proc/$child/fd/0) in /dev/pts/*) shells="$shells $child";; esac; done; '
       r'[ -z "$shells" ] || break; done 2>/dev/null; '
-      r'set -- "$1" $shells; '
-      '[ \$# -eq 2 ] && cd -P /proc/\$2/cwd 2>/dev/null || { echo $_mark; exit; }; ';
+      r'set -- $shells; '
+      r'[ $# -eq 1 ] && read -r _ _ _ _ _ _ _ front _ < /proc/$1/stat && read -r name < /proc/$front/comm && '
+      r'case $front:$name in $1:*|*:sh|*:ash|*:bash|*:dash|*:fish|*:ksh|*:zsh) cd -P /proc/$front/cwd;; *) false;; esac '
+      '2>/dev/null || { echo $_mark; exit; }; ';
 }
