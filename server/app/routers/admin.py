@@ -264,7 +264,7 @@ class UserDetail(UserRow):
     device_list: list[DeviceRow]
 
 
-async def _user_rows(session: AsyncSession, account_id: str | None = None) -> list[UserRow]:
+async def _accounts_and_rows(session: AsyncSession, account_id: str | None = None) -> list[tuple[Account, UserRow]]:
     devices = (
         select(
             Device.account_id,
@@ -292,17 +292,20 @@ async def _user_rows(session: AsyncSession, account_id: str | None = None) -> li
     if account_id is not None:
         query = query.where(Account.id == account_id)
     return [
-        UserRow(
-            id=account.id,
-            email=account.email,
-            email_verified=account.email_verified_at is not None,
-            disabled=account.disabled_at is not None,
-            erase_at=account.erase_at,
-            created_at=account.created_at,
-            last_seen_at=last_seen,
-            devices=device_count or 0,
-            records=record_count or 0,
-            storage_bytes=int(storage or 0),
+        (
+            account,
+            UserRow(
+                id=account.id,
+                email=account.email,
+                email_verified=account.email_verified_at is not None,
+                disabled=account.disabled_at is not None,
+                erase_at=account.erase_at,
+                created_at=account.created_at,
+                last_seen_at=last_seen,
+                devices=device_count or 0,
+                records=record_count or 0,
+                storage_bytes=int(storage or 0),
+            ),
         )
         for account, device_count, last_seen, record_count, storage in (await session.execute(query)).all()
     ]
@@ -324,15 +327,17 @@ async def _account(session: AsyncSession, account_id: str, *, lock: bool = False
 
 @router.get("/users", response_model=list[UserRow])
 async def list_users(caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)) -> list[UserRow]:
-    return await _user_rows(session)
+    return [row for _, row in await _accounts_and_rows(session)]
 
 
 @router.get("/users/{account_id}", response_model=UserDetail)
 async def get_user(
     account_id: str, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
 ) -> UserDetail:
-    account = await _account(session, account_id)
-    [row] = await _user_rows(session, account.id)
+    found = await _accounts_and_rows(session, account_id)
+    if not found:
+        raise ApiError(404, ErrorCode.not_found)
+    [(account, row)] = found
     device_list = (
         await session.scalars(select(Device).where(Device.account_id == account.id).order_by(Device.created_at))
     ).all()
