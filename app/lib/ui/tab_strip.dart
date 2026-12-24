@@ -1,0 +1,331 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kMiddleMouseButton;
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../theme.dart';
+import 'session_tab.dart';
+
+const tabBarHeight = 44.0;
+
+Color tabBarColor(TildeckColors c) => Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page);
+
+class TabStrip extends StatefulWidget {
+  const TabStrip({
+    super.key,
+    required this.tabs,
+    required this.current,
+    required this.inSplit,
+    required this.onSelect,
+    required this.onClose,
+    required this.onRename,
+    required this.onMenu,
+    required this.onMove,
+    required this.onNew,
+  });
+
+  final List<SessionTab> tabs;
+  final SessionTab? current;
+  final Set<SessionTab> inSplit;
+  final ValueChanged<SessionTab> onSelect;
+  final ValueChanged<SessionTab> onClose;
+  final ValueChanged<TerminalTab> onRename;
+  final void Function(SessionTab tab, Offset at) onMenu;
+  final void Function(SessionTab tab, SessionTab beside, {required bool after}) onMove;
+  final VoidCallback onNew;
+
+  @override
+  State<TabStrip> createState() => _TabStripState();
+}
+
+class _TabStripState extends State<TabStrip> {
+  final _tabKeys = <SessionTab, GlobalKey>{};
+  ({SessionTab tab, bool after})? _dropAt;
+  SessionTab? _revealed;
+
+  GlobalKey _keyOf(SessionTab tab) => _tabKeys.putIfAbsent(tab, GlobalKey.new);
+
+  void _revealCurrent() {
+    final current = widget.current;
+    if (current == _revealed) return;
+    _revealed = current;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final at = _tabKeys[current]?.currentContext;
+      if (at == null || !at.mounted) return;
+      final duration = const Duration(milliseconds: 160);
+      Scrollable.ensureVisible(at, duration: duration, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      Scrollable.ensureVisible(
+        at,
+        duration: duration,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+    });
+  }
+
+  bool _isAfter(SessionTab tab, Offset pointer) {
+    final box = _keyOf(tab).currentContext!.findRenderObject()! as RenderBox;
+    final right = box.globalToLocal(pointer).dx > box.size.width / 2;
+    return right == (Directionality.of(context) == TextDirection.ltr);
+  }
+
+  Widget _tab(int i, SessionTab tab) => ListenableBuilder(
+    listenable: tab.changes,
+    builder: (context, _) {
+      final c = context.colors;
+      final on = tab == widget.current;
+      final browserTab = _BrowserTab(
+        key: ValueKey('tab-$i'),
+        on: on,
+        onTap: () => widget.onSelect(tab),
+        onRename: tab is TerminalTab ? () => widget.onRename(tab) : null,
+        onClose: () => widget.onClose(tab),
+        onMenu: (at) => widget.onMenu(tab, at),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.inSplit.contains(tab)) ...[
+              Icon(Icons.grid_view_rounded, size: 13, color: c.brand),
+              const SizedBox(width: 6),
+            ],
+            TabMark(tab: tab, ring: on ? c.page : tabBarColor(c)),
+            const SizedBox(width: 9),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: TabTitle(
+                tab: tab,
+                style: TextStyle(
+                  color: on || tab.unread ? c.ink : c.muted,
+                  fontWeight: on || tab.unread ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (TabAttention.needed(tab)) ...[const SizedBox(width: 7), TabAttention(tab: tab)],
+            const SizedBox(width: 2),
+          ],
+        ),
+      );
+      return Draggable<SessionTab>(
+        key: ValueKey('tabDrag-$i'),
+        data: tab,
+        affinity: defaultTargetPlatform == TargetPlatform.android ? Axis.vertical : null,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: FractionalTranslation(
+          translation: const Offset(-0.5, -0.5),
+          child: DraggedTab(tab: tab),
+        ),
+        child: browserTab,
+      );
+    },
+  );
+
+  Widget _reorderable(int i, SessionTab tab) {
+    final c = context.colors;
+    return DragTarget<SessionTab>(
+      key: _keyOf(tab),
+      onWillAcceptWithDetails: (drag) => drag.data != tab && widget.tabs.contains(drag.data),
+      onMove: (drag) {
+        if (drag.data == tab) return;
+        final at = (tab: tab, after: _isAfter(tab, drag.offset));
+        if (at != _dropAt) setState(() => _dropAt = at);
+      },
+      onLeave: (_) => setState(() => _dropAt = null),
+      onAcceptWithDetails: (drag) {
+        final after = _isAfter(tab, drag.offset);
+        setState(() => _dropAt = null);
+        widget.onMove(drag.data, tab, after: after);
+      },
+      builder: (context, _, _) {
+        final at = _dropAt;
+        return Stack(
+          children: [
+            _tab(i, tab),
+            if (at != null && at.tab == tab)
+              PositionedDirectional(
+                key: const ValueKey('tabDropLine'),
+                top: 4,
+                bottom: 4,
+                start: at.after ? null : 0,
+                end: at.after ? 0 : null,
+                width: 3,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    _tabKeys.removeWhere((tab, _) => !widget.tabs.contains(tab));
+    _revealCurrent();
+    return Container(
+      height: tabBarHeight,
+      decoration: BoxDecoration(
+        color: tabBarColor(c),
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      padding: const EdgeInsetsDirectional.only(start: 8, top: 6),
+      child: Row(
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [for (final (i, tab) in widget.tabs.indexed) _reorderable(i, tab)]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 2, end: 8, bottom: 4),
+            child: IconButton(
+              key: const ValueKey('newTab'),
+              tooltip: t.newConnection,
+              visualDensity: VisualDensity.compact,
+              iconSize: 20,
+              icon: const Icon(Icons.add_rounded),
+              onPressed: widget.onNew,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DraggedTab extends StatelessWidget {
+  const DraggedTab({super.key, required this.tab});
+
+  final SessionTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.brand,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: TabTitle(
+          tab: tab,
+          style: TextStyle(color: c.brandContrast, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+class _BrowserTab extends StatefulWidget {
+  const _BrowserTab({
+    super.key,
+    required this.on,
+    required this.onTap,
+    required this.onClose,
+    required this.onMenu,
+    required this.child,
+    this.onRename,
+  });
+
+  final bool on;
+  final VoidCallback onTap;
+  final VoidCallback onClose;
+  final VoidCallback? onRename;
+  final void Function(Offset at) onMenu;
+  final Widget child;
+
+  @override
+  State<_BrowserTab> createState() => _BrowserTabState();
+}
+
+class _BrowserTabState extends State<_BrowserTab> {
+  bool _hover = false;
+  DateTime? _lastTap;
+  Offset _pressedAt = Offset.zero;
+
+  void _tap() {
+    final now = DateTime.now();
+    final again = _lastTap != null && now.difference(_lastTap!) < kDoubleTapTimeout;
+    _lastTap = again ? null : now;
+    again ? widget.onRename?.call() : widget.onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    const radius = BorderRadius.vertical(top: Radius.circular(9));
+    final closable = widget.on || _hover;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 2),
+      child: Listener(
+        onPointerDown: (event) {
+          _pressedAt = event.position;
+          if (event.buttons == kMiddleMouseButton) widget.onClose();
+        },
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: widget.on
+                  ? c.page
+                  : _hover
+                  ? c.raised.withValues(alpha: 0.7)
+                  : Colors.transparent,
+              borderRadius: radius,
+            ),
+            foregroundDecoration: BoxDecoration(
+              border: widget.on ? Border(top: BorderSide(color: c.brand, width: 2)) : null,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: radius,
+                canRequestFocus: false,
+                onTap: _tap,
+                onLongPress: () => widget.onMenu(_pressedAt),
+                onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
+                child: Semantics(
+                  selected: widget.on,
+                  child: KeyedSubtree(
+                    key: widget.on ? const ValueKey('shownTab') : null,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          widget.child,
+                          IgnorePointer(
+                            ignoring: !closable,
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 120),
+                              opacity: closable ? 1 : 0,
+                              child: IconButton(
+                                tooltip: t.closeSession,
+                                visualDensity: VisualDensity.compact,
+                                iconSize: 15,
+                                color: c.muted,
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: widget.onClose,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

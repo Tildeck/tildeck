@@ -151,6 +151,8 @@ class TerminalSession extends ChangeNotifier {
     if (_guests.isEmpty && state == SessionState.closed) _closeClients();
   }
 
+  SSHClient? get client => _client;
+
   bool get connectionOpen => _client != null && !_client!.isClosed;
 
   SSHSession? _shell;
@@ -234,8 +236,12 @@ class TerminalSession extends ChangeNotifier {
         link.write(_encode(input));
         if (_keyboard.typing) onTyped?.call(input);
       };
-      terminal.onResize = (width, height, pixelWidth, pixelHeight) =>
-          link.resize(width, height, pixelWidth, pixelHeight);
+      terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+        link.resize(width, height, pixelWidth, pixelHeight);
+        scheduleMicrotask(() {
+          if (run == _run) notifyListeners();
+        });
+      };
 
       state = SessionState.connected;
       wasConnected = true;

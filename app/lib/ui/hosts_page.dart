@@ -1,4 +1,3 @@
-import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -9,20 +8,15 @@ import '../ssh/ssh_connector.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import '../ssh/file_browser.dart';
 import 'connect_form.dart';
-import 'files_page.dart';
 import 'form_section.dart';
 import 'group_editor_page.dart';
-import 'history_page.dart';
 import 'host_avatar.dart';
 import 'host_folders.dart';
-import 'server_picker.dart';
 import 'identities_page.dart';
 import 'import_hosts.dart';
 import 'keys_page.dart';
 import 'proxy_editor.dart';
-import 'snippets_page.dart';
 
 /// The home tab: saved hosts by group, and the ways to add one or connect
 /// without saving.
@@ -185,9 +179,8 @@ class HostsPage extends StatefulWidget {
     super.key,
     required this.vault,
     required this.onConnect,
-    this.onOpenForwards,
     this.localShells,
-    this.connectHost,
+    this.sections,
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
@@ -196,14 +189,10 @@ class HostsPage extends StatefulWidget {
   final Vault vault;
   final void Function(ConnectionTarget target) onConnect;
 
-  /// Opens the port forwarding rules; null hides the button.
-  final VoidCallback? onOpenForwards;
-
   /// The shells for local terminals; null looks for them on the desktop.
   final List<LocalShell>? localShells;
 
-  /// Connects to a saved host outside a session: installing a key on it.
-  final HostConnect? connectHost;
+  final Widget? sections;
 
   /// In the desktop layout: the hosts as a grid, edited in a side panel,
   /// and no buttons for what the sidebar has.
@@ -212,8 +201,7 @@ class HostsPage extends StatefulWidget {
   /// The search field's focus, for the new connection shortcut.
   final FocusNode? searchFocus;
 
-  /// Shows a host's files (as a tab on the desktop); null opens a page.
-  final void Function(FileBrowser browser, String title)? onFiles;
+  final ValueChanged<HostEntry>? onFiles;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -260,31 +248,6 @@ class _HostsPageState extends State<HostsPage> {
       if (hosts.length == 5) break;
     }
     return hosts;
-  }
-
-  /// The host's files over SFTP, on a connection of their own: no terminal.
-  Future<void> _openFiles(BuildContext context, HostEntry host) async {
-    SSHClient? client;
-    final browser = FileBrowser(() async {
-      final c = client = await widget.connectHost!(context, host);
-      return c.sftp();
-    }, onClose: () => client?.close());
-    final show = widget.onFiles;
-    if (show != null) {
-      show(browser, host.label);
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FilesPage(
-          browser: browser,
-          title: host.label,
-          otherServer: widget.connectHost == null
-              ? null
-              : (context) => pickOtherServer(context, vault, widget.connectHost!, except: host.label),
-        ),
-      ),
-    );
   }
 
   Future<void> _connectHost(BuildContext context, HostEntry host) async {
@@ -406,7 +369,7 @@ class _HostsPageState extends State<HostsPage> {
       case 'edit':
         _editHost(context, host);
       case 'files':
-        await _openFiles(context, host);
+        widget.onFiles?.call(host);
       case 'duplicate':
         await _duplicate(context, host);
       case 'delete':
@@ -511,7 +474,7 @@ class _HostsPageState extends State<HostsPage> {
 
   List<PopupMenuEntry<String>> _hostMenu(AppLocalizations t, HostEntry host) => [
     PopupMenuItem(value: 'connect', child: Text(t.connectButton)),
-    if (widget.connectHost != null && host.isSsh)
+    if (widget.onFiles != null && host.isSsh)
       PopupMenuItem(key: const ValueKey('hostFiles'), value: 'files', child: Text(t.filesTitle)),
     PopupMenuItem(key: const ValueKey('hostEdit'), value: 'edit', child: Text(t.editAction)),
     PopupMenuItem(key: const ValueKey('hostDuplicate'), value: 'duplicate', child: Text(t.duplicateAction)),
@@ -866,74 +829,7 @@ class _HostsPageState extends State<HostsPage> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                // The other pages, named: a row of labels reads faster than
-                // icons alone, and scrolls when the screen is narrow.
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final (key, icon, label, open) in <(String, IconData, String, VoidCallback?)>[
-                        (
-                          'openKeys',
-                          Icons.key_rounded,
-                          t.keysTitle,
-                          widget.desktop
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => KeysPage(vault: vault, connect: widget.connectHost),
-                                  ),
-                                ),
-                        ),
-                        (
-                          'openIdentities',
-                          Icons.badge_outlined,
-                          t.identitiesTitle,
-                          widget.desktop
-                              ? null
-                              : () => Navigator.of(
-                                  context,
-                                ).push(MaterialPageRoute<void>(builder: (_) => IdentitiesPage(vault: vault))),
-                        ),
-                        (
-                          'openSnippets',
-                          Icons.code_rounded,
-                          t.snippetsTitle,
-                          widget.desktop
-                              ? null
-                              : () => Navigator.of(
-                                  context,
-                                ).push(MaterialPageRoute<void>(builder: (_) => SnippetsPage(vault: vault))),
-                        ),
-                        (
-                          'openHistory',
-                          Icons.history_rounded,
-                          t.historyTitle,
-                          widget.desktop
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        HistoryPage(vault: vault, onReconnect: (h) => _connectHost(context, h)),
-                                  ),
-                                ),
-                        ),
-                        ('openForwards', Icons.swap_horiz_rounded, t.forwardsTitle, widget.onOpenForwards),
-                      ])
-                        if (open != null)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 8),
-                            child: ActionChip(
-                              key: ValueKey(key),
-                              avatar: Icon(icon, size: 18, color: c.brand),
-                              label: Text(label),
-                              onPressed: open,
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
+                if (widget.sections case final sections?) ...[const SizedBox(height: 14), sections],
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -951,6 +847,7 @@ class _HostsPageState extends State<HostsPage> {
                     Expanded(
                       child: OutlinedButton.icon(
                         key: const ValueKey('quickConnect'),
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                         icon: const Icon(Icons.bolt),
                         label: Text(t.quickConnect),
                         onPressed: () => _quickConnect(context),
@@ -1116,12 +1013,12 @@ class _HostsPageState extends State<HostsPage> {
                                       builder: (_) => HostEditorPage(vault: vault, host: host),
                                     ),
                                   ),
-                                  'files' => _openFiles(context, host),
+                                  'files' => widget.onFiles?.call(host),
                                   'duplicate' => _duplicate(context, host),
                                   _ => _delete(context, host),
                                 },
                                 itemBuilder: (_) => [
-                                  if (widget.connectHost != null && host.isSsh)
+                                  if (widget.onFiles != null && host.isSsh)
                                     PopupMenuItem(
                                       key: const ValueKey('hostFiles'),
                                       value: 'files',

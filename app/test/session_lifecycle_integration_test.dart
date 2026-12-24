@@ -2,14 +2,18 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
+import 'package:flutter/material.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_line.dart' show screenOf;
+import 'shell_harness.dart';
 import 'test_secrets.dart';
 
 final env = Platform.environment;
@@ -194,6 +198,50 @@ void main() {
       expect(session.reconnecting, isFalse);
       unawaited(session.reconnect(right));
       await until(() => session.state == SessionState.connected);
+    });
+
+    testWidgets('files on a phone outlive the terminal and the lock, and come back after a drop', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [
+          HostEntry(
+            id: 'server',
+            name: 'Server',
+            host: host!,
+            port: port,
+            username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+            password: env['TILDECK_TEST_SSH_PASSWORD'],
+          ),
+        ],
+      );
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      await shell.tap('openFiles');
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+
+      await shell.tap('openTerminal');
+      expect(tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session, session);
+      await shell.tap('openFiles');
+      expect(folder, findsOneWidget, reason: 'the same files, not another session');
+      expect(find.descendant(of: shell.key('sessionCount'), matching: find.text('2')), findsOneWidget);
+      await shell.lock();
+      expect(folder, findsNothing);
+      await shell.unlock();
+      expect(folder, findsOneWidget);
+
+      session.run(dropConnection);
+      await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
+      expect(folder, findsOneWidget);
+      await shell.tap('filesReconnect');
+      await shell.until(() => !shell.shows('filesReconnect') && folder.evaluate().isNotEmpty, 'the files again');
+      session.disconnect();
+      await shell.settle();
     });
   });
 }

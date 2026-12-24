@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 
+bool backgroundConnectionsSupported = Platform.isAndroid;
+
 /// Keeps open connections alive while another app is in front (Android),
 /// with a notification that names how many there are. Elsewhere it does
 /// nothing: a desktop app keeps running.
 class BackgroundConnections {
-  BackgroundConnections({bool? supported}) : _supported = supported ?? Platform.isAndroid;
+  BackgroundConnections({bool? supported}) : _supported = supported ?? backgroundConnectionsSupported;
 
   static const _channel = MethodChannel('tildeck/background');
 

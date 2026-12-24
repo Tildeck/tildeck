@@ -35,7 +35,7 @@ Widget deskSectionTheme(BuildContext context, Widget child) {
 }
 
 /// The sections of the desktop layout's sidebar.
-enum DeskSection { hosts, keys, identities, knownHosts, forwards, snippets, history, settings }
+enum DeskSection { hosts, keys, identities, knownHosts, forwards, snippets, history, settings, connections }
 
 /// The desktop layout's navigation: the vault's sections, then the app's
 /// own settings and the lock.
@@ -226,6 +226,7 @@ class ShortcutsList extends StatelessWidget {
       ('Ctrl+Shift+W', t.shortcutCloseTab),
       ('Ctrl+Tab', t.shortcutNextTab),
       ('Ctrl+Shift+Tab', t.shortcutPreviousTab),
+      ('Ctrl+Alt+1 ... 9', t.shortcutGoToTab),
       ('Ctrl+Shift+L', t.lockNow),
       ('Ctrl+Shift+C', t.shortcutCopy),
       ('Ctrl+Shift+V', t.shortcutPaste),

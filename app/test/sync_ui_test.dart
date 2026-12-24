@@ -252,9 +252,7 @@ void main() {
     await waitFor(tester, () => vault.status == VaultStatus.unlocked && shown(find.text('Database')), 'the vault');
 
     // And changed once more, from the key button.
-    await tap(tester, 'moreMenu');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('openSettings')));
+    await tap(tester, 'placeSettings');
     await tester.pumpAndSettle();
     await tap(tester, 'settings-password');
     await tester.pumpAndSettle();
