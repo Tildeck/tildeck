@@ -13,6 +13,7 @@ class DocumentStore extends FileStore {
 
   final Map<String, String> _uris;
   final _listed = <String>{};
+  final _listing = <String, Future<void>>{};
   bool? _renames;
 
   @override
@@ -94,10 +95,19 @@ class DocumentStore extends FileStore {
     final known = _uris[path];
     if (known != null) return known;
     if (path == '/') return null;
-    final folder = await _find(parentOf(path));
-    if (folder == null || _listed.contains(parentOf(path))) return null;
-    await _children(parentOf(path), folder);
+    final parent = parentOf(path);
+    final folder = await _find(parent);
+    if (folder == null || _listed.contains(parent)) return null;
+    await (_listing[parent] ??= _listOnce(parent, folder));
     return _uris[path];
+  }
+
+  Future<void> _listOnce(String folder, String uri) async {
+    try {
+      await _children(folder, uri);
+    } finally {
+      _listing.remove(folder)?.ignore();
+    }
   }
 
   Future<List<RemoteEntry>> _children(String folder, String uri) async {
@@ -215,11 +225,13 @@ class DocumentStore extends FileStore {
     required void Function(int written) onProgress,
     required StopSignal stop,
   }) async {
-    final id = await _call<int>('openWrite', {'uri': await _uri(draft.path), 'offset': offset});
+    final uri = await _uri(draft.path);
     final gathered = BytesBuilder(copy: false);
     var written = 0;
+    int? id;
     Future<void> send() async {
       if (gathered.isEmpty) return;
+      id ??= await _call<int>('openWrite', {'uri': uri, 'offset': offset});
       final piece = gathered.takeBytes();
       await _call<void>('write', {'id': id, 'bytes': piece});
       onProgress(written += piece.length);
@@ -230,9 +242,13 @@ class DocumentStore extends FileStore {
         gathered.add(chunk);
         if (gathered.length >= _piece) await send();
       }, stop);
-      if (!stop.asked) await send();
+      if (stop.asked) return;
+      if (id != null) return await send();
+      final whole = gathered.takeBytes();
+      await _call<void>('writeAll', {'uri': uri, 'offset': offset, 'bytes': whole});
+      onProgress(whole.length);
     } finally {
-      await _call<void>('close', {'id': id});
+      if (id != null) await _call<void>('close', {'id': id});
     }
   }
 

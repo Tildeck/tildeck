@@ -235,7 +235,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Pipes, sockets and devices are left out of folder transfers and never opened, so they no longer hang the connection.
 - A full disk on a server is reported as such and ends a folder upload there; a file that changes while it is copied is copied again; and a file that could only be written in place says so when it is only partly replaced.
 - File names in an old character set are explained, and no longer stop the rest of their folder from being deleted.
-- On Android, downloading a folder of many files no longer slows down with each file, and replacing a file never loses the old one when the new one cannot take its name, nor a file that was moved away or put there by another app meanwhile.
+- While a large file transfers, folders open soon, a terminal on the same connection answers at once, and other files keep moving, also on a slow connection; and folders of many small files transfer faster.
+- On Android, downloading a folder of many files no longer slows down with each file, its files are written several at a time, and replacing a file never loses the old one when the new one cannot take its name, nor a file that was moved away or put there by another app meanwhile.
 - Partial files of transfers are removed when the app closes, and those of downloads at the next start.
 - Deleting a large folder is many times faster, shows how far it is and can be stopped; so can a large file on its way to another program.
 - Scripts can be opened in a chosen editor from the files page, and more kinds of files that run something are never opened straight away.

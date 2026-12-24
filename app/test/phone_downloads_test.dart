@@ -64,6 +64,19 @@ void main() {
     expect(await platform.asksForDownloadFolder(), isFalse);
   });
 
+  test('a small file takes five calls to the phone, and none is a listing', () async {
+    for (var i = 0; i < 100; i++) {
+      server.addFile('/home/deploy/many/$i.txt', '$i');
+    }
+    final transfer = await (await start('/home/deploy/many')).finished;
+    expect((transfer.state, transfer.filesDone), (TransferState.done, 100));
+    int times(String call) => phone.calls.where((other) => other == call).length;
+    expect((times('create'), times('writeAll'), times('rename')), (101, 100, 100));
+    expect((times('openWrite'), times('write'), times('close'), times('list')), (0, 0, 0, 0));
+    expect(times('find'), lessThanOrEqualTo(101));
+    expect(times('info'), lessThanOrEqualTo(108));
+  });
+
   test('an older Android, a request for another folder, and a chosen folder that is gone open the picker', () async {
     await platform.downloadPlace(settings, choose: true);
     expect(phone.picked, 1);

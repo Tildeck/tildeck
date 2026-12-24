@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +11,7 @@ import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
+import 'pace.dart';
 
 class SftpStore extends FileStore {
   SftpStore(this._open, {this.onClose, bool Function()? autoReconnect}) : autoReconnect = autoReconnect ?? (() => true);
@@ -327,7 +331,7 @@ class SftpStore extends FileStore {
   });
 
   static const _chunk = 32 * 1024;
-  static const _chunksAtOnce = 64;
+  static const _chunksAtOnce = Pace.most ~/ _chunk;
 
   @override
   int get unsureTail => _chunk * _chunksAtOnce;
@@ -335,16 +339,53 @@ class SftpStore extends FileStore {
   @override
   Stream<Uint8List> read(String path, {int offset = 0}) async* {
     final sftp = await connect();
+    final pace = Pace.of(connectionOf(sftp) ?? sftp);
+    final lane = PaceLane(pace);
     SftpFile? file;
     try {
-      file = await sftp.open(path);
-      await for (final chunk in file.read(offset: offset, chunkSize: _chunk)) {
+      file = await pace.timed<SftpFile>(() => sftp.open(path));
+      final size = (await file.stat()).size ?? 0;
+      final sizeIsUntold = size == 0;
+      final chunks = sizeIsUntold ? file.read(offset: offset, chunkSize: _chunk) : _pieces(file, lane, offset, size);
+      await for (final chunk in chunks) {
         yield chunk;
       }
     } catch (e) {
       throw _failed(sftp, e, path);
     } finally {
+      lane.close();
       file?.close().ignore();
+    }
+  }
+
+  static Stream<Uint8List> _pieces(SftpFile file, PaceLane lane, int offset, int size) async* {
+    final ahead = Queue<(int, Future<Uint8List>)>();
+    var next = offset;
+    while (true) {
+      while (next < size && ahead.length < _chunksAtOnce) {
+        final length = min(_chunk, size - next);
+        ahead.add((length, _piece(file, lane, next, length)..ignore()));
+        next += length;
+      }
+      if (ahead.isEmpty) return;
+      final (length, reply) = ahead.removeFirst();
+      final piece = await reply;
+      if (piece.isNotEmpty) yield piece;
+      final endedEarly = piece.length < length;
+      if (endedEarly) return;
+    }
+  }
+
+  static Future<Uint8List> _piece(SftpFile file, PaceLane lane, int offset, int length) async {
+    final turn = await lane.turn(length);
+    var answered = false;
+    try {
+      final piece = BytesBuilder(copy: false);
+      await file.read(offset: offset, length: length, chunkSize: length, maxPendingRequests: 1).forEach(piece.add);
+      answered = true;
+      return piece.takeBytes();
+    } finally {
+      lane.ended(turn, answered: answered);
     }
   }
 
@@ -360,23 +401,38 @@ class SftpStore extends FileStore {
       var mode = SftpFileOpenMode.write;
       if (!draft.inPlace) mode |= SftpFileOpenMode.create;
       if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
-      final file = await sftp.open(draft.path, mode: mode);
+      final pace = Pace.of(connectionOf(sftp) ?? sftp);
+      final file = await pace.timed(() => sftp.open(draft.path, mode: mode));
+      final lane = PaceLane(pace);
+      final writes = <Future<void>>{};
+      Object? failure;
+      var sent = 0, written = 0;
       try {
-        final writer = file.write(
-          data,
-          offset: offset,
-          onProgress: onProgress,
-          chunkSize: _chunk,
-          maxPendingRequests: _chunksAtOnce,
-        );
-        void halt() => writer.abort().ignore();
-        stop.onAsked(halt);
-        try {
-          await writer.done;
-        } finally {
-          stop.forget(halt);
-        }
+        await pump(data, (chunk) async {
+          for (var at = 0; at < chunk.length; at += _chunk) {
+            final piece = Uint8List.sublistView(chunk, at, min(at + _chunk, chunk.length));
+            final turn = await lane.turn(piece.length);
+            if (failure case final failure?) {
+              lane.ended(turn, answered: false);
+              throw failure;
+            }
+            late final Future<void> write;
+            write = file
+                .writeBytes(piece, offset: offset + sent, chunkSize: _chunk)
+                .then((_) => onProgress(written += piece.length))
+                .onError((Object e, _) => failure ??= e)
+                .whenComplete(() {
+                  writes.remove(write);
+                  lane.ended(turn, answered: failure == null);
+                });
+            writes.add(write);
+            sent += piece.length;
+          }
+        }, stop);
+        await Future.wait(writes);
+        if (failure case final failure?) throw failure;
       } finally {
+        lane.close();
         await file.close();
       }
     }),

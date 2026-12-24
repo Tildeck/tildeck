@@ -201,7 +201,7 @@ class TransferCenter extends ChangeNotifier {
 
   static const maxRunning = 3;
 
-  static const _filesAtOnce = 4;
+  static const _filesAtOnce = 8;
 
   final transfers = <Transfer>[];
   int _running = 0;
@@ -758,7 +758,7 @@ class TransferCenter extends ChangeNotifier {
     _undeleted.addAll(to.undeleted);
     job.done = true;
     if (!t.entry.isDirectory) t.result = result;
-    _tell();
+    _progress(t);
   }
 
   Future<void> _write(Transfer t, _Job job, Draft draft) async {
