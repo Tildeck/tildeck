@@ -4,6 +4,9 @@ import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import '../files/folder_browser.dart';
 import '../l10n/app_localizations.dart';
 import '../files/entry.dart';
+import '../ssh/reconnection.dart';
+import '../ssh/ssh_connector.dart' show ConnectProblem;
+import '../terminal/terminal_options.dart' show reconnectDelays;
 import 'terminal_panel.dart' show connectProblemText;
 
 String fileProblemText(AppLocalizations t, FileProblem problem) => switch (problem) {
@@ -25,6 +28,18 @@ String fileProblemText(AppLocalizations t, FileProblem problem) => switch (probl
   FileProblem.oldCharacterSet => t.fileErrorOldCharacterSet,
   FileProblem.fileInTheWay => t.fileErrorInTheWay,
   FileProblem.changedMeanwhile => t.fileErrorChangedMeanwhile,
+};
+
+String reconnectionText(AppLocalizations t, Reconnection reconnection) => switch (reconnection.waiting) {
+  null => t.statusConnecting,
+  final seconds =>
+    '${connectProblemText(t, reconnection.problem ?? ConnectProblem.disconnected)} '
+        '${t.reconnectingIn(seconds, reconnection.attempt, reconnectDelays.length)}',
+};
+
+String reconnectingShort(AppLocalizations t, Reconnection reconnection) => switch (reconnection.waiting) {
+  null => t.statusConnecting,
+  final seconds => t.statusReconnecting(seconds),
 };
 
 String? browserProblemText(AppLocalizations t, FolderBrowser browser) =>

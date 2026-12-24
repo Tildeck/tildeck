@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../local/local_names.dart';
+import '../ssh/reconnection.dart';
 import 'entry.dart';
 
 class StopSignal {
@@ -59,6 +60,10 @@ abstract class FileStore {
   void release() {}
 
   bool get connected => true;
+
+  final onConnection = <void Function()>{};
+  Reconnection? get reconnection => null;
+  bool get reconnecting => false;
 
   Object get connection => this;
 

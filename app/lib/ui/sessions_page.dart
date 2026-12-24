@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' show sqrt;
 import 'dart:ui' show AppExitResponse;
 
-import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt;
+import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -354,7 +354,7 @@ class _SessionsPageState extends State<SessionsPage> {
   List<TransferConnection> _transferringBesides(Iterable<SessionTab> tabs) {
     final counted = {for (final tab in tabs) ...tab.connections};
     final found = <Object, TransferConnection>{};
-    for (final transfer in TransferCenter.instance.active) {
+    for (final transfer in TransferCenter.instance.transfers.where((t) => t.active || t.reconnecting)) {
       for (final (:label, :store) in transfer.servers) {
         final connection = store.connection;
         if (counted.contains(connection)) continue;
@@ -670,6 +670,7 @@ class _SessionsPageState extends State<SessionsPage> {
   late final _places = ServerPlaces(
     vault: widget.vault,
     connect: _connectFiles,
+    autoReconnect: _reconnectsFiles,
     open: () => [
       for (final session in {
         for (final TerminalTab(:session) in _terminals)
@@ -679,20 +680,33 @@ class _SessionsPageState extends State<SessionsPage> {
     ],
   );
 
-  Future<SSHClient> _connectFiles(HostEntry host, void Function(SSHClient client) opening) async {
-    final target = mounted
-        ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
-        : null;
-    if (target == null) throw const FileProblemException(FileProblem.disconnected);
-    return _connect(target, onClient: opening);
+  bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
+
+  OpenConnection _connectFiles(HostEntry host) {
+    ConnectionTarget? signedInTo;
+    return (opening, {required attended}) async {
+      final asksAnew = mounted && widget.vault.isUnlocked && (attended || signedInTo == null);
+      final target = asksAnew
+          ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
+          : signedInTo;
+      if (target == null) throw const FileProblemException(FileProblem.disconnected);
+      final client = await _connect(target, onClient: opening);
+      signedInTo = target;
+      return client;
+    };
+  }
+
+  Future<SftpClient?> _sftpOf(TerminalSession session) async {
+    if (session.target.mosh) return null;
+    await session.reconnected();
+    final client = session.client;
+    return client == null ? null : await openSftpOn(client);
   }
 
   FileBrowser _browserOf(TerminalSession session) => filesOver(
-    (opening) => _connect(session.target, onClient: opening),
-    shared: () => switch (session.client) {
-      null => null,
-      final client => openSftpOn(client),
-    },
+    (opening, {required attended}) => _connect(session.target, onClient: opening),
+    shared: () => _sftpOf(session),
+    autoReconnect: _reconnectsFiles,
   );
 
   FilesTab _filesOf(TerminalSession session) => FilesTab(

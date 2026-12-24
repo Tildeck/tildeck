@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartssh2/dartssh2.dart' show SftpClient;
+import 'package:dartssh2/dartssh2.dart' show SftpClient, SftpHandsake;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +14,7 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/local/local_browser.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/file_browser.dart';
+import 'package:tildeck/ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'package:tildeck/theme.dart';
 
 final fakeTime = DateTime(2026, 9, 30, 14, 5);
@@ -79,8 +80,11 @@ mixin MemoryFiles on FileStore {
 
   void _check(String path) {
     if (!online) throw const FileProblemException(FileProblem.disconnected);
+    reached();
     if (refuses[path] case final problem?) throw FileProblemException(problem);
   }
+
+  void reached() {}
 
   RemoteEntry _known(String path) => entries[path] ?? (throw const FileProblemException(FileProblem.notFound));
 
@@ -234,9 +238,32 @@ class FakeLocalBrowser extends LocalBrowser {
   final FakeLocalStore store;
 }
 
+class _FakeSftp implements SftpClient {
+  @override
+  Future<SftpHandsake> get handshake async => SftpHandsake(3, const {});
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Network {
+  bool on = true;
+  bool mayReconnect = true;
+  ConnectProblem problem = ConnectProblem.unreachable;
+
+  Future<SftpClient> connect() async => on ? _FakeSftp() : throw ConnectException(problem);
+}
+
 class FakeServer extends SftpStore with MemoryFiles {
   FakeServer([Map<String, String> files = const {}, List<String> folders = const []])
-    : super(() => throw UnimplementedError()) {
+    : this._(_Network(), files, folders);
+
+  FakeServer._(this._network, Map<String, String> files, List<String> folders)
+    : super(_network.connect, autoReconnect: () => _network.mayReconnect) {
+    wasConnected = true;
     addFolder('/home/deploy');
     folders.forEach(addFolder);
     files.forEach(addFile);
@@ -246,27 +273,45 @@ class FakeServer extends SftpStore with MemoryFiles {
   ({int free, int total})? free;
   final modes = <String, int>{};
 
+  final _Network _network;
+
+  @override
+  bool get online => _network.on;
+
+  @override
+  set online(bool value) => _network.on = value;
+
+  set mayReconnect(bool value) => _network.mayReconnect = value;
+
+  set refusal(ConnectProblem problem) => _network.problem = problem;
+
+  var _dropped = false;
+
   void drop() {
+    _dropped = true;
     online = false;
-    for (final listener in onDropped.toList()) {
-      listener();
-    }
+    lost();
   }
 
   @override
-  bool get connected => online;
+  void reached() {
+    if (_dropped && !super.connected) connect().ignore();
+  }
 
   @override
-  void hold() => holds++;
+  bool get connected => online && (!_dropped || super.connected);
 
   @override
-  void release() => holds--;
+  void hold() {
+    holds++;
+    super.hold();
+  }
 
   @override
-  void disconnect() {}
-
-  @override
-  Future<SftpClient> connect() => throw UnimplementedError();
+  void release() {
+    holds--;
+    super.release();
+  }
 
   @override
   int get unsureTail => 0;

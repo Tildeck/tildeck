@@ -358,12 +358,8 @@ void main() {
     });
 
     testWidgets('files on a phone outlive the terminal and the lock, and come back after a drop', (tester) async {
-      final shell = await Shell.start(
-        tester,
-        size: const Size(360, 740),
-        connector: SshConnector(knownHosts: MemoryKnownHosts()),
-        hosts: [server()],
-      );
+      final connector = RecordingConnector(knownHosts: MemoryKnownHosts());
+      final shell = await Shell.start(tester, size: const Size(360, 740), connector: connector, hosts: [server()]);
       await shell.tap('host-server');
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
       await tester.tap(shell.key('trustHostKey'));
@@ -383,13 +379,40 @@ void main() {
       await shell.unlock();
       expect(folder, findsOneWidget);
 
+      expect(connector.clients, hasLength(1));
       session.run(dropConnection);
       await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
       expect(folder, findsOneWidget);
-      await shell.tap('filesReconnect');
       await shell.until(() => !shell.shows('filesReconnect') && folder.evaluate().isNotEmpty, 'the files again');
+      await shell.until(() => session.state == SessionState.connected, 'the terminal again');
+      await shell.settle();
+      expect(connector.clients, hasLength(2), reason: 'the terminal and its files come back on one connection');
       session.disconnect();
       await shell.settle();
+    });
+
+    testWidgets('files on their own connection come back after a drop while the vault is locked, without a question', (
+      tester,
+    ) async {
+      final connector = RecordingConnector(knownHosts: MemoryKnownHosts());
+      final shell = await Shell.start(tester, size: const Size(360, 740), connector: connector, hosts: [server()]);
+      await shell.tap('hostMenu-server');
+      await shell.tap('hostFiles');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+
+      await shell.lock();
+      connector.clients.single.close();
+      await shell.until(() => connector.clients.length == 2, 'another connection');
+      await shell.settle(30);
+      await shell.unlock();
+      expect(folder, findsOneWidget);
+      expect(shell.shows('filesProblem'), isFalse);
+      expect(shell.shows('trustHostKey'), isFalse);
+      await shell.tap('sessionMenu');
+      await shell.tap('tabClose');
     });
   });
 }

@@ -12,9 +12,13 @@ import 'file_dialogs.dart';
 import 'file_problem.dart';
 import 'file_texts.dart';
 
-typedef OpenConnection = Future<SSHClient> Function(void Function(SSHClient client) opening);
+typedef OpenConnection = Future<SSHClient> Function(void Function(SSHClient client) opening, {required bool attended});
 
-FileBrowser filesOver(OpenConnection connect, {Future<SftpClient>? Function()? shared}) {
+FileBrowser filesOver(
+  OpenConnection connect, {
+  Future<SftpClient?> Function()? shared,
+  bool Function()? autoReconnect,
+}) {
   var clients = <SSHClient>{};
   void close() {
     final old = clients;
@@ -24,34 +28,41 @@ FileBrowser filesOver(OpenConnection connect, {Future<SftpClient>? Function()? s
     }
   }
 
-  return FileBrowser(() async {
-    if (shared?.call() case final sftp?) return sftp;
-    final mine = clients;
-    void opening(SSHClient client) => identical(mine, clients) ? mine.add(client) : client.close();
-    try {
-      final client = await connect(opening);
-      opening(client);
-      return await openSftpOn(client);
-    } catch (_) {
-      if (identical(mine, clients)) close();
-      rethrow;
-    }
-  }, onClose: close);
+  late final FileBrowser browser;
+  return browser = FileBrowser(
+    () async {
+      final mine = clients;
+      final attended = browser.store.attended;
+      if (await shared?.call() case final sftp?) return sftp;
+      void opening(SSHClient client) => identical(mine, clients) ? mine.add(client) : client.close();
+      try {
+        final client = await connect(opening, attended: attended);
+        opening(client);
+        return await openSftpOn(client);
+      } catch (_) {
+        if (identical(mine, clients)) close();
+        rethrow;
+      }
+    },
+    onClose: close,
+    autoReconnect: autoReconnect,
+  );
 }
 
 typedef OpenServer = ({String label, FileBrowser Function() files});
 
 class ServerPlaces {
-  const ServerPlaces({required this.vault, required this.connect, this.open = _none});
+  const ServerPlaces({required this.vault, required this.connect, this.autoReconnect, this.open = _none});
 
   final Vault vault;
-  final Future<SSHClient> Function(HostEntry host, void Function(SSHClient client) opening) connect;
+  final OpenConnection Function(HostEntry host) connect;
+  final bool Function()? autoReconnect;
   final List<OpenServer> Function() open;
 
   static List<OpenServer> _none() => const [];
 
   ({FileBrowser browser, String title}) filesOf(HostEntry host) =>
-      (browser: filesOver((opening) => connect(host, opening)), title: addressOf(host));
+      (browser: filesOver(connect(host), autoReconnect: autoReconnect), title: addressOf(host));
 
   String addressOf(HostEntry host) => withInheritedAddress(vault, host).label;
 

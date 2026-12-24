@@ -3,18 +3,30 @@ import 'dart:async';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
+import '../ssh/reconnection.dart';
 import '../ssh/shared_connection.dart';
+import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
 
 class SftpStore extends FileStore {
-  SftpStore(this._open, {this.onClose});
+  SftpStore(this._open, {this.onClose, bool Function()? autoReconnect}) : autoReconnect = autoReconnect ?? (() => true);
 
   final Future<SftpClient> Function() _open;
 
   final VoidCallback? onClose;
 
-  final onDropped = <VoidCallback>{};
+  final bool Function() autoReconnect;
+
+  @override
+  late final Reconnection reconnection = Reconnection(
+    allowed: () => autoReconnect() && wasConnected,
+    again: () => connect(attended: false).ignore(),
+    changed: _connectionChanged,
+  );
+
+  bool wasConnected = false;
+  bool attended = true;
 
   SftpClient? _sftp;
   Future<SftpClient>? _opening;
@@ -28,6 +40,20 @@ class SftpStore extends FileStore {
   bool get connected => _sftp != null;
 
   bool get opening => _opening != null;
+
+  @override
+  bool get reconnecting => reconnection.waiting != null || (opening && wasConnected);
+
+  void _connectionChanged() {
+    for (final listener in onConnection.toList()) {
+      listener();
+    }
+  }
+
+  void cancelReconnect() {
+    reconnection.stop();
+    _connectionChanged();
+  }
 
   @override
   Object get connection => switch (_sftp) {
@@ -45,6 +71,8 @@ class SftpStore extends FileStore {
   }
 
   void disconnect() {
+    reconnection.stop();
+    reconnection.problem = null;
     final sftp = _sftp;
     if (sftp == null && _opening == null) return;
     _sftp = null;
@@ -57,15 +85,34 @@ class SftpStore extends FileStore {
     onClose?.call();
   }
 
-  Future<SftpClient> connect() async {
+  Future<SftpClient> connect({bool attended = true}) async {
     if (_sftp case final open?) return open;
     if (_opening case final opening?) return opening;
+    reconnection.stop();
+    this.attended = attended;
     final opening = _opening = _connect(++_attempt);
+    if (wasConnected) _connectionChanged();
     try {
-      return await opening;
-    } finally {
-      if (identical(_opening, opening)) _opening = null;
+      final sftp = await opening;
+      _settled(opening, null);
+      return sftp;
+    } catch (e) {
+      _settled(opening, e);
+      rethrow;
     }
+  }
+
+  void _settled(Future<SftpClient> opening, Object? failure) {
+    if (!identical(_opening, opening)) return;
+    _opening = null;
+    if (failure != null) {
+      reconnection.lost(switch (failure) {
+        ConnectException(:final problem) => problem,
+        FileProblemException() => null,
+        _ => problemOf(failure) == FileProblem.disconnected ? ConnectProblem.disconnected : null,
+      });
+    }
+    _connectionChanged();
   }
 
   Future<SftpClient> _connect(int attempt) async {
@@ -83,6 +130,8 @@ class SftpStore extends FileStore {
       throw const FileProblemException(FileProblem.disconnected);
     }
     _sftp = sftp;
+    wasConnected = true;
+    reconnection.connected();
     holdConnection(sftp);
     connection?.done.then((_) => _dropped(sftp), onError: (_) => _dropped(sftp)).ignore();
     if (_holds <= 0) disconnect();
@@ -90,11 +139,14 @@ class SftpStore extends FileStore {
   }
 
   void _dropped(SftpClient sftp) {
-    if (!identical(_sftp, sftp)) return;
+    if (identical(_sftp, sftp)) lost();
+  }
+
+  @protected
+  void lost() {
     disconnect();
-    for (final listener in onDropped.toList()) {
-      listener();
-    }
+    reconnection.lost(ConnectProblem.disconnected);
+    _connectionChanged();
   }
 
   Future<T> _run<T>(Future<T> Function(SftpClient sftp) action, {String at = ''}) async {

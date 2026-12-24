@@ -3,6 +3,7 @@ import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 
+import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
@@ -136,6 +137,7 @@ class Transfer {
   StopSignal _stop = StopSignal();
   TransferState _stopAs = TransferState.cancelled;
   bool _holding = false;
+  bool _goesOn = true;
   final _speed = <(int, int)>[];
   static final _clock = Stopwatch()..start();
   var _finished = Completer<Transfer>();
@@ -150,6 +152,12 @@ class Transfer {
   bool get canResume => state == TransferState.paused || state == TransferState.interrupted;
   bool get canRetry => state == TransferState.failed || (state == TransferState.cancelled && halfWritten != null);
   bool get canCancel => active || state == TransferState.interrupted;
+
+  bool get reconnecting =>
+      state == TransferState.interrupted && _goesOn && servers.any((server) => server.store.reconnecting);
+
+  Reconnection? get reconnection =>
+      reconnecting ? servers.firstWhere((server) => server.store.reconnecting).store.reconnection : null;
 
   double? get progress => total == null || total == 0 ? null : (done / total!).clamp(0, 1);
 
@@ -236,6 +244,8 @@ class TransferCenter extends ChangeNotifier {
         ).._batch = batch,
     ];
     transfers.insertAll(0, started);
+    from.onConnection.add(_connectionChanged);
+    to.onConnection.add(_connectionChanged);
     for (final transfer in started) {
       _hold(transfer);
     }
@@ -260,7 +270,9 @@ class TransferCenter extends ChangeNotifier {
 
   void _next() {
     while (_running < maxRunning) {
-      final next = transfers.reversed.where((t) => t.state == TransferState.queued).firstOrNull;
+      final next = transfers.reversed
+          .where((t) => t.state == TransferState.queued && !t.servers.any((s) => s.store.reconnection?.waiting != null))
+          .firstOrNull;
       if (next == null) return;
       _running++;
       next
@@ -284,13 +296,41 @@ class TransferCenter extends ChangeNotifier {
     t._stop.ask();
   }
 
+  void _connectionChanged() {
+    _goOn();
+    _next();
+    _tell();
+  }
+
+  void _goOn() {
+    for (final t in transfers.where((t) => t.state == TransferState.interrupted && t._goesOn).toList()) {
+      if (t.servers.every((server) => server.store.connected)) {
+        _resume(t);
+      } else {
+        t.connectProblem = t.servers.map((server) => server.store.reconnection?.failure).nonNulls.firstOrNull;
+        if (!t.reconnecting) _letGo(t);
+      }
+    }
+  }
+
   void resume(Transfer t) {
     if (!t.canResume && !t.canRetry) return;
+    for (final server in t.servers) {
+      server.store.reconnection
+        ?..stop()
+        ..attempt = 0;
+    }
+    _resume(t);
+  }
+
+  void _resume(Transfer t) {
     if (t._finished.isCompleted) t._finished = Completer();
     for (final job in t._jobs ?? const <_Job>[]) {
       job.problem = null;
     }
-    t.state = TransferState.queued;
+    t
+      ..state = TransferState.queued
+      .._goesOn = true;
     _hold(t);
     _next();
     _tell();
@@ -309,7 +349,8 @@ class TransferCenter extends ChangeNotifier {
   }
 
   void disconnectAll() {
-    for (final t in active) {
+    for (final t in transfers.where((t) => t.active || t.reconnecting).toList()) {
+      t._goesOn = false;
       if (t.state == TransferState.running) {
         t._stopAs = TransferState.interrupted;
         t.problem = FileProblem.disconnected;
@@ -380,9 +421,10 @@ class TransferCenter extends ChangeNotifier {
       return;
     }
     if (state != TransferState.interrupted && state != TransferState.failed) t.problem = null;
-    _letGo(t);
+    if (!t.reconnecting) _letGo(t);
     t.to.changed(t.folder);
     if (!t._finished.isCompleted) t._finished.complete(t);
+    _goOn();
     _tell();
   }
 
