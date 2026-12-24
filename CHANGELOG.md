@@ -6,6 +6,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- The sync server lets a user replace the recovery key, change the account's email address through a link sent to the new one, sign out every other device at once, and delete the account, which can be restored for 7 days (or as many as the administrator sets). Each needs the master password, and the authenticator code when it is on, except signing out devices; each is reported by email in English and Hebrew.
+- An administrator can require two-factor sign-in for every account, with days for the devices that are already signed in, and change a user's email address, restore a deleted account, or erase it at once.
+- The admin panel's overview shows whether the public address and email are set up, and, when turned on in the settings, whether a newer release exists.
+- A guide for running the server: first start, HTTPS proxy, backups, restore, upgrades, and an existing PostgreSQL server ([docs/deployment.md](docs/deployment.md)).
+- `python -m app.reset_administrators` on the server lets an operator who lost the administrator's password or authenticator set up again, without touching accounts.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -81,12 +86,19 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- The sync server refuses to start when an environment variable holds a value its setting does not accept, and names the variable, instead of using it.
+- Clients with IPv6 addresses are counted per /64 network in the sign-in limits, so one client cannot get around them by changing its address.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
 
 ### Fixed
 
+- The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
+- An answer to a sync is limited in size as well as in number of entries, so a vault with large entries no longer needs one huge answer.
+- Many sign-ins at the same time no longer run the server's container out of memory.
+- Two registrations with the same address at the same moment: the second is told that the address is taken instead of getting a server error.
+- The admin panel in Hebrew shows dates and sizes in the right order.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.

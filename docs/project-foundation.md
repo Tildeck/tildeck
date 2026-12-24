@@ -126,10 +126,10 @@ A CI guard scans all tracked text files for Hebrew characters and excludes only 
 | Generated API client | Dart API client generated from the OpenAPI document and used by the app | `app/packages/tildeck_api/` (generated path package) | Exists | Regenerate with `scripts/local.sh contract` |
 | Admin panel | Web UI for operators: first-run setup, users, devices, settings, activity log | `panel/` | Exists | None |
 | Database | PostgreSQL storing accounts, devices, encrypted records, settings, and the activity log | Container from the official image | Exists (Compose) | Docker |
-| Database migrations | Versioned, forward-only Alembic migrations applied by the server | `server/app/migrations/` | Exists (0001 to 0006) | Sync server |
+| Database migrations | Versioned, forward-only Alembic migrations applied by the server | `server/app/migrations/` | Exists (0001 to 0007) | Sync server |
 | Workflow scripts | Local, verify, try-PR, release, and the Windows client script | `scripts/` | Exist | Toolchain containers |
 | CI | Path-filtered GitHub Actions | `.github/workflows/` | Runs on GitHub | GitHub repository |
-| Documentation | Foundation plan, security model, self-hosting guide | `docs/` | Foundation plan and security model exist; self-hosting guide planned | None |
+| Documentation | Foundation plan, security model, self-hosting guide | `docs/` | Exists; the self-hosting guide is `docs/deployment.md` | None |
 
 **Load-bearing boundaries:**
 
