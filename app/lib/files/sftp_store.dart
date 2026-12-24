@@ -339,11 +339,10 @@ class SftpStore extends FileStore {
   @override
   Stream<Uint8List> read(String path, {int offset = 0}) async* {
     final sftp = await connect();
-    final pace = Pace.of(connectionOf(sftp) ?? sftp);
-    final lane = PaceLane(pace);
+    final lane = PaceLane(Pace.of(connectionOf(sftp) ?? sftp));
     SftpFile? file;
     try {
-      file = await pace.timed<SftpFile>(() => sftp.open(path));
+      file = await sftp.open(path);
       final size = (await file.stat()).size ?? 0;
       final sizeIsUntold = size == 0;
       final chunks = sizeIsUntold ? file.read(offset: offset, chunkSize: _chunk) : _pieces(file, lane, offset, size);
@@ -401,9 +400,8 @@ class SftpStore extends FileStore {
       var mode = SftpFileOpenMode.write;
       if (!draft.inPlace) mode |= SftpFileOpenMode.create;
       if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
-      final pace = Pace.of(connectionOf(sftp) ?? sftp);
-      final file = await pace.timed(() => sftp.open(draft.path, mode: mode));
-      final lane = PaceLane(pace);
+      final file = await sftp.open(draft.path, mode: mode);
+      final lane = PaceLane(Pace.of(connectionOf(sftp) ?? sftp));
       final writes = <Future<void>>{};
       Object? failure;
       var sent = 0, written = 0;

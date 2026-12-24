@@ -3,7 +3,9 @@ import 'dart:collection';
 import 'dart:math';
 
 class Pace {
-  Pace({int Function()? now}) : _now = now ?? (() => _clock.elapsedMicroseconds);
+  Pace({int Function() now = _elapsed}) : _now = now, _tripSince = now();
+
+  static int _elapsed() => _clock.elapsedMicroseconds;
 
   static final _clock = Stopwatch()..start();
   static final _shared = Expando<Pace>();
@@ -11,28 +13,24 @@ class Pace {
   static Pace of(Object connection) => _shared[connection] ??= Pace();
 
   static const most = 2 * 1024 * 1024;
-  static const _least = 64 * 1024;
-  static const _wait = 75 * Duration.microsecondsPerMillisecond;
-  static const _remembered = Duration.microsecondsPerSecond;
+  static const _fairShare = 128 * 1024;
+  static const _nearlyNothing = 64 * 1024;
+  static const _spare = 1.5;
+  static const _speedHolds = Duration.microsecondsPerSecond;
+  static const _tripHolds = 10 * Duration.microsecondsPerSecond;
 
   final int Function() _now;
   final _lanes = <PaceLane>{};
-  int _limit = 2 * _least;
+  int _limit = _fairShare;
   int _onTheWay = 0;
   int _arrived = 0;
-  int _quickest = Duration.microsecondsPerHour;
-  int _since = 0;
+  int? _trip;
+  int _tripSince;
+  int _speedSince = 0;
   double _speed = 0;
   double _speedBefore = 0;
 
   int get onTheWay => _onTheWay;
-
-  Future<T> timed<T>(Future<T> Function() request) async {
-    final sentAt = _now();
-    final answer = await request();
-    _quickest = min(_quickest, _now() - sentAt);
-    return answer;
-  }
 
   void _next() {
     while (_onTheWay < _limit) {
@@ -50,27 +48,29 @@ class Pace {
   }
 
   void _ended(PaceTurn turn, {required bool answered}) {
-    final full = _onTheWay >= _limit;
     _onTheWay -= turn.length;
-    if (answered) _measure(turn, full: full);
+    if (answered) _measure(turn);
     _next();
   }
 
-  void _measure(PaceTurn turn, {required bool full}) {
+  void _measure(PaceTurn turn) {
     final now = _now();
     final took = max(1, now - turn.at);
     _arrived += turn.length;
-    _quickest = min(_quickest, took);
-    if (now - _since > _remembered) {
-      _since = now;
+    if (now - _speedSince > _speedHolds) {
+      _speedSince = now;
       _speedBefore = _speed;
       _speed = 0;
     }
     _speed = max(_speed, (_arrived - turn.arrived) / took);
-    final mayTake = _quickest + _wait;
-    final queued = took > _quickest + _wait ~/ 2;
-    final wanted = queued ? (max(_speed, _speedBefore) * mayTake).round() : _limit + (full ? turn.length : 0);
-    _limit = wanted.clamp(_least, most);
+    if (now - _tripSince > _tripHolds) {
+      _tripSince = now;
+      _trip = null;
+      _limit = _nearlyNothing;
+    } else if (turn.at >= _tripSince) {
+      final trip = _trip = min(_trip ?? took, took);
+      _limit = (max(_speed, _speedBefore) * trip * _spare).round().clamp(_fairShare, most);
+    }
   }
 }
 
