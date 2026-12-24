@@ -35,15 +35,20 @@ This writes `.env` once, readable only by you, with a random database password a
   version=0.1.0
   cd ~/tildeck
   if test -e .env; then echo ".env exists. Nothing was changed."; exit 0; fi
-  umask 077
-  VERSION=$version PASSWORD=$(openssl rand -hex 32) KEY=$(openssl rand -hex 32) awk '
+  password=$(openssl rand -hex 32)
+  key=$(openssl rand -hex 32)
+  test "${#password}" -eq 64
+  test "${#key}" -eq 64
+  new=$(mktemp .env.new.XXXXXX)
+  trap 'rm -f "$new"' EXIT
+  VERSION=$version PASSWORD=$password KEY=$key awk '
     /^TILDECK_VERSION=/ { print "TILDECK_VERSION=" ENVIRON["VERSION"]; next }
     /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" ENVIRON["PASSWORD"]; next }
     /^DATABASE_URL=/ { sub(/:change-me@/, ":" ENVIRON["PASSWORD"] "@"); print; next }
     /^CONFIG_ENCRYPTION_KEY=/ { print "CONFIG_ENCRYPTION_KEY=" ENVIRON["KEY"]; next }
     { print }
-  ' .env.example > .env.new
-  mv -n .env.new .env
+  ' .env.example > "$new"
+  ln "$new" .env
   echo "Created .env."
 )
 ```
@@ -63,7 +68,7 @@ To use a PostgreSQL server you already run instead of the bundled one, do [that 
 )
 ```
 
-The first start creates the database. `--wait` returns when the server and the database are healthy, which takes up to a minute. When it reports a failure, `docker compose logs server` says why. The server refuses to start with a placeholder password or key, or with a value in `.env` that a setting does not accept.
+The first start creates the database. `--wait` returns when the server and the database are healthy, which takes up to a minute. When it reports a failure, `docker compose logs server` says why. The server refuses to start while a password or key in `.env` is still the placeholder `change-me`, or when a setting there has a value it does not accept.
 
 ## 4. Put HTTPS in front
 
@@ -122,31 +127,53 @@ Open the site in a browser. It asks for the one-time setup token that the server
 
 Each start prints a new token until the first administrator exists, and only the last one works.
 
-Then open **Settings** in the panel and set the public address, `https://` included, and the mail server. The **Checks** list on the overview shows what is still missing. Registration is closed until you change it: choose invitations or open registration, and send people the public address. Without a mail server everything works except the messages: accounts are created by invitation only, a new device is approved from another device, and you change an account's email address for its owner in the panel.
+Then open **Settings** in the panel and set the public address, `https://` included, and the mail server. The mail server's name, user name, and password come from your mail provider: use a mailbox or an app password made for Tildeck. The panel stores the password encrypted and never shows it again. The same settings can come from the `SMTP_` lines in `.env` instead, which then win over the panel. The **Checks** list on the overview shows what is still missing.
+
+Registration is closed until you change it: choose invitations or open registration, and send people the public address. Without a mail server everything works except the messages: accounts are created by invitation only, a new device is approved from another device, and you change an account's email address for its owner in the panel.
 
 ## Backups
 
-The database holds everything. This writes a checked dump into `~/tildeck/backups`:
+The database holds everything. This creates `~/tildeck/backup.sh`, once:
 
 ```bash
 (
   set -eu
   cd ~/tildeck
-  umask 077
-  mkdir -p backups
-  file=backups/tildeck-$(date -u +%Y%m%dT%H%M%SZ).dump
-  docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$file.part"
-  docker compose exec -T postgres pg_restore --list < "$file.part" > /dev/null
-  mv "$file.part" "$file"
-  ls -l "$file"
+  if test -e backup.sh; then echo "backup.sh exists. Nothing was changed."; exit 0; fi
+  new=$(mktemp backup.sh.XXXXXX)
+  trap 'rm -f "$new"' EXIT
+  cat > "$new" <<'EOF'
+#!/bin/bash
+set -eu
+cd ~/tildeck
+umask 077
+mkdir -p backups
+new=$(mktemp backups/new.XXXXXX)
+trap 'rm -f "$new"' EXIT
+docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$new"
+docker compose exec -T postgres pg_restore -f /dev/null < "$new"
+file=backups/tildeck-$(date -u +%Y%m%dT%H%M%SZ).dump
+mv "$new" "$file"
+ls -l "$file"
+EOF
+  chmod 700 "$new"
+  ln "$new" backup.sh
 )
 ```
 
-Run it every day, for example from cron, and copy the dumps and `.env` to another machine. A dump contains no readable vault, but it does contain email addresses, device names, and password hashes, so treat it as private.
+This makes a backup in `~/tildeck/backups` and prints its name:
+
+```bash
+~/tildeck/backup.sh
+```
+
+The script keeps a dump only after `pg_restore` has read all of it, so a file that is cut off or that PostgreSQL cannot read never counts as a backup. This proves that the file is complete and readable, not that a restore of it works.
+
+Run the script every day, for example from cron, and copy the dumps and `.env` to another machine. A dump contains no readable vault, but it does contain email addresses, device names, and password hashes, so treat it as private.
 
 ## Restore
 
-This restores the newest dump in `~/tildeck/backups`. It works on the same host and on a new one that has the same `.env`, after step 3. The data it replaces is kept in the database server under another name, which the last line prints. If a step fails, the server starts again with the data it had.
+This restores the newest dump in `~/tildeck/backups`. To restore another one, write its name in the line that starts with `file=`. It works on the same host and on a new one that has the same `.env`, after step 3.
 
 ```bash
 (
@@ -154,39 +181,63 @@ This restores the newest dump in `~/tildeck/backups`. It works on the same host 
   cd ~/tildeck
   file=$(ls -1 backups/tildeck-*.dump | tail -n 1)
   test -s "$file"
-  stamp=$(date -u +%Y%m%d%H%M%S)
-  in_postgres() { docker compose exec -T -e STAMP="$stamp" postgres sh -c "$1"; }
-  keep_the_earlier_data() {
-    docker compose up -d --wait
-    echo "Not restored. The server runs with the data it had."
-    in_postgres 'dropdb --if-exists -U "$POSTGRES_USER" "restore_$STAMP"'
+  exec 9< docker-compose.yml
+  flock -n 9 || { echo "Another restore is running. Nothing was changed."; exit 1; }
+  id=$(openssl rand -hex 8)
+  in_postgres() { docker compose exec -T -e ID="$id" postgres sh -c "$1"; }
+  put_in_place() {
+    docker compose stop server
+    docker compose exec -T -e NEXT="$1" -e ASIDE="$2" postgres sh -c '
+      psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
+        -v live="$POSTGRES_DB" -v next="$NEXT" -v aside="$ASIDE" -f -' <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (:'live', :'next');
+ALTER DATABASE :"live" RENAME TO :"aside";
+ALTER DATABASE :"next" RENAME TO :"live";
+SQL
   }
-  trap keep_the_earlier_data EXIT
-  in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$STAMP"'
-  in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$STAMP"' < "$file"
-  docker compose stop server
-  in_postgres 'psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
-    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname <> current_database()" \
-    -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"before_$STAMP\"" \
-    -c "ALTER DATABASE \"restore_$STAMP\" RENAME TO \"$POSTGRES_DB\""'
-  trap - EXIT
+  go_back() {
+    echo "The restore failed. Going back to the data the server had."
+    databases=$(in_postgres 'psql -At -U "$POSTGRES_USER" -d postgres -c "SELECT datname FROM pg_database"')
+    if echo "$databases" | grep -qx "before_$id"; then
+      docker compose logs --no-log-prefix --tail 5 server
+      put_in_place "before_$id" "restore_$id"
+    fi
+    in_postgres 'dropdb -U "$POSTGRES_USER" "restore_$ID"' || echo "The database restore_$id is left over."
+    docker compose up -d --wait
+    echo "Not restored. The server runs on the data it had."
+  }
+  in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$ID"'
+  trap go_back EXIT
+  in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$ID"' < "$file"
+  put_in_place "restore_$id" "before_$id"
   docker compose up -d --wait
-  echo "Restored $file. The earlier data is in the database before_$stamp."
+  trap - EXIT
+  echo "Restored $file. The earlier data is in the database before_$id."
 )
 ```
 
-After a restore, devices that had synced newer changes say that the server went back, and offer to send what they have. Accounts that were deleted after the dump was made exist again: delete them again in the panel.
+The last line says how it ended:
+
+- **Restored**: the server is healthy on the restored data. The data it replaced stays in the database server under the name in that line.
+- **Not restored**: a step failed, or the server did not become healthy on the restored data. The earlier data is back in place, and the server runs on it. The lines before it say what failed.
+- Neither: without a line that starts with "The restore failed", nothing was changed. After that line, the server could not go back by itself, and `docker compose logs server` says why. No data was deleted.
+
+A restore does not reach the devices, and most of them say nothing about it. A device tells its user that the server has older data only when it sends a change to an entry, or the deletion of one, whose latest version the server lost. That change then waits, and **Upload this device's copy** sends the entries that wait, not the whole vault. New entries go through without a message. A device that has nothing to send shows no message, keeps what it has, and can miss what other devices change after the restore.
+
+To put a whole vault back, its owner chooses one device, the one with the newest data. In the app's sync settings there, choose **Sign out of sync**, sign in again, and then **Upload this device's copy** if it is offered. The device needs approval again, from another device or by email. Do this on one device only: another one could replace newer entries with its older ones.
+
+Accounts that were deleted after the dump was made exist again: delete them again in the panel.
 
 ## Upgrade
 
-Read the release notes, make a backup, then run this with the new release in the first line:
+Read the release notes, then run this with the new release in the first line. It starts with `backup.sh` from [Backups](#backups), and changes nothing when that fails:
 
 ```bash
 (
   set -eu
   version=0.2.0
   cd ~/tildeck
-  test -n "$(find backups -name 'tildeck-*.dump' -mtime -1)" || { echo "Make a backup first. Nothing was changed."; exit 1; }
+  ./backup.sh
   docker pull "ghcr.io/tildeck/tildeck-server:$version"
   sed -i "s/^TILDECK_VERSION=.*/TILDECK_VERSION=$version/" .env
   docker compose up -d --wait
@@ -196,7 +247,7 @@ Read the release notes, make a backup, then run this with the new release in the
 
 The server updates the database when it starts. A release that also changes `docker-compose.yml` or `.env.example` says so in its notes.
 
-An older release refuses to start on a database that a newer one updated. To go back, set the old `TILDECK_VERSION` in `.env`, then restore the dump you made before the upgrade.
+These updates run forward only. No command undoes one, and an older release refuses to start on a database that a newer one updated. To go back, set the old `TILDECK_VERSION` in `.env`, then [restore](#restore) the dump whose name the upgrade printed. What reached the server after that dump is then missing from it.
 
 A new major version of PostgreSQL does not read the files of the old one. When a release moves the bundled PostgreSQL to a new major version, make a backup, replace `docker-compose.yml` with the new one, set `POSTGRES_DATA_DIR` in `.env` to a new directory such as `./data/postgres-19`, run step 3, which starts with an empty database, and then restore. The old version's files stay in the old directory until you delete them.
 
@@ -234,7 +285,7 @@ The last line must print `server` only. In `.env`, set `DATABASE_URL` to your se
 - To require an encrypted connection, add `?ssl=require` at the end.
 - Connect to PostgreSQL itself, not through PgBouncer in transaction mode: the server holds a session lock while it updates the database.
 
-Back up and restore that database with the tools you use for the others. The commands above are for the bundled one.
+Back up and restore that database with the tools you use for the others: `backup.sh` and the restore above are for the bundled one. Write your own backup command into `~/tildeck/backup.sh`, because the upgrade runs it and goes on only when it succeeds.
 
 ## A reverse proxy in a container
 
