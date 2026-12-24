@@ -13,6 +13,8 @@ class FakeDocuments {
   final folders = <String>{'root'};
   final contents = <String, List<int>>{};
   final open = <int, (String, int)>{};
+  final modified = <String, int>{};
+  final keeps = <String>{};
   var lost = false;
   var renames = true;
   var renamesLeft = 1 << 30;
@@ -38,7 +40,7 @@ class FakeDocuments {
     'name': names[uri],
     'folder': folders.contains(uri),
     'size': contents[uri]?.length,
-    'modified': 1000,
+    'modified': modified[uri] ?? 1000,
     'renames': renames,
   };
 
@@ -61,6 +63,10 @@ class FakeDocuments {
         ];
       case 'info':
         return names.containsKey(a['uri']) ? describe(a['uri'] as String) : null;
+      case 'find':
+        final folder = a['folder'], name = a['name'];
+        final uri = parents.keys.where((uri) => parents[uri] == folder && names[uri] == name).firstOrNull;
+        return uri == null ? null : describe(uri);
       case 'create':
         return add(a['folder'] as String, a['name'] as String, text: a['isFolder'] == true ? null : '');
       case 'rename':
@@ -68,6 +74,8 @@ class FakeDocuments {
         names[a['uri'] as String] = a['name'] as String;
         return a['uri'];
       case 'delete':
+        if (keeps.contains(a['uri'])) throw PlatformException(code: 'failed');
+        if (!names.containsKey(a['uri'])) throw PlatformException(code: 'missing');
         forget(a['uri'] as String);
       case 'openRead' || 'openWrite':
         final uri = a['uri'] as String, offset = a['offset'] as int;

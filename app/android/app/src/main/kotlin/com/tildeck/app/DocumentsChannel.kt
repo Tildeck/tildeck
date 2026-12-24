@@ -101,7 +101,11 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             "canUse" -> canUse(uri())
             "list" -> children(uri())
             "downloads" -> downloads?.root()
-            "find" -> downloads!!.find(uri("folder"), name())
+            "find" -> {
+                val folder = uri("folder")
+                val phone = inDownloads(folder)
+                if (phone == null) find(folder, name(), call.argument<String>("known")) else phone.find(folder, name())
+            }
             "info" -> inDownloads(uri()).let { if (it == null) describe(uri()) else it.describe(uri()) }
             "create" -> {
                 val folder = uri("folder")
@@ -173,6 +177,24 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             }
         }
         return found
+    }
+
+    private fun find(folder: Uri, name: String, known: String?): Map<String, Any?>? {
+        fun named(document: Map<String, Any?>) = document["name"] == name
+        val stillThere = known?.let(Uri::parse)?.takeIf { isIn(folder, it) }?.let(::describe)?.takeIf(::named)
+        return stillThere ?: children(folder).firstOrNull(::named)?.let { describe(Uri.parse(it["uri"] as String)) }
+    }
+
+    private fun isIn(folder: Uri, document: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val path = try {
+            DocumentsContract.findDocumentPath(resolver, document)?.path
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+        return path != null && path.size > 1 && path[path.size - 2] == DocumentsContract.getDocumentId(folder)
     }
 
     private fun row(row: android.database.Cursor, uri: Uri): Map<String, Any?> = mapOf(

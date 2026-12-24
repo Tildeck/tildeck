@@ -149,6 +149,102 @@ void main() {
     expect(phone.pending, isEmpty);
   });
 
+  Future<Transfer> replacingWhile(void Function(String old) arrives) async {
+    final old = phone.addOwn('root', 'a.txt', text: 'old');
+    server
+      ..pieceSize = 1
+      ..readsWaitFor = Completer();
+    final transfer = await start('/home/deploy/a.txt');
+    (await question(transfer)).answer(ConflictAnswer.replace);
+    while (phone.pending.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    arrives(old);
+    server.readsWaitFor!.complete();
+    while (transfer.state == TransferState.running && transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    return transfer;
+  }
+
+  test('a download renamed while a new one was to replace it keeps its contents', () async {
+    final transfer = await replacingWhile((old) => phone.names[old] = 'keep.txt');
+    expect(transfer.state, TransferState.done);
+    expect(phone.filesIn('root'), {'keep.txt': 'old', 'a.txt': 'new'});
+  });
+
+  test('a file another app made under the name since the answer is left alone', () async {
+    final transfer = await replacingWhile((old) {
+      phone.forget(old);
+      phone.add('root', 'a.txt', text: 'theirs');
+    });
+    expect(transfer.question!.canReplace, isFalse);
+    transfer.question!.answer(ConflictAnswer.keepBoth);
+    await transfer.finished;
+    expect(phone.filesIn('root'), {'a.txt': 'theirs', 'a (2).txt': 'new'});
+  });
+
+  test('an unfinished file that cannot be deleted is tried again at the next start', () async {
+    final dir = await Directory.systemTemp.createTemp('tildeck-downloads');
+    addTearDown(() => dir.delete(recursive: true));
+    final journal = File('${dir.path}/unfinished.json');
+    final downloads = UnfinishedDownloads(center, resolveFile: () async => journal);
+    await downloads.start();
+    server
+      ..pieceSize = 1
+      ..readsWaitFor = Completer();
+    final transfer = await start('/home/deploy/a.txt');
+    while (phone.pending.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final part = phone.pending.single;
+    phone.keeps.add(part);
+    await center.cancel(transfer);
+    center.clearEnded();
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    downloads.dispose();
+    expect(jsonDecode(journal.readAsStringSync()), [part]);
+
+    phone.keeps.clear();
+    final next = UnfinishedDownloads(TransferCenter(), resolveFile: () async => journal);
+    await next.start();
+    addTearDown(next.dispose);
+    expect(phone.names.containsKey(part), isFalse);
+    expect(jsonDecode(journal.readAsStringSync()), isEmpty);
+  });
+
+  test('an unfinished file that is already gone is not said to be left behind', () async {
+    server
+      ..pieceSize = 1
+      ..readsWaitFor = Completer();
+    final transfer = await start('/home/deploy/a.txt');
+    while (phone.pending.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    phone.forget(phone.pending.single);
+    await center.cancel(transfer);
+    expect(transfer.leftover, isNull);
+    expect(center.unfinishedHere, isEmpty);
+  });
+
+  test('an unfinished file that is skipped at the end and cannot be deleted is tried again too', () async {
+    server
+      ..pieceSize = 1
+      ..readsWaitFor = Completer();
+    final transfer = await start('/home/deploy/a.txt');
+    while (phone.pending.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final part = phone.pending.single;
+    phone.keeps.add(part);
+    phone.addOwn('root', 'a.txt', text: 'meanwhile');
+    server.readsWaitFor!.complete();
+    (await question(transfer)).answer(ConflictAnswer.skip);
+    await transfer.finished;
+    expect(transfer.state, TransferState.skipped);
+    expect(center.unfinishedHere, [part]);
+  });
+
   test('a folder arrives with its subfolders, and a second time it merges without listing', () async {
     server
       ..addFile('/home/deploy/site/index.html', '<p>')

@@ -68,6 +68,7 @@ class RemoteEntry {
     required this.path,
     required this.isDirectory,
     required this.isLink,
+    this.address,
     this.isSpecial = false,
     this.size,
     this.modified,
@@ -82,6 +83,7 @@ class RemoteEntry {
   final String path;
   final bool isDirectory;
   final bool isLink;
+  final String? address;
 
   final bool isSpecial;
   final int? size;
@@ -91,6 +93,9 @@ class RemoteEntry {
   final String? group;
   final int? ownerId;
   final int? groupId;
+
+  bool isStill(RemoteEntry? before) =>
+      before != null && address == before.address && size == before.size && modified == before.modified;
 
   bool get isHidden => name.startsWith('.');
 
