@@ -184,6 +184,7 @@ class _SessionsPageState extends State<SessionsPage> {
       address: address,
       onConnect: _open,
     );
+    if (mounted && !widget.vault.isUnlocked) widget.openedLink.value ??= address;
   }
 
   @override
