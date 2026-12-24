@@ -17,7 +17,9 @@ Set the release you want in the first line. The [releases page](https://github.c
   mkdir -p ~/tildeck
   cd ~/tildeck
   for file in docker-compose.yml .env.example; do
-    test -e "$file" || curl -fsSL -o "$file" "https://raw.githubusercontent.com/Tildeck/tildeck/v$version/$file"
+    if test -e "$file"; then continue; fi
+    curl -fsSL -o "$file.part" "https://raw.githubusercontent.com/Tildeck/tildeck/v$version/$file"
+    mv "$file.part" "$file"
   done
   ls -A
 )
@@ -96,13 +98,13 @@ With a CDN in front of the proxy, configure the proxy to take the client's addre
 
 The server believes `X-Forwarded-For` only from loopback and private addresses, Docker's networks included. When the proxy reaches the server from a public address, put that address in `TRUSTED_PROXIES` in `.env`. The value replaces the default, so list everything you need, separated by commas. Set `TILDECK_BIND` to another address than `127.0.0.1` only when the proxy runs on another host, and only on a network where nobody else can reach the port.
 
-To check it, open the site from your phone and look at the server's log. Each line must start with your phone's public address, not the proxy's:
+To check it, open the site from your phone, off your own network, and look at the last requests in the server's log. They must show your phone's public address, not the proxy's:
 
 ```bash
 (
   set -eu
   cd ~/tildeck
-  docker compose logs --tail 5 server
+  docker compose logs --no-log-prefix --tail 500 server | grep -v '/api/health/' | grep 'HTTP/' | tail -n 5
 )
 ```
 
@@ -144,7 +146,7 @@ Run it every day, for example from cron, and copy the dumps and `.env` to anothe
 
 ## Restore
 
-This restores the newest dump in `~/tildeck/backups`. It works on the same host and on a new one that has the same `.env`, after step 3. The data it replaces is kept in the database server under another name, which the last line prints.
+This restores the newest dump in `~/tildeck/backups`. It works on the same host and on a new one that has the same `.env`, after step 3. The data it replaces is kept in the database server under another name, which the last line prints. If a step fails, the server starts again with the data it had.
 
 ```bash
 (
@@ -154,12 +156,20 @@ This restores the newest dump in `~/tildeck/backups`. It works on the same host 
   test -s "$file"
   stamp=$(date -u +%Y%m%d%H%M%S)
   in_postgres() { docker compose exec -T -e STAMP="$stamp" postgres sh -c "$1"; }
+  keep_the_earlier_data() {
+    docker compose up -d --wait
+    echo "Not restored. The server runs with the data it had."
+    in_postgres 'dropdb --if-exists -U "$POSTGRES_USER" "restore_$STAMP"'
+  }
+  trap keep_the_earlier_data EXIT
   in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$STAMP"'
   in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$STAMP"' < "$file"
   docker compose stop server
-  in_postgres 'psql -v ON_ERROR_STOP=1 -1 -q -U "$POSTGRES_USER" -d postgres \
+  in_postgres 'psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname <> current_database()" \
     -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"before_$STAMP\"" \
     -c "ALTER DATABASE \"restore_$STAMP\" RENAME TO \"$POSTGRES_DB\""'
+  trap - EXIT
   docker compose up -d --wait
   echo "Restored $file. The earlier data is in the database before_$stamp."
 )
