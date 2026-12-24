@@ -48,20 +48,24 @@ Future<GroupRemoval> deleteGroupKeepingHosts(Vault vault, String path) async {
   ];
   final removal = GroupRemoval(
     changed: [for (final e in moved) vault.entry<VaultEntry>(e.id)!],
-    deleted: [?own, ...merged],
+    deleted: [
+      ?own,
+      ...merged,
+      ..._cloudLinksOf(vault, [?own, ...merged]),
+    ],
   );
   await vault.putAll(moved, deleting: [for (final e in removal.deleted) e.id]);
   return removal;
 }
 
 Future<GroupRemoval> deleteGroupWithHosts(Vault vault, String path) async {
+  final groups = [
+    for (final g in vault.groups)
+      if (_inside(path, g.name)) g,
+  ];
   final removal = GroupRemoval(
     changed: const [],
-    deleted: [
-      ...hostsInGroup(vault, path),
-      for (final g in vault.groups)
-        if (_inside(path, g.name)) g,
-    ],
+    deleted: [...hostsInGroup(vault, path), ...groups, ..._cloudLinksOf(vault, groups)],
   );
   await vault.putAll(const [], deleting: [for (final e in removal.deleted) e.id]);
   return removal;
@@ -71,6 +75,9 @@ List<HostEntry> hostsInGroup(Vault vault, String path) => [
   for (final h in vault.hosts)
     if (_inside(path, h.group)) h,
 ];
+
+Iterable<CloudLinkEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) =>
+    vault.cloudLinks.where((link) => groups.any((g) => g.id == link.groupId));
 
 bool _inside(String path, String group) {
   final canonical = canonicalGroup(group);

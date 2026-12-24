@@ -1,0 +1,268 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/cloud/cloud_merge.dart';
+import 'package:tildeck/cloud/cloud_refresher.dart';
+import 'package:tildeck/vault/groups.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
+
+import 'fake_clouds.dart';
+import 'hosts_support.dart';
+
+void main() {
+  late FakeClouds clouds;
+  late Vault vault;
+  late CloudRefresher refresher;
+
+  CloudLinkEntry link({
+    String id = 'link',
+    CloudProvider provider = CloudProvider.digitalOcean,
+    Set<CloudTagSource> tags = const {CloudTagSource.labels},
+    CloudSubgroups subgroups = CloudSubgroups.none,
+    CloudAddress address = CloudAddress.publicIp,
+    bool userFromGroup = false,
+    String onlyTagged = '',
+    bool withStopped = true,
+    bool refreshOnStart = false,
+    List<String> regions = const [],
+  }) => CloudLinkEntry(
+    id: id,
+    provider: provider,
+    groupId: 'group',
+    hostIdSeed: 'seed of $id',
+    credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': clouds.token},
+    tags: tags,
+    subgroups: subgroups,
+    subgroupTag: 'env',
+    address: address,
+    userFromGroup: userFromGroup,
+    onlyTagged: onlyTagged,
+    withStopped: withStopped,
+    refreshOnStart: refreshOnStart,
+    regions: regions,
+  );
+
+  setUp(() async {
+    clouds = FakeClouds();
+    vault = await newVault([const GroupEntry(id: 'group', name: 'Clouds/Work')]);
+    refresher = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now);
+  });
+
+  Future<CloudResult> refresh(CloudLinkEntry link, {bool bringBackDeleted = false}) async {
+    final last = vault.entry<CloudLinkEntry>(link.id);
+    await vault.put(last?.refreshedAt == null ? link : link.refreshed(last!.refreshedAt!, last.result!));
+    return (await refresher.refresh(link, bringBackDeleted: bringBackDeleted))!;
+  }
+
+  HostEntry named(String name) => vault.hosts.singleWhere((h) => h.name == name);
+
+  test('machines come into the group, each in the subgroup and with the tags that were chosen', () async {
+    clouds.droplets.addAll([
+      droplet(1, 'web', publicIp: '203.0.113.1', tags: ['env:prod/eu', 'web']),
+      droplet(2, 'plain', publicIp: '203.0.113.2'),
+      droplet(3, 'inside', privateIp: '10.0.0.3'),
+    ]);
+    final result = await refresh(link(tags: {...CloudTagSource.values}, subgroups: CloudSubgroups.tag));
+    expect((result.added, result.withoutAddress, result.problems.length), (2, 1, 0));
+    final web = named('web');
+    expect((web.host, web.username, web.group), ('203.0.113.1', 'root', 'Clouds/Work/prod-eu'));
+    expect(web.tags, ['env:prod/eu', 'web', 'fra1', 's-1vcpu-1gb']);
+    expect(named('plain').group, 'Clouds/Work');
+    final saved = vault.cloudLinks.single;
+    expect((saved.refreshedAt, saved.result!.added), (clouds.now, 2));
+  });
+
+  test('a refresh changes what came from the cloud, and keeps every edit of the user', () async {
+    clouds.droplets.addAll([
+      droplet(1, 'web', publicIp: '203.0.113.1', tags: ['old', 'kept']),
+      droplet(2, 'db', publicIp: '203.0.113.2', tags: ['old', 'unwanted']),
+    ]);
+    await refresh(link());
+    final db = named('db');
+    await vault.put(
+      HostEntry.fromJson(db.id, {
+        ...db.dataJson(),
+        'name': 'Main database',
+        'username': 'postgres',
+        'notes': 'ask Dana',
+        'group': 'Mine',
+        'tags': ['old', 'important'],
+      }),
+    );
+    clouds.droplets
+      ..clear()
+      ..addAll([
+        droplet(1, 'web-1', publicIp: '203.0.113.11', tags: ['new', 'kept']),
+        droplet(2, 'db-1', publicIp: '203.0.113.12', tags: ['new', 'unwanted']),
+      ]);
+    final result = await refresh(link());
+    expect((result.added, result.updated), (0, 2));
+    final web = named('web-1');
+    expect([web.host, ...web.tags], ['203.0.113.11', 'kept', 'new']);
+    final edited = named('Main database');
+    expect((edited.id, edited.host, edited.username, edited.notes), (db.id, '203.0.113.12', 'postgres', 'ask Dana'));
+    expect(edited.group, 'Mine');
+    expect(edited.tags, ['important', 'new'], reason: 'a cloud tag the user took off stays off');
+    expect((await refresh(link())).updated, 0);
+  });
+
+  test('a machine that is gone is marked and never deleted, and is no longer marked when it is back', () async {
+    clouds.droplets.addAll([droplet(1, 'web', publicIp: '203.0.113.1'), droplet(2, 'db', publicIp: '203.0.113.2')]);
+    await refresh(link());
+    final gone = clouds.droplets.removeAt(1);
+    await refresh(link());
+    expect(vault.hosts, hasLength(2));
+    expect(absentHosts(vault, link()).map((h) => (h.name, h.cloud!.absence)), [('db', CloudAbsence.gone)]);
+    clouds.droplets.add(gone);
+    await refresh(link());
+    expect(absentHosts(vault, link()), isEmpty);
+  });
+
+  test('stopped machines and other tags stay out, and the hosts they had are offered for removal', () async {
+    clouds.droplets.addAll([
+      droplet(1, 'web', publicIp: '203.0.113.1', tags: ['env:prod']),
+      droplet(2, 'off', publicIp: '203.0.113.2', status: 'off', tags: ['env:prod']),
+      droplet(3, 'test', publicIp: '203.0.113.3', tags: ['env:test']),
+    ]);
+    expect((await refresh(link(onlyTagged: 'ENV=prod', withStopped: false))).added, 1);
+    expect((await refresh(link(onlyTagged: 'env'))).added, 2);
+    await refresh(link(onlyTagged: 'env:prod', withStopped: false));
+    expect(absentHosts(vault, link()).map((h) => (h.name, h.cloud!.absence)), [
+      ('off', CloudAbsence.leftOut),
+      ('test', CloudAbsence.leftOut),
+    ]);
+  });
+
+  test('a stopped machine that lost its address keeps the one it had', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    clouds.droplets[0] = droplet(1, 'web', status: 'off');
+    await refresh(link());
+    expect(named('web').host, '203.0.113.1');
+  });
+
+  test('a host the user deleted stays deleted until asked for', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    await vault.delete(named('web').id);
+    expect((await refresh(link())).deletedByUser, 1);
+    expect(vault.hosts, isEmpty);
+    expect((await refresh(link(), bringBackDeleted: true)).added, 1);
+    expect(named('web').host, '203.0.113.1');
+  });
+
+  test(
+    'a region that could not be read changes nothing there, and one that is not chosen anymore is left out',
+    () async {
+      clouds.ec2.addAll({
+        'eu-west-1': [ec2Instance('i-1', name: 'eu', publicIp: '203.0.113.1')],
+        'us-east-1': [ec2Instance('i-2', name: 'us', publicIp: '203.0.113.2')],
+      });
+      CloudLinkEntry aws(List<String> regions) => link(provider: CloudProvider.aws, regions: regions);
+      await refresh(aws(['eu-west-1', 'us-east-1']));
+      clouds.regionsOff.add('us-east-1');
+      final result = await refresh(aws(['eu-west-1', 'us-east-1']));
+      expect(result.problems.single.kind, CloudProblemKind.regionOff);
+      expect(absentHosts(vault, link()), isEmpty);
+      await refresh(aws(['eu-west-1']));
+      expect(absentHosts(vault, link()).single.cloud!.absence, CloudAbsence.leftOut);
+    },
+  );
+
+  test('without the usernames of images, the sign-in comes from the group', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    await refresh(link(userFromGroup: true));
+    expect(named('web').username, isEmpty);
+  });
+
+  test('two devices that refresh apart make the same hosts, and another account makes others', () {
+    expect(hostIdFor(link(), '1'), hostIdFor(link(), '1'));
+    expect(hostIdFor(link(), '1'), isNot(hostIdFor(link(id: 'other'), '1')));
+    final syncId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+    expect(hostIdFor(link(), '1'), matches(syncId));
+  });
+
+  test('an account that is linked again takes the hosts it left, and leaves those of another account alone', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    final other = CloudOrigin(
+      linkId: 'gone',
+      provider: CloudProvider.digitalOcean,
+      machine: '77',
+      name: 'x',
+      address: 'x',
+    );
+    await vault.put(sampleHost('other').copyWith(cloud: () => other));
+    await vault.delete('link');
+    final result = await refresh(link(id: 'again'));
+    expect((result.added, vault.hosts.length), (0, 2));
+    expect(named('web').cloud!.linkId, 'again');
+    expect(vault.entry<HostEntry>('other')!.cloud!.absence, isNull);
+  });
+
+  test('a copy of a host is not the machine', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    expect(named('web').copyWith(id: 'copy').cloud, isNull);
+    expect(named('web').copyWith(name: 'renamed').cloud, isNotNull);
+  });
+
+  test('renaming the group keeps the link, and deleting it deletes the link with its key, with an undo', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link(subgroups: CloudSubgroups.region));
+    await moveGroup(vault, 'Clouds/Work', 'Servers');
+    clouds.droplets.add(droplet(2, 'db', publicIp: '203.0.113.2'));
+    await refresh(link(subgroups: CloudSubgroups.region));
+    expect(vault.hosts.map((h) => h.group).toSet(), {'Servers/fra1'});
+    final removal = await deleteGroupKeepingHosts(vault, 'Servers');
+    expect((vault.cloudLinks.length, vault.hosts.length), (0, 2));
+    await removal.undo(vault);
+    expect(vault.cloudLinks, hasLength(1));
+    await deleteGroupWithHosts(vault, 'Servers');
+    expect([...vault.cloudLinks, ...vault.hosts], isEmpty);
+  });
+
+  test('only links that ask for it refresh when the app starts, once, and not right after another refresh', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await vault.putAll([
+      link(id: 'auto', refreshOnStart: true),
+      link(id: 'manual'),
+      link(id: 'recent', refreshOnStart: true).refreshed(clouds.now, const CloudResult()),
+    ]);
+    refresher.refreshOnStart();
+    expect(
+      [
+        for (final l in vault.cloudLinks)
+          if (refresher.isRunning(l.id)) l.id,
+      ],
+      ['auto'],
+    );
+    while (refresher.isRunning('auto')) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await vault.flush();
+    expect(vault.hosts, hasLength(1));
+    refresher.refreshOnStart();
+    expect(refresher.isRunning('auto'), isFalse);
+  });
+
+  test('locking the vault, or cancelling, stops a refresh and changes nothing', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await vault.put(link());
+    for (final stop in [() => refresher.cancel('link'), vault.lock]) {
+      clouds.answersWhen = Completer();
+      final refreshing = refresher.refresh(link());
+      stop();
+      expect(await refreshing, isNull);
+      expect(vault.hosts, isEmpty);
+    }
+  });
+
+  test('an entry of a provider this version does not know stays closed, not damaged', () {
+    expect(VaultEntry.fromJson('x', CloudLinkEntry.recordType, {'provider': 'later'}), isNull);
+    final host = sampleHost('h').dataJson()..['cloud'] = {'provider': 'later', 'link_id': 'x', 'machine': '1'};
+    expect(HostEntry.fromJson('h', host.cast<String, dynamic>()).cloud, isNull);
+  });
+}

@@ -2,6 +2,8 @@ import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 
+part 'cloud_link.dart';
+
 /// What the vault stores. Each entry is one encrypted record; the record type
 /// is inside the ciphertext, so storage (and later the sync server) cannot
 /// tell hosts from keys.
@@ -27,6 +29,7 @@ sealed class VaultEntry {
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
+    CloudLinkEntry.recordType => CloudLinkEntry.fromJson(id, data),
     _ => null,
   };
 }
@@ -86,6 +89,7 @@ class HostEntry extends VaultEntry {
     this.os,
     this.tint,
     this.createdAt,
+    this.cloud,
   });
 
   static const recordType = 'host';
@@ -162,6 +166,8 @@ class HostEntry extends VaultEntry {
 
   final DateTime? createdAt;
 
+  final CloudOrigin? cloud;
+
   ConnectionProtocol get opensWith => telnet != null && opensWithTelnet ? ConnectionProtocol.telnet : protocol;
 
   HostEntry get overTelnet => switch (telnet) {
@@ -192,6 +198,7 @@ class HostEntry extends VaultEntry {
     ConnectionProtocol? protocol,
     List<String>? tags,
     DateTime? createdAt,
+    CloudOrigin? Function()? cloud,
   }) => fromJson(id ?? this.id, {
     ...dataJson(),
     'name': ?name,
@@ -211,6 +218,7 @@ class HostEntry extends VaultEntry {
     'protocol': ?protocol?.name,
     'tags': ?tags,
     'created_at': ?createdAt?.toUtc().toIso8601String(),
+    if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
   });
 
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
@@ -253,6 +261,7 @@ class HostEntry extends VaultEntry {
     'os': os?.name,
     'tint': tint?.name,
     'created_at': createdAt?.toUtc().toIso8601String(),
+    'cloud': cloud?.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -286,6 +295,7 @@ class HostEntry extends VaultEntry {
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
+    cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
   );
 
   String get label {

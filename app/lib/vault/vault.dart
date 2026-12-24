@@ -460,6 +460,11 @@ class Vault extends ChangeNotifier {
     return null;
   }
 
+  List<CloudLinkEntry> get cloudLinks =>
+      _of<CloudLinkEntry>().toList()..sort((a, b) => a.provider.title.compareTo(b.provider.title));
+
+  bool isDeleted(String id) => _records[id]?.deleted ?? false;
+
   List<WorkspaceEntry> get workspaces =>
       _of<WorkspaceEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
