@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:xterm/xterm.dart';
 
+import 'terminal_text.dart';
+
 /// Words that stand out in the terminal: errors, warnings, and successes,
 /// each with its color.
+@immutable
 class KeywordRules {
   const KeywordRules({this.errors = defaultErrors, this.warnings = defaultWarnings, this.success = defaultSuccess});
 
@@ -27,6 +31,16 @@ class KeywordRules {
   final List<String> errors;
   final List<String> warnings;
   final List<String> success;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeywordRules &&
+      listEquals(other.errors, errors) &&
+      listEquals(other.warnings, warnings) &&
+      listEquals(other.success, success);
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(errors), Object.hashAll(warnings), Object.hashAll(success));
 
   static const errorColor = Color(0xFFE5484D);
   static const warningColor = Color(0xFFF5A524);
@@ -86,8 +100,10 @@ class KeywordHighlighter {
     final lines = buffer.lines;
     final from = (lines.length - terminal.viewHeight * 2).clamp(0, lines.length);
     for (var y = from; y < lines.length; y++) {
-      final line = lines[y];
-      final text = line.getText();
+      final whole = LogicalLine.at(terminal, y);
+      y = whole.lastRow;
+      final line = lines[whole.firstRow];
+      final text = whole.text;
       final known = _lines[line];
       if (known != null && known.$1 == text) continue;
       if (known != null) {
@@ -98,8 +114,8 @@ class KeywordHighlighter {
       final marks = [
         for (final (start, end, color) in KeywordRules.find(text, _patterns))
           controller.highlight(
-            p1: buffer.createAnchor(start, y),
-            p2: buffer.createAnchor(end, y),
+            p1: buffer.createAnchorFromOffset(whole.span(start, end).begin),
+            p2: buffer.createAnchorFromOffset(whole.span(start, end).end),
             color: color.withValues(alpha: 0.32),
           ),
       ];

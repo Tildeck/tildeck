@@ -70,7 +70,7 @@ void main() {
   });
 
   group('the mouse in programs', () {
-    const down = TerminalMouseButtonState.down, up = TerminalMouseButtonState.up;
+    const down = TerminalMouseButtonState.down;
 
     test('the old mode reports the row that was clicked', () {
       final (terminal, sent) = recorded();

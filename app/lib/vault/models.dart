@@ -515,6 +515,13 @@ class PreferencesEntry extends VaultEntry {
     this.highlightErrors,
     this.highlightWarnings,
     this.highlightSuccess,
+    this.rightClickPaste,
+    this.confirmMultilinePaste,
+    this.programClipboard,
+    this.gestureArrows,
+    this.gestureDoubleTapTab,
+    this.gestureTwoFingers,
+    this.keyBar,
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -558,6 +565,14 @@ class PreferencesEntry extends VaultEntry {
   final List<String>? highlightWarnings;
   final List<String>? highlightSuccess;
 
+  final bool? rightClickPaste;
+  final bool? confirmMultilinePaste;
+  final bool? programClipboard;
+  final bool? gestureArrows;
+  final bool? gestureDoubleTapTab;
+  final bool? gestureTwoFingers;
+  final List<Object?>? keyBar;
+
   PreferencesEntry copyWith({
     String? terminalTheme,
     double? fontSize,
@@ -574,6 +589,13 @@ class PreferencesEntry extends VaultEntry {
     List<String>? highlightErrors,
     List<String>? highlightWarnings,
     List<String>? highlightSuccess,
+    bool? rightClickPaste,
+    bool? confirmMultilinePaste,
+    bool? programClipboard,
+    bool? gestureArrows,
+    bool? gestureDoubleTapTab,
+    bool? gestureTwoFingers,
+    List<Object?>? keyBar,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -590,6 +612,13 @@ class PreferencesEntry extends VaultEntry {
     highlightErrors: highlightErrors ?? this.highlightErrors,
     highlightWarnings: highlightWarnings ?? this.highlightWarnings,
     highlightSuccess: highlightSuccess ?? this.highlightSuccess,
+    rightClickPaste: rightClickPaste ?? this.rightClickPaste,
+    confirmMultilinePaste: confirmMultilinePaste ?? this.confirmMultilinePaste,
+    programClipboard: programClipboard ?? this.programClipboard,
+    gestureArrows: gestureArrows ?? this.gestureArrows,
+    gestureDoubleTapTab: gestureDoubleTapTab ?? this.gestureDoubleTapTab,
+    gestureTwoFingers: gestureTwoFingers ?? this.gestureTwoFingers,
+    keyBar: keyBar ?? this.keyBar,
   );
 
   @override
@@ -612,6 +641,13 @@ class PreferencesEntry extends VaultEntry {
     'highlight_errors': highlightErrors,
     'highlight_warnings': highlightWarnings,
     'highlight_success': highlightSuccess,
+    'right_click_paste': rightClickPaste,
+    'confirm_multiline_paste': confirmMultilinePaste,
+    'program_clipboard': programClipboard,
+    'gesture_arrows': gestureArrows,
+    'gesture_double_tap_tab': gestureDoubleTapTab,
+    'gesture_two_fingers': gestureTwoFingers,
+    'key_bar': keyBar,
   };
 
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
@@ -632,6 +668,13 @@ class PreferencesEntry extends VaultEntry {
     highlightErrors: (d['highlight_errors'] as List?)?.cast<String>(),
     highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>(),
     highlightSuccess: (d['highlight_success'] as List?)?.cast<String>(),
+    rightClickPaste: d['right_click_paste'] as bool?,
+    confirmMultilinePaste: d['confirm_multiline_paste'] as bool?,
+    programClipboard: d['program_clipboard'] as bool?,
+    gestureArrows: d['gesture_arrows'] as bool?,
+    gestureDoubleTapTab: d['gesture_double_tap_tab'] as bool?,
+    gestureTwoFingers: d['gesture_two_fingers'] as bool?,
+    keyBar: d['key_bar'] as List?,
   );
 }
 

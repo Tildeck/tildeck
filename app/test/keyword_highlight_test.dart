@@ -54,4 +54,17 @@ void main() {
     highlighter.dispose();
     expect(controller.highlights, isEmpty);
   });
+
+  test('a word is marked where it is, after wide characters and across a wrapped line', () {
+    final terminal = Terminal()..resize(10, 5);
+    final controller = TerminalController();
+    final highlighter = KeywordHighlighter(terminal, controller, const KeywordRules());
+    addTearDown(highlighter.dispose);
+    terminal.write('\u6587\u4ef6 error\r\n1234567 failed');
+    highlighter.scan();
+    expect(controller.highlights.map((h) => (h.range!.begin, h.range!.end)), [
+      (const CellOffset(5, 0), const CellOffset(10, 0)),
+      (const CellOffset(8, 1), const CellOffset(4, 2)),
+    ]);
+  });
 }
