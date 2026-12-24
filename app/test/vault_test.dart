@@ -389,4 +389,23 @@ Future<void> main(List<String> args) async {
     expect(checkMasterPassword('Q1W2E3R4T5Y6', common), PasswordProblem.common, reason: 'case does not matter');
     expect(checkMasterPassword(password, common), isNull);
   });
+  test('with the vault locked, a trusted server is never taken for a new one', () async {
+    final vault = await newVault();
+    final known = VaultKnownHosts(vault);
+    const trusted = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:aaaa');
+    const other = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:bbbb');
+    await known.trust('files.example.com', 22, trusted);
+    await known.trust('held.example.com', 22, trusted);
+    known.hold('a tab', [('held.example.com', 22), ('new.example.com', 22)]);
+    vault.lock();
+
+    HostKeyStatus? status;
+    final checked = known.check('files.example.com', 22, other).then((s) => status = s);
+    expect(await known.check('held.example.com', 22, other), HostKeyStatus.changed);
+    expect(await known.check('new.example.com', 22, other), HostKeyStatus.unknown);
+    expect(status, isNull, reason: 'it waits for the unlock');
+    await vault.unlock(password);
+    await checked;
+    expect(status, HostKeyStatus.changed);
+  });
 }

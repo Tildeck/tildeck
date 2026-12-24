@@ -127,7 +127,7 @@ class _SessionsPageState extends State<SessionsPage> {
   SidePanelView? _side;
 
   final _forwards = ForwardManager();
-  final _hostsOfRules = <String>{};
+  final _connectedAddresses = <String>{};
   late final _commands = CommandStore(widget.vault);
   final _background = BackgroundConnections();
   final _hostSearch = FocusNode(debugLabel: 'hostSearch');
@@ -204,8 +204,8 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _releaseHostsOfRules() {
-    _hostsOfRules.forEach(widget.connector.knownHosts.release);
-    _hostsOfRules.clear();
+    _connectedAddresses.forEach(widget.connector.knownHosts.release);
+    _connectedAddresses.clear();
   }
 
   void _add(SessionTab tab, {SessionTab? after}) {
@@ -455,7 +455,14 @@ class _SessionsPageState extends State<SessionsPage> {
       ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
       : null;
 
+  void _keepKnowing(ConnectionTarget target) {
+    final addresses = '${target.addresses}';
+    _connectedAddresses.add(addresses);
+    widget.connector.knownHosts.hold(addresses, target.addresses);
+  }
+
   Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
+    _keepKnowing(target);
     SSHClient? latest;
     Future<T> question<T>(T declined, Future<T> Function() ask) async {
       await widget.vault.whenUnlocked();
@@ -496,9 +503,8 @@ class _SessionsPageState extends State<SessionsPage> {
           ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
           : null;
       if (signIn == null) throw const ForwardCancelled();
-      _hostsOfRules.add(host.id);
-      widget.connector.knownHosts.hold(host.id, signIn.addresses);
       if (attended) return _connect(signIn);
+      _keepKnowing(signIn);
       return widget.connector.connect(
         signIn,
         askUser: false,
@@ -551,7 +557,8 @@ class _SessionsPageState extends State<SessionsPage> {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
         if (latest == null || latest.os != null) return;
-        widget.vault.put(HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name})).ignore();
+        final detected = HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name});
+        widget.vault.putAll(const [], refreshed: [detected]).ignore();
       };
     }
     final tab = TerminalTab(session);

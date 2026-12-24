@@ -442,8 +442,9 @@ class SshConnector {
     return _logged(target, log, () async {
       final identities = await _identities(target);
       final agentKeys = await _agentIdentities(target.agentKeys);
+      final known = await knownHosts.lookup(target.host, target.port);
       final socket = await _socketFor(target, via, log);
-      return _handshake(target, promptHostKey, askLogin, identities, agentKeys, socket, onClient, onBanner, log);
+      return _handshake(target, promptHostKey, askLogin, identities, agentKeys, known, socket, onClient, onBanner, log);
     });
   }
 
@@ -499,6 +500,7 @@ class SshConnector {
     LoginPrompt? askLogin,
     List<_Identity> identities,
     List<SSHKeyPair>? agentKeys,
+    KnownHost? known,
     SSHSocket socket,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
@@ -532,7 +534,6 @@ class SshConnector {
       }
     }
 
-    final known = await knownHosts.lookup(target.host, target.port);
     final algorithms = target.allowOldAlgorithms ? withOldAlgorithms : modernAlgorithms;
     client = SSHClient(
       socket,
