@@ -212,6 +212,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _snippets = widget.vault.snippets;
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
+      tab.session.readServerHistory(_prefs.readsServerHistory);
     }
   }
 
@@ -582,6 +583,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..vault = widget.vault
       ..runOnce = runOnce
       ..autocomplete = _prefs.autocomplete ?? true
+      ..readsServerHistory = _prefs.readsServerHistory
       ..autoReconnect = options.autoReconnect
       ..markText = _markText
       ..hostName = host?.name
@@ -1215,6 +1217,13 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
   );
 
+  List<String> _savedCommandsOf(TerminalSession session) {
+    final host = widget.vault.entry<HostEntry>(session.target.hostId);
+    return host == null || !_commands.isOn
+        ? const []
+        : [for (final ran in _commands.commands(hostId: host.id)) ran.command];
+  }
+
   Widget _terminalPanel(TerminalTab tab, {required bool inPane}) {
     final session = tab.session;
     final panel = Focus(
@@ -1239,6 +1248,7 @@ class _SessionsPageState extends State<SessionsPage> {
         snippets: _snippets,
         identities: widget.vault.identities,
         options: TerminalOptions.of(_prefs, font: sessionFont(widget.vault, session)),
+        savedCommands: () => _savedCommandsOf(session),
         paneControls: inPane ? _paneControls(tab) : null,
         isAppShortcut: (event) => _shortcutFor(event) != null,
         onSnippets: () => _runSnippet(session),

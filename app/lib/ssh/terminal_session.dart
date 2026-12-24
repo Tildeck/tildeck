@@ -21,13 +21,16 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
 import 'command_line.dart';
+import 'command_options.dart';
 import 'command_recorder.dart';
 import 'connection_log.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
+import 'path_completion.dart';
 import 'reconnection.dart';
 import 'serial.dart';
 import 'shared_connection.dart';
+import 'shell_words.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 import 'watched_socket.dart';
@@ -93,8 +96,51 @@ class TerminalSession extends ChangeNotifier {
   /// separate exec channel after connecting, and never stored.
   List<String> history = const [];
 
-  /// Whether to read the history and follow typing for suggestions.
+  bool readsServerHistory = true;
+
   bool autocomplete = true;
+
+  bool _suggestionsPaused = false;
+  bool get suggestionsPaused => _suggestionsPaused;
+  set suggestionsPaused(bool paused) {
+    if (paused == _suggestionsPaused) return;
+    _suggestionsPaused = paused;
+    notifyListeners();
+  }
+
+  PathCompletion? _paths;
+  bool _ranCommand = false;
+  bool _awaitsEcho = false;
+
+  List<Suggestion> wordSuggestions(String typed) {
+    _awaitsEcho = false;
+    if (typed.trimLeft().length < shortestTyped) return const [];
+    final word = ShellWord.last(typed);
+    if (word == null) return const [];
+    return [
+      for (final option in optionsFor(word))
+        Suggestion('$typed${option.substring(word.text.length)}', kind: SuggestionKind.option, wordLabel: option),
+      ..._pathSuggestions(word),
+    ];
+  }
+
+  List<Suggestion> _pathSuggestions(ShellWord word) {
+    final client = this.client;
+    final serverRunsCommands = _ranCommand || os != null;
+    if (client == null || state != SessionState.connected || !serverRunsCommands) return const [];
+    if (!commandLine.isEchoed) {
+      _awaitsEcho = true;
+      return const [];
+    }
+    final paths = _paths ??= PathCompletion(
+      run: (command) async {
+        final out = await client.run(command, stderr: false);
+        return _charset.decode(Stream.value(out)).join();
+      },
+      changed: notifyListeners,
+    );
+    return paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number);
+  }
 
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
@@ -125,8 +171,16 @@ class TerminalSession extends ChangeNotifier {
   void followTyping(bool on) {
     if (autocomplete == on) return;
     autocomplete = on;
-    final client = _client;
-    if (on && history.isEmpty && client != null && state == SessionState.connected) {
+    notifyListeners();
+  }
+
+  void readServerHistory(bool on) {
+    if (readsServerHistory == on) return;
+    readsServerHistory = on;
+    final client = this.client;
+    if (!on) {
+      history = const [];
+    } else if (client != null && state == SessionState.connected) {
       unawaited(_loadHistory(_run, client));
     }
     notifyListeners();
@@ -316,7 +370,7 @@ class TerminalSession extends ChangeNotifier {
       final client = _client;
       if (client != null) {
         final asked = Future.wait([
-          if (autocomplete) _loadHistory(run, client),
+          if (readsServerHistory) _loadHistory(run, client),
           if (onOsDetected != null) _detectOs(run, client),
         ]);
         unawaited(
@@ -553,7 +607,8 @@ class TerminalSession extends ChangeNotifier {
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
-      if (run != _run) return;
+      if (run != _run || !readsServerHistory) return;
+      _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
       notifyListeners();
     } catch (_) {
@@ -578,7 +633,8 @@ class TerminalSession extends ChangeNotifier {
     final prompt = commandLine.awaitsPassword;
     final changed = prompt != atPasswordPrompt;
     atPasswordPrompt = prompt;
-    if (changed || (autocomplete && line.line == null)) notifyListeners();
+    final echoed = _awaitsEcho && commandLine.isEchoed;
+    if (changed || echoed || (autocomplete && line.line == null)) notifyListeners();
   }
 
   bool get offersPasswords => atPasswordPrompt && line.line == '';
@@ -661,6 +717,9 @@ class TerminalSession extends ChangeNotifier {
     modifiers.release();
     programTitle.value = null;
     _reportedFolder = null;
+    _paths?.close();
+    _paths = null;
+    _ranCommand = _awaitsEcho = false;
     commandLine.reset();
     _recorder.reset();
     final mosh = _mosh?..close();

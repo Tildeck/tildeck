@@ -81,6 +81,17 @@ class AppearanceList extends StatelessWidget {
               const SizedBox(height: 8),
             ],
             TextSizeRow(session: session, defaultSize: sessionFontSize(vault, session)),
+            if (prefs.autocomplete ?? true)
+              ListenableBuilder(
+                listenable: session,
+                builder: (context, _) => SwitchListTile(
+                  key: const ValueKey('sessionSuggestions'),
+                  contentPadding: EdgeInsets.zero,
+                  value: !session.suggestionsPaused,
+                  onChanged: (on) => session.suggestionsPaused = !on,
+                  title: Text(t.sessionSuggestions, style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
             if (onKeyBar != null) ...[
               const SizedBox(height: 8),
               ListTile(

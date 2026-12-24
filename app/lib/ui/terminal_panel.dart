@@ -26,6 +26,7 @@ import 'mosh_silence.dart';
 import 'paste_dialog.dart';
 import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
+import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
 import 'terminal_key_bar.dart';
 import 'terminal_suggestions.dart';
@@ -42,6 +43,7 @@ class TerminalPanel extends StatefulWidget {
     this.fontSize = defaultFontSize,
     this.snippets = const [],
     this.identities = const [],
+    this.savedCommands,
     this.options = const TerminalOptions(),
     this.focusNode,
     this.isAppShortcut,
@@ -66,6 +68,7 @@ class TerminalPanel extends StatefulWidget {
   final double fontSize;
   final List<SnippetEntry> snippets;
   final List<IdentityEntry> identities;
+  final List<String> Function()? savedCommands;
 
   final TerminalOptions options;
 
@@ -477,10 +480,15 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     return switch (key) {
       LogicalKeyboardKey.arrowRight when session.commandLine.cursorAtEnd => () => _accept(chosen),
       LogicalKeyboardKey.tab when _marked >= 0 => () => _accept(chosen),
+      LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _marked >= 0 => () => _accept(chosen),
+      LogicalKeyboardKey.arrowDown when _popsUp && (_marked >= 0 || session.line.line != null) => () => _mark(1),
+      LogicalKeyboardKey.arrowUp when _popsUp && _marked >= 0 => () => _mark(-1),
       LogicalKeyboardKey.escape => () => setState(() => _dismissedLine = session.line.number),
       _ => null,
     };
   }
+
+  bool get _popsUp => !widget.showKeyBar;
 
   void _mark(int by) => setState(() => _marked = (_marked < 0 ? 0 : _marked + by) % _suggestions.length);
 
@@ -489,6 +497,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         session.state == SessionState.connected &&
         session.autocomplete &&
         widget.options.autocomplete &&
+        !session.suggestionsPaused &&
         !session.atPasswordPrompt;
     final typed = follows ? session.commandLine.text : null;
     if (typed != _suggestedFor) {
@@ -497,7 +506,15 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     }
     _suggestions = typed == null || _dismissedLine == session.line.number
         ? const []
-        : suggest(typed, session.history, snippets: widget.snippets);
+        : suggest(
+            typed,
+            typed.length < shortestTyped
+                ? const []
+                : [...session.history, ...?widget.savedCommands?.call().reversed, ...session.commands],
+            snippets: widget.snippets,
+            words: session.wordSuggestions(typed),
+            limit: _popsUp ? 8 : 6,
+          );
     if (_marked >= _suggestions.length) _marked = -1;
   }
 
@@ -581,6 +598,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         item('find', Icons.search_rounded, t.searchTerminal, _openSearch),
         item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
         const PopupMenuDivider(),
+        if (widget.options.autocomplete)
+          item(
+            'suggestions',
+            session.suggestionsPaused ? Icons.lightbulb_outline_rounded : Icons.lightbulb_rounded,
+            session.suggestionsPaused ? t.resumeSuggestions : t.pauseSuggestions,
+            () => session.suggestionsPaused = !session.suggestionsPaused,
+          ),
         _TextSizeEntry(session: session, defaultSize: widget.fontSize),
         if (widget.onAppearance case final open?)
           item('appearance', Icons.palette_outlined, t.terminalSettingsTitle, open),
@@ -748,6 +772,25 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                             left: 12,
                             child: _SilenceMark(text: lastContactText(t, silence), direction: appDirection),
                           ),
+                      if (_popsUp && _suggestions.isNotEmpty)
+                        Positioned.fill(
+                          child: ListenableBuilder(
+                            listenable: _terminalFocus,
+                            builder: (context, popup) => _terminalFocus.hasFocus ? popup! : const SizedBox.shrink(),
+                            child: Directionality(
+                              textDirection: appDirection,
+                              child: SuggestionPopup(
+                                view: _view,
+                                terminal: session.terminal,
+                                scroll: _scroll,
+                                padding: _padding,
+                                suggestions: _suggestions,
+                                marked: _marked,
+                                onSuggestion: _accept,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_linkUnderPointer case final link?)
                         Positioned(
                           left: 8,
@@ -805,14 +848,14 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     ],
                   ),
                 ),
-                if (passwords.isNotEmpty || _suggestions.isNotEmpty)
+                if (passwords.isNotEmpty || (!_popsUp && _suggestions.isNotEmpty))
                   Directionality(
                     textDirection: appDirection,
                     child: SuggestionBar(
                       passwords: passwords,
-                      suggestions: _suggestions,
+                      suggestions: _popsUp ? const [] : _suggestions,
                       marked: _marked,
-                      showsKeys: !widget.showKeyBar || _hardwareKeyboard,
+                      showsKeys: _hardwareKeyboard,
                       onPassword: session.fillPassword,
                       onSuggestion: _accept,
                     ),

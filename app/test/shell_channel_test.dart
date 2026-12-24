@@ -68,7 +68,7 @@ void main() {
 
   Future<void> start(WidgetTester tester) async {
     connector = ShellConnector();
-    session = TerminalSession(const ConnectionTarget(host: 'switch', username: 'admin'))..autocomplete = false;
+    session = TerminalSession(const ConnectionTarget(host: 'switch', username: 'admin'))..readsServerHistory = false;
     unawaited(session.start(connector, refuseHostKey));
     await tester.pump();
   }

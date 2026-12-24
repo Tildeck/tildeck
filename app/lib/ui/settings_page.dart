@@ -979,6 +979,14 @@ class _TerminalSettings extends StatelessWidget {
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
+          key: const ValueKey('serverHistorySwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.readsServerHistory,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(serverHistory: v)),
+          title: Text(t.serverHistoryLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.serverHistoryHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
           key: const ValueKey('saveCommandsSwitch'),
           contentPadding: EdgeInsets.zero,
           value: prefs.saveCommands ?? true,
