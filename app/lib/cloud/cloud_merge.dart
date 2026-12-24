@@ -100,15 +100,15 @@ CloudMerge? mergeMachines(
     listed.add(machine.id);
     final address = machine.addresses[link.address];
     final id = hostIdFor(link, machine.id);
-    final host = known[machine.id] ?? vault.entry<HostEntry>(id);
+    final host = known[machine.id];
     if (host != null) {
-      final before = host.cloud;
-      final latest = _originOf(link, machine, address ?? before?.address ?? host.host);
-      final merged = _updated(host, before ?? latest, latest, base);
+      final before = host.cloud!;
+      final latest = _originOf(link, machine, address ?? before.address);
+      final merged = _updated(host, before, latest, base);
       if (_same(host, merged)) continue;
       changed.add(merged);
       if (!_same(host.copyWith(cloud: () => null), merged.copyWith(cloud: () => null))) updated++;
-    } else if (_isLeftOut(link, machine)) {
+    } else if (vault.entry<HostEntry>(id) != null || _isLeftOut(link, machine)) {
       continue;
     } else if (vault.isDeleted(id) && !bringBackDeleted) {
       deletedByUser++;

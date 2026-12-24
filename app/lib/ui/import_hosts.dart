@@ -9,6 +9,7 @@ import '../vault/host_import.dart';
 import '../vault/import_source.dart';
 import '../vault/imported_host.dart';
 import '../vault/vault.dart';
+import 'cloud_accounts.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'form_section.dart';
 
@@ -121,6 +122,11 @@ class _ImportPageState extends State<_ImportPage> {
     if (mounted && kept != null) setState(() => _saved = saved(kept));
   }
 
+  void _openInstead(Future<void> Function(BuildContext context, Vault vault) open) {
+    final navigator = Navigator.of(context)..pop();
+    open(navigator.context, widget.vault);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -172,6 +178,7 @@ class _ImportPageState extends State<_ImportPage> {
           _sourceButton('importComputer', Icons.computer_rounded, t.importThisComputer, _From.computer),
           if (widget.source.puttyOffered) _sourceButton('importPutty', Icons.dns_outlined, t.importPutty, _From.putty),
           _sourceButton('importPickFile', Icons.folder_open_outlined, t.importChooseFile, _From.file),
+          _elsewhereButton('importCloud', Icons.cloud_outlined, t.importCloud, showCloudAccounts),
         ],
       ),
       const SizedBox(height: 10),
@@ -237,6 +244,18 @@ class _ImportPageState extends State<_ImportPage> {
     label: Text(label),
     selected: _from == from,
     onSelected: _busy ? null : (_) => _read(from),
+  );
+
+  Widget _elsewhereButton(
+    String key,
+    IconData icon,
+    String label,
+    Future<void> Function(BuildContext context, Vault vault) open,
+  ) => ActionChip(
+    key: ValueKey(key),
+    avatar: Icon(icon, size: 18, color: context.colors.brand),
+    label: Text(label),
+    onPressed: _busy ? null : () => _openInstead(open),
   );
 
   List<Widget> _foundItems(AppLocalizations t, TextStyle muted) {

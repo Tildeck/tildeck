@@ -1142,6 +1142,7 @@
   "importExportTitle": "Import and export",
   "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
   "importThisComputer": "This computer (~/.ssh)",
+  "importCloud": "Cloud account",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
   "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
@@ -1265,6 +1266,176 @@
   },
   "importCount": "{count, plural, =1{Import 1 host} other{Import {count} hosts}}",
   "@importCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudTitle": "Cloud accounts",
+  "cloudIntro": "Link an account, and its machines appear as hosts in a group. The key is kept in your encrypted vault and sent only to the provider.",
+  "cloudLinkedAccounts": "Linked",
+  "cloudNewLink": "Link an account",
+  "cloudPermissionTitle": "What the key needs",
+  "cloudPermissionSummary": "Read only",
+  "cloudPermissionAws": "In IAM, create a user with this policy only, and an access key for that user.",
+  "cloudPermissionDigitalOcean": "Under API, create a token with custom scopes, and choose only these two:",
+  "cloudPermissionAzure": "In Microsoft Entra, register an app and add a client secret. On the subscription, give the app the Reader role, or a custom role with only these actions:",
+  "cloudPermissionHetzner": "In the project, under Security, API tokens, create a token with this permission. A token covers one project.",
+  "cloudAccessKeyId": "Access key ID",
+  "cloudSecretAccessKey": "Secret access key",
+  "cloudSessionToken": "Session token (optional)",
+  "cloudSessionTokenHelp": "Only for a temporary key. Refreshing stops when the key expires.",
+  "cloudToken": "API token",
+  "cloudTenantId": "Directory (tenant) ID",
+  "cloudClientId": "Application (client) ID",
+  "cloudClientSecret": "Client secret",
+  "cloudClientSecretHelp": "The secret's Value, not its Secret ID.",
+  "cloudSubscriptionId": "Subscription ID",
+  "cloudSecretSaved": "Saved. Leave empty to keep it.",
+  "cloudFieldMissing": "This is needed to read the machines.",
+  "cloudIdInvalid": "This is not a full ID. Copy it from the Azure portal.",
+  "cloudServices": "Services",
+  "cloudServiceMissing": "Choose at least one service.",
+  "cloudRegions": "Regions",
+  "cloudRegionHint": "Add a region, such as eu-west-1",
+  "cloudRegionMissing": "Choose at least one region.",
+  "cloudRegionInvalid": "This is not a region name. It looks like eu-west-1.",
+  "cloudRemoveRegion": "Remove {region}",
+  "@cloudRemoveRegion": {
+    "placeholders": {
+      "region": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudSectionAccount": "Account",
+  "cloudSectionHosts": "How the hosts are made",
+  "cloudSectionWhich": "Which machines",
+  "cloudAddress": "Address to connect to",
+  "cloudAddressPublic": "Public IPv4",
+  "cloudAddressPrivate": "Private IPv4",
+  "cloudAddressIpv6": "IPv6",
+  "cloudAddressDns": "DNS name",
+  "cloudUserByMachine": "The machine's usual one",
+  "cloudUserByMachineHelp": "Worked out from its image, such as ubuntu, ec2-user, or root.",
+  "cloudUserFromGroup": "One for the whole group",
+  "cloudGroupUsername": "Username for the group",
+  "cloudGroupMissing": "Enter a name for the group.",
+  "cloudTagsFrom": "What becomes a tag",
+  "cloudTagsLabels": "The machine's tags",
+  "cloudTagsRegion": "Region",
+  "cloudTagsSize": "Size",
+  "cloudSubgroups": "Subgroups",
+  "cloudSubgroupsNone": "None, all in one group",
+  "cloudSubgroupsRegion": "One for each region",
+  "cloudSubgroupsTag": "By the value of a tag",
+  "cloudSubgroupTag": "Tag name",
+  "cloudSubgroupTagMissing": "Enter the tag's name.",
+  "cloudSubgroupTagHelp": "Machines without this tag go in the group itself.",
+  "cloudOnlyTagged": "Only machines with the tag",
+  "cloudOnlyTaggedHelp": "Leave empty for all of them. With several, separated by commas, a machine needs every one.",
+  "cloudWithStopped": "Include stopped machines",
+  "cloudRefreshOnStart": "Refresh when Tildeck opens",
+  "cloudRefreshRules": "A refresh changes only what came from the cloud. What you edit in a host stays, and nothing is deleted without asking.",
+  "cloudGroupSettingsNote": "The key, port, and jump host come from the group's settings.",
+  "cloudLinkAction": "Link and read the machines",
+  "cloudSaveAction": "Save and refresh",
+  "cloudSaveOnly": "Save without refreshing",
+  "cloudReading": "Reading the machines",
+  "cloudUnlink": "Unlink",
+  "cloudUnlinked": "{provider} is unlinked. Its hosts stayed, and its key was removed from the vault.",
+  "@cloudUnlinked": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudLinkSettings": "Link settings",
+  "cloudNeverRefreshed": "Not refreshed yet",
+  "cloudRefreshedAt": "Refreshed {time}",
+  "@cloudRefreshedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudAdded": "{count, plural, =1{1 added} other{{count} added}}",
+  "@cloudAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudUpdated": "{count, plural, =1{1 updated} other{{count} updated}}",
+  "@cloudUpdated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudNothingNew": "nothing changed",
+  "cloudWithoutAddress": "{count, plural, =1{1 machine has no address of the chosen kind, so it was not added.} other{{count} machines have no address of the chosen kind, so they were not added.}}",
+  "@cloudWithoutAddress": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudDeletedHere": "{count, plural, =1{1 host you deleted is still in the account.} other{{count} hosts you deleted are still in the account.}}",
+  "@cloudDeletedHere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudBringBack": "Bring back",
+  "cloudAbsentHosts": "{count, plural, =1{1 machine was not in the last refresh.} other{{count} machines were not in the last refresh.}}",
+  "@cloudAbsentHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudReview": "Review",
+  "cloudReviewTitle": "Machines that were not in the last refresh",
+  "cloudReviewBody": "Their hosts are still in your vault. Choose what to do with them.",
+  "cloudGone": "No longer in {provider}",
+  "@cloudGone": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudLeftOut": "Left out: stopped, or not chosen in the link settings",
+  "cloudLeftOutShort": "Left out of the refresh",
+  "cloudKeepHosts": "Keep, without the link",
+  "cloudHostsKept": "{count, plural, =1{1 host kept, no longer linked} other{{count} hosts kept, no longer linked}}",
+  "@cloudHostsKept": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudProblemWrongKey": "The provider refused the key. Check that it was copied in full and is still active.",
+  "cloudProblemNoPermission": "The key may not read the machines. Give it the permission that the link settings show.",
+  "cloudProblemLimit": "The provider asked to wait. Refresh again in a minute.",
+  "cloudProblemRegionOff": "This region is off for the account, or does not have the service. Turn it on with the provider, or remove it in the link settings.",
+  "cloudProblemExpired": "The key expired, or this device's clock is wrong. Enter a new key, or fix the clock.",
+  "cloudProblemNoConnection": "The provider could not be reached. Check the internet connection and refresh again.",
+  "cloudProblemSlow": "The provider did not answer in time. Refresh again.",
+  "cloudProblemUnexpected": "The provider sent an answer Tildeck does not understand. Refresh again later.",
+  "cloudProblemsMore": "{count, plural, =1{1 more} other{{count} more}}",
+  "@cloudProblemsMore": {
     "placeholders": {
       "count": {
         "type": "int"

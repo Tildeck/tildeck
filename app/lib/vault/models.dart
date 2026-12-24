@@ -510,6 +510,8 @@ class GroupEntry extends VaultEntry {
 
   GroupEntry renamed(String name) => fromJson(id, {...dataJson(), 'name': name});
 
+  GroupEntry withUsername(String? username) => fromJson(id, {...dataJson(), 'username': username});
+
   @override
   String get type => recordType;
 
