@@ -1294,7 +1294,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return DropTarget(
-      enable: _visible.contains(tab),
+      enable: _onTop && _visible.contains(tab),
       onDragEntered: (_) => setState(() => _dragOver = tab),
       onDragExited: (_) => setState(() => _dragOver = null),
       onDragDone: (detail) {

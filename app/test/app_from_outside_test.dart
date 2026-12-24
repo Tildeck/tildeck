@@ -98,6 +98,28 @@ void main() {
     });
   });
 
+  testWidgets('files dropped on what covers a terminal do not reach it', (tester) async {
+    final shell = await Shell.start(tester);
+    await shell.tap('host-alpha');
+    Future<void> drop() async {
+      const channel = MethodChannel('desktop_drop');
+      for (final call in const [
+        MethodCall('entered', [640.0, 400.0]),
+        MethodCall('updated', [640.0, 400.0]),
+        MethodCall('performOperation', ['/tmp/a.txt']),
+      ]) {
+        await receive(shell, channel, call);
+      }
+    }
+
+    await shell.tap('showShortcuts');
+    await drop();
+    expect(find.byType(SnackBar), findsNothing);
+    await shell.back();
+    await drop();
+    expect(find.textContaining('This terminal cannot take files.'), findsOneWidget);
+  });
+
   testWidgets('a link that arrives as the vault locks is kept for the unlock', (tester) async {
     final shell = await Shell.start(tester, size: const Size(360, 740));
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
