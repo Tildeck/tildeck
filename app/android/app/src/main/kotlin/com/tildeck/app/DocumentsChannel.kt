@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Intent
 import android.database.Cursor
+import android.database.SQLException
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -121,7 +122,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
                 val phone = inDownloads(folder)
                 if (phone == null) find(folder, name(), call.argument<String>("known")) else phone.find(folder, name())
             }
-            "info" -> inDownloads(uri()).let { if (it == null) describe(uri()) else it.describe(uri()) }
+            "info" -> info(uri())
             "create" -> {
                 val folder = uri("folder")
                 val isFolder = call.argument<Boolean>("isFolder")!!
@@ -172,7 +173,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
         .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
 
     private fun given(uri: Uri): Map<String, Any?> {
-        val found = describe(uri)
+        val found = info(uri)
         val name = found?.get("name") as String? ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolver.getType(uri))
         val fullName = if ('.' in name || extension == null) name else "$name.$extension"
@@ -180,6 +181,9 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
     }
 
     private fun inDownloads(uri: Uri): PhoneDownloads? = downloads?.takeIf { uri.authority == MediaStore.AUTHORITY }
+
+    private fun info(uri: Uri): Map<String, Any?>? =
+        inDownloads(uri).let { if (it == null) describe(uri) else it.describe(uri) }
 
     private fun typeOf(uri: Uri): String? = inDownloads(uri)?.typeOf(uri) ?: resolver.getType(uri)
 
@@ -205,7 +209,11 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
     }
 
     private fun describe(document: Uri): Map<String, Any?>? =
-        describe(document, COLUMNS) ?: describe(document, OPENABLE_COLUMNS)
+        try {
+            describe(document, COLUMNS)
+        } catch (_: SQLException) {
+            null
+        } ?: describe(document, OPENABLE_COLUMNS)
 
     private fun describe(document: Uri, columns: Array<String>): Map<String, Any?>? =
         try {
