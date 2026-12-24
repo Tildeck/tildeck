@@ -71,6 +71,37 @@ async def test_invalid_values_are_refused(session):
     await settings_store.set_value(session, "device_idle_days", "3650", actor="admin@test")
 
 
+async def test_an_emptied_setting_goes_back_to_its_default(session):
+    async def listed(key: str) -> dict:
+        return next(row for row in await settings_store.describe_all(session) if row["key"] == key)
+
+    before = {key: await listed(key) for key in ("account_deletion_days", "require_totp", "smtp_host")}
+    for key, value in (
+        ("account_deletion_days", "30"),
+        ("require_totp", "on"),
+        ("smtp_host", "smtp.example.org"),
+    ):
+        await settings_store.set_value(session, key, value, actor="admin@test")
+        await session.flush()
+        assert (await listed(key))["origin"] == "database"
+        await settings_store.set_value(session, key, "", actor="admin@test")
+        await session.flush()
+        assert await session.get(Setting, key) is None
+        assert await listed(key) == before[key]
+        await settings_store.set_value(session, key, "", actor="admin@test")
+        await session.flush()
+
+    entries = (await session.scalars(select(AuditEntry).where(AuditEntry.entity == "setting"))).all()
+    assert [(e.entity_id, e.old_value, e.new_value) for e in entries] == [
+        ("account_deletion_days", None, "30"),
+        ("account_deletion_days", "30", "7"),
+        ("require_totp", None, "on"),
+        ("require_totp", "on", "off"),
+        ("smtp_host", None, "smtp.example.org"),
+        ("smtp_host", "smtp.example.org", None),
+    ]
+
+
 async def test_unknown_setting(session):
     with pytest.raises(settings_store.UnknownSetting):
         await settings_store.get_value(session, "no_such_setting")

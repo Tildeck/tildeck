@@ -190,12 +190,13 @@ def _validate(spec: SettingSpec, value: str) -> None:
     if spec.choices is not None and value not in spec.choices:
         raise InvalidSettingValue(spec.key)
     validator = VALIDATORS.get(spec.key)
-    if validator is not None and value:
+    if validator is not None:
         validator(spec.key, value)
 
 
 def invalid_environment() -> list[str]:
-    """The environment variables that set a managed setting to a value it does not accept."""
+    """The environment variables that set a managed setting to a value it does not accept, or a secret one to a
+    placeholder."""
     invalid = []
     for spec in REGISTRY.values():
         value = env_value(spec)
@@ -237,22 +238,23 @@ async def get_days(session: AsyncSession, key: str) -> timedelta:
 
 
 async def set_value(session: AsyncSession, key: str, value: str, *, actor: str, source: str = "user") -> None:
-    """Store a value and log the change. Raises SettingLocked when the
-    environment owns the field."""
+    """Store a value and log the change; an empty value forgets the stored
+    one, so the setting is at its default again. Raises SettingLocked when
+    the environment owns the field."""
     spec = _spec(key)
     if env_value(spec) is not None:
         raise SettingLocked(key)
-    _validate(spec, value)
+    if value:
+        _validate(spec, value)
     row = await session.get(Setting, key)
-    if row is None:
-        old_plain = None
-        row = Setting(key=key, is_secret=spec.secret, value_encrypted=crypto.encrypt(value), updated_by=actor)
-        session.add(row)
+    old_plain = None if row is None else crypto.decrypt(row.value_encrypted)
+    if value == (old_plain or ""):
+        return
+    if not value:
+        await session.delete(row)
+    elif row is None:
+        session.add(Setting(key=key, is_secret=spec.secret, value_encrypted=crypto.encrypt(value), updated_by=actor))
     else:
-        old_plain = crypto.decrypt(row.value_encrypted)
-        # A no-op write must not log or re-encrypt.
-        if old_plain == value:
-            return
         row.value_encrypted = crypto.encrypt(value)
         row.updated_by = actor
     audit.record(
@@ -263,7 +265,7 @@ async def set_value(session: AsyncSession, key: str, value: str, *, actor: str, 
         entity="setting",
         entity_id=key,
         old_value=REDACTED if spec.secret and old_plain is not None else old_plain,
-        new_value=REDACTED if spec.secret else value,
+        new_value=REDACTED if spec.secret and value else value or spec.default,
     )
 
 
