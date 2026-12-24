@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHAlgorithms;
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:pointycastle/export.dart' as pc;
 import 'package:tildeck/ssh/host_key_order.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/known_hosts_file.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/host_import.dart';
 import 'package:tildeck/vault/imported_host.dart';
 import 'package:tildeck/vault/models.dart';
@@ -101,5 +103,29 @@ old.example.com ssh-dss $rsa
       'ssh-ed25519',
     ]);
     expect(order(const KnownHost(type: 'ecdsa-sha2-nistp256', fingerprint: 'x')).first, 'ecdsa-sha2-nistp256');
+  });
+
+  final sshHost = Platform.environment['TILDECK_TEST_SSH_HOST'];
+  test('a real server answers with the kind of key that is already trusted', skip: sshHost == null, () async {
+    final port = int.parse(Platform.environment['TILDECK_TEST_SSH_PORT'] ?? '2222');
+    for (final (known, answered) in [
+      ('rsa-sha2-512', 'rsa-sha2-512'),
+      ('ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp256'),
+      ('ssh-ed25519', 'ssh-ed25519'),
+    ]) {
+      final hosts = MemoryKnownHosts();
+      await hosts.trust(sshHost!, port, KnownHost(type: known, fingerprint: 'SHA256:another'));
+      final types = <String>[];
+      final connecting = SshConnector(knownHosts: hosts).connect(
+        ConnectionTarget(host: sshHost, port: port, username: 'nobody', password: testSecret()),
+        promptHostKey: ({required target, required presented, required status, previous}) async {
+          expect(status, HostKeyStatus.changed);
+          types.add(presented.type);
+          return false;
+        },
+      );
+      await expectLater(connecting, throwsA(isA<ConnectException>()));
+      expect(types, [answered]);
+    }
   });
 }
