@@ -98,6 +98,19 @@ void main() {
     expect('$output', contains('last words'));
   }, skip: !Platform.isWindows);
 
+  testWidgets('a terminal that ended ignores typing, resizing and killing', (tester) async {
+    final pty = Pty.start(
+      shell(LocalShellKind.cmd).executable,
+      arguments: const ['/c', 'exit 3'],
+      environment: Platform.environment,
+    );
+    final pid = pty.pid;
+    expect(await pty.exitCode, 3);
+    pty.write(utf8.encode('x'));
+    pty.resize(30, 90);
+    expect((pty.kill(), pty.pid), (false, pid));
+  }, skip: !Platform.isWindows);
+
   testWidgets('closing a terminal ends the programs started in it', (tester) async {
     Future<int> pings() async {
       final list = await Process.run('tasklist', const ['/FI', 'IMAGENAME eq PING.EXE', '/NH']);
