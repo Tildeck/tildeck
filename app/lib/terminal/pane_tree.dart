@@ -1,4 +1,4 @@
-import 'dart:math' show sqrt;
+import 'dart:math' show max, min, sqrt;
 
 import 'package:flutter/painting.dart' show Axis, Rect;
 
@@ -59,6 +59,8 @@ sealed class PaneNode<T extends Object> {
 
   Object toJson(int Function(T pane) numberOf);
 
+  int abreast(Axis axis);
+
   List<T> get panes;
 
   PaneNode<R>? mapped<R extends Object>(R? Function(T pane) convert);
@@ -105,6 +107,9 @@ final class PaneLeaf<T extends Object> extends PaneNode<T> {
   Object toJson(int Function(T pane) numberOf) => numberOf(pane);
 
   @override
+  int abreast(Axis axis) => 1;
+
+  @override
   List<T> get panes => [pane];
 
   @override
@@ -133,8 +138,34 @@ final class PaneSplit<T extends Object> extends PaneNode<T> {
   Object toJson(int Function(T pane) numberOf) => {
     'axis': axis == Axis.vertical ? 'column' : 'row',
     'panes': [for (final child in children) child.toJson(numberOf)],
-    'shares': [for (final share in shares) (share * 1000).round() / 1000],
+    'shares': shares,
   };
+
+  @override
+  int abreast(Axis axis) => children
+      .map((child) => child.abreast(axis))
+      .reduce((sum, next) => axis == this.axis ? sum + next : max(sum, next));
+
+  List<double> leastSizes(double room, {required double usual}) {
+    final least = min(usual, room / abreast(axis));
+    return [for (final child in children) child.abreast(axis) * least];
+  }
+
+  List<double> sizes(double room, {required double usual}) {
+    final least = leastSizes(room, usual: usual);
+    final tooSmall = <int>{};
+    while (true) {
+      final left = tooSmall.fold(room, (left, i) => left - least[i]);
+      final whole = shares.indexed.fold(0.0, (sum, share) => tooSmall.contains(share.$1) ? sum : sum + share.$2);
+      final sizes = [for (final (i, share) in shares.indexed) tooSmall.contains(i) ? least[i] : left * share / whole];
+      final found = [
+        for (final (i, size) in sizes.indexed)
+          if (size < least[i]) i,
+      ];
+      if (found.isEmpty) return sizes;
+      tooSmall.addAll(found);
+    }
+  }
 
   @override
   List<T> get panes => [for (final child in children) ...child.panes];

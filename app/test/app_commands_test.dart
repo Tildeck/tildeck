@@ -77,6 +77,15 @@ void main() {
     });
   }
 
+  testWidgets('a pane split many times keeps every terminal wide enough to see', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    for (var i = 0; i < 5; i++) {
+      await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyD);
+    }
+    expect([for (var i = 0; i < 6; i++) tester.getSize(shell.key('pane-$i')).width], everyElement(greaterThan(80)));
+  });
+
   testWidgets('typing together, saving the workspace, and the side panels have keys', (tester) async {
     final shell = await Shell.start(tester, size: const Size(1600, 900));
     await open(shell, 'alpha');

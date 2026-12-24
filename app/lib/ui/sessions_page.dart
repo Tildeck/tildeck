@@ -472,8 +472,13 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  void _setTyping(TerminalTab tab, {required bool on}) =>
-      setState(() => _typeTogether(on ? {..._broadcast, tab} : _broadcast.difference({tab})));
+  void _setTyping(TerminalTab tab, {required bool on}) {
+    final receiving = on ? {..._broadcast, tab} : _broadcast.difference({tab});
+    setState(() => _typeTogether(receiving));
+    if (on || tab != _current) return;
+    final next = _workspaceOf(tab)?.panes.where(receiving.contains).firstOrNull;
+    if (next != null) _select(next);
+  }
 
   void _toggleBroadcast(WorkspaceTab workspace) =>
       setState(() => _typeTogether(workspace.panes.any(_broadcast.contains) ? const {} : workspace.panes.toSet()));
@@ -1645,35 +1650,36 @@ class _SessionsPageState extends State<SessionsPage> {
     final active = tab == _current;
     final receiving = _broadcast.contains(tab);
     final number = _tabs.indexOf(tab);
-    return Listener(
-      onPointerDown: active ? null : (_) => _select(tab),
-      child: Container(
-        key: ValueKey('pane-$number'),
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(
-            color: receiving
-                ? c.danger
-                : active
-                ? c.brand
-                : c.line,
-            width: receiving || active ? 2 : 1,
-          ),
+    return Container(
+      key: ValueKey('pane-$number'),
+      foregroundDecoration: BoxDecoration(
+        border: Border.all(
+          color: receiving
+              ? c.danger
+              : active
+              ? c.brand
+              : c.line,
+          width: receiving || active ? 2 : 1,
         ),
-        child: Column(
-          children: [
-            PaneHeader(
-              tab: tab,
-              number: number,
-              active: active,
-              large: workspace.focusMode,
-              receives: workspace.panes.any(_broadcast.contains) ? receiving : null,
-              onReceives: (on) => _setTyping(tab, on: on),
-              onLarge: () => _toggleLayout(tab),
-              onTakeOut: () => _takeOut(tab),
-              onMenu: (at) => _tabMenu(tab, at),
-              onClose: () => _close([tab]),
-            ),
-            Expanded(
+      ),
+      child: Column(
+        children: [
+          PaneHeader(
+            tab: tab,
+            number: number,
+            active: active,
+            large: workspace.focusMode,
+            receives: workspace.panes.any(_broadcast.contains) ? receiving : null,
+            onSelect: () => _select(tab),
+            onReceives: (on) => _setTyping(tab, on: on),
+            onLarge: () => _toggleLayout(tab),
+            onTakeOut: () => _takeOut(tab),
+            onMenu: (at) => _tabMenu(tab, at),
+            onClose: () => _close([tab]),
+          ),
+          Expanded(
+            child: Listener(
+              onPointerDown: active ? null : (_) => _select(tab),
               child: Stack(
                 children: [
                   Positioned.fill(child: _panel(tab)),
@@ -1681,8 +1687,8 @@ class _SessionsPageState extends State<SessionsPage> {
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

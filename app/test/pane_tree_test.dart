@@ -88,6 +88,32 @@ void main() {
     );
   });
 
+  test('no pane is narrower than the usual least, or than an even part when there is no room for that', () {
+    var row = const PaneLeaf('a').withBeside('a', PaneSide.end, 'b');
+    List<double> sizes(PaneNode<String> node, double room) => (node as PaneSplit<String>).sizes(room, usual: 240);
+    expect(sizes(row, 1000), [500, 500]);
+    row = row.withBeside('b', PaneSide.end, 'c').withBeside('c', PaneSide.end, 'd');
+    expect(sizes(row, 2400), [1200, 600, 300, 300]);
+    expect(sizes(row, 1200), [480, 240, 240, 240]);
+    expect(sizes(row, 800), [200, 200, 200, 200]);
+
+    final nested = const PaneLeaf('a')
+        .withBeside('a', PaneSide.end, 'b')
+        .withBeside('b', PaneSide.end, 'c')
+        .withBeside('c', PaneSide.below, 'd')
+        .withBeside('d', PaneSide.end, 'e')
+        .withBeside('e', PaneSide.end, 'f');
+    expect(sizes(nested, 1560), [560, 280, 720]);
+  });
+
+  test('the narrowest pane is stored too', () {
+    PaneNode<int> tree = const PaneLeaf(0);
+    for (var i = 1; i < PaneNode.most; i++) {
+      tree = tree.withBeside(i - 1, PaneSide.end, i);
+    }
+    expect(PaneNode.fromJson(tree.toJson((pane) => pane))?.panes, tree.panes);
+  });
+
   test('a stored layout is read back, and a broken one is refused', () {
     final stored = split(
       'column',

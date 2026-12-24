@@ -14,6 +14,7 @@ class PaneHeader extends StatelessWidget {
     required this.active,
     required this.large,
     required this.receives,
+    required this.onSelect,
     required this.onReceives,
     required this.onLarge,
     required this.onTakeOut,
@@ -30,6 +31,7 @@ class PaneHeader extends StatelessWidget {
   final bool active;
   final bool large;
   final bool? receives;
+  final VoidCallback onSelect;
   final ValueChanged<bool> onReceives;
   final VoidCallback onLarge;
   final VoidCallback onTakeOut;
@@ -88,52 +90,57 @@ class PaneHeader extends StatelessWidget {
         child: SizedBox(
           height: height,
           child: LayoutBuilder(
-            builder: (context, box) => GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onSecondaryTapUp: (details) => onMenu(details.globalPosition),
-              onDoubleTap: onLarge,
-              child: Row(
-                children: [
-                  Expanded(child: _title(context, ground)),
-                  if (receives case final receives?)
-                    PaneButton(
-                      key: ValueKey('paneReceives-$number'),
-                      icon: receives ? Icons.cell_tower : Icons.portable_wifi_off_rounded,
-                      color: receives ? c.danger : c.muted,
-                      name: receives ? t.leaveOutOfTyping : t.includeInTyping,
-                      onTap: (_) => onReceives(!receives),
+            builder: (context, box) => Row(
+              children: [
+                Expanded(
+                  child: Listener(
+                    onPointerDown: active ? null : (_) => onSelect(),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onSecondaryTapUp: (details) => onMenu(details.globalPosition),
+                      onDoubleTap: onLarge,
+                      child: _title(context, ground),
                     ),
-                  if (box.maxWidth >= _roomForAll) ...[
-                    PaneButton(
-                      key: ValueKey('paneLarge-$number'),
-                      icon: large ? Icons.vertical_split_outlined : Icons.open_in_full_rounded,
-                      name: large ? t.splitView : t.focusView,
-                      onTap: (_) => onLarge(),
-                    ),
-                    PaneButton(
-                      key: ValueKey('paneRemove-$number'),
-                      icon: Icons.open_in_new_rounded,
-                      name: t.removeFromSplit,
-                      onTap: (_) => onTakeOut(),
-                    ),
-                  ],
-                  if (box.maxWidth >= _roomForSome) ...[
-                    PaneButton(
-                      key: ValueKey('paneMenu-$number'),
-                      icon: Icons.more_vert_rounded,
-                      name: t.moreActions,
-                      onTap: onMenu,
-                    ),
-                    PaneButton(
-                      key: ValueKey('paneClose-$number'),
-                      icon: Icons.close_rounded,
-                      name: t.closeSession,
-                      onTap: (_) => onClose(),
-                    ),
-                  ],
-                  const SizedBox(width: 2),
+                  ),
+                ),
+                if (receives case final receives?)
+                  PaneButton(
+                    key: ValueKey('paneReceives-$number'),
+                    icon: receives ? Icons.cell_tower : Icons.portable_wifi_off_rounded,
+                    color: receives ? c.danger : c.muted,
+                    name: receives ? t.leaveOutOfTyping : t.includeInTyping,
+                    onTap: (_) => onReceives(!receives),
+                  ),
+                if (box.maxWidth >= _roomForAll) ...[
+                  PaneButton(
+                    key: ValueKey('paneLarge-$number'),
+                    icon: large ? Icons.vertical_split_outlined : Icons.open_in_full_rounded,
+                    name: large ? t.splitView : t.focusView,
+                    onTap: (_) => onLarge(),
+                  ),
+                  PaneButton(
+                    key: ValueKey('paneRemove-$number'),
+                    icon: Icons.open_in_new_rounded,
+                    name: t.removeFromSplit,
+                    onTap: (_) => onTakeOut(),
+                  ),
                 ],
-              ),
+                if (box.maxWidth >= _roomForSome) ...[
+                  PaneButton(
+                    key: ValueKey('paneMenu-$number'),
+                    icon: Icons.more_vert_rounded,
+                    name: t.moreActions,
+                    onTap: onMenu,
+                  ),
+                  PaneButton(
+                    key: ValueKey('paneClose-$number'),
+                    icon: Icons.close_rounded,
+                    name: t.closeSession,
+                    onTap: (_) => onClose(),
+                  ),
+                ],
+                const SizedBox(width: 2),
+              ],
             ),
           ),
         ),

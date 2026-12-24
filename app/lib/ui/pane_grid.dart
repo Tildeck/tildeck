@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
@@ -22,17 +22,17 @@ class PaneTreeView<T extends Object> extends StatefulWidget {
 }
 
 class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
+  double _usualLeast(PaneSplit<T> split) =>
+      split.axis == Axis.horizontal ? PaneTreeView.minWidth : PaneTreeView.minHeight;
+
   void _move(PaneSplit<T> split, int index, double delta, double room) {
     if (room <= 0) return;
-    final shares = split.shares;
-    final pair = shares[index] + shares[index + 1];
-    var min = (split.axis == Axis.horizontal ? PaneTreeView.minWidth : PaneTreeView.minHeight) / room;
-    if (2 * min > pair) min = pair / 6;
-    final first = (shares[index] + delta / room).clamp(min, pair - min);
-    setState(() {
-      shares[index] = first;
-      shares[index + 1] = pair - first;
-    });
+    final least = split.leastSizes(room, usual: _usualLeast(split));
+    final sizes = split.sizes(room, usual: _usualLeast(split));
+    final pair = sizes[index] + sizes[index + 1];
+    sizes[index] = max(least[index], min(sizes[index] + delta, pair - least[index + 1]));
+    sizes[index + 1] = pair - sizes[index];
+    setState(() => split.shares.setAll(0, sizes.map((size) => size / room)));
   }
 
   void _even(PaneSplit<T> split) {
@@ -50,6 +50,7 @@ class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
       final across = split.axis == Axis.horizontal;
       final dividers = PaneTreeView.divider * (split.children.length - 1);
       final room = max(0.0, (across ? box.maxWidth : box.maxHeight) - dividers);
+      final sizes = split.sizes(room, usual: _usualLeast(split));
       return Flex(
         direction: split.axis,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,8 +65,8 @@ class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
                 onReset: () => _even(split),
               ),
             SizedBox(
-              width: across ? room * split.shares[i] : null,
-              height: across ? null : room * split.shares[i],
+              width: across ? sizes[i] : null,
+              height: across ? null : sizes[i],
               child: _node(child, '$path$i.'),
             ),
           ],
