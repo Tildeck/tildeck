@@ -32,6 +32,7 @@ import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/sync/recovery_key.dart';
+import 'package:tildeck/terminal/pane_tree.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/connect_form.dart';
 import 'package:tildeck/ui/file_editor_page.dart';
@@ -1085,6 +1086,74 @@ void main() {
   }
 
   for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
+    testWidgets('a workspace on the desktop $locale ${mode.name}', (tester) async {
+      final names = {'web': 'Web 01', 'db': 'Database', 'cache': 'Cache', 'edge': 'Edge router'};
+      final shell = await Shell.start(
+        tester,
+        locale: locale,
+        mode: mode,
+        hosts: [
+          for (final (i, MapEntry(key: id, value: name)) in names.entries.indexed)
+            HostEntry(
+              id: id,
+              name: name,
+              host: '$id.example.com',
+              port: 23,
+              username: '',
+              protocol: ConnectionProtocol.telnet,
+              tint: HostTint.values[i],
+            ),
+        ],
+      );
+      shell.vault
+          .put(
+            WorkspaceEntry(
+              id: 'w',
+              name: 'Morning checks',
+              hostIds: const ['web', 'db', 'cache'],
+              layout: PaneNode.fromJson(const {
+                'axis': 'row',
+                'panes': [
+                  0,
+                  {
+                    'axis': 'column',
+                    'panes': [1, 2],
+                    'shares': [0.4, 0.6],
+                  },
+                ],
+                'shares': [0.55, 0.45],
+              }),
+            ),
+          )
+          .ignore();
+      await shell.settle();
+      await shell.tap('host-edge');
+      await shell.tap('nav-hosts');
+      await shell.tap('workspace-w');
+      for (final id in names.keys) {
+        shell.connector.last('$id.example.com').send('Welcome to $id\r\nops@$id:~\$ ');
+      }
+      shell.connector.last('web.example.com').send('\x1b]0;ops@web: ~/releases\x07');
+      shell.connector.last('db.example.com').send('\r\nDo you want to continue? [Y/n] ');
+      await shell.tap('broadcast');
+      await shell.tap('paneReceives-2');
+      await shell.settle(30);
+      Future<void> look(String name) async =>
+          expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/${name}_${locale}_${mode.name}.png'));
+      await look('workspace_split');
+      await shell.tap('splitView');
+      await shell.settle(30);
+      await look('workspace_focus');
+      EditableText.debugDeterministicCursor = true;
+      addTearDown(() => EditableText.debugDeterministicCursor = false);
+      await shell.tap('openPalette');
+      await look('palette');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await shell.settle();
+      await shell.tap('showShortcuts');
+      await look('settings_shortcuts');
+    });
+
     testWidgets('open sessions on a phone $locale ${mode.name}', (tester) async {
       HostEntry device(String id, String name, HostTint? tint) => HostEntry(
         id: id,

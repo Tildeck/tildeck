@@ -1,0 +1,173 @@
+import 'dart:math' show sqrt;
+
+import 'package:flutter/painting.dart' show Axis, Rect;
+
+enum PaneSide {
+  start(Axis.horizontal, first: true),
+  end(Axis.horizontal, first: false),
+  above(Axis.vertical, first: true),
+  below(Axis.vertical, first: false);
+
+  const PaneSide(this.axis, {required this.first});
+
+  final Axis axis;
+  final bool first;
+}
+
+sealed class PaneNode<T extends Object> {
+  const PaneNode();
+
+  static const most = 16;
+
+  static PaneNode<T> grid<T extends Object>(List<T> panes) {
+    final columns = sqrt(panes.length).ceil();
+    return _joined(Axis.vertical, [
+      for (var at = 0; at < panes.length; at += columns)
+        _joined(Axis.horizontal, [for (final pane in panes.skip(at).take(columns)) PaneLeaf(pane)]),
+    ]);
+  }
+
+  static PaneNode<T> _joined<T extends Object>(Axis axis, List<PaneNode<T>> children, [List<double>? shares]) {
+    if (children.length == 1) return children.single;
+    final given = shares ?? List.filled(children.length, 1.0);
+    final whole = given.reduce((sum, share) => sum + share);
+    final parts = [
+      for (final (i, child) in children.indexed)
+        if (child is PaneSplit<T> && child.axis == axis)
+          for (final (j, inner) in child.children.indexed) (inner, given[i] / whole * child.shares[j])
+        else
+          (child, given[i] / whole),
+    ];
+    return PaneSplit._(axis, [for (final (node, _) in parts) node], [for (final (_, share) in parts) share]);
+  }
+
+  static PaneNode<int>? fromJson(Object? json) {
+    if (json is int) return PaneLeaf(json);
+    if (json case {
+      'axis': final String axis,
+      'panes': final List<dynamic> panes,
+      'shares': final List<dynamic> shares,
+    } when panes.isNotEmpty && panes.length == shares.length && shares.every((s) => s is num && s > 0)) {
+      final children = [for (final pane in panes) ?fromJson(pane)];
+      if (children.length < panes.length) return null;
+      return _joined(axis == 'column' ? Axis.vertical : Axis.horizontal, children, [
+        for (final share in shares) (share as num).toDouble(),
+      ]);
+    }
+    return null;
+  }
+
+  Object toJson(int Function(T pane) numberOf);
+
+  List<T> get panes;
+
+  PaneNode<R>? mapped<R extends Object>(R? Function(T pane) convert);
+
+  PaneNode<T>? without(T gone) => mapped((pane) => pane == gone ? null : pane);
+
+  PaneNode<T> withBeside(T target, PaneSide side, T added);
+
+  Map<T, Rect> _placesIn(Rect box);
+
+  T? neighbour(T from, PaneSide side) {
+    final places = _placesIn(const Rect.fromLTWH(0, 0, 1, 1));
+    final here = places.remove(from)!;
+    final across = side.axis == Axis.horizontal;
+    const rounding = 1e-6;
+    double gap(Rect other) => switch (side) {
+      PaneSide.start => here.left - other.right,
+      PaneSide.end => other.left - here.right,
+      PaneSide.above => here.top - other.bottom,
+      PaneSide.below => other.top - here.bottom,
+    };
+    double shared(Rect other) {
+      final both = here.intersect(
+        across ? Rect.fromLTRB(0, other.top, 1, other.bottom) : Rect.fromLTRB(other.left, 0, other.right, 1),
+      );
+      return across ? both.height : both.width;
+    }
+
+    final beside = [
+      for (final MapEntry(key: pane, value: place) in places.entries)
+        if (gap(place).abs() < rounding && shared(place) > rounding) (pane, shared(place)),
+    ];
+    if (beside.isEmpty) return null;
+    return beside.reduce((best, next) => next.$2 > best.$2 + rounding ? next : best).$1;
+  }
+}
+
+final class PaneLeaf<T extends Object> extends PaneNode<T> {
+  const PaneLeaf(this.pane);
+
+  final T pane;
+
+  @override
+  Object toJson(int Function(T pane) numberOf) => numberOf(pane);
+
+  @override
+  List<T> get panes => [pane];
+
+  @override
+  PaneNode<R>? mapped<R extends Object>(R? Function(T pane) convert) => switch (convert(pane)) {
+    final converted? => PaneLeaf(converted),
+    null => null,
+  };
+
+  @override
+  PaneNode<T> withBeside(T target, PaneSide side, T added) => pane != target
+      ? this
+      : PaneNode._joined(side.axis, side.first ? [PaneLeaf(added), this] : [this, PaneLeaf(added)]);
+
+  @override
+  Map<T, Rect> _placesIn(Rect box) => {pane: box};
+}
+
+final class PaneSplit<T extends Object> extends PaneNode<T> {
+  const PaneSplit._(this.axis, this.children, this.shares);
+
+  final Axis axis;
+  final List<PaneNode<T>> children;
+  final List<double> shares;
+
+  @override
+  Object toJson(int Function(T pane) numberOf) => {
+    'axis': axis == Axis.vertical ? 'column' : 'row',
+    'panes': [for (final child in children) child.toJson(numberOf)],
+    'shares': [for (final share in shares) (share * 1000).round() / 1000],
+  };
+
+  @override
+  List<T> get panes => [for (final child in children) ...child.panes];
+
+  @override
+  PaneNode<R>? mapped<R extends Object>(R? Function(T pane) convert) {
+    final kept = [
+      for (final (i, child) in children.indexed)
+        if (child.mapped(convert) case final node?) (node, shares[i]),
+    ];
+    if (kept.isEmpty) return null;
+    return PaneNode._joined(axis, [for (final (node, _) in kept) node], [for (final (_, share) in kept) share]);
+  }
+
+  @override
+  PaneNode<T> withBeside(T target, PaneSide side, T added) =>
+      PaneNode._joined(axis, [for (final child in children) child.withBeside(target, side, added)], shares);
+
+  @override
+  Map<T, Rect> _placesIn(Rect box) {
+    final places = <T, Rect>{};
+    var at = 0.0;
+    for (final (i, child) in children.indexed) {
+      final share = shares[i];
+      places.addAll(
+        child._placesIn(
+          axis == Axis.horizontal
+              ? Rect.fromLTWH(box.left + at * box.width, box.top, share * box.width, box.height)
+              : Rect.fromLTWH(box.left, box.top + at * box.height, box.width, share * box.height),
+        ),
+      );
+      at += share;
+    }
+    return places;
+  }
+}

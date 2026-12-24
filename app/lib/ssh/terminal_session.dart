@@ -11,6 +11,7 @@ import '../activity.dart';
 import '../local/local_shell.dart';
 import '../mosh/session.dart';
 import '../mosh/start.dart';
+import '../settings/shortcuts.dart' show AppCommand;
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -126,7 +127,7 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  ({void Function() focus, void Function() find, void Function() clear})? panel;
+  ({void Function() focus, void Function(AppCommand command) run})? panel;
 
   void _ran(String command) {
     commands
@@ -139,6 +140,7 @@ class TerminalSession extends ChangeNotifier {
 
   /// The cursor's line asks for a password.
   bool atPasswordPrompt = false;
+  bool _atYesNoQuestion = false;
 
   void rename(String? name) {
     final trimmed = name?.trim();
@@ -181,7 +183,7 @@ class TerminalSession extends ChangeNotifier {
 
   bool _asking = false;
 
-  bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
+  bool get waitsForUser => _asking || (state == SessionState.connected && (atPasswordPrompt || _atYesNoQuestion));
 
   SshConnector? _connector;
   late HostKeyPrompt _promptHostKey;
@@ -572,8 +574,10 @@ class TerminalSession extends ChangeNotifier {
 
   void _outputArrived() {
     final prompt = commandLine.awaitsPassword;
-    final changed = prompt != atPasswordPrompt;
+    final question = commandLine.asksYesOrNo;
+    final changed = prompt != atPasswordPrompt || question != _atYesNoQuestion;
     atPasswordPrompt = prompt;
+    _atYesNoQuestion = question;
     if (changed || (autocomplete && line.line == null)) notifyListeners();
   }
 
@@ -634,6 +638,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
   }
 
+  void runTogether(String command) {
+    for (final session in [this, ...alsoTypedIn]) {
+      session.run(command);
+    }
+  }
+
   void paste(String text) {
     if (state == SessionState.connected) terminal.paste(text);
   }
@@ -653,6 +663,7 @@ class TerminalSession extends ChangeNotifier {
     terminal.onOutput = null;
     terminal.onResize = null;
     atPasswordPrompt = false;
+    _atYesNoQuestion = false;
     _asking = false;
     modifiers.release();
     programTitle.value = null;

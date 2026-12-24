@@ -123,10 +123,10 @@ void main() {
     final search = tester.widget<TextField>(find.byKey(const ValueKey('hostSearch')));
     expect(search.focusNode!.hasFocus, isTrue);
 
-    // Ctrl+/ lists the shortcuts.
-    await keys([ctrl], LogicalKeyboardKey.slash);
-    expect(find.text('Keyboard shortcuts'), findsWidgets);
-    await tester.tap(find.text('Close').last);
+    await tester.tap(find.byKey(const ValueKey('showShortcuts')));
+    await settle();
+    expect(find.byKey(const ValueKey('shortcut-newConnection')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-hosts')));
     await settle();
 
     // A host's files open as a tab beside the terminals, not as a page.

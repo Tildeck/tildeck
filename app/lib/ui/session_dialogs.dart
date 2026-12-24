@@ -17,18 +17,20 @@ Future<String?> askTabName(BuildContext context, String current) => showDialog<S
   },
 );
 
-Future<String?> askWorkspaceName(BuildContext context) => showDialog<String>(
-  context: context,
-  builder: (context) {
-    final t = AppLocalizations.of(context);
-    return _NameDialog(
-      title: t.saveWorkspace,
-      fieldKey: const ValueKey('workspaceName'),
-      saveKey: const ValueKey('saveWorkspaceConfirm'),
-      decoration: InputDecoration(labelText: t.workspaceNameLabel, hintText: t.workspaceNameHint),
+Future<String?> askWorkspaceName(BuildContext context, {required String title, String current = ''}) =>
+    showDialog<String>(
+      context: context,
+      builder: (context) {
+        final t = AppLocalizations.of(context);
+        return _NameDialog(
+          title: title,
+          initial: current,
+          fieldKey: const ValueKey('workspaceName'),
+          saveKey: const ValueKey('saveWorkspaceConfirm'),
+          decoration: InputDecoration(labelText: t.workspaceNameLabel, hintText: t.workspaceNameHint),
+        );
+      },
     );
-  },
-);
 
 typedef CloseAnswer = ({bool askAgain});
 

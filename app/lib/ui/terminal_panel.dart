@@ -8,6 +8,7 @@ import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
+import '../settings/shortcuts.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
@@ -44,8 +45,8 @@ class TerminalPanel extends StatefulWidget {
     this.options = const TerminalOptions(),
     this.focusNode,
     this.isAppShortcut,
+    this.shortcuts = const AppShortcuts(),
     this.notice,
-    this.paneControls,
     this.onSignInAgain,
     this.onEditHost,
     this.onPlainSsh,
@@ -70,8 +71,8 @@ class TerminalPanel extends StatefulWidget {
 
   final FocusNode? focusNode;
   final bool Function(KeyEvent event)? isAppShortcut;
+  final AppShortcuts shortcuts;
   final Widget? notice;
-  final Widget? paneControls;
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
@@ -129,7 +130,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
-    session.panel = (focus: _terminalFocus.requestFocus, find: _openSearch, clear: _clear);
+    session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call());
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -409,57 +410,55 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (widget.isAppShortcut?.call(event) ?? false) return KeyEventResult.handled;
+    final command = widget.shortcuts.commandFor(event);
+    if (command != null && command.runsInTerminal) {
+      final action = _actionOf(command);
+      if (action == null && command.goesToProgramWhenIdle) return KeyEventResult.ignored;
+      if (event is KeyDownEvent || command.repeats) action?.call();
+      return KeyEventResult.handled;
+    }
     final keyboard = HardwareKeyboard.instance;
-    final (ctrl, shift, alt) = (keyboard.isControlPressed, keyboard.isShiftPressed, keyboard.isAltPressed);
     final key = event.logicalKey;
-    if (alt && key == LogicalKeyboardKey.f4 && Platform.isWindows) return KeyEventResult.skipRemainingHandlers;
-    final run = alt || keyboard.isMetaPressed
+    if (keyboard.isAltPressed && key == LogicalKeyboardKey.f4 && Platform.isWindows) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    final run = keyboard.isAltPressed || keyboard.isControlPressed || keyboard.isMetaPressed
         ? null
-        : switch ((ctrl, shift)) {
-            (true, true) => _ctrlShiftShortcut(key),
-            (true, false) => _ctrlShortcut(key),
-            (false, true) => _shiftShortcut(key),
-            (false, false) => _suggestionShortcut(key),
-          };
+        : keyboard.isShiftPressed
+        ? _markShortcut(key)
+        : _suggestionShortcut(key);
     if (run == null) return KeyEventResult.ignored;
     run();
     return KeyEventResult.handled;
   }
 
-  VoidCallback? _ctrlShiftShortcut(LogicalKeyboardKey key) => switch (key) {
-    LogicalKeyboardKey.keyC => _copy,
-    LogicalKeyboardKey.keyV => _paste,
-    LogicalKeyboardKey.keyF => _openSearch,
-    LogicalKeyboardKey.keyK => _clear,
-    LogicalKeyboardKey.equal || LogicalKeyboardKey.add => () => _resize(_fontSize + 1),
+  VoidCallback? _actionOf(AppCommand command) => switch (command) {
+    AppCommand.copy => _copy,
+    AppCommand.paste => _paste,
+    AppCommand.find => _openSearch,
+    AppCommand.clear => _clear,
+    AppCommand.largerText => () => _resize(_fontSize + 1),
+    AppCommand.smallerText => () => _resize(_fontSize - 1),
+    AppCommand.usualText => () => session.textSize.value = null,
+    AppCommand.pageUp => _scrolling((view, page) => view.scrollBy(-page)),
+    AppCommand.pageDown => _scrolling((view, page) => view.scrollBy(page)),
+    AppCommand.toStart => _scrolling((_, _) => _scroll.jumpTo(0)),
+    AppCommand.toEnd => _scrolling((_, _) => _toEnd()),
     _ => null,
   };
 
-  VoidCallback? _ctrlShortcut(LogicalKeyboardKey key) => switch (key) {
-    LogicalKeyboardKey.insert => _copy,
-    LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => () => _resize(_fontSize + 1),
-    LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => () => _resize(_fontSize - 1),
-    LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => session.textSize.value = null,
-    _ => null,
-  };
-
-  VoidCallback? _shiftShortcut(LogicalKeyboardKey key) {
-    if (key == LogicalKeyboardKey.insert) return _paste;
-    if (_suggestions.isNotEmpty) {
-      if (key == LogicalKeyboardKey.arrowDown) return () => _mark(1);
-      if (key == LogicalKeyboardKey.arrowUp) return () => _mark(-1);
-    }
+  VoidCallback? _scrolling(void Function(TerminalViewState view, double page) scroll) {
     final view = _view.currentState;
     if (session.terminal.isUsingAltBuffer || view == null || !_scroll.hasClients) return null;
-    final page = _scroll.position.viewportDimension - view.renderTerminal.lineHeight;
-    return switch (key) {
-      LogicalKeyboardKey.pageUp => () => view.scrollBy(-page),
-      LogicalKeyboardKey.pageDown => () => view.scrollBy(page),
-      LogicalKeyboardKey.home => () => _scroll.jumpTo(0),
-      LogicalKeyboardKey.end => _toEnd,
-      _ => null,
-    };
+    return () => scroll(view, _scroll.position.viewportDimension - view.renderTerminal.lineHeight);
   }
+
+  VoidCallback? _markShortcut(LogicalKeyboardKey key) => switch (key) {
+    _ when _suggestions.isEmpty => null,
+    LogicalKeyboardKey.arrowDown => () => _mark(1),
+    LogicalKeyboardKey.arrowUp => () => _mark(-1),
+    _ => null,
+  };
 
   VoidCallback? _suggestionShortcut(LogicalKeyboardKey key) {
     if (_suggestions.isEmpty) return null;
@@ -675,7 +674,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         onPressed: () => _openMenu((button.findRenderObject()! as RenderBox).localToGlobal(Offset.zero)),
       ),
     ),
-    ?widget.paneControls,
   ];
 
   @override

@@ -16,7 +16,8 @@ class TabStrip extends StatefulWidget {
     super.key,
     required this.tabs,
     required this.current,
-    required this.inSplit,
+    this.unsaved = const {},
+    required this.onSaveChanges,
     required this.onSelect,
     required this.onClose,
     required this.onRename,
@@ -25,14 +26,15 @@ class TabStrip extends StatefulWidget {
     required this.onNew,
   });
 
-  final List<SessionTab> tabs;
-  final SessionTab? current;
-  final Set<SessionTab> inSplit;
-  final ValueChanged<SessionTab> onSelect;
-  final ValueChanged<SessionTab> onClose;
-  final ValueChanged<TerminalTab> onRename;
-  final void Function(SessionTab tab, Offset at) onMenu;
-  final void Function(SessionTab tab, SessionTab beside, {required bool after}) onMove;
+  final List<StripTab> tabs;
+  final StripTab? current;
+  final Set<StripTab> unsaved;
+  final void Function(WorkspaceTab tab) onSaveChanges;
+  final ValueChanged<StripTab> onSelect;
+  final ValueChanged<StripTab> onClose;
+  final ValueChanged<StripTab> onRename;
+  final void Function(StripTab tab, Offset at) onMenu;
+  final void Function(StripTab tab, StripTab beside, {required bool after}) onMove;
   final VoidCallback onNew;
 
   @override
@@ -40,11 +42,11 @@ class TabStrip extends StatefulWidget {
 }
 
 class _TabStripState extends State<TabStrip> {
-  final _tabKeys = <SessionTab, GlobalKey>{};
-  ({SessionTab tab, bool after})? _dropAt;
-  SessionTab? _revealed;
+  final _tabKeys = <StripTab, GlobalKey>{};
+  ({StripTab tab, bool after})? _dropAt;
+  StripTab? _revealed;
 
-  GlobalKey _keyOf(SessionTab tab) => _tabKeys.putIfAbsent(tab, GlobalKey.new);
+  GlobalKey _keyOf(StripTab tab) => _tabKeys.putIfAbsent(tab, GlobalKey.new);
 
   void _revealCurrent() {
     final current = widget.current;
@@ -63,13 +65,13 @@ class _TabStripState extends State<TabStrip> {
     });
   }
 
-  bool _isAfter(SessionTab tab, Offset pointer) {
+  bool _isAfter(StripTab tab, Offset pointer) {
     final box = _keyOf(tab).currentContext!.findRenderObject()! as RenderBox;
     final right = box.globalToLocal(pointer).dx > box.size.width / 2;
     return right == (Directionality.of(context) == TextDirection.ltr);
   }
 
-  Widget _tab(int i, SessionTab tab) => ListenableBuilder(
+  Widget _tab(int i, StripTab tab) => ListenableBuilder(
     listenable: tab.changes,
     builder: (context, _) {
       final c = context.colors;
@@ -78,21 +80,17 @@ class _TabStripState extends State<TabStrip> {
         key: ValueKey('tab-$i'),
         on: on,
         onTap: () => widget.onSelect(tab),
-        onRename: tab is TerminalTab ? () => widget.onRename(tab) : null,
+        onRename: tab is FilesTab ? null : () => widget.onRename(tab),
         onClose: () => widget.onClose(tab),
         onMenu: (at) => widget.onMenu(tab, at),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.inSplit.contains(tab)) ...[
-              Icon(Icons.grid_view_rounded, size: 13, color: c.brand),
-              const SizedBox(width: 6),
-            ],
             TabMark(tab: tab, ring: on ? c.page : tabBarColor(c)),
             const SizedBox(width: 9),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: TabTitle(
+              constraints: BoxConstraints(maxWidth: tab.program == null ? 180 : 240),
+              child: TabLabel(
                 tab: tab,
                 style: TextStyle(
                   color: on || tab.unread ? c.ink : c.muted,
@@ -101,11 +99,13 @@ class _TabStripState extends State<TabStrip> {
               ),
             ),
             if (TabAttention.needed(tab)) ...[const SizedBox(width: 7), TabAttention(tab: tab)],
+            if (tab is WorkspaceTab && widget.unsaved.contains(tab))
+              _UnsavedDot(onTap: () => widget.onSaveChanges(tab)),
             const SizedBox(width: 2),
           ],
         ),
       );
-      return Draggable<SessionTab>(
+      return Draggable<StripTab>(
         key: ValueKey('tabDrag-$i'),
         data: tab,
         affinity: defaultTargetPlatform == TargetPlatform.android ? Axis.vertical : null,
@@ -114,18 +114,21 @@ class _TabStripState extends State<TabStrip> {
           translation: const Offset(-0.5, -0.5),
           child: DraggedTab(tab: tab),
         ),
-        child: browserTab,
+        child: TabTooltip(tab: tab, child: browserTab),
       );
     },
   );
 
-  Widget _reorderable(int i, SessionTab tab) {
+  bool _accepts(StripTab dragged, StripTab tab) =>
+      dragged != tab && (dragged is TerminalTab || widget.tabs.contains(dragged));
+
+  Widget _reorderable(int i, StripTab tab) {
     final c = context.colors;
-    return DragTarget<SessionTab>(
+    return DragTarget<StripTab>(
       key: _keyOf(tab),
-      onWillAcceptWithDetails: (drag) => drag.data != tab && widget.tabs.contains(drag.data),
+      onWillAcceptWithDetails: (drag) => _accepts(drag.data, tab),
       onMove: (drag) {
-        if (drag.data == tab) return;
+        if (!_accepts(drag.data, tab)) return;
         final at = (tab: tab, after: _isAfter(tab, drag.offset));
         if (at != _dropAt) setState(() => _dropAt = at);
       },
@@ -198,10 +201,35 @@ class _TabStripState extends State<TabStrip> {
   }
 }
 
+class _UnsavedDot extends StatelessWidget {
+  const _UnsavedDot({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: AppLocalizations.of(context).workspaceUnsaved,
+    child: InkWell(
+      key: const ValueKey('workspaceUnsaved'),
+      canRequestFocus: false,
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(7),
+        child: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.muted),
+        ),
+      ),
+    ),
+  );
+}
+
 class DraggedTab extends StatelessWidget {
   const DraggedTab({super.key, required this.tab});
 
-  final SessionTab tab;
+  final StripTab tab;
 
   @override
   Widget build(BuildContext context) {

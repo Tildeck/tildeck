@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:io';
-import 'dart:math' show sqrt;
+import 'dart:math' show min;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
@@ -12,17 +13,21 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../files/files_platform.dart';
 import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
+import '../local/local_shell.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
+import '../settings/shortcuts.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
 import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
+import '../ssh/serial.dart' show serialSupported;
 import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/pane_tree.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
@@ -34,6 +39,7 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
+import 'app_commands.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
 import 'connect_host.dart';
@@ -42,6 +48,7 @@ import 'desktop_sidebar.dart';
 import 'drop_files.dart';
 import 'edit_failed_host.dart';
 import 'file_dialogs.dart';
+import 'file_texts.dart' show ltr;
 import 'files_page.dart';
 import 'history_page.dart';
 import 'host_key_dialog.dart';
@@ -52,11 +59,13 @@ import 'keys_page.dart';
 import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
+import 'pane_frame.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
+import 'serial_dialog.dart';
 import 'server_picker.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
@@ -66,10 +75,12 @@ import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'tab_strip.dart';
 import 'terminal_appearance.dart';
+import 'terminal_chooser.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
 import 'vault_sections.dart';
+import 'workspace_chip.dart' show renameWorkspace;
 
 class SessionsPage extends StatefulWidget {
   const SessionsPage({
@@ -111,25 +122,26 @@ enum _TabAction {
   commands,
   broadcast,
   newConnection,
+  takeOut,
+  layout,
   close,
   closeOthers,
-  saveWorkspace,
+  saveChanges,
+  saveAsNew,
+  saveTabs,
 }
 
 class _SessionsPageState extends State<SessionsPage> {
-  static const _splitMinWidth = 840.0;
   static const _labelledActionsMinWidth = 1180.0;
-  static const _maxPanes = 16;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  final _tabs = <SessionTab>[];
+  final _strip = <StripTab>[];
   final _tabCount = ValueNotifier(0);
   SessionTab? _current;
+  final _lastUsed = <SessionTab>[];
   DeskSection _section = DeskSection.hosts;
 
-  final _split = <SessionTab>[];
-  bool _grid = false;
-  bool _broadcast = false;
+  Set<TerminalTab> _broadcast = const {};
   TerminalTab? _dragOver;
   SidePanelView? _side;
 
@@ -142,12 +154,32 @@ class _SessionsPageState extends State<SessionsPage> {
 
   PreferencesEntry _prefs = const PreferencesEntry();
   List<SnippetEntry> _snippets = const [];
+  final _settingsPage = GlobalKey<SettingsPageState>();
   bool _onTop = true;
   bool _confirming = false;
   bool _reporting = false;
   TerminalTab? _typingIn;
 
+  List<SessionTab> get _tabs => [for (final tab in _strip) ..._sessionsIn(tab)];
+
   Iterable<TerminalTab> get _terminals => _tabs.whereType<TerminalTab>();
+
+  Iterable<WorkspaceTab> get _workspaces => _strip.whereType<WorkspaceTab>();
+
+  static List<SessionTab> _sessionsIn(StripTab tab) => switch (tab) {
+    WorkspaceTab(:final panes) => panes,
+    SessionTab() => [tab],
+  };
+
+  static SessionTab _shownIn(StripTab tab) => switch (tab) {
+    WorkspaceTab(:final active) => active,
+    SessionTab() => tab,
+  };
+
+  WorkspaceTab? _workspaceOf(SessionTab? tab) =>
+      _workspaces.where((workspace) => workspace.panes.contains(tab)).firstOrNull;
+
+  StripTab? _placeOf(SessionTab? tab) => _workspaceOf(tab) ?? tab;
 
   @override
   void initState() {
@@ -155,6 +187,7 @@ class _SessionsPageState extends State<SessionsPage> {
     HardwareKeyboard.instance.addHandler(_onKey);
     _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
     widget.vault.addListener(_vaultChanged);
+    widget.settings.addListener(_settingsChanged);
     _forwards.addListener(_forwardsChanged);
     TransferCenter.instance.addListener(_reportConnections);
     _background.onDisconnectAll = _disconnectAll;
@@ -188,6 +221,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..onDisconnectAll = null
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
+    widget.settings.removeListener(_settingsChanged);
     widget.openedLink.removeListener(_fillFromLink);
     _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
@@ -214,9 +248,17 @@ class _SessionsPageState extends State<SessionsPage> {
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
     }
+    for (final workspace in _workspaces) {
+      if (_savedOf(workspace) case final saved?) workspace.name = saved.name;
+    }
   }
 
-  void _vaultChanged() => setState(_readVault);
+  void _vaultChanged() => setState(() {
+    if (!widget.vault.isUnlocked) _typeTogether(const {});
+    _readVault();
+  });
+
+  void _settingsChanged() => setState(() {});
 
   Duration? _keepAlive() {
     final seconds = _prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds;
@@ -235,7 +277,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _add(SessionTab tab, {SessionTab? after}) {
     setState(() {
-      _tabs.insert(after == null ? _tabs.length : _tabs.indexOf(after) + 1, tab);
+      _strip.insert(after == null ? _strip.length : _strip.indexOf(_placeOf(after)!) + 1, tab);
       _current = tab;
     });
     _tabCount.value = _tabs.length;
@@ -243,21 +285,33 @@ class _SessionsPageState extends State<SessionsPage> {
     _reportConnections();
   }
 
-  void _select(SessionTab? tab) => setState(() => _current = tab);
+  List<SessionTab> get _latestFirst => {..._lastUsed.reversed, ..._tabs}.toList();
+
+  void _select(SessionTab? tab) => setState(() {
+    _current = tab;
+    if (tab is TerminalTab) _workspaceOf(tab)?.active = tab;
+  });
 
   void _showSection(DeskSection section) => setState(() {
     _section = section;
     _current = null;
   });
 
+  void _showSettings(SettingsCategory category) {
+    _showSection(DeskSection.settings);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _settingsPage.currentState?.open(category));
+  }
+
   void _newConnection() {
     _showSection(DeskSection.hosts);
     WidgetsBinding.instance.addPostFrameCallback((_) => _hostSearch.requestFocus());
   }
 
+  List<SessionTab> get _stops => isDesktopLayout(context) ? _strip.map(_shownIn).toList() : _tabs;
+
   void _cycle(int step) {
-    final places = [null, ..._tabs];
-    _select(places[(places.indexOf(_current) + step) % places.length]);
+    final stops = [null, ..._stops];
+    _select(stops[(stops.indexOf(_current) + step) % stops.length]);
   }
 
   void _swipe(int step) {
@@ -266,15 +320,128 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _goToTab(int number) {
-    if (_tabs.isEmpty) return;
-    if (number == 9) return _select(_tabs.last);
-    if (number <= _tabs.length) _select(_tabs[number - 1]);
+    final stops = _stops;
+    if (stops.isEmpty) return;
+    if (number == 9) return _select(stops.last);
+    if (number <= stops.length) _select(stops[number - 1]);
   }
 
-  void _move(SessionTab tab, SessionTab beside, {required bool after}) => setState(() {
-    _tabs.remove(tab);
-    _tabs.insert(_tabs.indexOf(beside) + (after ? 1 : 0), tab);
+  void _move(StripTab tab, StripTab beside, {required bool after}) => setState(() {
+    _lift(tab);
+    final at = beside is WorkspaceTab ? _placeOf(beside.active)! : beside;
+    _strip.insert(_strip.indexOf(at) + (after ? 1 : 0), tab);
   });
+
+  void _lift(StripTab tab) {
+    final workspace = tab is TerminalTab ? _workspaceOf(tab) : null;
+    if (workspace == null) {
+      _strip.remove(tab);
+      return;
+    }
+    _typeTogether(_broadcast.difference({tab}));
+    final place = workspace.panes.indexOf(tab as TerminalTab);
+    workspace.root = workspace.root.without(tab)!;
+    final left = workspace.panes;
+    if (workspace.active == tab) workspace.active = left[min(place, left.length - 1)];
+    if (left.length == 1) _strip[_strip.indexOf(workspace)] = left.single;
+  }
+
+  void _takeOut(TerminalTab tab) => setState(() {
+    final at = _strip.indexOf(_workspaceOf(tab)!);
+    _lift(tab);
+    _strip.insert(at + 1, tab);
+    _current = tab;
+  });
+
+  void _putBeside(TerminalTab target, PaneSide side, TerminalTab dragged) {
+    final workspace = _workspaceOf(target);
+    if (workspace != null && workspace.panes.contains(dragged)) {
+      workspace.root = workspace.root.without(dragged)!.withBeside(target, side, dragged);
+      return;
+    }
+    _typeTogether(_broadcast.difference({dragged, if (workspace == null) target}));
+    _lift(dragged);
+    if (workspace != null) {
+      workspace.root = workspace.root.withBeside(target, side, dragged);
+      return;
+    }
+    _strip[_strip.indexOf(target)] = WorkspaceTab(PaneLeaf(target).withBeside(target, side, dragged), active: target);
+  }
+
+  bool _acceptsBeside(TerminalTab target, StripTab dragged) {
+    if (dragged is! TerminalTab || dragged == target) return false;
+    final panes = _workspaceOf(target)?.panes ?? const [];
+    return panes.length < PaneNode.most || panes.contains(dragged);
+  }
+
+  void _dropBeside(TerminalTab target, PaneSide side, TerminalTab dragged) {
+    if (!_acceptsBeside(target, dragged)) return;
+    setState(() {
+      _putBeside(target, side, dragged);
+      _workspaceOf(target)!
+        ..active = dragged
+        ..focusMode = false;
+      _current = dragged;
+    });
+  }
+
+  WorkspaceTab? _group(PaneNode<TerminalTab> root) {
+    final panes = root.panes;
+    _current = panes.first;
+    if (panes.length < 2) return null;
+    panes.forEach(_lift);
+    final workspace = WorkspaceTab(root, active: panes.first);
+    _strip.add(workspace);
+    return workspace;
+  }
+
+  void _toggleLayout(TerminalTab tab) => setState(() {
+    final workspace = _workspaceOf(tab);
+    if (workspace != null) {
+      workspace
+        ..active = tab
+        ..focusMode = !workspace.focusMode;
+      _current = tab;
+      return;
+    }
+    if (_newestAloneBesides(tab) case final newest?) _putBeside(tab, PaneSide.end, newest);
+  });
+
+  TerminalTab? _newestAloneBesides(TerminalTab tab) =>
+      _strip.whereType<TerminalTab>().where((other) => other != tab).lastOrNull;
+
+  void _typeTogether(Set<TerminalTab> tabs) {
+    for (final tab in _broadcast) {
+      tab.session.alsoTypedIn = const [];
+    }
+    _broadcast = tabs.length < 2 ? const {} : tabs;
+    for (final tab in _broadcast) {
+      tab.session.alsoTypedIn = [
+        for (final other in _broadcast)
+          if (other != tab) other.session,
+      ];
+    }
+  }
+
+  void _setTyping(TerminalTab tab, {required bool on}) =>
+      setState(() => _typeTogether(on ? {..._broadcast, tab} : _broadcast.difference({tab})));
+
+  void _toggleBroadcast(WorkspaceTab workspace) =>
+      setState(() => _typeTogether(workspace.panes.any(_broadcast.contains) ? const {} : workspace.panes.toSet()));
+
+  Future<void> _chooseBroadcast(TerminalTab tab) async {
+    final t = AppLocalizations.of(context);
+    final chosen = await chooseTerminals(
+      context,
+      title: t.broadcastInput,
+      tabs: _terminals.toList(),
+      ticked: {tab, ..._broadcast},
+      action: t.typeInTerminals,
+      least: 2,
+    );
+    if (chosen == null || !mounted || !widget.vault.isUnlocked) return;
+    setState(() => _typeTogether(chosen.where(_tabs.contains).toSet()));
+  }
 
   Future<void> _close(List<SessionTab> closing) async {
     final interrupted = closing.where((tab) => tab.closingInterrupts).toList();
@@ -292,12 +459,15 @@ class _SessionsPageState extends State<SessionsPage> {
     final closed = closing.where(_tabs.contains).toList();
     setState(() {
       for (final tab in closed) {
-        final place = _tabs.indexOf(tab);
-        _tabs.removeAt(place);
-        _split.remove(tab);
-        if (_current == tab) _current = desktop && _tabs.isNotEmpty ? _tabs[place == 0 ? 0 : place - 1] : null;
+        final workspace = _workspaceOf(tab);
+        final place = _strip.indexOf(_placeOf(tab)!);
+        if (tab is TerminalTab) _typeTogether(_broadcast.difference({tab}));
+        _lift(tab);
+        if (_current != tab) continue;
+        _current = !desktop || _strip.isEmpty
+            ? null
+            : workspace?.active ?? _shownIn(_strip[place == 0 ? 0 : place - 1]);
       }
-      if (_panes.length < 2) _grid = false;
     });
     for (final tab in closed) {
       tab.changes.removeListener(_reportConnections);
@@ -408,38 +578,9 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  void _wireBroadcast() {
-    final sessions = [for (final tab in _terminals) tab.session];
-    if (sessions.length < 2) _broadcast = false;
-    for (final session in sessions) {
-      session.alsoTypedIn = _broadcast ? [...sessions.where((other) => other != session)] : const [];
-    }
-  }
+  AppShortcuts get _shortcuts => widget.settings.value.shortcuts;
 
-  static const _digits = [
-    PhysicalKeyboardKey.digit1,
-    PhysicalKeyboardKey.digit2,
-    PhysicalKeyboardKey.digit3,
-    PhysicalKeyboardKey.digit4,
-    PhysicalKeyboardKey.digit5,
-    PhysicalKeyboardKey.digit6,
-    PhysicalKeyboardKey.digit7,
-    PhysicalKeyboardKey.digit8,
-    PhysicalKeyboardKey.digit9,
-  ];
-
-  Map<ShortcutActivator, VoidCallback> get _keys => {
-    const SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true): _newConnection,
-    const SingleActivator(LogicalKeyboardKey.keyW, control: true, shift: true): () {
-      if (_current case final tab?) _close([tab]);
-    },
-    const SingleActivator(LogicalKeyboardKey.tab, control: true): () => _cycle(1),
-    const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): () => _cycle(-1),
-    const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): widget.vault.lock,
-    const SingleActivator(LogicalKeyboardKey.slash, control: true): () => showShortcuts(context),
-    const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true): _openPalette,
-    const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): _toggleSnippets,
-  };
+  String? _keysOf(AppCommand command) => _shortcuts.of(command).map(command.labelOf).firstOrNull;
 
   void _toggleSnippets() {
     final current = _current;
@@ -455,22 +596,103 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted || !_onTop || !widget.vault.isUnlocked) return false;
-    final action = _shortcutFor(event);
-    action?.call();
-    return action != null;
+    final command = _shortcuts.commandFor(event);
+    if (command == null || !_takesKey(event)) return false;
+    if (command == AppCommand.goToTab) {
+      _goToTab(AppCommand.digits.indexOf(event.logicalKey) + 1);
+    } else {
+      _actionOf(command)?.call();
+    }
+    return true;
   }
 
-  VoidCallback? _shortcutFor(KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    final altGr = keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight);
-    if (keyboard.isControlPressed && keyboard.isAltPressed && !keyboard.isShiftPressed && !altGr) {
-      final digit = _digits.indexOf(event.physicalKey);
-      return digit < 0 ? null : () => _goToTab(digit + 1);
-    }
-    for (final MapEntry(key: activator, value: action) in _keys.entries) {
-      if (activator.accepts(event, keyboard)) return action;
-    }
-    return null;
+  bool _takesKey(KeyEvent event) {
+    final command = _shortcuts.commandFor(event);
+    if (command == null || command.runsInTerminal) return false;
+    return !command.goesToProgramWhenIdle || _actionOf(command) != null;
+  }
+
+  VoidCallback? _actionOf(AppCommand command) {
+    final current = _current;
+    final terminal = current is TerminalTab ? current : null;
+    final session = terminal?.session;
+    final workspace = _shownWorkspace;
+    final desktop = isDesktopLayout(context);
+    return switch (command) {
+      AppCommand.commandPalette => _openPalette,
+      AppCommand.switchTab => _openSwitcher,
+      AppCommand.newConnection => _newConnection,
+      AppCommand.localTerminal => _shells.isEmpty ? null : () => _openLocal(_shells.first),
+      AppCommand.serialConnection => serialSupported ? _openSerial : null,
+      AppCommand.settings => () => _showSection(DeskSection.settings),
+      AppCommand.keyboardShortcuts => () => _showSettings(SettingsCategory.shortcuts),
+      AppCommand.lock => widget.vault.lock,
+      AppCommand.nextTab => _tabs.isEmpty ? null : () => _cycle(1),
+      AppCommand.previousTab => _tabs.isEmpty ? null : () => _cycle(-1),
+      AppCommand.goToTab => null,
+      AppCommand.closeTab => current == null ? null : () => _close([current]),
+      AppCommand.duplicateTab => terminal == null || !_canDuplicate(terminal) ? null : () => _duplicate(terminal),
+      AppCommand.renameTab => terminal == null ? null : () => _rename(terminal),
+      AppCommand.reconnect => current == null ? null : () => _reconnect(current),
+      AppCommand.files =>
+        session == null || !session.isSsh || session.state != SessionState.connected
+            ? null
+            : () => _openFilesOf(session),
+      AppCommand.splitBeside => _splitting(terminal, PaneSide.end),
+      AppCommand.splitBelow => _splitting(terminal, PaneSide.below),
+      AppCommand.paneLeft => _movingIn(workspace, PaneSide.start),
+      AppCommand.paneRight => _movingIn(workspace, PaneSide.end),
+      AppCommand.paneAbove => _movingIn(workspace, PaneSide.above),
+      AppCommand.paneBelow => _movingIn(workspace, PaneSide.below),
+      AppCommand.paneLarge => workspace == null ? null : () => _toggleLayout(workspace.active),
+      AppCommand.broadcast => switch (workspace) {
+        final workspace? => () => _toggleBroadcast(workspace),
+        null when _broadcast.isNotEmpty => () => setState(() => _typeTogether(const {})),
+        null => terminal == null || _terminals.length < 2 ? null : () => _chooseBroadcast(terminal),
+      },
+      AppCommand.saveWorkspace =>
+        workspace != null
+            ? () => _saveWorkspace(workspace)
+            : _terminals.any((tab) => _savableId(tab) != null)
+            ? _saveTabs
+            : null,
+      AppCommand.snippets => session == null ? null : _toggleSnippets,
+      AppCommand.commandHistory =>
+        session == null ? null : () => desktop ? _showSide(SidePanelView.commands) : _showCommands(session),
+      AppCommand.appearance => session == null ? null : () => _showAppearance(session),
+      _ => session == null ? null : () => session.panel?.run(command),
+    };
+  }
+
+  bool _canDuplicate(TerminalTab tab) => tab.session.target.protocol != ConnectionProtocol.serial;
+
+  VoidCallback? _splitting(TerminalTab? tab, PaneSide side) {
+    if (tab == null || !isDesktopLayout(context) || !_canDuplicate(tab)) return null;
+    if ((_workspaceOf(tab)?.panes.length ?? 1) >= PaneNode.most) return null;
+    return () async {
+      final added = await _duplicate(tab);
+      if (added != null && mounted && _tabs.contains(tab) && _tabs.contains(added)) _dropBeside(tab, side, added);
+    };
+  }
+
+  VoidCallback? _movingIn(WorkspaceTab? workspace, PaneSide leftIsStart) {
+    if (workspace == null) return null;
+    final mirrored = Directionality.of(context) == TextDirection.rtl;
+    final side = switch (leftIsStart) {
+      PaneSide.start when mirrored => PaneSide.end,
+      PaneSide.end when mirrored => PaneSide.start,
+      _ => leftIsStart,
+    };
+    return () {
+      final next = workspace.focusMode ? _listed(workspace, side) : workspace.root.neighbour(workspace.active, side);
+      if (next != null) _select(next);
+    };
+  }
+
+  TerminalTab? _listed(WorkspaceTab workspace, PaneSide side) {
+    if (side.axis == Axis.horizontal) return null;
+    final panes = workspace.panes;
+    return panes.elementAtOrNull(panes.indexOf(workspace.active) + (side.first ? -1 : 1));
   }
 
   Future<bool> _askHostKey({
@@ -573,10 +795,10 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _connectHost(HostEntry host) async {
     final target = await _targetOf(host);
-    if (target != null && mounted) unawaited(_open(target));
+    if (target != null && mounted) _open(target);
   }
 
-  Future<void> _open(ConnectionTarget target, {String? runOnce, SessionTab? after}) async {
+  TerminalTab _open(ConnectionTarget target, {String? runOnce, SessionTab? after}) {
     final host = widget.vault.entry<HostEntry>(target.hostId);
     final options = TerminalOptions.of(_prefs);
     final session = TerminalSession(target, scrollback: options.scrollback)
@@ -600,12 +822,18 @@ class _SessionsPageState extends State<SessionsPage> {
     final tab = TerminalTab(session);
     _add(tab, after: after);
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
+    unawaited(_start(tab));
+    return tab;
+  }
+
+  Future<void> _start(TerminalTab tab) async {
+    final session = tab.session;
     if (widget.settings.value.sessionLogs) {
-      final log = await _openLog(target);
-      if (!mounted || !_tabs.contains(tab)) return unawaited(log?.close());
+      final log = await _openLog(session.target);
+      if (!mounted || !_tabs.contains(tab)) return log?.close();
       session.log = log;
     }
-    unawaited(session.start(widget.connector, _askHostKey));
+    await session.start(widget.connector, _askHostKey);
   }
 
   Future<SessionLog?> _openLog(ConnectionTarget target) async {
@@ -664,10 +892,21 @@ class _SessionsPageState extends State<SessionsPage> {
     if (await editFailedHost(context, widget.vault, tab.session) && mounted) await _reconnect(tab);
   }
 
-  Future<void> _duplicate(TerminalTab tab) async {
+  Future<TerminalTab?> _duplicate(TerminalTab tab) async {
     final session = tab.session;
     final target = session.wasConnected ? session.target : await _freshTarget(tab);
-    if (target != null && mounted) await _open(target, after: _tabs.contains(tab) ? tab : null);
+    if (target == null || !mounted) return null;
+    return _open(target, after: _tabs.contains(tab) ? tab : null);
+  }
+
+  late final _shells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
+
+  void _openLocal(LocalShell shell) =>
+      _open(ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell)));
+
+  Future<void> _openSerial() async {
+    final target = await askSerialPort(context);
+    if (target != null && mounted) _open(target);
   }
 
   late final _places = ServerPlaces(
@@ -791,7 +1030,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final origin = _terminals.where((tab) => files.isOver(tab.session)).firstOrNull;
     if (origin != null) return _select(origin);
     final target = await files.terminalTarget();
-    if (target != null && mounted) await _open(target, after: _tabs.contains(files) ? files : null);
+    if (target != null && mounted) _open(target, after: _tabs.contains(files) ? files : null);
   }
 
   Future<void> _runSnippet(TerminalSession session) async {
@@ -803,15 +1042,35 @@ class _SessionsPageState extends State<SessionsPage> {
     switch (choice) {
       case RunHere(:final snippet):
         final command = await snippetCommandToRun(context, snippet);
-        if (command != null) session.run(command);
+        if (command != null) session.runTogether(command);
       case PasteHere(:final snippet):
         final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
         final command = filled?.trimRight();
         if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
+      case RunInTerminals(:final snippet):
+        await _runInTerminals(session, snippet);
       case RunOnHosts(:final snippet, :final hosts):
         return _runOnHosts(snippet, hosts);
     }
     session.panel?.focus();
+  }
+
+  Future<void> _runInTerminals(TerminalSession session, SnippetEntry snippet) async {
+    final t = AppLocalizations.of(context);
+    final here = _terminals.where((tab) => tab.session == session).firstOrNull;
+    final chosen = await chooseTerminals(
+      context,
+      title: t.runInTerminalsTitle(snippet.name),
+      tabs: _terminals.where((tab) => tab.state == SessionState.connected).toList(),
+      ticked: _broadcast.contains(here) ? _broadcast : {...?_workspaceOf(here)?.panes, ?here},
+      action: t.runInTerminalsButton,
+    );
+    if (chosen == null || !mounted || !widget.vault.isUnlocked) return;
+    final command = await snippetCommandToRun(context, snippet);
+    if (command == null || !mounted) return;
+    for (final tab in chosen.where(_tabs.contains)) {
+      tab.session.run(command);
+    }
   }
 
   Future<void> _showCommands(TerminalSession session) =>
@@ -829,27 +1088,31 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
     final command = await snippetCommandToRun(context, snippet);
-    if (command == null) return;
-    final before = {..._tabs};
-    for (final host in hosts) {
-      if (!mounted) return;
-      final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.onlyWithoutValues);
-      if (target != null && mounted) unawaited(_open(target, runOnce: command));
-    }
-    final opened = _terminals.where((tab) => !before.contains(tab)).take(_maxPanes).toList();
-    if (!mounted || opened.isEmpty) return;
+    if (command == null || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    if (opened.length < 2 || !isDesktopLayout(context)) return;
-    _splitOnly(opened);
+    await _openTogether(
+      hosts,
+      (host) => _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.onlyWithoutValues),
+      runOnce: command,
+    );
   }
 
-  void _splitOnly(List<TerminalTab> panes) => setState(() {
-    _split
-      ..clear()
-      ..addAll(panes);
-    _grid = true;
-    _current = panes.first;
-  });
+  Future<void> openSideBySide(List<HostEntry> hosts) => _openTogether(hosts, _targetOf);
+
+  Future<void> _openTogether(
+    List<HostEntry> hosts,
+    Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
+    String? runOnce,
+  }) async {
+    final opened = <TerminalTab>[];
+    for (final host in hosts) {
+      final target = await targetOf(host);
+      if (!mounted) return;
+      if (target != null) opened.add(_open(target, runOnce: runOnce));
+    }
+    final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
+    if (panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
+  }
 
   Future<void> _dropped(TerminalSession session, List<String> paths) async {
     if (paths.isEmpty || session.state != SessionState.connected) return;
@@ -877,86 +1140,192 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  List<TerminalTab> get _savedHostTabs => [
-    for (final tab in _terminals)
-      if (tab.session.target.hostId != null) tab,
-  ];
+  WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
 
-  Future<void> _saveWorkspace() async {
-    if (_savedHostTabs.isEmpty) return;
-    final name = await askWorkspaceName(context);
-    if (name == null || !mounted) return;
-    final tabs = _savedHostTabs;
-    await widget.vault.put(
-      WorkspaceEntry(
-        id: widget.vault.newId(),
-        name: name,
-        hostIds: [for (final tab in tabs) tab.session.target.hostId!],
-        tabNames: [for (final tab in tabs) tab.session.title],
-        splitTabs: [
-          if (_grid)
-            for (final tab in _panes)
-              if (tabs.contains(tab)) tabs.indexOf(tab as TerminalTab),
-        ],
-      ),
+  String? _savableId(TerminalTab tab) {
+    final target = tab.session.target;
+    return switch (target.localShell) {
+      final shell? => WorkspaceEntry.idOfLocalShell(shell.kind.name),
+      null => widget.vault.entry<HostEntry>(target.hostId)?.id,
+    };
+  }
+
+  WorkspaceEntry? _entryOf(PaneNode<TerminalTab> root, {String id = '', String name = '', bool focusMode = false}) {
+    final kept = root.mapped((tab) => _savableId(tab) == null ? null : tab);
+    if (kept == null) return null;
+    final tabs = kept.panes;
+    return WorkspaceEntry(
+      id: id,
+      name: name,
+      hostIds: [for (final tab in tabs) _savableId(tab)!],
+      tabNames: [for (final tab in tabs) tab.session.title],
+      splitTabs: focusMode ? const [] : [for (var i = 0; i < tabs.length; i++) i],
+      layout: tabs.length <= PaneNode.most ? kept.mapped(tabs.indexOf) : null,
+      focusMode: focusMode,
     );
+  }
+
+  String? _contentsOf(WorkspaceTab workspace) {
+    final entry = _entryOf(workspace.root, focusMode: workspace.focusMode);
+    return entry == null ? null : jsonEncode(entry.dataJson());
+  }
+
+  bool _isUnsaved(WorkspaceTab workspace) {
+    final contents = _contentsOf(workspace);
+    return contents != null && (_savedOf(workspace) == null || contents != workspace.savedAs);
+  }
+
+  Set<StripTab> get _changedSinceSaved => {
+    for (final workspace in _workspaces)
+      if (_savedOf(workspace) != null && _isUnsaved(workspace)) workspace,
+  };
+
+  Future<void> _saveWorkspace(WorkspaceTab workspace, {bool asNew = false}) async {
+    final t = AppLocalizations.of(context);
+    final saved = asNew ? null : _savedOf(workspace);
+    final name =
+        saved?.name ??
+        await askWorkspaceName(
+          context,
+          title: t.saveAsNewWorkspace,
+          current: _savedOf(workspace) == null ? workspace.name ?? '' : '',
+        );
+    if (name == null || !mounted || !widget.vault.isUnlocked) return;
+    final entry = _entryOf(
+      workspace.root,
+      id: saved?.id ?? widget.vault.newId(),
+      name: name,
+      focusMode: workspace.focusMode,
+    );
+    if (entry == null) return;
+    setState(() {
+      workspace
+        ..savedId = entry.id
+        ..savedAs = _contentsOf(workspace)
+        ..name = name;
+    });
+    await _put(entry, of: workspace.panes.length);
+  }
+
+  Future<void> _saveTabs() async {
+    final name = await askWorkspaceName(context, title: AppLocalizations.of(context).saveWorkspace);
+    if (name == null || !mounted || !widget.vault.isUnlocked) return;
+    final tabs = _terminals.toList();
+    if (tabs.isEmpty) return;
+    final entry = _entryOf(PaneNode.grid(tabs), id: widget.vault.newId(), name: name, focusMode: true);
+    if (entry != null) await _put(entry, of: tabs.length);
+  }
+
+  Future<void> _put(WorkspaceEntry entry, {required int of}) async {
+    await widget.vault.put(entry);
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).workspaceSaved(name, tabs.length))));
+    final t = AppLocalizations.of(context);
+    final kept = entry.hostIds.length;
+    _say([t.workspaceSaved(entry.name, kept), if (kept < of) t.workspaceLeftOut(of - kept)].join(' '));
   }
 
-  Future<void> _openWorkspace(WorkspaceEntry workspace) async {
+  void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _openWorkspace(WorkspaceEntry saved) async {
     final opened = <int, TerminalTab>{};
-    for (final (i, id) in workspace.hostIds.indexed) {
+    var missing = 0;
+    for (final (i, id) in saved.hostIds.indexed) {
       final host = widget.vault.entry<HostEntry>(id);
-      if (host == null || !mounted) continue;
-      final before = {..._tabs};
-      await _connectHost(host);
-      final tab = _terminals.where((tab) => !before.contains(tab)).firstOrNull;
-      if (tab == null) continue;
-      tab.session.rename(workspace.tabNames.elementAtOrNull(i));
-      opened[i] = tab;
+      final local = host == null ? _localTarget(id) : null;
+      if (host == null && local == null) {
+        missing++;
+        continue;
+      }
+      final target = local ?? await _targetOf(host!);
+      if (!mounted) return;
+      if (target == null) continue;
+      opened[i] = _open(target)..session.rename(saved.tabNames.elementAtOrNull(i));
     }
-    final panes = [for (final i in workspace.splitTabs.take(_maxPanes)) ?opened[i]];
-    if (mounted && panes.length > 1) _splitOnly(panes);
+    if (missing > 0) _say(AppLocalizations.of(context).workspaceMissing(missing));
+    opened.removeWhere((_, tab) => !_tabs.contains(tab));
+    if (opened.isEmpty) return;
+    final order = {...saved.splitTabs, ...opened.keys};
+    final root =
+        saved.layout?.mapped((i) => opened[i]) ??
+        PaneNode.grid([for (final i in order) ?opened[i]].take(PaneNode.most).toList());
+    setState(() {
+      final workspace = _group(root);
+      if (workspace == null) return;
+      workspace
+        ..focusMode = saved.layout == null ? saved.splitTabs.length < 2 : saved.focusMode
+        ..savedId = saved.id
+        ..name = saved.name
+        ..savedAs = _contentsOf(workspace);
+    });
   }
 
-  Future<void> _rename(TerminalTab tab) async {
-    final name = await askTabName(context, tab.session.title ?? '');
-    if (name != null && _tabs.contains(tab)) tab.session.rename(name);
+  ConnectionTarget? _localTarget(String savedId) {
+    final kind = WorkspaceEntry.localShellOf(savedId);
+    if (kind == null || !localTerminalsSupported) return null;
+    final shells = findLocalShells();
+    final shell = shells.where((shell) => shell.kind.name == kind).firstOrNull ?? shells.firstOrNull;
+    return shell == null ? null : ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell));
+  }
+
+  Future<void> _rename(StripTab tab) async {
+    switch (tab) {
+      case FilesTab():
+        return;
+      case TerminalTab(:final session):
+        final name = await askTabName(context, session.title ?? '');
+        if (name != null && _tabs.contains(tab)) setState(() => session.rename(name));
+      case WorkspaceTab():
+        final saved = _savedOf(tab);
+        final name = saved != null
+            ? await renameWorkspace(context, widget.vault, saved)
+            : await askWorkspaceName(
+                context,
+                title: AppLocalizations.of(context).renameWorkspace,
+                current: tab.name ?? '',
+              );
+        if (name != null && mounted) setState(() => tab.name = name);
+    }
+  }
+
+  List<PaletteItem> get _tabItems {
+    final t = AppLocalizations.of(context);
+    return [
+      for (final tab in _latestFirst)
+        if (tab != _current)
+          PaletteItem(
+            icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
+            title: tab.titleIsAddress ? ltr(tab.title) : tab.title,
+            detail: switch ((_workspaceOf(tab)?.name, tab.program)) {
+              (null, null) => null,
+              (final workspace, final program) => [?workspace, if (program != null) ltr(program)].join('  '),
+            },
+            kind: t.paletteOpenTab,
+            target: PaletteTarget.server,
+            run: () => _select(tab),
+          ),
+    ];
+  }
+
+  void _openSwitcher() {
+    final t = AppLocalizations.of(context);
+    showCommandPalette(context, _tabItems, hint: t.shortcutSwitchTab, empty: t.paletteNoTabs);
   }
 
   void _openPalette() {
     final t = AppLocalizations.of(context);
+    final current = _current;
+    final connected = current is TerminalTab && current.state == SessionState.connected ? current.session : null;
     showCommandPalette(context, [
-      for (final tab in _tabs)
-        PaletteItem(
-          icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
-          title: tab.title,
-          kind: t.paletteOpenTab,
-          run: () => _select(tab),
-        ),
+      ..._tabItems,
       for (final host in widget.vault.hosts)
         PaletteItem(
           icon: Icons.dns_outlined,
           title: host.name,
-          detail: host.label,
+          detail: ltr(host.label),
           kind: t.paletteConnect,
+          target: PaletteTarget.server,
           run: () => _connectHost(host),
         ),
-      if (isDesktopLayout(context))
-        for (final (section, icon, label) in [
-          (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
-          (DeskSection.keys, Icons.key_outlined, t.keysTitle),
-          (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-          (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-          (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-          (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-          (DeskSection.history, Icons.history_rounded, t.historyTitle),
-          (DeskSection.settings, Icons.settings_outlined, t.settingsTitle),
-        ])
-          PaletteItem(icon: icon, title: label, kind: t.paletteSection, run: () => _showSection(section)),
       for (final workspace in widget.vault.workspaces)
         PaletteItem(
           icon: Icons.dashboard_outlined,
@@ -964,31 +1333,83 @@ class _SessionsPageState extends State<SessionsPage> {
           kind: t.paletteWorkspace,
           run: () => _openWorkspace(workspace),
         ),
-      PaletteItem(icon: Icons.lock_outline, title: t.lockNow, kind: t.paletteAction, run: widget.vault.lock),
-      PaletteItem(
-        icon: Icons.keyboard_outlined,
-        title: t.keyboardShortcuts,
-        kind: t.paletteAction,
-        run: () => showShortcuts(context),
-      ),
+      for (final command in AppCommand.values)
+        if (command != AppCommand.commandPalette)
+          if (_actionOf(command) case final run?)
+            PaletteItem(
+              icon: commandIcon(command),
+              title: commandLabel(t, command),
+              kind: t.paletteAction,
+              keys: _keysOf(command),
+              run: run,
+            ),
+      if (connected != null)
+        for (final snippet in _snippets)
+          PaletteItem(
+            icon: Icons.code_rounded,
+            title: snippet.name,
+            detail: ltr(linesOf(snippet.command).first),
+            kind: t.paletteRunSnippet,
+            target: PaletteTarget.snippet,
+            run: () => _useSnippet(connected, RunHere(snippet)),
+          ),
+      if (_shells.length > 1)
+        for (final shell in _shells)
+          PaletteItem(
+            icon: Icons.terminal_rounded,
+            title: localShellName(t, shell),
+            kind: t.localTerminal,
+            run: () => _openLocal(shell),
+          ),
+      for (final (section, icon, label) in [
+        (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
+        (DeskSection.keys, Icons.key_outlined, t.keysTitle),
+        (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
+        (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
+        (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
+        (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
+        (DeskSection.history, Icons.history_rounded, t.historyTitle),
+      ])
+        PaletteItem(
+          icon: icon,
+          title: label,
+          kind: t.paletteSection,
+          run: () =>
+              isDesktopLayout(context) || section == DeskSection.hosts ? _showSection(section) : _pushSection(section),
+        ),
+      for (final category in SettingsCategory.values)
+        if (category != SettingsCategory.shortcuts)
+          PaletteItem(
+            icon: settingsIcon(category),
+            title: settingsTitle(t, category),
+            kind: t.settingsTitle,
+            run: () => _showSettings(category),
+          ),
     ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
   }
 
-  List<_TabAction> _tabActions(SessionTab tab) => [
-    if (tab is TerminalTab) ...[
-      _TabAction.rename,
-      if (tab.session.target.protocol != ConnectionProtocol.serial) _TabAction.duplicate,
-    ],
-    _TabAction.reconnect,
-    if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
-    if (tab is FilesTab) _TabAction.terminal,
-    _TabAction.close,
-    if (_tabs.length > 1) _TabAction.closeOthers,
-    if (_savedHostTabs.isNotEmpty) _TabAction.saveWorkspace,
-  ];
+  List<_TabAction> _tabActions(StripTab tab) {
+    final workspace = tab is SessionTab ? _workspaceOf(tab) : tab as WorkspaceTab;
+    final isPane = tab is TerminalTab && workspace != null && isDesktopLayout(context);
+    final others = isDesktopLayout(context) ? _strip.length : _tabs.length;
+    return [
+      if (tab is! FilesTab) _TabAction.rename,
+      if (tab is TerminalTab && _canDuplicate(tab)) _TabAction.duplicate,
+      if (tab is SessionTab) _TabAction.reconnect,
+      if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
+      if (tab is FilesTab) _TabAction.terminal,
+      if (isPane || tab is WorkspaceTab) _TabAction.layout,
+      if (isPane) _TabAction.takeOut,
+      _TabAction.close,
+      if (!isPane && others > 1) _TabAction.closeOthers,
+      if (workspace == null && _terminals.any((tab) => _savableId(tab) != null)) _TabAction.saveTabs,
+      if (!isPane && _changedSinceSaved.contains(workspace)) _TabAction.saveChanges,
+      if (!isPane && workspace != null && _contentsOf(workspace) != null) _TabAction.saveAsNew,
+    ];
+  }
 
-  (String, IconData, String) _describe(AppLocalizations t, _TabAction action) => switch (action) {
-    _TabAction.rename => ('tabRename', Icons.edit_outlined, t.renameTab),
+  (String, IconData, String) _describe(AppLocalizations t, _TabAction action, StripTab tab) => switch (action) {
+    _TabAction.rename => ('tabRename', Icons.edit_outlined, tab is WorkspaceTab ? t.renameWorkspace : t.renameTab),
     _TabAction.duplicate => ('tabDuplicate', Icons.control_point_duplicate_rounded, t.duplicateAction),
     _TabAction.reconnect => ('tabReconnect', Icons.refresh_rounded, t.reconnect),
     _TabAction.files => ('tabFiles', Icons.folder_open_rounded, t.openFiles),
@@ -999,23 +1420,38 @@ class _SessionsPageState extends State<SessionsPage> {
     _TabAction.commands => ('openCommands', Icons.history_rounded, t.commandsTitle),
     _TabAction.broadcast => ('broadcast', Icons.cell_tower_outlined, t.broadcastInput),
     _TabAction.newConnection => ('sessionNew', Icons.add_rounded, t.newConnection),
+    _TabAction.takeOut => ('tabTakeOut', Icons.open_in_new_rounded, t.removeFromSplit),
+    _TabAction.layout =>
+      _workspaceOf(_shownIn(tab))?.focusMode ?? false
+          ? ('tabSplit', Icons.vertical_split_outlined, t.splitView)
+          : ('tabFocus', Icons.open_in_full_rounded, t.focusView),
     _TabAction.close => ('tabClose', Icons.close_rounded, t.closeSession),
     _TabAction.closeOthers => ('tabCloseOthers', Icons.clear_all_rounded, t.closeOtherTabs),
-    _TabAction.saveWorkspace => ('tabSaveWorkspace', Icons.dashboard_outlined, t.saveWorkspace),
+    _TabAction.saveChanges => (
+      'tabSaveChanges',
+      Icons.save_outlined,
+      t.saveWorkspaceTo(_workspaceOf(_shownIn(tab))?.name ?? ''),
+    ),
+    _TabAction.saveAsNew => ('tabSaveAsNew', Icons.dashboard_customize_outlined, t.saveAsNewWorkspace),
+    _TabAction.saveTabs => ('tabSaveWorkspace', Icons.dashboard_outlined, t.saveWorkspace),
   };
 
-  List<PopupMenuEntry<_TabAction>> _menuOf(BuildContext context, List<_TabAction> actions) {
+  List<PopupMenuEntry<_TabAction>> _menuOf(BuildContext context, List<_TabAction> actions, StripTab tab) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return [
       for (final action in actions)
-        if (_describe(t, action) case (final key, final icon, final label))
+        if (_describe(t, action, tab) case (final key, final icon, final label))
           PopupMenuItem(
             key: ValueKey(key),
             value: action,
             child: Row(
               children: [
-                Icon(icon, size: 20, color: action == _TabAction.broadcast && _broadcast ? c.danger : c.muted),
+                Icon(
+                  icon,
+                  size: 20,
+                  color: action == _TabAction.broadcast && _broadcast.isNotEmpty ? c.danger : c.muted,
+                ),
                 const SizedBox(width: 14),
                 Flexible(child: Text(label)),
               ],
@@ -1024,181 +1460,159 @@ class _SessionsPageState extends State<SessionsPage> {
     ];
   }
 
-  Future<void> _tabMenu(SessionTab tab, Offset at) async {
+  Future<void> _tabMenu(StripTab tab, Offset at) async {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<_TabAction>(
       context: context,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-      items: _menuOf(context, _tabActions(tab)),
+      items: _menuOf(context, _tabActions(tab), tab),
     );
     if (action != null && mounted) await _act(action, tab);
   }
 
-  Future<void> _act(_TabAction action, SessionTab tab) async {
+  Future<void> _act(_TabAction action, StripTab tab) async {
     switch (action) {
       case _TabAction.rename:
-        await _rename(tab as TerminalTab);
+        await _rename(tab);
       case _TabAction.duplicate:
         await _duplicate(tab as TerminalTab);
       case _TabAction.reconnect:
-        await _reconnect(tab);
+        await _reconnect(tab as SessionTab);
       case _TabAction.files:
         _openFilesOf((tab as TerminalTab).session);
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
       case _TabAction.find:
-        (tab as TerminalTab).session.panel?.find();
+        (tab as TerminalTab).session.panel?.run(AppCommand.find);
       case _TabAction.clear:
-        (tab as TerminalTab).session.panel?.clear();
+        (tab as TerminalTab).session.panel?.run(AppCommand.clear);
       case _TabAction.appearance:
         _showAppearance((tab as TerminalTab).session);
       case _TabAction.commands:
         await _showCommands((tab as TerminalTab).session);
       case _TabAction.broadcast:
-        setState(() => _broadcast = !_broadcast);
+        await _chooseBroadcast(tab as TerminalTab);
       case _TabAction.newConnection:
         _newConnection();
+      case _TabAction.takeOut:
+        _takeOut(tab as TerminalTab);
+      case _TabAction.layout:
+        _toggleLayout(_shownIn(tab) as TerminalTab);
       case _TabAction.close:
-        await _close([tab]);
+        await _close(_sessionsIn(tab));
       case _TabAction.closeOthers:
-        await _close([..._tabs]..remove(tab));
-      case _TabAction.saveWorkspace:
-        await _saveWorkspace();
+        await _close([
+          for (final other in _tabs)
+            if (!_sessionsIn(tab).contains(other)) other,
+        ]);
+      case _TabAction.saveChanges:
+        await _saveWorkspace(tab is WorkspaceTab ? tab : _workspaceOf(tab as SessionTab)!);
+      case _TabAction.saveAsNew:
+        await _saveWorkspace(tab is WorkspaceTab ? tab : _workspaceOf(tab as SessionTab)!, asNew: true);
+      case _TabAction.saveTabs:
+        await _saveTabs();
     }
   }
 
-  List<SessionTab> get _panes => [
-    for (final tab in _split)
-      if (_tabs.contains(tab)) tab,
-  ];
-
-  bool get _splitShown => _grid && _panes.length > 1 && _panes.contains(_current);
-
-  bool get _splitFits => MediaQuery.sizeOf(context).width >= _splitMinWidth && isDesktopLayout(context);
+  WorkspaceTab? get _shownWorkspace => isDesktopLayout(context) ? _workspaceOf(_current) : null;
 
   List<SessionTab> get _visible => !widget.vault.isUnlocked
       ? const []
-      : _splitShown && _splitFits
-      ? _panes
-      : [?_current];
+      : switch (_shownWorkspace) {
+          WorkspaceTab(focusMode: false, :final panes) => panes,
+          _ => [?_current],
+        };
 
-  void _toggleSplit() => setState(() {
-    if (_splitShown) {
-      _grid = false;
-      return;
-    }
-    final current = _current;
-    if (current == null) return;
-    if (!_split.contains(current) && _split.length < _maxPanes) _split.add(current);
-    if (_panes.length < 2) {
-      final newest = _terminals.where((tab) => !_split.contains(tab)).lastOrNull;
-      if (newest != null) _split.add(newest);
-    }
-    _grid = true;
-  });
+  Widget _dropSides(TerminalTab target) => Positioned.fill(
+    child: PaneDropSides(
+      accepts: (dragged) => _acceptsBeside(target, dragged),
+      onDrop: (dragged, side) => _dropBeside(target, side, dragged),
+    ),
+  );
 
-  void _placeInSplit(SessionTab dragged, SessionTab target, {required bool after}) {
-    if (dragged == target) return;
-    setState(() {
-      if (!_split.contains(target)) _split.add(target);
-      final moving = _split.remove(dragged);
-      if (!moving && _split.length >= _maxPanes) return;
-      _split.insert(_split.indexOf(target) + (after ? 1 : 0), dragged);
-      _grid = true;
-      _current = dragged;
-    });
-  }
-
-  void _removeFromSplit(SessionTab tab) => setState(() {
-    _split.remove(tab);
-    if (_panes.length < 2) {
-      _grid = false;
-    } else if (tab == _current) {
-      _current = _panes.first;
-    }
-  });
-
-  Widget _dropHalves(SessionTab target) {
-    final c = context.colors;
-    Widget half({required bool after}) => Expanded(
-      child: DragTarget<SessionTab>(
-        onWillAcceptWithDetails: (drag) => drag.data != target && drag.data is TerminalTab,
-        onAcceptWithDetails: (drag) => _placeInSplit(drag.data, target, after: after),
-        builder: (context, offered, _) => IgnorePointer(
-          child: ColoredBox(
-            key: ValueKey('drop-${after ? 'after' : 'before'}-${_tabs.indexOf(target)}'),
-            color: offered.isEmpty ? Colors.transparent : c.brand.withValues(alpha: 0.22),
-          ),
-        ),
-      ),
-    );
-    return Positioned.fill(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(after: false), half(after: true)]),
-    );
-  }
-
-  Widget _pane(SessionTab tab) {
+  Widget _pane(WorkspaceTab workspace, TerminalTab tab) {
     final c = context.colors;
     final active = tab == _current;
+    final receiving = _broadcast.contains(tab);
+    final number = _tabs.indexOf(tab);
     return Listener(
       onPointerDown: active ? null : (_) => _select(tab),
       child: Container(
-        key: ValueKey('pane-${_tabs.indexOf(tab)}'),
+        key: ValueKey('pane-$number'),
         foregroundDecoration: BoxDecoration(
-          border: Border.all(color: active ? c.brand : c.line, width: active ? 2 : 1),
+          border: Border.all(
+            color: receiving
+                ? c.danger
+                : active
+                ? c.brand
+                : c.line,
+            width: receiving || active ? 2 : 1,
+          ),
         ),
-        child: Stack(
+        child: Column(
           children: [
-            Positioned.fill(child: _panel(tab, inPane: true)),
-            _dropHalves(tab),
+            PaneHeader(
+              tab: tab,
+              number: number,
+              active: active,
+              large: workspace.focusMode,
+              receives: workspace.panes.any(_broadcast.contains) ? receiving : null,
+              onReceives: (on) => _setTyping(tab, on: on),
+              onLarge: () => _toggleLayout(tab),
+              onTakeOut: () => _takeOut(tab),
+              onMenu: (at) => _tabMenu(tab, at),
+              onClose: () => _close([tab]),
+            ),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: _panel(tab)),
+                  _dropSides(tab),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _paneControls(SessionTab tab) {
-    final c = context.colors;
-    final t = AppLocalizations.of(context);
-    final i = _tabs.indexOf(tab);
-    Widget button(IconData icon) => SizedBox(
-      width: 30,
-      height: double.infinity,
-      child: Icon(icon, size: 17, color: c.muted),
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Draggable<SessionTab>(
-          key: ValueKey('paneHandle-$i'),
-          data: tab,
-          feedback: DraggedTab(tab: tab),
-          child: Tooltip(
-            message: t.movePane,
-            child: MouseRegion(cursor: SystemMouseCursors.grab, child: button(Icons.drag_indicator_rounded)),
-          ),
-        ),
-        Tooltip(
-          message: t.removeFromSplit,
-          child: InkWell(
-            key: ValueKey('paneRemove-$i'),
-            canRequestFocus: false,
-            borderRadius: BorderRadius.circular(6),
-            onTap: () => _removeFromSplit(tab),
-            child: button(Icons.close_fullscreen_rounded),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _workspaceView(WorkspaceTab workspace) => !workspace.focusMode
+      ? PaneTreeView(
+          root: workspace.root,
+          paneBuilder: (tab) => _pane(workspace, tab),
+          onResized: () => setState(() {}),
+        )
+      : Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _pane(workspace, workspace.active)),
+            PaneList(
+              tabs: workspace.panes,
+              current: _current,
+              receiving: workspace.panes.toSet().intersection(_broadcast),
+              onSelect: _select,
+              onReceives: (tab, on) => _setTyping(tab, on: on),
+              onMenu: _tabMenu,
+            ),
+          ],
+        );
 
-  Widget _panel(SessionTab tab, {bool inPane = false}) => KeyedSubtree(
+  Widget _panel(SessionTab tab) => KeyedSubtree(
     key: tab.panelKey,
     child: KeepSize(
       shown: tab is FilesTab || _visible.contains(tab),
       child: switch (tab) {
         FilesTab() => _filesPanel(tab),
-        TerminalTab() => _terminalPanel(tab, inPane: inPane),
+        TerminalTab() => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: _broadcast.contains(tab) && _shownWorkspace == null
+                ? Border.all(color: context.colors.danger, width: 2)
+                : null,
+          ),
+          child: _terminalPanel(tab),
+        ),
       },
     ),
   );
@@ -1216,7 +1630,7 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
   );
 
-  Widget _terminalPanel(TerminalTab tab, {required bool inPane}) {
+  Widget _terminalPanel(TerminalTab tab) {
     final session = tab.session;
     final panel = Focus(
       focusNode: tab.area,
@@ -1240,8 +1654,8 @@ class _SessionsPageState extends State<SessionsPage> {
         snippets: _snippets,
         identities: widget.vault.identities,
         options: TerminalOptions.of(_prefs),
-        paneControls: inPane ? _paneControls(tab) : null,
-        isAppShortcut: (event) => _shortcutFor(event) != null,
+        isAppShortcut: _takesKey,
+        shortcuts: _shortcuts,
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
         onAppearance: () => _showAppearance(session),
@@ -1285,38 +1699,38 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _content(Widget home) {
     final current = _current;
-    final panes = _splitShown && _splitFits ? _panes : const <SessionTab>[];
-    final columns = sqrt(panes.length).ceil();
+    final workspace = _shownWorkspace;
+    final shown = workspace == null ? const <SessionTab>[] : _visible;
     return Stack(
       children: [
         Positioned.fill(
           child: IndexedStack(
             sizing: StackFit.expand,
-            index: panes.isNotEmpty
+            index: workspace != null
                 ? null
                 : current == null
                 ? 0
                 : _tabs.indexOf(current) + 1,
-            children: [home, for (final tab in _tabs) panes.contains(tab) ? const SizedBox.shrink() : _panel(tab)],
+            children: [home, for (final tab in _tabs) shown.contains(tab) ? const SizedBox.shrink() : _panel(tab)],
           ),
         ),
-        if (panes.isNotEmpty)
-          Positioned.fill(
-            child: ResizableGrid(
-              rows: [
-                for (var row = 0; row < panes.length; row += columns)
-                  [for (final tab in panes.skip(row).take(columns)) _pane(tab)],
-              ],
-            ),
-          )
-        else if (current is TerminalTab && _splitFits)
-          _dropHalves(current),
+        if (workspace != null && shown.isNotEmpty)
+          Positioned.fill(child: _workspaceView(workspace))
+        else if (current is TerminalTab && isDesktopLayout(context))
+          _dropSides(current),
       ],
     );
   }
 
+  void _noteUse() {
+    final open = _tabs;
+    _lastUsed.removeWhere((tab) => tab == _current || !open.contains(tab));
+    if (_current case final tab?) _lastUsed.add(tab);
+  }
+
   void _settle(Duration _) {
     if (!mounted) return;
+    _noteUse();
     final visible = _visible;
     for (final tab in _terminals) {
       tab.session.shown = visible.contains(tab);
@@ -1341,11 +1755,12 @@ class _SessionsPageState extends State<SessionsPage> {
       children: [
         Expanded(
           child: TabStrip(
-            tabs: _tabs,
-            current: current,
-            inSplit: _split.toSet(),
-            onSelect: _select,
-            onClose: (tab) => _close([tab]),
+            tabs: _strip,
+            current: _placeOf(current),
+            unsaved: _changedSinceSaved,
+            onSaveChanges: _saveWorkspace,
+            onSelect: (tab) => _select(_shownIn(tab)),
+            onClose: (tab) => _close(_sessionsIn(tab)),
             onRename: _rename,
             onMenu: _tabMenu,
             onMove: _move,
@@ -1363,8 +1778,9 @@ class _SessionsPageState extends State<SessionsPage> {
     final c = context.colors;
     final session = tab.session;
     final connected = tab.state == SessionState.connected;
-    final terminals = _terminals.length;
-    if (!connected && terminals < 2) return const SizedBox.shrink();
+    final workspace = _workspaceOf(tab);
+    final typing = _broadcast.contains(tab);
+    if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
     final labelled = MediaQuery.sizeOf(context).width >= _labelledActionsMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
@@ -1397,33 +1813,39 @@ class _SessionsPageState extends State<SessionsPage> {
       ),
       child: Row(
         children: [
-          if (terminals > 1 && _splitFits)
+          if (workspace != null || _newestAloneBesides(tab) != null)
             IconButton(
               key: const ValueKey('splitView'),
-              tooltip: _splitShown ? t.unsplitView : t.splitView,
-              isSelected: _splitShown,
+              tooltip: workspace == null || workspace.focusMode ? t.splitView : t.focusView,
+              isSelected: workspace != null && !workspace.focusMode,
               icon: const Icon(Icons.vertical_split_outlined),
               selectedIcon: const Icon(Icons.vertical_split),
-              onPressed: _toggleSplit,
+              onPressed: () => _toggleLayout(tab),
             ),
-          if (terminals > 1) ...[
-            const SizedBox(width: 4),
+          if (workspace != null || typing)
             IconButton(
               key: const ValueKey('broadcast'),
               tooltip: t.broadcastInput,
-              isSelected: _broadcast,
+              isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
               icon: const Icon(Icons.cell_tower_outlined),
               selectedIcon: Icon(Icons.cell_tower, color: c.danger),
-              onPressed: () => setState(() => _broadcast = !_broadcast),
+              onPressed: () =>
+                  workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
             ),
-          ],
-          if (_broadcast)
+          if (typing)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
               child: Text(
-                t.broadcastOn(terminals),
+                t.broadcastOn(_broadcast.length),
                 style: TextStyle(color: c.danger, fontWeight: FontWeight.w700, fontSize: 13),
               ),
+            ),
+          if (workspace != null && _isUnsaved(workspace))
+            IconButton(
+              key: const ValueKey('saveWorkspace'),
+              tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
+              icon: const Icon(Icons.save_outlined),
+              onPressed: () => _saveWorkspace(workspace),
             ),
           if (connected) ...[
             action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
@@ -1449,7 +1871,9 @@ class _SessionsPageState extends State<SessionsPage> {
             onLock: widget.vault.lock,
             onToggleLocale: widget.onToggleLocale,
             onToggleTheme: widget.onToggleTheme,
-            onShortcuts: () => showShortcuts(context),
+            onShortcuts: () => _showSettings(SettingsCategory.shortcuts),
+            onFind: _openPalette,
+            findKeys: _keysOf(AppCommand.commandPalette),
             otherLanguageName: _otherLanguageName(context),
           ),
           Expanded(
@@ -1511,6 +1935,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
     DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
     DeskSection.settings => SettingsPage(
+      key: _settingsPage,
       vault: widget.vault,
       settings: widget.settings,
       sync: widget.sync,
@@ -1709,12 +2134,12 @@ class _SessionsPageState extends State<SessionsPage> {
       ),
       onSwipe: _swipe,
       actions: [
-        if (_broadcast)
+        if (_broadcast.contains(tab))
           IconButton(
             key: const ValueKey('broadcastOff'),
-            tooltip: t.broadcastOn(_terminals.length),
+            tooltip: t.broadcastOn(_broadcast.length),
             icon: Icon(Icons.cell_tower, color: c.danger),
-            onPressed: () => setState(() => _broadcast = false),
+            onPressed: () => setState(() => _typeTogether(const {})),
           ),
         ListenableBuilder(
           listenable: tab.changes,
@@ -1763,7 +2188,7 @@ class _SessionsPageState extends State<SessionsPage> {
           if (tab is TerminalTab && _terminals.length > 1) _TabAction.broadcast,
           _TabAction.newConnection,
           ..._tabActions(tab).where((action) => action != _TabAction.files && action != _TabAction.terminal),
-        ]),
+        ], tab),
       ),
     ];
   }
@@ -1778,7 +2203,6 @@ class _SessionsPageState extends State<SessionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    _wireBroadcast();
     _onTop = ModalRoute.isCurrentOf(context) ?? true;
     WidgetsBinding.instance.addPostFrameCallback(_settle);
     final atHome = _current == null && _section == DeskSection.hosts;
