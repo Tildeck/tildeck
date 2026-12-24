@@ -99,7 +99,7 @@ class _SnippetsPageState extends State<SnippetsPage> {
       );
     }
     return AppBar(
-      titleSpacing: isDesktopLayout(context) ? null : 0,
+      titleSpacing: !isDesktopLayout(context) && Navigator.canPop(context) ? 0 : null,
       title: Text(t.snippetsTitle),
       actions: [
         FilledButton.icon(
