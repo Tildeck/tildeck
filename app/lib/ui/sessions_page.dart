@@ -199,8 +199,6 @@ class _SessionsPageState extends State<SessionsPage> {
 
   final _background = BackgroundConnections();
 
-  /// Tells the system what stays open, so it keeps the app running while
-  /// another one is in front.
   void _reportConnections() {
     if (_reporting) return;
     _reporting = true;
@@ -225,7 +223,7 @@ class _SessionsPageState extends State<SessionsPage> {
           forwards: _forwards.running,
         )
         .ignore();
-    if (_tabs.any((tab) => tab is _TermTab && tab.session.state == SessionState.connected)) {
+    if (_forwards.working || _tabs.any((tab) => tab is _TermTab && tab.session.state == SessionState.connected)) {
       _background.askForNotifications().ignore();
     }
   }

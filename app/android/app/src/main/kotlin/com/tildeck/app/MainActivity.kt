@@ -14,7 +14,6 @@ import io.flutter.plugin.common.MethodChannel
 // A FragmentActivity: BiometricPrompt needs one.
 class MainActivity : FlutterFragmentActivity() {
     private var background: MethodChannel? = null
-    private var askedForNotifications = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -66,13 +65,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) ConnectionService.hide(this)
+        ConnectionService.hide(this)
         super.onDestroy()
     }
 
     private fun askForNotifications() {
-        if (askedForNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        askedForNotifications = true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val permission = Manifest.permission.POST_NOTIFICATIONS
         if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(permission), 0)

@@ -208,6 +208,28 @@ void main() {
       session.disconnect();
     });
 
+    test('a session closed while it waits for the user stays closed', () async {
+      final asked = Completer<void>();
+      final answer = Completer<bool>();
+      final session = TerminalSession(target(pass: password));
+      addTearDown(session.dispose);
+      final started = session.start(SshConnector(knownHosts: MemoryKnownHosts()), ({
+        required target,
+        required presented,
+        required status,
+        previous,
+      }) {
+        asked.complete();
+        return answer.future;
+      });
+      await asked.future;
+      session.disconnect();
+      answer.complete(true);
+      await started;
+      expect(session.state, SessionState.closed);
+      expect(session.wasConnected, isFalse);
+    });
+
     test('a connection that drops is told apart from a shell that exits', () async {
       final session = TerminalSession(target(pass: password));
       addTearDown(session.dispose);

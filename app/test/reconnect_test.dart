@@ -58,6 +58,16 @@ void main() {
     expect(attempts, [1]);
   });
 
+  testWidgets('disconnecting ends the wait to reconnect', (tester) async {
+    final session = closed(problem: ConnectProblem.disconnected);
+    final attempts = await pumpPanel(tester, session);
+    expect(session.reconnecting, isTrue);
+    session.disconnect();
+    await tester.pump(const Duration(seconds: 60));
+    expect(session.reconnecting, isFalse);
+    expect(attempts, isEmpty);
+  });
+
   testWidgets('a failed attempt waits longer for the next, and stops after the last', (tester) async {
     var attempts = await pumpPanel(
       tester,

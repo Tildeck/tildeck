@@ -137,18 +137,21 @@ void _pipe(Socket socket, SSHForwardChannel channel, VoidCallback onClosed) {
 /// while the vault is locked, like open sessions.
 class ForwardManager extends ChangeNotifier {
   final _active = <String, ActiveForward>{};
-  final _starting = <String>{};
+  final _starting = <String, Object>{};
   final _problems = <String, ForwardProblem>{};
 
   ActiveForward? active(String id) => _active[id];
   int get running => _active.length + _starting.length;
-  bool isStarting(String id) => _starting.contains(id);
+  bool get working => _active.isNotEmpty;
+  bool isStarting(String id) => _starting.containsKey(id);
   ForwardProblem? problemOf(String id) => _problems[id];
 
   /// Starts [rule], connecting with [connect]. A failure is kept for the
   /// rule and shown; the rule stays off.
   Future<void> start(PortForwardEntry rule, Future<SSHClient> Function() connect) async {
-    if (_active.containsKey(rule.id) || !_starting.add(rule.id)) return;
+    if (_active.containsKey(rule.id) || _starting.containsKey(rule.id)) return;
+    final attempt = _starting[rule.id] = Object();
+    bool stopped() => _starting[rule.id] != attempt;
     _problems.remove(rule.id);
     notifyListeners();
     try {
@@ -158,15 +161,19 @@ class ForwardManager extends ChangeNotifier {
       } catch (_) {
         throw const ForwardException(ForwardProblem.connectFailed);
       }
+      if (stopped()) return client.close();
       final active = await startForward(rule, client);
+      if (stopped()) return await active.stop();
       _active[rule.id] = active;
       // The connection dropping turns the rule off.
       unawaited(client.done.then((_) => _ended(rule.id, active), onError: (_) => _ended(rule.id, active)));
     } on ForwardException catch (e) {
-      _problems[rule.id] = e.problem;
+      if (!stopped()) _problems[rule.id] = e.problem;
     } finally {
-      _starting.remove(rule.id);
-      notifyListeners();
+      if (!stopped()) {
+        _starting.remove(rule.id);
+        notifyListeners();
+      }
     }
   }
 
@@ -178,15 +185,16 @@ class ForwardManager extends ChangeNotifier {
   }
 
   Future<void> stop(String id) async {
+    _starting.remove(id);
     final active = _active.remove(id);
     notifyListeners();
     await active?.stop();
   }
 
   Future<void> stopAll() async {
-    for (final id in _active.keys.toList()) {
-      await stop(id);
-    }
+    await Future.wait([
+      for (final id in {..._active.keys, ..._starting.keys}) stop(id),
+    ]);
   }
 
   @override

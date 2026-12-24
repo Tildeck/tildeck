@@ -373,7 +373,10 @@ class SshConnector {
       onVerifyHostKey: (type, fingerprintBytes) async {
         final presented = KnownHost(type: type, fingerprint: utf8.decode(fingerprintBytes));
         final status = await knownHosts.check(target.host, target.port, presented);
-        if (status == HostKeyStatus.trusted) return hostKeyAccepted = true;
+        if (status == HostKeyStatus.trusted) {
+          waitForServer();
+          return hostKeyAccepted = true;
+        }
         final previous = await knownHosts.lookup(target.host, target.port);
         final accepted = await waitForUser(
           () => promptHostKey(target: target, presented: presented, status: status, previous: previous),

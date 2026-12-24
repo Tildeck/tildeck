@@ -28,7 +28,7 @@ class ConnectionService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(intent), type)
-        startsPending--
+        startsPending = (startsPending - 1).coerceAtLeast(0)
         if (!wanted) hide(this)
         return START_NOT_STICKY
     }

@@ -1,12 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 
-/// Keeps open connections alive while another app is in front (Android),
-/// with a notification that names how many there are. Elsewhere it does
-/// nothing: a desktop app keeps running.
 class BackgroundConnections {
   BackgroundConnections({bool? supported}) : _supported = supported ?? Platform.isAndroid;
 
@@ -14,8 +12,8 @@ class BackgroundConnections {
 
   final bool _supported;
   Map<String, String>? _shown;
+  bool _askedForNotifications = false;
 
-  /// Called when the user disconnects everything from the notification.
   set onDisconnectAll(VoidCallback? action) {
     if (!_supported) return;
     _channel.setMethodCallHandler(
@@ -27,10 +25,10 @@ class BackgroundConnections {
     );
   }
 
-  /// Asks to show notifications, once per start, when a connection works:
-  /// not over the questions asked while connecting.
   Future<void> askForNotifications() async {
-    if (_supported) await _channel.invokeMethod<bool>('askForNotifications');
+    if (!_supported || _askedForNotifications) return;
+    _askedForNotifications = true;
+    await _channel.invokeMethod<bool>('askForNotifications');
   }
 
   Future<void> update(AppLocalizations t, {required List<String> sessions, required int forwards}) async {
@@ -48,10 +46,7 @@ class BackgroundConnections {
       'text': sessions.join(', '),
       'disconnect': t.disconnectAll,
     };
-    if (_shown case final shown?
-        when shown.length == texts.length && texts.entries.every((e) => shown[e.key] == e.value)) {
-      return;
-    }
+    if (mapEquals(_shown, texts)) return;
     _shown = texts;
     if (await _channel.invokeMethod<bool>('show', texts) != true) _shown = null;
   }

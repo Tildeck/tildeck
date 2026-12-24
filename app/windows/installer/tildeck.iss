@@ -32,10 +32,6 @@ Name: "he"; MessagesFile: "compiler:Languages\Hebrew.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 
-[InstallDelete]
-Type: filesandordirs; Name: "{app}\data"
-Type: files; Name: "{app}\*.dll"
-
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

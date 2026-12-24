@@ -102,6 +102,10 @@ class _TerminalPanelState extends State<TerminalPanel> {
   /// A dropped connection (or a failed attempt to bring it back) tries
   /// again after a wait, a few times, unless the user said no.
   void _maybeReconnect() {
+    if ((_reconnectTimer?.isActive ?? false) && !session.reconnecting) {
+      _reconnectTimer!.cancel();
+      setState(() => _reconnectIn = -1);
+    }
     final retry = widget.onAutoReconnect;
     if (retry == null || !widget.options.autoReconnect || _reconnectTimer != null) return;
     if (session.state != SessionState.closed) return;
@@ -127,11 +131,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     setState(() {});
   }
 
-  void _cancelReconnect() {
-    _reconnectTimer?.cancel();
-    setState(() => _reconnectIn = -1);
-    session.reconnecting = false;
-  }
+  void _cancelReconnect() => session.reconnecting = false;
 
   void _bell() {
     switch (widget.options.bell) {

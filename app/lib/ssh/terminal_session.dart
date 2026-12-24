@@ -105,7 +105,6 @@ class TerminalSession extends ChangeNotifier {
   /// Which automatic reconnection this session is (0 for the first try).
   int reconnectAttempt = 0;
 
-  /// A dropped session waiting to reconnect on its own.
   bool get reconnecting => _reconnecting;
   bool _reconnecting = false;
   set reconnecting(bool value) {
@@ -150,6 +149,7 @@ class TerminalSession extends ChangeNotifier {
         ConnectionProtocol.local => _openLocal(),
         ConnectionProtocol.serial => _openSerial(),
       };
+      if (state == SessionState.closed) return link.close();
       _link = link;
 
       // Streams can split a multi-byte character; the decoders keep the
@@ -206,6 +206,10 @@ class TerminalSession extends ChangeNotifier {
       promptHostKey: promptHostKey,
       onBanner: (banner) => terminal.write(bannerText(banner)),
     );
+    if (state == SessionState.closed) {
+      client.close();
+      throw const ConnectException(ConnectProblem.disconnected);
+    }
     _client = client;
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
@@ -399,6 +403,7 @@ class TerminalSession extends ChangeNotifier {
   void disconnect() {
     // Closed here on purpose: not a drop.
     _shell = null;
+    reconnecting = false;
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
