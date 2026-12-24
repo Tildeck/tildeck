@@ -27,9 +27,16 @@ abstract final class _T {
 /// negotiation from what it prints, answers it, and escapes what is typed.
 ///
 /// The client offers its terminal type and window size, lets the server
-/// echo and suppress go-ahead, and refuses every other option.
+/// echo and suppress go-ahead, and refuses every other option. Until the
+/// server echoes, what is typed shows here, except at a password prompt.
 class TelnetChannel {
-  TelnetChannel(this._socket, {this.terminalType = 'XTERM-256COLOR', this.width = 80, this.height = 24}) {
+  TelnetChannel(
+    this._socket, {
+    this.terminalType = 'XTERM-256COLOR',
+    this.width = 80,
+    this.height = 24,
+    this.atPasswordPrompt,
+  }) {
     _subscription = _socket.stream.listen(
       _receive,
       onError: (Object e) => _close(),
@@ -40,6 +47,7 @@ class TelnetChannel {
 
   final SSHSocket _socket;
   final String terminalType;
+  final bool Function()? atPasswordPrompt;
   late final StreamSubscription<Uint8List> _subscription;
   final _output = StreamController<Uint8List>();
   final _done = Completer<void>();
@@ -78,6 +86,32 @@ class TelnetChannel {
       }
     }
     _send(out.takeBytes());
+    if (!_theirs.contains(_T.echo)) _echo(data);
+  }
+
+  var _echoed = 0;
+
+  void _echo(List<int> data) {
+    final secret = atPasswordPrompt?.call() ?? false;
+    final shown = BytesBuilder(copy: false);
+    for (final (i, b) in data.indexed) {
+      if (b == 27) break;
+      switch (b) {
+        case 13:
+          shown.add(const [13, 10]);
+          _echoed = 0;
+        case 10 when i == 0 || data[i - 1] != 13:
+          shown.add(const [13, 10]);
+          _echoed = 0;
+        case 8 || 127 when _echoed > 0:
+          shown.add(const [8, 32, 8]);
+          _echoed--;
+        case >= 32 && != 127 when !secret:
+          shown.addByte(b);
+          if (b & 0xc0 != 0x80) _echoed++;
+      }
+    }
+    if (shown.length > 0 && !_output.isClosed) _output.add(shown.takeBytes());
   }
 
   void resize(int width, int height) {
@@ -156,7 +190,9 @@ class TelnetChannel {
           }
       }
     }
-    if (text.length > 0 && !_output.isClosed) _output.add(text.takeBytes());
+    if (text.length == 0 || _output.isClosed) return;
+    _echoed = 0;
+    _output.add(text.takeBytes());
   }
 
   void _negotiate(int verb, int option) {

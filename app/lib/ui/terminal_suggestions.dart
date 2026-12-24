@@ -27,6 +27,8 @@ List<PasswordOffer> passwordOffers(TerminalSession session, List<IdentityEntry> 
 class SuggestionBar extends StatelessWidget {
   const SuggestionBar({
     super.key,
+    this.username,
+    this.onUsername,
     required this.passwords,
     required this.suggestions,
     required this.marked,
@@ -35,6 +37,8 @@ class SuggestionBar extends StatelessWidget {
     required this.onSuggestion,
   });
 
+  final String? username;
+  final VoidCallback? onUsername;
   final List<PasswordOffer> passwords;
   final List<Suggestion> suggestions;
   final int marked;
@@ -54,6 +58,13 @@ class SuggestionBar extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           children: [
+            if (username case final username?)
+              ActionChip(
+                key: const ValueKey('fillUsername'),
+                avatar: Icon(Icons.person_rounded, size: 16, color: c.brand),
+                label: Text(t.fillUsername(username)),
+                onPressed: onUsername,
+              ),
             for (final (i, offer) in passwords.indexed)
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 6),

@@ -1438,6 +1438,14 @@
       }
     }
   },
+  "fillUsername": "Sign in as {name}",
+  "@fillUsername": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fillPassword": "Fill saved password",
   "fillPasswordOf": "Password of {name}",
   "@fillPasswordOf": {

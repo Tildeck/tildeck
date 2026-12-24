@@ -689,6 +689,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       builder: (context, _) {
         _updateSuggestions();
         final connected = session.state == SessionState.connected;
+        final username = connected ? session.offeredUsername : null;
         final passwords = connected ? passwordOffers(session, widget.identities) : const <PasswordOffer>[];
         final showsBar = widget.showKeyBar && connected && !_hardwareKeyboard;
         return Directionality(
@@ -795,10 +796,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     ],
                   ),
                 ),
-                if (passwords.isNotEmpty || _suggestions.isNotEmpty)
+                if (username != null || passwords.isNotEmpty || _suggestions.isNotEmpty)
                   Directionality(
                     textDirection: appDirection,
                     child: SuggestionBar(
+                      username: username,
+                      onUsername: session.fillUsername,
                       passwords: passwords,
                       suggestions: _suggestions,
                       marked: _marked,

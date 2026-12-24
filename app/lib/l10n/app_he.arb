@@ -607,6 +607,7 @@
   "durationHours": "{hours} שע׳ {minutes} דק׳",
   "durationMinutes": "{minutes} דק׳",
   "durationSeconds": "{seconds} שנ׳",
+  "fillUsername": "כניסה בתור ⁨{name}⁩",
   "fillPassword": "מילוי הסיסמה השמורה",
   "fillPasswordOf": "הסיסמה של ⁨{name}⁩",
   "autocompleteLabel": "הצעות תוך כדי הקלדה",
