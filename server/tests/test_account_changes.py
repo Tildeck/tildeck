@@ -162,6 +162,25 @@ async def test_an_account_with_the_longest_address_can_still_do_everything(clien
     assert deletion.status_code == 200
 
 
+async def test_a_link_that_cannot_be_sent_leaves_the_one_requested_after_it(client, mail, monkeypatch):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    deliver = mail.send
+
+    async def fail_after_a_newer_request(session, message):
+        if message.to != "first@example.test":
+            return await deliver(session, message)
+        assert (await request_address(client, keys, token, "second@example.test")).status_code == 204
+        raise OSError("the mail server did not answer")
+
+    monkeypatch.setattr(mail, "send", fail_after_a_newer_request)
+
+    assert answer(await request_address(client, keys, token, "first@example.test")) == (503, "email_unavailable")
+    assert (await view(client, token))["pending_email"] == "second@example.test"
+    link = link_from(message_to(mail, "second@example.test", "Confirm your new"), "email")
+    assert (await client.post(link)).status_code == 200
+
+
 async def test_two_accounts_confirming_one_address_at_once_give_it_to_the_first(client, mail):  # noqa: F811
     links = []
     for name in ("a", "b"):

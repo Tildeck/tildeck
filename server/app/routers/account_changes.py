@@ -165,7 +165,9 @@ async def change_email(
         request.app.state.mailer, session, to=email, locale=account.locale, kind="email_confirm", link=link
     )
     if not sent:
-        await drop_email_change(session, account)
+        await session.execute(
+            delete(EmailToken).where(EmailToken.token_hash == accounts.token_hash(link.rpartition("/")[2]))
+        )
         await session.commit()
         raise ApiError(503, ErrorCode.email_unavailable)
     await mail_account(request, session, account, "email_change_requested", email=email)
