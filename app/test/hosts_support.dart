@@ -28,6 +28,27 @@ Future<Vault> newVault(List<VaultEntry> entries, {String? password}) async {
   return vault;
 }
 
+Future<void> joinAccount(Vault mine, Vault account, String accountPassword) async {
+  final keys = await account.crypto.deriveKeys(accountPassword, account.kdf);
+  await mine.switchTo(
+    vaultId: account.vaultId,
+    kdf: account.kdf,
+    wrapPw: account.wrapPw,
+    vaultKey: account.crypto.unwrapVaultKey(keys.keyEncryptionKey, account.wrapPw, account.vaultId),
+    account: SyncAccount(
+      server: 'https://sync.example.test',
+      email: 'user@example.test',
+      deviceId: 'd',
+      deviceName: 'n',
+      token: testSecret(),
+    ),
+    records: account.storedRecords,
+    cursor: 1,
+    bringEntries: true,
+  );
+  keys.dispose();
+}
+
 HostEntry sampleHost(String id, {String? name, String group = '', List<String> tags = const []}) => HostEntry(
   id: id,
   name: name ?? id,

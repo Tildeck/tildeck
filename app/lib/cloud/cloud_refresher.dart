@@ -8,6 +8,7 @@ import 'azure.dart';
 import 'cloud_client.dart';
 import 'cloud_machine.dart';
 import 'cloud_merge.dart';
+import 'host_ids.dart';
 import 'token_clouds.dart';
 
 class CloudRefresher extends ChangeNotifier {
