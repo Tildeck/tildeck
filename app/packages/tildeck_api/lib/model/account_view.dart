@@ -13,50 +13,93 @@ part of openapi.api;
 class AccountView {
   /// Returns a new [AccountView] instance.
   AccountView({
+    this.deletionDays = 0,
     this.devices = const [],
     required this.email,
+    this.emailChangeAvailable = false,
     required this.emailVerified,
     required this.locale,
+    this.pendingEmail,
     required this.totpEnabled,
+    this.totpRequired = false,
+    this.totpRequiredFrom,
   });
+
+  /// Days a deleted account can be restored; 0 erases at once
+  int deletionDays;
 
   List<DeviceView> devices;
 
   String email;
 
+  /// This server can send the confirmation link
+  bool emailChangeAvailable;
+
   bool emailVerified;
 
   String locale;
 
+  /// A new address waiting to be confirmed
+  String? pendingEmail;
+
   bool totpEnabled;
+
+  /// This server requires two-factor sign-in
+  bool totpRequired;
+
+  /// When this device stops syncing unless two-factor sign-in is turned on; absent when it is on
+  DateTime? totpRequiredFrom;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is AccountView &&
+    other.deletionDays == deletionDays &&
     _deepEquality.equals(other.devices, devices) &&
     other.email == email &&
+    other.emailChangeAvailable == emailChangeAvailable &&
     other.emailVerified == emailVerified &&
     other.locale == locale &&
-    other.totpEnabled == totpEnabled;
+    other.pendingEmail == pendingEmail &&
+    other.totpEnabled == totpEnabled &&
+    other.totpRequired == totpRequired &&
+    other.totpRequiredFrom == totpRequiredFrom;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (deletionDays.hashCode) +
     (devices.hashCode) +
     (email.hashCode) +
+    (emailChangeAvailable.hashCode) +
     (emailVerified.hashCode) +
     (locale.hashCode) +
-    (totpEnabled.hashCode);
+    (pendingEmail == null ? 0 : pendingEmail!.hashCode) +
+    (totpEnabled.hashCode) +
+    (totpRequired.hashCode) +
+    (totpRequiredFrom == null ? 0 : totpRequiredFrom!.hashCode);
 
   @override
-  String toString() => 'AccountView[devices=$devices, email=$email, emailVerified=$emailVerified, locale=$locale, totpEnabled=$totpEnabled]';
+  String toString() => 'AccountView[deletionDays=$deletionDays, devices=$devices, email=$email, emailChangeAvailable=$emailChangeAvailable, emailVerified=$emailVerified, locale=$locale, pendingEmail=$pendingEmail, totpEnabled=$totpEnabled, totpRequired=$totpRequired, totpRequiredFrom=$totpRequiredFrom]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'deletion_days'] = this.deletionDays;
       json[r'devices'] = this.devices;
       json[r'email'] = this.email;
+      json[r'email_change_available'] = this.emailChangeAvailable;
       json[r'email_verified'] = this.emailVerified;
       json[r'locale'] = this.locale;
+    if (this.pendingEmail != null) {
+      json[r'pending_email'] = this.pendingEmail;
+    } else {
+      json[r'pending_email'] = null;
+    }
       json[r'totp_enabled'] = this.totpEnabled;
+      json[r'totp_required'] = this.totpRequired;
+    if (this.totpRequiredFrom != null) {
+      json[r'totp_required_from'] = this.totpRequiredFrom!.toUtc().toIso8601String();
+    } else {
+      json[r'totp_required_from'] = null;
+    }
     return json;
   }
 
@@ -85,11 +128,16 @@ class AccountView {
       }());
 
       return AccountView(
+        deletionDays: mapValueOfType<int>(json, r'deletion_days') ?? 0,
         devices: DeviceView.listFromJson(json[r'devices']),
         email: mapValueOfType<String>(json, r'email')!,
+        emailChangeAvailable: mapValueOfType<bool>(json, r'email_change_available') ?? false,
         emailVerified: mapValueOfType<bool>(json, r'email_verified')!,
         locale: mapValueOfType<String>(json, r'locale')!,
+        pendingEmail: mapValueOfType<String>(json, r'pending_email'),
         totpEnabled: mapValueOfType<bool>(json, r'totp_enabled')!,
+        totpRequired: mapValueOfType<bool>(json, r'totp_required') ?? false,
+        totpRequiredFrom: mapDateTime(json, r'totp_required_from', r''),
       );
     }
     return null;

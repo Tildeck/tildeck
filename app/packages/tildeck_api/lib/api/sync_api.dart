@@ -94,7 +94,7 @@ class SyncApi {
 
   /// Push
   ///
-  /// Stores each change that is exactly the next version of its record (1 for a new record) and reports the others as conflicts with the current record. Revisions are assigned in one transaction per push, with the account row locked, so they never collide or go backwards.
+  /// Stores each change that is exactly the next version of its record (1 for a new record) and reports the others as conflicts with the current record. Revisions are assigned in one transaction per push, with the account row locked, so they never collide or go backwards. An answer carries about 8 MiB of current records at most: a change that is in neither list was not stored, and is sent again in a later push.
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -140,7 +140,7 @@ class SyncApi {
 
   /// Push
   ///
-  /// Stores each change that is exactly the next version of its record (1 for a new record) and reports the others as conflicts with the current record. Revisions are assigned in one transaction per push, with the account row locked, so they never collide or go backwards.
+  /// Stores each change that is exactly the next version of its record (1 for a new record) and reports the others as conflicts with the current record. Revisions are assigned in one transaction per push, with the account row locked, so they never collide or go backwards. An answer carries about 8 MiB of current records at most: a change that is in neither list was not stored, and is sent again in a later push.
   ///
   /// Parameters:
   ///

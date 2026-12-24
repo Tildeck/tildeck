@@ -34,7 +34,7 @@ class AuditEntry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    actor: Mapped[str] = mapped_column(String(200))
+    actor: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(20))
     action: Mapped[str] = mapped_column(String(100))
     entity: Mapped[str] = mapped_column(String(100))
@@ -54,6 +54,7 @@ class Account(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    erase_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     locale: Mapped[str] = mapped_column(String(8))
     vault_id: Mapped[str] = mapped_column(String(36))
     kdf_ops: Mapped[int] = mapped_column(Integer)
@@ -91,18 +92,17 @@ class Device(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    signed_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EmailToken(Base):
-    """A one-time link sent by email: address verification, or approval of a
-    pending device. Stored as a SHA-256 hash; single use; expires."""
-
     __tablename__ = "email_tokens"
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    purpose: Mapped[str] = mapped_column(String(10))  # verify | approve
+    purpose: Mapped[str] = mapped_column(String(10))
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
     device_id: Mapped[str | None] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=True)
+    new_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -171,3 +171,10 @@ class Invite(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Milestone(Base):
+    __tablename__ = "milestones"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    reached_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

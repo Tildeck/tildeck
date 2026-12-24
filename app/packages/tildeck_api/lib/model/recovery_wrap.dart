@@ -13,9 +13,13 @@ part of openapi.api;
 class RecoveryWrap {
   /// Returns a new [RecoveryWrap] instance.
   RecoveryWrap({
+    this.eraseAt,
     required this.vaultId,
     required this.wrapRk,
   });
+
+  /// The account is to be erased then; completing the recovery takes that back
+  DateTime? eraseAt;
 
   String vaultId;
 
@@ -23,20 +27,27 @@ class RecoveryWrap {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is RecoveryWrap &&
+    other.eraseAt == eraseAt &&
     other.vaultId == vaultId &&
     other.wrapRk == wrapRk;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (eraseAt == null ? 0 : eraseAt!.hashCode) +
     (vaultId.hashCode) +
     (wrapRk.hashCode);
 
   @override
-  String toString() => 'RecoveryWrap[vaultId=$vaultId, wrapRk=$wrapRk]';
+  String toString() => 'RecoveryWrap[eraseAt=$eraseAt, vaultId=$vaultId, wrapRk=$wrapRk]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.eraseAt != null) {
+      json[r'erase_at'] = this.eraseAt!.toUtc().toIso8601String();
+    } else {
+      json[r'erase_at'] = null;
+    }
       json[r'vault_id'] = this.vaultId;
       json[r'wrap_rk'] = this.wrapRk;
     return json;
@@ -61,6 +72,7 @@ class RecoveryWrap {
       }());
 
       return RecoveryWrap(
+        eraseAt: mapDateTime(json, r'erase_at', r''),
         vaultId: mapValueOfType<String>(json, r'vault_id')!,
         wrapRk: ModelSealed.fromJson(json[r'wrap_rk'])!,
       );

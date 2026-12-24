@@ -6,6 +6,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- The sync server lets a user replace the recovery key, change the account's email address, sign out every other device at once, and delete the account, which can be restored for 7 days (or as many as the administrator sets), also with the recovery key.
+- An administrator can require two-factor sign-in for every account, and change a user's email address, restore a deleted account, or erase it at once.
+- The admin panel's overview shows whether the public address and email are set up, and can show whether a newer release exists.
+- A guide for running the server: first start, HTTPS proxy, backups, restore, upgrades, and an existing PostgreSQL server ([docs/deployment.md](docs/deployment.md)).
+- `python -m app.reset_administrators` on the server lets an operator who lost the administrator's sign-in set up again.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -81,12 +86,22 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- The sync server refuses to start when an environment variable holds a value its setting does not accept, or a password that is still a placeholder, or when `CONFIG_ENCRYPTION_KEY` does not open the stored authenticator secrets.
+- Clients with IPv6 addresses are counted per /64 network in the sign-in limits.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
 
 ### Fixed
 
+- The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
+- The server answers a device with about 8 MiB of entries at a time, also when it refuses an upload. One device could make the server run out of memory.
+- Many sign-ins at the same time no longer run the server's container out of memory.
+- An approval of a new device sent at the same moment no longer undoes signing out the other devices, changing the password, or using the recovery key.
+- The second of two registrations with the same address at the same moment is told that the address is taken instead of getting a server error.
+- A mail server's user name without its password no longer counts as email that is set up.
+- The admin panel in Hebrew shows dates and sizes in the right order.
+- Emptying a setting in the admin panel returns it to its default.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.

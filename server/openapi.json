@@ -26,6 +26,12 @@
       },
       "AccountView": {
         "properties": {
+          "deletion_days": {
+            "default": 0,
+            "description": "Days a deleted account can be restored; 0 erases at once",
+            "title": "Deletion Days",
+            "type": "integer"
+          },
           "devices": {
             "items": {
               "$ref": "#/components/schemas/DeviceView"
@@ -37,6 +43,12 @@
             "title": "Email",
             "type": "string"
           },
+          "email_change_available": {
+            "default": false,
+            "description": "This server can send the confirmation link",
+            "title": "Email Change Available",
+            "type": "boolean"
+          },
           "email_verified": {
             "title": "Email Verified",
             "type": "boolean"
@@ -45,9 +57,40 @@
             "title": "Locale",
             "type": "string"
           },
+          "pending_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A new address waiting to be confirmed",
+            "title": "Pending Email"
+          },
           "totp_enabled": {
             "title": "Totp Enabled",
             "type": "boolean"
+          },
+          "totp_required": {
+            "default": false,
+            "description": "This server requires two-factor sign-in",
+            "title": "Totp Required",
+            "type": "boolean"
+          },
+          "totp_required_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When this device stops syncing unless two-factor sign-in is turned on; absent when it is on",
+            "title": "Totp Required From"
           }
         },
         "required": [
@@ -108,6 +151,25 @@
           "current"
         ],
         "title": "Conflict",
+        "type": "object"
+      },
+      "DeletionResult": {
+        "properties": {
+          "erase_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until then the account can be restored; absent when it was erased at once",
+            "title": "Erase At"
+          }
+        },
+        "title": "DeletionResult",
         "type": "object"
       },
       "DeviceInfo": {
@@ -183,8 +245,54 @@
         "title": "DeviceView",
         "type": "object"
       },
+      "EmailChange": {
+        "properties": {
+          "auth_key": {
+            "description": "The authentication key of the current master password",
+            "title": "Auth Key",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed when two-factor sign-in is on",
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "auth_key",
+          "email"
+        ],
+        "title": "EmailChange",
+        "type": "object"
+      },
       "ErrorBody": {
         "properties": {
+          "erase_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With account_deletion_scheduled: when the account's data is erased for good",
+            "title": "Erase At"
+          },
           "error": {
             "$ref": "#/components/schemas/ErrorCode"
           }
@@ -208,6 +316,8 @@
           "invalid_credentials",
           "account_disabled",
           "unauthorized",
+          "account_deletion_scheduled",
+          "deletion_not_scheduled",
           "device_pending",
           "device_revoked",
           "device_not_found",
@@ -217,6 +327,8 @@
           "totp_required",
           "totp_not_enabled",
           "totp_already_enabled",
+          "totp_setup_required",
+          "totp_required_by_server",
           "rate_limited",
           "invalid_request",
           "email_unavailable",
@@ -298,6 +410,33 @@
           "wrap_pw"
         ],
         "title": "NewPassword",
+        "type": "object"
+      },
+      "OwnerProof": {
+        "properties": {
+          "auth_key": {
+            "description": "The authentication key of the current master password",
+            "title": "Auth Key",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed when two-factor sign-in is on",
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "auth_key"
+        ],
+        "title": "OwnerProof",
         "type": "object"
       },
       "PasswordChange": {
@@ -509,6 +648,42 @@
         "title": "RecoveryComplete",
         "type": "object"
       },
+      "RecoveryKeyChange": {
+        "properties": {
+          "auth_key": {
+            "description": "The authentication key of the current master password",
+            "title": "Auth Key",
+            "type": "string"
+          },
+          "recovery_auth_key": {
+            "title": "Recovery Auth Key",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed when two-factor sign-in is on",
+            "title": "Totp Code"
+          },
+          "wrap_rk": {
+            "$ref": "#/components/schemas/Sealed"
+          }
+        },
+        "required": [
+          "auth_key",
+          "recovery_auth_key",
+          "wrap_rk"
+        ],
+        "title": "RecoveryKeyChange",
+        "type": "object"
+      },
       "RecoveryStart": {
         "properties": {
           "email": {
@@ -542,6 +717,19 @@
       },
       "RecoveryWrap": {
         "properties": {
+          "erase_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account is to be erased then; completing the recovery takes that back",
+            "title": "Erase At"
+          },
           "vault_id": {
             "title": "Vault Id",
             "type": "string"
@@ -676,6 +864,12 @@
             "title": "Email Verified",
             "type": "boolean"
           },
+          "totp_setup_required": {
+            "default": false,
+            "description": "The device can only turn two-factor sign-in on; it cannot sync before that",
+            "title": "Totp Setup Required",
+            "type": "boolean"
+          },
           "vault": {
             "$ref": "#/components/schemas/VaultKeys"
           }
@@ -686,6 +880,19 @@
           "vault"
         ],
         "title": "SignedIn",
+        "type": "object"
+      },
+      "SignedOutDevices": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "SignedOutDevices",
         "type": "object"
       },
       "SigninRequest": {
@@ -1014,6 +1221,16 @@
             },
             "description": "Not signed in"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1026,6 +1243,308 @@
           }
         },
         "summary": "Get Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/account/delete": {
+      "post": {
+        "description": "Locks the account at once: no device can sync, and signing in only\noffers to restore it. Its data is erased for good at erase_at.",
+        "operationId": "deleteAccount",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Wrong current credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "summary": "Delete Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/account/email": {
+      "delete": {
+        "description": "Forgets a new address that was not confirmed yet.",
+        "operationId": "cancelEmailChange",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Cancel Email Change",
+        "tags": [
+          "account"
+        ]
+      },
+      "post": {
+        "description": "Sends a confirmation link to the new address and tells the current\none. Nothing changes until the link is confirmed, within 24 hours. An\naddress that belongs to another account gets the same answer; only the\npage behind the link says so, to whoever reads that address's mail.",
+        "operationId": "changeEmail",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Wrong current credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has this address already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The confirmation link cannot be sent"
+          }
+        },
+        "summary": "Change Email",
         "tags": [
           "account"
         ]
@@ -1092,6 +1611,16 @@
               }
             },
             "description": "Wrong current credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1190,9 +1719,108 @@
         ]
       }
     },
+    "/api/account/recovery-key": {
+      "post": {
+        "description": "Replaces the recovery key: the old one stops working at once.",
+        "operationId": "replaceRecoveryKey",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryKeyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Wrong current credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "summary": "Replace Recovery Key",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/account/recovery/complete": {
       "post": {
-        "description": "Sets a new master password with the recovery key, signs out every\ndevice, and signs in this one.",
+        "description": "Sets a new master password with the recovery key, signs out every\ndevice, and signs in this one. Takes the deletion of the account back,\nso whoever learned the password cannot lock its owner out for good.",
         "operationId": "completeRecovery",
         "parameters": [
           {
@@ -1242,6 +1870,26 @@
               }
             },
             "description": "Wrong recovery key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The device belongs to another account"
           },
           "422": {
             "content": {
@@ -1322,6 +1970,16 @@
               }
             },
             "description": "Wrong recovery key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled"
           },
           "422": {
             "content": {
@@ -1440,6 +2098,132 @@
         ]
       }
     },
+    "/api/account/restore": {
+      "post": {
+        "description": "Takes the deletion of an account back and signs the device in, with\nthe same answer as a sign-in. A device that kept its token sends it too\nand needs no new approval; the other devices' tokens work again.",
+        "operationId": "restoreAccount",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SigninRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigninResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigninResult"
+                }
+              }
+            },
+            "description": "Restored; the device waits for approval"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Wrong credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled or is being deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is not being deleted, or this device was revoked"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          }
+        },
+        "summary": "Restore Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/account/signin": {
       "post": {
         "description": "An active device whose token expired receives a new one and the wrapped\nvault key. A device the account does not know, one whose token still works,\nand one that has not collected its approval wait for approval: the device\ngets a one-time claim token and nothing else until another device or an\nemail link approves it.",
@@ -1511,7 +2295,7 @@
                 }
               }
             },
-            "description": "Account disabled"
+            "description": "The account is disabled or is being deleted"
           },
           "409": {
             "content": {
@@ -1612,6 +2396,16 @@
             },
             "description": "Not signed in or a wrong code"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1711,6 +2505,16 @@
             },
             "description": "Not signed in or a wrong code"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1719,7 +2523,7 @@
                 }
               }
             },
-            "description": "Two-factor sign-in is off"
+            "description": "Two-factor sign-in is off, or this server requires it"
           },
           "422": {
             "content": {
@@ -1807,6 +2611,16 @@
             },
             "description": "Not signed in"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1884,6 +2698,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1965,6 +2789,16 @@
             },
             "description": "Wrong claim token"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled or is being deleted"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1997,6 +2831,92 @@
           }
         },
         "summary": "Claim",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/devices/revoke-others": {
+      "post": {
+        "description": "Signs out every device of the account but this one, those waiting for\napproval included.",
+        "operationId": "revokeOtherDevices",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOutDevices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Revoke Other Devices",
         "tags": [
           "account"
         ]
@@ -2061,6 +2981,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "404": {
             "content": {
@@ -2159,6 +3089,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "404": {
             "content": {
@@ -2338,7 +3278,7 @@
                 }
               }
             },
-            "description": "Email address not confirmed"
+            "description": "The email address is not confirmed, or the account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -2357,7 +3297,7 @@
         ]
       },
       "post": {
-        "description": "Stores each change that is exactly the next version of its record (1\nfor a new record) and reports the others as conflicts with the current\nrecord. Revisions are assigned in one transaction per push, with the\naccount row locked, so they never collide or go backwards.",
+        "description": "Stores each change that is exactly the next version of its record (1\nfor a new record) and reports the others as conflicts with the current\nrecord. Revisions are assigned in one transaction per push, with the\naccount row locked, so they never collide or go backwards. An answer\ncarries about 8 MiB of current records at most: a change that is in\nneither list was not stored, and is sent again in a later push.",
         "operationId": "pushRecords",
         "parameters": [
           {
@@ -2432,7 +3372,7 @@
                 }
               }
             },
-            "description": "Email address not confirmed"
+            "description": "The email address is not confirmed, or the account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {

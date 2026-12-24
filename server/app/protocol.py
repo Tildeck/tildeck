@@ -6,10 +6,11 @@ identifiers: clients map them to localized messages, so a code is never
 renamed once released.
 """
 
+from datetime import datetime
 from enum import StrEnum
 
 from fastapi import Header
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 PROTOCOL_VERSION = 1
 PROTOCOL_HEADER = "Tildeck-Protocol"
@@ -29,6 +30,8 @@ class ErrorCode(StrEnum):
     invalid_credentials = "invalid_credentials"
     account_disabled = "account_disabled"
     unauthorized = "unauthorized"
+    account_deletion_scheduled = "account_deletion_scheduled"
+    deletion_not_scheduled = "deletion_not_scheduled"
     device_pending = "device_pending"
     device_revoked = "device_revoked"
     device_not_found = "device_not_found"
@@ -39,6 +42,8 @@ class ErrorCode(StrEnum):
     totp_required = "totp_required"
     totp_not_enabled = "totp_not_enabled"
     totp_already_enabled = "totp_already_enabled"
+    totp_setup_required = "totp_setup_required"
+    totp_required_by_server = "totp_required_by_server"
     rate_limited = "rate_limited"
     invalid_request = "invalid_request"
     # Email.
@@ -55,15 +60,18 @@ class ErrorCode(StrEnum):
 
 class ErrorBody(BaseModel):
     error: ErrorCode
+    erase_at: datetime | None = Field(
+        default=None, description="With account_deletion_scheduled: when the account's data is erased for good"
+    )
 
 
 class ApiError(Exception):
     """A refusal with a stable error code; rendered as {"error": code}."""
 
-    def __init__(self, status_code: int, code: ErrorCode):
+    def __init__(self, status_code: int, code: ErrorCode, *, erase_at: datetime | None = None):
         super().__init__(code.value)
         self.status_code = status_code
-        self.code = code
+        self.body = ErrorBody(error=code, erase_at=erase_at)
 
 
 def require_protocol(tildeck_protocol: int | None = Header(default=None, alias=PROTOCOL_HEADER)) -> None:

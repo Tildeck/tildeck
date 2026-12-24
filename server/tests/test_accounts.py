@@ -390,7 +390,7 @@ async def test_the_recovery_key_sets_a_new_password_and_signs_out_every_device(c
     started = await client.post(
         "/api/account/recovery/start", json={**body, "recovery_auth_key": keys.recovery_auth_key}, headers=H
     )
-    assert started.json() == {"vault_id": keys.vault_id, "wrap_rk": keys.wrap_rk}
+    assert started.json() == {"vault_id": keys.vault_id, "wrap_rk": keys.wrap_rk, "erase_at": None}
 
     new = {"kdf": kdf(), "auth_key": b64(32), "wrap_pw": sealed()}
     fresh = device("New laptop")

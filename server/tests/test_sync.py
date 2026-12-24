@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import engine
 from app.routers import account as account_routes
@@ -133,6 +134,39 @@ async def test_large_pulls_come_in_pages(client, mail, monkeypatch):  # noqa: F8
         seen += page["records"]
         cursor, more = page["revision"], page["more"]
     assert [r["revision"] for r in seen] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("page_size", [1, 1000])
+async def test_a_push_during_a_pull_hides_nothing_from_the_next_pulls(client, mail, monkeypatch, page_size):  # noqa: F811
+    monkeypatch.setattr(sync_routes, "PULL_LIMIT", page_size)
+    auth = await signed_up(client, mail)
+    a, b, c = (str(uuid.uuid4()) for _ in range(3))
+    await push(client, auth, live(a, 1), live(b, 1))
+    waiting = [live(c, 1), live(a, 2)]
+
+    def pushing_after(name: str):
+        read = getattr(AsyncSession, name)
+
+        async def read_then_push(self, statement, *args, **kwargs):
+            result = await read(self, statement, *args, **kwargs)
+            if waiting and "FROM records" in str(statement):
+                changes = waiting.copy()
+                waiting.clear()
+                await push(client, auth, *changes)
+            return result
+
+        monkeypatch.setattr(AsyncSession, name, read_then_push)
+
+    pushing_after("execute")
+    pushing_after("scalars")
+
+    versions, cursor, more = {}, 0, True
+    while more or not versions.keys() >= {a, b, c}:
+        page = await pull(client, auth, since=cursor)
+        assert page["records"], f"the cursor {cursor} passed records that were never delivered"
+        versions |= {r["id"]: r["version"] for r in page["records"]}
+        cursor, more = page["revision"], page["more"]
+    assert versions == {a: 2, b: 1, c: 1} and not waiting
 
 
 async def test_a_revoked_device_cannot_sync(client, mail):  # noqa: F811

@@ -12,6 +12,7 @@ import pyotp
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import accounts, admins, clock
 from app.db import engine
@@ -56,6 +57,8 @@ async def clean():
             "devices",
             "accounts",
             "settings",
+            "milestones",
+            "invites",
             "audit_entries",
         ):
             await conn.execute(text(f"DELETE FROM {table}"))
@@ -228,6 +231,9 @@ async def test_nothing_is_open_without_a_session(panel):
         ("GET", "/api/admin/users"),
         ("GET", "/api/admin/settings"),
         ("GET", "/api/admin/activity"),
+        ("GET", "/api/admin/health"),
+        ("PUT", f"/api/admin/users/{uuid.uuid4()}/email"),
+        ("POST", f"/api/admin/users/{uuid.uuid4()}/restore"),
         ("POST", f"/api/admin/devices/{uuid.uuid4()}/revoke"),
         ("DELETE", f"/api/admin/users/{uuid.uuid4()}"),
     ]:
@@ -271,6 +277,33 @@ async def test_administrators_see_metadata_and_manage_accounts(panel, client, ma
     log = [(e["action"], e["source"], e["actor"]) for e in (await panel.get("/api/admin/activity")).json()["entries"]]
     for action in ("account_deleted", "device_revoked", "account_enabled", "account_disabled"):
         assert (action, "admin", USERNAME) in log
+
+
+async def test_an_account_erased_while_its_page_is_read_is_no_server_error(panel, client, mail, monkeypatch):  # noqa: F811
+    await set_up(panel, monkeypatch)
+    await register(client, Keys("user@example.test"))
+    [user] = (await panel.get("/api/admin/users")).json()
+    erased = []
+
+    def erasing_after(name: str):
+        read = getattr(AsyncSession, name)
+
+        async def read_then_erase(self, statement, *args, **kwargs):
+            result = await read(self, statement, *args, **kwargs)
+            if not erased and "FROM accounts" in str(statement):
+                erased.append(user["id"])
+                async with engine.begin() as conn:
+                    await conn.execute(text("DELETE FROM accounts"))
+            return result
+
+        monkeypatch.setattr(AsyncSession, name, read_then_erase)
+
+    erasing_after("execute")
+    erasing_after("scalar")
+    seen = await panel.get(f"/api/admin/users/{user['id']}")
+    assert (seen.status_code, seen.json()["email"]) == (200, "user@example.test") and erased
+    gone = await panel.get(f"/api/admin/users/{user['id']}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "not_found"})
 
 
 async def test_settings_show_where_values_come_from_and_never_a_secret(panel, monkeypatch):

@@ -23,6 +23,8 @@ enum ErrorCode {
   invalidCredentials._(r'invalid_credentials'),
   accountDisabled._(r'account_disabled'),
   unauthorized._(r'unauthorized'),
+  accountDeletionScheduled._(r'account_deletion_scheduled'),
+  deletionNotScheduled._(r'deletion_not_scheduled'),
   devicePending._(r'device_pending'),
   deviceRevoked._(r'device_revoked'),
   deviceNotFound._(r'device_not_found'),
@@ -32,6 +34,8 @@ enum ErrorCode {
   totpRequired._(r'totp_required'),
   totpNotEnabled._(r'totp_not_enabled'),
   totpAlreadyEnabled._(r'totp_already_enabled'),
+  totpSetupRequired._(r'totp_setup_required'),
+  totpRequiredByServer._(r'totp_required_by_server'),
   rateLimited._(r'rate_limited'),
   invalidRequest._(r'invalid_request'),
   emailUnavailable._(r'email_unavailable'),
@@ -112,6 +116,8 @@ class ErrorCodeTypeTransformer {
         case r'invalid_credentials': return ErrorCode.invalidCredentials;
         case r'account_disabled': return ErrorCode.accountDisabled;
         case r'unauthorized': return ErrorCode.unauthorized;
+        case r'account_deletion_scheduled': return ErrorCode.accountDeletionScheduled;
+        case r'deletion_not_scheduled': return ErrorCode.deletionNotScheduled;
         case r'device_pending': return ErrorCode.devicePending;
         case r'device_revoked': return ErrorCode.deviceRevoked;
         case r'device_not_found': return ErrorCode.deviceNotFound;
@@ -121,6 +127,8 @@ class ErrorCodeTypeTransformer {
         case r'totp_required': return ErrorCode.totpRequired;
         case r'totp_not_enabled': return ErrorCode.totpNotEnabled;
         case r'totp_already_enabled': return ErrorCode.totpAlreadyEnabled;
+        case r'totp_setup_required': return ErrorCode.totpSetupRequired;
+        case r'totp_required_by_server': return ErrorCode.totpRequiredByServer;
         case r'rate_limited': return ErrorCode.rateLimited;
         case r'invalid_request': return ErrorCode.invalidRequest;
         case r'email_unavailable': return ErrorCode.emailUnavailable;
