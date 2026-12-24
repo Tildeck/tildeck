@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show dialogInsets;
 import 'undo.dart';
 
 List<String> snippetFolderNames(Vault vault) => {
@@ -123,7 +122,6 @@ class _FolderNameDialogState extends State<_FolderNameDialog> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(widget.title),
       content: SizedBox(
         width: 380,

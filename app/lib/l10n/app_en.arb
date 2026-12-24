@@ -18,7 +18,7 @@
   "newConnection": "New connection",
   "newConnectionIntro": "Connect once, without saving. You can save the host after it connects.",
   "addressLabel": "Address",
-  "quickAddressHint": "user@server.example.com",
+  "quickAddressHint": "user@example.com",
   "connectTo": "Connect to {target}",
   "@connectTo": {
     "placeholders": {
@@ -387,7 +387,7 @@
     }
   },
   "groupNameSlash": "A name cannot contain a slash (/).",
-  "groupSearchHint": "Search, or type a new group",
+  "groupSearchHint": "Search or new group",
   "createGroupNamed": "New group: {name}",
   "@createGroupNamed": {
     "placeholders": {
@@ -493,6 +493,7 @@
   "keyNotAKey": "This is not a private key. Paste the whole key, with its BEGIN and END lines.",
   "keyIsPublic": "This is the public half of a key. Import the private key, the file without .pub.",
   "keyUnsupported": "Tildeck cannot use this kind of key. Use Ed25519, ECDSA or RSA.",
+  "keyOnSecurityKey": "This key works only with a hardware security key, such as a YubiKey, which Tildeck does not support yet. Import another key.",
   "keyFileUnreadable": "{name} could not be read as a key: it is not a text file.",
   "@keyFileUnreadable": {
     "placeholders": {
@@ -551,10 +552,12 @@
   "emailLabel": "Email",
   "deviceNameLabel": "Device name",
   "masterPasswordProof": "Your vault's master password. It never leaves this device.",
+  "accountOrVaultPassword": "To sign in: the account's master password. To create an account: the one that opens the vault on this device. It never leaves this device.",
   "createAccountButton": "Create account",
   "signInButton": "Sign in",
   "errorWrongMasterPassword": "That is not this vault's master password.",
   "errorInvalidCredentials": "Wrong email or master password.",
+  "errorAccountPassword": "Wrong email or master password. The account's master password can be different from the one that opens this device.",
   "errorEmailTaken": "An account with this email already exists. Sign in to it instead.",
   "errorRegistrationClosed": "This server does not accept new accounts.",
   "errorRegistrationInvite": "This server creates accounts by invitation only. Enter the invitation code you received.",
@@ -1029,7 +1032,7 @@
       }
     }
   },
-  "searchOrConnect": "Search, or type user@host to connect",
+  "searchOrConnect": "Search or user@host",
   "sortHosts": "Sort",
   "sortHostsByName": "By name",
   "sortHostsByLastUsed": "By last use",
@@ -1184,9 +1187,19 @@
     }
   },
   "terminalSettingsTitle": "Terminal appearance",
+  "appearanceShort": "Look",
   "fontSizeLabel": "Font size",
   "fontSizeHelp": "The size sessions open with. In a terminal, Ctrl and + or -, Ctrl and the wheel, or a pinch changes only that session, and Ctrl and 0 brings this size back.",
   "terminalThemeLabel": "Color scheme",
+  "themeOfSettings": "As in the settings",
+  "themeOfHost": "Only for {host}",
+  "@themeOfHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "searchTerminal": "Search the terminal",
   "clearTerminal": "Clear the terminal",
   "textSizeLabel": "Text size",
@@ -1243,6 +1256,9 @@
   "moreActions": "More",
   "historyTitle": "History",
   "historyEmpty": "No connections yet.",
+  "clearHistory": "Clear history",
+  "historyCleared": "History cleared.",
+  "saveAsHost": "Save as host",
   "recentTitle": "Recent",
   "durationHours": "{hours} h {minutes} min",
   "durationMinutes": "{minutes} min",
@@ -1447,7 +1463,7 @@
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
-  "exportPassphrase": "Passphrase for the file (recommended)",
+  "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
   "keyExportFailed": "The file could not be saved: {reason}",
   "@keyExportFailed": {
@@ -1848,6 +1864,7 @@
   "importCloud": "Cloud account",
   "importNetwork": "Local network",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
+  "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
   "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
   "importPasswords": "Import the passwords too",
@@ -2221,6 +2238,11 @@
   "gestureTabHelp": "Off, a double tap selects a word.",
   "gesturePagesLabel": "Two fingers for PgUp and PgDn",
   "gesturePagesHelp": "Off, two fingers scroll.",
+  "volumeKeysLabel": "Volume buttons",
+  "volumeKeysHelp": "In a terminal, each can type a key.",
+  "volumeUpLabel": "Volume up",
+  "volumeDownLabel": "Volume down",
+  "volumeKeyOff": "Changes the volume",
   "keyBarTitle": "Key bar",
   "keyBarHelp": "The keys above the keyboard: what shows, in which order, and groups of your own.",
   "keyBarOrderHelp": "Drag a group by its handle to move it. Synced to all your devices.",

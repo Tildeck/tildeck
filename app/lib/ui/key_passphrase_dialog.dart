@@ -6,7 +6,7 @@ import '../theme.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show busyLabel, dialogInsets;
+import 'key_editor.dart' show busyLabel;
 
 Future<String?> keyPassphraseFor(BuildContext context, Vault vault, KeyEntry key) async {
   final known = KeyPassphrases.of(vault)[key];
@@ -74,7 +74,6 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.keyPassphraseTitle(widget.keyEntry.name)),
       content: SizedBox(
         width: 420,

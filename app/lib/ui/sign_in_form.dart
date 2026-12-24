@@ -7,7 +7,6 @@ import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show dialogInsets;
 import 'key_passphrase_dialog.dart';
 import 'save_after_connecting.dart';
 import 'terminal_panel.dart' show connectProblemText;
@@ -161,7 +160,6 @@ class _SignInFormState extends State<_SignInForm> {
     final c = context.colors;
     final saved = _saved(_username.text.trim());
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.signInTo),
       content: SizedBox(
         width: 440,

@@ -65,6 +65,8 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   /// The colour of soft shadows under cards, menus, and panels.
   final Color shadow;
 
+  Color get brandOnInk => ink.computeLuminance() > 0.5 ? light.brand : brandBright;
+
   static const light = TildeckColors(
     page: Color(0xFFEFF4F4),
     surface: Color(0xFFFFFFFF),
@@ -293,6 +295,8 @@ ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette
       labelStyle: TextStyle(color: c.muted),
       floatingLabelStyle: TextStyle(color: c.brand, fontWeight: FontWeight.w600),
       helperStyle: TextStyle(color: c.muted, fontSize: d ? 12 : 12.5),
+      helperMaxLines: 3,
+      errorMaxLines: 3,
       border: border(c.line),
       enabledBorder: border(c.line),
       focusedBorder: border(c.brand, 1.6),
@@ -374,6 +378,7 @@ ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette
       surfaceTintColor: Colors.transparent,
       elevation: 12,
       shadowColor: c.shadow,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: c.line),
@@ -413,7 +418,7 @@ ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette
       behavior: SnackBarBehavior.floating,
       backgroundColor: c.ink,
       contentTextStyle: TextStyle(fontFamily: 'Heebo', fontSize: 14, color: c.page),
-      actionTextColor: c.brandBright,
+      actionTextColor: c.brandOnInk,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),

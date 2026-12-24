@@ -8,7 +8,7 @@ import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show busyLabel, dialogInsets;
+import 'key_editor.dart' show busyLabel;
 import 'key_passphrase_dialog.dart';
 import 'terminal_panel.dart' show connectProblemText;
 
@@ -125,7 +125,6 @@ class _InstallKeyState extends State<_InstallKey> {
     final done = _stage == _Stage.works || _stage == _Stage.refused;
     final already = host != null && SignIn.of(widget.vault, host).keyId == widget.keyEntry.id;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.installKey),
       content: SizedBox(
         width: 440,

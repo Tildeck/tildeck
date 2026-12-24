@@ -5,7 +5,6 @@ import '../ssh/snippet_variables.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show dialogInsets;
 import 'search_box.dart';
 
 const snippetStyle = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.4);
@@ -59,7 +58,6 @@ class _VariablesDialogState extends State<_VariablesDialog> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(widget.snippet.name),
       content: SizedBox(
         width: 460,
@@ -158,7 +156,6 @@ class _HostChooserState extends State<_HostChooser> {
       ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
     final named = groups.length > 1 || groups.any((g) => g.isNotEmpty);
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.runOnHostsTitle(widget.snippet.name)),
       content: SizedBox(
         width: 480,

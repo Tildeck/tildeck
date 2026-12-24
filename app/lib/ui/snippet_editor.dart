@@ -5,7 +5,6 @@ import '../ssh/snippet_variables.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import 'key_editor.dart' show dialogInsets;
 import 'snippet_folders.dart';
 import 'snippet_run.dart' show snippetStyle;
 
@@ -77,7 +76,6 @@ class _SnippetEditorState extends State<_SnippetEditor> {
     final c = context.colors;
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(widget.snippet == null ? t.addSnippet : t.editSnippet),
       content: SizedBox(
         width: 520,

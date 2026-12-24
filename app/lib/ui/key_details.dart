@@ -11,7 +11,7 @@ import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'entry_users.dart';
 import 'form_section.dart';
-import 'key_editor.dart' show busyLabel, dialogInsets;
+import 'key_editor.dart' show busyLabel;
 import 'key_passphrase_dialog.dart';
 
 Future<void> showKeyDetails(BuildContext context, Vault vault, String keyId) => showDialog<void>(
@@ -85,7 +85,6 @@ class _KeyDetailsState extends State<_KeyDetails> {
         final users = EntryUsers.of(widget.vault, {key.id});
         final protected = privateKeyIsProtected(key.privateKey);
         return AlertDialog(
-          insetPadding: dialogInsets,
           title: Text(t.keyDetailsTitle),
           content: SizedBox(
             width: 480,
@@ -250,7 +249,6 @@ class _ChangePassphraseState extends State<_ChangePassphrase> {
     final t = AppLocalizations.of(context);
     final protected = widget.current.isNotEmpty;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(protected ? t.changeKeyPassphrase : t.setKeyPassphrase),
       content: SizedBox(
         width: 420,
