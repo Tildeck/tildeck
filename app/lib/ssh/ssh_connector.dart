@@ -138,7 +138,11 @@ class ConnectionTarget {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
     if (protocol == ConnectionProtocol.serial) return port == defaultBaudRate ? host : '$host $port';
     final defaultPort = protocol == ConnectionProtocol.telnet ? 23 : 22;
-    final address = port == defaultPort ? host : '$host:$port';
+    final address = port == defaultPort
+        ? host
+        : host.contains(':')
+        ? '[$host]:$port'
+        : '$host:$port';
     return username.isEmpty ? address : '$username@$address';
   }
 
@@ -483,7 +487,9 @@ class SshConnector {
     } on TimeoutException {
       throw const ConnectException(ConnectProblem.timeout);
     } on SocketException catch (e) {
-      throw ConnectException(ConnectProblem.unreachable, e.message);
+      const connectionReset = {104, 54, 10054};
+      final reset = connectionReset.contains(e.osError?.errorCode);
+      throw ConnectException(reset ? ConnectProblem.disconnected : ConnectProblem.unreachable, e.message);
     } on OSError catch (e) {
       throw ConnectException(ConnectProblem.disconnected, e.message);
     } on SSHChannelOpenError catch (e) {
