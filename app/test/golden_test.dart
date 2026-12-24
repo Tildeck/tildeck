@@ -994,9 +994,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.tap(find.byType(PopupMenuButton<VoidCallback>).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(PopupMenuItem<String>).first);
+      await tester.tap(find.byKey(const ValueKey('editForward')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),

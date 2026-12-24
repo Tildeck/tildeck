@@ -54,6 +54,21 @@ void main() {
     expect(db.jumps, ['jump@bastion:2222', 'other']);
   });
 
+  test('agent forwarding is read, and a host without a key file takes the default one', () async {
+    final found = await readSshConfig('''
+Host a
+  ForwardAgent yes
+Host b
+  IdentityFile none
+Host c
+  IdentityFile ~/.ssh/c
+''', defaultKeyFile: '~/.ssh/id_rsa');
+    expect(
+      [for (final h in found.hosts) (h.alias, h.agentForwarding, h.identityFiles.join())],
+      [('a', true, '~/.ssh/id_rsa'), ('b', false, ''), ('c', false, '~/.ssh/c')],
+    );
+  });
+
   test('ProxyJump none means none, and ssh -W is a jump host', () async {
     final found = await readSshConfig('''
 Host a

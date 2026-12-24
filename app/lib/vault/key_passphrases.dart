@@ -1,6 +1,8 @@
 import 'models.dart';
 import 'vault.dart';
 
+typedef KeyUnlock = ({String passphrase, bool save});
+
 class KeyPassphrases {
   KeyPassphrases._(Vault vault) {
     vault.addListener(() {

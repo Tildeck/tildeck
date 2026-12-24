@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -7,6 +8,7 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import 'asks_before_closing.dart';
 import 'choice_field.dart';
 import 'entry_users.dart';
 
@@ -104,9 +106,20 @@ class _ProxyEditorState extends State<_ProxyEditor> {
   late final _password = TextEditingController(text: widget.proxy?.password);
   late ProxyKind _kind = widget.proxy?.kind ?? ProxyKind.socks5;
 
+  late final _typedIn = [_name, _host, _port, _username, _password];
+  late final List<String> _opened;
+
+  bool _hasTyped() => !listEquals(_opened, [for (final text in _typedIn) text.text]);
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = [for (final text in _typedIn) text.text];
+  }
+
   @override
   void dispose() {
-    for (final c in [_name, _host, _port, _username, _password]) {
+    for (final c in _typedIn) {
       c.dispose();
     }
     super.dispose();
@@ -166,68 +179,72 @@ class _ProxyEditorState extends State<_ProxyEditor> {
       decoration: InputDecoration(labelText: label),
     );
 
-    return AlertDialog(
-      title: Text(widget.proxy == null ? t.addProxy : t.editProxy),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  key: const ValueKey('proxyName'),
-                  controller: _name,
-                  validator: required,
-                  decoration: InputDecoration(labelText: t.forwardNameLabel, hintText: t.proxyNameHint),
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<ProxyKind>(
-                  key: const ValueKey('proxyKind'),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: ProxyKind.socks5, label: Text('SOCKS5')),
-                    ButtonSegment(value: ProxyKind.http, label: Text('HTTP')),
-                  ],
-                  selected: {_kind},
-                  onSelectionChanged: (s) => setState(() => _kind = s.first),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: ltr(_host, t.hostLabel, const ValueKey('proxyHost'), validator: required)),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: 96,
-                      child: ltr(_port, t.portLabel, const ValueKey('proxyPort'), number: true, validator: port),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ltr(_username, t.usernameLabel, const ValueKey('proxyUsername')),
-                const SizedBox(height: 12),
-                ltr(_password, t.passwordLabel, const ValueKey('proxyPassword'), secret: true),
-                const SizedBox(height: 8),
-                Text(t.proxyCredentialsHelp, style: TextStyle(color: c.muted, fontSize: 12)),
-              ],
+    return AsksBeforeClosing(
+      typedIn: _typedIn,
+      hasTyped: _hasTyped,
+      child: AlertDialog(
+        title: Text(widget.proxy == null ? t.addProxy : t.editProxy),
+        content: SizedBox(
+          width: 440,
+          child: Form(
+            key: _form,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    key: const ValueKey('proxyName'),
+                    controller: _name,
+                    validator: required,
+                    decoration: InputDecoration(labelText: t.forwardNameLabel, hintText: t.proxyNameHint),
+                  ),
+                  const SizedBox(height: 12),
+                  SegmentedButton<ProxyKind>(
+                    key: const ValueKey('proxyKind'),
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: ProxyKind.socks5, label: Text('SOCKS5')),
+                      ButtonSegment(value: ProxyKind.http, label: Text('HTTP')),
+                    ],
+                    selected: {_kind},
+                    onSelectionChanged: (s) => setState(() => _kind = s.first),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: ltr(_host, t.hostLabel, const ValueKey('proxyHost'), validator: required)),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: 96,
+                        child: ltr(_port, t.portLabel, const ValueKey('proxyPort'), number: true, validator: port),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ltr(_username, t.usernameLabel, const ValueKey('proxyUsername')),
+                  const SizedBox(height: 12),
+                  ltr(_password, t.passwordLabel, const ValueKey('proxyPassword'), secret: true),
+                  const SizedBox(height: 8),
+                  Text(t.proxyCredentialsHelp, style: TextStyle(color: c.muted, fontSize: 12)),
+                ],
+              ),
             ),
           ),
         ),
+        actions: [
+          if (widget.proxy != null)
+            TextButton(
+              key: const ValueKey('deleteProxy'),
+              style: TextButton.styleFrom(foregroundColor: c.danger),
+              onPressed: _delete,
+              child: Text(t.deleteAction),
+            ),
+          TextButton(onPressed: () => Navigator.maybePop(context), child: Text(t.cancel)),
+          FilledButton(key: const ValueKey('saveProxy'), onPressed: _save, child: Text(t.save)),
+        ],
       ),
-      actions: [
-        if (widget.proxy != null)
-          TextButton(
-            key: const ValueKey('deleteProxy'),
-            style: TextButton.styleFrom(foregroundColor: c.danger),
-            onPressed: _delete,
-            child: Text(t.deleteAction),
-          ),
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('saveProxy'), onPressed: _save, child: Text(t.save)),
-      ],
     );
   }
 }

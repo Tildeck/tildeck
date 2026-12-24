@@ -39,7 +39,6 @@ class _SuggestionFieldState extends State<SuggestionField> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     return LayoutBuilder(
       builder: (context, box) => RawAutocomplete<String>(
         textEditingController: widget.controller,
@@ -57,36 +56,48 @@ class _SuggestionFieldState extends State<SuggestionField> {
           },
           decoration: widget.decoration,
         ),
-        optionsViewBuilder: (context, choose, options) => Align(
-          alignment: AlignmentDirectional.topStart,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Material(
-              color: c.surface,
-              elevation: 8,
-              shadowColor: c.shadow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: c.line),
+        optionsViewBuilder: (context, choose, options) => SuggestionList(
+          maxWidth: box.maxWidth,
+          children: [
+            for (final option in options)
+              ListTile(
+                key: ValueKey('suggestion-$option'),
+                dense: true,
+                title: Text(option),
+                onTap: () => choose(option),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: box.maxWidth, maxHeight: 220),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  shrinkWrap: true,
-                  children: [
-                    for (final option in options)
-                      ListTile(
-                        key: ValueKey('suggestion-$option'),
-                        dense: true,
-                        title: Text(option),
-                        onTap: () => choose(option),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SuggestionList extends StatelessWidget {
+  const SuggestionList({super.key, required this.maxWidth, required this.children});
+
+  final double maxWidth;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Align(
+      alignment: AlignmentDirectional.topStart,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Material(
+          color: c.surface,
+          elevation: 8,
+          shadowColor: c.shadow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: c.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 220),
+            child: ListView(padding: const EdgeInsets.symmetric(vertical: 4), shrinkWrap: true, children: children),
           ),
         ),
       ),

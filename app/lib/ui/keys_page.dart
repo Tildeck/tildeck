@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -16,7 +15,9 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'entry_users.dart';
+import 'file_drop.dart';
 import 'item_card.dart';
+import 'item_selection.dart';
 import 'key_details.dart';
 import 'key_editor.dart';
 import 'key_install_dialog.dart';
@@ -40,11 +41,9 @@ class KeysPage extends StatefulWidget {
   State<KeysPage> createState() => _KeysPageState();
 }
 
-class _KeysPageState extends State<KeysPage> {
+class _KeysPageState extends State<KeysPage> with ItemSelection {
   Vault get vault => widget.vault;
 
-  static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-  var _dragOver = false;
   var _query = '';
 
   /// Keys saved before their public half was kept: read once, here.
@@ -56,6 +55,31 @@ class _KeysPageState extends State<KeysPage> {
     }
     return _read.putIfAbsent(key.id, () => readKey(key.privateKey, passphrase: key.passphrase, comment: key.name));
   }
+
+  List<KeyEntry> get _shown => [
+    for (final key in vault.keys)
+      if (matchesWords(_query, [key.name, key.keyType ?? '', key.fingerprint ?? '', key.publicKey ?? ''])) key,
+  ];
+
+  @override
+  List<String> get shownIds => [for (final key in _shown) key.id];
+
+  Future<void> _delete(List<KeyEntry> keys) async {
+    final deleted = await deleteEntries(
+      context,
+      vault,
+      keys,
+      nameOf: (key) => key.name,
+      consequence: AppLocalizations.of(context).deleteUsedKey,
+    );
+    if (deleted && mounted) clearSelection();
+  }
+
+  @override
+  void deleteSelected() => _delete([
+    for (final key in vault.keys)
+      if (selected.contains(key.id)) key,
+  ]);
 
   void _message(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -96,12 +120,8 @@ class _KeysPageState extends State<KeysPage> {
   }
 
   Future<void> _dropped(List<String> paths) async {
-    setState(() => _dragOver = false);
     for (final path in paths) {
-      final file = File(path);
-      final name = path.split(RegExp(r'[\\/]')).last;
-      final size = await FileSystemEntity.isFile(path) ? await file.length() : 0;
-      final read = await readKeyFile(PickedFile(name, size, file.openRead));
+      final read = await readKeyFile(await droppedFile(path));
       if (!mounted) return;
       await showKeyEditor(context, vault, files: widget.files, file: read);
     }
@@ -173,195 +193,169 @@ class _KeysPageState extends State<KeysPage> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final desktop = isDesktopLayout(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t.keysTitle),
-        actions: [
-          HeaderAddButton(key: const ValueKey('addKey'), label: t.addKey, onPressed: _add),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: _dropTarget(
-        t,
-        ListenableBuilder(
-          listenable: vault,
-          builder: (context, _) {
-            final keys = vault.keys;
-            final shown = [
-              for (final key in keys)
-                if (matchesWords(_query, [key.name, key.keyType ?? '', key.fingerprint ?? '', key.publicKey ?? '']))
-                  key,
-            ];
-            if (keys.isEmpty) {
-              return EmptyPage(text: _dropSupported ? t.noKeysYetDrop : t.noKeysYet);
-            }
-            return ListView(
-              padding: listPadding(context),
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: desktop ? 340 : double.infinity),
-                    child: SearchBox(
-                      fieldKey: const ValueKey('searchKeys'),
-                      hint: t.searchKeys,
-                      onChanged: (v) => setState(() => _query = v),
+    return ListenableBuilder(
+      listenable: vault,
+      builder: (context, _) {
+        forgetMissing((id) => vault.entry<KeyEntry>(id) != null);
+        return endsSelectionFirst(
+          Scaffold(
+            appBar: selecting
+                ? selectionAppBar([
+                    SelectionAction(
+                      'deleteSelected',
+                      Icons.delete_outline_rounded,
+                      t.deleteAction,
+                      deleteSelected,
+                      danger: true,
                     ),
+                  ])
+                : AppBar(
+                    title: Text(t.keysTitle),
+                    actions: [
+                      HeaderAddButton(key: const ValueKey('addKey'), label: t.addKey, onPressed: _add),
+                      const SizedBox(width: 8),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: c.muted)),
-                ItemGrid(
-                  minWidth: 420,
-                  children: [
-                    for (final key in shown)
-                      Builder(
-                        builder: (context) {
-                          final info = _info(key);
-                          return ItemCard(
-                            key: ValueKey('key-${key.name}'),
-                            tapKey: ValueKey('openKey-${key.name}'),
-                            onTap: () => showKeyDetails(context, vault, key.id),
-                            icon: Icons.key_rounded,
-                            iconColor: info == null ? c.danger : null,
-                            title: key.name,
-                            subtitle: info == null
-                                ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
-                                : _withCertificate(
-                                    context,
-                                    key,
-                                    Text(
-                                      '${info.type}\n${info.fingerprint}',
-                                      textDirection: TextDirection.ltr,
-                                      textAlign: Directionality.of(context) == TextDirection.rtl
-                                          ? TextAlign.right
-                                          : TextAlign.left,
-                                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
-                                    ),
-                                  ),
-                            trailing: PopupMenuButton<String>(
-                              key: ValueKey('keyMenu-${key.name}'),
-                              iconSize: 18,
-                              iconColor: c.muted,
-                              onSelected: (action) async {
-                                switch (action) {
-                                  case 'details':
-                                    await showKeyDetails(context, vault, key.id);
-                                  case 'copy':
-                                    await Clipboard.setData(ClipboardData(text: info!.publicKey));
-                                    _message(t.publicKeyCopied);
-                                  case 'install':
-                                    await showInstallKey(
-                                      context,
-                                      vault,
-                                      key,
-                                      info!.publicKey,
-                                      connect: widget.connect!,
-                                      check: widget.check!,
-                                    );
-                                  case 'export':
-                                    await _export(key);
-                                  case 'certificate':
-                                    await showDialog<void>(
-                                      context: context,
-                                      builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
-                                    );
-                                  case 'removeCertificate':
-                                    await vault.put(key.withCertificate(null));
-                                  case 'delete':
-                                    await deleteUsedEntry(
-                                      context,
-                                      vault,
-                                      key,
-                                      name: key.name,
-                                      consequence: t.deleteUsedKey,
-                                    );
-                                }
-                              },
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  key: const ValueKey('keyDetails'),
-                                  value: 'details',
-                                  child: Text(t.keyDetailsTitle),
-                                ),
-                                if (info != null) ...[
-                                  PopupMenuItem(
-                                    key: const ValueKey('copyPublicKey'),
-                                    value: 'copy',
-                                    child: Text(t.copyPublicKey),
-                                  ),
-                                  if (widget.connect != null && widget.check != null)
-                                    PopupMenuItem(
-                                      key: const ValueKey('installKey'),
-                                      value: 'install',
-                                      child: Text(t.installKey),
-                                    ),
-                                  PopupMenuItem(
-                                    key: const ValueKey('exportKey'),
-                                    value: 'export',
-                                    child: Text(t.exportKey),
-                                  ),
-                                  if (key.certificate == null)
-                                    PopupMenuItem(
-                                      key: const ValueKey('addCertificate'),
-                                      value: 'certificate',
-                                      child: Text(t.addCertificate),
-                                    )
-                                  else
-                                    PopupMenuItem(
-                                      key: const ValueKey('removeCertificate'),
-                                      value: 'removeCertificate',
-                                      child: Text(t.removeCertificate),
-                                    ),
-                                ],
-                                PopupMenuItem(
-                                  key: const ValueKey('deleteKey'),
-                                  value: 'delete',
-                                  child: Text(t.deleteAction),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+            body: FileDrop(label: t.dropToImportKey, onDropped: _dropped, child: _list(context)),
+          ),
+        );
+      },
     );
   }
 
-  Widget _dropTarget(AppLocalizations t, Widget page) {
-    if (!_dropSupported) return page;
+  Widget _list(BuildContext context) {
+    final t = AppLocalizations.of(context);
     final c = context.colors;
-    return DropTarget(
-      onDragEntered: (_) => setState(() => _dragOver = true),
-      onDragExited: (_) => setState(() => _dragOver = false),
-      onDragDone: (detail) => _dropped([for (final f in detail.files) f.path]),
-      child: Stack(
-        children: [
-          Positioned.fill(child: page),
-          if (_dragOver)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: c.brand.withValues(alpha: 0.18),
-                  child: Center(
-                    child: Text(
-                      t.dropToImportKey,
-                      style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-              ),
+    final desktop = isDesktopLayout(context);
+    final shown = _shown;
+    if (vault.keys.isEmpty) {
+      return EmptyPage(text: canDropFiles ? t.noKeysYetDrop : t.noKeysYet);
+    }
+    return ListView(
+      padding: listPadding(context),
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: desktop ? 340 : double.infinity),
+            child: SearchBox(
+              fieldKey: const ValueKey('searchKeys'),
+              hint: t.searchKeys,
+              onChanged: (v) => setState(() => _query = v),
             ),
-        ],
-      ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: c.muted)),
+        ItemGrid(
+          minWidth: 420,
+          children: [
+            for (final key in shown)
+              Builder(
+                builder: (context) {
+                  final info = _info(key);
+                  return ItemCard(
+                    key: ValueKey('key-${key.name}'),
+                    tapKey: ValueKey('openKey-${key.name}'),
+                    selected: selected.contains(key.id),
+                    onTap: () {
+                      if (!tapSelects(key.id)) showKeyDetails(context, vault, key.id);
+                    },
+                    onLongPress: () => toggleSelected(key.id),
+                    icon: Icons.key_rounded,
+                    iconColor: info == null ? c.danger : null,
+                    title: key.name,
+                    subtitle: info == null
+                        ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
+                        : _withCertificate(
+                            context,
+                            key,
+                            Text(
+                              '${info.type}\n${info.fingerprint}',
+                              textDirection: TextDirection.ltr,
+                              textAlign: Directionality.of(context) == TextDirection.rtl
+                                  ? TextAlign.right
+                                  : TextAlign.left,
+                              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                            ),
+                          ),
+                    trailing: PopupMenuButton<String>(
+                      key: ValueKey('keyMenu-${key.name}'),
+                      iconSize: 18,
+                      iconColor: c.muted,
+                      onSelected: (action) async {
+                        switch (action) {
+                          case 'details':
+                            await showKeyDetails(context, vault, key.id);
+                          case 'copy':
+                            await Clipboard.setData(ClipboardData(text: info!.publicKey));
+                            _message(t.publicKeyCopied);
+                          case 'install':
+                            await showInstallKey(
+                              context,
+                              vault,
+                              key,
+                              info!.publicKey,
+                              connect: widget.connect!,
+                              check: widget.check!,
+                            );
+                          case 'export':
+                            await _export(key);
+                          case 'certificate':
+                            await showDialog<void>(
+                              context: context,
+                              builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
+                            );
+                          case 'removeCertificate':
+                            await vault.put(key.withCertificate(null));
+                          case 'delete':
+                            await _delete([key]);
+                          case 'select':
+                            toggleSelected(key.id);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          key: const ValueKey('keyDetails'),
+                          value: 'details',
+                          child: Text(t.keyDetailsTitle),
+                        ),
+                        if (info != null) ...[
+                          PopupMenuItem(
+                            key: const ValueKey('copyPublicKey'),
+                            value: 'copy',
+                            child: Text(t.copyPublicKey),
+                          ),
+                          if (widget.connect != null && widget.check != null)
+                            PopupMenuItem(
+                              key: const ValueKey('installKey'),
+                              value: 'install',
+                              child: Text(t.installKey),
+                            ),
+                          PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
+                          if (key.certificate == null)
+                            PopupMenuItem(
+                              key: const ValueKey('addCertificate'),
+                              value: 'certificate',
+                              child: Text(t.addCertificate),
+                            )
+                          else
+                            PopupMenuItem(
+                              key: const ValueKey('removeCertificate'),
+                              value: 'removeCertificate',
+                              child: Text(t.removeCertificate),
+                            ),
+                        ],
+                        PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
+                        PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

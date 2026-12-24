@@ -28,26 +28,19 @@ void main() {
       if (byKey('selected-$id').evaluate().isNotEmpty) id,
   };
 
-  Future<void> tapHolding(WidgetTester tester, LogicalKeyboardKey key, String id) async {
-    await tester.sendKeyDownEvent(key);
-    await tester.tap(byKey('host-$id'));
-    await tester.sendKeyUpEvent(key);
-    await tester.pumpAndSettle();
-  }
-
   Map<String, String> groups(Vault vault) => {for (final h in vault.hosts) h.id: h.group};
 
   testWidgets('Ctrl, Shift and Ctrl+A select hosts, and Escape lets go', (tester) async {
     final vault = await tester.vaultWith(hosts());
     final opened = await tester.showHosts(vault);
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'a');
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-a');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
     expect(selected(tester), {'a', 'c'});
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
     expect(selected(tester), {'a'});
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'a');
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'b');
-    await tapHolding(tester, LogicalKeyboardKey.shiftLeft, 'd');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-a');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-b');
+    await tester.tapHolding(LogicalKeyboardKey.shiftLeft, 'host-d');
     expect(selected(tester), {'b', 'c', 'd'});
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -78,8 +71,8 @@ void main() {
   testWidgets('several hosts are moved, tagged, and given a key together, each with an undo', (tester) async {
     final vault = await tester.vaultWith(hosts());
     await tester.showHosts(vault);
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'b');
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-b');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
 
     await tester.tapKey('moveSelected');
     await tester.type('groupSearch', 'off');
@@ -107,8 +100,8 @@ void main() {
   testWidgets('several hosts are duplicated and deleted, and the deletion can be undone', (tester) async {
     final vault = await tester.vaultWith(hosts());
     await tester.showHosts(vault);
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'd');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-d');
     await tester.tapKey('duplicateSelected');
     expect(vault.hosts.map((h) => h.name), containsAll(['c (copy)', 'd (copy)']));
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
@@ -159,8 +152,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'b');
-    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-b');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
     await tester.tapKey('moveSelected');
     await arrives({'notes': 'rack 4'}, deleting: ['c']);
     await tester.tapKey('pickGroup-Office');
@@ -228,8 +221,8 @@ void main() {
     try {
       final vault = await tester.vaultWith(hosts());
       await tester.showHosts(vault);
-      await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
-      await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'd');
+      await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
+      await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-d');
       final drag = await tester.startGesture(tester.getCenter(byKey('host-c')), kind: PointerDeviceKind.mouse);
       await tester.pump();
       await drag.moveBy(const Offset(10, -10));

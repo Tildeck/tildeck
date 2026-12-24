@@ -246,8 +246,8 @@ void main() {
     testWidgets('chosen hosts open side by side, in a workspace of their own', (tester) async {
       final shell = await start(tester, opening: ['alpha', 'beta']);
       await shell.tap('splitView');
-      final page = tester.state(find.byType(SessionsPage)) as dynamic;
-      page.openSideBySide([
+      final open = tester.widget<HostsPage>(find.byType(HostsPage, skipOffstage: false)).onOpenSideBySide!;
+      open([
         for (final name in ['gamma', 'delta', 'alpha']) shell.vault.entry<HostEntry>(name)!,
       ]);
       await shell.settle();
@@ -255,7 +255,7 @@ void main() {
       expect(find.byType(TerminalPanel), findsNWidgets(3));
 
       await shell.resize(const Size(360, 740));
-      page.openSideBySide([shell.vault.entry<HostEntry>('beta')!]);
+      open([shell.vault.entry<HostEntry>('beta')!]);
       await shell.settle();
       expect(shell.connector.opened['beta.test'], hasLength(2));
       expect(shell.shows('sessionBack'), isTrue);

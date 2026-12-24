@@ -51,7 +51,7 @@
   "portLabel": "Port",
   "usernameLabel": "Username",
   "authPassword": "Password",
-  "authPrivateKey": "Private key",
+  "identityPasswordWithKey": "Optional with a key: used if the server also asks for it, and offered for sudo.",
   "passwordLabel": "Password",
   "privateKeyLabel": "Private key",
   "privateKeyHint": "Paste the whole key, including the BEGIN and END lines, or a PuTTY .ppk file",
@@ -281,6 +281,11 @@
   "editHost": "Edit host",
   "addressMissing": "Enter an address to save this host.",
   "portMissing": "Not saved yet: check the port.",
+  "nameMissing": "Not saved yet: add a name.",
+  "commandMissing": "Not saved yet: add the command.",
+  "usernameMissing": "Not saved yet: add a username.",
+  "forwardHostNeeded": "Not saved yet: choose the host.",
+  "addressMissingInRule": "Not saved yet: fill in the address.",
   "usernameAsked": "Empty: asked when you connect.",
   "passwordKeptInVault": "Saved in the vault.",
   "passwordAskedEachTime": "Not saved: asked at each connection.",
@@ -453,10 +458,26 @@
       }
     }
   },
-  "savePassword": "Save the password in the vault",
-  "askPasswordEachTime": "Without it, Tildeck asks for the password at every connection.",
+  "groupMovedOut": "{name} is no longer inside a group.",
+  "@groupMovedOut": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "groupMoved": "{name} moved to {group}.",
+  "@groupMoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
   "keyLabel": "Key",
-  "chooseKey": "Choose a key",
   "keysTitle": "Keys",
   "noKeysYet": "No keys yet.",
   "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
@@ -477,10 +498,19 @@
       }
     }
   },
+  "deleteSeveralTitle": "Delete the {count} selected items?",
+  "@deleteSeveralTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "deleteUsedIntro": "It is still used by:",
+  "deleteSeveralIntro": "What you selected is still used by:",
   "deleteUsedConnection": "They will not connect until you choose something else for them.",
-  "deleteUsedKey": "Without it they ask how to sign in at the next connection.",
-  "deleteUsedIdentity": "Without it they sign in with their own username and password or key.",
+  "deleteUsedKey": "They will then ask how to sign in at the next connection.",
+  "deleteUsedIdentity": "They will then sign in with their own username and password or key.",
   "keyPassphraseLabel": "Key passphrase",
   "keyPassphraseTitle": "Passphrase for {name}",
   "@keyPassphraseTitle": {
@@ -1164,7 +1194,6 @@
   "deleteFolder": "Delete folder",
   "moveToFolder": "Move to a folder",
   "noFolder": "No folder",
-  "selectSeveral": "Select several",
   "runInTerminals": "Run in open terminals",
   "runInTerminalsTitle": "Run \"{name}\" in which terminals?",
   "@runInTerminalsTitle": {
@@ -1508,6 +1537,7 @@
   "forwardListening": "Listening on {address}",
   "forwardStopped": "Off",
   "stopForward": "Stop",
+  "startForward": "Start",
   "forwardHostMissing": "Host deleted",
   "forwardErrorConnect": "Could not connect to the host.",
   "forwardErrorPort": "Port {port} is taken. Close what uses it, or choose another port.",
@@ -1551,6 +1581,14 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "forwardsDeleted": "{count, plural, =1{Rule deleted} other{{count} rules deleted}}",
+  "@forwardsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   },
@@ -1712,6 +1750,14 @@
   "deleteFileBody": "{name} will be deleted. This cannot be undone.",
   "deleteFolderBody": "The folder {name} and everything in it will be deleted. This cannot be undone.",
   "entryDeleted": "{name} deleted.",
+  "entriesDeleted": "{count} items deleted.",
+  "@entriesDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "permissionsTitle": "Permissions",
   "permissionOwner": "Owner",
   "permissionGroup": "Group",
@@ -1894,8 +1940,16 @@
   "knownHostsTitle": "Known hosts",
   "knownHostsIntro": "Servers whose keys you trusted, with the fingerprint each one showed. A server that later shows another key is stopped with a warning. Removing one makes the next connection ask again, as for a new server.",
   "noKnownHosts": "No trusted servers yet. A server's key is added the first time you connect and trust it.",
-  "knownHostRemoved": "The key is no longer trusted.",
+  "knownHostsRemoved": "{count, plural, =1{The key is no longer trusted.} other{{count} keys are no longer trusted.}}",
+  "@knownHostsRemoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "forgetKnownHost": "Stop trusting this key",
+  "forgetKnownHosts": "Stop trusting",
   "searchServers": "Search servers",
   "navVault": "VAULT",
   "navSettings": "SETTINGS",
@@ -1998,6 +2052,9 @@
   "themeSystem": "Device",
   "themeLight": "Light",
   "themeDark": "Dark",
+  "connectOnDoubleClick": "Connect with a double click",
+  "connectOnDoubleClickHelp": "On a computer. One click then only selects the host.",
+  "settingsHostList": "List of hosts",
   "thisDeviceOnly": "On this device only.",
   "syncedToAllDevices": "The same on all your devices.",
   "autoLockLabel": "Lock after inactivity",
@@ -2063,6 +2120,14 @@
   "identityHelp": "A saved username with its password or key, instead of the fields above.",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
+  "useIdentity": "Use this identity, {username}",
+  "@useIdentity": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
   "identityWithKey": "key {key}",
   "@identityWithKey": {
     "placeholders": {
@@ -2091,11 +2156,16 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, or SecureCRT (.xml).",
+  "dropToImport": "Drop files to import them",
+  "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
   "importCloud": "Cloud account",
   "importNetwork": "Local network",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
+  "importNotRead": "The file could not be read. Check that it is still there and that you may open it, then try again.",
+  "importNotSaved": "Nothing was imported, because the vault could not be saved on this device. Check that there is free space and try again.",
+  "fileNotSaved": "The file could not be saved. Check that there is free space and try again.",
   "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
   "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
@@ -2181,6 +2251,8 @@
   "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
   "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
+  "importPasswordLeftOut": "The saved password is not imported, because this program stores it almost in the open. It is asked for when you connect.",
+  "importSameName": "Another file you dropped has a host with this name. Import this file on its own to add it.",
   "importTunnel": "This port forwarding could not be read.",
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
@@ -2583,6 +2655,7 @@
   "backupNotABackup": "This file is not a Tildeck backup.",
   "backupNewer": "This backup comes from a newer version of Tildeck. Update Tildeck to restore it.",
   "backupWrongPassword": "That is not the master password of this backup.",
+  "backupNotRestored": "Nothing was restored, because the vault could not be saved on this device. Check that there is free space and try again.",
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
@@ -2613,7 +2686,7 @@
     }
   },
   "reconnectNow": "Reconnect now",
-  "importPutty": "From PuTTY",
+  "importPutty": "From PuTTY, KiTTY, WinSCP",
   "exportHostsCsv": "Export hosts as CSV",
   "exportHostsAnsible": "Export hosts as an Ansible inventory",
   "addAsHost": "Add as a host",
@@ -2651,6 +2724,7 @@
     }
   },
   "openSeveralBody": "Each host opens in a tab of its own.",
+  "openSideBySide": "Open side by side",
   "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
   "uploadAgain": "Upload this device's copy",
   "uploadAgainTitle": "Upload this device's copy?",

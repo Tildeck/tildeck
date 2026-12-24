@@ -99,7 +99,7 @@ Future<({int added, int kept})> importBackup(Vault vault, List<VaultEntry> entri
     for (final entry in entries)
       if (vault.entry<VaultEntry>(entry.id) == null) entry,
   ];
-  if (fresh.isNotEmpty) await vault.putAll(fresh);
+  if (fresh.isNotEmpty) await vault.putAllOrNone(fresh);
   return (added: fresh.length, kept: entries.length - fresh.length);
 }
 

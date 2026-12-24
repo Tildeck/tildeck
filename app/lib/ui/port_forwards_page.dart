@@ -8,10 +8,16 @@ import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
+import 'editor_panel.dart';
+import 'forward_editor.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart';
+import 'item_selection.dart';
 import 'terminal_panel.dart' show connectProblemText;
 import 'undo.dart';
+
+export 'forward_editor.dart' show showForwardEditor;
 
 String forwardProblemText(AppLocalizations t, PortForwardEntry rule, ForwardProblem problem, ConnectException? cause) =>
     switch (problem) {
@@ -44,86 +50,231 @@ String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManag
 
 typedef ConnectRule = RuleConnect Function(BuildContext context, HostEntry host);
 
-/// Port forwarding rules: start and stop them, add, edit, delete. A running
-/// rule keeps its own connection to its host.
-class PortForwardsPage extends StatelessWidget {
+class PortForwardsPage extends StatefulWidget {
   const PortForwardsPage({super.key, required this.vault, required this.manager, required this.connect});
 
   final Vault vault;
   final ForwardManager manager;
-
-  /// Opens an authenticated connection to a saved host (asking for its
-  /// password or host key when needed).
   final ConnectRule connect;
+
+  @override
+  State<PortForwardsPage> createState() => _PortForwardsPageState();
+}
+
+class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection, EditorPanel {
+  final _doubleClick = DoubleClick();
+
+  Vault get _vault => widget.vault;
+  ForwardManager get _manager => widget.manager;
+
+  @override
+  List<String> get shownIds => [for (final rule in _vault.forwards) rule.id];
+
+  List<PortForwardEntry> get _selectedRules => [
+    for (final rule in _vault.forwards)
+      if (selected.contains(rule.id)) rule,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    reopenUnfinished<PortForwardEntry>(
+      _vault,
+      (id) =>
+          ({onDone, guard}) => ForwardEditorPage(vault: _vault, id: id, onDone: onDone, guard: guard),
+    );
+  }
+
+  HostEntry? _hostOf(PortForwardEntry rule) => switch (_vault.entry<HostEntry>(rule.hostId)) {
+    final host? when host.isSsh => host,
+    _ => null,
+  };
+
+  void _add() {
+    final (id, editor) = forwardEditor(_vault);
+    openEditor(id, editor);
+  }
+
+  void _duplicate(PortForwardEntry rule) {
+    final (id, editor) = forwardEditor(_vault, rule: rule, copyName: AppLocalizations.of(context).copyName(rule.name));
+    openEditor(id, editor);
+  }
+
+  Future<void> _edit(PortForwardEntry rule) async {
+    final app = Navigator.of(context).context;
+    final (id, editor) = forwardEditor(_vault, rule: rule);
+    await openEditor(id, editor);
+    await _vault.whenUnlocked();
+    final saved = _vault.entry<PortForwardEntry>(id);
+    if (saved == null || _worksTheSame(saved, rule)) return;
+    final host = _hostOf(saved);
+    if (host == null) return _manager.stop(id);
+    if (!app.mounted) return;
+    await _manager.restart(saved, connect: saved.hostId == rule.hostId ? null : widget.connect(app, host));
+  }
+
+  static bool _worksTheSame(PortForwardEntry a, PortForwardEntry b) =>
+      a.hostId == b.hostId &&
+      a.kind == b.kind &&
+      a.bindHost == b.bindHost &&
+      a.bindPort == b.bindPort &&
+      a.destHost == b.destHost &&
+      a.destPort == b.destPort;
+
+  void _toggle(PortForwardEntry rule) {
+    if (_manager.isOn(rule.id)) {
+      _manager.stop(rule.id);
+    } else if (_hostOf(rule) case final host?) {
+      _manager.start(rule, widget.connect(context, host));
+    }
+  }
+
+  Future<void> _start(List<PortForwardEntry> rules) async {
+    clearSelection();
+    for (final rule in rules) {
+      final host = _hostOf(rule);
+      if (host == null || !mounted) continue;
+      await _manager.start(rule, widget.connect(context, host));
+    }
+  }
+
+  Future<void> _stop(List<PortForwardEntry> rules) async {
+    clearSelection();
+    await Future.wait([for (final rule in rules) _manager.stop(rule.id)]);
+  }
+
+  Future<void> _delete(List<PortForwardEntry> rules) async {
+    if (rules.isEmpty) return;
+    final t = AppLocalizations.of(context);
+    final show = undoOf(context);
+    final takeBack = await changeForNow(_vault, deleting: rules);
+    if (mounted) clearSelection();
+    show(rules.length == 1 ? t.forwardDeleted(rules.single.name) : t.forwardsDeleted(rules.length), takeBack);
+    await Future.wait([for (final rule in rules) _manager.stop(rule.id)]);
+  }
+
+  @override
+  void deleteSelected() => _delete(_selectedRules);
+
+  PreferredSizeWidget _bar(AppLocalizations t, {required bool noHost}) {
+    if (!selecting) {
+      return AppBar(
+        title: Text(t.forwardsTitle),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: HeaderAddButton(
+              key: const ValueKey('addForward'),
+              label: t.addForward,
+              onPressed: noHost ? null : _add,
+            ),
+          ),
+        ],
+      );
+    }
+    final rules = _selectedRules;
+    return selectionAppBar([
+      if (rules.any((rule) => !_manager.isOn(rule.id) && _hostOf(rule) != null))
+        SelectionAction('startSelected', Icons.play_arrow_rounded, t.startForward, () => _start(rules)),
+      if (rules.any((rule) => _manager.isOn(rule.id)))
+        SelectionAction('stopSelected', Icons.stop_rounded, t.stopForward, () => _stop(rules)),
+      SelectionAction('deleteSelected', Icons.delete_outline_rounded, t.deleteAction, deleteSelected, danger: true),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([vault, manager]),
+      listenable: Listenable.merge([_vault, _manager]),
       builder: (context, _) {
-        final noHost = !vault.hosts.any((h) => h.isSsh);
-        final rules = vault.forwards;
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(t.forwardsTitle),
-            actions: [
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 12),
-                child: HeaderAddButton(
-                  key: const ValueKey('addForward'),
-                  label: t.addForward,
-                  onPressed: noHost ? null : () => showForwardEditor(context, vault),
-                ),
-              ),
-            ],
+        forgetMissing((id) => _vault.entry<PortForwardEntry>(id) != null);
+        final noHost = !_vault.hosts.any((h) => h.isSsh);
+        final rules = _vault.forwards;
+        return endsSelectionFirst(
+          besideEditor(
+            Scaffold(
+              appBar: _bar(t, noHost: noHost),
+              body: rules.isEmpty
+                  ? EmptyPage(
+                      text: noHost ? t.forwardsNeedHost : t.noForwardsYet,
+                      action: noHost
+                          ? FilledButton.icon(
+                              key: const ValueKey('forwardsAddHost'),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(t.addHost),
+                              onPressed: () => showNewHostEditor(context, _vault),
+                            )
+                          : null,
+                    )
+                  : ListView.separated(
+                      padding: listPadding(context),
+                      itemCount: rules.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) => _card(t, rules[i]),
+                    ),
+            ),
           ),
-          body: rules.isEmpty
-              ? EmptyPage(
-                  text: noHost ? t.forwardsNeedHost : t.noForwardsYet,
-                  action: noHost
-                      ? FilledButton.icon(
-                          key: const ValueKey('forwardsAddHost'),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: Text(t.addHost),
-                          onPressed: () => showNewHostEditor(context, vault),
-                        )
-                      : null,
-                )
-              : ListView.separated(
-                  padding: listPadding(context),
-                  itemCount: rules.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) =>
-                      _RuleCard(rule: rules[i], vault: vault, manager: manager, connect: connect),
-                ),
         );
       },
     );
   }
+
+  Widget _card(AppLocalizations t, PortForwardEntry rule) => _RuleCard(
+    rule: rule,
+    vault: _vault,
+    manager: _manager,
+    selected: selected.contains(rule.id),
+    open: idInPanel == rule.id,
+    onToggle: () => _toggle(rule),
+    onTap: () {
+      if (!tapSelects(rule.id) && _doubleClick.completes(rule.id)) _toggle(rule);
+    },
+    onLongPress: () => toggleSelected(rule.id),
+    menu: PopupMenuButton<VoidCallback>(
+      key: ValueKey('forwardMenu-${rule.name}'),
+      tooltip: t.moreActions,
+      onSelected: (run) => run(),
+      itemBuilder: (_) => [
+        PopupMenuItem(key: const ValueKey('editForward'), value: () => _edit(rule), child: Text(t.editAction)),
+        PopupMenuItem(
+          key: const ValueKey('selectItem'),
+          value: () => toggleSelected(rule.id),
+          child: Text(t.selectAction),
+        ),
+        PopupMenuItem(
+          key: const ValueKey('duplicateForward'),
+          value: () => _duplicate(rule),
+          child: Text(t.duplicateAction),
+        ),
+        PopupMenuItem(value: () => _delete([rule]), child: Text(t.deleteAction)),
+      ],
+    ),
+  );
 }
 
 class _RuleCard extends StatelessWidget {
-  const _RuleCard({required this.rule, required this.vault, required this.manager, required this.connect});
+  const _RuleCard({
+    required this.rule,
+    required this.vault,
+    required this.manager,
+    required this.selected,
+    required this.open,
+    required this.onToggle,
+    required this.onTap,
+    required this.onLongPress,
+    required this.menu,
+  });
 
   final PortForwardEntry rule;
   final Vault vault;
   final ForwardManager manager;
-  final ConnectRule connect;
-
-  Future<void> _edit(BuildContext context, {bool copy = false}) async {
-    final saved = await showForwardEditor(context, vault, rule: rule, copy: copy);
-    if (saved == null || copy || !context.mounted) return;
-    final host = vault.entry<HostEntry>(saved.hostId);
-    final sameHost = saved.hostId == rule.hostId;
-    await manager.restart(saved, connect: sameHost || host == null ? null : connect(context, host));
-  }
-
-  Future<void> _delete(BuildContext context) async {
-    final deleted = deleteWithUndo(context, vault, rule, AppLocalizations.of(context).forwardDeleted(rule.name));
-    await manager.stop(rule.id);
-    await deleted;
-  }
+  final bool selected;
+  final bool open;
+  final VoidCallback onToggle;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final Widget menu;
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +284,6 @@ class _RuleCard extends StatelessWidget {
     final active = manager.active(rule.id);
     final on = manager.isOn(rule.id);
     final usable = host != null && host.isSsh;
-    void toggle() => on ? manager.stop(rule.id) : manager.start(rule, connect(context, host!));
     final offBecauseOfHost = !on && manager.problemOf(rule.id) == null && host != null && !host.isSsh;
     final status = offBecauseOfHost ? t.forwardNeedsSsh : forwardStatusText(t, rule, manager);
     final kindLabel = switch (rule.kind) {
@@ -145,20 +295,31 @@ class _RuleCard extends StatelessWidget {
       key: ValueKey('forward-${rule.name}'),
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      color: selected ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised) : null,
+      shape: selected || open
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: c.brand, width: 1.5),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsetsDirectional.only(end: 4),
         child: Row(
           children: [
             Expanded(
               child: InkWell(
-                onDoubleTap: on || usable ? toggle : null,
+                onTap: onTap,
+                onLongPress: onLongPress,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 12),
                   child: Row(
                     children: [
                       Icon(
-                        Icons.swap_horiz_rounded,
-                        color: active != null
+                        selected ? Icons.check_circle_rounded : Icons.swap_horiz_rounded,
+                        key: selected ? const ValueKey('selectedItem') : null,
+                        color: selected
+                            ? c.brand
+                            : active != null
                             ? c.success
                             : on
                             ? c.brandBright
@@ -225,25 +386,9 @@ class _RuleCard extends StatelessWidget {
             Switch(
               key: ValueKey('forwardSwitch-${rule.name}'),
               value: on,
-              onChanged: on || usable ? (_) => toggle() : null,
+              onChanged: on || usable ? (_) => onToggle() : null,
             ),
-            PopupMenuButton<String>(
-              key: ValueKey('forwardMenu-${rule.name}'),
-              onSelected: (action) => switch (action) {
-                'edit' => _edit(context),
-                'duplicate' => _edit(context, copy: true),
-                _ => _delete(context),
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'edit', child: Text(t.editAction)),
-                PopupMenuItem(
-                  key: const ValueKey('duplicateForward'),
-                  value: 'duplicate',
-                  child: Text(t.duplicateAction),
-                ),
-                PopupMenuItem(value: 'delete', child: Text(t.deleteAction)),
-              ],
-            ),
+            menu,
           ],
         ),
       ),
@@ -254,222 +399,4 @@ class _RuleCard extends StatelessWidget {
 Uri forwardedPage(PortForwardEntry rule, int port) {
   const thisDevice = {'127.0.0.1', '0.0.0.0', '::1', '::', ''};
   return Uri(scheme: 'http', host: thisDevice.contains(rule.bindHost) ? 'localhost' : rule.bindHost, port: port);
-}
-
-Future<PortForwardEntry?> showForwardEditor(
-  BuildContext context,
-  Vault vault, {
-  PortForwardEntry? rule,
-  bool copy = false,
-}) => showDialog<PortForwardEntry>(
-  context: context,
-  builder: (_) => _ForwardEditor(vault: vault, rule: rule, copy: copy),
-);
-
-class _ForwardEditor extends StatefulWidget {
-  const _ForwardEditor({required this.vault, this.rule, required this.copy});
-
-  final Vault vault;
-  final PortForwardEntry? rule;
-  final bool copy;
-
-  @override
-  State<_ForwardEditor> createState() => _ForwardEditorState();
-}
-
-class _ForwardEditorState extends State<_ForwardEditor> {
-  final _form = GlobalKey<FormState>();
-  late final _hosts = widget.vault.hosts.where((h) => h.isSsh).toList();
-  late final _name = TextEditingController();
-  late final _bindHost = TextEditingController(text: widget.rule?.bindHost ?? '127.0.0.1');
-  late final _bindPort = TextEditingController(text: widget.rule == null ? '' : '${widget.rule!.bindPort}');
-  late final _destHost = TextEditingController(text: widget.rule?.destHost ?? 'localhost');
-  late final _destPort = TextEditingController(
-    text: widget.rule == null || widget.rule!.destPort == 0 ? '' : '${widget.rule!.destPort}',
-  );
-  late ForwardKind _kind = widget.rule?.kind ?? ForwardKind.local;
-  late String? _hostId = widget.rule == null
-      ? _hosts.firstOrNull?.id
-      : _hosts.where((h) => h.id == widget.rule!.hostId).firstOrNull?.id;
-  late var _autoStart = widget.rule?.autoStart ?? false;
-  var _named = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_named) return;
-    _named = true;
-    final name = widget.rule?.name ?? '';
-    _name.text = widget.copy ? AppLocalizations.of(context).copyName(name) : name;
-  }
-
-  @override
-  void dispose() {
-    for (final c in [_name, _bindHost, _bindPort, _destHost, _destPort]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
-    final edited = PortForwardEntry(
-      id: widget.copy ? widget.vault.newId() : widget.rule?.id ?? widget.vault.newId(),
-      name: _name.text.trim(),
-      hostId: _hostId!,
-      kind: _kind,
-      bindHost: _bindHost.text.trim(),
-      bindPort: int.parse(_bindPort.text.trim()),
-      destHost: _kind == ForwardKind.dynamic ? '' : _destHost.text.trim(),
-      destPort: _kind == ForwardKind.dynamic ? 0 : int.parse(_destPort.text.trim()),
-      autoStart: _autoStart,
-    );
-    final rule = onLatest(widget.vault, edited, opened: widget.rule);
-    await widget.vault.put(rule);
-    if (mounted) Navigator.pop(context, rule);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
-    String? port(String? v) {
-      final n = int.tryParse((v ?? '').trim());
-      return n == null || n < 1 || n > 65535 ? t.portInvalid : null;
-    }
-
-    Widget ltr(
-      TextEditingController controller,
-      String label,
-      Key key, {
-      bool number = false,
-      String? Function(String?)? validator,
-    }) => TextFormField(
-      key: key,
-      controller: controller,
-      textDirection: TextDirection.ltr,
-      keyboardType: number ? TextInputType.number : TextInputType.url,
-      autocorrect: false,
-      validator: validator,
-      decoration: InputDecoration(labelText: label),
-    );
-
-    return AlertDialog(
-      title: Text(widget.rule == null || widget.copy ? t.addForward : t.editForward),
-      content: SizedBox(
-        width: 520,
-        child: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  key: const ValueKey('forwardName'),
-                  controller: _name,
-                  autofocus: true,
-                  validator: required,
-                  decoration: InputDecoration(labelText: t.forwardNameLabel, hintText: t.forwardNameHint),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('forwardHost'),
-                  initialValue: _hostId,
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: t.forwardHostLabel),
-                  validator: (v) => v == null ? t.fieldRequired : null,
-                  items: [for (final h in _hosts) DropdownMenuItem(value: h.id, child: Text(h.name))],
-                  onChanged: (v) => setState(() => _hostId = v),
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<ForwardKind>(
-                  key: const ValueKey('forwardKind'),
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(value: ForwardKind.local, label: Text(t.forwardLocal)),
-                    ButtonSegment(value: ForwardKind.remote, label: Text(t.forwardRemote)),
-                    ButtonSegment(value: ForwardKind.dynamic, label: Text(t.forwardDynamic)),
-                  ],
-                  selected: {_kind},
-                  onSelectionChanged: (s) => setState(() => _kind = s.first),
-                ),
-                const SizedBox(height: 6),
-                Text(switch (_kind) {
-                  ForwardKind.local => t.forwardLocalHelp,
-                  ForwardKind.remote => t.forwardRemoteHelp,
-                  ForwardKind.dynamic => t.forwardDynamicHelp,
-                }, style: TextStyle(color: context.colors.muted, fontSize: 13, height: 1.4)),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: ltr(
-                        _bindHost,
-                        _kind == ForwardKind.remote ? t.forwardServerAddress : t.forwardListenAddress,
-                        const ValueKey('forwardBindHost'),
-                        validator: required,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: ltr(
-                        _bindPort,
-                        t.portLabel,
-                        const ValueKey('forwardBindPort'),
-                        number: true,
-                        validator: port,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_kind != ForwardKind.dynamic) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: ltr(
-                          _destHost,
-                          t.forwardDestination,
-                          const ValueKey('forwardDestHost'),
-                          validator: required,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: ltr(
-                          _destPort,
-                          t.portLabel,
-                          const ValueKey('forwardDestPort'),
-                          number: true,
-                          validator: port,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 6),
-                SwitchListTile(
-                  key: const ValueKey('forwardAutoStart'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(t.forwardAutoStart),
-                  subtitle: Text(t.forwardAutoStartHelp, style: TextStyle(color: context.colors.muted, fontSize: 12.5)),
-                  value: _autoStart,
-                  onChanged: (v) => setState(() => _autoStart = v),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('saveForward'), onPressed: _save, child: Text(t.save)),
-      ],
-    );
-  }
 }

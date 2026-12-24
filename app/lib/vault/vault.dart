@@ -322,6 +322,7 @@ class Vault extends ChangeNotifier {
     _wrapBio = _protectedBio = null;
     _records.clear();
     _entries.clear();
+    _unfinished.clear();
     damaged.clear();
   }
 
@@ -756,6 +757,37 @@ class Vault extends ChangeNotifier {
     notifyListeners();
     await _save();
   }
+
+  Future<void> putAllOrNone(Iterable<VaultEntry> entries) async {
+    final ids = {for (final entry in entries) entry.id};
+    final before = {for (final id in ids) id: (record: _records[id], entry: _entries[id])};
+    final writing = putAll(entries);
+    final staged = {for (final id in ids) id: _records[id]};
+    try {
+      await writing;
+    } on FileSystemException {
+      for (final MapEntry(key: id, value: (:record, :entry)) in before.entries) {
+        if (!identical(_records[id], staged[id])) continue;
+        record == null ? _records.remove(id) : _records[id] = record;
+        _entries.remove(id);
+        if (entry != null && status == VaultStatus.unlocked) _entries[id] = entry;
+      }
+      notifyListeners();
+      _save().ignore();
+      rethrow;
+    }
+  }
+
+  final _unfinished = <String, StoredRecord>{};
+
+  void keepUnfinished(VaultEntry draft) => _unfinished[draft.id] = _sealEntry(draft, 1);
+
+  void forgetUnfinished(String id) => _unfinished.remove(id);
+
+  Iterable<E> unfinished<E extends VaultEntry>() => [
+    if (status == VaultStatus.unlocked)
+      for (final record in _unfinished.values) _entryOf(record.id, _decrypt(record)),
+  ].whereType<E>();
 
   String get _now => _clock().toUtc().toIso8601String();
 

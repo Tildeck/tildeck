@@ -1109,8 +1109,6 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<void> openSideBySide(List<HostEntry> hosts) => _openTogether(hosts, _targetOf);
-
   Future<void> _openTogether(
     List<HostEntry> hosts,
     Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
@@ -1954,6 +1952,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onFiles: _openHostFiles,
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
+      onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

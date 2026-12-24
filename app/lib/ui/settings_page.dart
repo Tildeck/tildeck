@@ -522,6 +522,17 @@ class _GeneralSettings extends StatelessWidget {
               ),
           ],
         ),
+        if (isDesktopLayout(context)) ...[
+          _Label(t.settingsHostList),
+          SwitchListTile(
+            key: const ValueKey('connectOnDoubleClick'),
+            contentPadding: EdgeInsets.zero,
+            value: draft.prefs.connectOnDoubleClick ?? false,
+            onChanged: (v) => draft.setPrefs(draft.prefs.copyWith(connectOnDoubleClick: v)),
+            title: Text(t.connectOnDoubleClick, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.connectOnDoubleClickHelp, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+          ),
+        ],
       ],
     );
   }

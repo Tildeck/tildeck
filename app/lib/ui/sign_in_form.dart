@@ -148,11 +148,7 @@ class _SignInFormState extends State<_SignInForm> {
         _asksHow
             ? LoginDetails(
                 username: username,
-                password: key != null
-                    ? null
-                    : _asksPassword
-                    ? _password.text
-                    : identity?.password,
+                password: _asksPassword ? _password.text : identity?.password,
                 privateKey: key?.privateKey,
                 passphrase: passphrase,
                 certificate: key?.certificate,
