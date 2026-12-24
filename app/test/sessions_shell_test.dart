@@ -560,14 +560,11 @@ void main() {
     await type(shell, 'a1');
     expect((alpha.typed, beta.typed), ('a1', 'b1'));
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.slash);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.slash);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.tap('openPalette');
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await shell.settle();
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await shell.settle();
+    expect(find.byType(Dialog), findsNothing);
     await type(shell, 'a2');
     expect(alpha.typed, 'a1a2');
 
@@ -593,7 +590,9 @@ void main() {
       ([ctrl, shift], LogicalKeyboardKey.keyS),
       ([ctrl], LogicalKeyboardKey.tab),
       ([ctrl, shift], LogicalKeyboardKey.tab),
-      ([ctrl], LogicalKeyboardKey.slash),
+      ([ctrl], LogicalKeyboardKey.comma),
+      ([ctrl, shift], LogicalKeyboardKey.keyJ),
+      ([ctrl, shift], LogicalKeyboardKey.keyB),
       ([ctrl, LogicalKeyboardKey.altLeft], LogicalKeyboardKey.digit1),
       ([ctrl, shift], LogicalKeyboardKey.keyW),
     ]) {
@@ -612,6 +611,33 @@ void main() {
       expect(alpha.typed, before, reason: '$key');
       Navigator.of(tester.element(find.byType(TerminalPanel, skipOffstage: false))).popUntil((route) => route.isFirst);
       await shell.settle();
+    }
+  });
+
+  testWidgets('the keys of the shell and of other programs reach it', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    final alpha = shell.connector.last('alpha.test');
+    const ctrl = LogicalKeyboardKey.controlLeft, alt = LogicalKeyboardKey.altLeft;
+    for (final (held, key, sent) in [
+      ([ctrl], LogicalKeyboardKey.slash, '\x1f'),
+      ([ctrl], LogicalKeyboardKey.keyK, '\x0b'),
+      ([ctrl], LogicalKeyboardKey.keyL, '\x0c'),
+      ([ctrl], LogicalKeyboardKey.keyR, '\x12'),
+      ([ctrl], LogicalKeyboardKey.keyW, '\x17'),
+      ([alt], LogicalKeyboardKey.keyB, '\x1bb'),
+      ([ctrl, alt], LogicalKeyboardKey.arrowLeft, '\x1b[1;7D'),
+    ]) {
+      final before = alpha.typed;
+      for (final modifier in held) {
+        await tester.sendKeyDownEvent(modifier);
+      }
+      await tester.sendKeyEvent(key);
+      for (final modifier in held) {
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await shell.settle();
+      expect(alpha.typed.substring(before.length), sent, reason: '$held $key');
     }
   });
 

@@ -30,11 +30,36 @@ import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'key_bar_editor.dart';
 import 'password_pages.dart';
+import 'shortcut_settings.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
 enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
+
+String settingsTitle(AppLocalizations t, SettingsCategory category) => switch (category) {
+  SettingsCategory.general => t.settingsGeneral,
+  SettingsCategory.terminal => t.settingsTerminal,
+  SettingsCategory.files => t.filesTitle,
+  SettingsCategory.security => t.settingsSecurity,
+  SettingsCategory.password => t.navMasterPassword,
+  SettingsCategory.account => t.settingsAccount,
+  SettingsCategory.backup => t.settingsBackup,
+  SettingsCategory.shortcuts => t.keyboardShortcuts,
+  SettingsCategory.about => t.settingsAbout,
+};
+
+IconData settingsIcon(SettingsCategory category) => switch (category) {
+  SettingsCategory.general => Icons.tune_rounded,
+  SettingsCategory.terminal => Icons.terminal_rounded,
+  SettingsCategory.files => Icons.folder_outlined,
+  SettingsCategory.security => Icons.shield_outlined,
+  SettingsCategory.password => Icons.password_rounded,
+  SettingsCategory.account => Icons.cloud_sync_outlined,
+  SettingsCategory.backup => Icons.save_alt_rounded,
+  SettingsCategory.shortcuts => Icons.keyboard_outlined,
+  SettingsCategory.about => Icons.info_outline_rounded,
+};
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -68,10 +93,10 @@ class SettingsPage extends StatefulWidget {
   final bool? mobileOptions;
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  State<SettingsPage> createState() => SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class SettingsPageState extends State<SettingsPage> {
   late final _draft = SettingsDraft(widget.vault, widget.settings);
   late SettingsCategory _category = widget.initial;
 
@@ -83,29 +108,12 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
-  String _title(AppLocalizations t, SettingsCategory c) => switch (c) {
-    SettingsCategory.general => t.settingsGeneral,
-    SettingsCategory.terminal => t.settingsTerminal,
-    SettingsCategory.files => t.filesTitle,
-    SettingsCategory.security => t.settingsSecurity,
-    SettingsCategory.password => t.navMasterPassword,
-    SettingsCategory.account => t.settingsAccount,
-    SettingsCategory.backup => t.settingsBackup,
-    SettingsCategory.shortcuts => t.keyboardShortcuts,
-    SettingsCategory.about => t.settingsAbout,
-  };
+  void open(SettingsCategory category) => isDesktopLayout(context) ? _choose(category) : _push(category);
 
-  IconData _icon(SettingsCategory c) => switch (c) {
-    SettingsCategory.general => Icons.tune_rounded,
-    SettingsCategory.terminal => Icons.terminal_rounded,
-    SettingsCategory.files => Icons.folder_outlined,
-    SettingsCategory.security => Icons.shield_outlined,
-    SettingsCategory.password => Icons.password_rounded,
-    SettingsCategory.account => Icons.cloud_sync_outlined,
-    SettingsCategory.backup => Icons.save_alt_rounded,
-    SettingsCategory.shortcuts => Icons.keyboard_outlined,
-    SettingsCategory.about => Icons.info_outline_rounded,
-  };
+  void _choose(SettingsCategory category) => setState(() => _category = category);
+
+  void _push(SettingsCategory category) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _content(category)));
 
   Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
     SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
@@ -127,22 +135,22 @@ class _SettingsPageState extends State<SettingsPage> {
   /// What a group shows: its settings, or the page of an action.
   Widget _content(SettingsCategory c) => switch (c) {
     SettingsCategory.general => _SettingsForm(
-      title: _title(AppLocalizations.of(context), c),
+      title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => _GeneralSettings(draft: _draft),
     ),
     SettingsCategory.terminal => _SettingsForm(
-      title: _title(AppLocalizations.of(context), c),
+      title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => _TerminalSettings(draft: _draft, commands: widget.commands, touch: _mobileOptions),
     ),
     SettingsCategory.files => _SettingsForm(
-      title: _title(AppLocalizations.of(context), c),
+      title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => FileSettings(device: _draft.device, onChanged: _draft.setDevice),
     ),
     SettingsCategory.security => _SettingsForm(
-      title: _title(AppLocalizations.of(context), c),
+      title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => _SecuritySettings(
         draft: _draft,
@@ -152,14 +160,14 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     ),
     SettingsCategory.about => _SettingsForm(
-      title: _title(AppLocalizations.of(context), c),
+      title: settingsTitle(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => AboutSettings(draft: _draft),
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
     SettingsCategory.backup => Scaffold(
-      appBar: AppBar(title: Text(_title(AppLocalizations.of(context), c))),
+      appBar: AppBar(title: Text(settingsTitle(AppLocalizations.of(context), c))),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -171,11 +179,12 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     ),
-    SettingsCategory.shortcuts => Scaffold(
-      appBar: AppBar(title: Text(_title(AppLocalizations.of(context), c))),
-      body: const Align(
-        alignment: Alignment.topCenter,
-        child: Padding(padding: EdgeInsets.fromLTRB(28, 8, 28, 28), child: ShortcutsList()),
+    SettingsCategory.shortcuts => _SettingsForm(
+      title: settingsTitle(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => ShortcutSettings(
+        shortcuts: _draft.device.shortcuts,
+        onChanged: (shortcuts) => _draft.setDevice(_draft.device.copyWith(shortcuts: shortcuts)),
       ),
     ),
   };
@@ -220,9 +229,9 @@ class _SettingsPageState extends State<SettingsPage> {
                         selectedColor: c.ink,
                         selectedTileColor: c.brand.withValues(alpha: 0.14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: _leading(context, category, Icon(_icon(category), size: 20)),
-                        title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
-                        onTap: () => setState(() => _category = category),
+                        leading: _leading(context, category, Icon(settingsIcon(category), size: 20)),
+                        title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        onTap: () => _choose(category),
                       ),
                     ),
                 ],
@@ -240,21 +249,19 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _mobile(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    // Shortcuts need a keyboard: a phone has none to speak of.
-    final categories = SettingsCategory.values.where((c) => c != SettingsCategory.shortcuts);
     return Scaffold(
       appBar: AppBar(title: Text(t.settingsTitle)),
       bottomNavigationBar: SaveBar(draft: _draft),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          for (final category in categories)
+          for (final category in SettingsCategory.values)
             ListTile(
               key: ValueKey('settings-${category.name}'),
-              leading: _leading(context, category, Icon(_icon(category), color: c.brand)),
-              title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
+              leading: _leading(context, category, Icon(settingsIcon(category), color: c.brand)),
+              title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _content(category))),
+              onTap: () => _push(category),
             ),
         ],
       ),

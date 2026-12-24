@@ -17,11 +17,13 @@ import '../local/local_shell.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
+import '../settings/shortcuts.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
 import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
+import '../ssh/serial.dart' show serialSupported;
 import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
@@ -37,6 +39,7 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
+import 'app_commands.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
 import 'connect_host.dart';
@@ -45,6 +48,7 @@ import 'desktop_sidebar.dart';
 import 'drop_files.dart';
 import 'edit_failed_host.dart';
 import 'file_dialogs.dart';
+import 'file_texts.dart' show ltr;
 import 'files_page.dart';
 import 'history_page.dart';
 import 'host_key_dialog.dart';
@@ -61,6 +65,7 @@ import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
+import 'serial_dialog.dart';
 import 'server_picker.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
@@ -133,6 +138,7 @@ class _SessionsPageState extends State<SessionsPage> {
   final _strip = <StripTab>[];
   final _tabCount = ValueNotifier(0);
   SessionTab? _current;
+  final _lastUsed = <SessionTab>[];
   DeskSection _section = DeskSection.hosts;
 
   Set<TerminalTab> _broadcast = const {};
@@ -148,6 +154,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   PreferencesEntry _prefs = const PreferencesEntry();
   List<SnippetEntry> _snippets = const [];
+  final _settingsPage = GlobalKey<SettingsPageState>();
   bool _onTop = true;
   bool _confirming = false;
   bool _reporting = false;
@@ -180,6 +187,7 @@ class _SessionsPageState extends State<SessionsPage> {
     HardwareKeyboard.instance.addHandler(_onKey);
     _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
     widget.vault.addListener(_vaultChanged);
+    widget.settings.addListener(_settingsChanged);
     _forwards.addListener(_forwardsChanged);
     TransferCenter.instance.addListener(_reportConnections);
     _background.onDisconnectAll = _disconnectAll;
@@ -213,6 +221,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..onDisconnectAll = null
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
+    widget.settings.removeListener(_settingsChanged);
     widget.openedLink.removeListener(_fillFromLink);
     _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
@@ -249,6 +258,8 @@ class _SessionsPageState extends State<SessionsPage> {
     _readVault();
   });
 
+  void _settingsChanged() => setState(() {});
+
   Duration? _keepAlive() {
     final seconds = _prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds;
     return seconds == 0 ? null : Duration(seconds: seconds);
@@ -274,6 +285,8 @@ class _SessionsPageState extends State<SessionsPage> {
     _reportConnections();
   }
 
+  List<SessionTab> get _latestFirst => {..._lastUsed.reversed, ..._tabs}.toList();
+
   void _select(SessionTab? tab) => setState(() {
     _current = tab;
     if (tab is TerminalTab) _workspaceOf(tab)?.active = tab;
@@ -283,6 +296,11 @@ class _SessionsPageState extends State<SessionsPage> {
     _section = section;
     _current = null;
   });
+
+  void _showSettings(SettingsCategory category) {
+    _showSection(DeskSection.settings);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _settingsPage.currentState?.open(category));
+  }
 
   void _newConnection() {
     _showSection(DeskSection.hosts);
@@ -560,30 +578,9 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  static const _digits = [
-    PhysicalKeyboardKey.digit1,
-    PhysicalKeyboardKey.digit2,
-    PhysicalKeyboardKey.digit3,
-    PhysicalKeyboardKey.digit4,
-    PhysicalKeyboardKey.digit5,
-    PhysicalKeyboardKey.digit6,
-    PhysicalKeyboardKey.digit7,
-    PhysicalKeyboardKey.digit8,
-    PhysicalKeyboardKey.digit9,
-  ];
+  AppShortcuts get _shortcuts => widget.settings.value.shortcuts;
 
-  Map<ShortcutActivator, VoidCallback> get _keys => {
-    const SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true): _newConnection,
-    const SingleActivator(LogicalKeyboardKey.keyW, control: true, shift: true): () {
-      if (_current case final tab?) _close([tab]);
-    },
-    const SingleActivator(LogicalKeyboardKey.tab, control: true): () => _cycle(1),
-    const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): () => _cycle(-1),
-    const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): widget.vault.lock,
-    const SingleActivator(LogicalKeyboardKey.slash, control: true): () => showShortcuts(context),
-    const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true): _openPalette,
-    const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): _toggleSnippets,
-  };
+  String? _keysOf(AppCommand command) => _shortcuts.of(command).map(command.labelOf).firstOrNull;
 
   void _toggleSnippets() {
     final current = _current;
@@ -599,22 +596,103 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted || !_onTop || !widget.vault.isUnlocked) return false;
-    final action = _shortcutFor(event);
-    action?.call();
-    return action != null;
+    final command = _shortcuts.commandFor(event);
+    if (command == null || !_takesKey(event)) return false;
+    if (command == AppCommand.goToTab) {
+      _goToTab(AppCommand.digits.indexOf(event.logicalKey) + 1);
+    } else {
+      _actionOf(command)?.call();
+    }
+    return true;
   }
 
-  VoidCallback? _shortcutFor(KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    final altGr = keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight);
-    if (keyboard.isControlPressed && keyboard.isAltPressed && !keyboard.isShiftPressed && !altGr) {
-      final digit = _digits.indexOf(event.physicalKey);
-      return digit < 0 ? null : () => _goToTab(digit + 1);
-    }
-    for (final MapEntry(key: activator, value: action) in _keys.entries) {
-      if (activator.accepts(event, keyboard)) return action;
-    }
-    return null;
+  bool _takesKey(KeyEvent event) {
+    final command = _shortcuts.commandFor(event);
+    if (command == null || command.runsInTerminal) return false;
+    return !command.goesToProgramWhenIdle || _actionOf(command) != null;
+  }
+
+  VoidCallback? _actionOf(AppCommand command) {
+    final current = _current;
+    final terminal = current is TerminalTab ? current : null;
+    final session = terminal?.session;
+    final workspace = _shownWorkspace;
+    final desktop = isDesktopLayout(context);
+    return switch (command) {
+      AppCommand.commandPalette => _openPalette,
+      AppCommand.switchTab => _openSwitcher,
+      AppCommand.newConnection => _newConnection,
+      AppCommand.localTerminal => _shells.isEmpty ? null : () => _openLocal(_shells.first),
+      AppCommand.serialConnection => serialSupported ? _openSerial : null,
+      AppCommand.settings => () => _showSection(DeskSection.settings),
+      AppCommand.keyboardShortcuts => () => _showSettings(SettingsCategory.shortcuts),
+      AppCommand.lock => widget.vault.lock,
+      AppCommand.nextTab => _tabs.isEmpty ? null : () => _cycle(1),
+      AppCommand.previousTab => _tabs.isEmpty ? null : () => _cycle(-1),
+      AppCommand.goToTab => null,
+      AppCommand.closeTab => current == null ? null : () => _close([current]),
+      AppCommand.duplicateTab => terminal == null || !_canDuplicate(terminal) ? null : () => _duplicate(terminal),
+      AppCommand.renameTab => terminal == null ? null : () => _rename(terminal),
+      AppCommand.reconnect => current == null ? null : () => _reconnect(current),
+      AppCommand.files =>
+        session == null || !session.isSsh || session.state != SessionState.connected
+            ? null
+            : () => _openFilesOf(session),
+      AppCommand.splitBeside => _splitting(terminal, PaneSide.end),
+      AppCommand.splitBelow => _splitting(terminal, PaneSide.below),
+      AppCommand.paneLeft => _movingIn(workspace, PaneSide.start),
+      AppCommand.paneRight => _movingIn(workspace, PaneSide.end),
+      AppCommand.paneAbove => _movingIn(workspace, PaneSide.above),
+      AppCommand.paneBelow => _movingIn(workspace, PaneSide.below),
+      AppCommand.paneLarge => workspace == null ? null : () => _toggleLayout(workspace.active),
+      AppCommand.broadcast => switch (workspace) {
+        final workspace? => () => _toggleBroadcast(workspace),
+        null when _broadcast.isNotEmpty => () => setState(() => _typeTogether(const {})),
+        null => terminal == null || _terminals.length < 2 ? null : () => _chooseBroadcast(terminal),
+      },
+      AppCommand.saveWorkspace =>
+        workspace != null
+            ? () => _saveWorkspace(workspace)
+            : _terminals.any((tab) => _savableId(tab) != null)
+            ? _saveTabs
+            : null,
+      AppCommand.snippets => session == null ? null : _toggleSnippets,
+      AppCommand.commandHistory =>
+        session == null ? null : () => desktop ? _showSide(SidePanelView.commands) : _showCommands(session),
+      AppCommand.appearance => session == null ? null : () => _showAppearance(session),
+      _ => session == null ? null : () => session.panel?.run(command),
+    };
+  }
+
+  bool _canDuplicate(TerminalTab tab) => tab.session.target.protocol != ConnectionProtocol.serial;
+
+  VoidCallback? _splitting(TerminalTab? tab, PaneSide side) {
+    if (tab == null || !isDesktopLayout(context) || !_canDuplicate(tab)) return null;
+    if ((_workspaceOf(tab)?.panes.length ?? 1) >= PaneNode.most) return null;
+    return () async {
+      final added = await _duplicate(tab);
+      if (added != null && mounted && _tabs.contains(tab) && _tabs.contains(added)) _dropBeside(tab, side, added);
+    };
+  }
+
+  VoidCallback? _movingIn(WorkspaceTab? workspace, PaneSide leftIsStart) {
+    if (workspace == null) return null;
+    final mirrored = Directionality.of(context) == TextDirection.rtl;
+    final side = switch (leftIsStart) {
+      PaneSide.start when mirrored => PaneSide.end,
+      PaneSide.end when mirrored => PaneSide.start,
+      _ => leftIsStart,
+    };
+    return () {
+      final next = workspace.focusMode ? _listed(workspace, side) : workspace.root.neighbour(workspace.active, side);
+      if (next != null) _select(next);
+    };
+  }
+
+  TerminalTab? _listed(WorkspaceTab workspace, PaneSide side) {
+    if (side.axis == Axis.horizontal) return null;
+    final panes = workspace.panes;
+    return panes.elementAtOrNull(panes.indexOf(workspace.active) + (side.first ? -1 : 1));
   }
 
   Future<bool> _askHostKey({
@@ -814,10 +892,21 @@ class _SessionsPageState extends State<SessionsPage> {
     if (await editFailedHost(context, widget.vault, tab.session) && mounted) await _reconnect(tab);
   }
 
-  Future<void> _duplicate(TerminalTab tab) async {
+  Future<TerminalTab?> _duplicate(TerminalTab tab) async {
     final session = tab.session;
     final target = session.wasConnected ? session.target : await _freshTarget(tab);
-    if (target != null && mounted) _open(target, after: _tabs.contains(tab) ? tab : null);
+    if (target == null || !mounted) return null;
+    return _open(target, after: _tabs.contains(tab) ? tab : null);
+  }
+
+  late final _shells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
+
+  void _openLocal(LocalShell shell) =>
+      _open(ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell)));
+
+  Future<void> _openSerial() async {
+    final target = await askSerialPort(context);
+    if (target != null && mounted) _open(target);
   }
 
   late final _places = ServerPlaces(
@@ -1198,36 +1287,45 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
+  List<PaletteItem> get _tabItems {
+    final t = AppLocalizations.of(context);
+    return [
+      for (final tab in _latestFirst)
+        if (tab != _current)
+          PaletteItem(
+            icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
+            title: tab.titleIsAddress ? ltr(tab.title) : tab.title,
+            detail: switch ((_workspaceOf(tab)?.name, tab.program)) {
+              (null, null) => null,
+              (final workspace, final program) => [?workspace, if (program != null) ltr(program)].join('  '),
+            },
+            kind: t.paletteOpenTab,
+            target: PaletteTarget.server,
+            run: () => _select(tab),
+          ),
+    ];
+  }
+
+  void _openSwitcher() {
+    final t = AppLocalizations.of(context);
+    showCommandPalette(context, _tabItems, hint: t.shortcutSwitchTab, empty: t.paletteNoTabs);
+  }
+
   void _openPalette() {
     final t = AppLocalizations.of(context);
+    final current = _current;
+    final connected = current is TerminalTab && current.state == SessionState.connected ? current.session : null;
     showCommandPalette(context, [
-      for (final tab in _tabs)
-        PaletteItem(
-          icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
-          title: tab.title,
-          kind: t.paletteOpenTab,
-          run: () => _select(tab),
-        ),
+      ..._tabItems,
       for (final host in widget.vault.hosts)
         PaletteItem(
           icon: Icons.dns_outlined,
           title: host.name,
-          detail: host.label,
+          detail: ltr(host.label),
           kind: t.paletteConnect,
+          target: PaletteTarget.server,
           run: () => _connectHost(host),
         ),
-      if (isDesktopLayout(context))
-        for (final (section, icon, label) in [
-          (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
-          (DeskSection.keys, Icons.key_outlined, t.keysTitle),
-          (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-          (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-          (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-          (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-          (DeskSection.history, Icons.history_rounded, t.historyTitle),
-          (DeskSection.settings, Icons.settings_outlined, t.settingsTitle),
-        ])
-          PaletteItem(icon: icon, title: label, kind: t.paletteSection, run: () => _showSection(section)),
       for (final workspace in widget.vault.workspaces)
         PaletteItem(
           icon: Icons.dashboard_outlined,
@@ -1235,13 +1333,58 @@ class _SessionsPageState extends State<SessionsPage> {
           kind: t.paletteWorkspace,
           run: () => _openWorkspace(workspace),
         ),
-      PaletteItem(icon: Icons.lock_outline, title: t.lockNow, kind: t.paletteAction, run: widget.vault.lock),
-      PaletteItem(
-        icon: Icons.keyboard_outlined,
-        title: t.keyboardShortcuts,
-        kind: t.paletteAction,
-        run: () => showShortcuts(context),
-      ),
+      for (final command in AppCommand.values)
+        if (command != AppCommand.commandPalette)
+          if (_actionOf(command) case final run?)
+            PaletteItem(
+              icon: commandIcon(command),
+              title: commandLabel(t, command),
+              kind: t.paletteAction,
+              keys: _keysOf(command),
+              run: run,
+            ),
+      if (connected != null)
+        for (final snippet in _snippets)
+          PaletteItem(
+            icon: Icons.code_rounded,
+            title: snippet.name,
+            detail: ltr(linesOf(snippet.command).first),
+            kind: t.paletteRunSnippet,
+            target: PaletteTarget.snippet,
+            run: () => _useSnippet(connected, RunHere(snippet)),
+          ),
+      if (_shells.length > 1)
+        for (final shell in _shells)
+          PaletteItem(
+            icon: Icons.terminal_rounded,
+            title: localShellName(t, shell),
+            kind: t.localTerminal,
+            run: () => _openLocal(shell),
+          ),
+      for (final (section, icon, label) in [
+        (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
+        (DeskSection.keys, Icons.key_outlined, t.keysTitle),
+        (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
+        (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
+        (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
+        (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
+        (DeskSection.history, Icons.history_rounded, t.historyTitle),
+      ])
+        PaletteItem(
+          icon: icon,
+          title: label,
+          kind: t.paletteSection,
+          run: () =>
+              isDesktopLayout(context) || section == DeskSection.hosts ? _showSection(section) : _pushSection(section),
+        ),
+      for (final category in SettingsCategory.values)
+        if (category != SettingsCategory.shortcuts)
+          PaletteItem(
+            icon: settingsIcon(category),
+            title: settingsTitle(t, category),
+            kind: t.settingsTitle,
+            run: () => _showSettings(category),
+          ),
     ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
   }
 
@@ -1251,7 +1394,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final others = isDesktopLayout(context) ? _strip.length : _tabs.length;
     return [
       if (tab is! FilesTab) _TabAction.rename,
-      if (tab is TerminalTab && tab.session.target.protocol != ConnectionProtocol.serial) _TabAction.duplicate,
+      if (tab is TerminalTab && _canDuplicate(tab)) _TabAction.duplicate,
       if (tab is SessionTab) _TabAction.reconnect,
       if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
       if (tab is FilesTab) _TabAction.terminal,
@@ -1340,9 +1483,9 @@ class _SessionsPageState extends State<SessionsPage> {
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
       case _TabAction.find:
-        (tab as TerminalTab).session.panel?.find();
+        (tab as TerminalTab).session.panel?.run(AppCommand.find);
       case _TabAction.clear:
-        (tab as TerminalTab).session.panel?.clear();
+        (tab as TerminalTab).session.panel?.run(AppCommand.clear);
       case _TabAction.appearance:
         _showAppearance((tab as TerminalTab).session);
       case _TabAction.commands:
@@ -1511,7 +1654,8 @@ class _SessionsPageState extends State<SessionsPage> {
         snippets: _snippets,
         identities: widget.vault.identities,
         options: TerminalOptions.of(_prefs),
-        isAppShortcut: (event) => _shortcutFor(event) != null,
+        isAppShortcut: _takesKey,
+        shortcuts: _shortcuts,
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
         onAppearance: () => _showAppearance(session),
@@ -1578,8 +1722,15 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  void _noteUse() {
+    final open = _tabs;
+    _lastUsed.removeWhere((tab) => tab == _current || !open.contains(tab));
+    if (_current case final tab?) _lastUsed.add(tab);
+  }
+
   void _settle(Duration _) {
     if (!mounted) return;
+    _noteUse();
     final visible = _visible;
     for (final tab in _terminals) {
       tab.session.shown = visible.contains(tab);
@@ -1720,7 +1871,9 @@ class _SessionsPageState extends State<SessionsPage> {
             onLock: widget.vault.lock,
             onToggleLocale: widget.onToggleLocale,
             onToggleTheme: widget.onToggleTheme,
-            onShortcuts: () => showShortcuts(context),
+            onShortcuts: () => _showSettings(SettingsCategory.shortcuts),
+            onFind: _openPalette,
+            findKeys: _keysOf(AppCommand.commandPalette),
             otherLanguageName: _otherLanguageName(context),
           ),
           Expanded(
@@ -1782,6 +1935,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
     DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
     DeskSection.settings => SettingsPage(
+      key: _settingsPage,
       vault: widget.vault,
       settings: widget.settings,
       sync: widget.sync,

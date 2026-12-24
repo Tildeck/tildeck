@@ -11,6 +11,7 @@ import '../activity.dart';
 import '../local/local_shell.dart';
 import '../mosh/session.dart';
 import '../mosh/start.dart';
+import '../settings/shortcuts.dart' show AppCommand;
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -126,7 +127,7 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  ({void Function() focus, void Function() find, void Function() clear})? panel;
+  ({void Function() focus, void Function(AppCommand command) run})? panel;
 
   void _ran(String command) {
     commands

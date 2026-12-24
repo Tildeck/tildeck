@@ -16,18 +16,54 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'test_secrets.dart';
 
 void main() {
+  PaletteItem item(
+    String title, {
+    String? detail,
+    String kind = 'Connect',
+    PaletteTarget target = PaletteTarget.server,
+  }) => PaletteItem(icon: Icons.dns, title: title, detail: detail, kind: kind, target: target, run: () {});
+
+  List<String> found(List<PaletteItem> items, String query, {PaletteItem? typedAddress}) => [
+    for (final match in ranked(items, query, typedAddress: typedAddress)) match.title,
+  ];
+
   test('every word typed must match the name, the detail, or the kind', () {
-    final item = PaletteItem(
-      icon: Icons.dns,
-      title: 'Web 01',
-      detail: 'deploy@web-01.example.com',
-      kind: 'Connect',
-      run: () {},
-    );
-    expect(item.matches(''), isTrue);
-    expect(item.matches('web deploy'), isTrue);
-    expect(item.matches('WEB connect'), isTrue);
-    expect(item.matches('web staging'), isFalse);
+    final web = [item('Web 01', detail: 'deploy@web-01.example.com')];
+    for (final query in ['', 'web deploy', 'WEB connect', 'wb01', 'example.com']) {
+      expect(found(web, query), ['Web 01'], reason: query);
+    }
+    for (final query in ['web staging', 'dpl', '10bew']) {
+      expect(found(web, query), isEmpty, reason: query);
+    }
+  });
+
+  test('the closest name comes first, and letters that are only in order come last', () {
+    final items = [
+      item('My proxy database'),
+      item('Prod database'),
+      item('Prometheus'),
+      item('Prod'),
+      item('Reproduce', detail: 'ops@prod.example.com'),
+    ];
+    expect(found(items, 'prod'), ['Prod', 'Prod database', 'Reproduce', 'My proxy database']);
+    expect(found(items, 'pdb'), ['Prod database', 'My proxy database']);
+    expect(found(items, ''), hasLength(5));
+  });
+
+  test('a typed address comes after the saved servers that have it, and before everything else', () {
+    final typed = item('Connect to db.example.com');
+    final items = [
+      item('dump', detail: 'ssh db.example.com pg_dump', target: PaletteTarget.snippet),
+      item('Database', detail: 'postgres@db.example.com'),
+      item('Lock', target: PaletteTarget.command),
+    ];
+    expect(found(items, 'db.example.com', typedAddress: typed), ['Database', 'Connect to db.example.com', 'dump']);
+  });
+
+  test('a snippet is not found by scattered letters: Enter would run it', () {
+    final items = [item('Restart nginx', detail: 'systemctl restart nginx', target: PaletteTarget.snippet)];
+    expect(found(items, 'nginx'), ['Restart nginx']);
+    expect(found(items, 'rstng'), isEmpty);
   });
 
   testWidgets('Ctrl+Shift+P finds a host to connect to and a section to go to', (tester) async {
