@@ -57,10 +57,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Pasting several lines asks first when each would run as it arrives; it can be turned off in Settings, Terminal.
 - Files: two sides on the desktop, each showing this computer, an open server or a saved one, with copying between any two; the sides swap, one can be shown alone, and their widths are remembered.
 - Transfers belong to the app: they go on when the files close, another page opens or the vault locks, with speed, time left, pause, resume and retry; after a dropped connection a transfer goes on where it stopped.
-- When a copied file or folder has a name that is taken, Tildeck asks: replace, keep both or skip, once or for all the rest; folders merge.
+- When a copied file or folder has a name that is taken, Tildeck asks: replace, keep both or skip, once or, with several files, for all the rest; folders merge.
 - Files: a dropped connection says so and reconnects to the same folder; a first connection that fails can be tried again.
 - Files on this computer: drives and network paths, a typed path, hidden files, rename, delete and new folder; files dropped from Windows Explorer land in the folder they are dropped on.
-- On Android, whole folders upload, and files and folders download to the phone's Downloads, or into a folder chosen in Settings, Files or with Download to (on Android 9 and older, chosen at the first download); a finished download can be opened or shared.
+- On Android, whole folders upload, and files and folders download to the phone's Downloads, or into a folder chosen in Settings, Files or with Download to (on Android 9 and older, chosen at the first download); a finished download can be opened or shared, and Tildeck says so when it is no longer there.
 - Files: pictures and text open without saving them; the text editor has line numbers, syntax colours and search, and takes Latin-1 files and files up to 10 MB.
 - On the desktop, a server's file opens in its own program or a chosen one, remembered for its type, and each save goes back to the server.
 - Files: filter by typing, sort both ways and by type, select all, keys for everything on the desktop, recent and favorite folders for each server, free space, and owner and permissions in the list.
@@ -177,11 +177,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
-- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too; paused transfers stay paused.
+- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
 
 ### Fixed
 
-- Undo in the host and group editors takes back only what was typed there, and no longer what another device changed meanwhile.
+- Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
+- A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
 - When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.
 - On servers that cannot replace a file in one step, a save or an upload that fails puts the old file back instead of losing it.
 - A file that is replaced by a larger one while it is copied is copied again; one that only grew, such as a log, is still done.
