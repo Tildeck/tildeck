@@ -2676,7 +2676,18 @@
     }
   },
   "dropPastePaths": "Drop to type the paths",
-  "dropNeedsSsh": "Files can be dropped on SSH and local terminals.",
+  "terminalTakesNoFiles": "This terminal cannot take files. SSH and local terminals can.",
+  "attachFiles": "Attach files",
+  "uploadedTo": "Uploaded to {path}",
+  "@uploadedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "shareWhichTerminal": "Send to which terminal?",
+  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",

@@ -43,7 +43,7 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
-        other._pasteHere(text);
+        other.pasteHere(text);
       }
     };
   }
@@ -225,6 +225,8 @@ class TerminalSession extends ChangeNotifier {
   };
 
   TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
+
+  String? get reportedFolder => null;
 
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
@@ -598,9 +600,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput(input));
   }
 
-  void _pasteHere(String text) {
+  void pasteHere(String text) {
     if (state == SessionState.connected) _keyboard.pasteHere(text);
   }
+
+  bool get takesPaste =>
+      state == SessionState.connected && !atPasswordPrompt && (!_inFullScreen() || terminal.bracketedPasteMode);
 
   bool get runsPastedLines =>
       !terminal.bracketedPasteMode ||

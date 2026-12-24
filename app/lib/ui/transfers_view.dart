@@ -31,9 +31,10 @@ String _place(BuildContext context, Transfer transfer) =>
     transfer.toLabel.isEmpty ? AppLocalizations.of(context).thisComputer : transfer.toLabel;
 
 class ConflictAsker extends StatefulWidget {
-  const ConflictAsker({super.key, required this.center, required this.child});
+  const ConflictAsker({super.key, required this.center, this.about, required this.child});
 
   final TransferCenter center;
+  final bool Function(Transfer transfer)? about;
   final Widget child;
 
   @override
@@ -62,15 +63,18 @@ class _ConflictAskerState extends State<ConflictAsker> {
     super.dispose();
   }
 
+  Transfer? get _waiting =>
+      widget.center.transfers.where((t) => t.question != null && (widget.about?.call(t) ?? true)).firstOrNull;
+
   void _look() {
-    final transfer = widget.center.waitingForAnswer;
+    final transfer = _waiting;
     if (transfer == null || transfer.question == _asked) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _ask() async {
-    final transfer = widget.center.waitingForAnswer;
+    final transfer = _waiting;
     final question = transfer?.question;
     if (!mounted || question == null || question == _asked) return;
     if (!Visibility.of(context) || !(ModalRoute.of(context)?.isCurrent ?? true)) return;

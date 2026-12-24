@@ -23,6 +23,8 @@ mixin MemoryFiles on FileStore {
   final entries = <String, RemoteEntry>{'/': _entry('/', folder: true)};
   final contents = <String, Uint8List>{};
   final refuses = <String, FileProblem>{};
+  String? allRefusedUnder;
+  final madeWith = <String, int?>{};
   var online = true;
   var writeOnly = false;
   var homeFolder = '/home/deploy';
@@ -90,6 +92,9 @@ mixin MemoryFiles on FileStore {
     reached();
     _checkLine();
     if (refuses[path] case final problem?) throw FileProblemException(problem);
+    if (allRefusedUnder case final folder? when path.startsWith(folder)) {
+      throw const FileProblemException(FileProblem.denied);
+    }
   }
 
   void reached() {}
@@ -132,6 +137,7 @@ mixin MemoryFiles on FileStore {
   @override
   Future<void> createFolder(String path, {int? permissions}) async {
     _check(path);
+    madeWith[path] = permissions;
     addFolder(path);
   }
 
@@ -339,6 +345,9 @@ class FakeServer extends SftpStore with MemoryFiles {
 
   @override
   Future<void> setPermissions(String path, int mode) async => modes[path] = mode;
+
+  @override
+  Future<void> setFolderPermissions(String path, int permissions) async => modes[path] = permissions;
 }
 
 class FakeServerBrowser extends FileBrowser {
