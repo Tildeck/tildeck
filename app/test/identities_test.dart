@@ -95,7 +95,9 @@ void main() {
     expect((target.username, target.password == ownPassword), ('me', true));
   });
 
-  testWidgets('identities are added in their page, and one in use is not deleted', (tester) async {
+  testWidgets('identities are added in their page, and one in use is not deleted before its users are shown', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -121,7 +123,9 @@ void main() {
     // Deploy is the group's identity: it stays.
     await tester.tap(find.byKey(const ValueKey('deleteIdentity-Deploy')));
     await tester.pumpAndSettle();
-    expect(find.text('Hosts or groups use this identity. Choose another for them first.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('usedBy')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     expect(vault.identities.length, 3);
   });
 

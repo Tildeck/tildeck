@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'entry_users.dart';
 import 'item_card.dart';
 import 'keys_page.dart' show showKeyEditor, showKeyGenerator;
 
@@ -72,14 +73,14 @@ class IdentitiesPage extends StatelessWidget {
                         iconSize: 19,
                         color: c.muted,
                         icon: const Icon(Icons.delete_outline),
-                        onPressed: () {
-                          if (vault.hosts.any((h) => h.identityId == identity.id) ||
-                              vault.groups.any((g) => g.identityId == identity.id)) {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.identityInUse)));
-                            return;
-                          }
-                          vault.delete(identity.id);
-                        },
+                        onPressed: () => deleteUsedEntry(
+                          context,
+                          vault,
+                          identity,
+                          name: identity.name,
+                          users: EntryUsers.ofIdentity(vault, identity.id),
+                          consequence: t.deleteUsedIdentity,
+                        ),
                       ),
                     ),
                 ],

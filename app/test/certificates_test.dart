@@ -20,8 +20,11 @@ void main() {
     expect(c.validBefore, DateTime.utc(2030));
     expect(c.expiredAt(DateTime.utc(2029)), isFalse);
     expect(c.expiredAt(DateTime.utc(2031)), isTrue);
-    expect(certificateMatches(c, pem), isTrue);
-    expect(certificateMatches(c, await generateKey(KeyKind.ed25519, crypto.sodium, 'other')), isFalse);
+    expect(certificateMatches(c, readKey(pem)!.publicKey), isTrue);
+    expect(
+      certificateMatches(c, readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'other'))!.publicKey),
+      isFalse,
+    );
   });
 
   test('forever is no end date, and any user is no principals', () async {

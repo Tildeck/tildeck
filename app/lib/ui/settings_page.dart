@@ -240,6 +240,8 @@ class SettingsDraft extends ChangeNotifier {
       a.scrollback == b.scrollback &&
       a.copyOnSelect == b.copyOnSelect &&
       a.autoReconnect == b.autoReconnect &&
+      a.keepAliveSeconds == b.keepAliveSeconds &&
+      a.saveCommands == b.saveCommands &&
       a.highlight == b.highlight &&
       listEquals(a.highlightErrors, b.highlightErrors) &&
       listEquals(a.highlightWarnings, b.highlightWarnings) &&

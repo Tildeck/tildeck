@@ -14,6 +14,7 @@ import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
+import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
@@ -142,7 +143,7 @@ class _SessionsPageState extends State<SessionsPage> {
   /// The section's page, in place of the hosts list.
   Widget _sectionPage() => switch (_section) {
     DeskSection.hosts => _hostsPage(desktop: true),
-    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor),
+    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
     DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
@@ -169,6 +170,7 @@ class _SessionsPageState extends State<SessionsPage> {
     onOpenForwards: desktop ? null : _openForwards,
     desktop: desktop,
     connectHost: _connectFor,
+    checkKey: _keyOpens,
     searchFocus: _hostSearch,
     onFiles: _showFiles,
   );
@@ -430,13 +432,22 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
     final target = await connectionTargetFor(context, widget.vault, host);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
-    return widget.connector.connect(
-      target,
-      promptHostKey: ({required target, required presented, required status, previous}) async => mounted
-          ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-          : false,
-    );
+    return widget.connector.connect(target, promptHostKey: _promptHostKey);
   }
+
+  Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
+    final target = await connectionTargetFor(context, widget.vault, host);
+    return target != null && await widget.connector.acceptsKey(target, promptHostKey: _promptHostKey);
+  }
+
+  Future<bool> _promptHostKey({
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async => mounted
+      ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
+      : false;
 
   void _openForwards() {
     Navigator.of(context).push(
@@ -492,16 +503,7 @@ class _SessionsPageState extends State<SessionsPage> {
       }
       if (!mounted) return;
     }
-    unawaited(
-      session.start(
-        widget.connector,
-        // The prompt arrives after network round trips; if the page is gone
-        // by then, the key is simply not trusted.
-        ({required target, required presented, required status, previous}) async => mounted
-            ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-            : false,
-      ),
-    );
+    unawaited(session.start(widget.connector, _promptHostKey));
   }
 
   /// Shows every terminal in a grid, or one again.

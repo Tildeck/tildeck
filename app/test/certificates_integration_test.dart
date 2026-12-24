@@ -85,7 +85,7 @@ void main() {
           expect(certificate.principals, [user]);
           expect(certificate.keyId, 'tildeck-integration');
           expect(certificate.validBefore!.isAfter(DateTime.now()), isTrue);
-          expect(certificateMatches(certificate, pem), isTrue);
+          expect(certificateMatches(certificate, info.publicKey), isTrue);
 
           expect(await problem(connect(key: pem)), ConnectProblem.authFailed, reason: 'the key alone is not trusted');
           final client = await connect(key: pem, certificate: line);
@@ -109,7 +109,7 @@ void main() {
 
       // Another key's certificate is not this key's.
       final other = await generateKey(KeyKind.ed25519, crypto.sodium, 'other');
-      expect(certificateMatches(readCertificate(otherUser)!, other), isFalse);
+      expect(certificateMatches(readCertificate(otherUser)!, readKey(other)!.publicKey), isFalse);
     });
   });
 }

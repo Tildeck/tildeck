@@ -7,6 +7,7 @@ import '../ssh/host_os.dart';
 import '../ssh/serial.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
+import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../ssh/file_browser.dart';
@@ -20,6 +21,7 @@ import 'host_folders.dart';
 import 'server_picker.dart';
 import 'identities_page.dart';
 import 'import_hosts.dart';
+import 'key_passphrase_dialog.dart';
 import 'keys_page.dart';
 import 'proxy_editor.dart';
 import 'snippets_page.dart';
@@ -93,8 +95,10 @@ Future<ConnectionTarget?> connectionTargetFor(BuildContext context, Vault vault,
       privateKey: target.privateKey,
       passphrase: target.passphrase,
       certificate: target.certificate,
+      hostId: target.hostId,
       jump: jump,
       proxy: target.proxy,
+      allowOldAlgorithms: target.allowOldAlgorithms,
     );
   }
   if (!context.mounted) return null;
@@ -131,13 +135,16 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
   } else {
     key = vault.entry<KeyEntry>(effective.keyId);
   }
+  if (!context.mounted) return null;
+  final passphrase = key == null ? null : await keyPassphraseFor(context, vault, key);
+  if (key != null && passphrase == null) return null;
   return ConnectionTarget(
     host: effective.host,
     port: effective.port,
     username: effective.username,
     password: password,
     privateKey: key?.privateKey,
-    passphrase: key?.passphrase,
+    passphrase: passphrase,
     certificate: key?.certificate,
     startupCommand: !host.isSsh
         ? null
@@ -146,13 +153,14 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     hostId: host.id,
     jump: jump,
     agentKeys: host.agentForwarding && host.isSsh
-        ? [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: k.passphrase)]
+        ? [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: KeyPassphrases.of(vault)[k])]
         : null,
     // Only the hop that connects directly uses it; the connector decides.
     proxy: vault.entry<ProxyEntry>(host.proxyId ?? group?.proxyId)?.config,
     protocol: host.protocol,
     terminalType: host.terminalType ?? defaultTerminalType,
     charset: host.charset,
+    allowOldAlgorithms: host.allowOldAlgorithms,
   );
 }
 
@@ -188,6 +196,7 @@ class HostsPage extends StatefulWidget {
     this.onOpenForwards,
     this.localShells,
     this.connectHost,
+    this.checkKey,
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
@@ -204,6 +213,7 @@ class HostsPage extends StatefulWidget {
 
   /// Connects to a saved host outside a session: installing a key on it.
   final HostConnect? connectHost;
+  final KeyCheck? checkKey;
 
   /// In the desktop layout: the hosts as a grid, edited in a side panel,
   /// and no buttons for what the sidebar has.
@@ -882,7 +892,8 @@ class _HostsPageState extends State<HostsPage> {
                               ? null
                               : () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
-                                    builder: (_) => KeysPage(vault: vault, connect: widget.connectHost),
+                                    builder: (_) =>
+                                        KeysPage(vault: vault, connect: widget.connectHost, check: widget.checkKey),
                                   ),
                                 ),
                         ),
@@ -1182,6 +1193,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
   late final _env = TextEditingController(text: formatEnv(widget.host?.env ?? const {}));
   late String? _jumpHostId = widget.host?.jumpHostId;
   late bool _agentForwarding = widget.host?.agentForwarding ?? false;
+  late bool _allowOldAlgorithms = widget.host?.allowOldAlgorithms ?? false;
   late String? _proxyId = widget.host?.proxyId;
   late String? _identityId = widget.host?.identityId;
   late String? _terminalType = widget.host?.terminalType;
@@ -1230,6 +1242,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
         charset: _charset,
         os: _os,
         tint: _tint,
+        allowOldAlgorithms: _ssh && _allowOldAlgorithms,
       ),
     );
     if (!mounted) return;
@@ -1544,6 +1557,18 @@ class _HostEditorPageState extends State<HostEditorPage> {
                           subtitle: Text(t.agentForwardingHelp, style: TextStyle(color: c.muted)),
                           value: _agentForwarding,
                           onChanged: (v) => setState(() => _agentForwarding = v),
+                        ),
+                      if (_ssh)
+                        SwitchListTile(
+                          key: const ValueKey('allowOldAlgorithms'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(t.allowOldAlgorithms),
+                          subtitle: Text(
+                            t.allowOldAlgorithmsHelp,
+                            style: TextStyle(color: _allowOldAlgorithms ? c.danger : c.muted),
+                          ),
+                          value: _allowOldAlgorithms,
+                          onChanged: (v) => setState(() => _allowOldAlgorithms = v),
                         ),
                     ],
                     FormSectionTitle(t.formSectionTerminal, key: const ValueKey('section-terminal')),

@@ -111,10 +111,55 @@
   "chooseKey": "Choose a key",
   "keysTitle": "Keys",
   "noKeysYet": "No keys yet.",
+  "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
+  "searchKeys": "Search keys",
+  "dropToImportKey": "Drop to import the key",
+  "keyDetailsTitle": "Key details",
+  "keyTypeLabel": "Type",
+  "keyCommentLabel": "Comment",
+  "publicKeyLabel": "Public key",
+  "usedByTitle": "Used by",
+  "usedByGroups": "Groups",
+  "usedByNothing": "No host, group or identity uses this key.",
+  "deleteUsedTitle": "Delete {name}?",
+  "@deleteUsedTitle": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "deleteUsedIntro": "It is still used by:",
+  "deleteUsedKey": "Without it they ask how to sign in at the next connection.",
+  "deleteUsedIdentity": "Without it they sign in with their own username and password or key.",
+  "keyPassphraseLabel": "Key passphrase",
+  "keyPassphraseTitle": "Passphrase for {name}",
+  "@keyPassphraseTitle": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "keyPassphraseNeeded": "This key is protected: enter its passphrase.",
+  "keyPassphraseWrong": "The passphrase does not open this key.",
+  "keyNotAKey": "This is not a private key. Paste the whole key, with its BEGIN and END lines.",
+  "keyIsPublic": "This is the public half of a key. Import the private key, the file without .pub.",
+  "keyUnsupported": "Tildeck cannot use this kind of key. Use Ed25519, ECDSA or RSA.",
+  "keyFileUnreadable": "{name} could not be read as a key: it is not a text file.",
+  "@keyFileUnreadable": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "keyFromClipboard": "Paste",
+  "clipboardEmpty": "The clipboard has no text. Copy the key first.",
+  "savePassphrase": "Save the passphrase in the vault",
+  "savePassphraseHelp": "Otherwise it is asked for when you connect, once each time the vault opens.",
+  "askPassphraseOnce": "Not asked again until the vault locks.",
+  "passphraseSaved": "Protected, and the passphrase is saved.",
+  "passphraseAsked": "Protected. The passphrase is asked for when you connect.",
+  "keyWithoutPassphrase": "No passphrase of its own: the vault protects it.",
+  "setKeyPassphrase": "Set a passphrase",
+  "changeKeyPassphrase": "Change the passphrase",
+  "removeKeyPassphrase": "Remove it",
+  "nextPassphrase": "New passphrase",
+  "repeatPassphrase": "Repeat the passphrase",
+  "passphrasesDiffer": "The passphrases do not match.",
+  "newKeyPassphrase": "Passphrase (optional)",
   "addKey": "Add key",
   "keyNameLabel": "Key name",
   "keyNameHint": "Laptop Ed25519",
-  "keyInUse": "This key is used by a saved host. Change those hosts first.",
   "save": "Save",
   "passwordFor": "Password for {target}",
   "@passwordFor": {
@@ -458,6 +503,8 @@
   },
   "agentForwarding": "Agent forwarding",
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
+  "allowOldAlgorithms": "Allow old algorithms",
+  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
   "proxyLabel": "Proxy",
   "noProxy": "No proxy",
   "addProxy": "New proxy",
@@ -474,27 +521,43 @@
   "importKey": "Import a key",
   "generateButton": "Generate",
   "keyEd25519Help": "Ed25519: short, fast, and accepted by every current server. The usual choice.",
-  "keyRsaHelp": "RSA 4096: for old servers that do not accept Ed25519. Takes a few seconds to make.",
+  "keyRsaHelp": "RSA: for old servers that do not accept Ed25519. A long key takes a few seconds to make.",
+  "keyEcdsaHelp": "ECDSA: for servers or rules that ask for a NIST curve.",
   "keyFromFile": "From a file",
   "keyUnreadable": "This is not a private key, or its passphrase is wrong.",
   "copyPublicKey": "Copy the public key",
   "publicKeyCopied": "Public key copied.",
   "installKey": "Install on a server",
-  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does. After that, the key can sign in there.",
+  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does, then checks that the key signs in.",
+  "installKeyNoHosts": "Save an SSH host first, then install the key on it.",
+  "installKeyPath": "File on the server (optional)",
+  "installKeyPathHelp": "Only if the server reads keys from another file.",
+  "installKeyAdding": "Adding the key to the server",
+  "installKeyChecking": "Signing in with the key to check it",
+  "installKeyWorks": "Installed. {host} accepted a sign-in with this key.",
+  "@installKeyWorks": {
+    "placeholders": { "host": { "type": "String" } }
+  },
+  "installKeyRefused": "The key was added on {host}, but signing in with it did not work. Check which file the server reads keys from (AuthorizedKeysFile) and that it allows key sign-in.",
+  "@installKeyRefused": {
+    "placeholders": { "host": { "type": "String" } }
+  },
+  "useKeyForHost": "Use it for this host",
+  "useKeyForHostHelp": "Tildeck can sign in to this host with the key from now on.",
+  "hostUsesGroupIdentity": "This host signs in as the identity {name} of its group. To use the key, choose it in that identity.",
+  "@hostUsesGroupIdentity": {
+    "placeholders": { "name": { "type": "String" } }
+  },
   "installKeyOn": "Server",
   "installKeyButton": "Install",
-  "keyInstalled": "Installed on {host}.",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "exportPassphrase": "Passphrase for the file (recommended)",
   "keyExported": "Saved to {path}.",
-  "@keyInstalled": {
-    "placeholders": {
-      "host": {
-        "type": "String"
-      }
-    }
+  "keyExportFailed": "The file could not be saved: {reason}",
+  "@keyExportFailed": {
+    "placeholders": { "reason": { "type": "String" } }
   },
   "@keyExported": {
     "placeholders": {
@@ -759,7 +822,6 @@
       }
     }
   },
-  "identityInUse": "Hosts or groups use this identity. Choose another for them first.",
   "loginPromptTitle": "The server asks to sign in",
   "loginPromptIntro": "Signing in as {who}. The server asked:",
   "@loginPromptIntro": {

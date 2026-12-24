@@ -479,6 +479,8 @@ class Vault extends ChangeNotifier {
 
   List<SnippetEntry> get snippets =>
       _of<SnippetEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<SnippetFolderEntry> get snippetFolders => _of<SnippetFolderEntry>().toList();
+  List<CommandHistoryEntry> get commandHistories => _of<CommandHistoryEntry>().toList();
   T? entry<T extends VaultEntry>(String? id) => id == null ? null : _entries[id] as T?;
 
   /// Adds or replaces an entry as a change for the server.
