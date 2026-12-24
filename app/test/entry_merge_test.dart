@@ -100,6 +100,79 @@ void main() {
       expect({'id-key', 'id-web', 'id-rule'}.intersection({for (final entry in merge.add) entry.id}), isEmpty);
     });
 
+    for (final (order, arranged) in [
+      ('before', (VaultEntry host, VaultEntry key) => [host, key]),
+      ('after', (VaultEntry host, VaultEntry key) => [key, host]),
+    ]) {
+      test('a host listed $order its new key keeps it when the account has that key under another id', () {
+        KeyEntry sameKey(String id) => KeyEntry(id: id, name: 'new', privateKey: 'material of new');
+        final mine = [rule, ...arranged(web(), key('new'))];
+        final first = merged(mine, [web(), key('old'), sameKey('id-by-hand'), rule]);
+        final host = first.add.whereType<HostEntry>().single;
+        expect(first.add.whereType<KeyEntry>(), isEmpty);
+        expect(host.keyId, 'id-by-hand');
+        expect(first.add.whereType<PortForwardEntry>().single.hostId, host.id);
+
+        final afterAnotherDevice = [web(), key('old'), sameKey('id-by-hand'), host];
+        final second = merged(mine, afterAnotherDevice);
+        expect(second.already, 2, reason: 'the first device brought the same host and key');
+        expect((second.add.single as PortForwardEntry).hostId, host.id);
+      });
+    }
+
+    test('a cloud group whose jump host is one of its own machines is the same one, or is brought whole', () {
+      List<VaultEntry> cloud({String jumpUser = 'ops'}) => [
+        const GroupEntry(id: 'id-group', name: 'Cloud', jumpHostId: 'id-jump'),
+        HostEntry(
+          id: 'id-jump',
+          name: 'jump',
+          group: 'Cloud',
+          host: 'jump.test',
+          username: jumpUser,
+          cloud: const CloudOrigin(
+            linkId: 'id-link',
+            provider: CloudProvider.hetzner,
+            machine: 'm',
+            idSeed: 'seed',
+            name: 'jump',
+            address: 'jump.test',
+          ),
+        ),
+        const CloudLinkEntry(
+          id: 'id-link',
+          provider: CloudProvider.hetzner,
+          groupId: 'id-group',
+          hostIdSeed: 'seed',
+          credentials: {},
+        ),
+      ];
+      expect(merged(cloud(), cloud()).add, isEmpty);
+      for (final mine in [cloud(jumpUser: 'root'), cloud(jumpUser: 'root').reversed.toList()]) {
+        final merge = merged(mine, cloud());
+        final group = merge.add.whereType<GroupEntry>().single, jump = merge.add.whereType<HostEntry>().single;
+        final link = merge.add.whereType<CloudLinkEntry>().single;
+        expect((group.name, jump.group), ('Cloud (2)', 'Cloud (2)'));
+        expect((group.jumpHostId, jump.cloud!.linkId, link.groupId), (jump.id, link.id, group.id));
+      }
+    });
+
+    test('what a newer version saved without a value does not make another entry of it', () {
+      HostEntry saved(Map<String, Object?> newer) =>
+          VaultEntry.fromJson('id-web', HostEntry.recordType, {...web().dataJson(), ...newer}) as HostEntry;
+      final unset = saved({'new_option': null, 'new_switch': false, 'new_list': <String>[], 'new_text': ''});
+      expect(merged([unset], [web()]).add, isEmpty);
+      expect(merged([web()], [unset]).add, isEmpty);
+      expect(
+        merged(
+          [
+            saved({'new_switch': true}),
+          ],
+          [unset],
+        ).add,
+        hasLength(1),
+      );
+    });
+
     test('nothing is added when nothing differs, however the entries refer to each other', () {
       final all = [
         rule,
@@ -145,15 +218,34 @@ void main() {
       );
     });
 
-    test('is the same one when its details are the same, or when it has none', () {
+    test('is the same one when its details are the same, or when it has none and no hosts', () {
       final same = merged(const [
         GroupEntry(id: 'mine', name: ' Production', username: 'admin'),
         GroupEntry(id: 'mine-web', name: 'Production/Web'),
-        HostEntry(id: 'host', name: 'db', group: 'Production/Web', host: 'db.test', username: ''),
+        HostEntry(id: 'host', name: 'db', group: 'Production', host: 'db.test', username: ''),
       ]);
       expect(same.already, 2);
-      expect((same.add.single as HostEntry).group, 'Production/Web');
+      expect((same.add.single as HostEntry).group, 'Production');
     });
+
+    for (final (what, own) in [
+      ('its hosts alone make it', const <GroupEntry>[]),
+      ('it has no details', const [GroupEntry(id: 'mine-web', name: 'Production/Web')]),
+    ]) {
+      test('is brought beside it when $what, so that its hosts take nothing from the account', () {
+        final merge = merged([
+          const GroupEntry(id: 'mine', name: 'Production', username: 'admin'),
+          ...own,
+          const HostEntry(id: 'host', name: 'db', group: 'Production/Web', host: 'db.test', username: ''),
+        ]);
+        expect(merge.already, 1);
+        expect(merge.add.whereType<HostEntry>().single.group, 'Production/Web (2)');
+        expect(
+          [for (final e in merge.add.whereType<GroupEntry>()) e.name],
+          [for (final _ in own) 'Production/Web (2)'],
+        );
+      });
+    }
 
     test('is brought beside it when only the hosts of the account make the group', () {
       final merge = mergeEntries(

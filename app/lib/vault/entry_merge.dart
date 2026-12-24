@@ -15,46 +15,84 @@ EntryMerge mergeEntries({
   required Iterable<VaultEntry> theirs,
   required Set<String> taken,
   required String Function() newId,
-}) {
-  final byPlace = {for (final e in theirs) ?_place(e is GroupEntry ? GroupEntry(id: e.id, name: e.name) : e): e.id};
-  final byContent = {for (final e in theirs) _content(e): e.id};
-  final theirGroups = groupPathsOf(theirs);
-  final newIds = <String, String>{};
-  var ids = <String, String>{};
-  var open = <VaultEntry>[];
-  Set<String> clashingGroups() => {
-    for (final e in open)
-      if (e is GroupEntry && e.hasSettings && theirGroups.contains(canonicalGroup(e.name))) canonicalGroup(e.name),
+}) => _Joining(mine, theirs, taken, newId).merge();
+
+class _Joining {
+  _Joining(this.mine, this.theirs, this.taken, this.newId);
+
+  final Iterable<VaultEntry> mine;
+  final Iterable<VaultEntry> theirs;
+  final Set<String> taken;
+  final String Function() newId;
+
+  late final _mineById = {for (final e in mine) e.id: e};
+  late final _mySettings = _settingsByGroup(mine);
+  late final _myHostGroups = groupPathsOf(mine.whereType<HostEntry>());
+
+  late final _theirSettings = _settingsByGroup(theirs);
+  late final _theirGroups = groupPathsOf(theirs);
+  late final _theirContent = {for (final e in theirs) e.id: _content(e)};
+  late final _theirIdByContent = {for (final MapEntry(key: id, value: content) in _theirContent.entries) content: id};
+  late final _theirIdByPlace = {
+    for (final e in theirs) ?_place(e is GroupEntry ? GroupEntry(id: e.id, name: e.name) : e): e.id,
   };
 
-  void dropWhatTheyHave() {
-    ids = {...newIds};
-    open = mine.toList();
-    int before;
+  final _broughtAs = <String, String>{};
+  var _ids = <String, String>{};
+
+  EntryMerge merge() {
+    int brought;
     do {
-      before = open.length;
-      final clashing = clashingGroups();
-      open.removeWhere((e) {
-        if (_groupsAbove(e).any(clashing.contains)) return false;
-        final same = byPlace[_place(e)] ?? byContent[_content(_referringTo(e, ids))];
-        if (same == null) return false;
-        ids[e.id] = same;
-        return true;
-      });
-    } while (open.length != before);
+      brought = _broughtAs.length;
+      _ids = {};
+      mine.forEach(_settle);
+    } while (_broughtAs.length != brought);
+
+    final add = mine.where((e) => _broughtAs.containsKey(e.id)).toList();
+    final names = numberedNames(
+      groupPathsOf(add).where(_standsBesideTheirs).toSet(),
+      taken: groupPathsOf(mine.followedBy(theirs)),
+    );
+    return EntryMerge([for (final e in add) _referringTo(regrouped(e, names), _ids)], mine.length - add.length);
   }
 
-  int renumbered;
-  do {
-    renumbered = newIds.length;
-    dropWhatTheyHave();
-    for (final e in open) {
-      if (taken.contains(e.id)) newIds.putIfAbsent(e.id, newId);
-    }
-  } while (newIds.length != renumbered);
+  void _settle(VaultEntry entry) {
+    final id = entry.id;
+    if (_ids.containsKey(id)) return;
+    _ids[id] = _broughtAs[id] ?? id;
+    if (_broughtAs.containsKey(id)) return;
+    _ids[id] = _sameThere(entry) ?? (_broughtAs[id] = taken.contains(id) ? newId() : id);
+  }
 
-  final names = numberedNames(clashingGroups(), taken: groupPathsOf(mine.followedBy(theirs)));
-  return EntryMerge([for (final e in open) _referringTo(regrouped(e, names), ids)], mine.length - open.length);
+  String? _sameThere(VaultEntry entry) {
+    if (_groupsAbove(entry).any(_standsBesideTheirs)) return null;
+    if (entry is GroupEntry && !entry.hasSettings && _standsBesideTheirs(canonicalGroup(entry.name))) return null;
+    if (_theirIdByPlace[_place(entry)] case final id?) return id;
+    final content = _content(entry, _settledId);
+    return _theirContent[entry.id] == content ? entry.id : _theirIdByContent[content];
+  }
+
+  String _settledId(String id) {
+    final entry = _mineById[id];
+    if (entry == null) return id;
+    _settle(entry);
+    return _ids[id]!;
+  }
+
+  bool _standsBesideTheirs(String group) {
+    final settings = _mySettings[group];
+    if (settings == null) return _theirSettings.containsKey(group) && _myHostGroups.contains(group);
+    settings.forEach(_settle);
+    return _theirGroups.contains(group) && settings.any((e) => _broughtAs.containsKey(e.id));
+  }
+}
+
+Map<String, List<GroupEntry>> _settingsByGroup(Iterable<VaultEntry> entries) {
+  final groups = <String, List<GroupEntry>>{};
+  for (final e in entries.whereType<GroupEntry>()) {
+    if (e.hasSettings) groups.putIfAbsent(canonicalGroup(e.name), () => []).add(e);
+  }
+  return groups;
 }
 
 Iterable<String> _withAncestors(String path) => path.isEmpty ? const [] : [...ancestorsOf(path), path];
@@ -107,8 +145,12 @@ String? _place(VaultEntry entry) => switch (entry) {
   _ => null,
 };
 
-String _content(VaultEntry entry) {
-  final data = {...entry.newerFields, ...entry.dataJson()};
+String _content(VaultEntry entry, [String Function(String id)? idThere]) {
+  final data = {
+    for (final MapEntry(:key, :value) in entry.newerFields.entries)
+      if (!_isUnset(value)) key: value,
+    ...entry.dataJson(),
+  };
   switch (entry) {
     case HostEntry():
       data.remove('created_at');
@@ -127,19 +169,21 @@ String _content(VaultEntry entry) {
         ..remove('result');
     default:
   }
-  return jsonEncode([entry.type, data]);
+  return jsonEncode([entry.type, idThere == null ? data : _withIds(data, idThere)]);
 }
 
-VaultEntry _referringTo(VaultEntry entry, Map<String, String> ids) {
-  if (ids.isEmpty) return entry;
-  final data = jsonDecode(
-    jsonEncode({...entry.newerFields, ...entry.dataJson()}),
-    reviver: (_, value) => value is String ? ids[value] ?? value : value,
-  );
-  return VaultEntry.fromJson(
-    ids[entry.id] ?? entry.id,
-    entry.type,
-    data as Map<String, dynamic>,
-    schema: entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
-  );
-}
+bool _isUnset(Object? value) => switch (value) {
+  null || false || '' || List(isEmpty: true) || Map(isEmpty: true) => true,
+  _ => false,
+};
+
+Map<String, dynamic> _withIds(Map<String, Object?> data, String Function(String id) idThere) =>
+    jsonDecode(jsonEncode(data), reviver: (_, value) => value is String ? idThere(value) : value)
+        as Map<String, dynamic>;
+
+VaultEntry _referringTo(VaultEntry entry, Map<String, String> ids) => VaultEntry.fromJson(
+  ids[entry.id] ?? entry.id,
+  entry.type,
+  _withIds({...entry.newerFields, ...entry.dataJson()}, (id) => ids[id] ?? id),
+  schema: entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
+);
