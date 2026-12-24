@@ -11,6 +11,7 @@
       scripts\windows.ps1 run       the same
       scripts\windows.ps1 build     release build into out\windows\
       scripts\windows.ps1 package   zip and installer from out\windows\ into out\
+      scripts\windows.ps1 smoke     install the package, start it, picture its window, uninstall
       scripts\windows.ps1 test      the Windows-only tests (integration_test\)
       scripts\windows.ps1 check     only check the prerequisites
 
@@ -24,7 +25,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('run', 'build', 'package', 'test', 'check')]
+    [ValidateSet('run', 'build', 'package', 'smoke', 'test', 'check')]
     [string]$Command = 'run'
 )
 
@@ -108,9 +109,60 @@ function New-Package([string]$Version) {
     Write-Step "Packaged tildeck-$Version-windows-x64.zip and tildeck-$Version-windows-x64-setup.exe in $out"
 }
 
+function Test-Package([string]$Version) {
+    $setup = Join-Path $Root "out\tildeck-$Version-windows-x64-setup.exe"
+    if (-not (Test-Path $setup)) { Stop-WithError 'No installer to try. Run scripts\windows.ps1 package first.' }
+    $registered = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6A1D0C7E-3B52-4E0B-9C57-5C9B6F2E8D41}_is1'
+    if (Test-Path $registered) { Stop-WithError 'Tildeck is installed here. This check would replace and remove it.' }
+    Add-Type -AssemblyName System.Drawing
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Window {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+}
+'@
+    $folder = Join-Path ([IO.Path]::GetTempPath()) "tildeck-smoke-$([guid]::NewGuid())"
+    $app = $null
+    try {
+        $install = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$folder`"" -PassThru -Wait
+        if ($install.ExitCode -ne 0) { Stop-WithError "The installer failed (exit $($install.ExitCode))." }
+        $app = Start-Process (Join-Path $folder 'tildeck.exe') -PassThru
+        $colours = @{}
+        foreach ($try in 1..30) {
+            Start-Sleep -Seconds 1
+            $app.Refresh()
+            if ($app.HasExited) { Stop-WithError "The installed app closed on its own (exit $($app.ExitCode))." }
+            $rect = New-Object Window+Rect
+            if ($app.MainWindowHandle -eq [IntPtr]::Zero -or -not [Window]::GetWindowRect($app.MainWindowHandle, [ref]$rect)) { continue }
+            $picture = New-Object Drawing.Bitmap ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($rect.Left, $rect.Top, 0, 0, $picture.Size)
+            $colours = @{}
+            for ($x = 20; $x -lt $picture.Width - 20; $x += 8) {
+                for ($y = 60; $y -lt $picture.Height - 20; $y += 8) { $colours[$picture.GetPixel($x, $y).ToArgb()] = $true }
+            }
+            if ($colours.Count -gt 8) { break }
+        }
+        $picture.Save((Join-Path $Root 'out\windows-smoke.png'))
+        if ($colours.Count -le 8) { Stop-WithError 'The installed app started but its window stayed empty.' }
+        Write-Step 'The installed app starts and draws its window: out\windows-smoke.png'
+    }
+    finally {
+        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+        $uninstall = Join-Path $folder 'unins000.exe'
+        if (Test-Path $uninstall) { Start-Process $uninstall -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
+    }
+}
+
 $Version = (Get-Content (Join-Path $Root 'VERSION') -Raw).Trim()
 if ($Command -eq 'package') {
     New-Package $Version
+    exit 0
+}
+
+if ($Command -eq 'smoke') {
+    Test-Package $Version
     exit 0
 }
 
