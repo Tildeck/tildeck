@@ -32,6 +32,7 @@ void recordHistory(Vault vault, TerminalSession session, {DateTime Function() no
     label: session.target.label,
     startedAt: now(),
     device: vault.account?.deviceName,
+    protocol: session.target.protocol,
   );
 
   ConnectionLogEntry? open;

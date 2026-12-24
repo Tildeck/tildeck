@@ -97,14 +97,13 @@ class _SnippetsPageState extends State<SnippetsPage> {
       );
     }
     return AppBar(
-      titleSpacing: !isDesktopLayout(context) && Navigator.canPop(context) ? 0 : null,
+      titleSpacing: !isDesktopLayout(context) && (ModalRoute.canPopOf(context) ?? false) ? 0 : null,
       title: Text(t.snippetsTitle),
       actions: [
-        FilledButton.icon(
+        HeaderAddButton(
           key: const ValueKey('addSnippet'),
+          label: t.addSnippet,
           onPressed: () => showSnippetEditor(context, _vault),
-          icon: const Icon(Icons.add),
-          label: Text(t.addSnippet),
         ),
         PopupMenuButton<VoidCallback>(
           key: const ValueKey('snippetsMenu'),

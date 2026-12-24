@@ -14,6 +14,8 @@ class ImportSource {
   final Future<List<int>?> Function() readPutty;
   final Map<String, String>? environment;
 
+  bool get computerOffered => !Platform.isAndroid && !Platform.isIOS;
+
   bool get puttyOffered => Platform.isWindows || readPutty != exportPuttySessions;
 
   Map<String, String> get _env => environment ?? Platform.environment;

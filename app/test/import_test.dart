@@ -38,6 +38,13 @@ class FakeFiles implements LocalFiles {
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
+class PhoneSource extends ImportSource {
+  const PhoneSource() : super(environment: const {});
+
+  @override
+  bool get computerOffered => false;
+}
+
 PickedFile fileOf(String name, String text) => PickedFile(name, null, () => Stream.value(utf8.encode(text)));
 
 void main() {
@@ -260,6 +267,17 @@ void main() {
     await tester.tapKey('importPasswords');
     await tester.tapKey('importHostsConfirm');
     expect(vault.hosts.single.password == password, isTrue);
+  });
+
+  testWidgets('without a folder of its own the phone starts with choosing a file', (tester) async {
+    tester.window(const Size(360, 740));
+    final vault = await tester.vaultWith([]);
+    await open(tester, vault, const PhoneSource());
+    await tester.pumpAndSettle();
+    expect(byKey('importPickFile'), findsOneWidget);
+    expect(find.textContaining('.ssh)'), findsNothing);
+    expect(byKey('importEmpty'), findsNothing, reason: 'nothing was read yet');
+    expect(find.textContaining('Termius').hitTestable(), findsWidgets);
   });
 
   testWidgets('the template is saved so that a spreadsheet opens it', (tester) async {

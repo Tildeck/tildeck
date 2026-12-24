@@ -8,8 +8,8 @@ import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart';
-import 'key_editor.dart' show dialogInsets;
 import 'terminal_panel.dart' show connectProblemText;
 import 'undo.dart';
 
@@ -59,47 +59,46 @@ class PortForwardsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final noHost = !vault.hosts.any((h) => h.isSsh);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t.forwardsTitle),
-        actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: FilledButton.icon(
-              key: const ValueKey('addForward'),
-              onPressed: noHost ? null : () => showForwardEditor(context, vault),
-              icon: const Icon(Icons.add),
-              label: Text(t.addForward),
-            ),
-          ),
-        ],
-      ),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([vault, manager]),
-        builder: (context, _) {
-          final rules = vault.forwards;
-          if (rules.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  noHost ? t.forwardsNeedHost : t.noForwardsYet,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: c.muted, height: 1.5),
+    return ListenableBuilder(
+      listenable: Listenable.merge([vault, manager]),
+      builder: (context, _) {
+        final noHost = !vault.hosts.any((h) => h.isSsh);
+        final rules = vault.forwards;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(t.forwardsTitle),
+            actions: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 12),
+                child: HeaderAddButton(
+                  key: const ValueKey('addForward'),
+                  label: t.addForward,
+                  onPressed: noHost ? null : () => showForwardEditor(context, vault),
                 ),
               ),
-            );
-          }
-          return ListView.separated(
-            padding: listPadding(context),
-            itemCount: rules.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, i) => _RuleCard(rule: rules[i], vault: vault, manager: manager, connect: connect),
-          );
-        },
-      ),
+            ],
+          ),
+          body: rules.isEmpty
+              ? EmptyPage(
+                  text: noHost ? t.forwardsNeedHost : t.noForwardsYet,
+                  action: noHost
+                      ? FilledButton.icon(
+                          key: const ValueKey('forwardsAddHost'),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: Text(t.addHost),
+                          onPressed: () => showNewHostEditor(context, vault),
+                        )
+                      : null,
+                )
+              : ListView.separated(
+                  padding: listPadding(context),
+                  itemCount: rules.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) =>
+                      _RuleCard(rule: rules[i], vault: vault, manager: manager, connect: connect),
+                ),
+        );
+      },
     );
   }
 }
@@ -355,7 +354,6 @@ class _ForwardEditorState extends State<_ForwardEditor> {
     );
 
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(widget.rule == null || widget.copy ? t.addForward : t.editForward),
       content: SizedBox(
         width: 520,
@@ -377,6 +375,7 @@ class _ForwardEditorState extends State<_ForwardEditor> {
                 DropdownButtonFormField<String>(
                   key: const ValueKey('forwardHost'),
                   initialValue: _hostId,
+                  isExpanded: true,
                   decoration: InputDecoration(labelText: t.forwardHostLabel),
                   validator: (v) => v == null ? t.fieldRequired : null,
                   items: [for (final h in _hosts) DropdownMenuItem(value: h.id, child: Text(h.name))],

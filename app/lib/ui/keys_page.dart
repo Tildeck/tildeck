@@ -21,7 +21,6 @@ import 'key_details.dart';
 import 'key_editor.dart';
 import 'key_install_dialog.dart';
 import 'key_passphrase_dialog.dart';
-import 'known_hosts_page.dart';
 import 'search_box.dart';
 
 export 'key_editor.dart' show showKeyEditor, showKeyGenerator;
@@ -175,39 +174,15 @@ class _KeysPageState extends State<KeysPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    // On the desktop: a button in the header, not one floating over the
-    // list, and the sidebar has the known hosts.
     final desktop = isDesktopLayout(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(t.keysTitle),
         actions: [
-          if (desktop)
-            FilledButton.icon(
-              key: const ValueKey('addKey'),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(t.addKey),
-              onPressed: _add,
-            )
-          else
-            TextButton.icon(
-              key: const ValueKey('openKnownHosts'),
-              icon: const Icon(Icons.verified_user_outlined, size: 18),
-              label: Text(t.knownHostsTitle),
-              onPressed: () =>
-                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KnownHostsPage(vault: vault))),
-            ),
+          HeaderAddButton(key: const ValueKey('addKey'), label: t.addKey, onPressed: _add),
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: desktop
-          ? null
-          : FloatingActionButton.extended(
-              key: const ValueKey('addKey'),
-              icon: const Icon(Icons.add),
-              label: Text(t.addKey),
-              onPressed: _add,
-            ),
       body: _dropTarget(
         t,
         ListenableBuilder(
@@ -220,19 +195,10 @@ class _KeysPageState extends State<KeysPage> {
                   key,
             ];
             if (keys.isEmpty) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    _dropSupported ? t.noKeysYetDrop : t.noKeysYet,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: c.muted, height: 1.5),
-                  ),
-                ),
-              );
+              return EmptyPage(text: _dropSupported ? t.noKeysYetDrop : t.noKeysYet);
             }
             return ListView(
-              padding: listPadding(context, bottom: 96),
+              padding: listPadding(context),
               children: [
                 Align(
                   alignment: AlignmentDirectional.centerStart,

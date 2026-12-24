@@ -35,7 +35,7 @@ class HostCard extends StatefulWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onAction,
-    required this.onTag,
+    this.onTag,
     this.dragged,
     this.onDragUpdate,
     this.onDragEnd,
@@ -51,7 +51,7 @@ class HostCard extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final ValueChanged<HostAction> onAction;
-  final ValueChanged<String> onTag;
+  final ValueChanged<String>? onTag;
   final List<HostEntry> Function()? dragged;
   final ValueChanged<Offset>? onDragUpdate;
   final VoidCallback? onDragEnd;
@@ -254,7 +254,11 @@ class _HostCardState extends State<HostCard> {
             runSpacing: 4,
             children: [
               for (final tag in host.tags)
-                TagChip(tag, selected: widget.activeTags.contains(tag), onTap: () => widget.onTag(tag)),
+                TagChip(
+                  tag,
+                  selected: widget.activeTags.contains(tag),
+                  onTap: widget.onTag == null ? null : () => widget.onTag!(tag),
+                ),
             ],
           ),
         ],

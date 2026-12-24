@@ -34,21 +34,21 @@ class _ImportPage extends StatefulWidget {
 }
 
 class _ImportPageState extends State<_ImportPage> {
-  var _from = _From.computer;
+  _From? _from;
   ImportFound? _found;
   var _serverKeys = const <ServerKey>[];
   var _chosenHosts = const <String>{};
   var _chosenKeys = const <String>{};
   var _withServerKeys = true;
   var _withPasswords = false;
-  var _busy = true;
+  var _busy = false;
   String? _saved;
   ImportResult? _result;
 
   @override
   void initState() {
     super.initState();
-    _read(_From.computer);
+    if (widget.source.computerOffered) _read(_From.computer);
   }
 
   Future<void> _read(_From from) async {
@@ -169,7 +169,8 @@ class _ImportPageState extends State<_ImportPage> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          _sourceButton('importComputer', Icons.computer_rounded, t.importThisComputer, _From.computer),
+          if (widget.source.computerOffered)
+            _sourceButton('importComputer', Icons.computer_rounded, t.importThisComputer, _From.computer),
           if (widget.source.puttyOffered) _sourceButton('importPutty', Icons.dns_outlined, t.importPutty, _From.putty),
           _sourceButton('importPickFile', Icons.folder_open_outlined, t.importChooseFile, _From.file),
           _elsewhereButton('importCloud', Icons.cloud_outlined, t.importCloud, showCloudAccounts),
@@ -183,7 +184,7 @@ class _ImportPageState extends State<_ImportPage> {
           padding: EdgeInsets.all(32),
           child: Center(child: CircularProgressIndicator()),
         )
-      else
+      else if (_from != null)
         ..._foundItems(t, muted),
       const SizedBox(height: 14),
       FormFold(
@@ -191,6 +192,7 @@ class _ImportPageState extends State<_ImportPage> {
         icon: Icons.move_down_rounded,
         title: t.importMoveTitle,
         summary: '',
+        open: !widget.source.computerOffered,
         children: [
           Text(t.importMoveBody, style: muted),
           const SizedBox(height: 12),
@@ -260,7 +262,7 @@ class _ImportPageState extends State<_ImportPage> {
         : found.passwordProtected
         ? t.importPasswordProtected
         : found.hosts.isEmpty && found.keys.isEmpty && _serverKeys.isEmpty
-        ? t.importNothingFound
+        ? (_from == _From.computer ? t.importNothingInFolder : t.importNothingFound)
         : null;
     if (found == null || nothing != null) {
       return [

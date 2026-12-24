@@ -49,6 +49,7 @@ class HostsPage extends StatefulWidget {
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
+    this.onOpenWorkspace,
   });
 
   final Vault vault;
@@ -67,6 +68,7 @@ class HostsPage extends StatefulWidget {
   final FocusNode? searchFocus;
 
   final ValueChanged<HostEntry>? onFiles;
+  final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -411,16 +413,19 @@ class _HostsPageState extends State<HostsPage> {
       constraints: const BoxConstraints(maxWidth: 720),
       child: Column(
         children: [
+          _phoneSearch(context),
           Expanded(
             child: _hostLines(
               context,
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
               above: [
-                _phoneHeader(context),
-                const SizedBox(height: 16),
-                _searchField(context),
                 ..._notices(context),
-                if (!_filtered) ...[const SizedBox(height: 6), ..._shortcuts(context)],
+                if (!_filtered) ...[
+                  const SizedBox(height: 4),
+                  _phoneAdding(context),
+                  if (widget.sections case final sections?) ...[const SizedBox(height: 12), sections],
+                  ..._shortcuts(context),
+                ],
               ],
             ),
           ),
@@ -534,7 +539,7 @@ class _HostsPageState extends State<HostsPage> {
                 key: ValueKey('workspace-${workspace.id}'),
                 avatar: Icon(Icons.dashboard_outlined, size: 18, color: c.brand),
                 label: Text(t.workspaceChip(workspace.name, workspace.hostIds.length)),
-                onPressed: () => _openWorkspace(workspace),
+                onPressed: () => widget.onOpenWorkspace?.call(workspace),
                 deleteButtonTooltipMessage: t.deleteWorkspace,
                 onDeleted: () => _deleteWorkspace(workspace),
               ),
@@ -563,15 +568,6 @@ class _HostsPageState extends State<HostsPage> {
   Future<void> _deleteWorkspace(WorkspaceEntry workspace) async {
     final t = AppLocalizations.of(context);
     await deleteWithUndo(context, vault, workspace, t.workspaceDeleted(workspace.name));
-  }
-
-  Future<void> _openWorkspace(WorkspaceEntry workspace) async {
-    for (final id in workspace.hostIds) {
-      final host = vault.entry<HostEntry>(id);
-      if (host == null) continue;
-      if (!mounted) return;
-      await _connect(host);
-    }
   }
 
   Widget _localTerminalButton(AppLocalizations t) => PopupMenuButton<LocalShell>(
@@ -609,7 +605,7 @@ class _HostsPageState extends State<HostsPage> {
             key: const ValueKey('importHosts'),
             tooltip: t.importExportTitle,
             icon: const Icon(Icons.download_rounded),
-            onPressed: () => showImportHosts(context, vault),
+            onPressed: _import,
           ),
           const SizedBox(width: 8),
           if (iconsOnly)
@@ -819,70 +815,63 @@ class _HostsPageState extends State<HostsPage> {
     );
   }
 
-  Widget _phoneHeader(BuildContext context) {
+  Widget _phoneSearch(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 6, 8),
+      child: Row(
+        children: [
+          Expanded(child: _searchField(context)),
+          if (_shells.isNotEmpty) _localTerminalButton(t),
+          PopupMenuButton<HostSort>(
+            key: const ValueKey('sortHosts'),
+            tooltip: t.sortHosts,
+            icon: const Icon(Icons.sort_rounded),
+            onSelected: _sortBy,
+            itemBuilder: (_) => _sortItems(t),
+          ),
+          PopupMenuButton<VoidCallback>(
+            key: const ValueKey('hostsMenu'),
+            tooltip: t.moreActions,
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              PopupMenuItem(key: const ValueKey('newGroup'), value: _newGroup, child: Text(t.newGroup)),
+              PopupMenuItem(key: const ValueKey('filterTags'), value: _showTags, child: Text(t.tagsLabel)),
+              PopupMenuItem(key: const ValueKey('importHosts'), value: _import, child: Text(t.importExportTitle)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneAdding(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                t.hostsTitle,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
-              ),
-            ),
-            if (_shells.isNotEmpty) _localTerminalButton(t),
-            PopupMenuButton<HostSort>(
-              key: const ValueKey('sortHosts'),
-              tooltip: t.sortHosts,
-              icon: const Icon(Icons.sort_rounded),
-              onSelected: _sortBy,
-              itemBuilder: (_) => _sortItems(t),
-            ),
-            PopupMenuButton<VoidCallback>(
-              key: const ValueKey('hostsMenu'),
-              tooltip: t.moreActions,
-              onSelected: (run) => run(),
-              itemBuilder: (_) => [
-                PopupMenuItem(key: const ValueKey('newGroup'), value: _newGroup, child: Text(t.newGroup)),
-                PopupMenuItem(key: const ValueKey('filterTags'), value: _showTags, child: Text(t.tagsLabel)),
-                PopupMenuItem(
-                  key: const ValueKey('importHosts'),
-                  value: () => showImportHosts(context, vault),
-                  child: Text(t.importExportTitle),
-                ),
-              ],
-            ),
-          ],
+        Expanded(
+          child: FilledButton.icon(
+            key: const ValueKey('addHost'),
+            icon: const Icon(Icons.add),
+            label: Text(t.addHost),
+            onPressed: _addHost,
+          ),
         ),
-        if (widget.sections case final sections?) ...[const SizedBox(height: 14), sections],
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey('addHost'),
-                icon: const Icon(Icons.add),
-                label: Text(t.addHost),
-                onPressed: _addHost,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey('quickConnect'),
-                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                icon: const Icon(Icons.bolt),
-                label: Text(t.quickConnect, maxLines: 1, overflow: TextOverflow.ellipsis),
-                onPressed: _quickConnect,
-              ),
-            ),
-          ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('quickConnect'),
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+            icon: const Icon(Icons.bolt),
+            label: Text(t.quickConnect, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onPressed: _quickConnect,
+          ),
         ),
       ],
     );
   }
+
+  void _import() => showImportHosts(context, vault);
 
   Widget _hostLines(BuildContext context, {required EdgeInsetsGeometry padding, required List<Widget> above}) {
     final t = AppLocalizations.of(context);
@@ -906,6 +895,16 @@ class _HostsPageState extends State<HostsPage> {
             () => Padding(
               padding: const EdgeInsets.only(top: 24, bottom: 12),
               child: Text(nothing, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
+            ),
+          if (vault.hosts.isEmpty)
+            () => Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey('importFirstHosts'),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(t.firstStepsImport),
+                onPressed: _import,
+              ),
             ),
           for (final group in groups) ...[
             () => _dropsInto(group, _groupHeader(context, group, list)),
@@ -976,7 +975,7 @@ class _HostsPageState extends State<HostsPage> {
     onTap: () => _tap(host),
     onLongPress: () => _toggle(host),
     onAction: (action) => _onAction(action, host),
-    onTag: _toggleTag,
+    onTag: widget.desktop ? _toggleTag : null,
     dragged: widget.desktop ? () => _selected.contains(host.id) ? _selectedHosts : [host] : null,
     onDragUpdate: _dragTo,
     onDragEnd: _endDrag,

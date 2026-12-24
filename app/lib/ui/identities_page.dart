@@ -25,11 +25,10 @@ class IdentitiesPage extends StatelessWidget {
         actions: [
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 12),
-            child: FilledButton.icon(
+            child: HeaderAddButton(
               key: const ValueKey('addIdentity'),
+              label: t.addIdentity,
               onPressed: () => showIdentityEditor(context, vault),
-              icon: const Icon(Icons.add),
-              label: Text(t.addIdentity),
             ),
           ),
         ],
@@ -39,19 +38,7 @@ class IdentitiesPage extends StatelessWidget {
         builder: (context, _) {
           final identities = vault.identities;
           if (identities.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Text(
-                    t.noIdentitiesYet,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: c.muted, height: 1.5),
-                  ),
-                ),
-              ),
-            );
+            return EmptyPage(text: t.noIdentitiesYet);
           }
           return ListView(
             padding: listPadding(context),
@@ -160,7 +147,7 @@ class _IdentityEditorState extends State<_IdentityEditor> {
     return AlertDialog(
       title: Text(widget.identity == null ? t.addIdentity : t.editIdentity),
       content: SizedBox(
-        width: 440,
+        width: 520,
         child: Form(
           key: _form,
           child: SingleChildScrollView(
@@ -186,13 +173,10 @@ class _IdentityEditorState extends State<_IdentityEditor> {
                 ),
                 const SizedBox(height: 18),
                 SegmentedButton<HostAuth>(
+                  showSelectedIcon: false,
                   segments: [
-                    ButtonSegment(
-                      value: HostAuth.password,
-                      label: Text(t.authPassword),
-                      icon: const Icon(Icons.password),
-                    ),
-                    ButtonSegment(value: HostAuth.key, label: Text(t.authPrivateKey), icon: const Icon(Icons.key)),
+                    ButtonSegment(value: HostAuth.password, label: Text(t.authPassword)),
+                    ButtonSegment(value: HostAuth.key, label: Text(t.authPrivateKey)),
                   ],
                   selected: {_auth},
                   onSelectionChanged: (s) => setState(() => _auth = s.first),
