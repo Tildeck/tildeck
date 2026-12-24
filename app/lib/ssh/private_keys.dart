@@ -8,7 +8,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import 'ppk.dart';
 
-enum PrivateKeyProblem { notAKey, publicKey, passphraseNeeded, wrongPassphrase, unsupported }
+enum PrivateKeyProblem { notAKey, publicKey, passphraseNeeded, wrongPassphrase, unsupported, onSecurityKey }
 
 class PrivateKeyException implements Exception {
   const PrivateKeyException(this.problem);
@@ -83,7 +83,12 @@ SSHPem _privatePem(String text) {
   return SSHPem(block[1]!, headers, base64.decode(body.toString()));
 }
 
+final _securityKeyType = RegExp(r'sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com');
+
 OpenSSHKeyPair _openSsh(SSHPem pem, String? passphrase) {
+  if (_securityKeyType.hasMatch(latin1.decode(pem.content))) {
+    throw const PrivateKeyException(PrivateKeyProblem.onSecurityKey);
+  }
   final pairs = OpenSSHKeyPairs.decode(pem.content);
   if (pairs.isEncrypted && passphrase == null) throw const PrivateKeyException(PrivateKeyProblem.passphraseNeeded);
   try {

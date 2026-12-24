@@ -71,9 +71,8 @@ String privateKeyProblemText(AppLocalizations t, PrivateKeyProblem problem, {boo
   PrivateKeyProblem.passphraseNeeded => putty ? t.ppkPassphraseNeeded : t.keyPassphraseNeeded,
   PrivateKeyProblem.wrongPassphrase => putty ? t.ppkWrongPassphrase : t.keyPassphraseWrong,
   PrivateKeyProblem.unsupported => putty ? t.ppkUnsupported : t.keyUnsupported,
+  PrivateKeyProblem.onSecurityKey => t.keyOnSecurityKey,
 };
-
-const dialogInsets = EdgeInsets.symmetric(horizontal: 16, vertical: 24);
 
 Widget busyLabel(bool busy, String label) =>
     busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Text(label);
@@ -135,7 +134,6 @@ class _GenerateKeyState extends State<_GenerateKey> {
     final c = context.colors;
     final sizes = KeyKind.values.where((k) => k.family == _kind.family).toList();
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.generateKey),
       content: SizedBox(
         width: 440,
@@ -366,7 +364,6 @@ class _ImportKeyState extends State<_ImportKey> {
     final c = context.colors;
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
     return AlertDialog(
-      insetPadding: dialogInsets,
       title: Text(t.importKey),
       content: SizedBox(
         width: 480,
