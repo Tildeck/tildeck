@@ -161,14 +161,14 @@ void main() {
     expect(find.text('Delete 2 logs?'), findsOneWidget);
     await confirm(tester);
     await tester.until(() => shown().length == 1, 'the logs to be deleted');
-    expect(dir.listSync(), hasLength(1));
+    expect(dir.listSync().whereType<File>(), hasLength(1));
 
     await tester.tap(byKey('logsMenu'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('deleteShownLogs'));
     await confirm(tester);
     await tester.until(() => find.textContaining('No session logs yet').evaluate().isNotEmpty, 'an empty page');
-    expect(dir.listSync(), isEmpty);
+    expect(dir.listSync().whereType<File>(), isEmpty);
   });
 
   testWidgets('turning saving off keeps the logs, and the page offers to delete them', (tester) async {
@@ -176,7 +176,7 @@ void main() {
     expect(shown(), hasLength(3));
     await tester.tap(byKey('deleteAllLogs'));
     await confirm(tester);
-    await tester.until(() => dir.listSync().isEmpty, 'the logs to be deleted');
+    await tester.until(() => dir.listSync().whereType<File>().isEmpty, 'the logs to be deleted');
   });
 
   testWidgets('a host shows its own logs, and the rest when asked', (tester) async {

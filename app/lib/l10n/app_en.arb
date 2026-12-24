@@ -3010,7 +3010,7 @@
       }
     }
   },
-  "workspaceMissing": "{count, plural, =1{1 terminal was not opened: its host was deleted, or this device has no local terminals.} other{{count} terminals were not opened: their hosts were deleted, or this device has no local terminals.}}",
+  "workspaceMissing": "{count, plural, =1{1 terminal was not opened: its host was deleted, or this device does not have its local shell.} other{{count} terminals were not opened: their hosts were deleted, or this device does not have their local shells.}}",
   "@workspaceMissing": {
     "placeholders": {
       "count": {

@@ -45,7 +45,7 @@ void main() {
     final silent = await logs.start('ops@down', at);
     expect(await logs.saved(), hasLength(1), reason: 'it may still show something');
     await silent.close();
-    expect(dir.listSync(), isEmpty);
+    expect(_files(dir), isEmpty);
     final removed = await logs.start('ops@gone', at);
     await removed.file.delete();
     await removed.close();
@@ -67,7 +67,7 @@ void main() {
   test('old logs are deleted by their last output, but nothing else and not one that is being written', () async {
     final (logs, dir) = await newLogs();
     final now = at.add(const Duration(days: 40));
-    await saveLog(dir, 'old', at, 'text');
+    await saveLog(dir, 'old', at, 'text', connection: 'old');
     await saveLog(dir, 'long', at, 'text', until: now.subtract(const Duration(days: 2)));
     final open = await logs.start('open', at);
     await open.file.setLastModified(at);
@@ -78,6 +78,7 @@ void main() {
     expect(await logs.saved(), hasLength(3));
     await logs.deleteOlderThan(30, now);
     expect({for (final log in await logs.saved()) log.address}, {'long', 'open'});
+    expect(Directory('${dir.path}/connections').listSync(), hasLength(1), reason: 'only the one of the open log');
     expect(notes.existsSync(), isTrue);
     expect(await logs.delete(await logs.saved()), 1, reason: 'the open one stays');
     await open.close();
@@ -121,7 +122,7 @@ void main() {
     expect(saved['long']!.text, endsWith('the end'));
   });
 
-  test('a connection leads to its own log, and a log to its host', () async {
+  test('a connection leads to its log from before logs knew their connections, and a log to its host', () async {
     final (logs, dir) = await newLogs();
     ConnectionLogEntry connection(
       String id,
@@ -190,5 +191,7 @@ void main() {
     expect(SessionLog.isRecording(log.file), isFalse);
   });
 }
+
+Iterable<File> _files(Directory dir) => dir.listSync(recursive: true).whereType<File>();
 
 Future<Directory> _missing() async => Directory('${Directory.systemTemp.path}/tildeck-no-such-folder');

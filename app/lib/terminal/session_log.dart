@@ -21,18 +21,26 @@ Future<Directory> sessionLogsDirectory() async {
 }
 
 class SessionLog {
-  SessionLog._(this.file, this._sink) {
+  SessionLog._(this.file)
+    : _sink = file.openWrite(mode: FileMode.append),
+      _connections = connectionsOf(file).openWrite(mode: FileMode.append) {
     _recording.add(file.path);
     _sink.done.ignore();
+    _connections.done.ignore();
   }
 
   final File file;
   final IOSink _sink;
+  final IOSink _connections;
   bool _closed = false;
   String _unfinished = '';
 
   static final _recording = <String>{};
   static bool isRecording(File file) => _recording.contains(file.path);
+
+  static File connectionsOf(File log) => File(
+    [log.parent.path, 'connections', log.path.substring(log.parent.path.length + 1)].join(Platform.pathSeparator),
+  );
 
   static final _unfinishedEscape = RegExp(r'\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()*+])?$');
   static const _longestEscape = 4096;
@@ -54,8 +62,13 @@ class SessionLog {
         file = File('$name ($i).log');
       }
     }
-    return SessionLog._(file, file.openWrite(mode: FileMode.append));
+    final connections = connectionsOf(file);
+    await connections.parent.create();
+    await connections.writeAsString('');
+    return SessionLog._(file);
   }
+
+  void addConnection(String entryId) => _connections.writeln(entryId);
 
   void add(String output) {
     if (_closed) return;
@@ -78,7 +91,11 @@ class SessionLog {
     _closed = true;
     try {
       await _sink.close();
-      if (await file.length() == 0) await file.delete();
+      await _connections.close();
+      if (await file.length() == 0) {
+        await file.delete();
+        await connectionsOf(file).delete();
+      }
     } on FileSystemException {
       return;
     } finally {

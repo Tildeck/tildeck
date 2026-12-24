@@ -6,6 +6,7 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/history_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -161,6 +162,42 @@ void main() {
     await tester.tap(byKey('historyLog-0'));
     await tester.until(() => byKey('logText').evaluate().isNotEmpty, 'the log');
     expect(find.text('Shop front'), findsWidgets);
+  });
+
+  test('two sessions to one address in the same second lead to their own logs, also after a reconnection', () async {
+    final vault = await newVault();
+    final (logs, _) = await newLogs();
+    final at = DateTime(2026, 10, 1, 9);
+    var clock = at.add(const Duration(seconds: 1));
+    const target = ConnectionTarget(host: 'web.example.com', username: 'ops');
+    final sessions = [TerminalSession(target), TerminalSession(target)];
+    for (final (i, session) in sessions.indexed) {
+      final log = session.log = await logs.start(target.label, at);
+      log.add('session $i');
+      recordHistory(vault, session, now: () => clock);
+      moveTo(session, SessionState.connected);
+    }
+    clock = clock.add(const Duration(seconds: 1));
+    moveTo(sessions.last, SessionState.closed, problem: ConnectProblem.disconnected);
+    moveTo(sessions.last, SessionState.connected);
+    for (final session in sessions) {
+      await session.log!.close();
+    }
+    final elsewhere = ConnectionLogEntry(id: 'elsewhere', label: target.label, startedAt: clock.toUtc());
+    await vault.put(elsewhere);
+
+    final saved = await logs.saved();
+    final owners = LogOwners(vault);
+    Future<String?> textOf(ConnectionLogEntry entry) async => switch (owners.logOf(entry, saved)) {
+      final log? => (await logs.read(log)).text,
+      null => null,
+    };
+    final here = [
+      for (final entry in vault.history)
+        if (entry.id != elsewhere.id) await textOf(entry),
+    ];
+    expect(here..sort(), ['session 0', 'session 1', 'session 1']);
+    expect(await textOf(elsewhere), isNull, reason: 'another device wrote it');
   });
 
   test('a connection that never opened is logged as failed', () async {

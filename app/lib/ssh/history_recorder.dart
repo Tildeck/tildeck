@@ -47,7 +47,9 @@ void recordHistory(Vault vault, TerminalSession session, {DateTime Function() no
       case SessionState.connecting:
         automatic = session.reconnectAttempt > 0;
       case SessionState.connected:
-        write(open = started());
+        final entry = open = started();
+        session.log?.addConnection(entry.id);
+        write(entry);
       case SessionState.closed:
         final failed = session.problem != null;
         if (open case final entry?) {
