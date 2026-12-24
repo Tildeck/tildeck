@@ -869,6 +869,7 @@
     }
   },
   "eraseDeviceStays": "This device stays in the account's list of devices until you remove it there.",
+  "eraseLogsToo": "The session logs saved on this device are deleted with it.",
   "eraseConfirmWord": "ERASE",
   "eraseConfirmLabel": "Type {word} to confirm",
   "@eraseConfirmLabel": {
@@ -1409,6 +1410,8 @@
   "historyEmpty": "No connections yet.",
   "clearHistory": "Clear history",
   "historyCleared": "History cleared.",
+  "searchHistory": "Search name, address, or device",
+  "openLog": "Open the session log",
   "saveAsHost": "Save as host",
   "recentTitle": "Recent",
   "durationHours": "{hours} h {minutes} min",
@@ -2608,8 +2611,98 @@
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",
-  "sessionLogsHelp": "Each session's output is saved as text in Documents\\Tildeck\\logs on this computer. Logs are not encrypted: they keep whatever was on the screen.",
-  "openSessionLogs": "Open the logs folder",
+  "sessionLogsHelp": "What each session shows is saved as text in Documents\\Tildeck\\logs on this computer.",
+  "sessionLogsHelpPhone": "What each session shows is saved as text in the app's private storage on this device.",
+  "sessionLogsNotEncrypted": "Unlike the vault, the logs are not encrypted, and they are never synced. A password you type is not in them unless the server shows it.",
+  "logKeepLabel": "Delete old logs",
+  "logKeepForever": "Never",
+  "logKeepDays": "{days, plural, =1{After a day} other{After {days} days}}",
+  "@logKeepDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts.",
+  "openSessionLogs": "Open the session logs",
+  "openLogsFolder": "Open the logs folder",
+  "logsTitle": "Session logs",
+  "searchLogs": "Search names and text",
+  "logsByDate": "By date",
+  "logsByHost": "By host",
+  "logsCount": "{count, plural, =1{1 log} other{{count} logs}}, {size}",
+  "@logsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "logsSearchingText": "Searching in the text",
+  "logRecording": "Recording now",
+  "logsEmpty": "No session logs yet.",
+  "logsEmptyOfHost": "No session logs of {host} yet.",
+  "@logsEmptyOfHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "logsEmptyOn": "Saving is on: the next session you open is saved here.",
+  "logsEmptyOff": "Turn on Save session logs, here or in Settings, Terminal, and what the next sessions show is saved on this device as text, not encrypted.",
+  "logsOffKept": "Saving is off. The logs saved so far stay until you delete them.",
+  "deleteAllLogs": "Delete all",
+  "deleteLogsTitle": "{count, plural, =1{Delete the log?} other{Delete {count} logs?}}",
+  "@deleteLogsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteLogsBody": "What they hold is deleted from this device for good. The connections stay in the history.",
+  "logsDeleted": "{count, plural, =1{Log deleted} other{{count} logs deleted}}",
+  "@logsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "logsNotDeleted": "{count, plural, =1{1 log could not be deleted. Close the program that has it open and try again.} other{{count} logs could not be deleted. Close the programs that have them open and try again.}}",
+  "@logsNotDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
+  "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
+  "@logCut": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "copyWholeLog": "Copy the whole log",
+  "saveLogCopy": "Save a copy",
+  "logCopySaved": "Copy saved: {name}",
+  "@logCopySaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "logCopyFailed": "The copy was not saved. Check that there is free space, and try again.",
   "workspacesTitle": "Workspaces",
   "workspaceChip": "{name} · {count}",
   "@workspaceChip": {

@@ -146,6 +146,35 @@ void main() {
     expect(find.byKey(const ValueKey('saveBar')), findsNothing);
   });
 
+  testWidgets('a phone can save session logs, for as long as chosen, once the settings are saved', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    final days = find.byKey(const ValueKey('sessionLogDays'));
+    await tester.scrollUntilVisible(days, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const ValueKey('sessionLogs')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sessionLogs')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(days);
+    await tester.pumpAndSettle();
+    await tester.tap(days);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('After 30 days').last);
+    await tester.pumpAndSettle();
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null), reason: 'nothing is stored yet');
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
+  });
+
   test('a synced lock time is only ever one of the choices', () {
     PreferencesEntry from(Object? minutes) =>
         PreferencesEntry.fromJson(PreferencesEntry.fixedId, {'auto_lock_minutes': minutes});

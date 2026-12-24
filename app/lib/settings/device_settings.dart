@@ -31,6 +31,7 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.sessionLogDays,
     this.confirmClose = true,
     this.checkUpdates,
     this.downloadFolder,
@@ -52,8 +53,10 @@ class DeviceSettings {
   /// recent apps preview.
   final bool blockScreenshots;
 
-  /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
+  final int? sessionLogDays;
+
+  static const sessionLogDayChoices = [7, 30, 90, 365];
 
   final bool confirmClose;
   final bool? checkUpdates;
@@ -72,6 +75,7 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    int? Function()? sessionLogDays,
     bool? confirmClose,
     bool? checkUpdates,
     String? Function()? downloadFolder,
@@ -86,6 +90,7 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    sessionLogDays: sessionLogDays != null ? sessionLogDays() : this.sessionLogDays,
     confirmClose: confirmClose ?? this.confirmClose,
     checkUpdates: checkUpdates ?? this.checkUpdates,
     downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
@@ -102,6 +107,7 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'session_log_days': ?sessionLogDays,
     'confirm_close': confirmClose,
     'check_updates': ?checkUpdates,
     'download_folder': downloadFolder,
@@ -123,6 +129,10 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      sessionLogDays: switch (json['session_log_days']) {
+        final int days when sessionLogDayChoices.contains(days) => days,
+        _ => null,
+      },
       confirmClose: json['confirm_close'] != false,
       checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
       downloadFolder: json['download_folder'] is String ? json['download_folder'] as String : null,
@@ -149,6 +159,7 @@ class DeviceSettings {
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
+      other.sessionLogDays == sessionLogDays &&
       other.confirmClose == confirmClose &&
       other.checkUpdates == checkUpdates &&
       other.downloadFolder == downloadFolder &&
@@ -165,6 +176,7 @@ class DeviceSettings {
     backgroundLock,
     blockScreenshots,
     sessionLogs,
+    sessionLogDays,
     confirmClose,
     checkUpdates,
     downloadFolder,

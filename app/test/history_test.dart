@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -11,7 +12,9 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'hosts_support.dart' hide newVault;
+import 'log_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 late Directory dir;
 
@@ -108,6 +111,56 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.saved();
     expect(vault.history, hasLength(5));
+  });
+
+  testWidgets('the history is searched by name, address, and device, and a line opens its log', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web', name: 'Shop front')]);
+    final at = DateTime(2026, 10, 1, 9);
+    final logs = (await tester.runAsync(() async {
+      final (logs, dir) = await newLogs();
+      await saveLog(dir, 'ops@web.example.com', at, 'uptime\n 09:00 up 12 days\n');
+      await vault.putAll([
+        for (final (i, hostId, label, device) in [
+          (0, 'web', 'ops@web.example.com', 'Office PC'),
+          (1, null, 'root@10.0.0.7', 'Pixel 9'),
+        ])
+          ConnectionLogEntry(
+            id: 'l$i',
+            hostId: hostId,
+            label: label,
+            device: device,
+            startedAt: at.add(Duration(seconds: 2 - i)).toUtc(),
+          ),
+      ]);
+      return logs;
+    }))!;
+    final settings = DeviceSettingsStore();
+    tester.window(phoneScreen);
+    await tester.pumpWidget(localized(HistoryPage(vault: vault, onReconnect: (_) {}, logs: logs, settings: settings)));
+    await tester.until(() => byKey('historyLog-0').evaluate().isNotEmpty, 'the logs');
+    expect(byKey('historyLog-1'), findsNothing);
+    for (final (query, found) in [
+      ('shop', [0]),
+      ('10.0.0', [1]),
+      ('pixel', [1]),
+      ('OPS office', [0]),
+      ('nothing', <int>[]),
+    ]) {
+      await tester.type('searchHistory', query);
+      expect(
+        [
+          for (final i in [0, 1])
+            if (byKey('history-$i').evaluate().isNotEmpty) i,
+        ],
+        found,
+        reason: query,
+      );
+    }
+    expect(find.text('No matches'), findsOneWidget);
+    await tester.type('searchHistory', 'shop');
+    await tester.tap(byKey('historyLog-0'));
+    await tester.until(() => byKey('logText').evaluate().isNotEmpty, 'the log');
+    expect(find.text('Shop front'), findsWidgets);
   });
 
   test('a connection that never opened is logged as failed', () async {

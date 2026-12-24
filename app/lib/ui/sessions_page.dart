@@ -24,6 +24,7 @@ import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_logs.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart' show defaultFontSize;
@@ -52,6 +53,7 @@ import 'keys_page.dart';
 import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
+import 'logs_page.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
@@ -83,6 +85,7 @@ class SessionsPage extends StatefulWidget {
     required this.settings,
     this.biometrics,
     required this.openedLink,
+    required this.logs,
   });
 
   final Vault vault;
@@ -91,6 +94,7 @@ class SessionsPage extends StatefulWidget {
   final DeviceSettingsStore settings;
   final BiometricUnlock? biometrics;
   final ValueNotifier<QuickTarget?> openedLink;
+  final SessionLogs logs;
   final bool showKeyBar;
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
@@ -601,20 +605,25 @@ class _SessionsPageState extends State<SessionsPage> {
     _add(tab, after: after);
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {
-      final log = await _openLog(target);
+      final log = await _startLog(target);
       if (!mounted || !_tabs.contains(tab)) return unawaited(log?.close());
       session.log = log;
     }
     unawaited(session.start(widget.connector, _askHostKey));
   }
 
-  Future<SessionLog?> _openLog(ConnectionTarget target) async {
+  Future<SessionLog?> _startLog(ConnectionTarget target) async {
+    final now = DateTime.now();
+    widget.logs.deleteOlderThan(widget.settings.value.sessionLogDays, now).ignore();
     try {
-      return await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
+      return await widget.logs.start(target.label, now);
     } catch (_) {
       return null;
     }
   }
+
+  void _openLogsOf(HostEntry host) =>
+      openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
 
   String _markText(SessionMark mark) {
     if (!mounted) return '';
@@ -1502,6 +1511,7 @@ class _SessionsPageState extends State<SessionsPage> {
       sections: isDesktopLayout(context) ? null : _vaultSections(),
       searchFocus: _hostSearch,
       onFiles: _openHostFiles,
+      onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
@@ -1509,15 +1519,23 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
     DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
     DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
-    DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
-    DeskSection.settings => SettingsPage(
+    DeskSection.history => HistoryPage(
       vault: widget.vault,
+      onReconnect: _connectHost,
+      logs: widget.logs,
       settings: widget.settings,
-      sync: widget.sync,
-      biometrics: widget.biometrics,
-      commands: _commands,
     ),
+    DeskSection.settings => _settingsPage(),
   };
+
+  SettingsPage _settingsPage() => SettingsPage(
+    vault: widget.vault,
+    settings: widget.settings,
+    sync: widget.sync,
+    biometrics: widget.biometrics,
+    commands: _commands,
+    logs: widget.logs,
+  );
 
   void _pushSection(DeskSection section) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _sectionPage(section)));

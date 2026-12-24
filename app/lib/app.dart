@@ -22,6 +22,7 @@ import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_server.dart';
+import 'terminal/session_logs.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
@@ -50,6 +51,7 @@ class TildeckApp extends StatefulWidget {
     this.settings,
     this.biometricPlatform,
     this.updates,
+    this.logs = const SessionLogs(),
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -82,6 +84,7 @@ class TildeckApp extends StatefulWidget {
   final BiometricPlatform? biometricPlatform;
 
   final UpdateChecker? updates;
+  final SessionLogs logs;
 
   @override
   State<TildeckApp> createState() => _TildeckAppState();
@@ -128,6 +131,8 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       ? Future.value(widget.commonPasswords)
       : CommonPasswords.load(rootBundle);
   bool _importedLegacyKnownHosts = false;
+  late VaultStatus _vaultStatus = _vault.status;
+  int? _logDays;
 
   @override
   void initState() {
@@ -190,6 +195,10 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   void _onSettings() {
     setState(() {});
     WindowSecurity.setSecure(_settings.value.blockScreenshots);
+    final days = _settings.value.sessionLogDays;
+    if (days == _logDays) return;
+    _logDays = days;
+    widget.logs.deleteOlderThan(days, DateTime.now()).ignore();
   }
 
   @override
@@ -206,6 +215,11 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
 
   /// Host keys trusted before the vault existed move into it once.
   void _onVault() {
+    final before = _vaultStatus;
+    _vaultStatus = _vault.status;
+    final erased =
+        _vaultStatus == VaultStatus.missing && (before == VaultStatus.locked || before == VaultStatus.unlocked);
+    if (erased && Platform.isAndroid) widget.logs.deleteFolder().ignore();
     if (_vault.status == VaultStatus.locked) {
       _messenger.currentState
         ?..clearSnackBars()
@@ -259,6 +273,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
                 settings: _settings,
                 biometrics: _biometrics,
                 openedLink: _openedLink,
+                logs: widget.logs,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
                     locale: () => current.languageCode == 'he' ? const Locale('en') : const Locale('he'),

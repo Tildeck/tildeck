@@ -151,6 +151,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
 - On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
+- A page of session logs, opened from History, from a host's menu, or from Settings, Terminal: by date or by host, with a search in names and text. A log opens in a read-only page with find and copy; on the computer its folder opens, on a phone a copy is saved; and one, several, or all logs can be deleted.
+- Session logs on Android too, in the app's private storage and off until turned on. Phone backups leave them out, and erasing the device's vault deletes them.
+- A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
+- A search in History by name, address, or device, and a button on a connection's line that opens its session log.
 
 ### Changed
 
@@ -182,6 +186,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
 - After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
+- Settings says that session logs are saved as text without encryption, and its button opens the page of session logs instead of the folder.
 
 ### Fixed
 
@@ -259,6 +264,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
 - Pasting a very long line into the terminal no longer freezes the app.
 - Saved session logs no longer contain leftovers of colour codes.
+- Two sessions to one server that start in the same second no longer write into one session log, and a session that showed nothing leaves no empty log.
 - Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
 - A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.
 - Logging out of a server that sends no exit status no longer counts as a dropped connection, and a server that ends every connection at once is given up on instead of being tried for ever.

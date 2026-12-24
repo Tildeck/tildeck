@@ -32,6 +32,7 @@ class HostCard extends StatefulWidget {
     this.open = false,
     this.activeTags = const {},
     required this.files,
+    required this.logs,
     required this.onTap,
     required this.onLongPress,
     required this.onAction,
@@ -48,6 +49,7 @@ class HostCard extends StatefulWidget {
   final bool open;
   final Set<String> activeTags;
   final bool files;
+  final bool logs;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final ValueChanged<HostAction> onAction;
@@ -70,7 +72,7 @@ class _HostCardState extends State<HostCard> {
     final action = await showMenu<HostAction>(
       context: context,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-      items: hostMenu(AppLocalizations.of(context), _host, files: widget.files),
+      items: hostMenu(AppLocalizations.of(context), _host, files: widget.files, logs: widget.logs),
     );
     if (action != null) widget.onAction(action);
   }
@@ -186,7 +188,7 @@ class _HostCardState extends State<HostCard> {
       iconSize: 18,
       iconColor: context.colors.muted,
       onSelected: widget.onAction,
-      itemBuilder: (_) => hostMenu(t, _host, files: widget.files),
+      itemBuilder: (_) => hostMenu(t, _host, files: widget.files, logs: widget.logs),
     );
   }
 
