@@ -151,6 +151,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
 - On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
+- Select several keys, identities, port forwarding rules, trusted server keys, or snippets (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), and delete them together with one undo; rules start and stop together too.
+- Open the selected hosts side by side, from the bar that shows how many are selected.
+- An identity can hold a key and a password together: the password is offered for sudo, and used after the key when the server asks for one.
+- Username fields suggest the identities that match while typing.
+- On the desktop, snippets are dragged into a folder, and a group is dragged into another one, with an undo.
+- A right click on a group opens its menu, and Settings, General can make a click select a host and a double click connect to it.
+- Import from WinSCP, KiTTY, and SuperPuTTY sessions, without their saved passwords, which those programs barely protect; and files can be dropped on the import page.
+- An import unlocks a key file that has a passphrase, asked for once on its page, and brings the key and the gateway of MobaXterm sessions and the ForwardAgent of an SSH configuration.
 
 ### Changed
 
@@ -182,9 +190,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
 - After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
+- Snippets, identities, and port forwarding rules are edited like hosts: beside the list and saved as you type on the desktop, with an undo, and on a page of their own on the phone.
+- A host in an SSH configuration that names no key file is linked to the first default key (id_rsa, id_ecdsa, id_ed25519) that exists, as ssh would use it.
 
 ### Fixed
 
+- What is typed in the forms of a snippet, an identity, or a port forwarding rule is no longer lost when the form closes or the vault locks; the forms of keys and proxies, which hold secrets, ask before they close with text in them.
+- An import, a backup, or a restore that cannot be written, such as with a full disk, says what happened and saves nothing in part, so trying again adds everything.
 - Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
 - A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
 - When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.
