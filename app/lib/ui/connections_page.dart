@@ -5,6 +5,7 @@ import '../ssh/port_forwarding.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'port_forwards_page.dart' show forwardStatusText;
 import 'session_bar.dart';
 import 'session_tab.dart';
 
@@ -38,7 +39,7 @@ class ConnectionsPage extends StatelessWidget {
       builder: (context, _) {
         final rules = [
           for (final rule in vault.forwards)
-            if (forwards.active(rule.id) != null || forwards.isStarting(rule.id)) rule,
+            if (forwards.isOn(rule.id)) rule,
         ];
         if (tabs.isEmpty && rules.isEmpty) return _empty(context);
         return Center(
@@ -111,17 +112,7 @@ class ConnectionsPage extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
-      subtitle: Text(
-        running == null
-            ? t.statusConnecting
-            : t.forwardListening(
-                '${rule.kind == ForwardKind.remote ? t.forwardOnServer : rule.bindHost}:${running.boundPort}',
-                running.connections,
-              ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: c.muted, fontSize: 13),
-      ),
+      subtitle: Text(forwardStatusText(t, rule, forwards), style: TextStyle(color: c.muted, fontSize: 13)),
       trailing: IconButton(
         key: ValueKey('stopForward-${rule.name}'),
         tooltip: t.stopForward,

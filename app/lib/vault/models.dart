@@ -39,6 +39,8 @@ sealed class VaultEntry {
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
+    SnippetFolderEntry.recordType => SnippetFolderEntry.fromJson(id, data),
+    CommandHistoryEntry.recordType => CommandHistoryEntry.fromJson(id, data),
     _ => null,
   };
 }
@@ -115,6 +117,7 @@ class HostEntry extends VaultEntry {
     this.os,
     this.tint,
     this.createdAt,
+    this.allowOldAlgorithms = false,
   });
 
   static const recordType = 'host';
@@ -190,6 +193,8 @@ class HostEntry extends VaultEntry {
   final HostTint? tint;
 
   final DateTime? createdAt;
+
+  final bool allowOldAlgorithms;
 
   ConnectionProtocol get opensWith => telnet != null && opensWithTelnet ? ConnectionProtocol.telnet : protocol;
 
@@ -282,6 +287,7 @@ class HostEntry extends VaultEntry {
     'os': os?.name,
     'tint': tint?.name,
     'created_at': createdAt?.toUtc().toIso8601String(),
+    'allow_old_algorithms': allowOldAlgorithms,
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -315,6 +321,7 @@ class HostEntry extends VaultEntry {
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
+    allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
   );
 
   String get label {
@@ -427,7 +434,13 @@ class KnownHostEntry extends VaultEntry {
 /// A saved command or script: run in an open session, on several hosts at
 /// once, or when a host's session starts.
 class SnippetEntry extends VaultEntry {
-  const SnippetEntry({required super.id, required this.name, required this.command, this.folder = ''});
+  const SnippetEntry({
+    required super.id,
+    required this.name,
+    required this.command,
+    this.folder = '',
+    this.targets = const [],
+  });
 
   static const recordType = 'snippet';
 
@@ -439,17 +452,80 @@ class SnippetEntry extends VaultEntry {
   /// One or more lines, sent to the shell as typed, each followed by Enter.
   final String command;
 
+  final List<String> targets;
+
+  SnippetEntry copyWith({String? name, String? command, String? folder, List<String>? targets}) => SnippetEntry(
+    id: id,
+    name: name ?? this.name,
+    command: command ?? this.command,
+    folder: folder ?? this.folder,
+    targets: targets ?? this.targets,
+  );
+
   @override
   String get type => recordType;
 
   @override
-  Map<String, Object?> dataJson() => {'name': name, 'command': command, 'folder': folder};
+  Map<String, Object?> dataJson() => {'name': name, 'command': command, 'folder': folder, 'targets': targets};
 
   static SnippetEntry fromJson(String id, Map<String, dynamic> d) => SnippetEntry(
     id: id,
     name: d['name'] as String,
     command: d['command'] as String,
     folder: (d['folder'] as String? ?? '').trim(),
+    targets: [...?(d['targets'] as List?)?.cast<String>()],
+  );
+}
+
+class SnippetFolderEntry extends VaultEntry {
+  const SnippetFolderEntry({required super.id, required this.name});
+
+  static const recordType = 'snippet_folder';
+
+  final String name;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'name': name};
+
+  static SnippetFolderEntry fromJson(String id, Map<String, dynamic> d) =>
+      SnippetFolderEntry(id: id, name: (d['name'] as String).trim());
+}
+
+typedef RanCommand = ({String command, int at});
+
+class CommandHistoryEntry extends VaultEntry {
+  const CommandHistoryEntry({required super.id, required this.hostId, required this.device, required this.commands});
+
+  static const recordType = 'command_history';
+
+  final String hostId;
+
+  final String device;
+  final List<RanCommand> commands;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {
+    'host_id': hostId,
+    'device': device,
+    'commands': [
+      for (final c in commands) {'command': c.command, 'at': c.at},
+    ],
+  };
+
+  static CommandHistoryEntry fromJson(String id, Map<String, dynamic> d) => CommandHistoryEntry(
+    id: id,
+    hostId: d['host_id'] as String,
+    device: d['device'] as String,
+    commands: [
+      for (final c in (d['commands'] as List).cast<Map<String, dynamic>>())
+        (command: c['command'] as String, at: c['at'] as int),
+    ],
   );
 }
 
@@ -678,6 +754,8 @@ class PreferencesEntry extends VaultEntry {
     this.scrollback,
     this.copyOnSelect,
     this.autoReconnect,
+    this.keepAliveSeconds,
+    this.saveCommands,
     this.highlight,
     this.highlightErrors,
     this.highlightWarnings,
@@ -721,6 +799,12 @@ class PreferencesEntry extends VaultEntry {
   final bool? copyOnSelect;
   final bool? autoReconnect;
 
+  final int? keepAliveSeconds;
+  static const defaultKeepAliveSeconds = 10;
+  static const keepAliveChoices = [0, 10, 30, 60, 300];
+
+  final bool? saveCommands;
+
   /// Keywords that stand out in the terminal; null lists are the defaults.
   final bool? highlight;
   final List<String>? highlightErrors;
@@ -743,6 +827,8 @@ class PreferencesEntry extends VaultEntry {
     int? scrollback,
     bool? copyOnSelect,
     bool? autoReconnect,
+    int? keepAliveSeconds,
+    bool? saveCommands,
     bool? highlight,
     List<String>? highlightErrors,
     List<String>? highlightWarnings,
@@ -761,6 +847,8 @@ class PreferencesEntry extends VaultEntry {
     scrollback: scrollback ?? this.scrollback,
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
     autoReconnect: autoReconnect ?? this.autoReconnect,
+    keepAliveSeconds: keepAliveSeconds ?? this.keepAliveSeconds,
+    saveCommands: saveCommands ?? this.saveCommands,
     highlight: highlight ?? this.highlight,
     highlightErrors: highlightErrors ?? this.highlightErrors,
     highlightWarnings: highlightWarnings ?? this.highlightWarnings,
@@ -785,6 +873,8 @@ class PreferencesEntry extends VaultEntry {
     'scrollback': scrollback,
     'copy_on_select': copyOnSelect,
     'auto_reconnect': autoReconnect,
+    'keep_alive_seconds': keepAliveSeconds,
+    'save_commands': saveCommands,
     'highlight': highlight,
     'highlight_errors': highlightErrors,
     'highlight_warnings': highlightWarnings,
@@ -807,6 +897,8 @@ class PreferencesEntry extends VaultEntry {
     scrollback: d['scrollback'] as int?,
     copyOnSelect: d['copy_on_select'] as bool?,
     autoReconnect: d['auto_reconnect'] as bool?,
+    keepAliveSeconds: keepAliveChoices.contains(d['keep_alive_seconds']) ? d['keep_alive_seconds'] as int : null,
+    saveCommands: d['save_commands'] as bool?,
     highlight: d['highlight'] as bool?,
     highlightErrors: (d['highlight_errors'] as List?)?.cast<String>().toList(),
     highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>().toList(),
@@ -895,6 +987,7 @@ class PortForwardEntry extends VaultEntry {
     required this.bindPort,
     this.destHost = '',
     this.destPort = 0,
+    this.autoStart = false,
   });
 
   static const recordType = 'port_forward';
@@ -909,6 +1002,8 @@ class PortForwardEntry extends VaultEntry {
   final String destHost;
   final int destPort;
 
+  final bool autoStart;
+
   @override
   String get type => recordType;
 
@@ -921,6 +1016,7 @@ class PortForwardEntry extends VaultEntry {
     'bind_port': bindPort,
     'dest_host': destHost,
     'dest_port': destPort,
+    'auto_start': autoStart,
   };
 
   static PortForwardEntry fromJson(String id, Map<String, dynamic> d) => PortForwardEntry(
@@ -932,6 +1028,7 @@ class PortForwardEntry extends VaultEntry {
     bindPort: d['bind_port'] as int,
     destHost: d['dest_host'] as String? ?? '',
     destPort: d['dest_port'] as int? ?? 0,
+    autoStart: d['auto_start'] as bool? ?? false,
   );
 
   /// How the rule reads, as in ssh: -L 8080:db:5432, -R, or -D.

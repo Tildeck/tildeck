@@ -205,8 +205,23 @@ void main() {
       host('other'),
       const PortForwardEntry(id: 'rule', name: 'Database', hostId: 'jump', bindPort: 5432, destPort: 5432),
     ]);
-    expect(namesUsing(vault, {'jump'}), unorderedEquals(['web', 'Office', 'Database']));
-    expect(namesUsing(vault, {'proxy'}), ['Office']);
-    expect(namesUsing(vault, {'other', 'web'}), isEmpty, reason: 'what is deleted together does not count');
+    final ofJump = EntryUsers.of(vault, {'jump'});
+    expect(
+      [ofJump.hosts, ofJump.groups, ofJump.forwards],
+      [
+        ['web'],
+        ['Office'],
+        ['Database'],
+      ],
+    );
+    final ofProxy = EntryUsers.of(vault, {'proxy'});
+    expect(
+      [ofProxy.hosts, ofProxy.groups],
+      [
+        isEmpty,
+        ['Office'],
+      ],
+    );
+    expect(EntryUsers.of(vault, {'other', 'web'}).isEmpty, isTrue, reason: 'what is deleted together does not count');
   });
 }

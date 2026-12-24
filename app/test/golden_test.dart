@@ -946,7 +946,10 @@ void main() {
       addTearDown(manager.dispose);
       // A rule whose host could not be reached shows why.
       await tester.runAsync(
-        () => manager.start(vault.forwards.firstWhere((r) => r.id == 'f2'), () => throw const SocketException('down')),
+        () => manager.start(
+          vault.forwards.firstWhere((r) => r.id == 'f2'),
+          ({required attended}) => throw const SocketException('down'),
+        ),
       );
       await tester.pumpWidget(
         screen(

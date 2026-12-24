@@ -24,7 +24,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     await tester.type('askPassword', typed);
-    await tester.tapKey('askConnect');
+    await tester.tapKey('signInConnect');
     final target = opened.single;
     expect((target.host, target.port, target.username), ('10.0.0.7', 2222, 'root'));
     expect(target.password == typed, isTrue);
@@ -124,9 +124,42 @@ void main() {
     await tester.pumpAndSettle();
     await tester.type('privateKey', keyFile('rsa-v3-argon2i.ppk'));
     await tester.tapKey('connect');
-    expect(opened, isEmpty, reason: 'it asks for the passphrase first');
+    expect(opened, isEmpty);
+    expect(find.text('This PuTTY key is protected: enter its passphrase.'), findsOneWidget);
     await tester.type('passphrase', keyFilePassphrase);
+    await tester.tap(byKey('connect'));
+    for (var i = 0; i < 1000 && opened.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(opened.single.privateKey, startsWith('-----BEGIN OPENSSH'));
+  });
+
+  testWidgets('a pasted OpenSSL key signs in, and is saved with the host in OpenSSH form', (tester) async {
+    tester.window(phoneScreen);
+    final vault = await tester.vaultWith([]);
+    final opened = <ConnectionTarget>[];
+    await tester.pumpWidget(
+      localized(
+        Scaffold(
+          body: ConnectForm(vault: vault, onConnect: opened.add),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.type('host', 'root@web.example.com');
+    await tester.tap(find.text('Key'));
+    await tester.pumpAndSettle();
+    await tester.type('privateKey', 'ssh-ed25519 AAAA');
     await tester.tapKey('connect');
+    expect(opened, isEmpty);
+    expect(find.textContaining('public half of a key'), findsOneWidget);
+    await tester.type('privateKey', openSslEd25519Key());
+    await tester.tap(byKey('connect'));
+    for (var i = 0; i < 1000 && opened.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     expect(opened.single.privateKey, startsWith('-----BEGIN OPENSSH'));
   });
 
@@ -167,7 +200,7 @@ void main() {
     expect(byKey('offerToSave'), findsNothing, reason: 'not before it connects');
     session.state = SessionState.closed;
     session.notifyListeners();
-    session.target = withTypedPassword(target, password);
+    session.target = signingInAs(target, ChosenSignIn(LoginDetails(username: target.username, password: password)));
     session.state = SessionState.connected;
     session.notifyListeners();
     await tester.pumpAndSettle();

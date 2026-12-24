@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/updates.dart';
@@ -56,7 +57,7 @@ class FakeConnection implements SSHSocket {
 }
 
 class FakeConnector extends SshConnector {
-  FakeConnector() : super(knownHosts: MemoryKnownHosts());
+  FakeConnector({KnownHosts? knownHosts}) : super(knownHosts: knownHosts ?? MemoryKnownHosts());
 
   final opened = <String, List<FakeConnection>>{};
   Completer<void>? gate;
@@ -67,7 +68,10 @@ class FakeConnector extends SshConnector {
   Future<SSHSocket> openSocket(
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
     void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+    ConnectionLog? log,
   }) async {
     await gate?.future;
     final connection = FakeConnection();
@@ -92,6 +96,7 @@ class Shell {
     WidgetTester tester, {
     Size size = const Size(1280, 800),
     List<HostEntry>? hosts,
+    List<PortForwardEntry> rules = const [],
     String locale = 'en',
     ThemeMode mode = ThemeMode.light,
     SshConnector? connector,
@@ -110,6 +115,9 @@ class Shell {
       await v.create(secret);
       for (final host in hosts ?? [telnetHost('alpha'), telnetHost('beta'), telnetHost('gamma')]) {
         await v.put(host);
+      }
+      for (final rule in rules) {
+        await v.put(rule);
       }
       return v;
     }))!;

@@ -1,13 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/snippet_variables.dart';
 import '../ssh/ssh_connector.dart';
 import '../vault/host_settings.dart';
+import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'host_editor_page.dart';
+import 'key_passphrase_dialog.dart';
 import 'save_after_connecting.dart';
-import 'sign_in_dialog.dart';
+import 'sign_in_form.dart';
+import 'snippet_run.dart';
+
+enum StartupSnippet { askForValues, onlyWithoutValues, none }
+
+bool startupAsksForValues(Vault vault, HostEntry host) {
+  final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, host));
+  return snippet != null && variablesIn(snippet.command).isNotEmpty;
+}
 
 Future<ConnectionTarget?> connectionTargetFor(
   BuildContext context,
@@ -15,6 +26,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   HostEntry host, {
   ConnectionProtocol? protocol,
   KeyEntry? unsavedKey,
+  StartupSnippet startup = StartupSnippet.askForValues,
 }) async {
   if (vault.status != VaultStatus.unlocked) return null;
   final chosen = (protocol ?? host.opensWith) == ConnectionProtocol.telnet ? host.overTelnet : host;
@@ -31,7 +43,13 @@ Future<ConnectionTarget?> connectionTargetFor(
     if (jump == null) return null;
   }
   if (!context.mounted) return null;
-  return _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey);
+  final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey);
+  if (target == null || !chosen.isSsh || startup == StartupSnippet.none) return target;
+  final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
+  if (snippet == null || !context.mounted) return snippet == null ? target : null;
+  if (startup == StartupSnippet.onlyWithoutValues && startupAsksForValues(vault, chosen)) return target;
+  final command = await snippetCommandToRun(context, snippet);
+  return command == null ? null : target.withStartupCommand(command);
 }
 
 enum _Missing { jumpHost, proxy, key }
@@ -79,11 +97,7 @@ Future<void> _explain(BuildContext context, Vault vault, _BrokenReference broken
     ),
   );
   if (edit != true || !context.mounted) return;
-  await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => HostEditorPage(vault: vault, host: host),
-    ),
-  );
+  await showHostEditor(context, vault, host);
 }
 
 Future<ConnectionTarget?> _targetFor(
@@ -114,57 +128,42 @@ Future<ConnectionTarget?> _targetFor(
   }
   final address = withInheritedAddress(vault, host);
   final signIn = SignIn.of(vault, host);
-  var key = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
-  var username = signIn.username;
-  var password = signIn.password;
-  if (username.isEmpty || (password == null && key == null)) {
-    final typed = await showSignInDialog(
-      context,
-      label: address.label,
-      askUsername: username.isEmpty,
-      askPassword: password == null && key == null,
-      keys: saved ? const [] : vault.keys,
-    );
-    if (typed == null) return null;
-    key ??= typed.key;
-    if (username.isEmpty) username = typed.username;
-    password ??= typed.password;
-  }
-  final forwarded = asHop || !host.agentForwarding
-      ? null
-      : [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: k.passphrase)];
+  final key = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
+  final passphrase = key == null ? null : await keyPassphraseFor(context, vault, key);
+  if (!context.mounted || key != null && passphrase == null) return null;
+  final passphrases = KeyPassphrases.of(vault);
   final target = ConnectionTarget(
     host: address.host,
     port: address.port,
-    username: username,
-    password: password,
+    username: signIn.username,
+    password: signIn.password,
     privateKey: key?.privateKey,
-    passphrase: key?.passphrase,
+    passphrase: passphrase,
     certificate: key?.certificate,
-    startupCommand: asHop ? null : vault.entry<SnippetEntry>(startupSnippetIdOf(vault, host))?.command,
     environment: asHop ? const {} : {...GroupSettings.of(vault, host.group).env, ...host.env},
-    hostId: asHop || !saved ? null : host.id,
+    hostId: saved ? host.id : null,
     jump: jump,
-    agentKeys: forwarded,
+    agentKeys: asHop || !host.agentForwarding
+        ? null
+        : [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: passphrases[k])],
     proxy: proxy,
     terminalType: asHop ? defaultTerminalType : host.terminalType ?? defaultTerminalType,
     charset: host.charset,
+    allowOldAlgorithms: host.allowOldAlgorithms,
   );
-  if (!saved && !asHop) {
+  if (!saved) {
     rememberUnsaved(
       target,
       UnsavedHost(
-        host.identityId != null
-            ? host
-            : host.copyWith(
-                username: username,
-                auth: key == null ? HostAuth.password : HostAuth.key,
-                password: () => (password ?? '').isEmpty ? null : password,
-                keyId: () => key?.id,
-              ),
+        host.copyWith(
+          password: () => (host.password ?? '').isEmpty ? null : host.password,
+          keyId: () => unsavedKey?.id ?? host.keyId,
+        ),
         key: unsavedKey,
       ),
     );
   }
-  return target;
+  if (target.username.isNotEmpty && (target.password != null || key != null)) return target;
+  final chosen = await askSignIn(context, vault, target);
+  return chosen == null ? null : signingInAs(target, chosen);
 }

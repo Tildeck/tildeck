@@ -24,15 +24,18 @@ import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/command_store.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
+import 'connect_host.dart';
 import 'connections_page.dart';
 import 'desktop_sidebar.dart';
 import 'drop_files.dart';
+import 'edit_failed_host.dart';
 import 'files_page.dart';
 import 'history_page.dart';
 import 'host_key_dialog.dart';
@@ -51,10 +54,11 @@ import 'session_bar.dart';
 import 'session_dialogs.dart';
 import 'session_tab.dart';
 import 'settings_page.dart';
-import 'sign_in_dialog.dart';
+import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'tab_strip.dart';
 import 'terminal_panel.dart';
+import 'terminal_side_panel.dart';
 import 'vault_sections.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -112,8 +116,11 @@ class _SessionsPageState extends State<SessionsPage> {
   bool _grid = false;
   bool _broadcast = false;
   TerminalTab? _dragOver;
+  SidePanelView? _side;
 
   final _forwards = ForwardManager();
+  final _hostsOfRules = <String>{};
+  late final _commands = CommandStore(widget.vault);
   final _background = BackgroundConnections();
   final _hostSearch = FocusNode(debugLabel: 'hostSearch');
   late final AppLifecycleListener _lifecycle;
@@ -131,12 +138,15 @@ class _SessionsPageState extends State<SessionsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _lifecycle = AppLifecycleListener(onExitRequested: _exitRequested);
+    _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
     widget.vault.addListener(_vaultChanged);
-    _forwards.addListener(_reportConnections);
+    _forwards.addListener(_forwardsChanged);
     _background.onDisconnectAll = _disconnectAll;
-    widget.connector.askLogin = _askLogin;
+    widget.connector
+      ..askLogin = _askLogin
+      ..keepAlive = _keepAlive;
     _readVault();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
   }
 
   @override
@@ -145,12 +155,14 @@ class _SessionsPageState extends State<SessionsPage> {
       ..onDisconnectAll = null
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
-    _forwards.removeListener(_reportConnections);
+    _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
       tab.changes.removeListener(_reportConnections);
       tab.dispose();
     }
+    _releaseHostsOfRules();
     _forwards.dispose();
+    _commands.dispose();
     _lifecycle.dispose();
     _hostSearch.dispose();
     _tabCount.dispose();
@@ -168,6 +180,21 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _vaultChanged() => setState(_readVault);
+
+  Duration? _keepAlive() {
+    final seconds = _prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds;
+    return seconds == 0 ? null : Duration(seconds: seconds);
+  }
+
+  void _forwardsChanged() {
+    if (_forwards.running == 0) _releaseHostsOfRules();
+    _reportConnections();
+  }
+
+  void _releaseHostsOfRules() {
+    _hostsOfRules.forEach(widget.connector.knownHosts.release);
+    _hostsOfRules.clear();
+  }
 
   void _add(SessionTab tab, {SessionTab? after}) {
     setState(() {
@@ -259,10 +286,11 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<AppExitResponse> _exitRequested() async {
     final count = _tabs.where((tab) => tab.closingInterrupts).length + _forwards.running;
-    if (count == 0) return AppExitResponse.exit;
     final t = AppLocalizations.of(context);
-    final sure = await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
-    return sure ? AppExitResponse.exit : AppExitResponse.cancel;
+    final sure = count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
+    if (!sure) return AppExitResponse.cancel;
+    await _commands.save();
+    return AppExitResponse.exit;
   }
 
   void _reportConnections() {
@@ -337,7 +365,20 @@ class _SessionsPageState extends State<SessionsPage> {
     const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): widget.vault.lock,
     const SingleActivator(LogicalKeyboardKey.slash, control: true): () => showShortcuts(context),
     const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true): _openPalette,
+    const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): _toggleSnippets,
   };
+
+  void _toggleSnippets() {
+    final current = _current;
+    if (current is! TerminalTab) return;
+    if (!isDesktopLayout(context)) {
+      _runSnippet(current.session);
+    } else {
+      setState(() => _side = _side == null ? SidePanelView.snippets : null);
+    }
+  }
+
+  void _showSide(SidePanelView view) => setState(() => _side = _side == view ? null : view);
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted || !_onTop || !widget.vault.isUnlocked) return false;
@@ -406,13 +447,50 @@ class _SessionsPageState extends State<SessionsPage> {
     HostEntry host, {
     void Function(SSHClient client)? onClient,
   }) async {
-    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh);
+    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return _connect(target, onClient: onClient);
   }
 
-  Future<ConnectionTarget?> _targetOf(HostEntry host, {ConnectionProtocol? protocol}) =>
-      connectionTargetFor(context, widget.vault, host, protocol: protocol);
+  RuleConnect _connectRule(BuildContext context, HostEntry host) {
+    ConnectionTarget? target;
+    return ({required attended}) async {
+      final signIn = target ??= mounted
+          ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
+          : null;
+      if (signIn == null) throw const ForwardCancelled();
+      _hostsOfRules.add(host.id);
+      widget.connector.knownHosts.hold(host.id, signIn.addresses);
+      if (attended) return _connect(signIn);
+      return widget.connector.connect(
+        signIn,
+        askUser: false,
+        promptHostKey: ({required target, required presented, required status, previous}) async => false,
+      );
+    };
+  }
+
+  Future<void> _startForwards() async {
+    await widget.vault.whenUnlocked();
+    if (!mounted) return;
+    for (final rule in widget.vault.forwards.where((rule) => rule.autoStart)) {
+      final host = widget.vault.entry<HostEntry>(rule.hostId);
+      if (host == null || !host.isSsh) continue;
+      await _forwards.start(rule, _connectRule(context, host), keepTrying: true);
+      if (!mounted) return;
+    }
+  }
+
+  Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
+    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
+    return target != null && await widget.connector.acceptsKey(target, promptHostKey: _askHostKey);
+  }
+
+  Future<ConnectionTarget?> _targetOf(
+    HostEntry host, {
+    ConnectionProtocol? protocol,
+    StartupSnippet startup = StartupSnippet.askForValues,
+  }) => connectionTargetFor(context, widget.vault, host, protocol: protocol, startup: startup);
 
   Future<void> _connectHost(HostEntry host) async {
     final target = await _targetOf(host);
@@ -431,6 +509,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
+    if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
     if (host != null && host.os == null && host.isSsh) {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
@@ -470,10 +549,13 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<ConnectionTarget?> _freshTarget(TerminalSession session) async {
     final host = widget.vault.entry<HostEntry>(session.target.hostId);
-    if (host != null) return _targetOf(host, protocol: session.target.protocol);
-    if (session.problem != ConnectProblem.authFailed) return session.target;
-    final typed = await showSignInDialog(context, label: session.target.label);
-    return typed == null ? null : withTypedPassword(session.target, typed.password!);
+    if (host == null) {
+      return canSignInAgain(session) ? signInAgain(context, widget.vault, session) : session.target;
+    }
+    final fresh = await _targetOf(host, protocol: session.target.protocol, startup: StartupSnippet.onlyWithoutValues);
+    return fresh != null && fresh.protocol == ConnectionProtocol.ssh && startupAsksForValues(widget.vault, host)
+        ? fresh.withStartupCommand(session.target.startupCommand)
+        : fresh;
   }
 
   Future<void> _reconnect(SessionTab tab) async {
@@ -481,10 +563,18 @@ class _SessionsPageState extends State<SessionsPage> {
       case FilesTab():
         tab.reconnect();
       case TerminalTab(:final session):
-        session.cancelReconnect();
-        final target = await _freshTarget(session);
-        if (target != null && _tabs.contains(tab)) await session.reconnect(target);
+        await _reconnectTo(tab, _freshTarget(session));
     }
+  }
+
+  Future<void> _reconnectTo(TerminalTab tab, Future<ConnectionTarget?> next) async {
+    tab.session.cancelReconnect();
+    final target = await next;
+    if (target != null && _tabs.contains(tab)) await tab.session.reconnect(target);
+  }
+
+  Future<void> _editFailedHost(TerminalTab tab) async {
+    if (await editFailedHost(context, widget.vault, tab.session) && mounted) await _reconnect(tab);
   }
 
   Future<void> _duplicate(TerminalTab tab) async {
@@ -534,20 +624,44 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _runSnippet(TerminalSession session) async {
     final choice = await showSnippetPicker(context, widget.vault);
-    if (choice == null || !mounted) return;
+    if (choice != null && mounted) await _useSnippet(session, choice);
+  }
+
+  Future<void> _useSnippet(TerminalSession session, SnippetChoice choice) async {
     switch (choice) {
       case RunHere(:final snippet):
         final command = await snippetCommandToRun(context, snippet);
         if (command != null) session.run(command);
+      case PasteHere(:final snippet):
+        final t = AppLocalizations.of(context);
+        final command = await snippetCommandToRun(context, snippet, action: t.paste);
+        if (command != null) session.paste(command.trimRight());
       case RunOnHosts(:final snippet, :final hosts):
-        final command = await snippetCommandToRun(context, snippet);
-        if (command == null) return;
-        for (final host in hosts) {
-          if (!mounted) return;
-          final target = await _targetOf(host, protocol: ConnectionProtocol.ssh);
-          if (target != null && mounted) unawaited(_open(target, runOnce: command));
-        }
+        return _runOnHosts(snippet, hosts);
     }
+    session.focusTerminal?.call();
+  }
+
+  Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
+    final command = await snippetCommandToRun(context, snippet);
+    if (command == null) return;
+    final before = {..._tabs};
+    for (final host in hosts) {
+      if (!mounted) return;
+      final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.onlyWithoutValues);
+      if (target != null && mounted) unawaited(_open(target, runOnce: command));
+    }
+    final opened = _terminals.where((tab) => !before.contains(tab)).take(_maxPanes).toList();
+    if (!mounted || opened.isEmpty) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (opened.length < 2 || !isDesktopLayout(context)) return;
+    setState(() {
+      _split
+        ..clear()
+        ..addAll(opened);
+      _grid = true;
+      _current = opened.first;
+    });
   }
 
   Future<void> _dropped(TerminalSession session, List<String> paths) async {
@@ -715,7 +829,7 @@ class _SessionsPageState extends State<SessionsPage> {
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
       case _TabAction.commands:
-        await showCommandHistory(context, widget.vault, (tab as TerminalTab).session);
+        await showCommandHistory(context, widget.vault, (tab as TerminalTab).session, store: _commands);
       case _TabAction.broadcast:
         setState(() => _broadcast = !_broadcast);
       case _TabAction.newConnection:
@@ -922,6 +1036,8 @@ class _SessionsPageState extends State<SessionsPage> {
         focusNode: tab.focus,
         showKeyBar: widget.showKeyBar,
         onReconnect: () => _reconnect(tab),
+        onSignInAgain: () => _reconnectTo(tab, signInAgain(context, widget.vault, session)),
+        onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
         theme: themeById(_prefs.terminalTheme).theme,
         fontSize: _prefs.fontSize ?? defaultFontSize,
         onFontSize: (size) => widget.vault.put(widget.vault.preferences.copyWith(fontSize: size)),
@@ -1107,13 +1223,8 @@ class _SessionsPageState extends State<SessionsPage> {
               ),
             ),
           if (connected) ...[
-            action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _runSnippet(session)),
-            action(
-              'openCommands',
-              Icons.history_rounded,
-              t.commandsTitle,
-              () => showCommandHistory(context, widget.vault, session),
-            ),
+            action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
+            action('openCommands', Icons.history_rounded, t.commandsTitle, () => _showSide(SidePanelView.commands)),
             if (session.isSsh)
               action('openFiles', Icons.folder_open_rounded, t.filesTitle, () => _openFilesOf(session)),
           ],
@@ -1146,8 +1257,27 @@ class _SessionsPageState extends State<SessionsPage> {
                   if (_tabs.isNotEmpty) _desktopBar(),
                   Expanded(
                     key: const ValueKey('content'),
-                    child: _content(
-                      KeyedSubtree(key: ValueKey(section), child: deskSectionTheme(context, _sectionPage(section))),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _content(
+                            KeyedSubtree(
+                              key: ValueKey(section),
+                              child: deskSectionTheme(context, _sectionPage(section)),
+                            ),
+                          ),
+                        ),
+                        if ((_current, _side) case (TerminalTab(:final session), final view?))
+                          TerminalSidePanel(
+                            vault: widget.vault,
+                            store: _commands,
+                            session: session,
+                            view: view,
+                            onView: (view) => setState(() => _side = view),
+                            onSnippet: (choice) => _useSnippet(session, choice),
+                            onClose: () => setState(() => _side = null),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -1168,17 +1298,18 @@ class _SessionsPageState extends State<SessionsPage> {
       searchFocus: _hostSearch,
       onFiles: _openHostFiles,
     ),
-    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor),
+    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
-    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
-    DeskSection.snippets => SnippetsPage(vault: widget.vault),
+    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
+    DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
     DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
     DeskSection.settings => SettingsPage(
       vault: widget.vault,
       settings: widget.settings,
       sync: widget.sync,
       biometrics: widget.biometrics,
+      commands: _commands,
     ),
   };
 

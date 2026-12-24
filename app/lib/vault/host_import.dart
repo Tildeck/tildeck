@@ -1,6 +1,8 @@
+import 'package:dartssh2/dartssh2.dart' show OpenSSHKeyPair;
+
 import '../ssh/keys.dart';
 import '../ssh/known_hosts_file.dart';
-import '../ssh/ppk.dart';
+import '../ssh/private_keys.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
 import 'imported_host.dart';
@@ -96,24 +98,20 @@ class _Import {
   Iterable<T> _all<T extends VaultEntry>(Iterable<T> saved) => saved.followedBy(entries.whereType<T>());
 
   String? addKey(String name, String file) {
-    final String text;
+    final OpenSSHKeyPair pair;
     try {
-      text = looksLikePpk(file) ? ppkToOpenSsh(file) : file;
-    } on PpkException {
+      pair = openPrivateKey(file);
+    } on PrivateKeyException {
       result.unusable.add((name: name, issue: ImportIssue.keyUnreadable));
       return null;
     }
-    final info = readKey(text, comment: name);
-    if (info == null) {
-      result.unusable.add((name: name, issue: ImportIssue.keyUnreadable));
-      return null;
-    }
+    final info = KeyInfo.of(pair, comment: name);
     final same = _all(vault.keys).where((k) => k.fingerprint == info.fingerprint).firstOrNull;
     if (same != null) return same.id;
     final entry = KeyEntry(
       id: vault.newId(),
       name: name,
-      privateKey: text,
+      privateKey: pair.toPem(),
       keyType: info.type,
       fingerprint: info.fingerprint,
       publicKey: info.publicKey,

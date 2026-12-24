@@ -12,6 +12,7 @@ import '../vault/models.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
+import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'draft_editing.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
@@ -52,6 +53,28 @@ void _keepUntilClosed(Vault vault, _UnfinishedHost unfinished) {
   vault.beforeClosing.add(forget);
 }
 
+Future<void> showHostEditor(BuildContext context, Vault vault, HostEntry host) {
+  if (!isDesktopLayout(context)) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HostEditorPage(vault: vault, host: host),
+      ),
+    );
+  }
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 520,
+        height: 720,
+        child: HostEditorPage(vault: vault, host: host, onDone: () => Navigator.pop(context)),
+      ),
+    ),
+  );
+}
+
 class HostEditorPage extends StatefulWidget {
   const HostEditorPage({super.key, required this.vault, this.host, this.template, this.onDone, this.guard});
 
@@ -89,6 +112,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _direct = false;
   var _tags = const <String>[];
   var _agentForwarding = false;
+  var _allowOldAlgorithms = false;
   String? _terminalType;
   var _charset = TerminalCharset.utf8;
   HostOs? _os;
@@ -191,6 +215,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _direct = host.noJumpHost;
     _tags = host.tags;
     _agentForwarding = host.agentForwarding;
+    _allowOldAlgorithms = host.allowOldAlgorithms;
     _terminalType = host.terminalType;
     _charset = host.charset;
     _os = host.os;
@@ -273,6 +298,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       tags: _tags,
       env: parseEnv(_env.text) ?? const {},
       agentForwarding: _agentForwarding,
+      allowOldAlgorithms: ssh && _allowOldAlgorithms,
       identityId: ssh ? _identityId : null,
       jumpHostId: _serial ? null : _jumpHostIds.lastOrNull,
       earlierJumpHostIds: _serial || _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
@@ -740,6 +766,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       summary: [
         if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
         if (_ssh && _agentForwarding) t.agentForwarding,
+        if (_ssh && _allowOldAlgorithms) t.allowOldAlgorithms,
         if (!_serial) _terminalType ?? defaultTerminalType,
       ].join(' · '),
       children: [
@@ -785,6 +812,14 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             subtitle: Text(t.agentForwardingHelp, style: TextStyle(color: c.muted)),
             value: _agentForwarding,
             onChanged: (v) => change(() => _agentForwarding = v),
+          ),
+          SwitchListTile(
+            key: const ValueKey('allowOldAlgorithms'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(t.allowOldAlgorithms),
+            subtitle: Text(t.allowOldAlgorithmsHelp, style: TextStyle(color: _allowOldAlgorithms ? c.danger : c.muted)),
+            value: _allowOldAlgorithms,
+            onChanged: (v) => change(() => _allowOldAlgorithms = v),
           ),
           const SizedBox(height: 8),
         ],

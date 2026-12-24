@@ -1,0 +1,271 @@
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/ssh_connector.dart';
+import '../ssh/terminal_session.dart';
+import '../theme.dart';
+import '../vault/host_settings.dart';
+import '../vault/models.dart';
+import '../vault/vault.dart';
+import 'key_editor.dart' show dialogInsets;
+import 'key_passphrase_dialog.dart';
+import 'save_after_connecting.dart';
+import 'terminal_panel.dart' show connectProblemText;
+
+Future<ChosenSignIn?> askSignIn(BuildContext context, Vault vault, ConnectionTarget target, {String? refused}) =>
+    showDialog<ChosenSignIn>(
+      context: context,
+      builder: (_) => _SignInForm(vault: vault, target: target, refused: refused),
+    );
+
+const _signInProblems = {
+  ConnectProblem.authFailed,
+  ConnectProblem.keyInvalid,
+  ConnectProblem.keyPassphraseRequired,
+  ConnectProblem.keyPassphraseWrong,
+};
+
+bool canSignInAgain(TerminalSession session) =>
+    session.isSsh && _signInProblems.contains(session.problem) && session.target.hop(session.problemVia) != null;
+
+Future<ConnectionTarget?> signInAgain(BuildContext context, Vault vault, TerminalSession session) async {
+  final via = session.problemVia;
+  final hop = session.target.hop(via);
+  if (hop == null) return null;
+  final chosen = await askSignIn(
+    context,
+    vault,
+    hop,
+    refused: connectProblemText(AppLocalizations.of(context), session.problem!),
+  );
+  return chosen == null ? null : signingInAs(session.target, chosen, via: via);
+}
+
+enum _How { password, key, identity }
+
+class _SignInForm extends StatefulWidget {
+  const _SignInForm({required this.vault, required this.target, this.refused});
+
+  final Vault vault;
+  final ConnectionTarget target;
+  final String? refused;
+
+  @override
+  State<_SignInForm> createState() => _SignInFormState();
+}
+
+class _SignInFormState extends State<_SignInForm> {
+  Vault get _vault => widget.vault;
+  late final _keys = _vault.keys;
+  late final _identities = _vault.identities;
+  late final _username = TextEditingController(text: widget.target.username);
+  final _password = TextEditingController();
+  late final _asksUsername = widget.refused != null || widget.target.username.isEmpty;
+  late final _asksHow = widget.refused != null || (widget.target.password == null && widget.target.privateKey == null);
+  var _how = _How.password;
+  late String? _keyId = _keys.firstOrNull?.id;
+  late String? _identityId = _identities.firstOrNull?.id;
+  var _save = false;
+  String? _usernameError;
+
+  IdentityEntry? get _identity => _how == _How.identity ? _vault.entry<IdentityEntry>(_identityId) : null;
+  bool get _asksPassword =>
+      _asksHow && (_how == _How.password || (_identity?.auth == HostAuth.password && _identity?.password == null));
+
+  @override
+  void dispose() {
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  VaultEntry? _saved(String username) {
+    final host = _vault.entry<HostEntry>(widget.target.hostId);
+    if (host == null) return null;
+    if (!_asksHow) return HostEntry.fromJson(host.id, {...host.dataJson(), 'username': username});
+    final current = identityUsedBy(_vault, host);
+    if (_how == _How.identity) {
+      return HostEntry.fromJson(host.id, {...host.dataJson(), 'identity_id': _identityId});
+    }
+    if (_how == _How.password && current?.auth == HostAuth.password && current?.username == username) {
+      return IdentityEntry.fromJson(current!.id, {...current.dataJson(), 'password': _password.text});
+    }
+    final unchanged = current == null && username == widget.target.username;
+    return HostEntry.fromJson(host.id, {
+      ...host.dataJson(),
+      'username': unchanged ? host.username : username,
+      'auth': _how == _How.key ? HostAuth.key.name : HostAuth.password.name,
+      'password': _how == _How.key ? null : _password.text,
+      'key_id': _how == _How.key ? _keyId : null,
+      'identity_id': null,
+    });
+  }
+
+  Future<void> _connect() async {
+    final identity = _identity;
+    final username = identity?.username ?? _username.text.trim();
+    if (username.isEmpty) return setState(() => _usernameError = AppLocalizations.of(context).fieldRequired);
+    if (!_asksHow) return _sign(username);
+    final key = switch (_how) {
+      _How.password => null,
+      _How.key => _vault.entry<KeyEntry>(_keyId),
+      _How.identity => identity?.auth == HostAuth.key ? _vault.entry<KeyEntry>(identity?.keyId) : null,
+    };
+    final passphrase = key == null ? null : await keyPassphraseFor(context, _vault, key);
+    if (!mounted || key != null && passphrase == null) return;
+    _sign(username, key: key, identity: identity, passphrase: passphrase);
+  }
+
+  void _sign(String username, {KeyEntry? key, IdentityEntry? identity, String? passphrase}) {
+    final target = widget.target;
+    var toSave = _save ? _saved(username) : null;
+    void saveOnce() {
+      final entry = toSave;
+      toSave = null;
+      if (entry != null) _vault.put(entry).ignore();
+    }
+
+    Navigator.pop(
+      context,
+      ChosenSignIn(
+        _asksHow
+            ? LoginDetails(
+                username: username,
+                password: key != null
+                    ? null
+                    : _asksPassword
+                    ? _password.text
+                    : identity?.password,
+                privateKey: key?.privateKey,
+                passphrase: passphrase,
+                certificate: key?.certificate,
+                onSignedIn: saveOnce,
+              )
+            : LoginDetails(
+                username: username,
+                password: target.password,
+                privateKey: target.privateKey,
+                passphrase: target.passphrase,
+                certificate: target.certificate,
+                onSignedIn: saveOnce,
+              ),
+        key: key,
+        identity: identity,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final saved = _saved(_username.text.trim());
+    return AlertDialog(
+      insetPadding: dialogInsets,
+      title: Text(t.signInTo),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.target.label,
+                textDirection: TextDirection.ltr,
+                textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+                style: TextStyle(color: c.muted, fontFamily: 'JetBrainsMono', fontSize: 13),
+              ),
+              if (widget.refused case final refused?) ...[
+                const SizedBox(height: 8),
+                Text(refused, style: TextStyle(color: c.danger)),
+              ],
+              if (_asksHow && (_keys.isNotEmpty || _identities.isNotEmpty)) ...[
+                const SizedBox(height: 14),
+                SegmentedButton<_How>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(value: _How.password, label: Text(t.passwordLabel)),
+                    if (_keys.isNotEmpty) ButtonSegment(value: _How.key, label: Text(t.keyLabel)),
+                    if (_identities.isNotEmpty) ButtonSegment(value: _How.identity, label: Text(t.identityLabel)),
+                  ],
+                  selected: {_how},
+                  onSelectionChanged: (s) => setState(() => _how = s.first),
+                ),
+              ],
+              if (_asksUsername && _how != _How.identity) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  key: const ValueKey('signInUsername'),
+                  controller: _username,
+                  autofocus: widget.target.username.isEmpty,
+                  autocorrect: false,
+                  textDirection: TextDirection.ltr,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => setState(() => _usernameError = null),
+                  onSubmitted: _asksPassword ? null : (_) => _connect(),
+                  decoration: InputDecoration(labelText: t.usernameLabel, errorText: _usernameError),
+                ),
+              ],
+              if (_how == _How.key) ...[
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('signInKey'),
+                  initialValue: _keyId,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: t.keyLabel),
+                  items: [for (final k in _keys) DropdownMenuItem(value: k.id, child: Text(k.name))],
+                  onChanged: (v) => setState(() => _keyId = v),
+                ),
+              ],
+              if (_how == _How.identity) ...[
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('signInIdentity'),
+                  initialValue: _identityId,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: t.identityLabel),
+                  items: [
+                    for (final i in _identities)
+                      DropdownMenuItem(
+                        value: i.id,
+                        child: Text('${i.name} (${i.username})', overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _identityId = v),
+                ),
+              ],
+              if (_asksPassword) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  key: const ValueKey('askPassword'),
+                  controller: _password,
+                  obscureText: true,
+                  autofocus: widget.target.username.isNotEmpty,
+                  textDirection: TextDirection.ltr,
+                  onSubmitted: (_) => _connect(),
+                  decoration: InputDecoration(labelText: t.passwordLabel),
+                ),
+              ],
+              if (saved != null) ...[
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  key: const ValueKey('saveSignIn'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(saved is IdentityEntry ? t.saveSignInToIdentity(saved.name) : t.saveSignInToHost),
+                  subtitle: Text(t.saveSignInHelp, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                  value: _save,
+                  onChanged: (v) => setState(() => _save = v),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
+        FilledButton(key: const ValueKey('signInConnect'), onPressed: _connect, child: Text(t.connectButton)),
+      ],
+    );
+  }
+}

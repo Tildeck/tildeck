@@ -16,6 +16,8 @@ import '../vault/models.dart' show HostTint;
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
+import 'command_recorder.dart';
+import 'connection_log.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
@@ -31,14 +33,12 @@ class TerminalSession extends ChangeNotifier {
   TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort}) {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
-    line.onEnter = _entered;
+    _recorder = CommandRecorder(terminal, _ran);
   }
 
   ConnectionTarget target;
 
   Vault? vault;
-
-  String? runOnce;
 
   bool autoReconnect = true;
 
@@ -86,17 +86,22 @@ class TerminalSession extends ChangeNotifier {
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
 
-  /// The commands run in this session, oldest first, each once; in memory
-  /// only. What is typed at a password prompt is not one.
   final commands = <String>[];
+  late final CommandRecorder _recorder;
 
-  void _entered(String typed) {
-    final command = typed.trim();
-    if (command.isEmpty || atPasswordPrompt) return;
+  void Function(String command)? onCommand;
+
+  String? runOnce;
+
+  void Function()? focusTerminal;
+
+  void _ran(String command) {
     commands
       ..remove(command)
       ..add(command);
     if (commands.length > 200) commands.removeAt(0);
+    onCommand?.call(command);
+    notifyListeners();
   }
 
   /// The cursor's line asks for a password.
@@ -113,6 +118,8 @@ class TerminalSession extends ChangeNotifier {
   /// The session reached the shell once: a later end is a drop, not a
   /// failure to connect.
   bool wasConnected = false;
+
+  bool failedToConnect = false;
 
   int reconnectAttempt = 0;
 
@@ -160,6 +167,8 @@ class TerminalSession extends ChangeNotifier {
   /// The jump host [problem] happened at, when not the target itself.
   String? problemVia;
 
+  ConnectionLog connectionLog = ConnectionLog();
+
   SSHClient? _client;
   _Link? _link;
 
@@ -205,6 +214,8 @@ class TerminalSession extends ChangeNotifier {
     reconnectIn = null;
     problem = null;
     problemVia = null;
+    failedToConnect = false;
+    connectionLog = ConnectionLog();
     state = SessionState.connecting;
     notifyListeners();
     try {
@@ -222,6 +233,7 @@ class TerminalSession extends ChangeNotifier {
         _decode(link.output).listen((data) {
           terminal.write(data);
           log?.add(data);
+          _recorder.written();
           _checkPrompt();
           if (_shown || unread) return;
           unread = true;
@@ -233,6 +245,7 @@ class TerminalSession extends ChangeNotifier {
         line.feed(data);
         if (autocomplete) notifyListeners();
         final input = applyCtrl(data);
+        _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
         link.write(_encode(input));
         if (_keyboard.typing) onTyped?.call(input);
       };
@@ -265,8 +278,10 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       problemVia = e.via;
       _close(e.problem);
-    } catch (_) {
-      if (run == _run) _close(ConnectProblem.disconnected);
+    } catch (e) {
+      if (run != _run) return;
+      if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
+      _close(ConnectProblem.disconnected);
     }
   }
 
@@ -286,19 +301,20 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
-  Future<bool> _askHostKey(
-    int run, {
-    required ConnectionTarget target,
-    required KnownHost presented,
-    required HostKeyStatus status,
-    KnownHost? previous,
-  }) async {
+  HostKeyPrompt _hostKeyPromptIn(int run) => ({required target, required presented, required status, previous}) async {
     if (status == HostKeyStatus.changed && !(vault?.isUnlocked ?? true)) return false;
     return _question(
       run,
       false,
       () => _promptHostKey(target: target, presented: presented, status: status, previous: previous),
     );
+  };
+
+  LoginPrompt? _loginPromptIn(int run, SshConnector connector) {
+    final askLogin = connector.askLogin;
+    if (askLogin == null) return null;
+    return ({required target, required name, required instruction, required prompts}) =>
+        _question(run, null, () => askLogin(target: target, name: name, instruction: instruction, prompts: prompts));
   }
 
   void _opened(int run, SSHClient client) => run == _run ? _clients.add(client) : client.close();
@@ -334,22 +350,14 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<_Link> _openSsh(int run, SshConnector connector) async {
-    final askLogin = connector.askLogin;
+    final log = connectionLog;
     final client = await connector.connect(
       target,
-      promptHostKey: ({required target, required presented, required status, previous}) =>
-          _askHostKey(run, target: target, presented: presented, status: status, previous: previous),
-      askLogin: askLogin == null
-          ? null
-          : ({required target, required name, required instruction, required prompts}) => _question(
-              run,
-              null,
-              () => askLogin(target: target, name: name, instruction: instruction, prompts: prompts),
-            ),
+      promptHostKey: _hostKeyPromptIn(run),
+      askLogin: _loginPromptIn(run, connector),
       onClient: (client) => _opened(run, client),
-      onBanner: (banner) {
-        if (run == _run) terminal.write(bannerText(banner));
-      },
+      onBanner: (banner) => _showBanner(run, banner),
+      log: log,
     );
     if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
     _client = client;
@@ -357,6 +365,7 @@ class TerminalSession extends ChangeNotifier {
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
       environment: target.environment.isEmpty ? null : target.environment,
     );
+    log.add(target.label, LogStep.shellOpen);
     return _Link(
       output: shell.stdout.cast<List<int>>(),
       write: shell.write,
@@ -364,6 +373,10 @@ class TerminalSession extends ChangeNotifier {
       done: shell.done,
       close: shell.close,
     );
+  }
+
+  void _showBanner(int run, String banner) {
+    if (run == _run) terminal.write(bannerText(banner));
   }
 
   _Link _openLocal() {
@@ -407,9 +420,11 @@ class TerminalSession extends ChangeNotifier {
   Future<_Link> _openTelnet(int run, SshConnector connector) async {
     final socket = await connector.openSocket(
       target,
-      promptHostKey: ({required target, required presented, required status, previous}) =>
-          _askHostKey(run, target: target, presented: presented, status: status, previous: previous),
+      promptHostKey: _hostKeyPromptIn(run),
+      askLogin: _loginPromptIn(run, connector),
       onClient: (client) => _opened(run, client),
+      onBanner: (banner) => _showBanner(run, banner),
+      log: connectionLog,
     );
     final telnet = TelnetChannel(
       socket,
@@ -499,6 +514,7 @@ class TerminalSession extends ChangeNotifier {
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
     line.feed(data);
+    _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
     link.write(_encode(data));
   }
 
@@ -538,6 +554,7 @@ class TerminalSession extends ChangeNotifier {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
     problem = why;
+    failedToConnect = !wasOpen && why != null;
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
@@ -545,6 +562,7 @@ class TerminalSession extends ChangeNotifier {
     atPasswordPrompt = false;
     _asking = false;
     line.reset();
+    _recorder.reset();
     if (wasOpen) {
       terminal.write(terminalModesReset);
       if (why != null) _mark(SessionMark.dropped);

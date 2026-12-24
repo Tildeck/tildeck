@@ -11,6 +11,7 @@
 // missing.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' as pc;
@@ -142,4 +143,11 @@ String get keyFilePassphrase {
 ({String type, String fingerprint}) keyFileFingerprint(String name) {
   final parts = keyFile('$name.fp').trim().split(' ');
   return (type: parts.first, fingerprint: parts.last);
+}
+
+String openSslEd25519Key([List<int>? seed]) {
+  final random = Random.secure();
+  const header = [0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20];
+  final body = base64.encode([...header, ...seed ?? List.generate(32, (_) => random.nextInt(256))]);
+  return '-----BEGIN PRIVATE KEY-----\r\n$body\r\n-----END PRIVATE KEY-----';
 }

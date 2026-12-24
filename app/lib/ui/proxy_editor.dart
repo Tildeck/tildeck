@@ -7,7 +7,7 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
-import 'confirm_delete.dart';
+import 'entry_users.dart';
 
 /// Adds or edits a proxy; returns its id, or null when cancelled or deleted.
 Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? proxy}) => showDialog<String>(
@@ -131,7 +131,10 @@ class _ProxyEditorState extends State<_ProxyEditor> {
 
   Future<void> _delete() async {
     final proxy = widget.proxy!;
-    if (!await confirmDeletingUsed(context, widget.vault, {proxy.id}, proxy.name)) return;
+    final consequence = AppLocalizations.of(context).deleteUsedConnection;
+    if (!await confirmDeletingUsed(context, widget.vault, {proxy.id}, name: proxy.name, consequence: consequence)) {
+      return;
+    }
     await widget.vault.delete(proxy.id);
     if (mounted) Navigator.pop(context);
   }

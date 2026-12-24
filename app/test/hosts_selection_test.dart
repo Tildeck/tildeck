@@ -127,7 +127,10 @@ void main() {
     }
 
     await delete();
-    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Web server')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('Web server', findRichText: true)),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Cancel'));
     await tester.saved();
     expect(vault.hosts, hasLength(2));

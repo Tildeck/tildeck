@@ -236,12 +236,14 @@ Future<bool> deleteGroupWithDialog(BuildContext context, Vault vault, String pat
           ),
         );
   if (choice == null) return false;
+  if (!context.mounted) return false;
+  final show = undoOf(context);
   final GroupRemoval removal;
   if (choice == _GroupHosts.delete) {
     removal = await deleteGroupWithHosts(vault, path);
   } else {
     removal = await deleteGroupKeepingHosts(vault, path);
   }
-  if (context.mounted) showUndo(context, t.groupDeleted(leafOf(path)), () => removal.undo(vault));
+  show(t.groupDeleted(leafOf(path)), () => removal.undo(vault));
   return true;
 }

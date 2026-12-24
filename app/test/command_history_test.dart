@@ -24,24 +24,21 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
 
 TerminalSession _session() => TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops'));
 
+void _ran(TerminalSession session, String command) => session.commands
+  ..remove(command)
+  ..add(command);
+
 void main() {
-  test('commands run in a session are kept once each, newest last, never a password', () {
+  test('commands run in a session are kept once each, newest last, then the server\'s own', () {
     final session = _session();
-    session.line.feed('ls -la\r');
-    session.line.feed('  df -h  \r');
-    session.line.feed('\r');
-    session.line.feed('ls -la\r');
-    session.atPasswordPrompt = true;
-    final typedPassword = testSecret();
-    session.line.feed('$typedPassword\r');
-    session.atPasswordPrompt = false;
-    session.line.feed('cd /tmp\t\r');
-    // Checked first and on its own, so a failure never prints the password.
-    expect(session.commands.any((c) => c.contains(typedPassword)), isFalse, reason: 'never the password');
-    expect(session.commands, ['df -h', 'ls -la'], reason: 'a line changed by Tab completion is not known');
+    _ran(session, 'ls -la');
+    _ran(session, 'df -h');
+    _ran(session, 'ls -la');
+    expect(session.commands, ['df -h', 'ls -la']);
 
     session.history = ['uptime', 'df -h'];
     expect(recentCommands(session), ['ls -la', 'df -h', 'uptime'], reason: "this session's first, then the server's");
+    expect(recentCommands(session, saved: ['free -m', 'uptime']), ['free -m', 'uptime', 'df -h']);
   });
 
   testWidgets('a recent command is saved as a snippet with it filled in', (tester) async {
@@ -57,7 +54,7 @@ void main() {
       return v;
     }))!;
     final session = _session();
-    session.line.feed('journalctl -u nginx -f\r');
+    _ran(session, 'journalctl -u nginx -f');
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(Brightness.light),

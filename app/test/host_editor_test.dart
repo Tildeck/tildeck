@@ -171,4 +171,17 @@ void main() {
     expect((host.protocol, host.username), (ConnectionProtocol.ssh, 'ops'));
     expect((host.telnet?.port, host.telnet?.username, host.opensWith), (2023, 'admin', ConnectionProtocol.ssh));
   });
+
+  testWidgets('old algorithms are allowed for one host from its editor', (tester) async {
+    tester.window(phoneScreen);
+    final vault = await tester.vaultWith([sampleHost('switch')]);
+    await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: vault.entry<HostEntry>('switch'))));
+    await tester.pumpAndSettle();
+    await tester.openPart('part-session');
+    await tester.ensureVisible(byKey('allowOldAlgorithms'));
+    await tester.pumpAndSettle();
+    await tester.tapKey('allowOldAlgorithms');
+    await tester.tapKey('saveHost');
+    expect(vault.entry<HostEntry>('switch')!.allowOldAlgorithms, isTrue);
+  });
 }

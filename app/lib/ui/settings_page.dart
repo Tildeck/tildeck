@@ -13,6 +13,7 @@ import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../updates.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/command_store.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'about_settings.dart';
@@ -20,6 +21,7 @@ import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'choice_card.dart';
+import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
 import 'password_pages.dart';
@@ -43,9 +45,11 @@ class SettingsPage extends StatefulWidget {
     this.initial = SettingsCategory.general,
     this.mobileOptions,
     this.biometrics,
+    this.commands,
   });
 
   final Vault vault;
+  final CommandStore? commands;
   final DeviceSettingsStore settings;
   final SyncServices sync;
   final SettingsCategory initial;
@@ -121,7 +125,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.terminal => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => _TerminalSettings(draft: _draft),
+      content: () => _TerminalSettings(draft: _draft, commands: widget.commands),
     ),
     SettingsCategory.security => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
@@ -277,6 +281,8 @@ class SettingsDraft extends ChangeNotifier {
       a.scrollback == b.scrollback &&
       a.copyOnSelect == b.copyOnSelect &&
       a.autoReconnect == b.autoReconnect &&
+      a.keepAliveSeconds == b.keepAliveSeconds &&
+      a.saveCommands == b.saveCommands &&
       a.highlight == b.highlight &&
       listEquals(a.highlightErrors, b.highlightErrors) &&
       listEquals(a.highlightWarnings, b.highlightWarnings) &&
@@ -622,7 +628,9 @@ class _PaletteChoice extends StatelessWidget {
 }
 
 class _TerminalSettings extends StatelessWidget {
-  const _TerminalSettings({required this.draft});
+  const _TerminalSettings({required this.draft, required this.commands});
+
+  final CommandStore? commands;
 
   final SettingsDraft draft;
 
@@ -838,6 +846,27 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autoReconnectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        _Label(t.keepAliveLabel, t.keepAliveHelp),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final seconds in PreferencesEntry.keepAliveChoices)
+              ChoiceChip(
+                key: ValueKey('keepAlive-$seconds'),
+                label: Text(
+                  seconds == 0
+                      ? t.keepAliveOff
+                      : seconds < 60
+                      ? t.keepAliveSeconds(seconds)
+                      : t.minutesCount(seconds ~/ 60),
+                ),
+                selected: (prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds) == seconds,
+                onSelected: (_) => draft.setPrefs(prefs.copyWith(keepAliveSeconds: seconds)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         SwitchListTile(
           key: const ValueKey('confirmCloseSwitch'),
           contentPadding: EdgeInsets.zero,
@@ -854,6 +883,24 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autocompleteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        SwitchListTile(
+          key: const ValueKey('saveCommandsSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.saveCommands ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(saveCommands: v)),
+          title: Text(t.saveCommandsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.saveCommandsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (draft.vault.commandHistories.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('clearCommands'),
+              icon: const Icon(Icons.delete_sweep_outlined),
+              label: Text(t.clearCommands),
+              onPressed: () => confirmClearCommands(context, draft.vault, store: commands),
+            ),
+          ),
         _Label(t.terminalThemeLabel, t.syncedToAllDevices),
         Wrap(
           spacing: 10,

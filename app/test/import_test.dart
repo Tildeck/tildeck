@@ -87,7 +87,7 @@ void main() {
 
   test('hosts come with their keys and every jump host, creating the ones that were not chosen or saved', () async {
     final vault = await newVault([]);
-    final ed25519 = generateEd25519(vault.crypto.sodium, 'test');
+    final ed25519 = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'test');
     final read = <String>[];
     final result = await importAll(
       vault,
@@ -159,8 +159,8 @@ void main() {
     write('config.d/2.conf', 'Host second\n');
     write('config.d/1.conf', 'Host first\n');
     write('config.d/notes.txt', 'Host never\n');
-    write('id_named', generateEd25519(vault.crypto.sodium, 'named'));
-    write('id_other', generateEd25519(vault.crypto.sodium, 'other'));
+    write('id_named', await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'named'));
+    write('id_other', await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'other'));
     write('id_other.pub', 'ssh-ed25519 AAAA other');
     write('known_hosts', 'x\n');
     final source = ImportSource(files: FakeFiles(), environment: {'HOME': home.path, 'USER': 'me'});

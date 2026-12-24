@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
-import '../ssh/ppk.dart';
+import '../ssh/ppk.dart' show looksLikePpk;
+import '../ssh/private_keys.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
@@ -11,6 +12,7 @@ import '../vault/vault.dart';
 import 'choice_field.dart';
 import 'connect_host.dart';
 import 'form_section.dart';
+import 'key_editor.dart' show busyLabel, newKeyEntry, privateKeyProblemText;
 import 'proxy_editor.dart';
 
 enum _SignInWith { password, key, identity }
@@ -40,7 +42,8 @@ class _ConnectFormState extends State<ConnectForm> {
   String? _identityId;
   String? _proxyId;
   var _jumpHostIds = const <String>[];
-  PpkProblem? _ppkProblem;
+  PrivateKeyProblem? _keyProblem;
+  var _openingKey = false;
 
   Vault get _vault => widget.vault;
 
@@ -74,30 +77,28 @@ class _ConnectFormState extends State<ConnectForm> {
     });
   }
 
-  KeyEntry _pastedKey() {
-    final text = _privateKey.text.trim();
-    final passphrase = _passphrase.text;
-    final ppk = looksLikePpk(text);
-    return KeyEntry(
-      id: _vault.newId(),
-      name: _host.text.trim(),
-      privateKey: ppk ? ppkToOpenSsh(text, passphrase: passphrase) : text,
-      passphrase: ppk || passphrase.isEmpty ? null : passphrase,
-    );
-  }
-
   Future<void> _submit() async {
+    if (_openingKey) return;
     _spreadPastedAddress();
-    setState(() => _ppkProblem = null);
+    setState(() => _keyProblem = null);
     if (!_form.currentState!.validate()) return;
     KeyEntry? pasted;
     if (!_telnet && _with == _SignInWith.key && _keyId == null) {
+      setState(() => _openingKey = true);
       try {
-        pasted = _pastedKey();
-      } on PpkException catch (e) {
-        setState(() => _ppkProblem = e.problem);
+        pasted = await newKeyEntry(
+          _vault,
+          name: _host.text.trim(),
+          pem: _privateKey.text.trim(),
+          passphrase: _passphrase.text,
+        );
+      } on PrivateKeyException catch (e) {
+        _keyProblem = e.problem;
         return;
+      } finally {
+        if (mounted) setState(() => _openingKey = false);
       }
+      if (!mounted) return;
     }
     final port = int.parse(_port.text.trim());
     final host = HostEntry(
@@ -206,13 +207,27 @@ class _ConnectFormState extends State<ConnectForm> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                FilledButton(key: const ValueKey('connect'), onPressed: _submit, child: Text(t.connectButton)),
+                FilledButton(
+                  key: const ValueKey('connect'),
+                  onPressed: _openingKey ? null : _submit,
+                  child: busyLabel(_openingKey, t.connectButton),
+                ),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  String? _keyProblemText(AppLocalizations t, {required bool ofPassphrase}) {
+    final problem = _keyProblem;
+    if (problem == null) return null;
+    final aboutPassphrase =
+        problem == PrivateKeyProblem.passphraseNeeded || problem == PrivateKeyProblem.wrongPassphrase;
+    return aboutPassphrase == ofPassphrase
+        ? privateKeyProblemText(t, problem, putty: looksLikePpk(_privateKey.text))
+        : null;
   }
 
   List<Widget> _signIn(AppLocalizations t, String? Function(String?) required) => [
@@ -283,11 +298,7 @@ class _ConnectFormState extends State<ConnectForm> {
             labelText: t.privateKeyLabel,
             hintText: t.privateKeyHint,
             alignLabelWithHint: true,
-            errorText: switch (_ppkProblem) {
-              PpkProblem.unsupported => t.ppkUnsupported,
-              PpkProblem.malformed => t.keyUnreadable,
-              _ => null,
-            },
+            errorText: _keyProblemText(t, ofPassphrase: false),
             errorMaxLines: 3,
           ),
         ),
@@ -297,14 +308,7 @@ class _ConnectFormState extends State<ConnectForm> {
           controller: _passphrase,
           obscureText: true,
           textDirection: TextDirection.ltr,
-          decoration: InputDecoration(
-            labelText: t.passphraseLabel,
-            errorText: switch (_ppkProblem) {
-              PpkProblem.passphraseNeeded => t.ppkPassphraseNeeded,
-              PpkProblem.wrongPassphrase => t.ppkWrongPassphrase,
-              _ => null,
-            },
-          ),
+          decoration: InputDecoration(labelText: t.passphraseLabel, errorText: _keyProblemText(t, ofPassphrase: true)),
         ),
       ],
     ],

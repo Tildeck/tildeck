@@ -8,7 +8,7 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
-import 'confirm_delete.dart';
+import 'entry_users.dart';
 import 'group_dialogs.dart';
 import 'identities_page.dart';
 import 'tags.dart';
@@ -86,9 +86,10 @@ Future<void> _change(
   String Function(AppLocalizations t, int count) message,
 ) async {
   if (hosts.isEmpty) return;
+  final show = undoOf(context);
+  final text = message(AppLocalizations.of(context), hosts.length);
   await vault.putAll(hosts.map(edit));
-  if (!context.mounted) return;
-  showUndo(context, message(AppLocalizations.of(context), hosts.length), () => vault.putAll(hosts));
+  show(text, () => vault.putAll(hosts));
 }
 
 Future<void> moveHosts(BuildContext context, Vault vault, List<HostEntry> hosts, String group) => _change(
@@ -241,10 +242,11 @@ Future<bool> deleteHosts(BuildContext context, Vault vault, List<HostEntry> host
   final t = AppLocalizations.of(context);
   final name = hosts.length == 1 ? hosts.single.name : t.hostsCounted(hosts.length);
   final ids = {for (final h in hosts) h.id};
-  if (hosts.isEmpty || !await confirmDeletingUsed(context, vault, ids, name)) return false;
+  if (hosts.isEmpty) return false;
+  if (!await confirmDeletingUsed(context, vault, ids, name: name, consequence: t.deleteUsedConnection)) return false;
+  if (!context.mounted) return false;
+  final show = undoOf(context);
   await vault.putAll(const [], deleting: ids);
-  if (context.mounted) {
-    showUndo(context, hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), () => vault.putAll(hosts));
-  }
+  show(hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), () => vault.putAll(hosts));
   return true;
 }

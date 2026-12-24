@@ -185,7 +185,7 @@ void main() {
   });
 
   testWidgets('a one-time command runs once, and the startup command again after every reconnection', (tester) async {
-    final session = await connected(tester, target: serialTarget.copyWith(startupCommand: 'cd /srv'));
+    final session = await connected(tester, target: serialTarget.withStartupCommand('cd /srv'));
     expect(lines.opened.last.typed, 'cd /srv\r');
     lines.opened.last.drop();
     await tester.pump(const Duration(seconds: 2));
@@ -193,7 +193,7 @@ void main() {
     expect(lines.opened.last.typed, 'cd /srv\r');
     session.disconnect();
 
-    final once = lines.session(target: serialTarget.copyWith(startupCommand: 'cd /srv'))..runOnce = 'reboot';
+    final once = lines.session(target: serialTarget.withStartupCommand('cd /srv'))..runOnce = 'reboot';
     addTearDown(once.dispose);
     unawaited(once.start(offlineConnector(), refuseHostKey));
     await tester.pump();
@@ -287,4 +287,32 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  testWidgets('a reconnection starts a new connection log and forgets a half typed command', (tester) async {
+    final ran = <String>[];
+    final session = await connected(tester)
+      ..onCommand = ran.add;
+    final log = session.connectionLog;
+    Future<void> type(String text) async {
+      session.terminal.textInput(text);
+      lines.opened.last.send(text);
+      await tester.pump();
+    }
+
+    lines.opened.last.send('ops@web:~\$ ');
+    await tester.pump();
+    await type('rm -r ');
+    lines.opened.last.drop();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(session.connectionLog, isNot(same(log)));
+
+    lines.opened.last.send('ops@web:~\$ ');
+    await tester.pump();
+    await type('uptime');
+    session.terminal.textInput('\r');
+    lines.opened.last.send('\r\n');
+    await tester.pump();
+    expect(ran, ['uptime'], reason: 'the listener stays with the session');
+  });
 }

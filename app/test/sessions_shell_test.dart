@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/ssh/connection_log.dart';
+import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/files_page.dart';
@@ -498,6 +500,7 @@ void main() {
     );
     await open(shell, 'alpha');
     await shell.tap('openSnippetPicker');
+    await shell.tap('run-Uptime');
     await shell.tap('runOnHosts-Uptime');
     final dialog = find.byType(AlertDialog);
     expect(find.descendant(of: dialog, matching: find.text('Secure one')), findsOneWidget);
@@ -535,6 +538,35 @@ void main() {
     await shell.tap('openForwards');
     expect(tester.widget<Switch>(shell.key('forwardSwitch-db')).value, isFalse);
     expect(tester.widget<Text>(shell.key('forwardStatus-db')).data, contains('Off'), reason: 'no late failure');
+  });
+
+  testWidgets('a forward that starts with the app keeps trying, and Connections says why it waits', (tester) async {
+    final knownHosts = _HeldHosts();
+    final shell = await Shell.start(
+      tester,
+      size: phone,
+      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      connector: _NoSshConnector(null, knownHosts),
+      rules: [
+        const PortForwardEntry(
+          id: 'f1',
+          name: 'db',
+          hostId: 'nas',
+          bindPort: 5433,
+          destHost: 'db',
+          destPort: 5432,
+          autoStart: true,
+        ),
+      ],
+    );
+    await shell.tap('placeConnections');
+    final row = shell.key('connectionForward-db');
+    expect(find.descendant(of: row, matching: find.textContaining('Reconnecting in')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('Could not reach the server')), findsOneWidget);
+    expect(knownHosts.held, isNotEmpty, reason: 'its host key stays known while the vault is locked');
+    await shell.tap('stopForward-db');
+    expect(shell.shows('connectionForward-db'), isFalse);
+    expect(knownHosts.held, isEmpty);
   });
 
   testWidgets('erasing the vault ends its sessions and the Android connection service', (tester) async {
@@ -593,8 +625,18 @@ void main() {
   });
 }
 
+class _HeldHosts extends MemoryKnownHosts {
+  final held = <Object>{};
+
+  @override
+  void hold(Object owner, Iterable<(String, int)> addresses) => held.add(owner);
+
+  @override
+  void release(Object owner) => held.remove(owner);
+}
+
 class _NoSshConnector extends FakeConnector {
-  _NoSshConnector([this.after]);
+  _NoSshConnector([this.after, KnownHosts? knownHosts]) : super(knownHosts: knownHosts);
 
   final Future<void>? after;
 
@@ -605,6 +647,8 @@ class _NoSshConnector extends FakeConnector {
     LoginPrompt? askLogin,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
+    ConnectionLog? log,
+    bool askUser = true,
   }) async {
     await after;
     throw const ConnectException(ConnectProblem.unreachable);

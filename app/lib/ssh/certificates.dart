@@ -104,20 +104,8 @@ CertificateInfo? readCertificate(String text) {
   }
 }
 
-/// Whether [certificate] certifies the public key of [privateKey].
-bool certificateMatches(CertificateInfo certificate, String privateKey, {String? passphrase}) {
-  try {
-    final pair = SSHKeyPair.fromPem(privateKey.trim(), (passphrase?.isEmpty ?? true) ? null : passphrase).first;
-    final own = pair.toPublicKey().encode();
-    if (own.length != certificate.keyBlob.length) return false;
-    for (var i = 0; i < own.length; i++) {
-      if (own[i] != certificate.keyBlob[i]) return false;
-    }
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
+bool certificateMatches(CertificateInfo certificate, String publicKey) =>
+    publicKey.split(' ').elementAtOrNull(1) == base64.encode(certificate.keyBlob);
 
 /// The identity that signs in with [certificate] and the key it certifies.
 SSHIdentity certificateIdentity(CertificateInfo certificate, SSHKeyPair pair) => SSHIdentity.custom(

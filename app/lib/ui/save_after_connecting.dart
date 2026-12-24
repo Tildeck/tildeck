@@ -6,11 +6,39 @@ import '../ssh/terminal_session.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 
+class ChosenSignIn {
+  const ChosenSignIn(this.login, {this.key, this.identity});
+
+  final LoginDetails login;
+  final KeyEntry? key;
+  final IdentityEntry? identity;
+}
+
 class UnsavedHost {
   const UnsavedHost(this.host, {this.key});
 
   final HostEntry host;
   final KeyEntry? key;
+
+  UnsavedHost signingInAs(ChosenSignIn chosen) {
+    final ChosenSignIn(:login, key: savedKey, :identity) = chosen;
+    if (identity != null) {
+      return UnsavedHost(
+        host.copyWith(username: '', password: () => null, keyId: () => null, identityId: () => identity.id),
+      );
+    }
+    final withKey = login.privateKey != null;
+    return UnsavedHost(
+      host.copyWith(
+        username: login.username,
+        auth: withKey ? HostAuth.key : HostAuth.password,
+        password: () => withKey || (login.password ?? '').isEmpty ? null : login.password,
+        keyId: () => withKey ? savedKey?.id ?? host.keyId : null,
+        identityId: () => null,
+      ),
+      key: withKey && savedKey == null ? key : null,
+    );
+  }
 
   Future<void> save(Vault vault) => vault.putAll([?key, host.copyWith(createdAt: DateTime.now())]);
 }
@@ -19,11 +47,11 @@ final _unsaved = Expando<UnsavedHost>();
 
 void rememberUnsaved(ConnectionTarget target, UnsavedHost host) => _unsaved[target] = host;
 
-ConnectionTarget withTypedPassword(ConnectionTarget target, String password) {
-  final next = target.copyWith(password: password);
+ConnectionTarget signingInAs(ConnectionTarget target, ChosenSignIn chosen, {String? via}) {
+  final next = target.signingInWith(chosen.login, via: via);
   if (_unsaved[target] case final unsaved?) {
-    final host = unsaved.host.copyWith(password: () => password.isEmpty ? null : password);
-    rememberUnsaved(next, UnsavedHost(host, key: unsaved.key));
+    final atTarget = via == null || via == target.label;
+    rememberUnsaved(next, atTarget ? unsaved.signingInAs(chosen) : unsaved);
   }
   return next;
 }

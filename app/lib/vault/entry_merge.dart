@@ -48,6 +48,7 @@ String? _place(VaultEntry entry) => switch (entry) {
 String _content(VaultEntry entry) {
   final data = {...entry.dataJson()};
   if (entry is HostEntry) data.remove('created_at');
+  if (entry is SnippetEntry) data.remove('targets');
   return jsonEncode([entry.type, data]);
 }
 

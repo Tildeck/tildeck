@@ -82,6 +82,43 @@
   "sessionDropped": "Connection lost",
   "sessionReconnected": "Connected again",
   "reconnect": "Reconnect",
+  "connectionDetails": "Details",
+  "hideConnectionDetails": "Hide details",
+  "copyConnectionLog": "Copy log",
+  "signInAnotherWay": "Sign in another way",
+  "signInTo": "Sign in",
+  "saveSignInToHost": "Save for this host",
+  "saveSignInToIdentity": "Save in the identity {name}",
+  "@saveSignInToIdentity": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveSignInHelp": "Saved in the vault once the server accepts it.",
+  "logConnecting": "Connecting to",
+  "logThroughProxy": "Through the proxy",
+  "logThroughJump": "Through the host",
+  "logConnected": "Reached the server",
+  "logOldAlgorithmsAllowed": "Old algorithms are allowed for this host",
+  "logServerVersion": "Server software",
+  "logKeyExchange": "Key exchange",
+  "logHostKeyAlgorithm": "Host key type",
+  "logCipher": "Encryption",
+  "logIntegrity": "Integrity check",
+  "logHostKey": "Host key",
+  "logHostKeyKnown": "The host key is the one you trust",
+  "logHostKeyAsked": "Waiting for you to check the host key",
+  "logHostKeyTrusted": "You trusted the host key",
+  "logHostKeyRefused": "You did not trust the host key",
+  "logTryPassword": "Signing in with the password",
+  "logTryKey": "Signing in with a key",
+  "logTryQuestions": "Answering the server's questions",
+  "logRefused": "The server refused",
+  "logPartlyAccepted": "Accepted, and the server asks for one more step",
+  "logSignedIn": "Signed in",
+  "logShellOpen": "The terminal is open",
   "closeSession": "Close",
   "closeSessionsTitle": "{count, plural, =1{Close an open connection?} other{Close {count} open connections?}}",
   "@closeSessionsTitle": {
@@ -120,6 +157,7 @@
   "errConnKeyPassphraseRequired": "This key is protected by a passphrase. Enter it and connect again.",
   "errConnKeyPassphraseWrong": "The key passphrase is wrong.",
   "errConnDisconnected": "The connection closed unexpectedly.",
+  "errConnNoCommonAlgorithm": "The server and Tildeck have no encryption method in common. If this is an old device, edit the host and turn on Allow old algorithms.",
   "hostKeyNewTitle": "Trust this server?",
   "hostKeyNewBody": "This is the first connection to {host}. Make sure the fingerprint matches the server's key before you trust it.",
   "@hostKeyNewBody": {
@@ -294,7 +332,6 @@
   "hostNameLabel": "Name",
   "hostNameHint": "Production web",
   "groupLabel": "Group",
-  "groupHint": "Optional",
   "groupPathHint": "Production/Web",
   "noGroup": "No group",
   "newGroup": "New group",
@@ -388,27 +425,69 @@
   "chooseKey": "Choose a key",
   "keysTitle": "Keys",
   "noKeysYet": "No keys yet.",
+  "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
+  "searchKeys": "Search keys",
+  "dropToImportKey": "Drop to import the key",
+  "keyDetailsTitle": "Key details",
+  "keyTypeLabel": "Type",
+  "keyCommentLabel": "Comment",
+  "publicKeyLabel": "Public key",
+  "usedByTitle": "Used by",
+  "usedByGroups": "Groups",
+  "usedByNothing": "No host, group or identity uses this key.",
+  "deleteUsedTitle": "Delete {name}?",
+  "@deleteUsedTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteUsedIntro": "It is still used by:",
+  "deleteUsedConnection": "They will not connect until you choose something else for them.",
+  "deleteUsedKey": "Without it they ask how to sign in at the next connection.",
+  "deleteUsedIdentity": "Without it they sign in with their own username and password or key.",
+  "keyPassphraseLabel": "Key passphrase",
+  "keyPassphraseTitle": "Passphrase for {name}",
+  "@keyPassphraseTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "keyPassphraseNeeded": "This key is protected: enter its passphrase.",
+  "keyPassphraseWrong": "The passphrase does not open this key.",
+  "keyNotAKey": "This is not a private key. Paste the whole key, with its BEGIN and END lines.",
+  "keyIsPublic": "This is the public half of a key. Import the private key, the file without .pub.",
+  "keyUnsupported": "Tildeck cannot use this kind of key. Use Ed25519, ECDSA or RSA.",
+  "keyFileUnreadable": "{name} could not be read as a key: it is not a text file.",
+  "@keyFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "keyFromClipboard": "Paste",
+  "clipboardEmpty": "The clipboard has no text. Copy the key first.",
+  "savePassphrase": "Save the passphrase in the vault",
+  "savePassphraseHelp": "Otherwise it is asked for when you connect, once each time the vault opens.",
+  "askPassphraseOnce": "Not asked again until the vault locks.",
+  "passphraseSaved": "Protected, and the passphrase is saved.",
+  "passphraseAsked": "Protected. The passphrase is asked for when you connect.",
+  "keyWithoutPassphrase": "No passphrase of its own: the vault protects it.",
+  "setKeyPassphrase": "Set a passphrase",
+  "changeKeyPassphrase": "Change the passphrase",
+  "removeKeyPassphrase": "Remove it",
+  "nextPassphrase": "New passphrase",
+  "repeatPassphrase": "Repeat the passphrase",
+  "passphrasesDiffer": "The passphrases do not match.",
+  "newKeyPassphrase": "Passphrase (optional)",
   "addKey": "Add key",
   "keyNameLabel": "Key name",
   "keyNameHint": "Laptop Ed25519",
-  "keyInUse": "This key is used by a saved host. Change those hosts first.",
   "save": "Save",
-  "passwordFor": "Password for {target}",
-  "@passwordFor": {
-    "placeholders": {
-      "target": {
-        "type": "String"
-      }
-    }
-  },
-  "usernameFor": "Username for {target}",
-  "@usernameFor": {
-    "placeholders": {
-      "target": {
-        "type": "String"
-      }
-    }
-  },
   "noKeyUsePassword": "No key",
   "connectionStopped": "Not connected",
   "missingJumpHost": "The jump host of {host} was deleted. Choose another one, or a direct connection, in its settings.",
@@ -672,6 +751,38 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "@snippetVariablesHelp": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "snippetAddVariable": "Add a variable",
+  "searchSnippets": "Search snippets",
+  "snippetFolderHint": "Nginx",
+  "snippetsDeleted": "{count, plural, =1{Snippet deleted} other{{count} snippets deleted}}",
+  "@snippetsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
+  "@snippetFolderDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "renameFolder": "Rename folder",
+  "deleteFolder": "Delete folder",
+  "moveToFolder": "Move to a folder",
+  "noFolder": "No folder",
+  "selectSeveral": "Select several",
   "runOnHosts": "Run on several hosts",
   "runOnHostsTitle": "Run \"{name}\" on",
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
@@ -781,16 +892,6 @@
       }
     }
   },
-  "deleteInUseTitle": "Delete {name}?",
-  "@deleteInUseTitle": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "deleteInUseBody": "These use it, and will not connect until you choose something else for them:",
-  "deleteAnyway": "Delete",
   "connectWith": "Connect with {protocol}",
   "@connectWith": {
     "placeholders": {
@@ -939,8 +1040,50 @@
   "stopForward": "Stop",
   "forwardHostMissing": "Host deleted",
   "forwardErrorConnect": "Could not connect to the host.",
-  "forwardErrorPort": "The port is taken or not allowed here.",
-  "forwardErrorRefused": "The server refused to listen on that port.",
+  "forwardErrorPort": "Port {port} is taken. Close what uses it, or choose another port.",
+  "@forwardErrorPort": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardErrorLowPort": "This device does not let apps listen on port {port}. Choose a port of 1024 or higher.",
+  "@forwardErrorLowPort": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardErrorAddress": "{address} is not an address of this device. Use 127.0.0.1, or 0.0.0.0 for every network.",
+  "@forwardErrorAddress": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "forwardErrorRefused": "The server refused to listen on port {port}. It may be taken there, below 1024, or not allowed by the server's settings.",
+  "@forwardErrorRefused": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardNeedsSsh": "Port forwarding needs an SSH host",
+  "forwardOpenInBrowser": "Open in the browser",
+  "forwardAutoStart": "Start with the app",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardDeleted": "Deleted the rule {name}",
+  "@forwardDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "forwardErrorFailed": "The rule could not start.",
   "@forwardListening": {
     "placeholders": {
@@ -983,6 +1126,8 @@
   },
   "agentForwarding": "Agent forwarding",
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
+  "allowOldAlgorithms": "Allow old algorithms",
+  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
   "proxyLabel": "Proxy",
   "noProxy": "No proxy",
   "addProxy": "New proxy",
@@ -999,24 +1144,48 @@
   "importKey": "Import a key",
   "generateButton": "Generate",
   "keyEd25519Help": "Ed25519: short, fast, and accepted by every current server. The usual choice.",
-  "keyRsaHelp": "RSA 4096: for old servers that do not accept Ed25519. Takes a few seconds to make.",
+  "keyRsaHelp": "RSA: for old servers that do not accept Ed25519. A long key takes a few seconds to make.",
+  "keyEcdsaHelp": "ECDSA: for servers or rules that ask for a NIST curve.",
   "keyFromFile": "From a file",
   "keyUnreadable": "This is not a private key, or its passphrase is wrong.",
   "copyPublicKey": "Copy the public key",
   "publicKeyCopied": "Public key copied.",
   "installKey": "Install on a server",
-  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does. After that, the key can sign in there.",
+  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does, then checks that the key signs in.",
+  "installKeyNoHosts": "Save an SSH host first, then install the key on it.",
+  "installKeyPath": "File on the server (optional)",
+  "installKeyPathHelp": "Only if the server reads keys from another file.",
+  "installKeyAdding": "Adding the key to the server",
+  "installKeyChecking": "Signing in with the key to check it",
+  "installKeyWorks": "Installed. {host} accepted a sign-in with this key.",
+  "@installKeyWorks": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "installKeyRefused": "The key was added on {host}, but signing in with it did not work. Check which file the server reads keys from (AuthorizedKeysFile) and that it allows key sign-in.",
+  "@installKeyRefused": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "useKeyForHost": "Use it for this host",
+  "useKeyForHostHelp": "Tildeck can sign in to this host with the key from now on.",
   "installKeyOn": "Server",
   "installKeyButton": "Install",
-  "keyInstalled": "Installed on {host}.",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "exportPassphrase": "Passphrase for the file (recommended)",
   "keyExported": "Saved to {path}.",
-  "@keyInstalled": {
+  "keyExportFailed": "The file could not be saved: {reason}",
+  "@keyExportFailed": {
     "placeholders": {
-      "host": {
+      "reason": {
         "type": "String"
       }
     }
@@ -1184,6 +1353,7 @@
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
   "shortcutFind": "Find in the terminal",
+  "shortcutSidePanel": "Snippets and commands beside the terminal",
   "shortcutFontSize": "Larger or smaller text",
   "closeOtherTabs": "Close the other tabs",
   "columnName": "Name",
@@ -1288,7 +1458,6 @@
       }
     }
   },
-  "identityInUse": "Hosts or groups use this identity. Choose another for them first.",
   "loginPromptTitle": "The server asks to sign in",
   "loginPromptIntro": "Signing in as {who}. The server asked:",
   "@loginPromptIntro": {
@@ -1540,6 +1709,19 @@
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "keepAliveLabel": "Keep idle connections open",
+  "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
+  "keepAliveOff": "Off",
+  "keepAliveSeconds": "{count} seconds",
+  "@keepAliveSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "saveCommandsLabel": "Remember commands",
+  "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
   "confirmCloseLabel": "Ask before closing an open connection",
   "confirmCloseHelp": "When a tab or the window closes while a connection is open. Applies to this device.",
   "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
@@ -1617,13 +1799,6 @@
   "highlightErrors": "Errors",
   "highlightWarnings": "Warnings",
   "highlightSuccess": "Successes",
-  "@snippetCommandHelp": {
-    "placeholders": {
-      "example": {
-        "type": "String"
-      }
-    }
-  },
   "runSnippet": "Run",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
@@ -1635,6 +1810,13 @@
   "terminalTypeLabel": "Terminal type",
   "charsetLabel": "Character set",
   "commandsTitle": "Commands",
+  "searchCommands": "Search commands",
+  "commandsThisHost": "This host",
+  "commandsAllHosts": "All hosts",
+  "clearCommands": "Clear saved commands",
+  "clearCommandsTitle": "Clear saved commands?",
+  "clearCommandsBody": "The commands saved for every host are deleted from the vault, on all your devices. This cannot be undone.",
+  "commandsCleared": "Saved commands cleared",
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",

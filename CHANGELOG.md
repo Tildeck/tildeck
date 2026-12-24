@@ -31,6 +31,19 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Telnet beside SSH on one host, with its own port, username, and password, and a choice of which one opens.
 - Groups can set a port and a password, and the editors show what a host takes from its group; a host can refuse its group's jump host, proxy, or startup snippet.
 - Copy a host as an ssh command or as an ssh:// link.
+- The commands you run on saved hosts are kept, encrypted, in the vault, and can be searched and run again on any host. What the server does not show, such as a typed password, is never kept. Settings > Terminal turns this off or clears them.
+- On the desktop, the snippets and the commands can stay open beside the terminal (Ctrl+Shift+S).
+- Run a snippet on several hosts from the Snippets page: search, whole groups, or all hosts. The choice is remembered with the snippet, and on the desktop the hosts open side by side.
+- Snippet folders can be created, renamed and deleted, and several snippets moved or deleted together; Undo brings deleted ones back.
+- Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
+- Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
+- Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
+- Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
+- Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
+- A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
+- When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.
+- Web addresses in a server's sign-in question open in the browser, and its text can be selected and copied, for a device code sign-in.
+- Keep-alive interval in Settings, Terminal: how often a quiet connection sends a small signal (10 seconds unless changed), or never.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -113,6 +126,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The recovery key is shown and confirmed before the account is created, so leaving that page, or a lock, never loses it.
 - An import ends by naming what it added, what was already saved, and what could not be used and why; jump hosts that were not saved are created, with every hop of ProxyJump.
 - The host editor starts with the address and needs only that; the password is always there, and the rest is in folded parts. On the desktop edits are saved as you type, with an undo; on the phone, leaving with changes asks first; and locking the vault saves a valid draft.
+- A startup snippet with variables asks for their values before the host connects, and the snippet editor explains variables.
+- Editing a port forwarding rule that is running applies at once, only SSH hosts are offered for a rule, and deleting one can be undone.
+- A key's passphrase that is not saved is asked for when connecting, once until the vault locks.
+- Deleting a key or an identity names the hosts, groups and identities that use it first, and can be undone.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
@@ -137,6 +154,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A server whose RSA or ECDSA key is trusted is asked for that key first, instead of warning that its key changed.
 - A host's own username, password, or key wins over its group's identity.
 - A connection stops with a message when its jump host, proxy, or key was deleted, instead of connecting without it, and deleting one names what uses it first.
+- A port forwarding rule that cannot start says why: a wrong password, a port in use, a port the device or the server does not allow, or an address that is not this device's.
+- A key protected by a passphrase could not be exported again.
+- A jump host's sign-in banner is shown too.
+- Installing a public key no longer joins it to the last line of an authorized_keys file that does not end with a line break.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.

@@ -76,6 +76,17 @@ class SignIn {
   final String? keyId;
 }
 
+IdentityEntry? identityUsedBy(Vault vault, HostEntry host) {
+  final own = vault.entry<IdentityEntry>(host.identityId);
+  if (own != null) return own;
+  if (host.password != null || (host.auth == HostAuth.key && host.keyId != null)) return null;
+  for (final group in vault.groupChain(host.group)) {
+    final identity = vault.entry<IdentityEntry>(group.identityId);
+    if (identity != null || group.password != null || group.keyId != null) return identity;
+  }
+  return null;
+}
+
 int portOf(Vault vault, HostEntry host) => host.isSsh && host.port == 22 && !host.ownPort
     ? GroupSettings.of(vault, host.group).port?.value ?? host.port
     : host.port;

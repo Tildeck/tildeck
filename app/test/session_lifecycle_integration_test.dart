@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show Size;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -49,6 +50,8 @@ class RecordingConnector extends SshConnector {
     LoginPrompt? askLogin,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
+    ConnectionLog? log,
+    bool askUser = true,
   }) => super.connect(
     target,
     promptHostKey: promptHostKey,
@@ -58,6 +61,8 @@ class RecordingConnector extends SshConnector {
       onClient?.call(client);
     },
     onBanner: onBanner,
+    log: log,
+    askUser: askUser,
   );
 }
 
@@ -204,7 +209,7 @@ void main() {
       addTearDown(session.dispose);
       await until(() => session.state == SessionState.connected);
       final right = session.target;
-      await session.reconnect(right.copyWith(password: testSecret()));
+      await session.reconnect(right.signingInWith(LoginDetails(username: right.username, password: testSecret())));
       expect((session.state, session.problem), (SessionState.closed, ConnectProblem.authFailed));
       expect(session.reconnecting, isFalse);
       unawaited(session.reconnect(right));
