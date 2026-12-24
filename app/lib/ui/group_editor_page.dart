@@ -13,6 +13,7 @@ import 'form_section.dart';
 import 'identities_page.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
+import 'username_field.dart';
 
 class GroupEditorPage extends StatefulWidget {
   const GroupEditorPage({super.key, required this.vault, required this.name, this.onDone, this.guard});
@@ -199,11 +200,11 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     return [
       FormSectionTitle(t.formSectionSignIn, first: true),
       if (identity == null) ...[
-        TextFormField(
-          key: const ValueKey('groupUsername'),
+        UsernameField(
+          fieldKey: const ValueKey('groupUsername'),
+          vault: vault,
           controller: _username,
-          textDirection: TextDirection.ltr,
-          autocorrect: false,
+          onIdentity: (identity) => change(() => _identityId = identity.id),
           decoration: InputDecoration(
             labelText: t.usernameLabel,
             helperText: switch (above.username) {
