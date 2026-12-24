@@ -38,6 +38,9 @@ class DeviceSettings {
     this.openWith = const {},
     this.filesSplit = 0.5,
     this.filesOnePane = false,
+    this.localShell,
+    this.localShellProgram,
+    this.localShellArguments = '',
   });
 
   /// Null follows the device language.
@@ -65,6 +68,10 @@ class DeviceSettings {
   final double filesSplit;
   final bool filesOnePane;
 
+  final String? localShell;
+  final String? localShellProgram;
+  final String localShellArguments;
+
   DeviceSettings copyWith({
     Locale? Function()? locale,
     ThemeMode? themeMode,
@@ -79,6 +86,9 @@ class DeviceSettings {
     Map<String, String>? openWith,
     double? filesSplit,
     bool? filesOnePane,
+    String? Function()? localShell,
+    String? Function()? localShellProgram,
+    String? localShellArguments,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -93,6 +103,9 @@ class DeviceSettings {
     openWith: openWith ?? this.openWith,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
+    localShell: localShell != null ? localShell() : this.localShell,
+    localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
+    localShellArguments: localShellArguments ?? this.localShellArguments,
   );
 
   Map<String, Object?> toJson() => {
@@ -109,6 +122,9 @@ class DeviceSettings {
     'open_with': openWith,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
+    'local_shell': localShell,
+    'local_shell_program': localShellProgram,
+    'local_shell_arguments': localShellArguments,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -137,6 +153,9 @@ class DeviceSettings {
         _ => 0.5,
       },
       filesOnePane: json['files_one_pane'] == true,
+      localShell: json['local_shell'] is String ? json['local_shell'] as String : null,
+      localShellProgram: json['local_shell_program'] is String ? json['local_shell_program'] as String : null,
+      localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
     );
   }
 
@@ -155,7 +174,10 @@ class DeviceSettings {
       other.downloadFolderName == downloadFolderName &&
       mapEquals(other.openWith, openWith) &&
       other.filesSplit == filesSplit &&
-      other.filesOnePane == filesOnePane;
+      other.filesOnePane == filesOnePane &&
+      other.localShell == localShell &&
+      other.localShellProgram == localShellProgram &&
+      other.localShellArguments == localShellArguments;
 
   @override
   int get hashCode => Object.hash(
@@ -172,6 +194,9 @@ class DeviceSettings {
     Object.hashAllUnordered(openWith.keys),
     filesSplit,
     filesOnePane,
+    localShell,
+    localShellProgram,
+    localShellArguments,
   );
 }
 

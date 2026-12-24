@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../cloud/cloud_refresher.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
+import '../settings/device_settings.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
@@ -22,6 +23,7 @@ import 'host_actions.dart';
 import 'host_card.dart';
 import 'host_editor_page.dart';
 import 'import_hosts.dart';
+import 'local_shells.dart';
 import 'quick_connect.dart';
 import 'tags.dart';
 import 'undo.dart';
@@ -30,14 +32,6 @@ export '../vault/host_list.dart' show hostMatches;
 export '../vault/host_settings.dart' show jumpCandidatesFor, jumpChainOf;
 export 'connect_host.dart' show connectionTargetFor;
 export 'host_editor_page.dart' show HostEditorPage, defaultPortOf, terminalTypes;
-
-String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kind) {
-  LocalShellKind.pwsh => 'PowerShell',
-  LocalShellKind.windowsPowerShell => 'Windows PowerShell',
-  LocalShellKind.cmd => t.shellCmd,
-  LocalShellKind.wsl => 'WSL',
-  LocalShellKind.posix => t.localTerminal,
-};
 
 class HostsPage extends StatefulWidget {
   const HostsPage({
@@ -50,6 +44,7 @@ class HostsPage extends StatefulWidget {
     this.searchFocus,
     this.onFiles,
     this.onOpenWorkspace,
+    this.settings,
   });
 
   final Vault vault;
@@ -69,6 +64,7 @@ class HostsPage extends StatefulWidget {
 
   final ValueChanged<HostEntry>? onFiles;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
+  final DeviceSettingsStore? settings;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -100,9 +96,12 @@ class _HostsPageState extends State<HostsPage> {
 
   Vault get vault => widget.vault;
 
-  List<LocalShell> get _shells => widget.localShells ?? _found;
+  late final _found = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
 
-  late final List<LocalShell> _found = localTerminalsSupported ? findLocalShells() : const [];
+  List<LocalShell> get _shells => switch (widget.localShells ?? _found) {
+    [] => const [],
+    final found => shellsFor(widget.settings?.value ?? const DeviceSettings(), found),
+  };
 
   String get _query => _search.text;
   bool get _filtered => _query.trim().isNotEmpty || _filterTags.isNotEmpty;
@@ -343,7 +342,7 @@ class _HostsPageState extends State<HostsPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: vault,
+    listenable: Listenable.merge([vault, widget.settings]),
     builder: (context, _) {
       if (_selected.any((id) => vault.entry<HostEntry>(id) == null)) {
         _selected = {
@@ -570,20 +569,7 @@ class _HostsPageState extends State<HostsPage> {
     await deleteWithUndo(context, vault, workspace, t.workspaceDeleted(workspace.name));
   }
 
-  Widget _localTerminalButton(AppLocalizations t) => PopupMenuButton<LocalShell>(
-    key: const ValueKey('openLocalTerminal'),
-    tooltip: t.localTerminal,
-    icon: const Icon(Icons.terminal_rounded),
-    onSelected: (shell) => widget.onConnect(ConnectionTarget.local(shell, localShellName(t, shell))),
-    itemBuilder: (_) => [
-      for (final shell in _shells)
-        PopupMenuItem(
-          key: ValueKey('localShell-${shell.kind.name}'),
-          value: shell,
-          child: Text(localShellName(t, shell)),
-        ),
-    ],
-  );
+  Widget _localTerminalButton() => LocalTerminalButton(shells: _shells, onOpen: widget.onConnect);
 
   void _quickConnect() => showQuickConnect(context, vault, asDialog: widget.desktop, onConnect: widget.onConnect);
 
@@ -600,7 +586,7 @@ class _HostsPageState extends State<HostsPage> {
         final twoRows = width < 760;
         final iconsOnly = width < 520;
         final actions = [
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           IconButton(
             key: const ValueKey('importHosts'),
             tooltip: t.importExportTitle,
@@ -822,7 +808,7 @@ class _HostsPageState extends State<HostsPage> {
       child: Row(
         children: [
           Expanded(child: _searchField(context)),
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           PopupMenuButton<HostSort>(
             key: const ValueKey('sortHosts'),
             tooltip: t.sortHosts,

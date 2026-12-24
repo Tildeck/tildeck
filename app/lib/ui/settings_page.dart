@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
+import '../local/local_shell.dart' show localTerminalsSupported;
 import '../settings/device_settings.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_log.dart';
@@ -29,6 +30,7 @@ import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'key_bar_editor.dart';
+import 'local_shells.dart';
 import 'password_pages.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
@@ -842,6 +844,11 @@ class _TerminalSettings extends StatelessWidget {
             onTap: () =>
                 Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft))),
           ),
+        ],
+        if (localTerminalsSupported) ...[
+          _Label(t.defaultLocalTerminal, t.thisDeviceOnly),
+          LocalShellSettings(device: draft.device, onChanged: draft.setDevice),
+          const SizedBox(height: 8),
         ],
         if (!Platform.isAndroid && !Platform.isIOS) ...[
           SwitchListTile(

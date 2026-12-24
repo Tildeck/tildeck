@@ -123,8 +123,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Files: rename, permissions, copy the path, and delete (folders with their contents, after asking); hidden files and sorting; go to a path; and a host's files opened directly from its menu, without a terminal.
 - SSH certificates: a key can carry an OpenSSH user certificate, offered first when it signs in, with who it is for and until when shown on the Keys page.
 - Keys: generate Ed25519 or RSA 4096 keys, import from a file, see fingerprints, copy the public key, install it on a server, and export the private key protected by a passphrase.
-- A local terminal on the desktop: PowerShell, Command Prompt, or WSL on Windows, in a tab like a session.
-- Telnet hosts, for devices that have nothing else, through jump hosts and proxies like SSH, with a warning that Telnet is not encrypted.
+- A local terminal on the desktop: PowerShell, Command Prompt, Git Bash, or any WSL distribution on Windows, in a tab like a session. Settings, Terminal chooses which one opens first, or another program with its arguments.
+- Telnet hosts, for devices that have nothing else, through jump hosts and proxies like SSH, with a warning that Telnet is not encrypted. What you type shows also when the device does not echo it, except passwords, and the saved username is offered at the login prompt.
 - Proxies: reach hosts through a SOCKS5 or HTTP proxy, with a password if it asks for one, chosen per host or per group.
 - Agent forwarding per host: the server can sign in onward with the vault's keys during the session, without the keys leaving the device.
 - Jump hosts: connect to a host through another saved host, or a chain of them, set per host or per group.
