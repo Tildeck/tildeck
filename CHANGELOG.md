@@ -27,7 +27,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; and drag hosts onto a group on the desktop.
 - Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.
 - Groups of their own: create an empty one, rename or move one with everything in it, and delete one, choosing what happens to its hosts; groups and tags are suggested while typing.
-- Tags: click one to see only the hosts that have it, choose several, and rename or delete a tag on every host.
+- Tags: click one, or choose it from the Tags menu on a phone, to see only the hosts that have it, choose several, and rename or delete a tag on every host.
 - Type an address, such as `ssh user@host -p 2222`, `user@host:port`, or `telnet host`, in the hosts search or the command palette to connect at once.
 - Quick connect with a saved key, a pasted PuTTY key, an identity, a jump host, or a proxy, and with an offer to save the host after it connects.
 - Several jump hosts in order for a host or a group.
@@ -138,6 +138,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - SSH sessions in the client: connect with a password or a private key, sessions in tabs, host key verification with a warning when a server's key changes, and an on-screen key bar on Android.
 - Project foundation: repository baseline, sync server shell with health checks and a settings registry, admin panel shell, client app shell for Windows and Android, Docker definitions, workflow scripts, and CI.
 - The sync server supports PostgreSQL 16 and newer, so it can use a database server you already run instead of the one in `docker-compose.yml`.
+- A color scheme for one host or a whole group, so that production can look different from test; the look can be changed beside the terminals on the desktop, and from a session's menu on a phone.
+- Fifteen more terminal color schemes, among them Tokyo Night, Catppuccin, Rosé Pine, Kanagawa, Everforest, Ayu, Night Owl, Material, and Flexoki.
+- The icons of Nerd Font prompts, such as Powerlevel10k and Starship, show with every terminal font.
+- History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
+- A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
+- The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
+- On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
 
 ### Changed
 
@@ -159,6 +166,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
+- On a phone, the hosts come first: the search stays in place, and the other pages are one row that scrolls sideways. A tap on a tag opens the host like the rest of its card.
+- Nothing covers the terminal's text any more: its buttons moved to the line below it on the desktop and to the session's menu on a phone, and the offer to save a new host stands above it until it is answered.
+- The up and down arrows of the key bar are in sight on a narrow phone.
+- A large phone on its side keeps the phone layout.
+- Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
+- On a phone, an import starts with choosing a file.
+- The Hebrew texts use one word for each thing.
 
 ### Fixed
 
@@ -246,6 +260,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Two-factor codes typed with non-ASCII digits are refused like any wrong code instead of failing with a server error.
 - Account changes sent at the same time on the sync server are handled one after the other: an approved device's claim token works once, two-factor sign-in is turned on, off, or reset once and always asked for once it is on, a sign-in or password change sees a change that finished first (a new password, a disabled, deleted, or recovered account, a revoked device), and a revoke waits for a change from that device that has started. A sign-in or administrator change that overlapped turning two-factor sign-in off or deleting the account gets its usual answer instead of a server error.
 - A new device that was approved but has not finished connecting no longer gets access through another sign-in with its id: it waits for approval again, as the security model says.
+- The Undo and Save buttons of messages could hardly be read in the dark theme.
+- Adding a host while the search had the keyboard typed the address into the search.
+- After a wrong master password, the next try can be typed at once; the unlock page has a button to show the password.
+- In a wide window or on a tablet, Back closes an open menu of the files page, or the panel beside the terminal, before it leaves; on a phone, it ends a selection of files without leaving them.
+- Signing in to an account from a device with another vault asks for the account's master password, and a refusal says that the two can differ.
+- Texts and error messages that were cut or broken inside a word on narrow phones.
+- A key made for a hardware security key says so on import.
+- A server that drops the connection while it opens is always reported as a dropped connection.
 
 ### Security
 
