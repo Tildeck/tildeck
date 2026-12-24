@@ -92,6 +92,11 @@ void main() {
     expect(DeviceSettings.fromJson(own.toJson()), own);
   });
 
+  test('a program path pasted with the quotes that Windows copies around it still starts', () {
+    const settings = DeviceSettings(localShell: 'custom', localShellProgram: r'"C:\My Tools\nu.exe"');
+    expect(shellsFor(settings, const []).single.executable, r'C:\My Tools\nu.exe');
+  });
+
   test('elsewhere, the login shell, or sh', () {
     final bash = findLocalShells(windows: false, environment: {'SHELL': '/bin/zsh'}, exists: (p) => p == '/bin/zsh');
     expect(bash.single.executable, '/bin/zsh');
