@@ -66,12 +66,12 @@ function retry() {
 
       <div class="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5">
         <span class="text-xs font-medium uppercase tracking-wide text-muted">{{ t('overview.version') }}</span>
-        <span class="num text-3xl font-extrabold tracking-tight">{{ info?.version }}</span>
+        <span class="num self-start text-3xl font-extrabold tracking-tight">{{ info?.version }}</span>
       </div>
 
       <div class="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5">
         <span class="text-xs font-medium uppercase tracking-wide text-muted">{{ t('overview.protocol') }}</span>
-        <span class="num text-3xl font-extrabold tracking-tight">{{ info?.protocol_version }}</span>
+        <span class="num self-start text-3xl font-extrabold tracking-tight">{{ info?.protocol_version }}</span>
       </div>
     </section>
 

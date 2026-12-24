@@ -212,7 +212,7 @@ const statusClass: Record<DeviceRow['status'], string> = {
           class="card flex flex-col gap-1 p-4"
         >
           <span class="text-xs font-medium uppercase tracking-wide text-muted">{{ item.label }}</span>
-          <span class="num text-lg font-bold">{{ item.value }}</span>
+          <span class="text-lg tabular-nums font-bold">{{ item.value }}</span>
         </div>
       </section>
 

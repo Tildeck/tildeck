@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.requests import Request
 
-from app import accounts, main, release_check
+from app import accounts, main, release_check, reset_administrators
 from app.config import get_settings
 from app.db import engine
 from app.migrations_runner import make_config, upgrade_to_head
@@ -178,3 +178,13 @@ async def test_migrations_run_in_both_directions_and_keep_existing_rows(spare_da
     await asyncio.to_thread(upgrade_to_head)
     assert (await run("SELECT count(*) FROM accounts")).scalar() == 1
     await spare.dispose()
+
+
+async def test_an_operator_who_is_locked_out_gets_a_new_setup(panel, monkeypatch):  # noqa: F811
+    await set_up(panel, monkeypatch)
+    assert await reset_administrators.reset_administrators() == ["operator"]
+    assert (await panel.get("/api/admin/session")).status_code == 401
+    assert (await panel.get("/api/admin/setup")).json() == {"needed": True}
+    await set_up(panel, monkeypatch)
+    log = (await panel.get("/api/admin/activity")).json()["entries"]
+    assert any(e["action"] == "administrators_removed" and e["new_value"] == "operator" for e in log)

@@ -113,10 +113,10 @@ const sourceClass: Record<Entry['source'], string> = {
         >{{ t(`activity.sources.${entry.source}`) }}</span>
         <div class="min-w-0 flex-1">
           <span class="font-semibold">{{ action(entry) }}</span>
-          <span
+          <bdi
             v-if="detail(entry)"
             class="ms-2 break-all text-sm text-muted"
-          >{{ detail(entry) }}</span>
+          >{{ detail(entry) }}</bdi>
         </div>
         <span
           class="shrink-0 truncate text-xs text-muted sm:max-w-[14rem]"

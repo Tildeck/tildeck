@@ -15,7 +15,7 @@ watch(() => props.open, (open) => {
 <template>
   <dialog
     ref="dialog"
-    class="card w-[min(28rem,calc(100vw-2rem))] p-6 text-ink backdrop:bg-black/50"
+    class="card w-[min(28rem,calc(100vw-2rem))] break-words p-6 text-ink backdrop:bg-black/50"
     @cancel.prevent="emit('cancel')"
   >
     <h2 class="text-lg font-bold">
