@@ -93,31 +93,31 @@ class SessionLogs {
     if (await dir.exists()) await dir.delete(recursive: true);
   }
 
-  Stream<(SavedLog, String)> containing(String text, List<SavedLog> logs) async* {
-    final wanted = text.trim().toLowerCase();
-    if (wanted.isEmpty) return;
-    for (final log in logs) {
-      final line = await _lineWith(wanted, log.file);
-      if (line != null) yield (log, line);
-    }
-  }
+  Stream<(SavedLog, String)> containing(String text, List<SavedLog> logs) =>
+      _matchAfterEachPiece(text.trim().toLowerCase(), logs).where((match) => match != null).cast();
 
   static const _before = 60, _after = 160;
 
-  static Future<String?> _lineWith(String wanted, File file) async {
-    try {
-      var earlier = '';
-      await for (final piece in _textOf(file)) {
-        final text = earlier + piece;
-        final folded = text.toLowerCase();
-        final at = folded.indexOf(wanted);
-        if (at >= 0) return _around(folded.length == text.length ? text : folded, at, wanted.length);
-        earlier = text.substring(max(0, text.length - wanted.length - _before));
+  static Stream<(SavedLog, String)?> _matchAfterEachPiece(String wanted, List<SavedLog> logs) async* {
+    if (wanted.isEmpty) return;
+    for (final log in logs) {
+      try {
+        var earlier = '';
+        await for (final piece in _textOf(log.file)) {
+          final text = earlier + piece;
+          final folded = text.toLowerCase();
+          final at = folded.indexOf(wanted);
+          if (at >= 0) {
+            yield (log, _around(folded.length == text.length ? text : folded, at, wanted.length));
+            break;
+          }
+          earlier = text.substring(max(0, text.length - wanted.length - _before));
+          yield null;
+        }
+      } on FileSystemException {
+        continue;
       }
-    } on FileSystemException {
-      return null;
     }
-    return null;
   }
 
   static String _around(String text, int at, int length) {
