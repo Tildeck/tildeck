@@ -442,8 +442,60 @@ void main() {
 
       await shell.tap('paneReceives-0');
       await type(shell, 'e');
-      expect(typed(shell)['alpha'], 'ade', reason: 'the one left out was the one chosen by the tap');
-      expect(typed(shell)['delta'], 'bcd');
+      expect(typed(shell), {'alpha': 'ad', 'beta': 'ade', 'gamma': '', 'delta': 'bcde'});
+    });
+
+    testWidgets('a pane that is left out gets nothing more, also when it was the one typed in', (tester) async {
+      final shell = await start(tester, opening: ['alpha', 'beta', 'gamma']);
+      for (var i = 0; i < 2; i++) {
+        await shell.tap('tab-0');
+        await drag(shell, 'tabDrag-1', side(paneOf(tester, 'alpha') ?? content(shell), Alignment.centerRight));
+      }
+      await tester.tapAt(paneOf(tester, 'alpha')!.center);
+      await shell.settle();
+      await shell.tap('broadcast');
+      await type(shell, 'a');
+      await shell.tap('paneReceives-0');
+      await type(shell, 'b');
+      expect(typed(shell)['alpha'], 'a');
+      expect([typed(shell)['beta'], typed(shell)['gamma']], ['ab', 'ab']);
+    });
+
+    testWidgets('the buttons of a pane act on each click', (tester) async {
+      final shell = await start(tester, opening: ['alpha', 'beta', 'gamma']);
+      for (var i = 0; i < 2; i++) {
+        await shell.tap('tab-0');
+        await drag(shell, 'tabDrag-1', side(paneOf(tester, 'alpha') ?? content(shell), Alignment.centerRight));
+      }
+      await shell.tap('broadcast');
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(shell.key('paneReceives-1'));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Typing goes to ${2 + i} terminals'), findsOneWidget);
+      }
+      expect(shell.shows('paneList'), isFalse);
+    });
+
+    testWidgets('goes on through the phone view and back, with the same sessions', (tester) async {
+      final shell = await start(tester, opening: ['alpha', 'beta', 'gamma']);
+      await shell.tap('tab-0');
+      await drag(shell, 'tabDrag-1', side(content(shell), Alignment.centerRight));
+      await shell.tap('broadcast');
+      await shell.resize(const Size(360, 740));
+      await type(shell, 'a');
+      expect(typed(shell), {'alpha': 'a', 'beta': 'a', 'gamma': ''});
+      await shell.resize(const Size(1600, 900));
+      expect(panes(tester), ['alpha', 'beta']);
+      await type(shell, 'b');
+      expect(typed(shell), {'alpha': 'ab', 'beta': 'ab', 'gamma': ''});
+      await shell.resize(const Size(360, 740));
+      await shell.tap('sessionMenu');
+      await shell.tap('tabClose');
+      await shell.tap('confirmClose');
+      await shell.resize(const Size(1600, 900));
+      expect(strip(tester), hasLength(2));
+      expect(shell.connector.opened.values.map((all) => all.length), everyElement(1));
+      expect(shell.connector.opened.values.expand((all) => all).where((c) => c.closed), hasLength(1));
     });
 
     testWidgets('ends when the vault locks, and for a pane that leaves the workspace', (tester) async {
