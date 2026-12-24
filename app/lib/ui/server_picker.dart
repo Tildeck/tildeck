@@ -3,69 +3,248 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
+import '../ssh/shared_connection.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'file_dialogs.dart';
+import 'file_problem.dart';
+import 'file_texts.dart';
 
-/// Another server's files, to copy to: its browser and who and where.
-typedef OtherServer = ({FileBrowser browser, String label});
-
-/// Opens the files of a saved host the user picks, on a connection of
-/// their own; null when cancelled. [except] is the server already shown.
-Future<OtherServer?> pickOtherServer(
-  BuildContext context,
-  Vault vault,
-  Future<SSHClient> Function(BuildContext context, HostEntry host) connect, {
-  String? except,
-}) async {
-  final host = await showDialog<HostEntry>(
-    context: context,
-    builder: (_) => _ServerPicker(vault: vault, except: except),
-  );
-  if (host == null || !context.mounted) return null;
+FileBrowser filesOver(Future<SSHClient> Function() connect) {
   SSHClient? client;
-  final browser = FileBrowser(() async {
-    final c = client = await connect(context, host);
-    return c.sftp();
-  }, onClose: () => client?.close());
-  return (browser: browser, label: host.label);
+  void close() {
+    client?.close();
+    client = null;
+  }
+
+  return FileBrowser(() async {
+    final opened = client = await connect();
+    try {
+      return await openSftpOn(opened);
+    } catch (_) {
+      close();
+      rethrow;
+    }
+  }, onClose: close);
 }
 
-class _ServerPicker extends StatelessWidget {
-  const _ServerPicker({required this.vault, this.except});
+typedef OpenServer = ({String label, FileBrowser Function() files});
+
+class ServerPlaces {
+  const ServerPlaces({required this.vault, required this.connect, this.open = _none});
 
   final Vault vault;
-  final String? except;
+  final Future<SSHClient> Function(BuildContext context, HostEntry host) connect;
+  final List<OpenServer> Function() open;
+
+  static List<OpenServer> _none() => const [];
+
+  FilesSide filesOf(BuildContext context, HostEntry host) =>
+      (browser: filesOver(() => connect(context, host)), title: host.label);
+
+  Future<FilesSide?> pick(BuildContext context, {required String title}) => showDialog<FilesSide>(
+    context: context,
+    builder: (dialog) => _ServerPicker(places: this, title: title, owner: context),
+  );
+}
+
+class _ServerPicker extends StatefulWidget {
+  const _ServerPicker({required this.places, required this.title, required this.owner});
+
+  final ServerPlaces places;
+  final String title;
+
+  final BuildContext owner;
+
+  @override
+  State<_ServerPicker> createState() => _ServerPickerState();
+}
+
+class _ServerPickerState extends State<_ServerPicker> {
+  var _query = '';
+
+  bool _matches(String text) => text.toLowerCase().contains(_query.toLowerCase());
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final hosts = [
-      for (final h in vault.hosts)
-        if (h.isSsh && h.label != except) h,
+    final open = [
+      for (final server in widget.places.open())
+        if (_matches(server.label)) server,
     ];
+    final hosts = [
+      for (final host in widget.places.vault.hosts)
+        if (host.isSsh && (_matches(host.name) || _matches(host.label))) host,
+    ];
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
+      child: Text(
+        text,
+        style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    );
     return AlertDialog(
-      title: Text(t.copyToServerTitle),
+      title: Text(widget.title),
+      contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
       content: SizedBox(
         width: 420,
-        height: 360,
-        child: hosts.isEmpty
-            ? Text(t.copyToServerNone, style: TextStyle(color: c.muted))
-            : ListView(
-                children: [
-                  for (final h in hosts)
-                    ListTile(
-                      key: ValueKey('copyTarget-${h.name}'),
-                      leading: Icon(Icons.dns_outlined, color: c.brand),
-                      title: Text(h.name),
-                      subtitle: Text(h.label, textDirection: TextDirection.ltr),
-                      onTap: () => Navigator.pop(context, h),
-                    ),
-                ],
+        height: 400,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                key: const ValueKey('searchServers'),
+                autofocus: Theme.of(context).platform != TargetPlatform.android,
+                onChanged: (v) => setState(() => _query = v.trim()),
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: t.searchServers),
               ),
+            ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: open.isEmpty && hosts.isEmpty
+                  ? Center(
+                      child: Text(t.copyToServerNone, style: TextStyle(color: c.muted)),
+                    )
+                  : ListView(
+                      children: [
+                        if (open.isNotEmpty) heading(t.openServers),
+                        for (final server in open)
+                          ListTile(
+                            key: ValueKey('openServer-${server.label}'),
+                            leading: Icon(Icons.terminal_rounded, color: c.brand),
+                            title: Text(server.label, textDirection: TextDirection.ltr, textAlign: startOf(context)),
+                            onTap: () => Navigator.pop(context, (browser: server.files(), title: server.label)),
+                          ),
+                        if (hosts.isNotEmpty) heading(t.savedServers),
+                        for (final host in hosts)
+                          ListTile(
+                            key: ValueKey('copyTarget-${host.name}'),
+                            leading: Icon(Icons.dns_outlined, color: c.brand),
+                            title: Text(host.name),
+                            subtitle: Text(host.label, textDirection: TextDirection.ltr, textAlign: startOf(context)),
+                            onTap: () => Navigator.pop(context, widget.places.filesOf(widget.owner, host)),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel))],
+    );
+  }
+}
+
+class FolderChooser extends StatefulWidget {
+  const FolderChooser({super.key, required this.side});
+
+  final FilesSide side;
+
+  @override
+  State<FolderChooser> createState() => _FolderChooserState();
+}
+
+class _FolderChooserState extends State<FolderChooser> {
+  FolderBrowser get _browser => widget.side.browser;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _browser.path == null) _browser.start();
+    });
+  }
+
+  Future<void> _newFolder() async {
+    final t = AppLocalizations.of(context);
+    final name = await askForName(context, title: t.newFolder, label: t.folderNameLabel, action: t.create);
+    if (name != null) await _browser.createFolder(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return ListenableBuilder(
+      listenable: _browser,
+      builder: (context, _) {
+        final folders = [
+          for (final entry in _browser.entries)
+            if (entry.isDirectory) entry,
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(t.chooseFolder),
+            actions: [
+              IconButton(
+                tooltip: t.newFolder,
+                onPressed: _browser.path == null ? null : _newFolder,
+                icon: const Icon(Icons.create_new_folder_outlined),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+          body: SafeArea(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: IconButton(
+                    key: const ValueKey('chooserUp'),
+                    tooltip: t.parentFolder,
+                    onPressed: _browser.atRoot ? null : _browser.up,
+                    icon: const Icon(Icons.arrow_upward_rounded),
+                  ),
+                  contentPadding: const EdgeInsetsDirectional.only(start: 4, end: 16),
+                  title: Text(
+                    _browser.path ?? '',
+                    textDirection: TextDirection.ltr,
+                    textAlign: startOf(context),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(widget.side.title, textDirection: TextDirection.ltr, textAlign: startOf(context)),
+                ),
+                Divider(height: 1, color: c.line),
+                if (_browser.path != null) BrowserProblemBar(browser: _browser),
+                if (_browser.loading) const LinearProgressIndicator(minHeight: 2),
+                Expanded(
+                  child: _browser.path == null
+                      ? BrowserNotOpen(browser: _browser)
+                      : folders.isEmpty
+                      ? Center(
+                          child: Text(t.noFoldersHere, style: TextStyle(color: c.muted)),
+                        )
+                      : ListView(
+                          children: [
+                            for (final folder in folders)
+                              ListTile(
+                                key: ValueKey('chooser-${folder.name}'),
+                                leading: Icon(Icons.folder_rounded, color: c.brand),
+                                title: Text(folder.name, textDirection: TextDirection.ltr, textAlign: startOf(context)),
+                                onTap: () => _browser.open(folder.path),
+                              ),
+                          ],
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const ValueKey('chooseThisFolder'),
+                      onPressed: _browser.path == null ? null : () => Navigator.pop(context, _browser.path),
+                      child: Text(t.copyHere),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

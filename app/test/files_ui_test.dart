@@ -1,410 +1,596 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/local/local_browser.dart';
+import 'package:tildeck/files/transfers.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/file_browser.dart';
-import 'package:tildeck/ssh/local_files.dart';
-import 'package:tildeck/theme.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/server_picker.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/vault_crypto.dart';
 
-/// The browser's server side, recorded instead of performed.
-class RecordingBrowser extends FileBrowser {
-  RecordingBrowser() : super(() => throw UnimplementedError());
+import 'fake_files.dart';
+import 'test_secrets.dart';
 
-  final opened = <String>[];
-  final uploaded = <(String, String)>[];
+const _pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-  @override
-  Future<void> start() async {
-    path = '/home/deploy';
-    entries = const [
-      RemoteEntry(name: 'logs', path: '/home/deploy/logs', isDirectory: true, isLink: false),
-      RemoteEntry(
-        name: 'notes.txt',
-        path: '/home/deploy/notes.txt',
-        isDirectory: false,
-        isLink: false,
-        size: 5,
-        permissions: 0x1a4,
-      ),
-    ];
-    notifyListeners();
-  }
-
-  @override
-  Future<void> open(String folder) async {
-    opened.add(folder);
-  }
-
-  @override
-  Future<Transfer> download(RemoteEntry entry, File target) async {
-    await target.writeAsString('hello');
-    final t = Transfer(entry.name, TransferDirection.download, 5)
-      ..done = 5
-      ..state = TransferState.done;
-    transfers.insert(0, t);
-    notifyListeners();
-    return t;
-  }
-
-  @override
-  Future<void> upload(Stream<List<int>> source, String name, int? size) async {
-    uploaded.add((name, utf8.decode(await source.expand((c) => c).toList())));
-  }
-
-  final actions = <String>[];
-
-  @override
-  Future<void> rename(RemoteEntry entry, String name) async => actions.add('rename ${entry.name} to $name');
-
-  @override
-  Future<void> delete(RemoteEntry entry) async => actions.add('delete ${entry.name}');
-
-  @override
-  Future<void> setPermissions(RemoteEntry entry, int mode) async =>
-      actions.add('chmod ${entry.name} ${mode.toRadixString(8)}');
-
-  @override
-  Future<void> deleteAll(List<RemoteEntry> list) async => actions.add('delete ${list.map((e) => e.name).join(', ')}');
-}
-
-class TempFiles implements LocalFiles {
-  TempFiles(this.dir);
-  final Directory dir;
-  final kept = <String>[];
-
-  @override
-  Future<List<PickedFile>> pickToUpload() async => [
-    PickedFile('script.sh', 9, () => Stream.value(utf8.encode('echo hi\n'))),
-  ];
-
-  @override
-  Future<File> downloadTarget(String name) async => File('${dir.path}/$name');
-
-  @override
-  Future<String?> keep(File downloaded, String name) async {
-    kept.add(await downloaded.readAsString());
-    return downloaded.path;
-  }
-
-  @override
-  bool get folders => true;
-
-  @override
-  Future<Directory> folderTarget(String name) async => Directory('${dir.path}/$name');
-
-  @override
-  Future<Directory?> pickFolderToUpload() async => null;
-}
-
-/// Real file work completes outside the test clock: let it run between
-/// frames until [done], for up to ten seconds.
-Future<void> waitFor(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 200 && !done(); i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pump();
-  }
-}
+Finder byKey(String key) => find.byKey(ValueKey(key));
 
 void main() {
-  testWidgets('a folder opens, a file downloads where the user keeps files, and uploads go to the folder', (
-    tester,
-  ) async {
-    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-files')))!;
-    addTearDown(() => dir.delete(recursive: true));
-    final browser = RecordingBrowser();
-    final local = TempFiles(dir);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        locale: const Locale('en'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: local),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('/home/deploy'), findsOneWidget);
+  late FakeServer server;
+  late FakeServerBrowser browser;
+  late FakeLocalStore here;
+  late FakeFilesPlatform platform;
+  late TransferCenter center;
+  late DeviceSettingsStore settings;
 
-    await tester.tap(find.byKey(const ValueKey('entry-logs')));
-    await tester.pump();
-    expect(browser.opened, ['/home/deploy/logs']);
-
-    await tester.tap(find.byKey(const ValueKey('entry-notes.txt')));
-    await waitFor(tester, () => local.kept.isNotEmpty);
-    expect(local.kept, ['hello']);
-    expect(find.textContaining('Saved to'), findsOneWidget);
-
-    // Where folders can move, Upload asks: files or a folder.
-    await tester.tap(find.byKey(const ValueKey('filesUpload')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('filesUploadFolder')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('filesUploadFiles')));
-    await waitFor(tester, () => browser.uploaded.isNotEmpty);
-    expect(browser.uploaded, [('script.sh', 'echo hi\n')]);
+  setUp(() {
+    server = FakeServer({'/home/deploy/notes.txt': 'hello'}, ['/home/deploy/logs']);
+    browser = FakeServerBrowser(server);
+    here = FakeLocalStore({'/me/report.txt': 'local report'});
+    center = TransferCenter();
+    settings = DeviceSettingsStore();
   });
 
-  testWidgets('rename, permissions, copy the path, and delete after asking', (tester) async {
-    final browser = RecordingBrowser();
-    String? clipboard;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
-      return null;
-    });
+  tearDown(() => browser.dispose());
+
+  Future<void> open(
+    WidgetTester tester, {
+    required Size size,
+    ServerPlaces? places,
+    TargetPlatform? on,
+    String locale = 'en',
+  }) async {
+    windowOf(tester, size);
+    platform = FakeFilesPlatform(phone: size == phoneSize, downloads: here);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: TempFiles(Directory.systemTemp)),
+      fakeApp(
+        FilesPage(
+          browser: browser,
+          title: 'deploy@example.com',
+          settings: settings,
+          platform: platform,
+          center: center,
+          places: places,
+          localBrowser: size == phoneSize ? null : FakeLocalBrowser(here),
+        ),
+        locale: locale,
+        platform: on ?? (size == phoneSize ? TargetPlatform.android : TargetPlatform.windows),
       ),
     );
     await tester.pumpAndSettle();
-    Future<void> menu(String entry, String item) async {
-      await tester.tap(find.byKey(ValueKey('entryMenu-$entry')));
+  }
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.tap(byKey(key));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> menu(WidgetTester tester, String entry, String action) async {
+    await tap(tester, entry);
+    await tap(tester, 'action-$action');
+  }
+
+  Future<Vault> openVault(WidgetTester tester) async {
+    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-files-ui')))!;
+    addTearDown(() => dir.delete(recursive: true));
+    return (await tester.runAsync(() async {
+      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/v.json'));
+      await vault.load();
+      await vault.create(testSecret());
+      await vault.put(
+        HostEntry(id: 'h', name: 'Database', host: 'db.example.com', username: 'ops', password: testSecret()),
+      );
+      return vault;
+    }))!;
+  }
+
+  group('on a phone', () {
+    testWidgets('folders and files open, files and folders upload, and downloads stay in the list', (tester) async {
+      await open(tester, size: phoneSize);
+      expect(find.text('/home/deploy'), findsOneWidget);
+      await tap(tester, 'entry-logs');
+      expect(find.text('/home/deploy/logs'), findsOneWidget);
+      expect(find.text('This folder is empty.'), findsOneWidget);
+      await tap(tester, 'filesUp');
+
+      await menu(tester, 'entryMenu-notes.txt', 'download');
+      expect(here.textOf('/me/notes.txt'), 'hello');
+      expect(byKey('transferStrip'), findsOneWidget);
+
+      here
+        ..addFile('/me/script.sh', 'echo hi')
+        ..addFile('/me/site/index.html', '<p>');
+      platform
+        ..chosenFiles = (store: here, entries: [here.entries['/me/script.sh']!])
+        ..chosenFolder = (store: here, entries: [here.entries['/me/site']!]);
+      await tap(tester, 'filesUpload');
+      await tap(tester, 'filesUploadFiles');
+      await tap(tester, 'filesUpload');
+      await tap(tester, 'filesUploadFolder');
+      expect(server.textOf('/home/deploy/script.sh'), 'echo hi');
+      expect(server.textOf('/home/deploy/site/index.html'), '<p>');
+      expect(byKey('entry-site'), findsOneWidget, reason: 'the open folder shows what arrived');
+    });
+
+    testWidgets('rename, permissions, copy the path, and delete after asking', (tester) async {
+      String? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      await open(tester, size: phoneSize);
+
+      await menu(tester, 'entryMenu-notes.txt', 'rename');
+      final field = tester.widget<TextField>(byKey('folderName'));
+      expect(field.controller!.text, 'notes.txt');
+      expect(field.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      await tester.enterText(byKey('folderName'), 'todo.txt');
+      await tap(tester, 'nameDialogOk');
+      expect(server.namesIn('/home/deploy'), ['logs', 'todo.txt']);
+
+      await menu(tester, 'entryMenu-todo.txt', 'permissions');
+      expect(find.text('644  rw-r--r--'), findsOneWidget);
+      await tap(tester, 'permission-4');
+      expect(find.text('664  rw-rw-r--'), findsOneWidget);
+      await tap(tester, 'savePermissions');
+      expect(server.modes['/home/deploy/todo.txt'], 0x1b4);
+
+      await menu(tester, 'entryMenu-todo.txt', 'copyPath');
+      expect(clipboard, '/home/deploy/todo.txt');
+
+      await menu(tester, 'entryMenu-logs', 'delete');
+      expect(find.textContaining('and everything in it'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey(item)));
+      expect(server.namesIn('/home/deploy'), contains('logs'));
+      await menu(tester, 'entryMenu-logs', 'delete');
+      await tap(tester, 'confirmDelete');
+      expect(server.namesIn('/home/deploy'), ['todo.txt']);
+    });
+
+    testWidgets('a long press selects several, which download or are deleted together', (tester) async {
+      server.addFile('/home/deploy/logs/today.log', 'log');
+      await open(tester, size: phoneSize);
+      await tester.longPress(byKey('entry-logs'));
       await tester.pumpAndSettle();
+      await tap(tester, 'entry-notes.txt');
+      expect(browser.path, '/home/deploy', reason: 'while selecting, a tap selects');
+      expect(find.text('2 selected'), findsOneWidget);
+      await tap(tester, 'selectionDownload');
+      expect(here.textOf('/me/notes.txt'), 'hello');
+      expect(here.textOf('/me/logs/today.log'), 'log');
+      expect(find.text('2 selected'), findsNothing);
+
+      await tester.longPress(byKey('entry-logs'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'selectionAll');
+      await tap(tester, 'selectionDelete');
+      expect(find.textContaining('2 items will be deleted'), findsOneWidget);
+      await tap(tester, 'confirmDelete');
+      expect(server.namesIn('/home/deploy'), isEmpty);
+    });
+
+    testWidgets('a running transfer is paused, resumed and cancelled from the list', (tester) async {
+      server
+        ..addFile('/home/deploy/backup.tar', 'x' * 5000)
+        ..pieceSize = 1000;
+      await open(tester, size: phoneSize);
+      here
+        ..writesWaitFor = Completer()
+        ..writesUntilGate = 1;
+      await tap(tester, 'entryMenu-backup.tar');
+      await tester.tap(byKey('action-download'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(byKey('transferStrip'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final transfer = center.transfers.single;
+      expect((transfer.state, transfer.done), (TransferState.running, 1000));
+      await tap(tester, 'pauseTransfer-backup.tar');
+      expect(transfer.state, TransferState.paused);
+      here
+        ..writesWaitFor = Completer()
+        ..writesUntilGate = 1;
+      await tester.tap(byKey('resumeTransfer-backup.tar'));
+      await tester.pump();
+      expect(transfer.state, TransferState.running);
+      await tap(tester, 'cancelTransfer-backup.tar');
+      expect(transfer.state, TransferState.cancelled);
+      expect(here.namesIn('/me'), ['report.txt']);
+    });
+
+    testWidgets('a picture and a text show without being saved; what has no view offers a download', (tester) async {
+      server
+        ..addBytes('/home/deploy/logo.png', base64Decode(_pixel))
+        ..addFile('/home/deploy/backup.zip', 'PK');
+      await open(tester, size: phoneSize);
+      await tap(tester, 'entry-logo.png');
+      expect(byKey('imagePreview'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, 'entry-notes.txt');
+      expect(byKey('editorText'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(center.transfers, isEmpty);
+
+      await tap(tester, 'entry-backup.zip');
+      expect(find.textContaining('backup.zip'), findsWidgets);
+      await tap(tester, 'downloadInstead');
+      expect(here.textOf('/me/backup.zip'), 'PK');
+    });
+
+    testWidgets('the first connection that fails can be tried again', (tester) async {
+      server.online = false;
+      await open(tester, size: phoneSize);
+      expect(byKey('filesProblem'), findsOneWidget);
+      server.online = true;
+      await tap(tester, 'filesRetry');
+      expect(byKey('entry-notes.txt'), findsOneWidget);
+    });
+
+    testWidgets('typing filters the list, and going back ends the filter first', (tester) async {
+      await open(tester, size: phoneSize);
+      await tap(tester, 'filesStartFilter');
+      await tester.enterText(byKey('filesFilter'), 'NOT');
+      await tester.pumpAndSettle();
+      expect(byKey('entry-notes.txt'), findsOneWidget);
+      expect(byKey('entry-logs'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(byKey('entry-logs'), findsOneWidget);
+    });
+  });
+
+  group('on the desktop', () {
+    Future<void> click(WidgetTester tester, String key, {int buttons = kPrimaryButton}) async {
+      await tester.tap(byKey(key), kind: PointerDeviceKind.mouse, buttons: buttons);
+      await tester.pump();
     }
 
-    // Rename: the name is offered, its stem selected.
-    await menu('notes.txt', 'entryRename');
-    final field = tester.widget<TextField>(find.byKey(const ValueKey('folderName')));
-    expect(field.controller!.text, 'notes.txt');
-    expect(field.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    await tester.enterText(find.byKey(const ValueKey('folderName')), 'todo.txt');
-    await tester.tap(find.byKey(const ValueKey('nameDialogOk')));
-    await tester.pumpAndSettle();
+    testWidgets('a click, Shift and Ctrl select; F2, Delete, sorting and a double-click work as in a file manager', (
+      tester,
+    ) async {
+      await open(tester, size: deskSize);
+      await click(tester, 'row-logs');
+      await tester.pump();
+      expect(find.textContaining('1 selected'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await click(tester, 'row-notes.txt');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(find.textContaining('2 selected'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await click(tester, 'row-logs');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.textContaining('1 selected'), findsOneWidget);
 
-    // Permissions: 0644 shown, group write added.
-    await menu('notes.txt', 'entryPermissions');
-    expect(find.text('644  rw-r--r--'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('permission-4')));
-    await tester.pumpAndSettle();
-    expect(find.text('664  rw-rw-r--'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('savePermissions')));
-    await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.enterText(byKey('folderName'), 'todo.txt');
+      await tap(tester, 'nameDialogOk');
+      expect(server.namesIn('/home/deploy'), ['logs', 'todo.txt']);
+      await click(tester, 'row-todo.txt');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      await tap(tester, 'confirmDelete');
+      expect(server.namesIn('/home/deploy'), ['logs']);
 
-    await menu('notes.txt', 'entryCopyPath');
-    expect(clipboard, '/home/deploy/notes.txt');
+      await tester.tap(byKey('sort-remote-size'));
+      await tester.pump();
+      expect(browser.sortBy, SortBy.size);
+      await click(tester, 'row-logs');
+      await tester.pump(const Duration(milliseconds: 50));
+      await click(tester, 'row-logs');
+      await tester.pumpAndSettle();
+      expect(browser.path, '/home/deploy/logs');
+    });
 
-    // Delete asks first; a cancel deletes nothing.
-    await menu('logs', 'entryDelete');
-    expect(find.textContaining('and everything in it'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    await menu('logs', 'entryDelete');
-    await tester.tap(find.byKey(const ValueKey('confirmDelete')));
-    await tester.pumpAndSettle();
+    testWidgets('the arrow keys move, Enter opens, Backspace goes up, and letters filter', (tester) async {
+      await open(tester, size: deskSize);
+      await click(tester, 'row-logs');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(browser.path, '/home/deploy/logs');
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(browser.path, '/home/deploy');
+      expect(find.textContaining('1 selected'), findsOneWidget, reason: 'on the folder it came from');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(byKey('editorText'), findsOneWidget, reason: 'the file below it opened');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
-    expect(browser.actions, ['rename notes.txt to todo.txt', 'chmod notes.txt 664', 'delete logs']);
-  });
+      await click(tester, 'row-notes.txt');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pumpAndSettle();
+      expect(byKey('row-notes.txt'), findsNothing);
+      expect(byKey('row-logs'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(byKey('row-notes.txt'), findsOneWidget);
+    });
 
-  testWidgets('a long press selects several, and they are deleted together after asking', (tester) async {
-    final browser = RecordingBrowser();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: TempFiles(Directory.systemTemp)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.longPress(find.byKey(const ValueKey('entry-logs')));
-    await tester.pumpAndSettle();
-    // While selecting, a tap selects instead of opening.
-    await tester.tap(find.byKey(const ValueKey('entry-notes.txt')));
-    await tester.pumpAndSettle();
-    expect(browser.opened, isEmpty);
-    expect(find.text('2 selected'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('selectionDelete')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('2 items will be deleted'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('confirmDelete')));
-    await tester.pumpAndSettle();
-    expect(browser.actions, ['delete logs, notes.txt']);
-    expect(find.text('2 selected'), findsNothing, reason: 'the selection is done');
-  });
+    testWidgets('a right-click and the button on each row offer the same actions', (tester) async {
+      await open(tester, size: deskSize);
+      await click(tester, 'row-notes.txt', buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      for (final action in ['open', 'edit', 'openDefault', 'openWith', 'copyOver', 'download', 'rename', 'delete']) {
+        expect(byKey('action-$action'), findsOneWidget, reason: action);
+      }
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await menu(tester, 'rowMenu-notes.txt', 'copyOver');
+      expect(here.textOf('/me/notes.txt'), 'hello');
+    });
 
-  testWidgets('a running transfer is cancelled from the list', (tester) async {
-    final browser = RecordingBrowser();
-    final transfer = _CancelRecorder('backup.tar', TransferDirection.download, 1000)..done = 300;
-    browser.transfers.add(transfer);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: TempFiles(Directory.systemTemp)),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('cancelTransfer-backup.tar')));
-    await tester.pump();
-    expect(transfer.cancelled, isTrue);
-  });
-
-  testWidgets('on the desktop: a table with Ctrl and Shift selection, sorting by a column, and file manager keys', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final browser = RecordingBrowser();
-    final (dir, local) = (await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('tildeck-local');
-      final local = LocalBrowser(home: dir.path);
-      await local.start();
-      return (dir, local);
-    }))!;
-    addTearDown(() => dir.delete(recursive: true));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: TempFiles(dir), localBrowser: local),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('filesTable-remote')), findsOneWidget);
-
-    // A click selects one; Shift adds the range; Ctrl takes one out.
-    await tester.tap(find.byKey(const ValueKey('row-logs')));
-    await tester.pump();
-    expect(find.text('1 selected'), findsOneWidget);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.tap(find.byKey(const ValueKey('row-notes.txt')));
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.pump();
-    expect(find.text('2 selected'), findsOneWidget);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.tap(find.byKey(const ValueKey('row-logs')));
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pump();
-    expect(find.text('1 selected'), findsOneWidget);
-
-    // F2 renames the one chosen; Delete asks, then deletes.
-    await tester.sendKeyEvent(LogicalKeyboardKey.f2);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('folderName')), 'todo.txt');
-    await tester.tap(find.byKey(const ValueKey('nameDialogOk')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('row-notes.txt')));
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('confirmDelete')));
-    await tester.pumpAndSettle();
-    expect(browser.actions, ['rename notes.txt to todo.txt', 'delete notes.txt']);
-
-    // A column title sorts; a double-click opens a folder.
-    await tester.tap(find.byKey(const ValueKey('sort-remote-size')));
-    await tester.pump();
-    expect(browser.sortBy, SortBy.size);
-    await tester.tap(find.byKey(const ValueKey('row-logs')));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.byKey(const ValueKey('row-logs')));
-    await tester.pumpAndSettle();
-    expect(browser.opened, ['/home/deploy/logs']);
-
-    // A right-click offers the entry's actions.
-    await tester.tap(find.byKey(const ValueKey('row-notes.txt')), buttons: kSecondaryButton);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('rowRename')), findsOneWidget);
-    expect(find.byKey(const ValueKey('rowEdit')), findsOneWidget);
-  });
-
-  testWidgets('on the desktop: this computer beside the server, and dragging copies either way', (tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final browser = RecordingBrowser();
-    final (dir, local) = (await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('tildeck-panes');
-      await File('${dir.path}/report.txt').writeAsString('local report');
-      final local = LocalBrowser(home: dir.path);
-      await local.start();
-      return (dir, local);
-    }))!;
-    addTearDown(() => dir.delete(recursive: true));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: FilesPage(browser: browser, title: 'deploy@example.com', local: TempFiles(dir), localBrowser: local),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('filesTable-local')), findsOneWidget);
-
-    // This computer's file dragged onto the server's table uploads it.
-    Future<void> dragOnto(Finder from, Finder to) async {
-      final gesture = await tester.startGesture(tester.getCenter(from));
-      await tester.pump(kLongPressTimeout);
+    Future<void> drag(WidgetTester tester, Finder from, Finder to, {PointerDeviceKind? kind}) async {
+      final gesture = await tester.startGesture(tester.getCenter(from), kind: kind ?? PointerDeviceKind.mouse);
+      if (kind == PointerDeviceKind.touch) await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await gesture.moveBy(const Offset(0, 12));
+      await tester.pump();
       await gesture.moveTo(tester.getCenter(to));
       await tester.pump();
-      await gesture.moveTo(tester.getCenter(to) + const Offset(0, 10));
-      await tester.pump();
       await gesture.up();
-      await tester.pump();
+      await tester.pumpAndSettle();
     }
 
-    await dragOnto(find.byKey(const ValueKey('local-row-report.txt')), find.byKey(const ValueKey('filesTable-remote')));
-    await waitFor(tester, () => browser.uploaded.isNotEmpty);
-    expect(browser.uploaded, [('report.txt', 'local report')]);
+    testWidgets('dragging copies either way, onto the open folder or a folder in it', (tester) async {
+      await open(tester, size: deskSize);
+      await drag(tester, byKey('local-row-report.txt'), byKey('row-logs'));
+      expect(server.textOf('/home/deploy/logs/report.txt'), 'local report');
+      await drag(tester, byKey('row-notes.txt'), byKey('filesTable-local'));
+      expect(here.textOf('/me/notes.txt'), 'hello');
+      expect(byKey('local-row-notes.txt'), findsOneWidget);
+    });
 
-    // The server's file dragged onto this computer's table downloads it there.
-    await dragOnto(find.byKey(const ValueKey('row-notes.txt')), find.byKey(const ValueKey('filesTable-local')));
-    final downloaded = File('${dir.path}/notes.txt');
-    await waitFor(tester, () => downloaded.existsSync() && downloaded.readAsStringSync() == 'hello');
-    expect(await tester.runAsync(() => File('${dir.path}/notes.txt').readAsString()), 'hello');
-    await waitFor(tester, () => find.byKey(const ValueKey('local-row-notes.txt')).evaluate().isNotEmpty);
+    testWidgets('a finger scrolls, taps to open, selects by a long press, and drags after one', (tester) async {
+      for (var i = 0; i < 60; i++) {
+        server.addFile('/home/deploy/z${'$i'.padLeft(2, '0')}.txt', '$i');
+      }
+      await open(tester, size: deskSize, on: TargetPlatform.android);
+      final table = tester.widget<ListView>(byKey('filesTable-remote'));
+      await tester.drag(byKey('filesTable-remote'), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(table.controller!.offset, greaterThan(200), reason: 'moving a finger scrolls');
+      expect(center.transfers, isEmpty);
+      table.controller!.jumpTo(0);
+      await tester.pumpAndSettle();
 
-    // The local side can be hidden, leaving the server's alone.
-    await tester.tap(find.byKey(const ValueKey('toggleTwoPanes')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('filesTable-local')), findsNothing);
+      await tester.longPress(byKey('row-notes.txt'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 selected'), findsOneWidget);
+      await tester.tap(byKey('row-logs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 selected'), findsOneWidget);
+      await tester.tap(byKey('row-logs'));
+      await tester.tap(byKey('row-notes.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('row-logs'));
+      await tester.pumpAndSettle();
+      expect(browser.path, '/home/deploy/logs');
+      await tap(tester, 'filesUp');
+      await tap(tester, 'filesView');
+      await tap(tester, 'filesSelectAll');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await drag(tester, byKey('row-notes.txt'), byKey('filesTable-local'), kind: PointerDeviceKind.touch);
+      expect(here.textOf('/me/notes.txt'), 'hello');
+    });
+
+    testWidgets('the sides swap, and one side alone and the width of each are remembered', (tester) async {
+      await open(tester, size: deskSize);
+      double left(String key) => tester.getTopLeft(byKey(key)).dx;
+      expect(left('localPane'), lessThan(left('serverPane')));
+      await tap(tester, 'swapSides');
+      expect(left('localPane'), greaterThan(left('serverPane')));
+
+      await tester.drag(byKey('filesDivider'), const Offset(200, 0), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(settings.value.filesSplit, greaterThan(0.6));
+      expect(tester.getSize(byKey('serverPane')).width, greaterThan(tester.getSize(byKey('localPane')).width));
+
+      await tap(tester, 'toggleTwoPanes');
+      expect(byKey('localPane'), findsNothing);
+      expect(settings.value.filesOnePane, isTrue);
+      await tap(tester, 'toggleTwoPanes');
+      expect(byKey('localPane'), findsOneWidget);
+    });
+
+    testWidgets('files from the system land in the folder they are dropped on', (tester) async {
+      final dropped = (await tester.runAsync(() async {
+        final dir = await Directory.systemTemp.createTemp('tildeck-drop');
+        return File('${dir.path}/dropped.txt').writeAsString('from outside');
+      }))!;
+      addTearDown(() => dropped.parent.delete(recursive: true));
+      await open(tester, size: deskSize);
+
+      Future<void> send(String method, Object arguments) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'desktop_drop',
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments)),
+        (_) {},
+      );
+      final at = tester.getCenter(byKey('row-logs'));
+      await send('entered', [at.dx, at.dy]);
+      await send('updated', [at.dx, at.dy]);
+      await tester.pump();
+      await send('performOperation', [dropped.path]);
+      await waitFor(tester, () => center.transfers.singleOrNull?.state == TransferState.done);
+      expect(server.textOf('/home/deploy/logs/dropped.txt'), 'from outside');
+    });
+
+    testWidgets('a taken name asks: what is there, what comes, and one answer for the rest', (tester) async {
+      here
+        ..addFile('/me/a.txt', 'new a')
+        ..addFile('/me/b.txt', 'new b');
+      server
+        ..addFile('/home/deploy/a.txt', 'old a')
+        ..addFile('/home/deploy/b.txt', 'old b');
+      await open(tester, size: deskSize);
+      await click(tester, 'local-row-a.txt');
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await click(tester, 'local-row-b.txt');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.tap(byKey('localCopyOver'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(byKey('conflictDialog'), findsOneWidget);
+      await tester.tap(byKey('conflictForRest'));
+      await tester.pump();
+      await tap(tester, 'conflictReplace');
+      expect(byKey('conflictDialog'), findsNothing);
+      expect((server.textOf('/home/deploy/a.txt'), server.textOf('/home/deploy/b.txt')), ('new a', 'new b'));
+    });
+
+    testWidgets('a question left open waits in the list, where it can be answered', (tester) async {
+      here.addFile('/me/notes.txt', 'mine');
+      await open(tester, size: deskSize);
+      await click(tester, 'local-row-notes.txt');
+      await tester.pump();
+      await tester.tap(byKey('localCopyOver'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(byKey('conflictDialog'), findsNothing);
+      expect(server.textOf('/home/deploy/notes.txt'), 'hello');
+      await tester.tap(byKey('answerTransfer-notes.txt'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tap(tester, 'conflictSkip');
+      expect(center.transfers.single.state, TransferState.skipped);
+    });
+
+    testWidgets('a dropped connection says so, keeps the folder, and Reconnect goes on there', (tester) async {
+      await open(tester, size: deskSize);
+      await browser.goTo('logs');
+      await tester.pumpAndSettle();
+      server.drop();
+      await tester.pumpAndSettle();
+      expect(byKey('filesProblem'), findsOneWidget);
+      server
+        ..online = true
+        ..addFile('/home/deploy/logs/new.log', 'n');
+      await tap(tester, 'filesReconnect');
+      expect(byKey('filesProblem'), findsNothing);
+      expect(byKey('row-new.log'), findsOneWidget);
+    });
+
+    testWidgets('a path is typed over the steps, and each step opens', (tester) async {
+      server.addFile('/srv/www/index.html', '<p>');
+      await open(tester, size: deskSize);
+      await tap(tester, 'filesGoTo');
+      await tester.enterText(byKey('filesPathInput'), '/srv/www');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(browser.path, '/srv/www');
+      expect(byKey('row-index.html'), findsOneWidget);
+      await tap(tester, 'filesCrumb-1');
+      expect(browser.path, '/srv');
+    });
+
+    testWidgets('a side shows another server, signed in or saved, and files copy between the two', (tester) async {
+      final other = FakeServer({'/home/deploy/dump.sql': 'select'});
+      final vault = await openVault(tester);
+      final places = ServerPlaces(
+        vault: vault,
+        connect: (_, _) => throw const ConnectException(ConnectProblem.unreachable),
+        open: () => [(label: 'ops@db', files: () => FakeServerBrowser(other))],
+      );
+      await open(tester, size: deskSize, places: places);
+      await tap(tester, 'localSource');
+      await tap(tester, 'source-open-ops@db');
+      expect(byKey('localPane'), findsNothing);
+      expect(browser.shownTitle(''), 'ops@db · deploy@example.com');
+      await menu(tester, 'rowMenu-dump.sql', 'copyOver');
+      expect(server.textOf('/home/deploy/dump.sql'), 'select');
+      expect(center.transfers.single.direction, TransferDirection.copy);
+
+      await tester.tap(byKey('filesSource').first);
+      await tester.pumpAndSettle();
+      await tap(tester, 'source-other');
+      await tap(tester, 'copyTarget-Database');
+      expect(byKey('filesRetry'), findsOneWidget, reason: 'the saved server did not answer');
+      await tester.tap(byKey('filesSource').first);
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('source-local'));
+      await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
+    });
+
+    testWidgets('a folder kept as a favourite is one click away, and belongs to its server', (tester) async {
+      final vault = await openVault(tester);
+      final places = ServerPlaces(vault: vault, connect: (_, _) => throw UnimplementedError());
+      await open(tester, size: deskSize, places: places);
+      await browser.goTo('logs');
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPlaces');
+      await tester.tap(byKey('toggleFavorite'));
+      await waitFor(tester, () => vault.favoriteFolders('deploy@example.com').isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(vault.favoriteFolders('ops@db'), isEmpty);
+      await browser.start();
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPlaces');
+      await tap(tester, 'place-favorite-/home/deploy/logs');
+      expect(browser.path, '/home/deploy/logs');
+      await tap(tester, 'filesPlaces');
+      await tester.tap(byKey('toggleFavorite'));
+      await waitFor(tester, () => vault.favoriteFolders('deploy@example.com').isEmpty);
+    });
+
+    testWidgets('a file opens in its program, each save goes back, and the program is kept for its kind', (
+      tester,
+    ) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-open')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      await open(tester, size: deskSize);
+      platform
+        ..copies = copies
+        ..program = r'C:\Editor\editor.exe';
+      await tap(tester, 'rowMenu-notes.txt');
+      await tester.tap(byKey('action-openWith'));
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(settings.value.openWith, {'txt': r'C:\Editor\editor.exe'});
+      expect(platform.did.single, endsWith(r'notes.txt in C:\Editor\editor.exe'));
+      expect(byKey('openedCopy-notes.txt'), findsOneWidget);
+
+      final copy = browser.opened.single;
+      await tester.runAsync(() => copy.file.writeAsString('hello, edited there'));
+      await tester.runAsync(copy.check);
+      await tester.pump();
+      expect(server.textOf('/home/deploy/notes.txt'), 'hello, edited there');
+
+      server.addFile('/home/deploy/notes.txt', 'changed by someone else');
+      await tester.runAsync(() => copy.file.writeAsString('edited again'));
+      await tester.runAsync(copy.check);
+      await tester.pump();
+      expect(server.textOf('/home/deploy/notes.txt'), 'changed by someone else');
+      await tester.runAsync(() async => tester.tap(byKey('copyReplace-notes.txt')));
+      await waitFor(tester, () => server.textOf('/home/deploy/notes.txt') == 'edited again');
+
+      await tester.runAsync(() async => tester.tap(byKey('copyClose-notes.txt')));
+      await waitFor(tester, () => copies.listSync(recursive: true).whereType<File>().isEmpty);
+      await tester.pump();
+      expect(byKey('openedCopy-notes.txt'), findsNothing);
+    });
   });
-}
-
-class _CancelRecorder extends Transfer {
-  _CancelRecorder(super.name, super.direction, super.total);
-  var cancelled = false;
-
-  @override
-  Future<void> cancel() async => cancelled = true;
 }

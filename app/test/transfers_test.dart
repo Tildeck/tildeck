@@ -1,0 +1,228 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/transfers.dart';
+import 'package:tildeck/ssh/file_browser.dart';
+
+import 'fake_files.dart';
+
+void main() {
+  late TransferCenter center;
+  late FakeLocalStore here;
+  late FakeServer server;
+
+  setUp(() {
+    center = TransferCenter();
+    here = FakeLocalStore();
+    server = FakeServer();
+  });
+
+  List<Transfer> upload(List<String> paths, {String folder = '/home/deploy'}) =>
+      center.copy([for (final path in paths) here.entries[path]!], from: here, to: server, folder: folder);
+
+  Future<Conflict> question() async {
+    for (var i = 0; i < 100 && center.waitingForAnswer?.question?.answered != false; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    return center.waitingForAnswer!.question!;
+  }
+
+  test('three run at once, and the next starts when one ends', () async {
+    for (var i = 1; i <= 5; i++) {
+      here.addFile('/me/$i.txt', 'file $i');
+    }
+    final gate = server.writesWaitFor = Completer();
+    final started = upload([for (var i = 1; i <= 5; i++) '/me/$i.txt']);
+    expect(center.running, hasLength(TransferCenter.maxRunning));
+    expect([for (final t in started) t.state].where((s) => s == TransferState.queued), hasLength(2));
+    gate.complete();
+    await Future.wait([for (final t in started) t.finished]);
+    expect(started.every((t) => t.state == TransferState.done), isTrue);
+    expect(server.namesIn('/home/deploy'), ['1.txt', '2.txt', '3.txt', '4.txt', '5.txt']);
+  });
+
+  test('the connection is kept while a transfer needs it, also while paused, and let go at its end', () async {
+    here.addFile('/me/a.txt', 'a' * 4000);
+    server.writesWaitFor = Completer();
+    final transfer = upload(['/me/a.txt']).single;
+    await Future<void>.delayed(Duration.zero);
+    expect(server.holds, 1);
+    center.pause(transfer);
+    await Future<void>.delayed(Duration.zero);
+    expect((transfer.state, server.holds), (TransferState.paused, 1));
+    server.writesWaitFor = null;
+    center.resume(transfer);
+    await transfer.finished;
+    expect((transfer.state, server.holds), (TransferState.done, 0));
+    expect(server.textOf('/home/deploy/a.txt'), 'a' * 4000);
+  });
+
+  test('a waiting transfer can be paused too, and does not start by itself', () async {
+    for (var i = 1; i <= 4; i++) {
+      here.addFile('/me/$i.txt', 'file $i');
+    }
+    final gate = server.writesWaitFor = Completer();
+    final started = upload([for (var i = 1; i <= 4; i++) '/me/$i.txt']);
+    final waiting = started.firstWhere((t) => t.state == TransferState.queued);
+    center.pause(waiting);
+    gate.complete();
+    await Future.wait([
+      for (final t in started)
+        if (t != waiting) t.finished,
+    ]);
+    expect(waiting.state, TransferState.paused);
+    center.resume(waiting);
+    await waiting.finished;
+    expect(waiting.state, TransferState.done);
+  });
+
+  test('cancelling removes what arrived so far', () async {
+    here.addFile('/me/a.txt', 'a' * 4000);
+    server
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 2;
+    final transfer = upload(['/me/a.txt']).single;
+    await Future<void>.delayed(Duration.zero);
+    while (transfer.done < 2048) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(server.namesIn('/home/deploy').single, matches(r'^\.tildeck-.*\.part$'));
+    await center.cancel(transfer);
+    expect(transfer.state, TransferState.cancelled);
+    expect(server.namesIn('/home/deploy'), isEmpty);
+  });
+
+  test('a dropped connection keeps what arrived, and resuming sends only the rest', () async {
+    here.addFile('/me/a.txt', '${'a' * 2048}${'b' * 2000}');
+    server
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 2;
+    final transfer = upload(['/me/a.txt']).single;
+    while (transfer.done < 2048) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    server.online = false;
+    server.writesWaitFor!.complete();
+    await transfer.finished;
+    expect(
+      (transfer.state, transfer.problem, transfer.done),
+      (TransferState.interrupted, FileProblem.disconnected, 2048),
+    );
+
+    server
+      ..online = true
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 0;
+    center.resume(transfer);
+    await Future<void>.delayed(Duration.zero);
+    expect(transfer.done, 2048, reason: 'it goes on from there');
+    server.writesWaitFor!.complete();
+    await transfer.finished;
+    expect(server.textOf('/home/deploy/a.txt'), '${'a' * 2048}${'b' * 2000}');
+    expect(server.namesIn('/home/deploy'), ['a.txt']);
+  });
+
+  test('disconnecting everything leaves every transfer resumable', () async {
+    for (var i = 1; i <= 4; i++) {
+      here.addFile('/me/$i.txt', 'file $i');
+    }
+    server.writesWaitFor = Completer();
+    final started = upload([for (var i = 1; i <= 4; i++) '/me/$i.txt']);
+    await Future<void>.delayed(Duration.zero);
+    center.disconnectAll();
+    await Future.wait([for (final t in started) t.finished]);
+    expect(started.every((t) => t.state == TransferState.interrupted && t.canResume), isTrue);
+    expect(server.holds, 0);
+  });
+
+  test('one file that fails does not stop the rest of its folder, and trying again sends only that one', () async {
+    here
+      ..addFile('/me/site/a.txt', 'a')
+      ..addFile('/me/site/locked.txt', 'secret')
+      ..addFile('/me/site/deep/z.txt', 'z')
+      ..refuses['/me/site/locked.txt'] = FileProblem.localDenied;
+    final transfer = upload(['/me/site']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.problem), (TransferState.failed, FileProblem.localDenied));
+    expect((transfer.files, transfer.filesDone, transfer.filesFailed), (3, 2, 1));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt', 'deep']);
+    expect(server.namesIn('/home/deploy/site/deep'), ['z.txt']);
+
+    here.refuses.clear();
+    server.addFile('/home/deploy/site/a.txt', 'changed there meanwhile');
+    center.resume(transfer);
+    await transfer.finished;
+    expect((transfer.state, transfer.filesDone), (TransferState.done, 3));
+    expect(server.textOf('/home/deploy/site/a.txt'), 'changed there meanwhile');
+    expect(server.textOf('/home/deploy/site/locked.txt'), 'secret');
+  });
+
+  test('links inside a folder are left out and counted', () async {
+    here
+      ..addFile('/me/site/a.txt', 'a')
+      ..addFolder('/me/site/loop', link: true);
+    final transfer = upload(['/me/site']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.linksLeftOut), (TransferState.done, 1));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt']);
+  });
+
+  test('one answer for the rest covers later questions of the same kind only', () async {
+    here
+      ..addFile('/me/a.txt', 'new a')
+      ..addFile('/me/b.txt', 'new b')
+      ..addFile('/me/site/c.txt', 'new c');
+    server
+      ..addFile('/home/deploy/a.txt', 'old a')
+      ..addFile('/home/deploy/b.txt', 'old b')
+      ..addFile('/home/deploy/site/c.txt', 'old c')
+      ..addFile('/home/deploy/site/kept.txt', 'kept');
+    final started = upload(['/me/a.txt', '/me/b.txt', '/me/site']);
+    var asked = 0;
+    while (started.any((t) => t.active)) {
+      if (center.waitingForAnswer?.question case final question? when !question.answered) {
+        asked++;
+        question.answer(ConflictAnswer.replace, forRest: true);
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(asked, 2, reason: 'once for files and once for folders');
+    expect(server.textOf('/home/deploy/a.txt'), 'new a');
+    expect(server.textOf('/home/deploy/b.txt'), 'new b');
+    expect(server.textOf('/home/deploy/site/c.txt'), 'new c');
+    expect(server.namesIn('/home/deploy/site'), ['c.txt', 'kept.txt']);
+  });
+
+  test('a question goes away when its transfer is cancelled', () async {
+    here.addFile('/me/a.txt', 'new');
+    server.addFile('/home/deploy/a.txt', 'old');
+    final transfer = upload(['/me/a.txt']).single;
+    await question();
+    await center.cancel(transfer);
+    expect(center.waitingForAnswer, isNull);
+    expect(server.textOf('/home/deploy/a.txt'), 'old');
+  });
+
+  test('keeping both numbers the new one, before its extension', () async {
+    here.addFile('/me/a.txt', 'new');
+    server
+      ..addFile('/home/deploy/a.txt', 'old')
+      ..addFile('/home/deploy/a (2).txt', 'older');
+    final transfer = upload(['/me/a.txt']).single;
+    (await question()).answer(ConflictAnswer.keepBoth);
+    await transfer.finished;
+    expect(server.namesIn('/home/deploy'), ['a (2).txt', 'a (3).txt', 'a.txt']);
+    expect(server.textOf('/home/deploy/a (3).txt'), 'new');
+  });
+
+  test('ended transfers leave the list; those that can go on stay', () async {
+    here.addFile('/me/a.txt', 'a');
+    final done = upload(['/me/a.txt']).single;
+    await done.finished;
+    server.online = false;
+    final cut = upload(['/me/a.txt'], folder: '/home/deploy/x').single;
+    await cut.finished;
+    center.clearEnded();
+    expect(center.transfers, [cut]);
+  });
+}

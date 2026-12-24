@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -30,6 +31,11 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.downloadFolder,
+    this.downloadFolderName,
+    this.openWith = const {},
+    this.filesSplit = 0.5,
+    this.filesOnePane = false,
   });
 
   /// Null follows the device language.
@@ -47,6 +53,14 @@ class DeviceSettings {
   /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
 
+  final String? downloadFolder;
+  final String? downloadFolderName;
+
+  final Map<String, String> openWith;
+
+  final double filesSplit;
+  final bool filesOnePane;
+
   DeviceSettings copyWith({
     Locale? Function()? locale,
     ThemeMode? themeMode,
@@ -54,6 +68,11 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    String? Function()? downloadFolder,
+    String? Function()? downloadFolderName,
+    Map<String, String>? openWith,
+    double? filesSplit,
+    bool? filesOnePane,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -61,6 +80,11 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
+    downloadFolderName: downloadFolderName != null ? downloadFolderName() : this.downloadFolderName,
+    openWith: openWith ?? this.openWith,
+    filesSplit: filesSplit ?? this.filesSplit,
+    filesOnePane: filesOnePane ?? this.filesOnePane,
   );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +94,11 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'download_folder': downloadFolder,
+    'download_folder_name': downloadFolderName,
+    'open_with': openWith,
+    'files_split': filesSplit,
+    'files_one_pane': filesOnePane,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -84,6 +113,18 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      downloadFolder: json['download_folder'] is String ? json['download_folder'] as String : null,
+      downloadFolderName: json['download_folder_name'] is String ? json['download_folder_name'] as String : null,
+      openWith: {
+        if (json['open_with'] case final Map<String, dynamic> programs)
+          for (final MapEntry(:key, :value) in programs.entries)
+            if (value is String) key: value,
+      },
+      filesSplit: switch (json['files_split']) {
+        final num share => share.toDouble().clamp(0.2, 0.8),
+        _ => 0.5,
+      },
+      filesOnePane: json['files_one_pane'] == true,
     );
   }
 
@@ -95,10 +136,27 @@ class DeviceSettings {
       other.palette == palette &&
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
-      other.sessionLogs == sessionLogs;
+      other.sessionLogs == sessionLogs &&
+      other.downloadFolder == downloadFolder &&
+      other.downloadFolderName == downloadFolderName &&
+      mapEquals(other.openWith, openWith) &&
+      other.filesSplit == filesSplit &&
+      other.filesOnePane == filesOnePane;
 
   @override
-  int get hashCode => Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs);
+  int get hashCode => Object.hash(
+    locale,
+    themeMode,
+    palette,
+    backgroundLock,
+    blockScreenshots,
+    sessionLogs,
+    downloadFolder,
+    downloadFolderName,
+    Object.hashAllUnordered(openWith.keys),
+    filesSplit,
+    filesOnePane,
+  );
 }
 
 /// This device's settings, loaded once and written on every change.

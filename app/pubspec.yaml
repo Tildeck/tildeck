@@ -32,6 +32,10 @@ dependencies:
   pointycastle: ^4.0.0
   # QR codes for setting up two-factor sign-in in an authenticator app.
   qr_flutter: ^4.1.0
+  # The text editor of the files page: line numbers, search, and syntax
+  # colours (the languages and colours of re_highlight).
+  re_editor: ^0.10.0
+  re_highlight: ^0.0.3
   sodium: ^4.0.4
   tildeck_api:
     path: packages/tildeck_api

@@ -37,15 +37,6 @@ class FolderFiles implements LocalFiles {
     final file = last!;
     return [PickedFile(file.uri.pathSegments.last, await file.length(), file.openRead)];
   }
-
-  @override
-  bool get folders => true;
-
-  @override
-  Future<Directory> folderTarget(String name) => throw UnimplementedError();
-
-  @override
-  Future<Directory?> pickFolderToUpload() => throw UnimplementedError();
 }
 
 void main() {

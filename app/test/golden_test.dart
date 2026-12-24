@@ -16,7 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/app.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/local/local_browser.dart';
+import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/vault/password_rules.dart';
@@ -54,6 +54,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_certificates.dart';
+import 'fake_files.dart';
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
 
@@ -208,79 +209,51 @@ Widget app(Vault vault, String locale, ThemeMode mode) => TildeckApp(
   initialThemeMode: mode,
 );
 
-/// This computer's side, fixed for the images.
-class SampleLocal extends LocalBrowser {
-  SampleLocal() : super(home: r'C:\Users\shlomi\Projects');
+FakeLocalStore sampleComputer() => FakeLocalStore()
+  ..homeFolder = '/home/shlomi/Projects'
+  ..addFolder('/home/shlomi/Projects/site')
+  ..addFile('/home/shlomi/Projects/nginx.conf', '', size: 2210);
 
-  @override
-  Future<void> start() async {
-    path = r'C:\Users\shlomi\Projects';
-    final at = DateTime(2026, 9, 29, 9, 30);
-    entries = [
-      RemoteEntry(name: 'site', path: r'C:\Users\shlomi\Projects\site', isDirectory: true, isLink: false, modified: at),
-      RemoteEntry(
-        name: 'nginx.conf',
-        path: r'C:\Users\shlomi\Projects\nginx.conf',
-        isDirectory: false,
-        isLink: false,
-        size: 2210,
-        modified: at,
-      ),
-    ];
-    notifyListeners();
-  }
+FakeServerBrowser sampleFiles() => FakeServerBrowser(
+  FakeServer()
+    ..homeFolder = '/home/deploy/releases'
+    ..free = (free: 48318382080, total: 107374182400)
+    ..addFolder('/home/deploy/releases/current', link: true)
+    ..addFolder('/home/deploy/releases/v1.4.2')
+    ..addFile('/home/deploy/releases/deploy.log', '', size: 48213)
+    ..addFile('/home/deploy/releases/app-v1.4.2.tar.gz', '', size: 18874368),
+);
+
+TransferCenter sampleTransfers() {
+  final here = sampleComputer();
+  final server = FakeServer();
+  Transfer sample(String name, TransferDirection direction, int size, String into) => Transfer(
+    name: name,
+    direction: direction,
+    from: direction == TransferDirection.upload ? here : server,
+    to: direction == TransferDirection.upload ? server : here,
+    folder: '/',
+    entry: RemoteEntry(name: name, path: '/$name', isDirectory: false, isLink: false, size: size),
+    toLabel: into,
+    total: size,
+  );
+  return TransferCenter()
+    ..transfers.addAll([
+      sample('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000, 'deploy@prod-web-01.example.com')
+        ..show(state: TransferState.running, done: 13000000),
+      sample('deploy.log', TransferDirection.download, 48213, '/home/shlomi/Downloads')
+        ..show(state: TransferState.done, done: 48213),
+    ]);
 }
 
-/// A folder as it looks mid-work, without a server.
-class SampleBrowser extends FileBrowser {
-  SampleBrowser() : super(() => throw UnimplementedError());
-
-  @override
-  Future<void> start() async {
-    path = '/home/deploy/releases';
-    final at = DateTime(2026, 9, 30, 14, 5);
-    entries = [
-      RemoteEntry(
-        name: 'current',
-        path: '/home/deploy/releases/current',
-        isDirectory: true,
-        isLink: true,
-        modified: at,
-      ),
-      RemoteEntry(name: 'v1.4.2', path: '/home/deploy/releases/v1.4.2', isDirectory: true, isLink: false, modified: at),
-      RemoteEntry(
-        name: 'deploy.log',
-        path: '/home/deploy/releases/deploy.log',
-        isDirectory: false,
-        isLink: false,
-        size: 48213,
-        modified: at,
-        permissions: 0x1a4,
-      ),
-      RemoteEntry(
-        name: 'app-v1.4.2.tar.gz',
-        path: '/home/deploy/releases/app-v1.4.2.tar.gz',
-        isDirectory: false,
-        isLink: false,
-        size: 18874368,
-        modified: at,
-        permissions: 0x1ed,
-      ),
-    ];
-    transfers
-      ..add(
-        Transfer('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000)
-          ..done = 13000000
-          ..state = TransferState.running,
-      )
-      ..add(
-        Transfer('deploy.log', TransferDirection.download, 48213)
-          ..done = 48213
-          ..state = TransferState.done,
-      );
-    notifyListeners();
-  }
-}
+Widget samplePage({required bool phone}) => FilesPage(
+  browser: sampleFiles(),
+  title: 'deploy@prod-web-01.example.com',
+  settings: DeviceSettingsStore(),
+  platform: FakeFilesPlatform(phone: phone),
+  center: sampleTransfers(),
+  localBrowser: phone ? null : FakeLocalBrowser(sampleComputer()),
+);
 
 /// Sync for [vault] against an in-memory server; syncing only on request.
 SyncServices syncServices(Vault vault, FakeSyncServer server) {
@@ -509,23 +482,15 @@ void main() {
 
     testWidgets('files $locale ${mode.name}', (tester) async {
       phone(tester);
-      await tester.pumpWidget(
-        screen(locale, mode, FilesPage(browser: SampleBrowser(), title: 'deploy@prod-web-01.example.com')),
-      );
+      await tester.pumpWidget(screen(locale, mode, samplePage(phone: true)));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/files_${locale}_${mode.name}.png'));
     });
 
     testWidgets('desktop files $locale ${mode.name}', (tester) async {
       desktop(tester);
-      await tester.pumpWidget(
-        screen(
-          locale,
-          mode,
-          FilesPage(browser: SampleBrowser(), title: 'deploy@prod-web-01.example.com', localBrowser: SampleLocal()),
-        ),
-      );
+      await tester.pumpWidget(screen(locale, mode, samplePage(phone: false)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('row-app-v1.4.2.tar.gz')));
@@ -599,14 +564,14 @@ void main() {
         text:
             'server {\n    listen 80;\n    server_name app.example.com;\n\n    location / {\n'
             '        proxy_pass http://127.0.0.1:3000;\n    }\n}\n',
-        modified: 1,
-        size: 1,
-        crlf: false,
       );
-      await tester.pumpWidget(screen(locale, mode, FileEditorPage(browser: SampleBrowser(), file: file)));
+      await tester.pumpWidget(screen(locale, mode, FileEditorPage(browser: sampleFiles(), file: file)));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const ValueKey('editorText')), '${file.text}# edited\n');
-      await tester.pumpAndSettle();
+      tester.state<FileEditorPageState>(find.byType(FileEditorPage)).text.text = '${file.text}# edited\n';
+      for (var i = 0; i < 4; i++) {
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/file_editor_${locale}_${mode.name}.png'));
     });
 

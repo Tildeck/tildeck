@@ -1,17 +1,15 @@
-import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
+import '../ssh/file_browser.dart';
 import '../ssh/host_os.dart';
 import '../ssh/serial.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
-import '../ssh/file_browser.dart';
 import 'connect_form.dart';
-import 'files_page.dart';
 import 'form_section.dart';
 import 'group_editor_page.dart';
 import 'history_page.dart';
@@ -263,29 +261,8 @@ class _HostsPageState extends State<HostsPage> {
   }
 
   /// The host's files over SFTP, on a connection of their own: no terminal.
-  Future<void> _openFiles(BuildContext context, HostEntry host) async {
-    SSHClient? client;
-    final browser = FileBrowser(() async {
-      final c = client = await widget.connectHost!(context, host);
-      return c.sftp();
-    }, onClose: () => client?.close());
-    final show = widget.onFiles;
-    if (show != null) {
-      show(browser, host.label);
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FilesPage(
-          browser: browser,
-          title: host.label,
-          otherServer: widget.connectHost == null
-              ? null
-              : (context) => pickOtherServer(context, vault, widget.connectHost!, except: host.label),
-        ),
-      ),
-    );
-  }
+  void _openFiles(BuildContext context, HostEntry host) =>
+      widget.onFiles?.call(filesOver(() => widget.connectHost!(context, host)), host.label);
 
   Future<void> _connectHost(BuildContext context, HostEntry host) async {
     final target = await connectionTargetFor(context, vault, host);
@@ -406,7 +383,7 @@ class _HostsPageState extends State<HostsPage> {
       case 'edit':
         _editHost(context, host);
       case 'files':
-        await _openFiles(context, host);
+        _openFiles(context, host);
       case 'duplicate':
         await _duplicate(context, host);
       case 'delete':

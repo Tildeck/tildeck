@@ -6,6 +6,16 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Files: two sides on the desktop, each showing this computer, an open server or a saved one, with copying between any two; the sides swap, one can be shown alone, and their widths are remembered.
+- Transfers belong to the app: they go on when the files close, another page opens or the vault locks, with speed, time left, pause, resume and retry; after a dropped connection a transfer goes on where it stopped.
+- When a copied file or folder has a name that is taken, Tildeck asks: replace, keep both or skip, once or for all the rest; folders merge.
+- Files: a dropped connection says so and reconnects to the same folder; a first connection that fails can be tried again.
+- Files on this computer: drives and network paths, a typed path, hidden files, rename, delete and new folder; files dropped from Windows Explorer land in the folder they are dropped on.
+- On Android, whole folders upload, and files and folders download into a folder chosen once; a finished download can be opened or shared.
+- Files: pictures and text open without saving them; the text editor has line numbers, syntax colours and search, and takes Latin-1 files and files up to 10 MB.
+- On the desktop, a server's file opens in its own program or a chosen one, remembered for its type, and each save goes back to the server.
+- Files: filter by typing, sort both ways and by type, select all, keys for everything on the desktop, recent and favorite folders for each server, free space, and owner and permissions in the list.
+- Settings, Files: the download folder and the programs chosen for file types.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -17,7 +27,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The split view holds only the terminals put there: a tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
 - Split view panes are sized by dragging the lines between them (a double click evens them), and swapped by dragging a pane's handle onto another.
 - Import PuTTY keys (.ppk, formats 2 and 3, with or without a passphrase), pasted or from a file; PuTTY sessions bring their unprotected .ppk keys too.
-- Transfers queue: at most two run at once in a files tab, the rest wait their turn and can be cancelled while waiting.
+- Transfers queue: at most three run at once, the rest wait their turn and can be cancelled while waiting.
 - Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
 - Serial connections on the desktop: a host can be a serial port (COM3, /dev/ttyUSB0) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
@@ -87,6 +97,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Saving a file on a server writes it beside the old one and swaps them, so a dropped connection never leaves an empty or half-written file; its owner and permissions stay.
+- Two downloads of the same name at once no longer share a temporary file.
+- On Android, a download goes straight into the chosen folder, so leaving the app while the system asked where to save it no longer loses the file.
+- Files dropped on a files tab no longer also reach the terminals in other tabs.
+- Files move over SFTP many times faster: the connection prefers encryption that is quick in the app.
+- Settings no longer look changed after another page or device stored a setting.
+- With a finger, the files table scrolls instead of dragging files.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.

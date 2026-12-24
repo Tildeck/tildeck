@@ -15,6 +15,7 @@ import 'autocomplete.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
 import 'serial.dart';
+import 'shared_connection.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 
@@ -282,7 +283,7 @@ class TerminalSession extends ChangeNotifier {
     if (client == null || state != SessionState.connected) {
       throw const FileProblemException(FileProblem.disconnected);
     }
-    return client.sftp();
+    return openSftpOn(client);
   }
 
   /// Ctrl from the on-screen key bar: it applies to the next character typed
@@ -403,7 +404,7 @@ class TerminalSession extends ChangeNotifier {
       subscription.cancel();
     }
     _link?.close();
-    _client?.close();
+    if (_client case final client?) closeConnection(client);
     _close(null);
   }
 

@@ -18,11 +18,12 @@ import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'desktop_sidebar.dart';
+import 'file_settings.dart';
 import 'password_pages.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
-enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts }
+enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts }
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -72,6 +73,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _title(AppLocalizations t, SettingsCategory c) => switch (c) {
     SettingsCategory.general => t.settingsGeneral,
     SettingsCategory.terminal => t.settingsTerminal,
+    SettingsCategory.files => t.filesTitle,
     SettingsCategory.security => t.settingsSecurity,
     SettingsCategory.password => t.navMasterPassword,
     SettingsCategory.account => t.settingsAccount,
@@ -82,6 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
   IconData _icon(SettingsCategory c) => switch (c) {
     SettingsCategory.general => Icons.tune_rounded,
     SettingsCategory.terminal => Icons.terminal_rounded,
+    SettingsCategory.files => Icons.folder_outlined,
     SettingsCategory.security => Icons.shield_outlined,
     SettingsCategory.password => Icons.password_rounded,
     SettingsCategory.account => Icons.cloud_sync_outlined,
@@ -100,6 +103,11 @@ class _SettingsPageState extends State<SettingsPage> {
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
       content: () => _TerminalSettings(draft: _draft),
+    ),
+    SettingsCategory.files => _SettingsForm(
+      title: _title(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => FileSettings(device: _draft.device, onChanged: _draft.setDevice),
     ),
     SettingsCategory.security => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
@@ -217,6 +225,7 @@ class _SettingsPageState extends State<SettingsPage> {
 /// the vault's preferences, compared with what is stored.
 class SettingsDraft extends ChangeNotifier {
   SettingsDraft(this.vault, this.store) : device = store.value, prefs = vault.preferences {
+    _from = (device: device, prefs: prefs);
     vault.addListener(_stored);
     store.addListener(_stored);
   }
@@ -225,8 +234,9 @@ class SettingsDraft extends ChangeNotifier {
   final DeviceSettingsStore store;
   DeviceSettings device;
   PreferencesEntry prefs;
+  late ({DeviceSettings device, PreferencesEntry prefs}) _from;
 
-  bool get dirty => device != store.value || !_samePrefs(prefs, vault.preferences);
+  bool get dirty => device != _from.device || !_samePrefs(prefs, _from.prefs);
 
   static bool _samePrefs(PreferencesEntry a, PreferencesEntry b) =>
       a.terminalTheme == b.terminalTheme &&
@@ -264,13 +274,14 @@ class SettingsDraft extends ChangeNotifier {
   void reset() {
     device = store.value;
     prefs = vault.preferences;
+    _from = (device: device, prefs: prefs);
     notifyListeners();
   }
 
   Future<void> save() async {
     if (!_samePrefs(prefs, vault.preferences)) await vault.put(prefs);
     await store.update(device);
-    notifyListeners();
+    reset();
   }
 
   @override

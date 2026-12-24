@@ -12,9 +12,12 @@ import '../l10n/app_localizations.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
+import '../files/files_platform.dart';
+import '../files/transfers.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
 import '../ssh/port_forwarding.dart';
+import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
@@ -44,6 +47,7 @@ import 'snippets_page.dart';
 import 'settings_page.dart';
 import 'hosts_page.dart';
 import 'terminal_panel.dart';
+import 'transfers_view.dart';
 
 /// The main screen: saved hosts, and open SSH sessions in tabs. Terminals
 /// stay alive while another tab is shown.
@@ -91,18 +95,18 @@ final class _TermTab extends _Tab {
 }
 
 final class _FilesTab extends _Tab {
-  _FilesTab(this.browser, this.title);
+  _FilesTab(this.browser, this._title);
   final FileBrowser browser;
+  final String _title;
 
   /// Who and where: user@host.
-  final String title;
+  String get title => browser.shownTitle(_title);
 
   @override
   Listenable get changes => browser;
 
-  /// The files page owns its browser and closes it with itself.
   @override
-  void dispose() {}
+  void dispose() => browser.dispose();
 }
 
 class _SessionsPageState extends State<SessionsPage> {
@@ -212,8 +216,22 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _reporting = false;
 
+  int _transferring = 0;
+
+  void _reportTransfers() {
+    final active = TransferCenter.instance.active.length;
+    if (active == _transferring) return;
+    _transferring = active;
+    _reportConnections();
+  }
+
   void _reportConnectionsNow() {
     if (!mounted) return;
+    final transferring = {for (final transfer in TransferCenter.instance.active) ...transfer.servers}
+      ..removeAll([
+        for (final tab in _tabs)
+          if (tab case _TermTab(:final session) when session.state != SessionState.closed) session.target.label,
+      ]);
     _background
         .update(
           AppLocalizations.of(context),
@@ -221,6 +239,7 @@ class _SessionsPageState extends State<SessionsPage> {
             for (final tab in _tabs)
               if (tab case _TermTab(:final session) when session.state != SessionState.closed || session.reconnecting)
                 session.displayName,
+            ...transferring,
           ],
           forwards: _forwards.running,
         )
@@ -234,6 +253,10 @@ class _SessionsPageState extends State<SessionsPage> {
     _forwards.stopAll().ignore();
     for (final tab in _tabs.whereType<_TermTab>()) {
       tab.session.disconnect();
+    }
+    TransferCenter.instance.disconnectAll();
+    for (final tab in _tabs.whereType<_FilesTab>()) {
+      tab.browser.disconnect();
     }
   }
 
@@ -254,6 +277,7 @@ class _SessionsPageState extends State<SessionsPage> {
     }
     _background.onDisconnectAll = null;
     _forwards.removeListener(_reportConnections);
+    TransferCenter.instance.removeListener(_reportTransfers);
     _forwards.dispose();
     _hostSearch.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -417,6 +441,7 @@ class _SessionsPageState extends State<SessionsPage> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     _forwards.addListener(_reportConnections);
+    TransferCenter.instance.addListener(_reportTransfers);
     _background.onDisconnectAll = _disconnectAll;
     // Every connection opened from here (sessions, files, forwarding) shows
     // a server's sign-in questions to the user.
@@ -428,15 +453,49 @@ class _SessionsPageState extends State<SessionsPage> {
 
   /// An authenticated connection to a saved host, for a forwarding rule.
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
+    if (!mounted) throw const ForwardException(ForwardProblem.connectFailed);
+    final target = await connectionTargetFor(context.mounted ? context : this.context, widget.vault, host);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
-    return widget.connector.connect(
-      target,
-      promptHostKey: ({required target, required presented, required status, previous}) async => mounted
-          ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-          : false,
+    return _connectTo(target);
+  }
+
+  Future<SSHClient> _connectTo(ConnectionTarget target) => widget.connector.connect(
+    target,
+    promptHostKey: ({required target, required presented, required status, previous}) async => mounted
+        ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
+        : false,
+  );
+
+  late final _places = ServerPlaces(
+    vault: widget.vault,
+    connect: _connectFor,
+    open: () => [
+      for (final session in {
+        for (final tab in _tabs)
+          if (tab case _TermTab(:final session) when session.isSsh && session.state == SessionState.connected)
+            session.target.label: session,
+      }.values)
+        (label: session.target.label, files: () => _filesOf(session)),
+    ],
+  );
+
+  FileBrowser _filesOf(TerminalSession session) {
+    SSHClient? own;
+    return FileBrowser(
+      () async {
+        if (session.state == SessionState.connected) return session.openSftp();
+        final client = own = await _connectTo(session.target);
+        return openSftpOn(client);
+      },
+      onClose: () {
+        own?.close();
+        own = null;
+      },
     );
   }
+
+  Widget _filesPage(FileBrowser browser, String title, {Key? key}) =>
+      FilesPage(key: key, browser: browser, title: title, settings: widget.settings, places: _places);
 
   void _openForwards() {
     Navigator.of(context).push(
@@ -646,12 +705,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _panel(int i) {
     final tab = _tabs[i];
     if (tab is _FilesTab) {
-      return FilesPage(
-        key: ObjectKey(tab),
-        browser: tab.browser,
-        title: tab.title,
-        otherServer: (context) => pickOtherServer(context, widget.vault, _connectFor, except: tab.title),
-      );
+      return _filesPage(tab.browser, tab._title, key: ObjectKey(tab));
     }
     final session = (tab as _TermTab).session;
     return ListenableBuilder(
@@ -674,6 +728,7 @@ class _SessionsPageState extends State<SessionsPage> {
         final t = AppLocalizations.of(context);
         final c = context.colors;
         return DropTarget(
+          enable: Visibility.of(context),
           onDragEntered: (_) => setState(() => _dragOver = i),
           onDragExited: (_) => setState(() => _dragOver = null),
           onDragDone: (detail) {
@@ -731,10 +786,7 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  void _openFiles(TerminalSession session) {
-    final target = session.target;
-    _showFiles(FileBrowser(session.openSftp), '${target.username}@${target.host}');
-  }
+  void _openFiles(TerminalSession session) => _showFiles(_filesOf(session), session.target.label);
 
   /// The terminal a drag is over, to show where the files will go.
   int? _dragOver;
@@ -752,15 +804,23 @@ class _SessionsPageState extends State<SessionsPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).dropNeedsSsh)));
       return;
     }
-    final target = session.target;
-    final browser = FileBrowser(session.openSftp);
+    final browser = _filesOf(session);
     await browser.start();
     if (!mounted) {
       browser.dispose();
       return;
     }
-    _showFiles(browser, '${target.username}@${target.host}');
-    await uploadDropped(browser, paths);
+    _showFiles(browser, session.target.label);
+    if (browser.path case final folder?) {
+      final dropped = await localChoice(paths);
+      TransferCenter.instance.copy(
+        dropped.entries,
+        from: dropped.store,
+        to: browser.store,
+        folder: folder,
+        toLabel: session.target.label,
+      );
+    }
   }
 
   /// Files open as a tab beside the terminals on the desktop, and as a page
@@ -773,15 +833,9 @@ class _SessionsPageState extends State<SessionsPage> {
       });
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FilesPage(
-          browser: browser,
-          title: title,
-          otherServer: (context) => pickOtherServer(context, widget.vault, _connectFor, except: title),
-        ),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => _filesPage(browser, title))).whenComplete(browser.dispose);
   }
 
   void _close(int index) {
@@ -964,6 +1018,7 @@ class _SessionsPageState extends State<SessionsPage> {
                       KeyedSubtree(key: ValueKey(_section), child: deskSectionTheme(context, _sectionPage())),
                     ),
                   ),
+                  if (_selected < 0 || _tabs[_selected] is! _FilesTab) TransferStrip(center: TransferCenter.instance),
                 ],
               ),
             ),
@@ -1061,6 +1116,7 @@ class _SessionsPageState extends State<SessionsPage> {
           children: [
             _sessionBar(context, showHome: true),
             Expanded(child: _content(context, _hostsPage(desktop: false))),
+            TransferStrip(center: TransferCenter.instance),
           ],
         ),
       ),
