@@ -61,6 +61,25 @@ class SignedInClient extends SSHClient {
   }) async => OpenForward();
 }
 
+class RefusingClient extends SignedInClient {
+  RefusingClient({this.refuses = true});
+
+  bool refuses;
+  var requests = 0;
+
+  @override
+  Future<SSHPortForward> forwardRemotePort(
+    String localHost,
+    int localPort, {
+    String bindHost = 'localhost',
+    int? bindPort,
+    SSHForwardErrorHandler? onConnectionError,
+  }) async {
+    requests++;
+    return refuses ? throw SSHForwardError('refused') : OpenForward();
+  }
+}
+
 class LostClient extends SignedInClient {
   @override
   Future<SSHPortForward> forwardLocalPort(
@@ -148,6 +167,79 @@ void main() {
     Reconnection.tryAllNow();
     await settled();
     expect(manager.active(rule.id), isNotNull);
+  });
+
+  group('a port on the server that is refused', () {
+    const remote = PortForwardEntry(
+      id: 'f2',
+      name: 'Back',
+      hostId: 'h1',
+      kind: ForwardKind.remote,
+      bindPort: 8022,
+      destHost: 'localhost',
+      destPort: 22,
+    );
+    late ForwardManager manager;
+    late List<RefusingClient> clients;
+    var used = 0;
+
+    setUp(() {
+      manager = ForwardManager();
+      used = 0;
+    });
+    tearDown(() => manager.dispose());
+
+    Future<void> droppedWith(List<RefusingClient> next) async {
+      clients = [RefusingClient(refuses: false), ...next];
+      await manager.start(remote, ({required attended}) async => clients[used++]);
+      expect(manager.active(remote.id), isNotNull);
+      clients.first.close();
+      await settled();
+      Reconnection.tryAllNow();
+      await settled();
+    }
+
+    Future<void> tryAgain() async {
+      Reconnection.tryAllNow();
+      await settled();
+    }
+
+    test('after a drop is asked for again on the same connection, without another sign-in', () async {
+      await droppedWith([RefusingClient()]);
+      for (var tries = 1; tries <= 5; tries++) {
+        expect((clients.last.requests, used, clients.last.isClosed), (tries, 2, false));
+        expect(manager.problemOf(remote.id), ForwardProblem.refusedByServer);
+        expect(manager.retryIn(remote.id), isNotNull);
+        await tryAgain();
+      }
+      clients.last.refuses = false;
+      await tryAgain();
+      expect((manager.active(remote.id) != null, manager.problemOf(remote.id), used), (true, null, 2));
+    });
+
+    test('is asked for on a new connection when that one drops meanwhile', () async {
+      await droppedWith([RefusingClient(), RefusingClient(refuses: false)]);
+      clients[1].close();
+      await settled();
+      expect((used, manager.retryIn(remote.id) != null), (2, true));
+      await tryAgain();
+      expect((used, manager.active(remote.id) != null), (3, true));
+    });
+
+    test('is left alone, and its connection closed, when the user stops the rule', () async {
+      await droppedWith([RefusingClient()]);
+      await manager.stop(remote.id);
+      expect((clients.last.isClosed, manager.isOn(remote.id)), (true, false));
+      await tryAgain();
+      expect((clients.last.requests, used), (1, 2));
+    });
+
+    test('ends the rule when the user has just started it', () async {
+      clients = [RefusingClient()];
+      await manager.start(remote, ({required attended}) async => clients[used++]);
+      expect((manager.isOn(remote.id), clients.single.isClosed), (false, true));
+      expect(manager.problemOf(remote.id), ForwardProblem.refusedByServer);
+    });
   });
 
   testWidgets('on a phone a rule that failed stays in Connections with its reason, to try again or put away', (
