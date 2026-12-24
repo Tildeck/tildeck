@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'session_tab.dart';
+import 'status_bar_style.dart';
 
 const sessionBarHeight = 52.0;
 
@@ -31,13 +31,8 @@ class SessionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final behind = ThemeData.estimateBrightnessForColor(c.desk);
-    return AnnotatedRegion(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarBrightness: behind,
-        statusBarIconBrightness: behind == Brightness.dark ? Brightness.light : Brightness.dark,
-      ),
+    return StatusBarStyle(
+      over: c.desk,
       child: IconButtonTheme(
         data: IconButtonThemeData(
           style: IconButton.styleFrom(

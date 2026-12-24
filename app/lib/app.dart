@@ -25,6 +25,7 @@ import 'sync/sync_server.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
+import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
 import 'updates.dart';
 import 'vault/biometric_unlock.dart';
@@ -219,7 +220,10 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       scaffoldMessengerKey: _messenger,
-      builder: (context, child) => UpdateScope(updates: _updates, child: child!),
+      builder: (context, child) => StatusBarStyle(
+        over: context.colors.page,
+        child: UpdateScope(updates: _updates, child: child!),
+      ),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light, palette: _settings.value.palette),

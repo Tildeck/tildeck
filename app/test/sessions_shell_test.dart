@@ -145,6 +145,11 @@ void main() {
       expect(icons(), Brightness.dark, reason: 'this theme has a light bar');
       await change((now) => now.copyWith(themeMode: ThemeMode.dark));
       expect(icons(), Brightness.light);
+      await change((now) => now.copyWith(themeMode: ThemeMode.light, palette: ThemePalette.tildeck));
+      expect(icons(), Brightness.light);
+      shell.vault.lock();
+      await shell.settle();
+      expect(icons(), Brightness.dark, reason: 'the unlock screen is light');
     });
 
     testWidgets('open sessions are switched from the bar, by a swipe on it, and closed from the list', (tester) async {
