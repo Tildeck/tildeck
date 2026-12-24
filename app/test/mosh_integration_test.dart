@@ -230,6 +230,7 @@ void main() {
 
       test('commands are kept as typed or recalled, and hidden or full screen typing is not', () async {
         final s = await open(target());
+        await until(() => screen(s).trimRight().endsWith(r'$'), 'the first prompt', s.terminal);
         await type(s, r'echo "one-$((40 + 2))"');
         s.terminal.textInput('\r');
         await until(() => screen(s).contains('one-42'), 'the first command', s.terminal);
