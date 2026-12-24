@@ -203,7 +203,9 @@ class TerminalSession extends ChangeNotifier {
     // The banner shows before the shell, as with OpenSSH.
     final client = await connector.connect(
       target,
-      promptHostKey: promptHostKey,
+      promptHostKey: ({required target, required presented, required status, previous}) async =>
+          await promptHostKey(target: target, presented: presented, status: status, previous: previous) &&
+          state != SessionState.closed,
       onBanner: (banner) => terminal.write(bannerText(banner)),
     );
     if (state == SessionState.closed) {
@@ -403,6 +405,7 @@ class TerminalSession extends ChangeNotifier {
   void disconnect() {
     // Closed here on purpose: not a drop.
     _shell = null;
+    problem = null;
     reconnecting = false;
     for (final subscription in _subscriptions) {
       subscription.cancel();

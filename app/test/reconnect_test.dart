@@ -66,6 +66,13 @@ void main() {
     await tester.pump(const Duration(seconds: 60));
     expect(session.reconnecting, isFalse);
     expect(attempts, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      app(TerminalPanel(session: session, showKeyBar: false, onReconnect: () {}, onAutoReconnect: attempts.add)),
+    );
+    await tester.pump(const Duration(seconds: 60));
+    expect(attempts, isEmpty, reason: 'a rebuilt panel does not start it again');
   });
 
   testWidgets('a failed attempt waits longer for the next, and stops after the last', (tester) async {

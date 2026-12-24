@@ -213,7 +213,8 @@ void main() {
       final answer = Completer<bool>();
       final session = TerminalSession(target(pass: password));
       addTearDown(session.dispose);
-      final started = session.start(SshConnector(knownHosts: MemoryKnownHosts()), ({
+      final knownHosts = MemoryKnownHosts();
+      final started = session.start(SshConnector(knownHosts: knownHosts), ({
         required target,
         required presented,
         required status,
@@ -228,6 +229,7 @@ void main() {
       await started;
       expect(session.state, SessionState.closed);
       expect(session.wasConnected, isFalse);
+      expect(await knownHosts.lookup(host!, port), isNull, reason: 'a late answer trusts nothing');
     });
 
     test('a connection that drops is told apart from a shell that exits', () async {
