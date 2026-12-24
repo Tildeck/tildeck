@@ -739,8 +739,9 @@ class Vault extends ChangeNotifier {
   };
 
   void _stage(VaultEntry entry, {required String editedAt}) {
-    _records[entry.id] = _sealEntry(entry, _nextVersion(_records[entry.id]), editedAt: editedAt);
-    _entries[entry.id] = entry;
+    final whole = _withStoredNewerFields(entry);
+    _records[entry.id] = _sealEntry(whole, _nextVersion(_records[entry.id]), editedAt: editedAt);
+    _entries[entry.id] = whole;
   }
 
   StoredRecord _sealEntry(VaultEntry entry, int version, {String? editedAt}) {
@@ -750,7 +751,7 @@ class Vault extends ChangeNotifier {
           'v': entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
           'type': entry.type,
           'modified_at': editedAt ?? _now,
-          'data': {...entry.newerFields, ..._newerFieldsStoredFor(entry), ...entry.dataJson()},
+          'data': {...entry.newerFields, ...entry.dataJson()},
         }),
       ),
     );
@@ -759,10 +760,14 @@ class Vault extends ChangeNotifier {
     return StoredRecord(id: entry.id, version: version, sealed: sealed).inPlaceOf(_records[entry.id]);
   }
 
-  Map<String, Object?> _newerFieldsStoredFor(VaultEntry entry) {
-    final record = _records[entry.id];
-    final stored = record == null ? null : _entryOf(entry.id, _decrypt(record));
-    return stored?.type == entry.type ? stored!.newerFields : const {};
+  VaultEntry _withStoredNewerFields(VaultEntry entry) {
+    final stored = _entries[entry.id];
+    if (entry is UnknownEntry || stored?.type != entry.type || stored!.newerFields.isEmpty) return entry;
+    return VaultEntry.fromJson(entry.id, entry.type, {
+      ...entry.newerFields,
+      ...stored.newerFields,
+      ...entry.dataJson(),
+    });
   }
 
   /// Deletes an entry, keeping a tombstone for its record.

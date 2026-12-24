@@ -143,6 +143,36 @@ void main() {
     expect(await storedIn(mine, otherPassword), contains(asWrittenByTheNewerVersion('web', 'Prod')));
   });
 
+  test('an entry edited since the unlock keeps it too, through a deletion with undo and through joining', () async {
+    final mine = await vaultFromANewerVersion('a');
+    HostEntry web() => mine.hosts.single;
+    await mine.put(web().copyWith(name: 'front'));
+    final deleted = web();
+    await mine.delete(deleted.id);
+    await mine.put(deleted);
+    expect(await storedIn(mine, password), contains(asWrittenByTheNewerVersion('front', 'Prod')));
+
+    await moveGroup(mine, 'Prod', 'Live');
+    final account = await vaultNamed('account', otherPassword);
+    await mine.switchTo(
+      vaultId: account.vaultId,
+      kdf: account.kdf,
+      wrapPw: account.wrapPw,
+      vaultKey: await keyOf(account, otherPassword),
+      account: const SyncAccount(
+        server: 'https://sync.example.test',
+        email: 'user@example.test',
+        deviceId: 'd',
+        deviceName: 'n',
+        token: '',
+      ),
+      records: account.storedRecords,
+      cursor: 1,
+      bringEntries: true,
+    );
+    expect(await storedIn(mine, otherPassword), contains(asWrittenByTheNewerVersion('front', 'Live')));
+  });
+
   test('undoing a deletion brings back what a newer version wrote', () async {
     final vault = await vaultFromANewerVersion('a');
     final removal = await deleteGroupWithHosts(vault, 'Prod');
