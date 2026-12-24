@@ -1144,6 +1144,14 @@ void main() {
       await shell.tap('splitView');
       await shell.settle(30);
       await look('workspace_focus');
+      EditableText.debugDeterministicCursor = true;
+      addTearDown(() => EditableText.debugDeterministicCursor = false);
+      await shell.tap('openPalette');
+      await look('palette');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await shell.settle();
+      await shell.tap('showShortcuts');
+      await look('settings_shortcuts');
     });
 
     testWidgets('open sessions on a phone $locale ${mode.name}', (tester) async {
