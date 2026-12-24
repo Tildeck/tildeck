@@ -44,3 +44,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | CI installs the Windows package on a real Windows machine, starts the app, keeps a picture of its window, and uninstalls it | The development computer cannot build the Windows app, and a package that builds can still fail to start | Agent |
 | Termius parity is built from an audit of 306 documented capabilities, in waves, most useful to a daily user first | One list to build from and to check against | Agent |
 | Mosh is written for Tildeck from the published paper, the RFC for its cipher, and permissively licensed implementations | No Dart implementation exists, and Mosh itself is GPL, which Tildeck's Apache licence cannot take code from | Agent |
+
+## Account actions on the server (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| The server's account actions merge only after Shlomi approves the paragraphs marked as proposed in the security model | The model says so | Agent |
+| A deleted account can be restored for 7 days, a setting | A stolen password or a mistake must not cost the data at once | Agent |
+| The recovery key takes a deletion back | It can already take over a live account, so refusing it here would only lock out the owner | Agent |
+| An address change never says that the new address has an account | Any signed-in user could otherwise look up who has one | Agent |
+| Requiring two-factor sign-in gives signed-in devices a grace the operator sets | Turning it on must not cut everyone off at that moment | Agent |
+| The check for a newer server release is off by default and sends no version | GitHub sees the server's address, so the operator chooses | Agent |
+| An operator who lost the administrator sign-in resets it with a command on the server | Whoever can run it already controls the database, and there was no way back in | Agent |
+| Sign-in limits and the setup token stay in memory, so a deployment is one server container with one process | Simplest design that fits a personal or team server | Agent |

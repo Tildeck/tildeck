@@ -1,6 +1,6 @@
 # Tildeck Security Model
 
-Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. A change to this document needs his approval again before code that depends on it merges.
+Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. The paragraphs marked *Proposed on 2026-12-24* wait for his approval. A change to this document needs his approval again before code that depends on it merges.
 
 This document defines how Tildeck protects users' SSH hosts, keys, and credentials: what is encrypted, with which keys, where each key lives, what the sync server and its operator can and cannot learn, and how accounts, devices, recovery, and sync work. It uses only established primitives through an audited library. Nothing here is a new cryptographic construction.
 
@@ -115,7 +115,7 @@ The associated data binds a ciphertext to its place: `ad = "tildeck:record:v1|" 
 
 **Pre-login.** Sign-in starts with the email address; the server answers with the salt and parameters. For an unknown address it answers with a deterministic fake salt (a keyed hash of the address with a server secret), so the endpoint does not reveal which addresses have accounts.
 
-**Sign-in.** The client sends `AK` and a device name. The server verifies it against the stored hash and, for a known device, issues a device token. Sign-in attempts are rate-limited per account and per client address, and failures are recorded in the activity log.
+**Sign-in.** The client sends `AK` and a device name. The server verifies it against the stored hash and, for a known device, issues a device token. Sign-in attempts are rate-limited per account and per client address, and failures are recorded in the activity log. (*Proposed on 2026-12-24*: IPv6 clients are counted by their /64 network, because one client usually holds all of it.)
 
 **New-device approval.** A sign-in from a device the account has not used before creates a pending device. It receives the wrapped vault key and records only after approval, given from an already signed-in device or, with SMTP, through a link in an email to the account address. Approval is defense in depth for a leaked master password: an attacker with the password still needs one of the user's devices or mailbox.
 
@@ -125,6 +125,12 @@ The associated data binds a ciphertext to its place: `ad = "tildeck:record:v1|" 
 
 **Recovery.** With the recovery key, the client derives `RAK` and `RWK`, proves `RAK` to the server, downloads `wrap_rk`, unwraps `VK`, and sets a new master password: a new salt, new `AK`, and a new `wrap_pw`. Every other device is revoked, a security email is sent, and the event is logged. The recovery key stays valid; the user can issue a new one at any time, which replaces `wrap_rk` and the `RAK` hash.
 
+**A new recovery key.** (*Proposed on 2026-12-24*: how the approved sentence above works.) The client proves `AK` and, when it is on, the second factor, and sends the new `RAK` and the new `wrap_rk` in one request; the server replaces both together. The old recovery key stops working at once, also for a recovery that has already started. Someone who holds both the master password and a signed-in device can therefore take the recovery key away from the owner, who is emailed.
+
+**Changing the email address.** (*Proposed on 2026-12-24*.) Needs `AK` and, when it is on, the second factor. Nothing changes until a link sent to the new address is confirmed with a button within 24 hours; the old address is told. The answer does not say whether the new address already has an account; only the page behind the link does. Changing the master password or recovering the account cancels a pending change. The salt does not depend on the address. Without SMTP only an administrator can change it, and an address set by an administrator counts as confirmed.
+
+**Deleting the account.** (*Proposed on 2026-12-24*.) Needs `AK` and, when it is on, the second factor. The account is locked at once and no device token works. After a grace the operator sets (default 7 days; 0 means none) the server erases the account, its devices, and its ciphertext. Until then the deletion is taken back by a sign-in with `AK` and the second factor that asks for it, by completing a recovery with the recovery key, or by an administrator. A normal sign-in does not take it back. The activity log keeps the address.
+
 **Two-factor sign-in.** Optional per account. (Approved by Shlomi on 2026-10-02.)
 
 - **Turning it on.** From Settings > Security in the app, on a signed-in device. The server generates a TOTP secret (RFC 6238: SHA-1, 30 seconds, 6 digits, the same as administrators), stores it encrypted with the settings encryption key (`CONFIG_ENCRYPTION_KEY`) as it does the administrators' secrets, and returns it as an `otpauth://` address and a QR code. It becomes active only after a code from it is confirmed. Turning it off needs a current code.
@@ -132,8 +138,9 @@ The associated data binds a ciphertext to its place: `ad = "tildeck:record:v1|" 
 - **Codes.** A code is accepted once: the time step of each accepted code is stored, and that step and earlier ones are refused, so a code cannot be replayed. One step of clock drift is allowed either way. Wrong codes count against the same per-account and per-address limits as sign-in, and only a complete sign-in gives an attempt back. A wrong password and a wrong code get the same answer (`invalid_credentials`, or `recovery_failed` at recovery). The one difference is a stable error code that tells the client a code is needed: `totp_required`, given when the request carries no code and the password (or the recovery key) is right. It is given only after that check, so it does not reveal which accounts exist or use two-factor sign-in; it does tell someone who already has the password that the password is right, as any two-step sign-in does, and those attempts are limited and logged like any other.
 - **A lost authenticator.** An administrator can turn two-factor sign-in off for the account in the admin panel. The action is written to the activity log, and the user receives a security email. There are no backup codes in this version.
 - **What it does not change.** The TOTP secret is not part of the vault, and the server can read it. It is a second factor for the account (signing in, changing the password, recovery), not for the vault's encryption: the keys, the wraps, and what a master password or recovery key can decrypt are exactly as above.
+- **When the operator requires it.** (*Proposed on 2026-12-24*.) A setting, off by default. An account without it can then sign in only to turn it on. Devices already signed in keep syncing for a grace the operator sets, and are then refused until it is on. A user cannot turn it off while it is required; an administrator still can.
 
-**Security notifications.** With SMTP configured, the account address is emailed when a device is added or revoked, the master password changes, the recovery key is used, or two-factor sign-in is turned on or off (by the user or by an administrator). Emails are localized in English and Hebrew by the user's language and never contain secrets or links that sign the user in.
+**Security notifications.** With SMTP configured, the account address is emailed when a device is added or revoked, the master password changes, the recovery key is used, or two-factor sign-in is turned on or off (by the user or by an administrator). *Proposed on 2026-12-24*: also when the recovery key is replaced, an address change is requested or done, the other devices are signed out, and an account deletion is requested, taken back, or completed. Emails are localized in English and Hebrew by the user's language and never contain secrets or links that sign the user in.
 
 ## Sync
 
