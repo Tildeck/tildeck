@@ -105,6 +105,14 @@ class TerminalSession extends ChangeNotifier {
   /// Which automatic reconnection this session is (0 for the first try).
   int reconnectAttempt = 0;
 
+  bool get reconnecting => _reconnecting;
+  bool _reconnecting = false;
+  set reconnecting(bool value) {
+    if (_reconnecting == value) return;
+    _reconnecting = value;
+    notifyListeners();
+  }
+
   SSHSession? _shell;
 
   /// The jump host [problem] happened at, when not the target itself.
@@ -141,6 +149,7 @@ class TerminalSession extends ChangeNotifier {
         ConnectionProtocol.local => _openLocal(),
         ConnectionProtocol.serial => _openSerial(),
       };
+      if (state == SessionState.closed) return link.close();
       _link = link;
 
       // Streams can split a multi-byte character; the decoders keep the
@@ -194,9 +203,15 @@ class TerminalSession extends ChangeNotifier {
     // The banner shows before the shell, as with OpenSSH.
     final client = await connector.connect(
       target,
-      promptHostKey: promptHostKey,
+      promptHostKey: ({required target, required presented, required status, previous}) async =>
+          await promptHostKey(target: target, presented: presented, status: status, previous: previous) &&
+          state != SessionState.closed,
       onBanner: (banner) => terminal.write(bannerText(banner)),
     );
+    if (state == SessionState.closed) {
+      client.close();
+      throw const ConnectException(ConnectProblem.disconnected);
+    }
     _client = client;
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
@@ -390,6 +405,8 @@ class TerminalSession extends ChangeNotifier {
   void disconnect() {
     // Closed here on purpose: not a drop.
     _shell = null;
+    problem = null;
+    reconnecting = false;
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }

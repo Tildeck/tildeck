@@ -1,0 +1,38 @@
+# Decision log
+
+Decisions taken while finishing Tildeck, newest section last. Each entry says what was decided, why, and who decided. **Shlomi** marks what he asked for or approved in his own words; **Agent** marks a choice made under the authority he gave on 2026-12-24, which he can reverse.
+
+## Mandate (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| The Windows and Android clients match Termius capability for capability, self-hosted | The product he wants to use | Shlomi |
+| The project is taken to completion without waiting for him at each step | He is busy with other work and gave full authority | Shlomi |
+| Reaching machines without joining a VPN is added at the end, after parity | He asked for it last | Shlomi |
+| Decisions are recorded in this file as they are made | He asked for a written record | Shlomi |
+
+## Working method (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Deploying to a production host waits for his approval of the exact version and host | His standing rule for every project: a general mandate does not count as deployment approval | Agent |
+| Parity is judged from the code and a running app, not from the changelog | He says the product is far from ready while the plan calls it done, so the plan's status is not trusted | Agent |
+| Windows builds come from the GitHub Windows runner | This computer has no Flutter or C++ build tools, and installing the C++ tools needs an administrator prompt he would have to answer | Agent |
+
+## Release packaging (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| The Windows release is an Inno Setup installer for the current user, plus the zip | It installs without administrator rights, adds a Start menu entry, updates in place, and costs nothing. MSIX needs a paid certificate to install by double click | Agent |
+| The installer and app are not signed | Zero cost is an approved constraint. Windows SmartScreen shows a warning on first run | Agent |
+| The Android release key was created on 2026-12-24 (RSA 4096, SHA-256 fingerprint starting `31:CA:17:F2`) and stored in the `release` environment | Every future update must be signed with the same key. Its only other copy is in the owner's user profile, and he must back it up | Agent |
+| The app icon is the mark already used in the product: a tilde on a dark teal tile | It was the only mark merged; the other prototypes stay on `prototype/logo` | Agent |
+
+## Android connections (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Open sessions and forwards run under a foreground service with a notification | Without one, Android ends the app and its connections soon after it leaves the screen. Termius does the same | Agent |
+| The service type is `specialUse` | `dataSync` is limited to six hours a day from Android 15, which would cut long sessions | Agent |
+| Swiping the app away closes its connections | The terminals live in the app's window; keeping connections nobody can see would surprise | Agent |
+| Notification permission is asked for after the first connection works | Asking earlier covered the server key question | Agent |

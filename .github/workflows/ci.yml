@@ -65,6 +65,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows-build.yml
+    with:
+      package: true
 
   # Weekly and manual only. Security posture is time-based: a dependency
   # that was clean last week can have an advisory today without any commit.

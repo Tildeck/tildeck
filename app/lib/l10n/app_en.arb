@@ -1077,5 +1077,11 @@
   "formSectionConnection": "Connection",
   "formSectionSignIn": "Sign in",
   "formSectionTerminal": "Terminal",
-  "formSectionDetails": "Tags and notes"
+  "formSectionDetails": "Tags and notes",
+  "backgroundChannel": "Open connections",
+  "backgroundConnections": "{count, plural, =1{1 connection is open} other{{count} connections are open}}",
+  "@backgroundConnections": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "disconnectAll": "Disconnect all"
 }

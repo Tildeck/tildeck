@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
+import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
@@ -196,14 +197,61 @@ class _SessionsPageState extends State<SessionsPage> {
   /// Port forwarding rules that run, for as long as the app does.
   final _forwards = ForwardManager();
 
+  final _background = BackgroundConnections();
+
+  void _reportConnections() {
+    if (_reporting) return;
+    _reporting = true;
+    scheduleMicrotask(() {
+      _reporting = false;
+      _reportConnectionsNow();
+    });
+  }
+
+  bool _reporting = false;
+
+  void _reportConnectionsNow() {
+    if (!mounted) return;
+    _background
+        .update(
+          AppLocalizations.of(context),
+          sessions: [
+            for (final tab in _tabs)
+              if (tab case _TermTab(:final session) when session.state != SessionState.closed || session.reconnecting)
+                session.displayName,
+          ],
+          forwards: _forwards.running,
+        )
+        .ignore();
+    if (_forwards.working || _tabs.any((tab) => tab is _TermTab && tab.session.state == SessionState.connected)) {
+      _background.askForNotifications().ignore();
+    }
+  }
+
+  void _disconnectAll() {
+    _forwards.stopAll().ignore();
+    for (final tab in _tabs.whereType<_TermTab>()) {
+      tab.session.disconnect();
+    }
+  }
+
+  void _dispose(_Tab tab) {
+    if (tab is _TermTab) tab.session.removeListener(_reportConnections);
+    tab.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reportConnections());
+  }
+
   /// The hosts search, which a new connection (Ctrl+Shift+T) starts in.
   final _hostSearch = FocusNode(debugLabel: 'hostSearch');
 
   @override
   void dispose() {
     for (final tab in _tabs) {
+      if (tab is _TermTab) tab.session.removeListener(_reportConnections);
       tab.dispose();
     }
+    _background.onDisconnectAll = null;
+    _forwards.removeListener(_reportConnections);
     _forwards.dispose();
     _hostSearch.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -228,7 +276,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _closeOthers(int keep) {
     final kept = _tabs[keep];
     for (final tab in _tabs.where((tab) => tab != kept).toList()) {
-      tab.dispose();
+      _dispose(tab);
     }
     setState(() {
       _tabs
@@ -366,6 +414,8 @@ class _SessionsPageState extends State<SessionsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _forwards.addListener(_reportConnections);
+    _background.onDisconnectAll = _disconnectAll;
     // Every connection opened from here (sessions, files, forwarding) shows
     // a server's sign-in questions to the user.
     widget.connector.askLogin = ({required target, required name, required instruction, required prompts}) async =>
@@ -420,7 +470,7 @@ class _SessionsPageState extends State<SessionsPage> {
         _selected = _tabs.length - 1;
       } else {
         final old = _tabs[replacing];
-        old.dispose();
+        _dispose(old);
         _tabs[replacing] = _TermTab(session);
         // A reconnected terminal keeps its place in the split view.
         final place = _split.indexOf(old);
@@ -428,6 +478,8 @@ class _SessionsPageState extends State<SessionsPage> {
         if (attempt == 0) _selected = replacing;
       }
     });
+    session.addListener(_reportConnections);
+    _reportConnections();
     // A local shell is not a server: it stays out of the synced history.
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {
@@ -734,7 +786,7 @@ class _SessionsPageState extends State<SessionsPage> {
     setState(() {
       _split.remove(_tabs[index]);
       if (_gridTabs.length < 2) _grid = false;
-      _tabs.removeAt(index).dispose();
+      _dispose(_tabs.removeAt(index));
       // Keep showing the same session when a tab before it closes; when the
       // shown tab closes, show its left neighbour (or the new connection tab).
       if (index <= _selected) _selected--;

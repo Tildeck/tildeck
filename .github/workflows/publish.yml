@@ -4,9 +4,9 @@ name: Publish release
 # broken: everything is gated on the full verification, the same jobs CI
 # runs. Then, in order:
 #   1. the server image (with the panel) is pushed to GHCR,
-#   2. the signed Android APK and the zipped Windows client are built,
+#   2. the signed Android APK and the Windows client (zip and installer) are built,
 #   3. a GitHub Release is created from the version's CHANGELOG section with
-#      both files attached, and published only when all of them exist.
+#      those files attached, and published only when all of them exist.
 # A published version is never rewritten: an existing published release, or
 # a tag that does not match VERSION, stops the run.
 on:

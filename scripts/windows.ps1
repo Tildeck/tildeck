@@ -10,6 +10,7 @@
       scripts\windows.ps1           run the client in debug mode (hot reload)
       scripts\windows.ps1 run       the same
       scripts\windows.ps1 build     release build into out\windows\
+      scripts\windows.ps1 package   zip and installer from out\windows\ into out\
       scripts\windows.ps1 test      the Windows-only tests (integration_test\)
       scripts\windows.ps1 check     only check the prerequisites
 
@@ -23,7 +24,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('run', 'build', 'test', 'check')]
+    [ValidateSet('run', 'build', 'package', 'test', 'check')]
     [string]$Command = 'run'
 )
 
@@ -91,10 +92,31 @@ function Invoke-Flutter([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { Stop-WithError "flutter $($Arguments -join ' ') failed (exit $LASTEXITCODE)." }
 }
 
+function New-Package([string]$Version) {
+    $source = Join-Path $Root 'out\windows'
+    if (-not (Test-Path (Join-Path $source 'tildeck.exe'))) { Stop-WithError 'Nothing to package. Run scripts\windows.ps1 build first.' }
+    $iscc = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $iscc) { Stop-WithError 'Inno Setup 6 is missing. Install it from https://jrsoftware.org/isdl.php.' }
+
+    $out = Join-Path $Root 'out'
+    Compress-Archive -Path (Join-Path $source '*') -DestinationPath (Join-Path $out "tildeck-$Version-windows-x64.zip") -Force
+    & $iscc '/Qp' "/DVersion=$Version" "/DSourceDir=$source" "/DOutputDir=$out" (Join-Path $App 'windows\installer\tildeck.iss')
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "The installer could not be built (exit $LASTEXITCODE)." }
+    Write-Step "Packaged tildeck-$Version-windows-x64.zip and tildeck-$Version-windows-x64-setup.exe in $out"
+}
+
+$Version = (Get-Content (Join-Path $Root 'VERSION') -Raw).Trim()
+if ($Command -eq 'package') {
+    New-Package $Version
+    exit 0
+}
+
 Test-Prerequisites
 if ($Command -eq 'check') { exit 0 }
 
-$Version = (Get-Content (Join-Path $Root 'VERSION') -Raw).Trim()
 Push-Location $App
 try {
     # The committed pubspec.lock must be current, as in every other build.

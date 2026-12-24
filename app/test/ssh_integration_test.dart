@@ -140,6 +140,17 @@ void main() {
       expect(accept.statuses, [HostKeyStatus.changed]);
     });
 
+    test('the time a user takes to check the host key does not end the connection', () async {
+      final connector = SshConnector(knownHosts: MemoryKnownHosts(), timeout: const Duration(seconds: 3));
+      final client = await connector.connect(
+        ConnectionTarget(host: host!, port: port, username: user, password: password),
+        promptHostKey: ({required target, required presented, required status, previous}) =>
+            Future.delayed(const Duration(seconds: 4), () => true),
+      );
+      expect(client.isClosed, isFalse);
+      client.close();
+    });
+
     test('a closed port is unreachable', () async {
       final connector = SshConnector(knownHosts: MemoryKnownHosts(), timeout: const Duration(seconds: 5));
       final closed = ConnectionTarget(host: host!, port: 1, username: user, password: password);
@@ -195,6 +206,30 @@ void main() {
       expect(session.os, HostOs.alpine);
       expect(session.terminal.buffer.getText(), isNot(contains('os-release')), reason: 'nothing typed in the shell');
       session.disconnect();
+    });
+
+    test('a session closed while it waits for the user stays closed', () async {
+      final asked = Completer<void>();
+      final answer = Completer<bool>();
+      final session = TerminalSession(target(pass: password));
+      addTearDown(session.dispose);
+      final knownHosts = MemoryKnownHosts();
+      final started = session.start(SshConnector(knownHosts: knownHosts), ({
+        required target,
+        required presented,
+        required status,
+        previous,
+      }) {
+        asked.complete();
+        return answer.future;
+      });
+      await asked.future;
+      session.disconnect();
+      answer.complete(true);
+      await started;
+      expect(session.state, SessionState.closed);
+      expect(session.wasConnected, isFalse);
+      expect(await knownHosts.lookup(host!, port), isNull, reason: 'a late answer trusts nothing');
     });
 
     test('a connection that drops is told apart from a shell that exits', () async {

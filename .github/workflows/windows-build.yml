@@ -4,12 +4,12 @@ name: Windows build
 # GitHub-hosted Windows runner (which ships Visual Studio with the C++
 # desktop tools). Flutter is installed at the exact version pinned in
 # scripts/toolchain/Dockerfile. Called by ci.yml and publish.yml; publish
-# asks for the zipped release package.
+# asks for the release package (zip and installer).
 on:
   workflow_call:
     inputs:
       package:
-        description: Zip the release build into out/ and upload it as an artifact
+        description: Package the release build (zip and installer) and upload it as an artifact
         required: false
         type: boolean
         default: false
@@ -59,15 +59,16 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          $name = "tildeck-$version-windows-x64"
-          Compress-Archive -Path out/windows/* -DestinationPath "out/$name.zip"
-          "artifact=$name" >> $env:GITHUB_OUTPUT
+          ./scripts/windows.ps1 package
+          "artifact=tildeck-$version-windows-x64" >> $env:GITHUB_OUTPUT
 
       - name: Keep the package for the release job
         if: inputs.package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package.outputs.artifact }}
-          path: out/${{ steps.package.outputs.artifact }}.zip
+          path: |
+            out/${{ steps.package.outputs.artifact }}.zip
+            out/${{ steps.package.outputs.artifact }}-setup.exe
           if-no-files-found: error
           retention-days: 3

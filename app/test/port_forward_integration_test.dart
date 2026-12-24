@@ -47,6 +47,22 @@ void main() {
       if (host == null) fail('TILDECK_REQUIRE_SSH_TESTS is set but no test SSH server was provided.');
     });
 
+    test('a rule stopped while it connects stays off', () async {
+      final manager = ForwardManager();
+      addTearDown(manager.dispose);
+      final gate = Completer<void>();
+      final client = await connect();
+      final started = manager.start(
+        PortForwardEntry(id: 'f0', name: 'x', hostId: 'h', bindPort: await freePort(), destHost: 'h', destPort: 1),
+        () => gate.future.then((_) => client),
+      );
+      await manager.stopAll();
+      gate.complete();
+      await started;
+      expect(manager.running, 0);
+      await client.done.catchError((_) {});
+    });
+
     test('local: a port here reaches a port as seen from the server', () async {
       final local = await freePort();
       final rule = PortForwardEntry(
