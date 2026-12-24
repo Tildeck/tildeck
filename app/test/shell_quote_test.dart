@@ -56,9 +56,18 @@ void main() {
     expect(ran.stdout, 'vi /srv/x');
   });
 
+  test('a name cannot end its quotes in fish, where a backslash works inside them', () {
+    expect(quoteForShell(r'a\'), r"'a'\\''");
+  });
+
+  test('PowerShell on a server runs nothing that stands in a name', () {
+    expect(quoteForRemoteWindows('/C:/me/\$(reboot) \u201d;`a.txt'), '"C:\\me\\`\$(reboot) `\u201d;``a.txt"');
+    expect(quoteForRemoteWindows('/C:/me/a.txt'), r'C:\me\a.txt');
+  });
+
   test('Windows and WSL paths', () {
     expect(quoteForPowerShell('C:\\it\u2019s'), "'C:\\it\u2019\u2019s'");
-    expect(pathOnRemoteWindows('/C:/Users/me/a b.txt'), r'C:\Users\me\a b.txt');
+    expect(quoteForRemoteWindows('/C:/Users/me/a b.txt'), r'"C:\Users\me\a b.txt"');
     expect(pathInWsl(r'D:\'), '/mnt/d/');
     expect(pathInWsl(r'\\wsl$\Ubuntu'), '/');
     expect(pathInWsl(r'\\server\share'), r'\\server\share');

@@ -11,9 +11,10 @@ import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/clipboard_files.dart';
 import '../ssh/file_browser.dart';
-import '../ssh/host_os.dart';
 import '../ssh/shell_quote.dart';
+import '../ssh/ssh_connector.dart' show ConnectionTarget;
 import '../ssh/terminal_session.dart';
+import '../vault/when_unlocked.dart';
 import 'drop_files.dart';
 import 'file_texts.dart';
 import 'paste_dialog.dart';
@@ -27,6 +28,7 @@ class Attachments {
   final _sent = Expando<Set<Transfer>>();
 
   static const _ownerOnly = 0x1c0;
+  static final _controlsButTabsAndLines = RegExp(r'[^\P{Cc}\t\r\n]', unicode: true);
 
   BuildContext get _context => _page.context;
   AppLocalizations get _t => AppLocalizations.of(_context);
@@ -44,7 +46,7 @@ class Attachments {
 
   Future<void> drop(TerminalSession session, List<String> paths) async {
     if (paths.isEmpty || session.state != SessionState.connected) return;
-    if (session.target.localShell case final shell?) return session.paste(droppedPathsInput(paths, shell.kind));
+    if (session.target.localShell case final shell?) return session.pasteHere(droppedPathsInput(paths, shell.kind));
     if (!_takesFiles(session)) return;
     try {
       await _send(session, await localChoice(paths));
@@ -60,7 +62,7 @@ class Attachments {
       final (:files, :pictures) = copied;
       if (session.target.localShell case final shell?) {
         if (pictures) return false;
-        session.paste(droppedPathsInput([for (final entry in files.entries) entry.path], shell.kind));
+        session.pasteHere(droppedPathsInput([for (final entry in files.entries) entry.path], shell.kind));
       } else if (_takesFiles(session)) {
         unawaited(_send(session, files, private: pictures));
       }
@@ -72,7 +74,11 @@ class Attachments {
 
   Future<Shared?> fromAnotherApp() async {
     try {
-      return await DocumentStore.takeShared();
+      final shared = await DocumentStore.takeShared();
+      if (shared == null) return null;
+      final text = shared.text?.replaceAll(_controlsButTabsAndLines, '').trimRight() ?? '';
+      if (shared.files.entries.isEmpty && text.isEmpty) throw const FileProblemException(FileProblem.localDenied);
+      return (files: shared.files, text: text);
     } catch (e) {
       _sayProblem(e);
       return null;
@@ -81,10 +87,10 @@ class Attachments {
 
   Future<void> give(TerminalSession session, Shared shared) async {
     if (shared.files.entries.isNotEmpty) return _send(session, shared.files);
-    final text = shared.text ?? '';
+    final text = shared.text!;
     final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && !await confirmLines(_context, text)) return;
-    session.paste(text);
+    session.pasteHere(text);
   }
 
   bool _takesFiles(TerminalSession session) {
@@ -94,6 +100,7 @@ class Attachments {
 
   Future<void> _send(TerminalSession session, Chosen chosen, {bool private = false}) async {
     if (chosen.entries.isEmpty) return;
+    final opened = session.target;
     final browser = filesOf(session);
     final store = browser.store;
     try {
@@ -106,10 +113,12 @@ class Attachments {
       );
       (_sent[session] ??= {}).addAll(started);
       final ended = await Future.wait([for (final transfer in started) transfer.finished]);
-      _type(session, [
-        for (final transfer in ended)
-          if (transfer.state == TransferState.done) ?transfer.result,
-      ]);
+      unawaited(
+        _type(session, opened, [
+          for (final transfer in ended)
+            if (transfer.state == TransferState.done) ?transfer.result,
+        ]),
+      );
     } catch (e) {
       _sayProblem(e);
     } finally {
@@ -140,13 +149,13 @@ class Attachments {
     }
   }
 
-  void _type(TerminalSession session, List<String> paths) {
+  Future<void> _type(TerminalSession session, ConnectionTarget opened, List<String> paths) async {
     if (paths.isEmpty) return;
     final words = [
-      for (final path in paths)
-        session.os == HostOs.windows ? quoteForCmd(pathOnRemoteWindows(path)) : quoteForShell(path),
+      for (final path in paths) isRemoteWindowsPath(path) ? quoteForRemoteWindows(path) : quoteForShell(path),
     ].join(' ');
-    if (session.takesPaste) return session.pasteHere('$words ');
+    if (session.takesPaste && session.target.reachesSameServer(opened)) return session.pasteHere('$words ');
+    await session.vault?.whenUnlocked();
     if (!_page.mounted) return;
     _say(
       _t.uploadedTo(paths.length == 1 ? paths.single : parentOf(paths.first)),
@@ -158,7 +167,9 @@ class Attachments {
   }
 
   void _sayProblem(Object error) {
-    if (_page.mounted) _say(fileProblemText(_t, problemOf(error)));
+    if (!_page.mounted) return;
+    final problem = problemOf(error);
+    _say(fileProblemText(_t, problem == FileProblem.folderAccessLost ? FileProblem.localDenied : problem));
   }
 
   void _say(String message, {SnackBarAction? action}) => ScaffoldMessenger.of(_context)
