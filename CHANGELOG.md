@@ -107,7 +107,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Host notes, shown on the host and found by search; and opening every host in a folder at once.
 - Terminal settings: the font (JetBrains Mono or the system's monospace fonts), line height, cursor shape, what the bell does (flash, sound, or nothing), how many lines are kept above the screen, and copying on select.
 - Folders inside folders (a slash in the group: Production/Web), shown nested and foldable, with settings taken from the folders above; and duplicating a host.
-- Find anything with Ctrl+Shift+P: connect to a host, switch to an open tab, go to a section, or lock, by typing.
+- Find anything, with the button at the top of the sidebar or Ctrl+Shift+P: saved hosts, open tabs, workspaces, snippets, settings pages, and every action of the app with its keys, by any letters of the name in order. A saved host comes before a typed address.
+- Ctrl+Shift+J switches to another open tab, the last one used first.
 - Encrypted backup: save the vault to one file, opened only with the master password, and restore what it has into a vault, without a sync server.
 - Snippet folders: a snippet can be put in a folder, and the snippets page lists them by folder.
 - Biometric unlock: a fingerprint or face on Android, Windows Hello on Windows, turned on per device in Settings, Security with the master password, which always keeps working too.
@@ -117,7 +118,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Two-factor sign-in for sync accounts: turned on in Settings, Security with an authenticator app, then signing in, changing the master password, and recovery also ask for its code. An administrator can turn it off for a user who lost the app.
 - On the desktop, files show this computer beside the server; drag between them to upload or download.
 - On the desktop, files open as a tab with a file manager's table: sortable columns, Ctrl and Shift selection, double-click, right-click, and keys.
-- Keyboard shortcuts for connections and tabs, with a list of them; tabs close on a middle click and have a right-click menu.
+- Keyboard shortcuts for connections, tabs, splitting, moving between terminals, one large terminal, typing together, workspaces, files, local terminals, serial ports, and settings; tabs close on a middle click and have a right-click menu.
+- Every keyboard shortcut can be changed, removed, or restored in Settings, Keyboard shortcuts, by pressing the new keys; it says when other keys are taken. They are kept on each device, also for a keyboard connected to a phone. Ctrl+/ now reaches the program in the terminal.
 - On the desktop, hosts as a grid of cards with a right-click menu, edited in a side panel beside them.
 - A desktop layout for wide windows: a sidebar with every section, each opening in place, and the session tabs above.
 - Known hosts: see the trusted server keys with their fingerprints, and stop trusting one.
