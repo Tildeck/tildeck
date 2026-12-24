@@ -102,6 +102,7 @@ class ForwardManager extends ChangeNotifier {
   int get running => _runs.length;
   Iterable<String> get runningIds => _runs.keys;
   bool get working => _runs.values.any((run) => run.active != null);
+  PortForwardEntry? runningRule(String id) => _runs[id]?.rule;
   ActiveForward? active(String id) => _runs[id]?.active;
 
   int? retryIn(String id) => _runs[id]?.reconnection.waiting;

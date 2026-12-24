@@ -28,6 +28,26 @@ class UnreachableConnector extends SshConnector {
   }) async => throw const ConnectException(ConnectProblem.unreachable);
 }
 
+class WaitingConnector extends SshConnector {
+  WaitingConnector() : super(knownHosts: MemoryKnownHosts());
+
+  final targets = <String>[];
+
+  @override
+  Future<SSHClient> connect(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+    ConnectionLog? log,
+    bool askUser = true,
+  }) {
+    targets.add(target.host);
+    return Completer<SSHClient>().future;
+  }
+}
+
 class SignedInClient extends SSHClient {
   SignedInClient() : super(FakeConnection(), username: 'ops', keepAliveInterval: null);
 
@@ -150,5 +170,75 @@ void main() {
     expect(find.textContaining('Could not reach the server.'), findsOneWidget);
     await shell.tap('stopForward-Grafana');
     expect(find.text('Grafana'), findsNothing);
+  });
+
+  group('a running rule edited beside the list restarts with what was saved when the user goes to another page', () {
+    Future<(Shell, WaitingConnector)> editing(WidgetTester tester) async {
+      final connector = WaitingConnector();
+      final shell = await Shell.start(
+        tester,
+        hosts: [
+          for (final id in ['h1', 'h2'])
+            HostEntry(id: id, name: id, host: '$id.test', username: 'ops', password: testSecret()),
+        ],
+        rules: const [
+          PortForwardEntry(id: 'f1', name: 'Grafana', hostId: 'h1', bindPort: 3000, destHost: 'g', destPort: 3000),
+        ],
+        connector: connector,
+      );
+      await shell.tap('nav-forwards');
+      await shell.tap('forwardSwitch-Grafana');
+      expect(connector.targets, ['h1.test']);
+      await shell.tap('forwardMenu-Grafana');
+      await shell.tap('editForward');
+      return (shell, connector);
+    }
+
+    Future<void> typePort(Shell shell, String port) async {
+      await shell.tester.enterText(shell.key('forwardBindPort'), port);
+      await shell.tester.pump();
+    }
+
+    testWidgets('also when it is saved only at that moment', (tester) async {
+      final (shell, connector) = await editing(tester);
+      await typePort(shell, '3001');
+      await shell.tap('nav-keys');
+      expect(shell.vault.forwards.single.bindPort, 3001);
+      expect(connector.targets, ['h1.test', 'h1.test']);
+    });
+
+    testWidgets('and only once for all that was saved while typing', (tester) async {
+      final (shell, connector) = await editing(tester);
+      for (final port in ['3001', '3002']) {
+        await typePort(shell, port);
+        await tester.pump(const Duration(seconds: 1));
+        await shell.settle();
+      }
+      expect(shell.vault.forwards.single.bindPort, 3002);
+      expect(connector.targets, ['h1.test'], reason: 'not at each pause in the typing');
+      await shell.tap('nav-keys');
+      expect(connector.targets, ['h1.test', 'h1.test']);
+    });
+
+    testWidgets('through another host when that was changed', (tester) async {
+      final (shell, connector) = await editing(tester);
+      await shell.tap('forwardHost');
+      await tester.tap(find.text('h2').last);
+      await shell.settle();
+      await shell.tap('nav-keys');
+      expect(connector.targets, ['h1.test', 'h2.test']);
+    });
+
+    testWidgets('and an edit finished only after coming back', (tester) async {
+      final (shell, connector) = await editing(tester);
+      await typePort(shell, '');
+      await shell.tap('nav-keys');
+      expect(connector.targets, ['h1.test'], reason: 'nothing was saved');
+      await shell.tap('nav-forwards');
+      await typePort(shell, '3001');
+      await shell.tap('saveForward');
+      expect(shell.vault.forwards.single.bindPort, 3001);
+      expect(connector.targets, ['h1.test', 'h1.test']);
+    });
   });
 }
