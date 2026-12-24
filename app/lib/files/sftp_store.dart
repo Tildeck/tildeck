@@ -44,9 +44,12 @@ class SftpStore extends FileStore {
   @override
   bool get reconnecting => reconnection.waiting != null || (opening && wasConnected);
 
+  @override
+  bool get cutOff => !connected && !opening && reconnection.problem != null;
+
   void _connectionChanged() {
     for (final listener in onConnection.toList()) {
-      listener();
+      listener(this);
     }
   }
 

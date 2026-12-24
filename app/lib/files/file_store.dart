@@ -61,9 +61,10 @@ abstract class FileStore {
 
   bool get connected => true;
 
-  final onConnection = <void Function()>{};
+  final onConnection = <void Function(FileStore store)>{};
   Reconnection? get reconnection => null;
   bool get reconnecting => false;
+  bool get cutOff => false;
 
   Object get connection => this;
 
@@ -108,6 +109,7 @@ abstract class FileStore {
 }
 
 Future<void> pump(Stream<Uint8List> data, Future<void> Function(Uint8List chunk) write, StopSignal stop) {
+  if (stop.asked) return Future.value();
   final done = Completer<void>();
   var writing = Future<void>.value();
   late final StreamSubscription<Uint8List> reading;

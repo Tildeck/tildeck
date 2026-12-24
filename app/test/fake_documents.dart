@@ -27,6 +27,12 @@ class FakeDocuments {
     return uri;
   }
 
+  void forget(String uri) {
+    names.remove(uri);
+    parents.remove(uri);
+    contents.remove(uri);
+  }
+
   Map<String, Object?> describe(String uri) => {
     'uri': uri,
     'name': names[uri],
@@ -62,9 +68,7 @@ class FakeDocuments {
         names[a['uri'] as String] = a['name'] as String;
         return a['uri'];
       case 'delete':
-        names.remove(a['uri']);
-        parents.remove(a['uri']);
-        contents.remove(a['uri']);
+        forget(a['uri'] as String);
       case 'openRead' || 'openWrite':
         final uri = a['uri'] as String, offset = a['offset'] as int;
         if (call.method == 'openWrite') contents[uri] = contents[uri]!.sublist(0, offset);
@@ -144,6 +148,7 @@ class FakePhoneDownloads extends FakeDocuments {
       case 'rename':
         mine();
         final uri = a['uri'] as String;
+        if (!names.containsKey(uri)) throw PlatformException(code: 'missing');
         names[uri] = _free(parents[uri]!, a['name'] as String);
         pending.remove(uri);
         return uri;

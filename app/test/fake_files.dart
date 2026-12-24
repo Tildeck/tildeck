@@ -30,6 +30,8 @@ mixin MemoryFiles on FileStore {
   void Function(String path)? whenRead;
   Completer<void>? readsWaitFor;
   Completer<void>? removalsWaitFor;
+  Completer<void>? listsWaitFor;
+  Completer<void>? draftsWaitFor;
   var writesUntilGate = 0;
   var _clock = 0;
 
@@ -78,9 +80,13 @@ mixin MemoryFiles on FileStore {
       if (path != '/' && parentOf(path) == folder) entries[path]!.name,
   ]..sort();
 
-  void _check(String path) {
+  void _checkLine() {
     if (!online) throw const FileProblemException(FileProblem.disconnected);
+  }
+
+  void _check(String path) {
     reached();
+    _checkLine();
     if (refuses[path] case final problem?) throw FileProblemException(problem);
   }
 
@@ -105,6 +111,7 @@ mixin MemoryFiles on FileStore {
 
   @override
   Future<List<RemoteEntry>> list(String folder) async {
+    await listsWaitFor?.future;
     _check(folder);
     _known(folder);
     return [
@@ -161,7 +168,7 @@ mixin MemoryFiles on FileStore {
     final bytes = contents[path]!;
     whenRead?.call(path);
     for (var i = offset; i < bytes.length; i += pieceSize) {
-      _check(path);
+      _checkLine();
       if (i > offset) await readsWaitFor?.future;
       yield Uint8List.sublistView(bytes, i, i + pieceSize > bytes.length ? bytes.length : i + pieceSize);
     }
@@ -203,6 +210,7 @@ mixin MemoryFiles on FileStore {
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
     _check(target);
+    await draftsWaitFor?.future;
     return Draft(join(parent(target), draftName()), target);
   }
 
@@ -253,8 +261,12 @@ class _Network {
   bool on = true;
   bool mayReconnect = true;
   ConnectProblem problem = ConnectProblem.unreachable;
+  int tries = 0;
 
-  Future<SftpClient> connect() async => on ? _FakeSftp() : throw ConnectException(problem);
+  Future<SftpClient> connect() async {
+    tries++;
+    return on ? _FakeSftp() : throw ConnectException(problem);
+  }
 }
 
 class FakeServer extends SftpStore with MemoryFiles {
@@ -282,6 +294,8 @@ class FakeServer extends SftpStore with MemoryFiles {
   set online(bool value) => _network.on = value;
 
   set mayReconnect(bool value) => _network.mayReconnect = value;
+
+  int get tries => _network.tries;
 
   set refusal(ConnectProblem problem) => _network.problem = problem;
 

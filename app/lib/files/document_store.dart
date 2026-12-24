@@ -240,7 +240,7 @@ class DocumentStore extends FileStore {
   @override
   Future<String> commit(Draft draft, int length, {bool replace = false}) async {
     if (draft.path == draft.target) return draft.target;
-    if (await _find(draft.target) == null) {
+    if (await info(draft.target) == null) {
       await rename(draft.path, draft.target);
       return draft.target;
     }

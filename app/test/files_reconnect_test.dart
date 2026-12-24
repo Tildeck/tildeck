@@ -230,4 +230,131 @@ void main() {
     expect(cut.state, TransferState.done);
     expect(server.reconnecting, isFalse);
   });
+
+  List<Transfer> downloadAlso(int count) => [
+    for (var i = 0; i < count; i++)
+      center.copy([browser.entries.last], from: server, to: here, folder: '/me/$i').single,
+  ];
+
+  testWidgets('Cancel also keeps the transfers that wait in the queue from connecting', (tester) async {
+    await show(tester);
+    final cut = await downloading(tester, 'big.log');
+    final others = downloadAlso(6);
+    await drop(tester);
+    final tries = server.tries;
+    await tester.tap(find.byKey(const ValueKey('filesCancelReconnect')));
+    server.online = true;
+    await seconds(tester, 60);
+    expect((server.tries, browser.dropped), (tries, true));
+    expect({for (final t in others) t.state}, {TransferState.interrupted});
+
+    await tester.tap(find.byKey(const ValueKey('filesReconnect')));
+    await seconds(tester, 1);
+    expect(
+      {
+        for (final t in [cut, ...others]) t.state,
+      },
+      {TransferState.done},
+    );
+  });
+
+  testWidgets('with the setting off, the transfers that wait in the queue do not connect either', (tester) async {
+    server.mayReconnect = false;
+    await show(tester);
+    await downloading(tester, 'big.log');
+    final others = downloadAlso(6);
+    final tries = server.tries;
+    await drop(tester);
+    server.online = true;
+    await seconds(tester, 60);
+    expect((server.tries, browser.dropped), (tries, true));
+    expect({for (final t in others) t.state}, {TransferState.interrupted});
+  });
+
+  testWidgets('a refused sign-in is not tried again for each transfer that waits in the queue', (tester) async {
+    await show(tester);
+    await downloading(tester, 'big.log');
+    final others = downloadAlso(8);
+    server.refusal = ConnectProblem.authFailed;
+    final tries = server.tries;
+    await drop(tester);
+    await seconds(tester, 60);
+    expect(server.tries, tries + 1);
+    expect(
+      {for (final t in others) (t.state, t.connectProblem)},
+      {(TransferState.interrupted, ConnectProblem.authFailed)},
+    );
+  });
+
+  testWidgets('a file that is being created when the connection ends does not connect again', (tester) async {
+    server.addFile('/home/deploy/site/a.txt', 'a');
+    await show(tester);
+    server.drop();
+    server.online = true;
+    await seconds(tester, 2);
+    expect(browser.dropped, isFalse);
+    here.draftsWaitFor = Completer();
+    final site = browser.entries.firstWhere((entry) => entry.name == 'site');
+    final transfer = center.copy([site], from: server, to: here, folder: '/me').single;
+    await tester.pump();
+    final tries = server.tries;
+    center.disconnectAll();
+    browser.disconnect();
+    here.draftsWaitFor!.complete();
+    here.draftsWaitFor = null;
+    await seconds(tester, 5);
+    expect((server.tries, browser.store.connected, browser.dropped), (tries, false, true));
+    expect(transfer.state, TransferState.interrupted);
+  });
+
+  for (final (stop, ending) in [('Pause', TransferState.paused), ('Cancel', TransferState.cancelled)]) {
+    testWidgets('$stop while a folder is still being read holds, also when the connection drops then', (tester) async {
+      server.addFile('/home/deploy/site/a.txt', 'a');
+      await show(tester);
+      server.listsWaitFor = Completer();
+      final site = browser.entries.firstWhere((entry) => entry.name == 'site');
+      final transfer = center.copy([site], from: server, to: here, folder: '/me').single;
+      await tester.pump();
+      stop == 'Pause' ? center.pause(transfer) : unawaited(center.cancel(transfer));
+      server.drop();
+      server.listsWaitFor!.complete();
+      server.listsWaitFor = null;
+      await tester.pump();
+      server.online = true;
+      await seconds(tester, 10);
+      expect(browser.dropped, isFalse);
+      expect(transfer.state, ending);
+      await center.cancelAll();
+    });
+  }
+
+  testWidgets('who waits for a download hears of it when it is whole, not when a drop cuts it off', (tester) async {
+    await show(tester);
+    final heard = <TransferState>[];
+    final cut = await downloading(tester, 'big.log');
+    cut.finished.then((t) => heard.add(t.state)).ignore();
+    await drop(tester);
+    expect(heard, isEmpty);
+    server.online = true;
+    await seconds(tester, 2);
+    expect(heard, [TransferState.done]);
+
+    final given = await downloading(tester, 'other.log');
+    given.finished.then((t) => heard.add(t.state)).ignore();
+    await drop(tester);
+    await tester.tap(find.byKey(const ValueKey('filesCancelReconnect')));
+    await tester.pump();
+    expect(heard, [TransferState.done, TransferState.interrupted]);
+  });
+
+  testWidgets('a files tab closed while it waits does not connect again', (tester) async {
+    await show(tester);
+    server.drop();
+    server.online = true;
+    final tries = server.tries;
+    await tester.pumpWidget(const SizedBox());
+    browser.dispose();
+    await seconds(tester, 60);
+    expect((server.tries, server.reconnecting, server.holds), (tries, false, 0));
+  });
 }

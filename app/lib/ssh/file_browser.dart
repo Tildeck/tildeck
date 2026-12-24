@@ -116,7 +116,7 @@ class FileBrowser extends FolderBrowser {
     changed();
   }
 
-  void _connectionChanged() {
+  void _connectionChanged(FileStore _) {
     if (store.connected) {
       final wasDropped = dropped;
       dropped = false;

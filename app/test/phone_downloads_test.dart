@@ -132,6 +132,23 @@ void main() {
     expect(phone.filesIn('root'), {'a.txt': 'theirs', 'a (1).txt': 'new'});
   });
 
+  test('a file that was to be replaced and is gone by the end does not cost the download', () async {
+    final old = phone.addOwn('root', 'a.txt', text: 'old');
+    server
+      ..pieceSize = 1
+      ..readsWaitFor = Completer();
+    final transfer = await start('/home/deploy/a.txt');
+    (await question(transfer)).answer(ConflictAnswer.replace);
+    while (phone.pending.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    phone.forget(old);
+    server.readsWaitFor!.complete();
+    expect((await transfer.finished).state, TransferState.done);
+    expect(phone.filesIn('root'), {'a.txt': 'new'});
+    expect(phone.pending, isEmpty);
+  });
+
   test('a folder arrives with its subfolders, and a second time it merges without listing', () async {
     server
       ..addFile('/home/deploy/site/index.html', '<p>')
