@@ -23,6 +23,16 @@ class EscapeEmitter {
     return '\x1b[$y;${x}R';
   }
 
+  String pasted(String text) {
+    var result = text.replaceAll('\r\n', '\r').replaceAll('\n', '\r');
+    while (result.contains(_pasteEnd)) {
+      result = result.replaceAll(_pasteEnd, '');
+    }
+    return result;
+  }
+
+  static final _pasteEnd = RegExp('(?:\x1b\\[|\x9b)201~');
+
   String bracketedPaste(String text) {
     return '\x1b[200~$text\x1b[201~';
   }

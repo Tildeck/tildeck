@@ -41,11 +41,13 @@ import 'history_page.dart';
 import 'host_key_dialog.dart';
 import 'hosts_page.dart';
 import 'identities_page.dart';
+import 'key_bar_editor.dart';
 import 'keys_page.dart';
 import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
 import 'pane_grid.dart';
+import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
@@ -57,6 +59,7 @@ import 'settings_page.dart';
 import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'tab_strip.dart';
+import 'terminal_appearance.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'vault_sections.dart';
@@ -126,7 +129,7 @@ class _SessionsPageState extends State<SessionsPage> {
   late final AppLifecycleListener _lifecycle;
 
   PreferencesEntry _prefs = const PreferencesEntry();
-  Map<String, String> _snippets = const {};
+  List<SnippetEntry> _snippets = const [];
   bool _onTop = true;
   bool _confirming = false;
   bool _reporting = false;
@@ -173,7 +176,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _readVault() {
     if (!widget.vault.isUnlocked) return;
     _prefs = widget.vault.preferences;
-    _snippets = {for (final snippet in widget.vault.snippets) snippet.name: snippet.command};
+    _snippets = widget.vault.snippets;
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
     }
@@ -382,21 +385,22 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted || !_onTop || !widget.vault.isUnlocked) return false;
+    final action = _shortcutFor(event);
+    action?.call();
+    return action != null;
+  }
+
+  VoidCallback? _shortcutFor(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     final altGr = keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight);
     if (keyboard.isControlPressed && keyboard.isAltPressed && !keyboard.isShiftPressed && !altGr) {
       final digit = _digits.indexOf(event.physicalKey);
-      if (digit < 0) return false;
-      _goToTab(digit + 1);
-      return true;
+      return digit < 0 ? null : () => _goToTab(digit + 1);
     }
     for (final MapEntry(key: activator, value: action) in _keys.entries) {
-      if (activator.accepts(event, keyboard)) {
-        action();
-        return true;
-      }
+      if (activator.accepts(event, keyboard)) return action;
     }
-    return false;
+    return null;
   }
 
   Future<bool> _askHostKey({
@@ -633,13 +637,22 @@ class _SessionsPageState extends State<SessionsPage> {
         final command = await snippetCommandToRun(context, snippet);
         if (command != null) session.run(command);
       case PasteHere(:final snippet):
-        final t = AppLocalizations.of(context);
-        final command = await snippetCommandToRun(context, snippet, action: t.paste);
-        if (command != null) session.paste(command.trimRight());
+        final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
+        final command = filled?.trimRight();
+        if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
       case RunOnHosts(:final snippet, :final hosts):
         return _runOnHosts(snippet, hosts);
     }
     session.focusTerminal?.call();
+  }
+
+  Future<void> _showCommands(TerminalSession session) =>
+      showCommandHistory(context, widget.vault, session, store: _commands);
+
+  Future<void> _editKeyBar() async {
+    final draft = SettingsDraft(widget.vault, widget.settings);
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft)));
+    draft.dispose();
   }
 
   Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
@@ -829,7 +842,7 @@ class _SessionsPageState extends State<SessionsPage> {
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
       case _TabAction.commands:
-        await showCommandHistory(context, widget.vault, (tab as TerminalTab).session, store: _commands);
+        await _showCommands((tab as TerminalTab).session);
       case _TabAction.broadcast:
         setState(() => _broadcast = !_broadcast);
       case _TabAction.newConnection:
@@ -915,66 +928,66 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _pane(SessionTab tab) {
     final c = context.colors;
-    final t = AppLocalizations.of(context);
     final active = tab == _current;
-    final i = _tabs.indexOf(tab);
-    Widget button(IconData icon) => Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(6)),
-      child: Icon(icon, size: 16, color: c.muted),
-    );
     return Listener(
       onPointerDown: active ? null : (_) => _select(tab),
       child: Container(
-        key: ValueKey('pane-$i'),
+        key: ValueKey('pane-${_tabs.indexOf(tab)}'),
         foregroundDecoration: BoxDecoration(
           border: Border.all(color: active ? c.brand : c.line, width: active ? 2 : 1),
         ),
         child: Stack(
           children: [
-            Positioned.fill(child: _panel(tab)),
+            Positioned.fill(child: _panel(tab, inPane: true)),
             _dropHalves(tab),
-            Positioned(
-              top: 10,
-              right: 54,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Draggable<SessionTab>(
-                    key: ValueKey('paneHandle-$i'),
-                    data: tab,
-                    feedback: DraggedTab(tab: tab),
-                    child: Tooltip(
-                      message: t.movePane,
-                      child: MouseRegion(cursor: SystemMouseCursors.grab, child: button(Icons.drag_indicator_rounded)),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: t.removeFromSplit,
-                    child: InkWell(
-                      key: ValueKey('paneRemove-$i'),
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _removeFromSplit(tab),
-                      child: button(Icons.close_fullscreen_rounded),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _panel(SessionTab tab) => KeyedSubtree(
+  Widget _paneControls(SessionTab tab) {
+    final c = context.colors;
+    final t = AppLocalizations.of(context);
+    final i = _tabs.indexOf(tab);
+    Widget button(IconData icon) => Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(6)),
+      child: Icon(icon, size: 16, color: c.muted),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Draggable<SessionTab>(
+          key: ValueKey('paneHandle-$i'),
+          data: tab,
+          feedback: DraggedTab(tab: tab),
+          child: Tooltip(
+            message: t.movePane,
+            child: MouseRegion(cursor: SystemMouseCursors.grab, child: button(Icons.drag_indicator_rounded)),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Tooltip(
+          message: t.removeFromSplit,
+          child: InkWell(
+            key: ValueKey('paneRemove-$i'),
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => _removeFromSplit(tab),
+            child: button(Icons.close_fullscreen_rounded),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _panel(SessionTab tab, {bool inPane = false}) => KeyedSubtree(
     key: tab.panelKey,
     child: KeepSize(
       shown: tab is FilesTab || _visible.contains(tab),
       child: switch (tab) {
         FilesTab() => _filesPanel(tab),
-        TerminalTab() => _terminalPanel(tab),
+        TerminalTab() => _terminalPanel(tab, inPane: inPane),
       },
     ),
   );
@@ -1025,7 +1038,7 @@ class _SessionsPageState extends State<SessionsPage> {
     },
   );
 
-  Widget _terminalPanel(TerminalTab tab) {
+  Widget _terminalPanel(TerminalTab tab, {required bool inPane}) {
     final session = tab.session;
     final panel = Focus(
       focusNode: tab.area,
@@ -1040,9 +1053,14 @@ class _SessionsPageState extends State<SessionsPage> {
         onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
         theme: themeById(_prefs.terminalTheme).theme,
         fontSize: _prefs.fontSize ?? defaultFontSize,
-        onFontSize: (size) => widget.vault.put(widget.vault.preferences.copyWith(fontSize: size)),
         snippets: _snippets,
+        identities: widget.vault.identities,
         options: TerminalOptions.of(_prefs),
+        paneControls: inPane ? _paneControls(tab) : null,
+        isAppShortcut: (event) => _shortcutFor(event) != null,
+        onSnippets: () => _runSnippet(session),
+        onHistory: () => _showCommands(session),
+        onAppearance: () => showTerminalAppearance(context, widget.vault, session, onKeyBar: _editKeyBar),
       ),
     );
     if (!_dropSupported) return panel;

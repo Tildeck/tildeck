@@ -39,6 +39,7 @@ import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/history_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/ui/key_bar_editor.dart';
 import 'package:tildeck/ui/keys_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/host_key_dialog.dart';
@@ -404,6 +405,31 @@ void main() {
       // The terminal is LTR even inside a Hebrew interface.
       expect(Directionality.of(tester.element(find.byType(TerminalView))), TextDirection.ltr);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/terminal_${locale}_${mode.name}.png'));
+    });
+
+    testWidgets('keypad and key bar editor $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final session = sampleSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        screen(
+          locale,
+          mode,
+          Scaffold(
+            body: TerminalPanel(session: session, showKeyBar: true, onReconnect: () {}),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('keypadToggle')));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/keypad_${locale}_${mode.name}.png'));
+
+      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+      final draft = SettingsDraft(vault, DeviceSettingsStore());
+      addTearDown(draft.dispose);
+      await tester.pumpWidget(screen(locale, mode, KeyBarEditorPage(draft: draft)));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/key_bar_${locale}_${mode.name}.png'));
     });
 
     testWidgets('changed host key $locale ${mode.name}', (tester) async {

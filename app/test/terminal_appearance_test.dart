@@ -13,6 +13,7 @@ import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
+import 'package:xterm/xterm.dart';
 
 import 'test_secrets.dart';
 
@@ -62,15 +63,14 @@ void main() {
     expect(find.byKey(const ValueKey('terminalSearchField')), findsNothing);
   });
 
-  testWidgets('Ctrl with + and - asks for a size within the limits, Ctrl+0 for the default', (tester) async {
+  testWidgets('Ctrl with + and - changes this session only, within the limits, and Ctrl+0 brings back the setting', (
+    tester,
+  ) async {
     final session = connectedSession();
     addTearDown(session.dispose);
-    final asked = <double>[];
-    Future<void> pumpAt(double size) => tester.pumpWidget(
-      app(
-        TerminalPanel(session: session, showKeyBar: false, onReconnect: () {}, fontSize: size, onFontSize: asked.add),
-      ),
-    );
+    Future<void> pumpAt(double size) =>
+        tester.pumpWidget(app(TerminalPanel(session: session, showKeyBar: false, onReconnect: () {}, fontSize: size)));
+    double shown() => tester.widget<TerminalView>(find.byType(TerminalView)).textStyle.fontSize;
     await pumpAt(14);
     await tester.pump();
     Future<void> chord(LogicalKeyboardKey key) async {
@@ -81,14 +81,18 @@ void main() {
     }
 
     await chord(LogicalKeyboardKey.equal);
+    await chord(LogicalKeyboardKey.equal);
+    expect(shown(), 16);
     await chord(LogicalKeyboardKey.minus);
+    expect(shown(), 15);
+    await pumpAt(18);
+    expect(shown(), 15, reason: 'the setting does not change a session with a size of its own');
     await chord(LogicalKeyboardKey.digit0);
-    expect(asked, [15, 13, defaultFontSize]);
+    expect(shown(), 18);
 
-    asked.clear();
     await pumpAt(maxFontSize);
     await chord(LogicalKeyboardKey.equal);
-    expect(asked, [maxFontSize], reason: 'never above the largest size');
+    expect(shown(), maxFontSize, reason: 'never above the largest size');
   });
 
   test('every scheme has a unique id, and an unknown id falls back to the default', () {

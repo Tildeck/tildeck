@@ -4,6 +4,8 @@
 /// suggestions; it is kept in memory and forgotten at Enter.
 library;
 
+import '../vault/models.dart' show SnippetEntry;
+
 /// Reads the server's history files. Any failure (a server that refuses
 /// exec channels, a shell without history) just means no suggestions.
 const historyCommand =
@@ -36,22 +38,20 @@ List<String> parseHistory(String text) {
   return newestFirst.reversed.toList();
 }
 
-/// A suggestion: a command and where it came from.
 class Suggestion {
-  const Suggestion(this.command, {this.snippetName});
+  const Suggestion(this.command, {this.snippet});
 
   final String command;
 
-  /// Set when the suggestion is a snippet.
-  final String? snippetName;
+  final SnippetEntry? snippet;
 }
 
-/// Up to [limit] suggestions for [typed]: snippets whose name or command
-/// starts with it, then history commands that start with it (newest
-/// first), then history commands that contain it. Nothing for fewer than
-/// two typed characters, or for a typed line that is already a whole
-/// suggestion.
-List<Suggestion> suggest(String typed, List<String> history, {Map<String, String> snippets = const {}, int limit = 4}) {
+List<Suggestion> suggest(
+  String typed,
+  List<String> history, {
+  Iterable<SnippetEntry> snippets = const [],
+  int limit = 6,
+}) {
   final needle = typed.trimLeft();
   if (needle.length < 2) return const [];
   final lower = needle.toLowerCase();
@@ -61,14 +61,17 @@ List<Suggestion> suggest(String typed, List<String> history, {Map<String, String
     if (out.length < limit && seen.add(s.command)) out.add(s);
   }
 
-  for (final e in snippets.entries) {
-    if (e.key.toLowerCase().startsWith(lower) || e.value.toLowerCase().startsWith(lower)) {
-      add(Suggestion(e.value, snippetName: e.key));
+  void addSnippets(bool Function(String text) matches) {
+    for (final s in snippets) {
+      if (matches(s.name.toLowerCase()) || matches(s.command.toLowerCase())) add(Suggestion(s.command, snippet: s));
     }
   }
+
+  addSnippets((text) => text.startsWith(lower));
   for (final c in history.reversed) {
     if (c.startsWith(needle)) add(Suggestion(c));
   }
+  addSnippets((text) => text.contains(lower));
   for (final c in history.reversed) {
     if (c.toLowerCase().contains(lower)) add(Suggestion(c));
   }
@@ -82,11 +85,15 @@ List<Suggestion> suggest(String typed, List<String> history, {Map<String, String
 class LineTracker {
   String _line = '';
   bool _known = true;
+  int _number = 0;
+
+  int get number => _number;
 
   /// The line as typed, or null when it is not known.
   String? get line => _known ? _line : null;
 
   void reset() {
+    _number++;
     _line = '';
     _known = true;
   }
@@ -113,13 +120,7 @@ class LineTracker {
   }
 }
 
-/// The input that turns [typed] into [command]: the rest of it when it
-/// continues what was typed, or Ctrl+U and the whole command otherwise.
-/// It never presses Enter: the user runs it.
 String completionInput(String typed, String command) =>
-    command.startsWith(typed) ? command.substring(typed.length) : '\x15$command';
+    command.startsWith(typed) ? command.substring(typed.length) : '${eraseInput(typed)}$command';
 
-/// Whether the cursor's line asks for a password (sudo, su, ssh, passwd,
-/// and the like), so the saved password can be offered.
-bool isPasswordPrompt(String line) =>
-    RegExp(r'(password|passphrase|passcode)[^:]{0,40}:$', caseSensitive: false).hasMatch(line.trimRight());
+String eraseInput(String typed) => '\x7f' * typed.runes.length;

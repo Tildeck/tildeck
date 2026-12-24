@@ -44,6 +44,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.
 - Web addresses in a server's sign-in question open in the browser, and its text can be selected and copied, for a device code sign-in.
 - Keep-alive interval in Settings, Terminal: how often a quiet connection sends a small signal (10 seconds unless changed), or never.
+- Links in the terminal, as text or set by a program, open with Ctrl+click on the desktop and a tap on a phone (web and email addresses only); when the text hides the address, it is shown first.
+- The phone's key bar: groups of keys with Ctrl and Alt that hold for one key or lock, arrows that repeat while held, and buttons for snippets, commands, appearance, paste, and clearing; a keypad with the function keys, Ctrl combinations, and symbols takes the keyboard's place. Groups can be hidden, moved, and added in Settings, Terminal, on all devices.
+- Touch in the terminal: a long press selects a word, with handles and a menu to copy, paste, or select all, in closed sessions too; hold and drag sends arrows, a double tap Tab, and two fingers PgUp and PgDn, each of which can be turned off.
+- The text size of one session: Ctrl with the wheel, a pinch, or the terminal's menu; Ctrl+0 goes back to the setting.
+- Clear the terminal and what is above it: Ctrl+Shift+K, the terminal's menu, or the key bar.
+- Programs on the server, such as tmux and vim, can copy to the clipboard (never read it); it can be turned off in Settings, Terminal.
+- At a password prompt, the saved passwords of identities are offered beside the session's own, also with suggestions off.
+- Pasting several lines asks first when each would run as it arrives; it can be turned off in Settings, Terminal.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -130,6 +138,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Editing a port forwarding rule that is running applies at once, only SSH hosts are offered for a rule, and deleting one can be undone.
 - A key's passphrase that is not saved is asked for when connecting, once until the vault locks.
 - Deleting a key or an identity names the hosts, groups and identities that use it first, and can be undone.
+- Suggestions match any part of a snippet's name or command, keep working after Tab and the arrows, and are taken with the right arrow on the desktop (Shift with the arrows chooses another, Escape hides them); a snippet of several lines is never run by choosing it, and its variables are asked for.
+- Highlighted words, suggestions, and the terminal's look apply to open sessions as soon as they are saved.
+- Ctrl with + and - changes only the session it is pressed in; a right click can open a menu instead of pasting.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
@@ -158,6 +169,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A key protected by a passphrase could not be exported again.
 - A jump host's sign-in banner is shown too.
 - Installing a public key no longer joins it to the last line of an authorized_keys file that does not end with a line break.
+- Ctrl+A and Ctrl+V reach the program in the terminal, and Ctrl+Insert and Shift+Insert copy and paste.
+- Copied terminal text keeps its gaps as spaces and joins lines that only wrapped; copying on select copies the same text again.
+- The mouse in full-screen programs: the wheel, drags, and moves are reported, at the right row in older programs too, and Shift selects text instead.
+- Text pasted into the terminal sends its line endings as Enter once, and cannot end the paste early.
+- Searching the terminal jumps to the right line at any text size, finds text that wraps, and follows new output.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.

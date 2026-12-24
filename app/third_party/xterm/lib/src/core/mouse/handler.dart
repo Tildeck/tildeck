@@ -22,12 +22,20 @@ class TerminalMouseEvent {
   /// The platform of the terminal.
   final TerminalTargetPlatform platform;
 
+  /// The pointer moved to another cell, with [button] held or with none.
+  final bool motion;
+
+  /// The sum of 8 for Alt and 16 for Ctrl.
+  final int modifiers;
+
   TerminalMouseEvent({
     required this.button,
     required this.buttonState,
     required this.position,
     required this.state,
     required this.platform,
+    this.motion = false,
+    this.modifiers = 0,
   });
 }
 
@@ -67,7 +75,8 @@ class ClickMouseHandler implements TerminalMouseHandler {
     switch (event.state.mouseMode) {
       case MouseMode.clickOnly:
         // Only clicks and only the first 3 buttons are reported.
-        if (event.buttonState == TerminalMouseButtonState.down &&
+        if (!event.motion &&
+            event.buttonState == TerminalMouseButtonState.down &&
             (event.button.id < 3)) {
           return MouseReporter.report(
             event.button,
@@ -103,11 +112,19 @@ class UpDownMouseHandler implements TerminalMouseHandler {
             event.buttonState == TerminalMouseButtonState.up) {
           return null;
         }
+        if (event.motion &&
+            !(event.state.mouseMode == MouseMode.upDownScrollMove ||
+                event.state.mouseMode == MouseMode.upDownScrollDrag &&
+                    event.button != TerminalMouseButton.none)) {
+          return null;
+        }
         return MouseReporter.report(
           event.button,
           event.buttonState,
           event.position,
           event.state.mouseReportMode,
+          motion: event.motion,
+          modifiers: event.modifiers,
         );
     }
   }

@@ -18,6 +18,8 @@ import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/updates.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/when_unlocked.dart';
+import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
@@ -61,6 +63,34 @@ void main() {
   ];
 
   group('on a phone', () {
+    testWidgets('the key bar opens the snippets, the commands, and the appearance of the session', (tester) async {
+      final shell = await Shell.start(tester, size: phone, keyBar: true);
+      await tester.runAsync(
+        () => shell.vault.put(const SnippetEntry(id: 's', name: 'Two steps', command: 'cd /srv\nls')),
+      );
+      await open(shell, 'alpha');
+      final alpha = shell.connector.last('alpha.test');
+
+      await shell.tap('key-action:snippets');
+      await shell.tester.longPress(shell.key('run-Two steps'));
+      await shell.settle();
+      await shell.tap('paste-Two steps');
+      expect(alpha.typed, isEmpty, reason: 'each line would run, so it is asked first');
+      await shell.tap('confirmLines');
+      expect(alpha.typed, 'cd /srv\rls');
+
+      await shell.tap('key-action:history');
+      expect(shell.shows('searchCommands'), isTrue);
+      expect(shell.shows('commandsEverywhere'), isTrue, reason: 'the saved commands too');
+      await shell.back();
+
+      await shell.tap('key-action:appearance');
+      await shell.tap('textLarger');
+      expect(tester.widget<TerminalView>(find.byType(TerminalView)).textStyle.fontSize, 15);
+      await shell.tap('editKeyBar');
+      expect(shell.shows('keyGroup-basic'), isTrue);
+    });
+
     testWidgets('a session is full screen, and Back leads to where the user was without ending it', (tester) async {
       final left = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -255,6 +285,63 @@ void main() {
     await shell.unlock();
     await type(shell, 'a4');
     expect((alpha.typed, beta.typed), ('a1a2a3a4', 'b1'));
+  });
+
+  testWidgets('the app\'s own keys do not reach the program in the terminal too', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    final alpha = shell.connector.last('alpha.test');
+    const ctrl = LogicalKeyboardKey.controlLeft, shift = LogicalKeyboardKey.shiftLeft;
+    for (final (held, key) in [
+      ([ctrl, shift], LogicalKeyboardKey.keyT),
+      ([ctrl, shift], LogicalKeyboardKey.keyL),
+      ([ctrl, shift], LogicalKeyboardKey.keyP),
+      ([ctrl, shift], LogicalKeyboardKey.keyS),
+      ([ctrl], LogicalKeyboardKey.tab),
+      ([ctrl, shift], LogicalKeyboardKey.tab),
+      ([ctrl], LogicalKeyboardKey.slash),
+      ([ctrl, LogicalKeyboardKey.altLeft], LogicalKeyboardKey.digit1),
+      ([ctrl, shift], LogicalKeyboardKey.keyW),
+    ]) {
+      if (!shell.vault.isUnlocked) await shell.unlock();
+      await shell.tap('tab-0');
+      await type(shell, '.');
+      final before = alpha.typed;
+      for (final modifier in held) {
+        await tester.sendKeyDownEvent(modifier);
+      }
+      await tester.sendKeyEvent(key);
+      for (final modifier in held) {
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await shell.settle();
+      expect(alpha.typed, before, reason: '$key');
+      Navigator.of(tester.element(find.byType(TerminalPanel, skipOffstage: false))).popUntil((route) => route.isFirst);
+      await shell.settle();
+    }
+  });
+
+  testWidgets('a session keeps its own text size through a reconnection, and a program\'s title ends with it', (
+    tester,
+  ) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+    double size() => tester.widget<TerminalView>(find.byType(TerminalView)).textStyle.fontSize;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    shell.connector.last('alpha.test').send('\x1b]0;vim\x07');
+    await shell.settle();
+    expect((size(), session.programTitle.value), (15, 'vim'));
+
+    shell.connector.last('alpha.test').hangUp();
+    await shell.settle();
+    expect((size(), session.programTitle.value), (15, null));
+    await shell.tap('reconnectNow');
+    expect(shell.connector.opened['alpha.test'], hasLength(2));
+    expect(session.state, SessionState.connected);
+    expect(size(), 15);
   });
 
   testWidgets('while the vault is locked the app takes none of its keys', (tester) async {

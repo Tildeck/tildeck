@@ -100,7 +100,10 @@ class EscapeParser {
     'E'.charCode: _escHandleNextLine,
     'H'.charCode: _escHandleTabSet,
     'M'.charCode: _escHandleReverseIndex,
-    // 'P'.charCode: _unsupportedHandler, // Sixel
+    'P'.charCode: _escSkipString,
+    'X'.charCode: _escSkipString,
+    '^'.charCode: _escSkipString,
+    '_'.charCode: _escSkipString,
     // 'c'.charCode: _unsupportedHandler,
     // '#'.charCode: _unsupportedHandler,
     '('.charCode: _escHandleDesignateCharset0, //  SCS - G0
@@ -1059,7 +1062,7 @@ class EscapeParser {
     // Common OSCs
     if (_osc.length >= 2) {
       final ps = _osc[0];
-      final pt = _osc[1];
+      final pt = _osc.sublist(1).join(';');
 
       switch (ps) {
         case '0':
@@ -1081,13 +1084,23 @@ class EscapeParser {
     return true;
   }
 
+  bool _escSkipString() => _consumeOsc();
+
   final _osc = <String>[];
+
+  static const _maxStringLength = 512 * 1024;
 
   bool _consumeOsc() {
     _osc.clear();
     final param = StringBuffer();
+    final begin = _queue.totalConsumed;
 
     while (true) {
+      if (_queue.totalConsumed - begin > _maxStringLength) {
+        _osc.clear();
+        return true;
+      }
+
       if (_queue.isEmpty) {
         return false;
       }
@@ -1108,6 +1121,9 @@ class EscapeParser {
 
         if (_queue.consume() == Ascii.backslash) {
           _osc.add(param.toString());
+        } else {
+          _queue.rollback(2);
+          _osc.clear();
         }
 
         return true;

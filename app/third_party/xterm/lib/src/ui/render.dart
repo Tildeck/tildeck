@@ -277,35 +277,53 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     }
   }
 
-  /// Selects characters in the terminal that starts from [from] to [to]. At
-  /// least one cell is selected even if [from] and [to] are same.
-  void selectCharacters(Offset from, [Offset? to]) {
-    final fromPosition = getCellOffset(from);
-    if (to == null) {
-      _controller.setSelection(
-        _terminal.buffer.createAnchorFromOffset(fromPosition),
-        _terminal.buffer.createAnchorFromOffset(fromPosition),
-      );
-    } else {
-      var toPosition = getCellOffset(to);
-      if (toPosition.x >= fromPosition.x) {
-        toPosition = CellOffset(toPosition.x + 1, toPosition.y);
-      }
-      _controller.setSelection(
-        _terminal.buffer.createAnchorFromOffset(fromPosition),
-        _terminal.buffer.createAnchorFromOffset(toPosition),
-      );
+  /// Selects the whole line at [position], with the lines it wraps over.
+  void selectLine(Offset position) {
+    final lines = _terminal.buffer.lines;
+    var first = getCellOffset(position).y;
+    var last = first;
+    while (first > 0 && lines[first].isWrapped) {
+      first--;
     }
+    while (last + 1 < lines.length && lines[last + 1].isWrapped) {
+      last++;
+    }
+    _controller.setSelection(
+      _terminal.buffer.createAnchor(0, first),
+      _terminal.buffer.createAnchor(_terminal.viewWidth, last),
+      mode: SelectionMode.line,
+    );
+  }
+
+  /// Selects the cells from [from] to [to], both included, whichever comes
+  /// first.
+  void selectBetween(CellOffset from, CellOffset to) {
+    final forward = !to.isBefore(from);
+    _controller.setSelection(
+      _terminal.buffer
+          .createAnchorFromOffset(forward ? from : from.moveRight()),
+      _terminal.buffer.createAnchorFromOffset(forward ? to.moveRight() : to),
+      mode: SelectionMode.line,
+    );
   }
 
   /// Send a mouse event at [offset] with [button] being currently in [buttonState].
   bool mouseEvent(
     TerminalMouseButton button,
     TerminalMouseButtonState buttonState,
-    Offset offset,
-  ) {
-    final position = getCellOffset(offset);
-    return _terminal.mouseInput(button, buttonState, position);
+    Offset offset, {
+    bool motion = false,
+    int modifiers = 0,
+  }) {
+    final cell = getCellOffset(offset);
+    final row = max(0, cell.y - _terminal.buffer.scrollBack);
+    return _terminal.mouseInput(
+      button,
+      buttonState,
+      CellOffset(cell.x, row),
+      motion: motion,
+      modifiers: modifiers,
+    );
   }
 
   void _notifyEditableRect() {

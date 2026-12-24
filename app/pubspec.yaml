@@ -40,7 +40,7 @@ dependencies:
   sodium: ^4.0.4
   tildeck_api:
     path: packages/tildeck_api
-  # Opens web pages in the browser (lib/platform/open_link.dart).
+  # Opens web pages and links in the browser (lib/platform/open_link.dart).
   url_launcher: ^6.3.3
   # Reads SecureCRT's exported sessions.
   xml: ^7.0.1

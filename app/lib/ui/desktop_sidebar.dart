@@ -232,38 +232,46 @@ class ShortcutsList extends StatelessWidget {
       ('Ctrl+Shift+V', t.shortcutPaste),
       ('Ctrl+Shift+F', t.shortcutFind),
       ('Ctrl+Shift+S', t.shortcutSidePanel),
+      ('Ctrl+Shift+K', t.clearTerminal),
       ('Ctrl+ +  /  Ctrl+ -', t.shortcutFontSize),
+      ('Ctrl+0', t.resetTextSize),
+      ('Shift+PgUp  /  Shift+PgDn', t.shortcutScroll),
+      ('\u2192', t.shortcutSuggestion),
+      ('Shift+\u2191  /  Shift+\u2193', t.shortcutMarkSuggestion),
+      (t.ctrlClick, t.openLink),
       ('Ctrl+Shift+P', t.paletteTitle),
       ('Ctrl+/', t.keyboardShortcuts),
     ];
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (keys, what) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                children: [
-                  Expanded(child: Text(what)),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: c.page,
-                      border: Border.all(color: c.line),
-                      borderRadius: BorderRadius.circular(6),
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (keys, what) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(what)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: c.page,
+                        border: Border.all(color: c.line),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        keys,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12.5),
+                      ),
                     ),
-                    child: Text(
-                      keys,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12.5),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

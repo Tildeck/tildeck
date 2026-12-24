@@ -12,6 +12,7 @@ import 'connection_log.dart';
 import 'host_key_order.dart';
 import 'keys.dart' show KeyInfo;
 import 'known_hosts.dart';
+import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
 
@@ -263,7 +264,7 @@ class SshConnector {
     final answers = List<String?>.filled(request.prompts.length, null);
     var used = passwordUsed;
     for (final (i, prompt) in request.prompts.indexed) {
-      if (password != null && !used && !prompt.echo && isPasswordPrompt(prompt.promptText)) {
+      if (password != null && !used && !prompt.echo && asksForAccountPassword(prompt.promptText)) {
         answers[i] = password;
         used = true;
         onPasswordUsed();
@@ -282,14 +283,6 @@ class SshConnector {
       }
     }
     return answers.cast<String>();
-  }
-
-  /// "Password:", "user@host's password:", "Passcode", not "Verification
-  /// code:" or "One-time password:".
-  static bool isPasswordPrompt(String text) {
-    final t = text.toLowerCase();
-    if (RegExp(r'one[- ]?time|verification|otp|token|authenticator|2fa|duo').hasMatch(t)) return false;
-    return RegExp(r'pass(word|phrase|code)?').hasMatch(t);
   }
 
   Future<SSHClient> connect(
