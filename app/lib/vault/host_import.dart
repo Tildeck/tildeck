@@ -189,10 +189,10 @@ class _Import {
     }
   }
 
-  static final _hop = RegExp(r'^(?:ssh://)?(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
+  static final _hop = RegExp(r'^(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
 
   Future<String> _jumpHost(String hop) async {
-    final written = _byAlias.containsKey(hop) ? null : _hop.firstMatch(hop);
+    final written = _byAlias.containsKey(hop) ? null : _hop.firstMatch(hop.replaceFirst('ssh://', ''));
     final user = written?[1];
     final name = written?[2] ?? written?[3] ?? written?[4] ?? hop;
     final port = int.tryParse(written?[5] ?? '');

@@ -75,7 +75,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Joining an account's vault keeps the account's entries when both sides have one, and adds a differing group under a numbered name | The account's data must never be overwritten by a device that joins | Agent |
 | Password prompts are recognised in English and several other languages, not in Hebrew | Hebrew is allowed only in the locale files | Agent |
 | An older app that edits a host, a group, or the settings drops fields it does not know. The changelog tells users to update every device first | Versions from now on keep unknown fields; nothing can change the versions before | Agent |
-| `ssh://` links fill the quick connect form and never connect by themselves. On Android the app keeps one window for them | A web page must not start a connection, and a second copy of the app would open the same vault twice | Agent |
+| `ssh://` links fill the quick connect form and never connect by themselves. On Android they reach the window that is already open | A web page must not start a connection, and a second copy of the app would open the same vault twice | Agent |
 | `flutter_pty` is a patched copy in `app/third_party`, as `xterm` is | The published package ends PowerShell 7 and WSL at once on Windows and fails in home folders with Hebrew names | Agent |
 | The volume keys type nothing until the user chooses a key for them | Taking them over by default would surprise | Agent |
 
