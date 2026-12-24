@@ -89,7 +89,7 @@ Future<void> showQuickConnect(
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 520,
-        height: (MediaQuery.sizeOf(dialog).height * 0.8).clamp(320, 680),
+        height: (MediaQuery.sizeOf(dialog).height * 0.9).clamp(320, 760),
         child: page(dialog),
       ),
     ),
