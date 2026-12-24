@@ -204,6 +204,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - With a finger, the files table scrolls instead of dragging files.
 - A server that drops the connection the moment it opens is reported as a lost connection everywhere, and a jump host that does so is named.
 - While typing goes to all sessions, an accepted suggestion or a command from the history also reaches all of them, pasted text is wrapped the way each session needs, and pasting several lines asks first when any of the sessions would run them.
+- On Windows, local terminals with PowerShell 7 and WSL open a prompt instead of ending at once.
+- On Windows, a local terminal opens in a home folder whose name is not in English letters, opens without freezing the window for a second, and ends the programs started in it when it closes.
 - The arrow keys work in programs that ask for their own form of them.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.

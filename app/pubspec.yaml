@@ -22,8 +22,10 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  # Local terminals on the desktop (ConPTY on Windows).
-  flutter_pty: ^0.4.2
+  # Local terminals on the desktop (ConPTY on Windows). A patched copy of
+  # flutter_pty 0.4.2: see third_party/flutter_pty/PATCHES.md.
+  flutter_pty:
+    path: third_party/flutter_pty
   http: ^1.4.0
   intl: any
   # Generated from server/openapi.json by `scripts/local.sh contract`.
