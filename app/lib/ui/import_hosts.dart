@@ -216,7 +216,7 @@ class _ImportPageState extends State<_ImportPage> {
           label: Text(t.exportHostsCsv),
           onPressed: _busy || widget.vault.hosts.isEmpty
               ? null
-              : () => _saveCsv('tildeck-hosts.csv', hostsToCsv(widget.vault.hosts), t.hostsExported),
+              : () => _saveCsv('tildeck-hosts.csv', hostsToCsv(widget.vault), t.hostsExported),
         ),
       ),
       Align(

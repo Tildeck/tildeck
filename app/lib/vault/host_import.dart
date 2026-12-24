@@ -63,7 +63,7 @@ Map<ServerAddress, String> _trusted(Vault vault) => {
 
 Iterable<ServerAddress> _servers(Vault vault, ImportFound found) => {
   for (final h in found.hosts) (host: h.address, port: h.portOrUsual),
-  for (final h in vault.hosts) (host: h.host, port: h.port),
+  for (final h in vault.hosts) (host: h.host, port: portOf(vault, h)),
 };
 
 Future<ImportResult> importFound(

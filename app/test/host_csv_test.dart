@@ -44,6 +44,25 @@ void main() {
     expect(found.unusable, [(name: 'Nothing', issue: ImportIssue.sessionKind)]);
   });
 
+  test('exported hosts are recognised when the file is imported again, with what they take from their group', () async {
+    final vault = await newVault([
+      const GroupEntry(id: 'g', name: 'Office', username: 'office', port: 2200),
+      const HostEntry(id: 'both', name: 'both', host: 'both.test', username: '', group: 'Office'),
+      const HostEntry(id: 'port', name: 'port', host: 'port.test', username: 'root', group: 'Office'),
+      const HostEntry(id: 'own', name: 'own', host: 'own.test', username: 'root', ownPort: true, group: 'Office'),
+      const HostEntry(id: 'plain', name: 'plain', host: 'plain.test', username: 'root'),
+    ]);
+    final hosts = parseHostsCsv(hostsToCsv(vault)).hosts;
+    expect(
+      {for (final h in hosts) h.alias: savedHostLike(vault, h, 'local')?.id},
+      {for (final h in vault.hosts) h.name: h.id},
+    );
+    expect(
+      {for (final h in hosts) h.alias: (h.port, h.user)},
+      {'both': (2200, 'office'), 'port': (2200, 'root'), 'own': (22, 'root'), 'plain': (22, 'root')},
+    );
+  });
+
   test('exported hosts read back the same, without secrets', () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-csv');
     addTearDown(() => dir.delete(recursive: true));
@@ -73,7 +92,7 @@ void main() {
         protocol: ConnectionProtocol.telnet,
       ),
     );
-    final csv = hostsToCsv(vault.hosts);
+    final csv = hostsToCsv(vault);
     expect(csv.contains(password), isFalse, reason: 'the password');
 
     final other = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/o.json'));

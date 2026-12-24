@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/keys.dart';
+import 'package:tildeck/ssh/known_hosts_file.dart';
 import 'package:tildeck/ssh/local_files.dart';
 import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/ssh_config.dart';
@@ -16,6 +17,7 @@ import 'package:tildeck/vault/vault.dart';
 
 import 'generated_keys.dart';
 import 'hosts_support.dart';
+import 'known_hosts_file_test.dart' show hashed;
 import 'ssh_config_test.dart' show config;
 import 'test_secrets.dart';
 
@@ -168,6 +170,17 @@ void main() {
     );
     expect(like(host('10.0.0.2', port: 2023, user: 'admin')), 'switch');
     expect(like(host('10.0.0.2', port: 2023, user: 'admin', telnet: true)), isNull);
+  });
+
+  test('the server key of a saved host is recognised by the port it takes from its group', () async {
+    final vault = await newVault([
+      const GroupEntry(id: 'g', name: 'Office', port: 2200),
+      const HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: 'root', group: 'Office'),
+    ]);
+    final file = KnownHostsFile.parse(
+      '${hashed('[web.example.com]:2200')} ssh-ed25519 ${base64.encode(List.filled(51, 7))}\n',
+    );
+    expect(newServerKeys(vault, ImportFound(knownHosts: file)).map((key) => key.server.port), [2200]);
   });
 
   test('a jump host is found by the port and user it takes from its group', () async {

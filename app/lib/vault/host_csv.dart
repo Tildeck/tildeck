@@ -1,5 +1,6 @@
+import 'host_settings.dart';
 import 'imported_host.dart';
-import 'models.dart';
+import 'vault.dart';
 
 const _columns = ['name', 'host', 'port', 'username', 'group', 'tags', 'protocol'];
 
@@ -137,10 +138,10 @@ ImportFound parseHostsCsv(String text) {
 
 String _field(String value) => value.contains(RegExp(r'[",\n\r]')) ? '"${value.replaceAll('"', '""')}"' : value;
 
-String hostsToCsv(Iterable<HostEntry> hosts) {
+String hostsToCsv(Vault vault) {
   final lines = [
     _columns.join(','),
-    for (final h in hosts)
+    for (final h in vault.hosts.map((host) => withInheritedAddress(vault, host)))
       [h.name, h.host, '${h.port}', h.username, h.group, h.tags.join(';'), h.protocol.name].map(_field).join(','),
   ];
   return '${lines.join('\r\n')}\r\n';
