@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,23 @@ import 'package:tildeck/vault/models.dart';
 
 import 'hosts_support.dart';
 import 'log_support.dart';
+
+class _HugeFile extends Fake implements File {
+  static const pieces = 5000;
+  var read = 0;
+
+  @override
+  String get path => '/logs/huge.log';
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) async* {
+    while (read < pieces) {
+      read++;
+      yield List.filled(1024, 120);
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+}
 
 void main() {
   final at = DateTime(2026, 10, 2, 9);
@@ -77,6 +95,17 @@ void main() {
     expect(lines['far'], 'kernel: Out Of Memory: killed');
     expect(lines['emoji'], contains('out of memory'));
     expect(await logs.containing('  ', await logs.saved()).toList(), isEmpty);
+  });
+
+  test('a search that is no longer wanted stops reading a huge log', () async {
+    final file = _HugeFile();
+    final huge = SavedLog(file: file, address: 'ops@web', startedAt: at, writtenAt: at, size: 1);
+    final search = const SessionLogs().containing('nowhere', [huge, huge]).listen((_) {});
+    while (file.read < 5) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await search.cancel();
+    expect(file.read, lessThan(20));
   });
 
   test('a very long log is shown from its end, in lines a screen can draw', () async {

@@ -248,7 +248,6 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Host keys trusted before the vault existed move into it once.
   void _onVault() {
     final before = _vaultStatus;
     _vaultStatus = _vault.status;

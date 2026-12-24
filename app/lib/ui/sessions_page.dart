@@ -211,6 +211,7 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
     widget.wantsUpdate.addListener(_showUpdate);
+    widget.settings.addListener(_stopLogsWhenOff);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
     if (sharingSupported) {
       DocumentStore.onShared = _takeShared;
@@ -269,6 +270,7 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.settings.removeListener(_settingsChanged);
     widget.openedLink.removeListener(_fillFromLink);
     widget.wantsUpdate.removeListener(_showUpdate);
+    widget.settings.removeListener(_stopLogsWhenOff);
     _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
       tab.changes.removeListener(_reportConnections);
@@ -935,8 +937,17 @@ class _SessionsPageState extends State<SessionsPage> {
       final log = await _startLog(session.target);
       if (!mounted || !_tabs.contains(tab)) return log?.close();
       session.log = log;
+      _stopLogsWhenOff();
     }
     await session.start(widget.connector, _askHostKey);
+  }
+
+  void _stopLogsWhenOff() {
+    if (widget.settings.value.sessionLogs) return;
+    for (final TerminalTab(:session) in _terminals) {
+      session.log?.close().ignore();
+      session.log = null;
+    }
   }
 
   Future<SessionLog?> _startLog(ConnectionTarget target) async {

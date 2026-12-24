@@ -296,7 +296,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - In the terminal, accented letters, vowel points, joined emoji, and direction marks take the width the shell gives them, so the cursor and the rest of the line stay in place.
 - On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
 - Pasting a very long line into the terminal no longer freezes the app.
-- Saved session logs no longer contain leftovers of colour codes.
+- Saved session logs no longer contain leftovers of colour codes, or long texts that a program on the server copied to the clipboard.
+- Turning off session logs also stops the logs of the sessions that are open.
 - Two sessions to one server that start in the same second no longer write into one session log, and a session that showed nothing leaves no empty log.
 - Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
 - A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.

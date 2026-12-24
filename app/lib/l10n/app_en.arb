@@ -2847,7 +2847,7 @@
   "sessionLogsLabel": "Save session logs",
   "sessionLogsHelp": "What each session shows is saved as text in Documents\\Tildeck\\logs on this computer.",
   "sessionLogsHelpPhone": "What each session shows is saved as text in the app's private storage on this device.",
-  "sessionLogsNotEncrypted": "Unlike the vault, the logs are not encrypted, and they are never synced. A password you type is not in them unless the server shows it.",
+  "sessionLogsNotEncrypted": "Unlike the vault, the logs are not encrypted, and Tildeck never syncs them. A password you type is not in them unless the server shows it.",
   "logKeepLabel": "Delete old logs",
   "logKeepForever": "Never",
   "logKeepDays": "{days, plural, =1{After a day} other{After {days} days}}",
@@ -2927,6 +2927,7 @@
     }
   },
   "copyWholeLog": "Copy the whole log",
+  "logTooLongToCopy": "This log is too long for the phone's clipboard. Save a copy instead.",
   "saveLogCopy": "Save a copy",
   "logCopySaved": "Copy saved: {name}",
   "@logCopySaved": {

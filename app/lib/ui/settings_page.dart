@@ -306,10 +306,12 @@ class SettingsDraft extends ChangeNotifier {
   static bool _samePrefs(PreferencesEntry a, PreferencesEntry b) =>
       jsonEncode(a.dataJson()) == jsonEncode(b.dataJson());
 
-  /// A change stored elsewhere (another device, through sync) shows here,
-  /// unless something is being edited.
   void _stored() {
-    if (!dirty) reset();
+    if (!dirty) return reset();
+    final sessionLogs = store.value.sessionLogs;
+    if (sessionLogs == _deviceBefore.sessionLogs) return;
+    _deviceBefore = _deviceBefore.copyWith(sessionLogs: sessionLogs);
+    setDevice(device.copyWith(sessionLogs: sessionLogs));
   }
 
   void setDevice(DeviceSettings value) {

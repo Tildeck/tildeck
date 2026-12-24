@@ -23,6 +23,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
+import 'hosts_support.dart' show newVault;
 import 'test_secrets.dart';
 import 'waits.dart';
 
@@ -179,6 +180,16 @@ void main() {
     expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null), reason: 'nothing is stored yet');
     await tester.tap(find.byKey(const ValueKey('saveSettings')));
     await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
+  });
+
+  test('logs turned on from the logs page stay on when other changes are saved', () async {
+    final store = DeviceSettingsStore();
+    final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 30));
+    addTearDown(draft.dispose);
+    await store.update(store.value.copyWith(sessionLogs: true));
+    expect(draft.device.sessionLogs, isTrue);
+    await draft.save();
     expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
   });
 

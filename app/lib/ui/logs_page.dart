@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -499,7 +498,7 @@ PopupMenuItem<VoidCallback> logExportItem(
       await log.file.copy(copy.path);
       final kept = await files.keep(copy, log.name);
       if (kept != null) say(t.logCopySaved(ltr(kept)));
-    } on FileSystemException {
+    } catch (_) {
       say(t.logCopyFailed);
     }
   }
