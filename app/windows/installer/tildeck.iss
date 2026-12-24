@@ -43,5 +43,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\Tildeck"; Filename: "{app}\tildeck.exe"
 Name: "{autodesktop}\Tildeck"; Filename: "{app}\tildeck.exe"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Tildeck"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\tildeck.exe"; Description: "{cm:LaunchProgram,Tildeck}"; Flags: nowait postinstall skipifsilent
