@@ -1,0 +1,296 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/mosh/ocb.dart';
+import 'package:tildeck/mosh/prediction.dart';
+import 'package:tildeck/mosh/screen.dart';
+import 'package:tildeck/mosh/start.dart';
+import 'package:tildeck/mosh/transport.dart';
+import 'package:tildeck/mosh/wire.dart';
+import 'package:xterm/xterm.dart';
+
+final _key = Uint8List.fromList(List.generate(16, (i) => i * 7));
+
+class _Server {
+  final _ocb = AesOcb(_key);
+  final _fragments = Fragments();
+  int _sequence = 0;
+
+  Uint8List _part(int field, List<int> content) => Uint8List.fromList([field << 3 | 2, content.length, ...content]);
+
+  List<Uint8List> say({
+    required int from,
+    required int to,
+    int ack = 0,
+    int throwaway = 0,
+    String text = '',
+    int version = 2,
+    int now = 0,
+    int? reply,
+    int? sequence,
+  }) => [
+    for (final part in _fragments.split(
+      Instruction(
+        oldNum: from,
+        newNum: to,
+        ackNum: ack,
+        throwawayNum: throwaway,
+        version: version,
+        diff: text.isEmpty ? Uint8List(0) : _part(1, _part(2, _part(4, utf8.encode(text)))),
+      ).encode(),
+    ))
+      Packet(
+        sequence: (sequence ?? _sequence++) | 1 << 63,
+        timestamp: now & 0xffff,
+        reply: reply,
+        payload: part,
+      ).seal(_ocb),
+  ];
+
+  Instruction hear(List<Uint8List> datagrams) {
+    Uint8List? message;
+    for (final datagram in datagrams) {
+      final nonce = Uint8List(12)..setRange(4, 12, datagram);
+      final plain = _ocb.open(nonce, Uint8List.sublistView(datagram, 8))!;
+      message = _heard.join(Uint8List.sublistView(plain, 4));
+    }
+    return Instruction.decode(message!);
+  }
+
+  final _heard = Fragments();
+}
+
+void main() {
+  late _Server server;
+  late List<HostState> states;
+  late MoshTransport client;
+
+  setUp(() {
+    server = _Server();
+    states = [];
+    client = MoshTransport(_key, now: 0, onState: states.add);
+  });
+
+  void deliver(List<Uint8List> datagrams, int now) {
+    for (final d in datagrams) {
+      client.receive(d, now);
+    }
+  }
+
+  KeysEvent keys(String text) => KeysEvent(utf8.encode(text));
+
+  group('sending', () {
+    test('keys that come together leave together, and are sent again until acknowledged', () {
+      client
+        ..add(keys('l'), 0)
+        ..add(keys('s'), 2);
+      expect(client.poll(2), isEmpty);
+      final first = server.hear(client.poll(8));
+      expect((first.oldNum, first.newNum), (0, 1));
+      expect(first.diff, encodeUserEvents([keys('ls')]));
+
+      expect(client.nextAt, 8 + 1000 + 100);
+      final again = server.hear(client.poll(client.nextAt));
+      expect((again.oldNum, again.newNum), (0, 1));
+      expect(again.diff, first.diff);
+
+      deliver(server.say(from: 0, to: 0, ack: 1), 1200);
+      client.add(keys('x'), 2000);
+      final next = server.hear(client.poll(client.nextAt));
+      expect((next.oldNum, next.newNum, next.throwawayNum), (1, 2, 1));
+      expect(next.diff, encodeUserEvents([keys('x')]));
+    });
+
+    test('a quiet session says something every three seconds', () {
+      expect(client.nextAt, 3000);
+      expect(client.poll(3000), hasLength(1));
+      expect(client.nextAt, 6000);
+    });
+
+    test('output is acknowledged within a tenth of a second', () {
+      client.poll(3000);
+      deliver(server.say(from: 0, to: 1, text: 'hi'), 3500);
+      expect(client.nextAt, 3600);
+      expect(server.hear(client.poll(3600)).ackNum, 1);
+      expect(client.nextAt, 6600);
+    });
+
+    test('the time a datagram waited here is not counted as the network', () {
+      deliver(server.say(from: 0, to: 0, now: 5000), 100);
+      final datagram = client.poll(3000).isEmpty ? null : 'sent';
+      expect(datagram, 'sent');
+      client.receive(server.say(from: 0, to: 0, reply: 3000).single, 3080);
+      expect(client.rtt, 80);
+    });
+
+    test('the end is told until it is acknowledged', () {
+      client.close(10);
+      expect(server.hear(client.poll(10)).newNum, shutdownState);
+      expect(client.closeAcknowledged, isFalse);
+      expect(server.hear(client.poll(client.nextAt)).newNum, shutdownState);
+      deliver(server.say(from: 0, to: 0, ack: shutdownState), 500);
+      expect(client.closeAcknowledged, isTrue);
+    });
+  });
+
+  group('receiving', () {
+    test('a damaged, foreign, or own datagram changes nothing', () {
+      final datagram = server.say(from: 0, to: 1, text: 'hi').single;
+      client
+        ..receive(Uint8List.fromList(datagram)..[20] ^= 1, 10)
+        ..receive(Uint8List(5), 10)
+        ..receive(client.poll(3000).single, 3000);
+      expect(client.heard, isFalse);
+      expect(states, isEmpty);
+      client.receive(datagram, 3001);
+      expect(utf8.decode(states.single.change.output), 'hi');
+    });
+
+    test('a state is taken once, and never after a newer one', () {
+      final first = server.say(from: 0, to: 1, text: 'one');
+      final second = server.say(from: 0, to: 2, text: 'two');
+      deliver(second, 1);
+      deliver(first, 2);
+      deliver(second, 3);
+      expect([for (final s in states) s.newNum], [2]);
+    });
+
+    test('a change from a state that is not here waits for one that is', () {
+      deliver(server.say(from: 4, to: 5, text: 'lost'), 1);
+      expect(states, isEmpty);
+      deliver(server.say(from: 0, to: 5, text: 'whole'), 2);
+      expect(states.single.newNum, 5);
+    });
+
+    test('another version of the protocol is told apart', () {
+      deliver(server.say(from: 0, to: 1, version: 3), 1);
+      expect(client.incompatible, isTrue);
+      expect(states, isEmpty);
+    });
+
+    test('a message in several datagrams, in any order', () {
+      final fragments = Fragments();
+      final message = Uint8List.fromList(List.generate(5000, (i) => i * 31 & 0xff));
+      final parts = Fragments().split(message);
+      expect(parts.length, 5);
+      for (final part in parts.reversed.take(4)) {
+        expect(fragments.join(part), isNull);
+      }
+      expect(fragments.join(parts.first), message);
+    });
+  });
+
+  group('the screen', () {
+    late Terminal terminal;
+    late MoshScreens screens;
+
+    setUp(() {
+      terminal = Terminal()..resize(20, 4);
+      screens = MoshScreens(terminal);
+    });
+
+    void change(int from, int to, String text, {int oldest = 0}) {
+      screens.before(from, oldestNeeded: oldest);
+      terminal.write(text);
+      screens.after(to);
+    }
+
+    List<String> rows() => [for (var y = 0; y < 4; y++) terminal.buffer.lines[y].getText().trimRight()];
+
+    test('a change from an older state than the one shown draws over that state', () {
+      change(0, 1, '\x1b[1;1Hfirst\x1b[2;1H\x1b[31mred');
+      change(1, 2, '\x1b[1;1H\x1b[0mXXXXX\x1b[3;1Hthird\x1b[?25l');
+      expect(rows(), ['XXXXX', 'red', 'third', '']);
+      change(1, 3, 'der');
+      expect(rows(), ['first', 'redder', '', '']);
+      expect(terminal.cursorVisibleMode, isTrue);
+      expect(terminal.buffer.lines[1].getForeground(5), terminal.buffer.lines[1].getForeground(0));
+    });
+
+    test('a change made for another window size does not end the session', () {
+      change(0, 1, '\x1b[1;1Hfirst line here');
+      terminal.resize(10, 3);
+      change(1, 2, '\x1b[2;1Hmore');
+      terminal.resize(30, 6);
+      change(1, 3, '\x1b[2;1Hagain');
+      expect(terminal.buffer.lines[1].getText().trimRight(), 'again');
+    });
+  });
+
+  group('typing ahead', () {
+    late Terminal terminal;
+    late TypingPredictor predictor;
+
+    setUp(() {
+      terminal = Terminal()..resize(30, 4);
+      terminal.write(r'$ ');
+      predictor = TypingPredictor(terminal);
+    });
+
+    String line() => terminal.buffer.currentLine.getText().trimRight();
+
+    void type(String text, int stateNum, {double rtt = 200}) => predictor
+      ..typed(text, stateNum: stateNum, rtt: rtt, now: 0)
+      ..draw();
+
+    void answer(String output, int echoAck, {double rtt = 200}) {
+      terminal.write(output);
+      predictor
+        ..answered(echoAck, rtt: rtt, now: 0)
+        ..draw();
+    }
+
+    test('starts once the server has echoed a character, and only when the network is slow', () {
+      type('l', 1);
+      expect(line(), r'$');
+      answer('l', 1);
+      type('s', 2);
+      expect(line(), r'$ ls');
+      type('\x7f', 3);
+      expect(line(), r'$ l');
+      expect(terminal.buffer.cursorX, 3);
+    });
+
+    test('a fast network shows only what the server draws', () {
+      type('l', 1, rtt: 5);
+      answer('l', 1, rtt: 5);
+      type('s', 2, rtt: 5);
+      expect(line(), r'$ l');
+    });
+
+    test('a password that is not echoed never shows', () {
+      type('l', 1);
+      answer('l', 1);
+      type('\r', 2);
+      answer('\r\nPassword:', 2);
+      type('s', 3);
+      type('e', 4);
+      expect(line(), 'Password:');
+      answer('', 4);
+      type('c', 5);
+      expect(line(), 'Password:');
+    });
+
+    test('typing over text is left to the server, and deleting stops at the prompt', () {
+      type('l', 1);
+      answer('l', 1);
+      terminal.write('\x1b[1;1H');
+      type('x', 2);
+      expect(line(), r'$ l');
+      answer('', 2);
+      type('\x7f', 3);
+      expect(line(), r'$ l');
+    });
+  });
+
+  test('the line that says where mosh-server waits', () {
+    const key = '4NeCCgvZFe2RnPgrcU1PQw';
+    final server = readMoshConnect('Welcome\r\n\r\nMOSH CONNECT 60001 $key\r\n\r\nmosh-server detached\r\n')!;
+    expect(server.port, 60001);
+    expect(base64.encode(server.key), '$key==');
+    expect(readMoshConnect('MOSH CONNECT 60001 short'), isNull);
+    expect(readMoshConnect('MOSH CONNECT 70000 $key'), isNull);
+    expect(readMoshConnect('mosh-server: command not found'), isNull);
+  });
+}
