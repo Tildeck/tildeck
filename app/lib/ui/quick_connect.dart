@@ -43,12 +43,12 @@ List<HostEntry> savedHostsLike(Vault vault, String typed) {
 
 PaletteItem? quickConnectItem(AppLocalizations t, Vault vault, String query, ValueChanged<QuickTarget> connect) {
   final target = QuickTarget.parse(query);
-  if (target == null || (target.mayBeSearch && savedHostAt(vault, target) != null)) return null;
+  if (target == null) return null;
   return PaletteItem(
     icon: Icons.bolt_rounded,
     title: t.connectTo(target.label),
     kind: target.telnet ? 'Telnet' : 'SSH',
-    afterMatches: target.mayBeSearch,
+    afterMatches: target.mayBeSearch && savedHostAt(vault, target) == null,
     run: () => connect(target),
   );
 }

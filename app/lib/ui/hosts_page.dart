@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -346,7 +347,11 @@ class _HostsPageState extends State<HostsPage> {
 
   void _searched() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    setState(() => _highlighted = 0);
+    final typed = _query.trim().toLowerCase();
+    final whole = _results().indexWhere(
+      (found) => found is HostEntry && (found.host.toLowerCase() == typed || found.name.toLowerCase() == typed),
+    );
+    setState(() => _highlighted = max(whole, 0));
   }
 
   KeyEventResult _onSearchKey(FocusNode _, KeyEvent event) {
