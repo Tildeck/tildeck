@@ -156,6 +156,46 @@ void main() {
     expect((await onDisk(tester, vault, password)).name, 'web');
   });
 
+  for (final desktop in [true, false]) {
+    final where = desktop ? 'desktop' : 'phone';
+    testWidgets('on the $where a value typed back after a failed save is what reaches the disk', (tester) async {
+      final password = testSecret();
+      final vault = (await tester.runAsync(() => newVault([sampleHost('web')], password: password)))!;
+      await tester.showHosts(vault, desktop: desktop);
+      final full = await fillDisk(tester, vault);
+      await openEditor(tester, 'web');
+      await tester.type('host', 'wrong.example.com');
+      if (!desktop) await tester.tapKey('saveHost');
+      await tester.pump(pause);
+      await tester.saved();
+      expect(byKey('saveFailure'), findsOneWidget);
+      await tester.type('host', 'web.example.com');
+      await tester.runAsync(full.delete);
+      await tester.tapKey('saveHost');
+      expect(byKey('host'), findsNothing);
+      expect(vault.entry<HostEntry>('web')!.host, 'web.example.com');
+      expect((await onDisk(tester, vault, password)).host, 'web.example.com');
+    });
+  }
+
+  testWidgets('leaving after a value was typed back on a full disk leaves nothing of the failed save', (tester) async {
+    final password = testSecret();
+    final vault = (await tester.runAsync(() => newVault([sampleHost('web')], password: password)))!;
+    await tester.showHosts(vault);
+    final full = await fillDisk(tester, vault);
+    await openEditor(tester, 'web');
+    await tester.type('host', 'wrong.example.com');
+    await tester.pump(pause);
+    await tester.saved();
+    await tester.type('host', 'web.example.com');
+    await tester.tapKey('closePanel');
+    await tester.tapKey('discardDraft');
+    expect((byKey('host').evaluate().isEmpty, vault.entry<HostEntry>('web')!.host), (true, 'web.example.com'));
+    await tester.runAsync(full.delete);
+    await tester.saved();
+    expect((await onDisk(tester, vault, password)).host, 'web.example.com');
+  });
+
   testWidgets('opening another host keeps the edits of the first', (tester) async {
     final vault = await tester.vaultWith([sampleHost('web'), sampleHost('db')]);
     await tester.showHosts(vault);

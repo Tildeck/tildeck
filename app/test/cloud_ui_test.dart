@@ -108,6 +108,49 @@ void main() {
     expect(byKey('cloudSave'), findsNothing);
   });
 
+  for (final discards in [false, true]) {
+    final then = discards ? 'and goes back when it is discarded' : 'and is saved on the next try';
+    testWidgets('a username of the group that could not be saved is still unsaved, $then', (tester) async {
+      const old = GroupEntry(id: 'group', name: 'Cloud', username: 'old');
+      final link = CloudLinkEntry(
+        id: 'link',
+        provider: CloudProvider.digitalOcean,
+        groupId: 'group',
+        hostIdSeed: 'seed',
+        credentials: {'token': testSecret()},
+        userFromGroup: true,
+      );
+      final password = testSecret();
+      final vault = (await tester.runAsync(() => newVault([old, link], password: password)))!;
+      CloudRefresher.use(CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now));
+      await tester.showHosts(vault);
+      await tester.tapAndWait('cloudSettings-link');
+      await tester.type('cloudGroupUsername', 'new');
+      await tester.tapAndWait('cloudSave');
+      final full = (await tester.runAsync(
+        () async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create(),
+      ))!;
+      await tester.tapAndWait('cloudSaveOnly');
+      await tester.tapAndWait('cloudSaveOnly');
+      expect(byKey('saveFailure'), findsOneWidget, reason: 'the second press did not save it either');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(byKey('discardDraft'), findsOneWidget);
+      await tester.tapAndWait(discards ? 'discardDraft' : 'keepEditing');
+      await tester.runAsync(full.delete);
+      if (!discards) await tester.tapAndWait('cloudSaveOnly');
+      expect(byKey('cloudSave'), findsNothing);
+      expect(vault.groups.single.username, discards ? 'old' : 'new');
+      await tester.runAsync(() async {
+        await vault.flush();
+        vault.lock();
+        await vault.load();
+        await vault.unlock(password);
+      });
+      expect(vault.groups.single.username, discards ? 'old' : 'new');
+    });
+  }
+
   testWidgets('AWS needs a region and a service, and a typed region counts', (tester) async {
     clouds.ec2['eu-west-1'] = [ec2Instance('i-1', name: 'api', publicIp: '203.0.113.9')];
     final vault = await open(tester, const []);

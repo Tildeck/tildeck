@@ -264,11 +264,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       !_unlinked && (super.hasUnsavedChanges || (widget.link != null && _changedGroup != null));
 
   @override
-  Future<bool> saveDraft() async {
-    final group = vault.status == VaultStatus.unlocked ? _changedGroup : null;
-    final saved = await Future.wait([if (group != null) reachesDisk(vault.put(group)), super.saveDraft()]);
-    return !saved.contains(false);
-  }
+  Iterable<VaultEntry> get savedAlongside => [?_changedGroup];
 
   @override
   void showInvalidFields() {
