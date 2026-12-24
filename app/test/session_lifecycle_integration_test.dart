@@ -101,6 +101,39 @@ List<MethodCall> recordBackground(WidgetTester tester) {
   return calls;
 }
 
+class TargetsConnector extends SshConnector {
+  TargetsConnector() : super(knownHosts: MemoryKnownHosts());
+
+  final targets = <ConnectionTarget>[];
+  var refusals = 0;
+
+  @override
+  Future<SSHClient> connect(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+    ConnectionLog? log,
+    bool askUser = true,
+  }) {
+    targets.add(target);
+    if (refusals > 0) {
+      refusals--;
+      throw const ConnectException(ConnectProblem.authFailed);
+    }
+    return super.connect(
+      target,
+      promptHostKey: promptHostKey,
+      askLogin: askLogin,
+      onClient: onClient,
+      onBanner: onBanner,
+      log: log,
+      askUser: askUser,
+    );
+  }
+}
+
 class Relay {
   Relay._(this._listening);
 
@@ -518,6 +551,56 @@ void main() {
       await shell.until(() => removed, 'the uploaded file to be removed');
       session.disconnect();
       browser.disconnect();
+      await shell.settle();
+    });
+
+    testWidgets('files of a host without a saved sign-in never ask for one that they would not use', (tester) async {
+      final (relay, _) = await relays(tester);
+      final password = env['TILDECK_TEST_SSH_PASSWORD']!, user = env['TILDECK_TEST_SSH_USER'] ?? 'tildeck';
+      final host = HostEntry(id: 'server', name: 'Server', host: '127.0.0.1', port: relay.ownPort, username: '');
+      final connector = TargetsConnector();
+      final shell = await Shell.start(tester, size: const Size(360, 740), connector: connector, hosts: [host]);
+      await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(autoReconnect: false)));
+      await shell.tap('hostMenu-server');
+      await shell.tap('hostFiles');
+      await shell.until(() => shell.shows('signInUsername'), 'the sign-in form');
+      await tester.enterText(shell.key('signInUsername'), user);
+      await tester.enterText(shell.key('askPassword'), password);
+      await shell.tap('signInConnect');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+
+      Future<void> dropAndReconnect() async {
+        relay.drop();
+        await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
+        await tester.tap(shell.key('filesReconnect'));
+      }
+
+      await dropAndReconnect();
+      await shell.until(() => !shell.shows('filesReconnect') || shell.shows('askPassword'), 'the files again');
+      expect(shell.shows('askPassword'), isFalse, reason: 'the sign-in that worked is used again');
+      await shell.until(() => connector.targets.length == 2 && browserIn(tester).store.connected, 'the connection');
+
+      connector.refusals = 1;
+      await dropAndReconnect();
+      await shell.until(() => connector.targets.length == 3 && shell.shows('filesReconnect'), 'the refusal to show');
+      await tester.tap(shell.key('filesReconnect'));
+      await shell.until(() => shell.shows('askPassword'), 'the sign-in form');
+      expect(shell.shows('signInUsername'), isFalse, reason: 'the files stay those of the user they were opened for');
+      expect(shell.shows('saveSignIn'), isFalse);
+      await tester.enterText(shell.key('askPassword'), '$password ');
+      await shell.tap('signInConnect');
+      await shell.until(() => connector.targets.length == 4, 'the typed password to be used');
+      expect((connector.targets.last.username, connector.targets.last.password), (user, '$password '));
+
+      await tester.runAsync(() => shell.vault.put(host.copyWith(username: user, password: () => password)));
+      await shell.until(() => shell.shows('filesReconnect'), 'the refusal of the wrong password');
+      await tester.tap(shell.key('filesReconnect'));
+      await shell.until(() => browserIn(tester).store.connected, 'the connection with what the host saves now');
+      expect((shell.shows('askPassword'), connector.targets.last.password), (false, password));
+      browserIn(tester).disconnect();
       await shell.settle();
     });
 

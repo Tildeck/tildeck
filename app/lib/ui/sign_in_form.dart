@@ -11,13 +11,18 @@ import 'key_passphrase_dialog.dart';
 import 'save_after_connecting.dart';
 import 'terminal_panel.dart' show connectProblemText;
 
-Future<ChosenSignIn?> askSignIn(BuildContext context, Vault vault, ConnectionTarget target, {String? refused}) =>
-    showDialog<ChosenSignIn>(
-      context: context,
-      builder: (_) => _SignInForm(vault: vault, target: target, refused: refused),
-    );
+Future<ChosenSignIn?> askSignIn(
+  BuildContext context,
+  Vault vault,
+  ConnectionTarget target, {
+  String? refused,
+  bool sameUser = false,
+}) => showDialog<ChosenSignIn>(
+  context: context,
+  builder: (_) => _SignInForm(vault: vault, target: target, refused: refused, sameUser: sameUser),
+);
 
-const _signInProblems = {
+const signInProblems = {
   ConnectProblem.authFailed,
   ConnectProblem.keyInvalid,
   ConnectProblem.keyPassphraseRequired,
@@ -25,29 +30,37 @@ const _signInProblems = {
 };
 
 bool canSignInAgain(TerminalSession session) =>
-    session.isSsh && _signInProblems.contains(session.problem) && session.target.hop(session.problemVia) != null;
+    session.isSsh && signInProblems.contains(session.problem) && session.target.hop(session.problemVia) != null;
 
-Future<ConnectionTarget?> signInAgain(BuildContext context, Vault vault, TerminalSession session) async {
-  final via = session.problemVia;
-  final hop = session.target.hop(via);
+Future<ConnectionTarget?> signInAgain(
+  BuildContext context,
+  Vault vault,
+  ConnectionTarget target, {
+  required ConnectProblem problem,
+  required String? via,
+  bool sameUser = false,
+}) async {
+  final hop = target.hop(via);
   if (hop == null) return null;
   final chosen = await askSignIn(
     context,
     vault,
     hop,
-    refused: connectProblemText(AppLocalizations.of(context), session.problem!),
+    refused: connectProblemText(AppLocalizations.of(context), problem),
+    sameUser: sameUser,
   );
-  return chosen == null ? null : signingInAs(session.target, chosen, via: via);
+  return chosen == null ? null : signingInAs(target, chosen, via: via);
 }
 
 enum _How { password, key, identity }
 
 class _SignInForm extends StatefulWidget {
-  const _SignInForm({required this.vault, required this.target, this.refused});
+  const _SignInForm({required this.vault, required this.target, required this.sameUser, this.refused});
 
   final Vault vault;
   final ConnectionTarget target;
   final String? refused;
+  final bool sameUser;
 
   @override
   State<_SignInForm> createState() => _SignInFormState();
@@ -56,10 +69,13 @@ class _SignInForm extends StatefulWidget {
 class _SignInFormState extends State<_SignInForm> {
   Vault get _vault => widget.vault;
   late final _keys = _vault.keys;
-  late final _identities = _vault.identities;
+  late final _identities = [
+    for (final identity in _vault.identities)
+      if (!widget.sameUser || identity.username == widget.target.username) identity,
+  ];
   late final _username = TextEditingController(text: widget.target.username);
   final _password = TextEditingController();
-  late final _asksUsername = widget.refused != null || widget.target.username.isEmpty;
+  late final _asksUsername = !widget.sameUser && (widget.refused != null || widget.target.username.isEmpty);
   late final _asksHow = widget.refused != null || (widget.target.password == null && widget.target.privateKey == null);
   var _how = _How.password;
   late String? _keyId = _keys.firstOrNull?.id;
@@ -158,7 +174,7 @@ class _SignInFormState extends State<_SignInForm> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final saved = _saved(_username.text.trim());
+    final saved = widget.sameUser ? null : _saved(_username.text.trim());
     return AlertDialog(
       title: Text(t.signInTo),
       content: SizedBox(

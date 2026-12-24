@@ -9,11 +9,12 @@ import '../vault/vault.dart';
 import 'key_editor.dart' show busyLabel;
 
 Future<String?> keyPassphraseFor(BuildContext context, Vault vault, KeyEntry key) async {
-  final known = KeyPassphrases.of(vault)[key];
-  if (known != null) return known;
-  if (!privateKeyIsProtected(key.privateKey)) return '';
-  return askKeyPassphrase(context, vault, key);
+  final known = knownKeyPassphrase(vault, key);
+  return known ?? await askKeyPassphrase(context, vault, key);
 }
+
+String? knownKeyPassphrase(Vault vault, KeyEntry key) =>
+    KeyPassphrases.of(vault)[key] ?? (privateKeyIsProtected(key.privateKey) ? null : '');
 
 Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key, {bool save = false}) =>
     showDialog<String>(

@@ -27,23 +27,24 @@ Future<ConnectionTarget?> connectionTargetFor(
   ConnectionProtocol? protocol,
   KeyEntry? unsavedKey,
   StartupSnippet startup = StartupSnippet.askForValues,
+  bool asks = true,
 }) async {
   if (vault.status != VaultStatus.unlocked) return null;
   final chosen = (protocol ?? host.opensWith) == ConnectionProtocol.telnet ? host.overTelnet : host;
   final route = JumpRoute.of(vault, chosen);
   final broken = _brokenReference(vault, chosen, route);
   if (broken != null) {
-    await _explain(context, vault, broken);
+    if (asks) await _explain(context, vault, broken);
     return null;
   }
   ConnectionTarget? jump;
   for (final hop in route.nearestFirst.reversed) {
     if (!context.mounted) return null;
-    jump = await _targetFor(context, vault, hop, jump, asHop: true);
+    jump = await _targetFor(context, vault, hop, jump, asHop: true, asks: asks);
     if (jump == null) return null;
   }
   if (!context.mounted) return null;
-  final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey);
+  final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey, asks: asks);
   if (target == null || !chosen.isSsh || startup == StartupSnippet.none) return target;
   final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
   if (snippet == null || !context.mounted) return snippet == null ? target : null;
@@ -106,6 +107,7 @@ Future<ConnectionTarget?> _targetFor(
   HostEntry host,
   ConnectionTarget? jump, {
   bool asHop = false,
+  required bool asks,
   KeyEntry? unsavedKey,
 }) async {
   final saved = vault.entry<HostEntry>(host.id) != null;
@@ -129,7 +131,11 @@ Future<ConnectionTarget?> _targetFor(
   final address = withInheritedAddress(vault, host);
   final signIn = SignIn.of(vault, host);
   final key = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
-  final passphrase = key == null ? null : await keyPassphraseFor(context, vault, key);
+  final passphrase = key == null
+      ? null
+      : asks
+      ? await keyPassphraseFor(context, vault, key)
+      : knownKeyPassphrase(vault, key);
   if (!context.mounted || key != null && passphrase == null) return null;
   final passphrases = KeyPassphrases.of(vault);
   final target = ConnectionTarget(
@@ -166,6 +172,7 @@ Future<ConnectionTarget?> _targetFor(
     );
   }
   if (target.username.isNotEmpty && (target.password != null || key != null)) return target;
+  if (!asks) return null;
   final chosen = await askSignIn(context, vault, target);
   return chosen == null ? null : signingInAs(target, chosen);
 }

@@ -634,13 +634,16 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<ConnectionTarget?> _savedTarget(TerminalSession session) async {
     final host = widget.vault.entry<HostEntry>(session.target.hostId);
     if (host == null) {
-      return canSignInAgain(session) ? signInAgain(context, widget.vault, session) : session.target;
+      return canSignInAgain(session) ? _signInAgain(session) : session.target;
     }
     final fresh = await _targetOf(host, protocol: session.target.protocol, startup: StartupSnippet.onlyWithoutValues);
     return fresh != null && fresh.protocol == ConnectionProtocol.ssh && startupAsksForValues(widget.vault, host)
         ? fresh.withStartupCommand(session.target.startupCommand)
         : fresh;
   }
+
+  Future<ConnectionTarget?> _signInAgain(TerminalSession session) =>
+      signInAgain(context, widget.vault, session.target, problem: session.problem!, via: session.problemVia);
 
   Future<void> _reconnect(SessionTab tab) async {
     switch (tab) {
@@ -682,18 +685,49 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
 
-  OpenConnection _connectFiles(HostEntry host) {
-    ConnectionTarget? opened;
+  OpenConnection _connectFiles(HostEntry host) => _keptOnItsServer(
+    ({required asks}) => !mounted
+        ? Future.value()
+        : connectionTargetFor(
+            context,
+            widget.vault,
+            widget.vault.entry<HostEntry>(host.id) ?? host,
+            protocol: ConnectionProtocol.ssh,
+            startup: StartupSnippet.none,
+            asks: asks,
+          ),
+  );
+
+  OpenConnection _keptOnItsServer(
+    Future<ConnectionTarget?> Function({required bool asks}) latest, {
+    ConnectionTarget? opened,
+  }) {
+    ConnectException? refusal;
     return (opening, {required attended}) async {
-      final asksAnew = mounted && widget.vault.isUnlocked && (attended || opened == null);
-      final latest = asksAnew
-          ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
-          : opened;
-      if (latest == null) throw const FileProblemException(FileProblem.disconnected);
-      final target = _onTheServerOf(opened ?? latest, latest);
-      final client = await _connect(target, onClient: opening);
-      opened = target;
-      return client;
+      final bound = opened;
+      final saved = await latest(asks: bound == null);
+      final target = bound == null || (saved?.reachesSameServer(bound) ?? false)
+          ? saved
+          : refusal != null && attended && mounted && widget.vault.isUnlocked
+          ? await signInAgain(
+              context,
+              widget.vault,
+              bound,
+              problem: refusal!.problem,
+              via: refusal!.via,
+              sameUser: true,
+            )
+          : bound;
+      if (target == null) throw const FileProblemException(FileProblem.disconnected);
+      refusal = null;
+      try {
+        final client = await _connect(target, onClient: opening);
+        opened = target;
+        return client;
+      } on ConnectException catch (e) {
+        if (signInProblems.contains(e.problem) && target.hop(e.via) != null) refusal = e;
+        rethrow;
+      }
     };
   }
 
@@ -710,7 +744,7 @@ class _SessionsPageState extends State<SessionsPage> {
   FileBrowser _browserOf(TerminalSession session) {
     final opened = session.target;
     return filesOver(
-      (opening, {required attended}) => _connect(_onTheServerOf(opened, session.target), onClient: opening),
+      _keptOnItsServer(({required asks}) async => session.target, opened: opened),
       shared: () => _sftpOf(session, opened),
       autoReconnect: _reconnectsFiles,
     );
@@ -1179,7 +1213,7 @@ class _SessionsPageState extends State<SessionsPage> {
         showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
         notice: SaveOffer(vault: widget.vault, session: session),
         onReconnect: () => _reconnect(tab),
-        onSignInAgain: () => _reconnectTo(tab, signInAgain(context, widget.vault, session)),
+        onSignInAgain: () => _reconnectTo(tab, _signInAgain(session)),
         onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
         onPlainSsh: () {
           tab.withoutMosh = true;
