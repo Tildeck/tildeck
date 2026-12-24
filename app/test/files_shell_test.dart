@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -114,5 +116,36 @@ void main() {
     await settle(tester);
     expect(transfer.state, TransferState.done);
     expect(server.textOf('/home/deploy/a.txt'), 'a');
+  });
+
+  testWidgets('closing the app asks about unsaved text, and leaves no partial files behind', (tester) async {
+    final center = TransferCenter.instance;
+    addTearDown(center.clearEnded);
+    final server = FakeServer()
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 1;
+    final here = FakeLocalStore({'/me/a.txt': 'a' * 4000});
+    await openFilesBesideTerminal(tester);
+    final transfer = center.copy([here.entries['/me/a.txt']!], from: here, to: server, folder: '/home/deploy').single;
+    await settle(tester);
+    center.pause(transfer);
+    await settle(tester);
+    expect(server.namesIn('/home/deploy').single, endsWith('.part'));
+
+    final browser = tester.widget<FilesPage>(find.byType(FilesPage)).browser..editing = 'app.conf';
+    final asked = tester.binding.handleRequestAppExit();
+    await settle(tester);
+    expect(find.textContaining('app.conf'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await settle(tester);
+    expect(await asked, AppExitResponse.cancel);
+    expect(server.namesIn('/home/deploy'), hasLength(1), reason: 'nothing was given up');
+
+    browser.editing = null;
+    final leaving = tester.binding.handleRequestAppExit();
+    await settle(tester);
+    await tap(tester, 'confirmClose');
+    expect(await leaving, AppExitResponse.exit);
+    expect(server.namesIn('/home/deploy'), isEmpty);
   });
 }

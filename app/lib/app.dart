@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'cloud/cloud_refresher.dart';
+import 'files/transfers.dart';
+import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
 import 'platform/biometric.dart';
 import 'platform/open_link.dart';
@@ -113,6 +115,9 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault,
     widget.biometricPlatform ?? (widget.vault == null ? BiometricPlatform.device : null),
   );
+  late final UnfinishedDownloads? _unfinished = widget.vault == null
+      ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
+      : null;
   late final VaultKnownHosts _knownHosts = VaultKnownHosts(_vault);
   late final SshConnector _connector = widget.connector ?? SshConnector(knownHosts: _knownHosts);
   late final Future<CommonPasswords> _commonPasswords = widget.commonPasswords != null
@@ -133,6 +138,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _settings.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
     _startUpdates();
+    _unfinished?.start().ignore();
   }
 
   Future<void> _startUpdates() async {
@@ -181,6 +187,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
     _engine.dispose();
+    _unfinished?.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }

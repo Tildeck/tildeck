@@ -40,6 +40,7 @@ import 'connections_page.dart';
 import 'desktop_sidebar.dart';
 import 'drop_files.dart';
 import 'edit_failed_host.dart';
+import 'file_dialogs.dart';
 import 'files_page.dart';
 import 'history_page.dart';
 import 'host_key_dialog.dart';
@@ -299,14 +300,31 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<AppExitResponse> _exitRequested() async {
     final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
     final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
+    final unsaved = {
+      for (final tab in _tabs.whereType<FilesTab>())
+        for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
+    };
     final t = AppLocalizations.of(context);
-    final sure = count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
+    final sure = unsaved.isNotEmpty
+        ? await _confirmDiscard(unsaved)
+        : count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
     await _commands.save();
+    await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([
       for (final tab in _terminals) tab.session.endMosh(),
     ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
     return AppExitResponse.exit;
+  }
+
+  Future<bool> _confirmDiscard(Set<String> names) async {
+    if (_confirming) return false;
+    _confirming = true;
+    try {
+      return await confirmDiscard(context, names.join(', '));
+    } finally {
+      _confirming = false;
+    }
   }
 
   List<TransferConnection> _transferringBesides(Iterable<SessionTab> tabs) {
