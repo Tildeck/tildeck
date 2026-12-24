@@ -453,6 +453,20 @@ class FlutterPtyBindings {
   late final _pty_getpid =
       _pty_getpidPtr.asFunction<int Function(ffi.Pointer<PtyHandle>)>();
 
+  void pty_release(
+    ffi.Pointer<PtyHandle> handle,
+  ) {
+    return _pty_release(
+      handle,
+    );
+  }
+
+  late final _pty_releasePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<PtyHandle>)>>(
+          'pty_release');
+  late final _pty_release =
+      _pty_releasePtr.asFunction<void Function(ffi.Pointer<PtyHandle>)>();
+
   ffi.Pointer<ffi.Char> pty_error() {
     return _pty_error();
   }

@@ -162,7 +162,26 @@ typedef struct PtyHandle
 
     HANDLE readAck;
 
+    LONG owners;
+
 } PtyHandle;
+
+static const LONG caller_and_exit_thread = 2;
+
+FFI_PLUGIN_EXPORT void pty_release(PtyHandle *handle)
+{
+    if (InterlockedDecrement(&handle->owners) > 0)
+    {
+        return;
+    }
+
+    if (handle->readAck != NULL)
+    {
+        CloseHandle(handle->readAck);
+    }
+
+    free(handle);
+}
 
 typedef struct ReadLoopOptions
 {
@@ -299,6 +318,8 @@ static DWORD WINAPI wait_exit_thread(LPVOID arg)
     CloseHandle(closing);
     CloseHandle(options->reader);
     CloseHandle(options->process);
+
+    pty_release(pty);
 
     free(options);
 
@@ -461,6 +482,7 @@ FFI_PLUGIN_EXPORT PtyHandle *pty_create(PtyOptions *options)
     pty->inputWriteSide = inputWriteSide;
     pty->hPty = hPty;
     pty->dwProcessId = processInfo.dwProcessId;
+    pty->owners = caller_and_exit_thread;
     InitializeSRWLock(&pty->inputLock);
     InitializeSRWLock(&pty->consoleLock);
 

@@ -5,6 +5,7 @@ import '../ssh/known_hosts_file.dart';
 import '../ssh/private_keys.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
+import 'host_settings.dart';
 import 'imported_host.dart';
 import 'models.dart';
 import 'vault.dart';
@@ -25,14 +26,26 @@ class ImportResult {
 
 String _userOf(ImportedHost host, String defaultUser) => host.user ?? (host.telnet ? '' : defaultUser);
 
-HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) => vault.hosts
-    .where(
-      (h) =>
-          h.host.toLowerCase() == host.address.toLowerCase() &&
-          h.port == host.portOrUsual &&
-          h.username == _userOf(host, defaultUser),
-    )
-    .firstOrNull;
+HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) {
+  final imported = withInheritedAddress(
+    vault,
+    HostEntry(
+      id: '',
+      name: host.alias,
+      host: host.address,
+      port: host.portOrUsual,
+      ownPort: host.port != null,
+      username: _userOf(host, defaultUser),
+      group: host.group,
+      protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
+    ),
+  );
+  return vault.hosts.where((saved) {
+    if (saved.protocol != imported.protocol || saved.host.toLowerCase() != imported.host.toLowerCase()) return false;
+    final h = withInheritedAddress(vault, saved);
+    return h.port == imported.port && h.username == imported.username;
+  }).firstOrNull;
+}
 
 List<ServerKey> newServerKeys(Vault vault, ImportFound found) {
   final file = found.knownHosts;
@@ -206,6 +219,7 @@ class _Import {
       identityFiles: known?.identityFiles ?? const [],
       jumps: known?.jumps ?? const [],
       proxy: known?.proxy,
+      group: known?.group ?? '',
     );
     final sameAsKnown =
         known != null &&
@@ -217,13 +231,9 @@ class _Import {
     final saved =
         savedHostLike(vault, described, defaultUser) ??
         vault.hosts
-            .where(
-              (h) =>
-                  known == null &&
-                  h.name == name &&
-                  (user == null || h.username == user) &&
-                  (port == null || h.port == port),
-            )
+            .where((h) => known == null && h.isSsh && h.name == name)
+            .map((h) => withInheritedAddress(vault, h))
+            .where((h) => (user == null || h.username == user) && (port == null || h.port == port))
             .firstOrNull;
     if (saved != null) return saved.id;
     final alias = sameAsKnown ? name : hop;
@@ -239,6 +249,7 @@ class _Import {
         identityFiles: described.identityFiles,
         jumps: described.jumps,
         proxy: described.proxy,
+        group: described.group,
       ),
     );
     result.jumpHosts.add(alias);

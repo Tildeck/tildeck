@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show max, min;
 
+import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart';
 
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
@@ -649,7 +650,7 @@ class TransferCenter extends ChangeNotifier {
     }
 
     await _write(t, job, draft);
-    while (!await _isWhole(t, job)) {
+    while (!await _isWhole(t, job, draft)) {
       final again = job.repeated;
       job
         ..repeated = !again
@@ -681,7 +682,7 @@ class TransferCenter extends ChangeNotifier {
     _checkStopped(t);
   }
 
-  static Future<bool> _isWhole(Transfer t, _Job job) async {
+  Future<bool> _isWhole(Transfer t, _Job job, Draft draft) async {
     final before = job.source;
     final now = await t.from.info(before.path);
     final expected = before.size ?? 0;
@@ -691,9 +692,29 @@ class TransferCenter extends ChangeNotifier {
       if (job.offset < size) throw const FileProblemException(FileProblem.failed);
       return true;
     }
-    final onlyGrew = size > expected && job.offset >= expected;
+    final onlyGrew = size > expected && job.offset >= expected && await _startsWithCopy(t, job, draft);
+    _checkStopped(t);
     job.source = now;
     return onlyGrew;
+  }
+
+  Future<bool> _startsWithCopy(Transfer t, _Job job, Draft draft) async {
+    final [source, copy] = await Future.wait([
+      _checksum(t.from.read(job.source.path), job.offset, t._stop),
+      _checksum(t.to.read(draft.path), job.offset, t._stop),
+    ]);
+    return source != null && source == copy;
+  }
+
+  static Future<int?> _checksum(Stream<Uint8List> data, int length, StopSignal stop) async {
+    var sum = 0, left = length;
+    await for (final chunk in data) {
+      final part = chunk.length <= left ? chunk : Uint8List.sublistView(chunk, 0, left);
+      sum = getCrc32(part, sum);
+      left -= part.length;
+      if (left == 0 || stop.asked) break;
+    }
+    return left == 0 ? sum : null;
   }
 
   Future<String?> _commit(Transfer t, _Job job, Draft draft) async {

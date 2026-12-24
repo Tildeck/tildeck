@@ -83,45 +83,39 @@ class Pty {
       }
     }
 
-    // build argv
-    final argv = calloc<Pointer<Utf8>>(arguments.length + 2);
-    argv.elementAt(0).value = executable.toNativeUtf8();
-    for (var i = 0; i < arguments.length; i++) {
-      argv.elementAt(i + 1).value = arguments[i].toNativeUtf8();
-    }
-    argv.elementAt(arguments.length + 1).value = nullptr;
+    final handle = using((arena) {
+      Pointer<Pointer<Utf8>> strings(List<String> values) {
+        final list = arena<Pointer<Utf8>>(values.length + 1);
+        for (var i = 0; i < values.length; i++) {
+          list[i] = values[i].toNativeUtf8(allocator: arena);
+        }
+        list[values.length] = nullptr;
+        return list;
+      }
 
-    //build env
-    final envp = calloc<Pointer<Utf8>>(effectiveEnv.length + 1);
-    for (var i = 0; i < effectiveEnv.length; i++) {
-      final entry = effectiveEnv.entries.elementAt(i);
-      envp.elementAt(i).value = '${entry.key}=${entry.value}'.toNativeUtf8();
-    }
-    envp.elementAt(effectiveEnv.length).value = nullptr;
+      final options = arena<PtyOptions>();
+      options.ref.rows = rows;
+      options.ref.cols = columns;
+      options.ref.executable = executable.toNativeUtf8(allocator: arena).cast();
+      options.ref.arguments = strings([executable, ...arguments]).cast();
+      options.ref.environment = strings([
+        for (final entry in effectiveEnv.entries) '${entry.key}=${entry.value}',
+      ]).cast();
+      options.ref.stdout_port = _stdoutPort.sendPort.nativePort;
+      options.ref.exit_port = _exitPort.sendPort.nativePort;
+      options.ref.ackRead = ackRead;
+      options.ref.working_directory = workingDirectory == null
+          ? nullptr
+          : workingDirectory.toNativeUtf8(allocator: arena).cast();
+      return _bindings.pty_create(options);
+    });
 
-    final options = calloc<PtyOptions>();
-    options.ref.rows = rows;
-    options.ref.cols = columns;
-    options.ref.executable = executable.toNativeUtf8().cast();
-    options.ref.arguments = argv.cast();
-    options.ref.environment = envp.cast();
-    options.ref.stdout_port = _stdoutPort.sendPort.nativePort;
-    options.ref.exit_port = _exitPort.sendPort.nativePort;
-    options.ref.ackRead = ackRead;
-
-    if (workingDirectory != null) {
-      options.ref.working_directory = workingDirectory.toNativeUtf8().cast();
-    } else {
-      options.ref.working_directory = nullptr;
-    }
-
-    _handle = _bindings.pty_create(options);
-
-    calloc.free(options);
-
-    if (_handle == nullptr) {
+    if (handle == nullptr) {
       throw StateError('Failed to create PTY: ${_getPtyError()}');
     }
+
+    _handle = handle;
+    pid = _bindings.pty_getpid(handle);
 
     _exitPort.first.then(_onExitCode);
   }
@@ -132,7 +126,7 @@ class Pty {
 
   final _exitCodeCompleter = Completer<int>();
 
-  late final Pointer<PtyHandle> _handle;
+  Pointer<PtyHandle>? _handle;
 
   /// The output stream from the pseudo-terminal. Note that pseudo-terminals
   /// do not distinguish between stdout and stderr.
@@ -167,19 +161,22 @@ class Pty {
   Future<int> get exitCode => _exitCodeCompleter.future;
 
   /// The process id of the process running in the pseudo-terminal.
-  int get pid => _bindings.pty_getpid(_handle);
+  late final int pid;
 
   /// Write data to the pseudo-terminal.
   void write(Uint8List data) {
+    final handle = _handle;
+    if (handle == null) return;
     final buf = malloc<Int8>(data.length);
     buf.asTypedList(data.length).setAll(0, data);
-    _bindings.pty_write(_handle, buf.cast(), data.length);
+    _bindings.pty_write(handle, buf.cast(), data.length);
     malloc.free(buf);
   }
 
   /// Resize the pseudo-terminal.
   void resize(int rows, int cols) {
-    _bindings.pty_resize(_handle, rows, cols);
+    final handle = _handle;
+    if (handle != null) _bindings.pty_resize(handle, rows, cols);
   }
 
   /// Kill the process running in the pseudo-terminal.
@@ -188,17 +185,20 @@ class Pty {
   /// Linux and OS X. The default signal is [ProcessSignal.sigterm]
   /// which will normally terminate the process.
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
-    return Process.killPid(pid, signal);
+    return _handle != null && Process.killPid(pid, signal);
   }
 
   /// indicates that a data chunk has been processed.
   /// This is needed when ackRead is set to true as the pty will wait for this signal to happen
   /// before any additional data is sent.
   void ackRead() {
-    _bindings.pty_ack_read(_handle);
+    final handle = _handle;
+    if (handle != null) _bindings.pty_ack_read(handle);
   }
 
   void _onExitCode(dynamic exitCode) {
+    if (Platform.isWindows) _bindings.pty_release(_handle!);
+    _handle = null;
     _stdoutPort.close();
     _exitPort.close();
     _exitCodeCompleter.complete(exitCode);

@@ -180,11 +180,13 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
           missing: _portIsValid ? t.envInvalid : t.portMissing,
           leading: [
             if (vault.entry<GroupEntry>(entryId)?.hasSettings ?? false)
-              TextButton(
-                key: const ValueKey('clearGroup'),
-                style: TextButton.styleFrom(foregroundColor: c.danger),
-                onPressed: _clear,
-                child: Text(t.clearGroupSettings),
+              Flexible(
+                child: TextButton(
+                  key: const ValueKey('clearGroup'),
+                  style: TextButton.styleFrom(foregroundColor: c.danger),
+                  onPressed: _clear,
+                  child: Text(t.clearGroupSettings, overflow: TextOverflow.ellipsis),
+                ),
               ),
           ],
         ),

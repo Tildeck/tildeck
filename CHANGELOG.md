@@ -180,6 +180,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Undo in the host and group editors takes back only what was typed there, and no longer what another device changed meanwhile.
+- When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved.
+- On servers that cannot replace a file in one step, a save or an upload that fails puts the old file back instead of losing it.
+- A file that is replaced by a larger one while it is copied is copied again; one that only grew, such as a log, is still done.
+- An import counts a host as already saved only when the protocol also matches, and with the port and username that it takes from its group.
+- On Windows, a closed local terminal frees the memory it used.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it, and a startup command does not run any more.
 - A session that drops while the vault is locked reconnects to a server whose key is already trusted; an unknown server waits for the unlock, and a changed key is still refused. The history gets its end times after the unlock.
 - A command sent to several hosts no longer runs again when its session reconnects; the host's own startup snippet still does.

@@ -379,12 +379,30 @@ class SftpStore extends FileStore {
       } on SftpStatusError catch (e) {
         if (e.code != SftpStatusCode.noSuchFile) rethrow;
       }
-    } else if (!(await sftp.handshake).extensions.containsKey('posix-rename@openssh.com')) {
-      await sftp.remove(draft.target).catchError((Object _) {});
+    } else if ((await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {
+      await _swap(sftp, draft);
+      return draft.target;
     }
     await sftp.rename(draft.path, draft.target);
     return draft.target;
   });
+
+  static Future<void> _swap(SftpClient sftp, Draft draft) async {
+    final original = joinRemote(parentOf(draft.target), draftName());
+    try {
+      await sftp.rename(draft.target, original);
+    } on SftpStatusError catch (e) {
+      if (e.code != SftpStatusCode.noSuchFile) rethrow;
+      return sftp.rename(draft.path, draft.target);
+    }
+    try {
+      await sftp.rename(draft.path, draft.target);
+    } catch (_) {
+      await sftp.rename(original, draft.target);
+      rethrow;
+    }
+    await sftp.remove(original).catchError((Object _) {});
+  }
 
   @override
   Future<void> discard(Draft draft) async {
