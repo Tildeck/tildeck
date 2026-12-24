@@ -59,4 +59,48 @@ void main() {
     expect(merge.add.map((entry) => entry.id), ['db-phone'], reason: 'the user edited it');
     expect((merge.add.single as HostEntry).cloud?.linkId, 'link-pc');
   });
+  group('a group named like one of the account', () {
+    const theirs = [
+      GroupEntry(id: 'theirs', name: 'Production', username: 'admin'),
+      GroupEntry(id: 'theirs-web', name: 'Production/Web', port: 2222),
+      HostEntry(id: 'their-host', name: 'web', group: 'Production/Web', host: 'web.test', username: ''),
+    ];
+
+    EntryMerge merged(List<VaultEntry> mine) =>
+        mergeEntries(mine: mine, theirs: theirs, taken: {for (final entry in theirs) entry.id}, newId: () => 'new');
+
+    test('is brought beside it when its details differ, with its groups and hosts', () {
+      final merge = merged(const [
+        GroupEntry(id: 'mine', name: 'Production', username: 'deploy', password: 'p'),
+        GroupEntry(id: 'mine-web', name: 'Production/Web', port: 2222),
+        HostEntry(id: 'host', name: 'web', group: 'Production/Web', host: 'web.test', username: ''),
+        HostEntry(id: 'other', name: 'db', group: 'Data', host: 'db.test', username: ''),
+      ]);
+      expect(merge.already, 0);
+      expect(
+        [
+          for (final e in merge.add)
+            if (e is GroupEntry) (e.name, e.username, e.port),
+        ],
+        [('Production (2)', 'deploy', null), ('Production (2)/Web', null, 2222)],
+      );
+      expect(
+        [
+          for (final e in merge.add)
+            if (e is HostEntry) e.group,
+        ],
+        ['Production (2)/Web', 'Data'],
+      );
+    });
+
+    test('is the same one when its details are the same, or when it has none', () {
+      final same = merged(const [
+        GroupEntry(id: 'mine', name: ' Production', username: 'admin'),
+        GroupEntry(id: 'mine-web', name: 'Production/Web'),
+        HostEntry(id: 'host', name: 'db', group: 'Production/Web', host: 'db.test', username: ''),
+      ]);
+      expect(same.already, 2);
+      expect((same.add.single as HostEntry).group, 'Production/Web');
+    });
+  });
 }
