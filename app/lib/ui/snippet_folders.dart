@@ -11,12 +11,13 @@ List<String> snippetFolderNames(Vault vault) => {
   for (final snippet in vault.snippets) snippet.folder,
 }.where((name) => name.isNotEmpty).toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
-Future<void> moveSnippets(Vault vault, Iterable<SnippetEntry> snippets, String folder) async {
-  await vault.putAll([
+Future<TakeBack> moveSnippets(Vault vault, Iterable<SnippetEntry> snippets, String folder) => changeForNow(
+  vault,
+  entries: [
     for (final snippet in latestOf(vault, snippets))
       if (snippet.folder != folder) snippet.copyWith(folder: folder),
-  ]);
-}
+  ],
+);
 
 Future<void> addSnippetFolder(BuildContext context, Vault vault) async {
   final t = AppLocalizations.of(context);

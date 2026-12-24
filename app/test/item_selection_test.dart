@@ -187,6 +187,9 @@ void main() {
         await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'snippet-Disk');
         await tester.dragWithMouse('snippet-Disk', 'snippetFolder-Nginx');
         expect(vault.snippets.map((snippet) => snippet.folder), everyElement('Nginx'));
+        await tester.tap(find.text('Undo'));
+        await tester.saved();
+        expect(vault.entry<SnippetEntry>('c')!.folder, '');
         final drag = await tester.startGesture(
           tester.getCenter(byKey('snippet-Restart')),
           kind: PointerDeviceKind.mouse,
@@ -248,6 +251,25 @@ void main() {
     await tester.tap(byKey('host-a'));
     await tester.pumpAndSettle();
     expect(opened.single.hostId, 'a');
+  });
+
+  testWidgets('with that setting, Enter on a host connects to it, and Delete after a click deletes it', (tester) async {
+    final vault = await tester.vaultWith([
+      sampleHost('a'),
+      sampleHost('b'),
+      const PreferencesEntry(connectOnDoubleClick: true),
+    ]);
+    final opened = await tester.showHosts(vault);
+    Focus.of(tester.element(find.descendant(of: byKey('host-b'), matching: find.byType(Text)).first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(opened.map((target) => target.hostId), ['b']);
+    await tester.type('hostSearch', 'a');
+    await tester.tapKey('host-a');
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.saved();
+    expect(vault.hosts.map((host) => host.id), ['b']);
   });
 
   testWidgets('several selected hosts are opened side by side', (tester) async {

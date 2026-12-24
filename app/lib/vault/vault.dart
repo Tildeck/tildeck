@@ -778,16 +778,22 @@ class Vault extends ChangeNotifier {
     }
   }
 
-  final _unfinished = <String, StoredRecord>{};
+  final _unfinished = <String, ({StoredRecord draft, StoredRecord? changes})>{};
 
-  void keepUnfinished(VaultEntry draft) => _unfinished[draft.id] = _sealEntry(draft, 1);
+  void keepUnfinished(VaultEntry draft) =>
+      _unfinished[draft.id] = (draft: _sealEntry(draft, 1), changes: _records[draft.id]);
 
   void forgetUnfinished(String id) => _unfinished.remove(id);
 
-  Iterable<E> unfinished<E extends VaultEntry>() => [
+  Iterable<({E draft, E? changes})> unfinished<E extends VaultEntry>() => [
     if (status == VaultStatus.unlocked)
-      for (final record in _unfinished.values) _entryOf(record.id, _decrypt(record)),
-  ].whereType<E>();
+      for (final kept in _unfinished.values)
+        if ((_opened(kept.draft), _opened(kept.changes)) case (final E draft, final before))
+          (draft: draft, changes: before is E ? before : null),
+  ];
+
+  VaultEntry? _opened(StoredRecord? record) =>
+      record == null || record.deleted ? null : _entryOf(record.id, _decrypt(record));
 
   String get _now => _clock().toUtc().toIso8601String();
 

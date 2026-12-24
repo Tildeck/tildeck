@@ -1183,6 +1183,25 @@
       }
     }
   },
+  "snippetsMoved": "{count, plural, =1{1 snippet moved to {folder}} other{{count} snippets moved to {folder}}}",
+  "@snippetsMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "snippetsMovedOut": "{count, plural, =1{1 snippet taken out of its folder} other{{count} snippets taken out of their folders}}",
+  "@snippetsMovedOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
   "@snippetFolderDeleted": {
     "placeholders": {
@@ -2264,7 +2283,6 @@
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
   "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
   "importPasswordLeftOut": "The saved password is not imported, because this program stores it almost in the open. It is asked for when you connect.",
-  "importSameName": "Another file you dropped has a host with this name. Import this file on its own to add it.",
   "importTunnel": "This port forwarding could not be read.",
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",

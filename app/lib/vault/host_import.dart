@@ -124,6 +124,7 @@ class _Import {
   final entries = <VaultEntry>[];
   final result = ImportResult();
   final _added = DateTime.now();
+  final _keyFiles = <String, String?>{};
   final _keyIds = <String, String?>{};
   final _hostIds = <String, String>{};
 
@@ -131,7 +132,10 @@ class _Import {
 
   Iterable<T> _all<T extends VaultEntry>(Iterable<T> saved) => saved.followedBy(entries.whereType<T>());
 
-  Future<String?> addKey(String name, String file) async {
+  Future<String?> addKey(String name, String file) async =>
+      _keyIds.containsKey(file) ? _keyIds[file] : _keyIds[file] = await _newKey(name, file);
+
+  Future<String?> _newKey(String name, String file) async {
     KeyUnlock? unlock;
     if (_needsPassphrase(file)) unlock = await unlockKey(name, file);
     final KeyEntry entry;
@@ -165,10 +169,12 @@ class _Import {
   }
 
   Future<String?> _keyIn(String path) async {
-    if (_keyIds.containsKey(path)) return _keyIds[path];
-    final text = await readKeyFile(path);
-    if (text == null) result.unusable.add((name: path, issue: ImportIssue.keyFileMissing));
-    return _keyIds[path] = text == null ? null : await addKey(path.split(RegExp(r'[\\/]')).last, text);
+    if (!_keyFiles.containsKey(path)) {
+      _keyFiles[path] = await readKeyFile(path);
+      if (_keyFiles[path] == null) result.unusable.add((name: path, issue: ImportIssue.keyFileMissing));
+    }
+    final text = _keyFiles[path];
+    return text == null ? null : addKey(path.split(RegExp(r'[\\/]')).last, text);
   }
 
   Future<void> addHosts(List<ImportedHost> chosen) async {
@@ -233,7 +239,7 @@ class _Import {
     }
   }
 
-  static final _hop = RegExp(r'^(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
+  static final _hop = RegExp(r'^(?:(.+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
 
   Future<String> _jumpHost(String hop, {String? keyFile}) async {
     final written = _byAlias.containsKey(hop) ? null : _hop.firstMatch(hop.replaceFirst('ssh://', ''));

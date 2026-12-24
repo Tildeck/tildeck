@@ -88,7 +88,7 @@ class _SessionReader {
     final host = hostName.substring(at + 1);
     final user = text('UserName') ?? (at > 0 ? hostName.substring(0, at) : null);
     final port = int.tryParse(settings['PortNumber'] ?? '');
-    if (!_seen.add((name, host, user, port))) return;
+    if (!_seen.add((fullName, host, user, port))) return;
     final alias = _names.of(name);
     if ((text('Password') ?? text('PasswordPlain')) != null) {
       unusable.add((name: alias, issue: ImportIssue.passwordLeftOut));

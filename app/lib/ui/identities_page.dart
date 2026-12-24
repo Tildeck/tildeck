@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'editor_panel.dart';
 import 'entry_users.dart';
 import 'identity_editor.dart';
@@ -67,6 +68,7 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
         final identities = _vault.identities;
         return endsSelectionFirst(
           besideEditor(
+            closed: !_vault.isUnlocked,
             Scaffold(
               appBar: selecting
                   ? selectionAppBar([
@@ -136,7 +138,6 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
   );
 }
 
-/// How an identity signs in, in a few words: "deploy, key Build key".
 String identityCredentials(AppLocalizations t, Vault vault, IdentityEntry identity) {
   final key = vault.entry<KeyEntry>(identity.keyId);
   final how = [

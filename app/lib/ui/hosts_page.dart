@@ -157,8 +157,9 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   void _tap(HostEntry host) {
     final waitsForDouble = widget.desktop && (vault.preferences.connectOnDoubleClick ?? false);
+    final withEnter = HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.enter);
     if (tapSelects(host.id, addsToSelection: !waitsForDouble)) return;
-    if (waitsForDouble && !_doubleClick.completes(host.id)) return selectOnly(host.id);
+    if (waitsForDouble && !withEnter && !_doubleClick.completes(host.id)) return selectOnly(host.id);
     if (waitsForDouble) clearSelection();
     _connect(host);
   }

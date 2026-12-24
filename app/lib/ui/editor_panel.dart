@@ -26,7 +26,7 @@ Future<void> showEditor(BuildContext context, EditorBuilder editor) {
 }
 
 String newEntryId<E extends VaultEntry>(Vault vault) =>
-    vault.unfinished<E>().where((draft) => vault.entry<E>(draft.id) == null).firstOrNull?.id ?? vault.newId();
+    vault.unfinished<E>().where((kept) => vault.entry<E>(kept.draft.id) == null).firstOrNull?.draft.id ?? vault.newId();
 
 class _OpenEditor {
   _OpenEditor(this.id, this.build);
@@ -57,7 +57,7 @@ mixin EditorPanel<W extends StatefulWidget> on State<W> {
   void showEditorFirst(String id, EditorBuilder editor) => _editor = _OpenEditor(id, editor);
 
   void reopenUnfinished<E extends VaultEntry>(Vault vault, EditorBuilder Function(String id) editorOf) {
-    final id = vault.unfinished<E>().firstOrNull?.id;
+    final id = vault.unfinished<E>().firstOrNull?.draft.id;
     if (id == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) openEditor(id, editorOf(id));
@@ -85,9 +85,9 @@ mixin EditorPanel<W extends StatefulWidget> on State<W> {
   static const _panelWidth = 460.0;
   static const _narrowestList = 400.0;
 
-  Widget besideEditor(Widget list) => LayoutBuilder(
+  Widget besideEditor(Widget list, {bool closed = false}) => LayoutBuilder(
     builder: (context, box) {
-      final editor = _editor;
+      final editor = closed ? null : _editor;
       final both = box.maxWidth >= _panelWidth + _narrowestList;
       final listWidth = editor != null && both ? box.maxWidth - _panelWidth : box.maxWidth;
       return Stack(

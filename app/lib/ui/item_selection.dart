@@ -74,6 +74,7 @@ mixin ItemSelection<W extends StatefulWidget> on State<W> {
   void clearSelection() => select(const []);
 
   void selectOnly(String id) {
+    FocusManager.instance.primaryFocus?.unfocus();
     _anchor = id;
     select([id]);
   }

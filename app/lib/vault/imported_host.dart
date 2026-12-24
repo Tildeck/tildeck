@@ -39,6 +39,28 @@ class ImportedHost {
 
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);
+
+  static final _hopHost = RegExp(r'^((?:ssh://)?(?:.+@)?)([^@:]+)((?::\d+)?)$');
+
+  ImportedHost renamed(Map<String, String> names) => ImportedHost(
+    alias: names[alias] ?? alias,
+    hostName: address,
+    user: user,
+    port: port,
+    password: password,
+    identityFiles: identityFiles,
+    jumps: [
+      for (final hop in jumps)
+        names[hop] ?? hop.replaceFirstMapped(_hopHost, (m) => '${m[1]}${names[m[2]] ?? m[2]}${m[3]}'),
+    ],
+    jumpKeyFile: jumpKeyFile,
+    proxy: proxy,
+    forwards: forwards,
+    group: group,
+    tags: tags,
+    telnet: telnet,
+    agentForwarding: agentForwarding,
+  );
 }
 
 class ImportedKey {
@@ -54,7 +76,8 @@ enum ImportIssue {
   sessionKind,
   proxyKind,
   passwordLeftOut,
-  sameName,
+  passwordProtected,
+  nothingFound,
   tunnel,
   includeMissing,
   hiddenServerNames,
@@ -82,23 +105,37 @@ class ImportFound {
   final List<Unusable> unusable;
   final bool passwordProtected;
 
-  static ImportFound all(List<ImportFound> parts) {
-    if (parts.length == 1) return parts.single;
-    final hosts = <String, ImportedHost>{};
-    final sameName = <Unusable>[];
-    for (final host in parts.expand((part) => part.hosts)) {
-      if (hosts.putIfAbsent(host.alias, () => host) != host) {
-        sameName.add((name: host.alias, issue: ImportIssue.sameName));
+  static ImportFound all(List<ImportFound> files) {
+    final hosts = <ImportedHost>[];
+    final hostNames = UniqueNames(), keyNames = UniqueNames();
+    final taken = <Object, String>{};
+    for (final file in files) {
+      final names = <String, String>{};
+      final fresh = <ImportedHost>[];
+      for (final host in file.hosts) {
+        names[host.alias] = taken.putIfAbsent((host.alias, host.address, host.portOrUsual, host.user), () {
+          fresh.add(host);
+          return hostNames.of(host.alias);
+        });
       }
+      hosts.addAll([for (final host in fresh) host.renamed(names)]);
     }
     return ImportFound(
-      hosts: hosts.values.toList(),
-      keys: [for (final part in parts) ...part.keys],
-      knownHosts: KnownHostsFile.all([for (final part in parts) ?part.knownHosts]),
-      unusable: [for (final part in parts) ...part.unusable, ...sameName],
-      passwordProtected: parts.any((part) => part.passwordProtected),
+      hosts: hosts,
+      keys: [
+        for (final file in files)
+          for (final key in file.keys) ImportedKey(keyNames.of(key.name), key.text),
+      ],
+      knownHosts: KnownHostsFile.all([for (final file in files) ?file.knownHosts]),
+      unusable: [for (final file in files) ...file.unusable],
     );
   }
+
+  ImportFound orLeftOut(String fileName) => passwordProtected
+      ? ImportFound(unusable: [(name: fileName, issue: ImportIssue.passwordProtected)])
+      : hosts.isEmpty && keys.isEmpty && knownHosts == null && unusable.isEmpty
+      ? ImportFound(unusable: [(name: fileName, issue: ImportIssue.nothingFound)])
+      : this;
 
   bool get hasPasswords => hosts.any((h) => h.password != null || h.proxy?.password != null);
 }

@@ -158,7 +158,6 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       vault.entry<E>(entryId) == null;
 
   void _vaultChanged() {
-    if (vault.status == VaultStatus.unlocked) vault.forgetUnfinished(entryId);
     if (!savesWhileTyping) return;
     if (_wasDeleted) return _close();
     if (mounted) setState(() {});
@@ -381,16 +380,21 @@ mixin KeepsUnfinishedInVault<W extends StatefulWidget, E extends VaultEntry> on 
   void openDraft([E? template]) {
     fillFrom(vault.entry<E>(entryId));
     startEditing();
-    final prefilled = vault.unfinished<E>().where((draft) => draft.id == entryId).firstOrNull ?? template;
+    final kept = vault.unfinished<E>().where((kept) => kept.draft.id == entryId).firstOrNull;
     vault.forgetUnfinished(entryId);
+    final prefilled = kept != null
+        ? onLatest(vault, kept.draft, opened: kept.changes)
+        : _opened == null
+        ? template
+        : null;
     if (prefilled == null) return;
     fillFrom(prefilled);
     WidgetsBinding.instance.addPostFrameCallback((_) => draftChanged());
   }
 
   @override
-  void keepUnfinished(E draft) => vault.keepUnfinished(draft);
+  void keepUnfinished(E draft) => vault.keepUnfinished(_withLatest(_changes));
 
   @override
-  void keepThroughLock(E draft) => vault.keepUnfinished(draft);
+  void keepThroughLock(E draft) => keepUnfinished(draft);
 }

@@ -59,8 +59,11 @@ class _ImportPageState extends State<_ImportPage> {
     if (widget.source.computerOffered) _read(_From.computer);
   }
 
-  Future<ImportFound> _readDropped(List<String> paths) async =>
-      ImportFound.all([for (final path in paths) await widget.source.readFile(await droppedFile(path))]);
+  Future<ImportFound> _readDropped(List<String> paths) async {
+    final files = [for (final path in paths) await droppedFile(path)];
+    if (files.length == 1) return widget.source.readFile(files.single);
+    return ImportFound.all([for (final file in files) (await widget.source.readFile(file)).orLeftOut(file.name)]);
+  }
 
   Future<void> _read(_From from, {List<String> dropped = const []}) async {
     setState(() {
@@ -522,7 +525,8 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.sessionKind => t.importSessionKind,
     ImportIssue.proxyKind => t.importProxyKind,
     ImportIssue.passwordLeftOut => t.importPasswordLeftOut,
-    ImportIssue.sameName => t.importSameName,
+    ImportIssue.passwordProtected => t.importPasswordProtected,
+    ImportIssue.nothingFound => t.importNothingFound,
     ImportIssue.tunnel => t.importTunnel,
     ImportIssue.includeMissing => t.importIncludeMissing,
     ImportIssue.hiddenServerNames => t.importHiddenNames,

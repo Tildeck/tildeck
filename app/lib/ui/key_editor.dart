@@ -116,7 +116,7 @@ class _GenerateKeyState extends State<_GenerateKey> {
     final sizes = KeyKind.values.where((k) => k.family == _kind.family).toList();
     return AsksBeforeClosing(
       typedIn: _typedIn,
-      hasTyped: () => _typedIn.any((text) => text.text.isNotEmpty),
+      hasTyped: () => !_working && _typedIn.any((text) => text.text.isNotEmpty),
       child: AlertDialog(
         title: Text(t.generateKey),
         content: SizedBox(
@@ -351,7 +351,7 @@ class _ImportKeyState extends State<_ImportKey> {
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
     return AsksBeforeClosing(
       typedIn: _typedIn,
-      hasTyped: () => _typedIn.any((text) => text.text.isNotEmpty),
+      hasTyped: () => !_working && _typedIn.any((text) => text.text.isNotEmpty),
       child: AlertDialog(
         title: Text(t.importKey),
         content: SizedBox(

@@ -8,6 +8,7 @@ import 'package:tildeck/ssh/known_hosts_file.dart';
 import 'package:tildeck/ssh/local_files.dart';
 import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/ssh_config.dart';
+import 'package:tildeck/ui/file_drop.dart';
 import 'package:tildeck/ui/import_hosts.dart';
 import 'package:tildeck/vault/host_import.dart';
 import 'package:tildeck/vault/import_source.dart';
@@ -20,6 +21,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'generated_keys.dart';
 import 'hosts_support.dart';
 import 'known_hosts_file_test.dart' show hashed;
+import 'mobaxterm_import_test.dart' show zipOf;
 import 'ssh_config_test.dart' show config;
 import 'test_secrets.dart';
 
@@ -316,6 +318,48 @@ void main() {
     }
   });
 
+  test('a protected key that is left out is asked about once, also when a host uses it', () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    final vault = await newVault([]);
+    void write(String path, String text) => File('${home.path}/.ssh/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    write('config', 'Host web\n');
+    write('id_rsa', await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'k', passphrase: testSecret()));
+    final source = ImportSource(files: FakeFiles(), environment: {'HOME': home.path, 'USER': 'me'});
+    final asked = <String>[];
+    final result = await importFound(
+      vault,
+      (await source.readComputer())!,
+      hosts: {'web'},
+      keys: {'id_rsa'},
+      readKeyFile: source.readKeyFile,
+      defaultUser: 'me',
+      unlockKey: (name, _) async {
+        asked.add(name);
+        return null;
+      },
+    );
+    expect(asked, ['id_rsa']);
+    expect(result.unusable, [(name: 'id_rsa', issue: ImportIssue.keyUnreadable)]);
+    expect(vault.hosts.single.keyId, isNull);
+  });
+
+  test('a gateway user with an @ in the name does not change the address of the gateway', () async {
+    final vault = await newVault([]);
+    await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'web', jumps: const ['ops@corp.test@gate.test:2222']),
+        ],
+      ),
+    );
+    final gate = vault.entry<HostEntry>(byName(vault)['web']!.jumpHostId)!;
+    expect((gate.username, gate.host, gate.port), ('ops@corp.test', 'gate.test', 2222));
+  });
+
   test('a configuration never makes the computer read from a network share its author chose', () async {
     final home = await Directory.systemTemp.createTemp('tildeck-home');
     addTearDown(() => home.delete(recursive: true));
@@ -491,6 +535,42 @@ void main() {
     await appears(tester, 'importResult');
     expect(vault.keys, isEmpty);
     expect(find.text('work'), findsOneWidget, reason: 'named as left out');
+  });
+
+  testWidgets('of files dropped together, one that cannot be used is named and the others are still offered', (
+    tester,
+  ) async {
+    tester.window(const Size(1200, 1600));
+    final vault = await tester.vaultWith([]);
+    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-drop')))!;
+    addTearDown(() => dir.delete(recursive: true));
+    final protected = zipOf('MobaXterm.ini', '[Bookmarks]');
+    protected[6] |= 1;
+    final files = {
+      'hosts.csv': utf8.encode('name,host\nweb,web.test\n'),
+      'backup.zip': protected,
+      'notes.txt': utf8.encode('buy milk'),
+      for (final folder in ['a', 'b'])
+        '$folder/id_rsa': utf8.encode(
+          (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, folder)))!,
+        ),
+    };
+    final paths = [
+      for (final MapEntry(key: name, value: bytes) in files.entries)
+        (File('${dir.path}/$name')
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(bytes))
+            .path,
+    ];
+    await open(tester, vault, const ImportSource(environment: {}));
+    await appears(tester, 'importEmpty');
+    tester.widget<FileDrop>(find.byType(FileDrop)).onDropped(paths);
+    await appears(tester, 'import-web');
+    expect(byKey('import-web'), findsOneWidget);
+    expect(find.text('backup.zip'), findsOneWidget);
+    expect(find.text('notes.txt'), findsOneWidget);
+    expect(byKey('importKey-id_rsa'), findsOneWidget);
+    expect(byKey('importKey-id_rsa (2)'), findsOneWidget);
   });
 
   testWidgets('without a folder of its own the phone starts with choosing a file', (tester) async {

@@ -96,21 +96,47 @@ void main() {
     ]);
   });
 
-  test('files dropped together are read as one, and a name in two of them is named as left out', () {
-    final found = ImportFound.all([
-      ImportFound(
-        hosts: [ImportedHost(alias: 'web', hostName: 'a')],
-        keys: const [ImportedKey('id', 'x')],
-      ),
-      ImportFound(
-        hosts: [
-          ImportedHost(alias: 'web', hostName: 'b'),
-          ImportedHost(alias: 'db'),
-        ],
-      ),
+  test('WinSCP sites with the same name in two folders both come', () async {
+    final found = await read('WinSCP.ini', [
+      for (final client in ['North', 'South']) ...[
+        '[Sessions\\$client/db]',
+        'HostName=10.0.0.5',
+        'UserName=root',
+        'Tunnel=1',
+        'TunnelHostName=${client.toLowerCase()}.test',
+      ],
     ]);
-    expect([for (final host in found.hosts) host.address], ['a', 'db']);
-    expect(found.keys.single.name, 'id');
-    expect(found.unusable, [(name: 'web', issue: ImportIssue.sameName)]);
+    expect(
+      [for (final host in found.hosts) (host.group, host.jumps.single)],
+      [('North', 'north.test:22'), ('South', 'south.test:22')],
+    );
+  });
+
+  test('in files dropped together each host keeps the jump host of its own file', () async {
+    Future<ImportFound> config(String company) => read('config', [
+      'Host bastion',
+      '  HostName gate.$company.test',
+      'Host $company',
+      '  ProxyJump bastion',
+      'Host $company-admin',
+      '  ProxyJump root@bastion:2222',
+      'Host shared',
+      '  HostName shared.test',
+    ]);
+    final found = ImportFound.all([await config('work'), await config('home')]);
+    final byAlias = {for (final host in found.hosts) host.alias: host};
+    expect(byAlias.keys, [
+      'bastion',
+      'work',
+      'work-admin',
+      'shared',
+      'bastion (2)',
+      'home',
+      'home-admin',
+    ], reason: 'the same server in both files comes once');
+    expect(byAlias['bastion (2)']!.address, 'gate.home.test');
+    expect((byAlias['work']!.jumps.single, byAlias['home']!.jumps.single), ('bastion', 'bastion (2)'));
+    expect(byAlias['home-admin']!.jumps.single, 'root@bastion (2):2222');
+    expect(found.unusable, isEmpty);
   });
 }
