@@ -193,6 +193,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Fixed
 
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
+- Output with broken or hostile control sequences no longer freezes the terminal, uses up the memory, or gives the terminal another size than its window.
 - Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
 - A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
 - When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.

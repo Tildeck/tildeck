@@ -486,6 +486,62 @@ void main() {
     expect(shown(terminal, 0, 23).trim(), isEmpty);
   });
 
+  test('the text before the cursor ends with the last character, also a wide one', () {
+    final terminal = Terminal()..write('cat \u6f22\u5b57');
+    CellOffset cursor() => CellOffset(terminal.buffer.cursorX, terminal.buffer.absoluteCursorY);
+    expect(LogicalLine.at(terminal, 0).splitAt(cursor()).before, 'cat \u6f22\u5b57');
+    terminal.write('\x1b[2C');
+    expect(LogicalLine.at(terminal, 0).splitAt(cursor()).before, 'cat \u6f22\u5b57  ');
+  });
+
+  group('hostile and cut sequences', () {
+    test('numbers beyond any screen are held to a limit', () {
+      final terminal = Terminal()..write('\x1b[38;5;18446744073709551000mx');
+      expect(terminal.buffer.lines[0].getForeground(0), 0);
+      for (final wrapsToNegative in ['18446744073709551000', '9223372036854775808']) {
+        for (final command in 'ABCDEFGHIJKLMPSTX@bdfr'.split('')) {
+          Terminal()
+            ..write('text\r\nmore')
+            ..write('\x1b[$wrapsToNegative$command')
+            ..write('ok');
+        }
+      }
+    });
+
+    test('a character is not repeated without end', () {
+      final time = Stopwatch()..start();
+      Terminal().write('x\x1b[400000000b');
+      expect(time.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
+    test('a sequence that was cut gives way to the next one', () {
+      final terminal = Terminal()..write('\x1b[3\x1b[1mok');
+      expect(shown(terminal, 0, 0), 'ok');
+      expect(terminal.buffer.lines[0].getAttributes(0), CellAttr.bold);
+    });
+
+    test('a sequence without an end does not hold up what follows', () {
+      final terminal = Terminal();
+      final time = Stopwatch()..start();
+      terminal.write('\x1b[');
+      for (var i = 0; i < 400; i++) {
+        terminal.write('1' * 32768);
+      }
+      expect(time.elapsed, lessThan(const Duration(seconds: 5)));
+      terminal.write('\r\nok');
+      expect(shown(terminal, terminal.buffer.absoluteCursorY, terminal.buffer.absoluteCursorY), 'ok');
+    });
+
+    test('a program cannot give the terminal another size than its window', () {
+      final (terminal, _) = recorded();
+      final sizes = <(int, int)>[];
+      terminal
+        ..onResize = ((width, height, _, _) => sizes.add((width, height)))
+        ..write('\x1b[8;200;300t');
+      expect((terminal.viewWidth, terminal.viewHeight, sizes.length), (80, 24, 0));
+    });
+  });
+
   test('clearing keeps the prompt, and a full-screen program its screen', () {
     final terminal = Terminal()..write('${[for (var i = 0; i < 50; i++) 'line $i'].join('\r\n')}\r\n\$ typed');
     terminal.clearAll();
