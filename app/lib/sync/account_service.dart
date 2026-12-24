@@ -95,17 +95,7 @@ class OtherVault {
   Future<({int added, int already})> _switch({required bool bringEntries}) async {
     final key = _vaultKey;
     if (key == null) throw StateError('abandoned');
-    final server = _service.engine.serverFor(account.server);
-    final records = <String, StoredRecord>{};
-    var cursor = 0, more = true;
-    while (more) {
-      final page = await server.pull(account.token, cursor);
-      for (final record in page.records) {
-        records[record.id] = record;
-      }
-      cursor = page.revision;
-      more = page.more;
-    }
+    final everything = await _service.engine.serverFor(account.server).pullAll(account.token);
     if (_vaultKey == null) throw StateError('abandoned');
     final result = await _service.vault.switchTo(
       vaultId: _vaultId,
@@ -113,8 +103,8 @@ class OtherVault {
       wrapPw: _wrapPw,
       vaultKey: key,
       account: account,
-      records: records.values,
-      cursor: cursor,
+      records: everything.records,
+      cursor: everything.revision,
       bringEntries: bringEntries,
     );
     _vaultKey = null;

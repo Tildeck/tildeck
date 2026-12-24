@@ -23,6 +23,7 @@ class StoredRecord {
     this.sealed,
     this.dirty = false,
     this.synced = false,
+    this.behind = false,
   });
 
   final String id;
@@ -46,13 +47,16 @@ class StoredRecord {
   /// "Sync").
   final bool synced;
 
-  StoredRecord copyWith({bool? dirty, bool? synced}) => StoredRecord(
+  final bool behind;
+
+  StoredRecord copyWith({bool? dirty, bool? synced, bool? behind}) => StoredRecord(
     id: id,
     version: version,
     deleted: deleted,
     sealed: sealed,
     dirty: dirty ?? this.dirty,
     synced: synced ?? this.synced,
+    behind: behind ?? this.behind,
   );
 
   /// The same stored content: the same version and the same ciphertext.
@@ -69,6 +73,7 @@ class StoredRecord {
     ...?sealed?.toJson(),
     'dirty': dirty,
     'synced': synced,
+    if (behind) 'behind': true,
   };
 
   static StoredRecord fromJson(Map<String, dynamic> j, {bool dirtyByDefault = false}) => StoredRecord(
@@ -81,6 +86,7 @@ class StoredRecord {
     // pulled, and one above version 1 was accepted at the version below.
     // A format 1 file (dirtyByDefault) was never synced.
     synced: j['synced'] as bool? ?? (!dirtyByDefault && (!(j['dirty'] as bool? ?? false) || (j['version'] as int) > 1)),
+    behind: j['behind'] as bool? ?? false,
   );
 }
 
@@ -246,7 +252,6 @@ class Vault extends ChangeNotifier {
     _records.clear();
     _entries.clear();
     damaged.clear();
-    serverBehind.clear();
   }
 
   Future<String> setAside() async {
@@ -392,7 +397,7 @@ class Vault extends ChangeNotifier {
     final (sealedAccount, sealedLastAccount, account) = (_sealedAccount, _sealedLastAccount, _account);
     final (wrapBio, protectedBio) = (_wrapBio, _protectedBio);
     final (records, entries) = (Map.of(_records), Map.of(_entries));
-    final (damagedIds, behindIds) = (List.of(damaged), Set.of(serverBehind));
+    final damagedIds = List.of(damaged);
     return () {
       _forgetContents();
       _vaultId = vaultId;
@@ -407,7 +412,6 @@ class Vault extends ChangeNotifier {
       _records.addAll(records);
       _entries.addAll(entries);
       damaged.addAll(damagedIds);
-      serverBehind.addAll(behindIds);
     };
   }
 
@@ -488,7 +492,7 @@ class Vault extends ChangeNotifier {
     // the new master password.
     _wrapBio = _protectedBio = null;
     _openWith(vaultKey);
-    _setAccount(account);
+    _signInTo(account);
     await _save();
     notifyListeners();
   }
@@ -698,6 +702,7 @@ class Vault extends ChangeNotifier {
       sealed: sealed,
       dirty: true,
       synced: _records[entry.id]?.synced ?? false,
+      behind: _records[entry.id]?.behind ?? false,
     );
   }
 
@@ -719,7 +724,7 @@ class Vault extends ChangeNotifier {
   void _markDeleted(String id) {
     final current = _records[id];
     if (current == null || current.deleted) return;
-    _records[id] = _tombstone(id, _nextVersion(current));
+    _records[id] = _tombstone(id, _nextVersion(current)).copyWith(behind: current.behind);
     _entries.remove(id);
   }
 
@@ -779,21 +784,31 @@ class Vault extends ChangeNotifier {
 
   Future<void> setAccount(SyncAccount? account, {bool newAccount = false}) async {
     _requireUnlocked();
-    final last = _lastAccount();
-    final elsewhere = account != null && (newAccount || !mapEquals(last, _placeOf(account)));
-    if (account == null && _account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
-    if (account != null) _sealedLastAccount = null;
-    _setAccount(account);
-    if (account == null || elsewhere) {
-      _cursor = 0;
-      if (elsewhere) serverBehind.clear();
-      for (final MapEntry(key: id, value: record) in _records.entries.toList()) {
-        _records[id] = record.copyWith(dirty: true, synced: elsewhere ? false : null);
-      }
+    if (account == null) {
+      if (_account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
+      _setAccount(null);
+    } else {
+      _signInTo(account, newAccount: newAccount);
     }
     notifyListeners();
     await _save();
   }
+
+  void _signInTo(SyncAccount account, {bool newAccount = false}) {
+    final elsewhere = newAccount || !mapEquals(_lastAccount(), _placeOf(account));
+    _sealedLastAccount = null;
+    _setAccount(account);
+    _cursor = 0;
+    if (elsewhere) _records.updateAll((_, record) => _startedOver(record));
+  }
+
+  StoredRecord _startedOver(StoredRecord record) {
+    if (!_opens(record)) return record.copyWith(dirty: false, synced: false, behind: false);
+    final first = record.version == 1 ? record : _reencrypt(record, 1);
+    return first.copyWith(dirty: true, synced: false, behind: false);
+  }
+
+  bool _opens(StoredRecord record) => record.deleted || _decrypt(record) != null;
 
   /// The keys of [password] when it is this vault's master password, for
   /// the account requests that prove it; null when it is not. The caller
@@ -820,21 +835,28 @@ class Vault extends ChangeNotifier {
       if (r.dirty) r,
   ];
 
-  /// Applies one page of pulled records and moves the cursor past it.
-  Future<void> applyPulled(Iterable<StoredRecord> remote, int cursor) async {
+  void pullFromStart() => _cursor = 0;
+
+  Future<void> applyPulled(Iterable<StoredRecord> remote, int cursor, {bool everything = false}) async {
     _requireUnlocked();
-    if (remote.isEmpty && cursor == _cursor) return;
+    final lost = everything ? _missingFrom({for (final r in remote) r.id}) : const <StoredRecord>[];
+    if (remote.isEmpty && lost.isEmpty && cursor == _cursor) return;
     for (final r in remote) {
       _merge(r);
+    }
+    for (final r in lost) {
+      _records[r.id] = r.copyWith(behind: true);
     }
     _cursor = cursor;
     notifyListeners();
     await _save();
   }
 
-  /// Applies a push result. An accepted change stops being dirty only if
-  /// the record was not edited again while it was on its way. A conflict
-  /// is resolved against the server's current record.
+  List<StoredRecord> _missingFrom(Set<String> ids) => [
+    for (final r in _records.values)
+      if (r.synced && !r.behind && !r.deleted && !ids.contains(r.id) && _opens(r)) r,
+  ];
+
   Future<void> applyPushed({
     required Iterable<StoredRecord> accepted,
     required Iterable<(String, StoredRecord?)> conflicts,
@@ -844,28 +866,19 @@ class Vault extends ChangeNotifier {
       final local = _records[sent.id];
       if (local == null) continue;
       _records[sent.id] = local.dirty && local.sameAs(sent)
-          ? local.copyWith(dirty: false, synced: true)
-          : local.copyWith(synced: true);
+          ? local.copyWith(dirty: false, synced: true, behind: false)
+          : local.copyWith(synced: true, behind: false);
     }
     for (final (id, current) in conflicts) {
       final local = _records[id];
       if (local == null || !local.dirty) continue;
       final behind = current == null || current.version + 1 < local.version;
       if (behind && local.synced) {
-        // The server lost what it accepted (a restore from a backup, or a
-        // server serving old records on purpose). Taking its word would let
-        // it bring back old versions: the change waits, and the user is told.
-        serverBehind.add(id);
+        _records[id] = local.copyWith(behind: true);
         continue;
       }
       if (current == null) {
-        // The server has never had this record: it starts at version 1
-        // there, whatever its local history, and is re-encrypted for it.
-        if (local.version != 1) _records[id] = _reencrypt(local, 1);
-      } else if (current.version + 1 < local.version) {
-        // The server is behind this device (restored from a backup): the
-        // local change becomes the server's next version.
-        _records[id] = _reencrypt(local, current.version + 1);
+        if (local.version != 1) _records[id] = _startedOver(local);
       } else {
         _merge(current);
       }
@@ -874,47 +887,44 @@ class Vault extends ChangeNotifier {
     await _save();
   }
 
-  /// Records the server says it lost, after it had accepted them: sync
-  /// reports it, and nothing goes back until the user says so.
-  final serverBehind = <String>{};
+  Set<String> get serverBehind => {
+    for (final r in _records.values)
+      if (r.behind) r.id,
+  };
 
-  /// The user confirmed that the server was restored from a backup: this
-  /// device's records are offered to it again as new, from the versions it
-  /// has now.
   Future<void> uploadAgain() async {
     _requireUnlocked();
     for (final id in serverBehind) {
-      final local = _records[id];
-      if (local != null) _records[id] = local.copyWith(synced: false);
+      _records[id] = _records[id]!.copyWith(dirty: true, synced: false, behind: false);
     }
-    serverBehind.clear();
+    _cursor = 0;
     notifyListeners();
     await _save();
   }
 
-  /// Brings one server record into the vault (docs/security-model.md,
-  /// "Sync"). A version at or below what this device has is ignored, so a
-  /// stored version never goes down. Against a local change, the newer edit
-  /// wins by the `modified_at` time inside the two plaintexts, and an edit
-  /// wins against a deletion, so no concurrent edit is lost. A server record
-  /// that does not decrypt is reported as damaged and never replaces
-  /// anything.
   void _merge(StoredRecord remote) {
     final local = _records[remote.id];
-    if (local != null && !local.dirty && remote.version <= local.version) return;
-    if (local != null && local.dirty && remote.version < local.version) return;
+    if (local != null && local.sameAs(remote)) {
+      _records[remote.id] = local.copyWith(dirty: false, synced: true, behind: false);
+      return;
+    }
+    if (local != null && local.synced && _staysOver(local, remote)) {
+      if (_wentBack(local, remote)) _records[remote.id] = local.copyWith(behind: true);
+      return;
+    }
 
-    Map<String, dynamic>? remoteDoc;
+    final remoteDoc = remote.deleted ? null : _decrypt(remote);
+    final offeredAgain = local != null && local.dirty && !local.synced && remote.version < local.version;
+    if (offeredAgain && (local.deleted ? !remote.deleted : remoteDoc == null && _opens(local))) {
+      _records[remote.id] = _reencrypt(local, remote.version + 1);
+      return;
+    }
     if (!remote.deleted) {
-      remoteDoc = _decrypt(remote);
       if (remoteDoc == null) {
         if (!damaged.contains(remote.id)) damaged.add(remote.id);
         return;
       }
     } else if (local != null && !local.deleted && !_proven(remote)) {
-      // A deletion without a marker this vault's key opens may come from
-      // the server alone: it never deletes what this device has. The entry
-      // stays, and is reported.
       if (!damaged.contains(remote.id)) damaged.add(remote.id);
       return;
     }
@@ -939,16 +949,24 @@ class Vault extends ChangeNotifier {
     }
   }
 
+  bool _staysOver(StoredRecord local, StoredRecord remote) =>
+      remote.version < local.version || (!local.dirty && remote.version == local.version && _opens(local));
+
+  bool _wentBack(StoredRecord local, StoredRecord remote) {
+    if (local.deleted && remote.deleted) return false;
+    if (!local.dirty || remote.version + 1 < local.version) return true;
+    return !local.deleted && !remote.deleted && _editedAfter(_decrypt(remote), _decrypt(local));
+  }
+
   bool _localWins(StoredRecord local, Map<String, dynamic>? remoteDoc) {
     if (remoteDoc == null) return !local.deleted;
-    if (local.deleted) return false;
-    final localDoc = _decrypt(local);
-    if (localDoc == null) return false;
-    final localTime = DateTime.tryParse(localDoc['modified_at'] as String? ?? '');
-    final remoteTime = DateTime.tryParse(remoteDoc['modified_at'] as String? ?? '');
-    if (localTime == null) return false;
-    if (remoteTime == null) return true;
-    return localTime.isAfter(remoteTime);
+    return !local.deleted && _editedAfter(_decrypt(local), remoteDoc);
+  }
+
+  static bool _editedAfter(Map<String, dynamic>? doc, Map<String, dynamic>? other) {
+    final time = DateTime.tryParse(doc?['modified_at'] as String? ?? '');
+    final otherTime = DateTime.tryParse(other?['modified_at'] as String? ?? '');
+    return time != null && (otherTime == null || time.isAfter(otherTime));
   }
 
   /// A dirty record moved to [version]: re-encrypted, since the version is

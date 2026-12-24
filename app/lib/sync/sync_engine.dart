@@ -30,6 +30,10 @@ enum SyncProblem {
   serverBehind,
 }
 
+class _AccountChanged implements Exception {
+  const _AccountChanged();
+}
+
 class SyncEngine extends ChangeNotifier {
   SyncEngine({
     required this.vault,
@@ -81,6 +85,8 @@ class SyncEngine extends ChangeNotifier {
   /// Rounds of pushing per sync: a conflict won locally is pushed again in
   /// the next round, so one round is rarely followed by more than one.
   static const _pushRounds = 3;
+
+  bool _confirmRevision = true;
 
   bool _running = false;
   bool _again = false;
@@ -137,6 +143,7 @@ class SyncEngine extends ChangeNotifier {
       return;
     }
     if (opened) {
+      _confirmRevision = true;
       sync();
       return;
     }
@@ -195,32 +202,21 @@ class SyncEngine extends ChangeNotifier {
     final account = vault.account;
     if (vault.status != VaultStatus.unlocked || account == null) return;
     final server = serverFor(account.server);
-    bool superseded() => !identical(vault.account, account);
     try {
-      var more = true;
-      while (more) {
-        final page = await server.pull(account.token, vault.cursor);
-        if (superseded()) return;
-        await vault.applyPulled(page.records, page.revision);
-        more = page.more;
+      await _receive(server, account);
+      if (await _sendAndSeeWhetherServerWentBack(server, account)) {
+        vault.pullFromStart();
+        await _receive(server, account);
+        await _sendAndSeeWhetherServerWentBack(server, account);
       }
-      vault.serverBehind.clear();
-      for (var round = 0; round < _pushRounds; round++) {
-        final dirty = [
-          for (final r in vault.dirtyRecords)
-            if (!vault.serverBehind.contains(r.id)) r,
-        ];
-        if (dirty.isEmpty) break;
-        for (final chunk in pushChunks(dirty)) {
-          final result = await server.push(account.token, chunk);
-          if (superseded()) return;
-          await vault.applyPushed(accepted: result.accepted, conflicts: result.conflicts);
-        }
-      }
+      _confirmRevision = false;
       problem = vault.serverBehind.isEmpty ? null : SyncProblem.serverBehind;
       lastSynced = DateTime.now();
+    } on _AccountChanged {
+      return;
     } on SyncFailure catch (e) {
-      if (superseded()) return;
+      if (!identical(vault.account, account)) return;
+      _confirmRevision = true;
       problem = switch ((e.status, e.code)) {
         (_, 'email_not_verified') => SyncProblem.emailNotConfirmed,
         (_, 'unsupported_protocol') => SyncProblem.unsupportedProtocol,
@@ -233,6 +229,44 @@ class SyncEngine extends ChangeNotifier {
     } on FileSystemException {
       problem = SyncProblem.notSaved;
     }
+  }
+
+  Future<T> _answer<T>(SyncAccount account, Future<T> request) async {
+    final answer = await request;
+    if (!identical(vault.account, account)) throw const _AccountChanged();
+    return answer;
+  }
+
+  Future<void> _receive(SyncServer server, SyncAccount account) async {
+    if (vault.cursor == 0) {
+      final all = await _answer(account, server.pullAll(account.token));
+      return vault.applyPulled(all.records, all.revision, everything: true);
+    }
+    var more = true;
+    while (more) {
+      final page = await _answer(account, server.pull(account.token, vault.cursor));
+      await vault.applyPulled(page.records, page.revision);
+      more = page.more;
+    }
+  }
+
+  Future<bool> _sendAndSeeWhetherServerWentBack(SyncServer server, SyncAccount account) async {
+    final pulled = vault.cursor, behind = vault.serverBehind.length;
+    var wentBack = false;
+    for (var round = 0; round < _pushRounds; round++) {
+      final chunks = pushChunks([
+        for (final r in vault.dirtyRecords)
+          if (!r.behind) r,
+      ]);
+      final onlyAskForRevision = chunks.isEmpty && round == 0 && _confirmRevision;
+      if (chunks.isEmpty && !onlyAskForRevision) break;
+      for (final chunk in onlyAskForRevision ? const [<StoredRecord>[]] : chunks) {
+        final result = await _answer(account, server.push(account.token, chunk));
+        await vault.applyPushed(accepted: result.accepted, conflicts: result.conflicts);
+        if (result.revision < pulled) wentBack = true;
+      }
+    }
+    return wentBack || vault.serverBehind.length > behind;
   }
 
   @override
