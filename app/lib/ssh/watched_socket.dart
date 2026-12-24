@@ -51,7 +51,9 @@ class WatchedSocket implements SSHSocket {
 }
 
 class PlainSocket implements SSHSocket {
-  PlainSocket(this._socket, [Stream<Uint8List>? stream]) : stream = stream ?? _socket;
+  PlainSocket(this._socket, [Stream<Uint8List>? stream]) : stream = stream ?? _socket {
+    _socket.setOption(SocketOption.tcpNoDelay, true);
+  }
 
   final Socket _socket;
 

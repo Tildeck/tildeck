@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +24,13 @@ final port = int.tryParse(env['TILDECK_TEST_SSH_PORT'] ?? '') ?? 2222;
 final user = env['TILDECK_TEST_SSH_USER'] ?? 'tildeck';
 final password = env['TILDECK_TEST_SSH_PASSWORD'];
 
-Future<SSHClient> signIn() => SshConnector(knownHosts: MemoryKnownHosts()).connect(
-  ConnectionTarget(host: host!, port: port, username: user, password: password),
+Future<SSHClient> signIn({SlowLink? over}) => SshConnector(knownHosts: MemoryKnownHosts()).connect(
+  ConnectionTarget(
+    host: over == null ? host! : InternetAddress.loopbackIPv4.address,
+    port: over?.nearPort ?? port,
+    username: user,
+    password: password,
+  ),
   promptHostKey: ({required target, required presented, required status, previous}) async => true,
 );
 
@@ -31,6 +39,61 @@ Future<void> until(bool Function() done) async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   expect(done(), isTrue, reason: 'it took too long');
+}
+
+class SlowLink {
+  SlowLink._(this._server);
+
+  static const bytesPerSecond = 2000 * 1000;
+  static const delay = Duration(milliseconds: 20);
+
+  final ServerSocket _server;
+  final _sockets = <Socket>[];
+
+  int get nearPort => _server.port;
+
+  static Future<SlowLink> start() async {
+    final link = SlowLink._(await ServerSocket.bind(InternetAddress.loopbackIPv4, 0));
+    link._server.listen((near) async {
+      final far = await Socket.connect(host!, port);
+      link._sockets.addAll([near, far]);
+      for (final socket in [near, far]) {
+        socket.setOption(SocketOption.tcpNoDelay, true);
+        socket.done.ignore();
+      }
+      _carry(near, far);
+      _carry(far, near);
+    });
+    return link;
+  }
+
+  static void _carry(Socket from, Socket to) {
+    final clock = Stopwatch()..start();
+    final onTheWay = Queue<Uint8List>();
+    var freeAt = Duration.zero;
+    from
+        .asyncExpand((chunk) async* {
+          for (var at = 0; at < chunk.length; at += 4096) {
+            yield chunk.sublist(at, min(at + 4096, chunk.length));
+          }
+        })
+        .asyncMap((piece) async {
+          final start = freeAt > clock.elapsed ? freeAt : clock.elapsed;
+          freeAt = start + Duration(microseconds: piece.length * 1000000 ~/ bytesPerSecond);
+          onTheWay.add(piece);
+          Timer(freeAt + delay - clock.elapsed, () => to.add(onTheWay.removeFirst()));
+          final ahead = freeAt - clock.elapsed;
+          if (ahead > const Duration(milliseconds: 5)) await Future<void>.delayed(ahead);
+        })
+        .listen((_) {}, onError: (_) {}, onDone: to.destroy);
+  }
+
+  Future<void> stop() async {
+    await _server.close();
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+  }
 }
 
 void main() {
@@ -122,6 +185,61 @@ void main() {
       expect(browser.problem, FileProblem.notFound);
       await browser.open('/root');
       expect(browser.problem, FileProblem.denied);
+    });
+
+    group('over a slow connection', () {
+      late SlowLink link;
+      late FileBrowser browser;
+
+      setUp(() async {
+        link = await SlowLink.start();
+        final slow = await signIn(over: link);
+        browser = FileBrowser(() => openSftpOn(slow));
+        await run('mkdir many && cd many && touch \$(seq 1 90) && head -c 30000000 /dev/zero > ../big.bin');
+        await browser.start();
+        await browser.goTo(folder);
+      });
+
+      tearDown(() async {
+        await center.cancelAll().timeout(const Duration(seconds: 5), onTimeout: () {});
+        browser.dispose();
+        await link.stop();
+      });
+
+      Future<void> opensAFolderSoonBeside(Transfer large) async {
+        await until(() => large.done > 1000 * 1000);
+        final clock = Stopwatch()..start();
+        final before = large.done;
+        expect(await browser.store.list('${browser.path}/many'), hasLength(90));
+        expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final speed = (large.done - before) / clock.elapsed.inSeconds;
+        expect(speed, greaterThan(SlowLink.bytesPerSecond / 2), reason: 'the large file goes on at speed');
+      }
+
+      test('a folder opens soon while a large file downloads', () async {
+        final big = browser.entries.firstWhere((e) => e.name == 'big.bin');
+        await opensAFolderSoonBeside(center.copy([big], from: browser.store, to: here, folder: local.path).single);
+      });
+
+      test('a folder opens soon while a large file uploads', () async {
+        final big = File('${local.path}/up.bin')..writeAsBytesSync(Uint8List(30 * 1000 * 1000));
+        final chosen = await localChoice([big.path]);
+        await opensAFolderSoonBeside(
+          center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single,
+        );
+      });
+
+      test('a download goes on at speed beside an upload', () async {
+        final up = File('${local.path}/up.bin')..writeAsBytesSync(Uint8List(30 * 1000 * 1000));
+        final chosen = await localChoice([up.path]);
+        final upload = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+        await until(() => upload.done > 1000 * 1000);
+        final big = browser.entries.firstWhere((e) => e.name == 'big.bin');
+        final download = center.copy([big], from: browser.store, to: here, folder: local.path).single;
+        await Future<void>.delayed(const Duration(seconds: 4));
+        expect(download.done, greaterThan(2 * SlowLink.bytesPerSecond));
+      });
     });
 
     test('a name that is taken asks, up and down: replace, keep both, or skip', () async {

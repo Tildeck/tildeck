@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,5 +38,16 @@ void main() {
     expect(pieces, 28);
     expect(turns, greaterThanOrEqualTo(pieces - 1));
     expect((socket.takeHeard(), socket.takeHeard()), (true, false));
+  });
+
+  test('a small request leaves at once, also while an earlier one is not confirmed yet', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final socket = await Socket.connect(server.address, server.port);
+    PlainSocket(socket);
+    const tcp = 6, noDelay = 1;
+    final option = socket.getRawOption(RawSocketOption(tcp, noDelay, Uint8List(4)));
+    expect(option, contains(isNot(0)));
+    socket.destroy();
+    await server.close();
   });
 }
