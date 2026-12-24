@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
 - Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
 - CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
 - A known server can be added as a host.

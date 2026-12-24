@@ -42,6 +42,8 @@ dependencies:
   # A patched copy of xterm 4.0.0: see third_party/xterm/PATCHES.md.
   xterm:
     path: third_party/xterm
+  # Reads Ansible inventories.
+  yaml: ^3.1.4
 
 dev_dependencies:
   flutter_test:

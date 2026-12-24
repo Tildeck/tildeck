@@ -10,6 +10,7 @@ import '../ssh/ppk.dart';
 import '../ssh/putty_sessions.dart';
 import '../ssh/securecrt_sessions.dart';
 import '../ssh/ssh_config.dart';
+import 'ansible_inventory.dart';
 import 'host_csv.dart';
 import 'imported_host.dart';
 
@@ -52,6 +53,7 @@ Future<ImportFound> readImportFile(String name, List<int> bytes, {IncludedFiles?
   if (looksLikeMobaXterm(text)) return parseMobaXterm(text);
   if (KnownHostsFile.looksLike(text)) return ImportFound(knownHosts: KnownHostsFile.parse(text));
   if (looksLikeHostsCsv(text)) return parseHostsCsv(text);
+  if (looksLikeAnsibleInventory(name, text)) return parseAnsibleInventory(text);
   return included == null ? readSshConfig(text) : readSshConfig(text, included: included);
 }
 

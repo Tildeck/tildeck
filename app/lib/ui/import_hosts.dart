@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/known_hosts_file.dart';
 import '../theme.dart';
+import '../vault/ansible_export.dart';
 import '../vault/host_csv.dart';
 import '../vault/host_import.dart';
 import '../vault/import_source.dart';
@@ -108,10 +109,14 @@ class _ImportPageState extends State<_ImportPage> {
     }
   }
 
-  Future<void> _saveCsv(String name, String text, String Function(String path) saved) async {
+  Future<void> _saveCsv(String name, String text, String Function(String path) saved) {
     const readAsUtf8InExcel = '\uFEFF';
+    return _saveFile(name, '$readAsUtf8InExcel$text', saved);
+  }
+
+  Future<void> _saveFile(String name, String text, String Function(String path) saved) async {
     final file = await widget.source.files.downloadTarget(name);
-    await file.writeAsString('$readAsUtf8InExcel$text', flush: true);
+    await file.writeAsString(text, flush: true);
     final kept = await widget.source.files.keep(file, name);
     if (mounted && kept != null) setState(() => _saved = saved(kept));
   }
@@ -208,6 +213,17 @@ class _ImportPageState extends State<_ImportPage> {
           onPressed: _busy || widget.vault.hosts.isEmpty
               ? null
               : () => _saveCsv('tildeck-hosts.csv', hostsToCsv(widget.vault.hosts), t.hostsExported),
+        ),
+      ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: const ValueKey('exportHostsAnsible'),
+          icon: const Icon(Icons.upload_file_outlined, size: 18),
+          label: Text(t.exportHostsAnsible),
+          onPressed: _busy || !widget.vault.hosts.any((host) => host.isSsh)
+              ? null
+              : () => _saveFile('tildeck-hosts.ini', hostsToAnsibleInventory(widget.vault), t.hostsExported),
         ),
       ),
       if (_saved != null) Text(_saved!, key: const ValueKey('csvSaved'), style: muted),
@@ -417,6 +433,9 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.includeMissing => t.importIncludeMissing,
     ImportIssue.hiddenServerNames => t.importHiddenNames,
     ImportIssue.otherKeyTrusted => t.importOtherKeyTrusted,
+    ImportIssue.ansibleVault => t.importAnsibleVault,
+    ImportIssue.ansibleTemplate => t.importAnsibleTemplate,
+    ImportIssue.ansibleConnection => t.importAnsibleConnection,
   };
 }
 

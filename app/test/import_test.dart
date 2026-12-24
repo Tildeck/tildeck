@@ -237,8 +237,9 @@ void main() {
     await tester.tapKey('importPickFile');
     expect(byKey('import-Web'), findsOneWidget);
     expect(find.textContaining(password), findsNothing);
+    await tester.scrollUntilVisible(byKey('importPasswords'), 100);
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(byKey('importPasswords')).value, isFalse);
-    await tester.ensureVisible(byKey('importPasswords'));
     await tester.tapKey('importPasswords');
     await tester.tapKey('importHostsConfirm');
     expect(vault.hosts.single.password == password, isTrue);
@@ -263,5 +264,29 @@ void main() {
     await appears(tester, 'csvSaved');
     final bytes = File('${folder.path}/tildeck-hosts-template.csv').readAsBytesSync();
     expect(bytes.take(3), [0xef, 0xbb, 0xbf]);
+  });
+
+  testWidgets('hosts are exported as an Ansible inventory without their passwords', (tester) async {
+    tester.window(const Size(360, 1200));
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-inventory')))!;
+    addTearDown(() => folder.delete(recursive: true));
+    final host = sampleHost('web', group: 'Production');
+    final vault = await tester.vaultWith([host]);
+    await open(
+      tester,
+      vault,
+      ImportSource(
+        files: FakeFiles(folder: folder),
+        environment: const {},
+      ),
+    );
+    await appears(tester, 'importEmpty');
+    await tester.ensureVisible(byKey('exportHostsAnsible'));
+    await tester.tap(byKey('exportHostsAnsible'));
+    await appears(tester, 'csvSaved');
+    final inventory = File('${folder.path}/tildeck-hosts.ini').readAsStringSync();
+    expect(inventory, startsWith('web ansible_host=web.example.com'));
+    expect(inventory, contains('[Production]'));
+    expect(inventory.contains(host.password!), isFalse);
   });
 }

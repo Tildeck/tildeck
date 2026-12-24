@@ -1140,7 +1140,7 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
   "importThisComputer": "This computer (~/.ssh)",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
@@ -1231,6 +1231,9 @@
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
   "importOtherKeyTrusted": "The vault already trusts a different key for this server, and kept it.",
+  "importAnsibleVault": "This value is encrypted with Ansible Vault and was not read. Set it in the host.",
+  "importAnsibleTemplate": "This value is an expression that only Ansible can work out. Set it in the host.",
+  "importAnsibleConnection": "Ansible does not reach it over SSH, so it was left out.",
   "importMoveTitle": "Moving from Termius",
   "importMoveBody": "Termius does not export hosts. Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here. Hosts you also have in an SSH configuration come from that file instead. Private keys can be chosen here too, one file at a time.",
   "importTemplate": "Save a CSV template",
@@ -1362,6 +1365,7 @@
   "reconnectNow": "Reconnect now",
   "importPutty": "From PuTTY",
   "exportHostsCsv": "Export hosts as CSV",
+  "exportHostsAnsible": "Export hosts as an Ansible inventory",
   "addAsHost": "Add as a host",
   "hostsExported": "Hosts exported, without passwords or keys: {path}",
   "@hostsExported": {
