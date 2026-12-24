@@ -5,7 +5,10 @@ const _channel = MethodChannel('tildeck/documents');
 
 class FakeDocuments {
   FakeDocuments() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, handle);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) {
+      calls.add(call.method);
+      return handle(call);
+    });
   }
 
   final names = <String, String>{'root': 'Downloads'};
@@ -17,6 +20,7 @@ class FakeDocuments {
   var renames = true;
   var renamesLeft = 1 << 30;
   var listings = 0;
+  final calls = <String>[];
   var _next = 0;
 
   String add(String folder, String name, {String? text}) {
@@ -83,6 +87,9 @@ class FakeDocuments {
         return Uint8List.fromList(all.sublist(at, end));
       case 'write':
         contents[open[a['id']]!.$1]!.addAll(a['bytes'] as Uint8List);
+      case 'writeAll':
+        final uri = a['uri'] as String;
+        contents[uri] = [...contents[uri]!.sublist(0, a['offset'] as int), ...a['bytes'] as Uint8List];
       case 'close':
         open.remove(a['id']);
     }
@@ -152,7 +159,7 @@ class FakePhoneDownloads extends FakeDocuments {
         names[uri] = _free(parents[uri]!, a['name'] as String);
         pending.remove(uri);
         return uri;
-      case 'delete' || 'openWrite':
+      case 'delete' || 'openWrite' || 'writeAll':
         mine();
     }
     return super.handle(call);

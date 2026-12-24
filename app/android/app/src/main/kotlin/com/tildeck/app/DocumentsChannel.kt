@@ -24,12 +24,14 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class DocumentsChannel(private val activity: ComponentActivity, messenger: BinaryMessenger) {
     private val resolver = activity.contentResolver
     private val downloads = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) PhoneDownloads(resolver) else null
-    private val open = HashMap<Int, Closeable>()
-    private var lastId = 0
+    private val open = ConcurrentHashMap<Int, Closeable>()
+    private val lastId = AtomicInteger()
     private var pending: MethodChannel.Result? = null
     private var keepAccess = false
 
@@ -47,7 +49,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             messenger,
             "tildeck/documents",
             StandardMethodCodec.INSTANCE,
-            messenger.makeBackgroundTaskQueue(),
+            messenger.makeBackgroundTaskQueue(BinaryMessenger.TaskQueueOptions().setIsSerial(false)),
         )
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -121,6 +123,10 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
                 (open.getValue(call.argument<Int>("id")!!) as OutputStream).write(call.argument<ByteArray>("bytes")!!)
                 null
             }
+            "writeAll" -> {
+                openWrite(uri(), offset()).use { it.write(call.argument<ByteArray>("bytes")!!) }
+                null
+            }
             "close" -> {
                 open.remove(call.argument<Int>("id")!!)?.close()
                 null
@@ -136,8 +142,9 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
     private fun typeOf(uri: Uri): String? = inDownloads(uri)?.typeOf(uri) ?: resolver.getType(uri)
 
     private fun keep(stream: Closeable): Int {
-        open[++lastId] = stream
-        return lastId
+        val id = lastId.incrementAndGet()
+        open[id] = stream
+        return id
     }
 
     private fun canUse(document: Uri): Boolean =

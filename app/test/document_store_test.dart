@@ -89,6 +89,37 @@ void main() {
     expect(phone.listings, 1);
   });
 
+  test('a small file takes three calls to the phone: create, write, and rename', () async {
+    for (var i = 0; i < 100; i++) {
+      server.addFile('/home/deploy/many/$i.txt', '$i');
+    }
+    expect((await download('/home/deploy/many')).state, TransferState.done);
+    expect(
+      {for (final call in phone.calls) call: phone.calls.where((other) => other == call).length},
+      {'list': 1, 'create': 101, 'info': lessThanOrEqualTo(8), 'writeAll': 100, 'rename': 100},
+    );
+    expect(phone.filesIn(phone.names.keys.firstWhere((uri) => phone.names[uri] == 'many')), {
+      for (var i = 0; i < 100; i++) '$i.txt': '$i',
+    });
+  });
+
+  test('a folder that is there already is listed once, however many of its files arrive at once', () async {
+    final many = phone.add('root', 'many');
+    for (var i = 0; i < 100; i++) {
+      server.addFile('/home/deploy/many/$i.txt', '$i');
+    }
+    final transfer = center
+        .copy([server.entries['/home/deploy/many']!], from: server, to: DocumentStore.folder('root'), folder: '/')
+        .single;
+    while (transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    transfer.question!.answer(ConflictAnswer.replace);
+    expect((await transfer.finished).state, TransferState.done);
+    expect(phone.filesIn(many), hasLength(100));
+    expect(phone.listings, 2, reason: 'the chosen folder and the one that is there');
+  });
+
   test('files chosen on the phone upload, two of one name too', () async {
     phone
       ..add('one', 'photo.jpg', text: 'first')
