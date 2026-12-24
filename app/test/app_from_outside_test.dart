@@ -48,7 +48,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_documents, null);
     });
 
-    Future<void> share(Shell shell, String text) {
+    Future<void> share(Shell shell, String? text) {
       waiting = {'files': const <Object?>[], 'text': text};
       return receive(shell, _documents, const MethodCall('shared'));
     }
@@ -81,14 +81,42 @@ void main() {
       expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
     });
 
+    testWidgets('never presses Enter, and reaches only the chosen terminal while typing goes to all', (tester) async {
+      final shell = await Shell.start(tester);
+      await shell.tap('host-alpha');
+      await shell.tap('newTab');
+      await shell.tap('host-beta');
+      await shell.tap('broadcast');
+      await share(shell, 'reboot\x0f\r\n');
+      await shell.tap('shareTo-0');
+      expect(shell.connector.last('alpha.test').typed, endsWith('reboot'));
+      expect(shell.connector.last('beta.test').typed, isNot(contains('reboot')));
+      await share(shell, 'first\nlast\n\n');
+      await shell.tap('shareTo-0');
+      await shell.tap('confirmLines');
+      expect(shell.connector.last('alpha.test').typed, endsWith('first\rlast'));
+    });
+
+    testWidgets('that holds nothing a terminal can take says so', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      for (final nothing in [null, ' \n']) {
+        await share(shell, nothing);
+        expect(shell.shows('sharedWhat'), isFalse);
+        expect(find.byType(SnackBar), findsOneWidget);
+        ScaffoldMessenger.of(tester.element(find.byType(SnackBar))).removeCurrentSnackBar();
+        await shell.settle();
+      }
+    });
+
     testWidgets('that can no longer be read says so', (tester) async {
       final shell = await Shell.start(tester, size: const Size(360, 740));
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         _documents,
-        (_) => throw PlatformException(code: 'missing'),
+        (_) => throw PlatformException(code: 'access'),
       );
       await receive(shell, _documents, const MethodCall('shared'));
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.textContaining('This device refused'), findsOneWidget);
     });
 
     testWidgets('says what to do when no terminal is open', (tester) async {

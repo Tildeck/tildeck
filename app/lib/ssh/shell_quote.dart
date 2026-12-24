@@ -5,10 +5,12 @@ final _plainOnWindows = RegExp(r'^[\p{L}\p{N}_.:\\/+-]+$', unicode: true);
 final _control = RegExp(r'[\x00-\x1f\x7f-\x9f]');
 final _notInEscapes = RegExp(r"[\x00-\x1f\x7f-\x9f'\\]");
 final _powerShellQuote = RegExp('[\'\u2018\u2019\u201a\u201b]');
+final _powerShellReadsInDoubleQuotes = RegExp('[\$`\u201c\u201d\u201e]');
+final _windowsDrive = RegExp(r'^/[A-Za-z]:');
 
 String quoteForShell(String word) {
   if (_plain.hasMatch(word)) return word;
-  if (!_control.hasMatch(word)) return "'${word.replaceAll("'", r"'\''")}'";
+  if (!_control.hasMatch(word)) return "'${word.replaceAllMapped(RegExp(r"['\\]"), (found) => "'\\${found[0]}'")}'";
   final escaped = word.replaceAllMapped(
     _notInEscapes,
     (found) => [for (final byte in utf8.encode(found[0]!)) '\\${byte.toRadixString(8).padLeft(3, '0')}'].join(),
@@ -22,8 +24,11 @@ String quoteForPowerShell(String word) => _plainOnWindows.hasMatch(word)
 
 String quoteForCmd(String word) => _plainOnWindows.hasMatch(word) ? word : '"$word"';
 
-String pathOnRemoteWindows(String path) =>
-    (RegExp(r'^/[A-Za-z]:').hasMatch(path) ? path.substring(1) : path).replaceAll('/', r'\');
+bool isRemoteWindowsPath(String path) => _windowsDrive.hasMatch(path);
+
+String quoteForRemoteWindows(String path) => quoteForCmd(
+  path.substring(1).replaceAll('/', r'\').replaceAllMapped(_powerShellReadsInDoubleQuotes, (found) => '`${found[0]}'),
+);
 
 String pathInWsl(String path) {
   final distribution = RegExp(r'^\\\\wsl(?:\$|\.localhost)\\[^\\]+', caseSensitive: false).firstMatch(path);

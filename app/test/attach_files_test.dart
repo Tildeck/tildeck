@@ -7,14 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/transfers.dart';
+import 'package:tildeck/local/local_shell.dart';
 import 'package:tildeck/platform/clipboard_files.dart';
 import 'package:tildeck/ssh/file_browser.dart' show parentOf;
-import 'package:tildeck/ssh/host_os.dart';
-import 'package:tildeck/ssh/ssh_connector.dart' show ConnectProblem;
+import 'package:tildeck/ssh/ssh_connector.dart' show ConnectProblem, ConnectionTarget;
 import 'package:tildeck/ui/attach_files.dart';
+import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_files.dart';
 import 'fake_shell.dart' show FakeClipboard, FakeShell, SshLikeSession;
+import 'test_secrets.dart';
 
 class _Page extends StatefulWidget {
   const _Page(this.server, this.platform);
@@ -173,12 +176,65 @@ void main() {
     expect(clipboard.copied, ["'/home/deploy/it is.txt'"]);
   });
 
+  testWidgets('a session that went to another server meanwhile does not get the path', (tester) async {
+    await start(tester);
+    server.writesWaitFor = Completer();
+    platform.chosenFiles = (store: here, entries: [here.entries['/me/a.txt']!]);
+    final done = attachments.choose(shell.session);
+    await tester.pump();
+    shell.session.target = const ConnectionTarget(host: 'elsewhere', username: 'ops');
+    server.writesWaitFor!.complete();
+    await done;
+    await tester.pumpAndSettle();
+    expect(shell.line, isEmpty);
+    expect(find.text('Uploaded to /home/deploy/a.txt'), findsOneWidget);
+  });
+
+  testWidgets('where a file is shows after the unlock, not over the lock', (tester) async {
+    await start(tester);
+    final secret = testSecret();
+    final vault = (await tester.runAsync(() async {
+      final folder = await Directory.systemTemp.createTemp('tildeck-attach');
+      addTearDown(() => folder.delete(recursive: true));
+      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${folder.path}/vault.json'));
+      await vault.load();
+      await vault.create(secret);
+      return vault..lock();
+    }))!;
+    shell.session.vault = vault;
+    server.writesWaitFor = Completer();
+    platform.chosenFiles = (store: here, entries: [here.entries['/me/a.txt']!]);
+    final done = attachments.choose(shell.session);
+    await tester.pump();
+    shell.session.disconnect();
+    server.writesWaitFor!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.runAsync(() => vault.unlock(secret));
+    await done;
+    await tester.pumpAndSettle();
+    expect(find.text('Uploaded to /home/deploy/a.txt'), findsOneWidget);
+  });
+
+  testWidgets('paths dropped on a local terminal stay in it while typing goes to all', (tester) async {
+    await start(tester);
+    final server = FakeShell();
+    await server.open(tester);
+    final local = shell.session
+      ..target = const ConnectionTarget.local(LocalShell(LocalShellKind.cmd, 'cmd.exe'), 'cmd')
+      ..alsoTypedIn = [server.session];
+    await attachments.drop(local, [r'C:\$(reboot) a.txt']);
+    await tester.pump();
+    expect(shell.line, r'"C:\$(reboot) a.txt" ');
+    expect(server.sent, isEmpty);
+  });
+
   testWidgets('a Windows server gets its own kind of path', (tester) async {
     await start(tester);
     server
       ..homeFolder = '/C:/Users/me'
       ..addFolder('/C:/Users/me');
-    shell.session.os = HostOs.windows;
     await choose(tester, ['/me/it is.txt']);
     expect(shell.line, r'"C:\Users\me\it is.txt" ');
   });

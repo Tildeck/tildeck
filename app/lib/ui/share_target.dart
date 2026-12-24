@@ -58,7 +58,7 @@ class _TargetSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    names.isEmpty ? shared.text!.trim() : names,
+                    names.isEmpty ? shared.text! : names,
                     key: const ValueKey('sharedWhat'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
