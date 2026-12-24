@@ -60,3 +60,39 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | An answer to an upload carries about 8 MiB of refused entries, and the rest is sent again | One device could end the server by running it out of memory, and the app already repeats what was not answered | Agent |
 | Losing `CONFIG_ENCRYPTION_KEY` has a documented way back that turns off two-factor sign-in for every user | The key cannot be recovered, and otherwise the server never starts again | Agent |
 | Sign-in limits and the setup token stay in memory, so a deployment is one server container with one process | Simplest design that fits a personal or team server | Agent |
+
+## The client's parity wave (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Terminal turns it off | Agent |
+| Programs on a server may write to the clipboard, never read it; on by default, with a switch | tmux and vim users expect it. Reading would let a server take a copied password | Agent |
+| A changed server key is refused also while the vault is locked. Only the public keys of open sessions' servers stay in memory then | Reconnecting must not weaken host key checking | Agent |
+| Telnet does not reconnect by itself | A Telnet logout looks like a dropped connection | Agent |
+| A host without its own password or key takes its group's | One rule for every inherited setting. An older host that asked for a password may now use its group's key | Agent |
+| Files from a server that can run something never open by a click. Editing them in a chosen editor stays possible | A server must not be able to run a program on the user's computer | Agent |
+| ChaCha20-Poly1305 and AES-CTR are offered before AES-GCM. The accepted set is unchanged | AES-GCM in the SSH library is about twenty times slower, which made transfers slow | Agent |
+| Joining an account's vault keeps the account's entries when both sides have one, and adds a differing group under a numbered name | The account's data must never be overwritten by a device that joins | Agent |
+| Password prompts are recognised in English and several other languages, not in Hebrew | Hebrew is allowed only in the locale files | Agent |
+| An older app that edits a host, a group, or the settings drops fields it does not know. The changelog tells users to update every device first | Versions from now on keep unknown fields; nothing can change the versions before | Agent |
+| `ssh://` links fill the quick connect form and never connect by themselves. On Android the app keeps one window for them | A web page must not start a connection, and a second copy of the app would open the same vault twice | Agent |
+| `flutter_pty` is a patched copy in `app/third_party`, as `xterm` is | The published package ends PowerShell 7 and WSL at once on Windows and fails in home folders with Hebrew names | Agent |
+| The volume keys type nothing until the user chooses a key for them | Taking them over by default would surprise | Agent |
+
+## Mosh (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Mosh is a switch on an SSH host, off by default. The sign-in stays SSH | Older versions of the app connect to the same host with plain SSH | Agent |
+| Mosh's packets use AES-128-OCB, written for Tildeck after RFC 7253 and tested with its published vectors and against `mosh-server` | The protocol fixes the cipher, and libsodium does not offer it. It protects only the terminal's traffic; the vault uses libsodium alone, as the security model says | Agent |
+| When Mosh cannot connect, the reason is shown and plain SSH is offered, not used silently | The user chose Mosh for a reason and should know it is not active | Agent |
+| Jump hosts, proxies, and agent forwarding do not work with Mosh | Mosh talks to the server directly over UDP. Termius has the same limit | Agent |
+
+## Cloud accounts and network search (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Cloud keys are encrypted vault entries and sync to the user's other devices | A refresh then works on every device. The server sees only ciphertext | Agent |
+| A refresh never replaces what the user edited, and never deletes a host by itself. Machines that are gone are offered for removal | A wrong filter or a provider error must not cost hosts | Agent |
+| A refresh syncs first. Without a reachable sync server, the button still works | A host deleted on another device could otherwise return; that can still happen when the server cannot be reached, and preventing it needs a change of the security model | Agent |
+| Azure machines inside scale sets are not listed | They come and go by themselves, and nothing here can test it without an account | Agent |

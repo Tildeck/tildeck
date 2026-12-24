@@ -317,7 +317,9 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 | 2 | Connectivity: local, remote, and dynamic (SOCKS) port forwarding, jump hosts, agent forwarding, SOCKS and HTTP proxies, Telnet, a local terminal on Windows | Done: port forwarding, jump hosts, agent forwarding, proxies, Telnet, and a local terminal on the desktop |
 | 3 | Keys and sign-in: key generation (Ed25519, RSA), import and export, SSH certificates, two-factor sign-in for user accounts, biometric unlock (requested by Shlomi; security model addition first) | Done: key generation, import, export, SSH certificates, two-factor sign-in, and biometric unlock (Android biometrics; Windows Hello, which also accepts its PIN) |
 | 4 | SFTP: side-by-side local and remote panes, rename, delete, permissions, drag and drop, editing a file in place | Done: rename, delete, permissions, editing in place, folders, copying between servers, and a transfer queue; side-by-side panes and drag and drop on the desktop |
-| Later | Mosh (no Dart implementation), FIDO2 keys (not in `dartssh2`), AI autocomplete (needs a provider and a privacy decision), cloud imports (AWS, DigitalOcean, Azure), Ansible, SAML SSO | Not started. Serial connections, first listed here, were built (Windows, 2026-10-02) |
+| Later | Mosh, cloud imports, Ansible, serial connections, FIDO2 keys (not in `dartssh2`), AI autocomplete (needs a provider and a privacy decision), SAML SSO | Done: Mosh, linked AWS, DigitalOcean, Azure, and Hetzner Cloud accounts, Ansible inventories (2026-12-24), and serial connections on Windows (2026-10-02). Not started: FIDO2 keys, AI autocomplete, SAML SSO |
+| Parity wave 1 (2026-12-24) | The gaps that an audit of 306 documented Termius capabilities found in the shell, terminal, vault, hosts, files, and keys | Done in code and tests; see the changelog and [decisions.md](decisions.md). Cloud accounts were tried only against fakes, and Mosh was not tried through a real network change |
+| Parity wave 2 | Hardware security keys, serial over USB on Android, editable keyboard shortcuts, a second window, reading saved session logs, a font per host, sharing into a terminal, a PIN lock, a widget | Not started |
 | Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later). The design for teams and shared vaults is approved ([teams-design.md](teams-design.md), 2026-12-17); building it starts after the first release | Deferred |
 
 ### Snippets (2026-10-01)
@@ -786,6 +788,16 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 - Holiday plan, wave 2. `{{name}}` in a snippet's command (letters, digits, `_`, `.`, `-`) is a value asked for when the snippet runs: a dialog shows the command and a field per variable, each once, offering the values typed last for that snippet (in memory, for this run of the app). Run on several hosts, it asks once and sends the same command to each. A startup snippet runs without asking, its variables as written; the editor's help says so. Cancelling runs nothing.
 - Tests: variables found once each in order, filled in, one without a value left as written; the dialog asking, offering the last value, and a cancel running nothing; a snippet without variables run as it is.
+
+### Parity wave: what replaced earlier notes (2026-12-24)
+
+- Mosh is implemented in `app/lib/mosh`: the SSP transport, AES-128-OCB, and prediction. SSH starts `mosh-server`; the terminal then runs over UDP. The app's tests run against `mosh-server` 1.4 on the test SSH server.
+- The local terminal uses a patched copy of `flutter_pty` in `app/third_party/flutter_pty` (see its `PATCHES.md`), as the terminal uses a patched `xterm`.
+- The commands of saved hosts are kept in the vault (encrypted, one entry per host and device), unlike the first version of command history and autocomplete, which stored nothing.
+- A dropped session comes back in the same terminal. Its connection log lists every step.
+- Transfers belong to the app and not to a files tab. They go on when the tab closes or the vault locks.
+- Moving to another sync server, signing in again, and uploading after a restored server compare entries by their last edit, so a newer edit is never replaced by an older one. After a server restore, two devices that changed the same entry to the same version still settle only when one of them uploads its copy: comparing pulled entries by edit time would change the security model and needs Shlomi's approval.
+- A server restore is noticed at sign-in, at unlock, and during sync, except when other devices have pushed the server's revision past this device's position before it checks. Closing that needs the account's revision in every pull answer.
 
 ## Required workflow contracts
 
