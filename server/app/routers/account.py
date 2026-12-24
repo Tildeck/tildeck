@@ -408,7 +408,6 @@ ACCOUNT_REFUSED = (403, "The account is disabled or is being deleted")
 
 
 def signed_in_errors(*codes: tuple[int, str]) -> dict:
-    """What signed_in_device and current_device can answer, with the operation's own refusals."""
     return errors(
         (401, "Not signed in"),
         (403, "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"),
