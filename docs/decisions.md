@@ -146,13 +146,14 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Suggestions pop up at the cursor and also offer files, folders, and options of common commands. Enter inserts a chosen one and does not run it | Running a command is always the user's own Enter | Agent |
 | Paths are looked up on the server only after the typed text is echoed on the screen | An unseen password must not reach a command on the server | Agent |
 | Reading the server's history has its own switch, which follows the old suggestions switch until it is set | Who turned suggestions off still has no history read | Agent |
+| A program cannot change the terminal's size; only the window does | The view never followed such a request, and a hostile size could use up the memory | Agent |
 | A font and a text size can be set for a host or a group, in their editors | The session's own panel keeps its temporary text size, so it needs no question about whom a change is for | Agent |
 
 ## Parity wave 2: connections (2026-12-24)
 
 | Decision | Why | Who |
 |---|---|---|
-| Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt that had to ask the user something and failed is not repeated | A sleeping laptop or a phone without a network needs longer than five tries, and nobody wants repeated password questions | Agent |
+| Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt that failed once the sign-in had begun, or that had to ask the user something, is not repeated | A sleeping laptop or a phone without a network needs longer than five tries, but repeated sign-ins could lock an account or send approval requests without end | Agent |
 | Port forwarding uses the SSH library's own forwarding. The number of connections is no longer shown on a rule | The library's documented feature replaced our own socket code, and it gives no count | Agent |
 | The key exchange list stays as it was, without the library's new post-quantum method | A change of the connection's cryptography is the owner's decision. Open for Shlomi | Agent |
 | An ssh or telnet link fills in the quick connect form and never connects by itself. The Windows installer registers Tildeck for these links without taking them from another program | A web page must not open a connection | Agent |
@@ -163,7 +164,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Files dropped on, pasted into, or shared to an SSH terminal upload over its own connection, and their quoted paths are typed without Enter | The terminal stays in view, and nothing runs until the user says so | Agent |
-| What another Android app shares waits for the unlock and for the choice of a terminal. Text of several lines always asks first | Another app must not type a command | Agent |
+| What another Android app shares waits for the unlock and for the choice of a terminal. Text loses its control characters and its last line break, and text of several lines always asks first | Another app must not type or run a command | Agent |
 | The battery row opens the app's page in the system settings | The direct request needs a permission that Google Play restricts | Agent |
 | No launcher shortcuts to hosts | The host names would be readable outside the vault. Open for Shlomi | Agent |
 
@@ -182,5 +183,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 |---|---|---|
 | Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
 | On Android, erasing the device's vault deletes the logs too | They could otherwise be read in a new vault | Agent |
+| A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
 | Logs stay until deleted, unless the user sets a limit of a week to a year | Nothing is deleted silently | Agent |
 | The installed Windows app can update itself, by a click only, from the project's own GitHub release, after comparing the size and the SHA-256 that GitHub publishes | The checksum protects against a broken or replaced download, not against a stolen GitHub account; a signed installer would, and signing costs money | Agent |
