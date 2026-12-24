@@ -187,6 +187,29 @@ void main() {
     expect(a.engine.problem, SyncProblem.signedOut, reason: 'recovery signs out every other device');
   });
 
+  test('a recovery that cannot be saved leaves a vault that works, and can be done again on a new device', () async {
+    final (a, rk) = await registered();
+    final c = await Device('c').load();
+    for (final device in [a, c]) {
+      device.vault.lock();
+      final full = Directory('${dir.path}/${device.name}.json.$pid.tmp')..createSync();
+      Future<void> recover() => device.accounts.recover(
+        address: address,
+        email: email,
+        recoveryKey: rk,
+        newPassword: newPassword,
+        deviceName: device.name,
+      );
+      await expectLater(recover(), throwsA(isA<FileSystemException>()));
+      full.deleteSync();
+      if (device == c) await recover();
+      await device.vault.put(HostEntry(id: device.vault.newId(), name: 'New', host: 'new.test', username: 'ops'));
+      expect(await device.opensWith(newPassword), isTrue);
+      expect(device.vault.damaged, isEmpty);
+      expect(device.vault.hosts.map((host) => host.name), contains('New'));
+    }
+  });
+
   test('recovery on the device with the forgotten password opens its own vault file', () async {
     final (a, rk) = await registered();
     a.vault.lock();

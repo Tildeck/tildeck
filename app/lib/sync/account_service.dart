@@ -399,11 +399,13 @@ class AccountService {
         deviceName: deviceName,
         totpCode: totpCode,
       );
+      final ownedByVault = vaultKey;
+      vaultKey = null;
       await vault.recover(
         vaultId: vaultId,
         kdf: kdf,
         wrapPw: wrapPw,
-        vaultKey: vaultKey,
+        vaultKey: ownedByVault,
         account: SyncAccount(
           server: address,
           email: email,
@@ -412,7 +414,6 @@ class AccountService {
           token: signedIn.token,
         ),
       );
-      vaultKey = null; // The vault owns it now.
     } finally {
       recovery.dispose();
       next?.dispose();

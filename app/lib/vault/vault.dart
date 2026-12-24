@@ -383,7 +383,14 @@ class Vault extends ChangeNotifier {
     _wrapPw = wrapPw;
     _vaultKey = vaultKey;
     _setAccount(account);
-    await _save();
+    try {
+      await _save();
+    } catch (_) {
+      _vaultKey = null;
+      vaultKey.dispose();
+      _forgetContents();
+      rethrow;
+    }
     status = VaultStatus.unlocked;
     notifyListeners();
   }
