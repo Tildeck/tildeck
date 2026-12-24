@@ -25,6 +25,8 @@
   "account_deletion_body": "You asked to delete your Tildeck account on {server}. It is locked now and no device can sync with it.\n\nEverything the server keeps for it is erased for good on {date}. To keep the account, sign in with your master password before then and choose to restore it.\n\nIf you did not ask for this, someone knows your master password. Use your recovery key in Tildeck to set a new one: that also keeps the account. If the key does not work, contact the administrator of the server before that date.",
   "account_restored_subject": "Your Tildeck account was restored",
   "account_restored_body": "Your Tildeck account on {server} was restored, and nothing was deleted. Your devices can sync again.\n\nIf you did not do this, contact the administrator of the server.",
+  "account_restored_disabled_subject": "Your Tildeck account was restored",
+  "account_restored_disabled_body": "The deletion of your Tildeck account on {server} was cancelled, and nothing was deleted. The account is still disabled: your devices can sync again only after the administrator of the server enables it.\n\nIf you did not ask for this, contact the administrator of the server.",
   "account_erased_subject": "Your Tildeck account was deleted",
   "account_erased_body": "Your Tildeck account on {server} was deleted, with its devices and everything that was synced. This cannot be undone.\n\nVaults on your own devices stay there, opened with their master password.",
   "page_title": "Tildeck",

@@ -432,7 +432,8 @@ async def restore_user(
     if deletion.is_scheduled(account):
         deletion.restore(session, account, actor=caller.name, source="admin")
         await session.commit()
-        await mail_account(request, session, account, "account_restored")
+        restored = "account_restored" if account.disabled_at is None else "account_restored_disabled"
+        await mail_account(request, session, account, restored)
     return Response(status_code=204)
 
 

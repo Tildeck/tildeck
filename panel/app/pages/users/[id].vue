@@ -47,9 +47,9 @@ const dialog = computed(() => {
   const email = user.value.email
   switch (p.kind) {
     case 'disable': return { title: t('user.disableTitle', { email }), body: t('user.disableBody'), label: t('user.disable'), danger: true }
-    case 'enable': return { title: t('user.enableTitle', { email }), body: t('user.enableBody'), label: t('user.enable'), danger: false }
+    case 'enable': return { title: t('user.enableTitle', { email }), body: user.value.erase_at ? t('user.enableDeletingBody') : t('user.enableBody'), label: t('user.enable'), danger: false }
     case 'delete': return { title: t('user.deleteTitle', { email }), body: t('user.deleteBody'), label: user.value.erase_at ? t('user.eraseNow') : t('user.delete'), danger: true }
-    case 'restore': return { title: t('user.restoreTitle', { email }), body: t('user.restoreBody'), label: t('user.restore'), danger: false }
+    case 'restore': return { title: t('user.restoreTitle', { email }), body: user.value.disabled ? t('user.restoreDisabledBody') : t('user.restoreBody'), label: t('user.restore'), danger: false }
     case 'email': return { title: t('user.emailTitle'), body: t('user.emailBody', { email }), label: t('user.emailSave'), danger: false }
     case 'totp': return { title: t('user.totpTitle', { email }), body: t('user.totpBody'), label: t('user.totpOff'), danger: true }
     case 'revoke': return { title: t('user.revokeTitle', { device: p.device.name }), body: t('user.revokeBody'), label: t('user.revoke'), danger: true }
@@ -177,7 +177,7 @@ const statusClass: Record<DeviceRow['status'], string> = {
             {{ t('user.deletingTitle', { date: date(user.erase_at) }) }}
           </p>
           <p class="mt-1 text-sm text-muted">
-            {{ t('user.deletingBody') }}
+            {{ user.disabled ? t('user.deletingDisabledBody') : t('user.deletingBody') }}
           </p>
         </div>
         <button

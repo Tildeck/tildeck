@@ -252,6 +252,22 @@ async def test_nobody_restores_an_account_whose_data_is_due_to_be_erased(panel, 
     assert not any("was restored" in m.subject for m in mail.sent)
 
 
+async def test_a_restored_account_that_stays_disabled_is_not_promised_sync(panel, client, mail, monkeypatch):  # noqa: F811
+    csrf, _ = await set_up(panel, monkeypatch)
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    path = f"/api/admin/users/{await stored(keys.email, 'id')}"
+    await delete(client, keys, token)
+    await panel.post(f"{path}/disable", headers=csrf)
+    [row] = (await panel.get("/api/admin/users")).json()
+    assert row["disabled"] is True and row["erase_at"] is not None
+
+    assert (await panel.post(f"{path}/restore", headers=csrf)).status_code == 204
+    assert answer(await client.get("/api/account", headers=bearer(token))) == (403, "account_disabled")
+    [told] = [m for m in mail.sent if "was restored" in m.subject]
+    assert "still disabled" in told.body and "can sync again only after the administrator" in told.body
+
+
 async def test_a_push_that_waits_on_the_deletion_stores_nothing(client, mail):  # noqa: F811
     keys = Keys("user@example.test")
     token = await register(client, keys)
