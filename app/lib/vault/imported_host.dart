@@ -42,6 +42,16 @@ class ImportedHost {
 
   static final _hopHost = RegExp(r'^(ssh://)?(.+@)?([^@:]+)(:\d+)?$');
 
+  Object get _connection => (
+    address,
+    portOrUsual,
+    user,
+    telnet,
+    jumps.join('\n'),
+    jumpKeyFile,
+    proxy == null ? null : (proxy!.kind, proxy!.host, proxy!.port, proxy!.username),
+  );
+
   ImportedHost renamed(Map<String, String> names) => ImportedHost(
     alias: names[alias] ?? alias,
     hostName: address,
@@ -108,18 +118,32 @@ class ImportFound {
 
   static ImportFound all(List<ImportFound> files) {
     final hosts = <ImportedHost>[];
+    final unusable = <Unusable>{};
     final hostNames = UniqueNames(), keyNames = UniqueNames();
     final taken = <Object, String>{};
     for (final file in files) {
+      final byAlias = {for (final host in file.hosts) host.alias: host};
       final names = <String, String>{};
-      final fresh = <ImportedHost>[];
-      for (final host in file.hosts) {
-        names[host.alias] = taken.putIfAbsent((host.alias, host.address, host.portOrUsual, host.user), () {
+      final fresh = <ImportedHost>{};
+      void nameAfterItsJumps(ImportedHost host) {
+        if (names.containsKey(host.alias)) return;
+        names[host.alias] = host.alias;
+        for (final hop in host.jumps) {
+          final jump = byAlias[hop] ?? byAlias[ImportedHost._hopHost.firstMatch(hop)?[3]];
+          if (jump != null) nameAfterItsJumps(jump);
+        }
+        names[host.alias] = taken.putIfAbsent((host.alias, host.renamed(names)._connection), () {
           fresh.add(host);
           return hostNames.of(host.alias);
         });
       }
-      hosts.addAll([for (final host in fresh) host.renamed(names)]);
+
+      file.hosts.forEach(nameAfterItsJumps);
+      hosts.addAll([
+        for (final host in file.hosts)
+          if (fresh.contains(host)) host.renamed(names),
+      ]);
+      unusable.addAll([for (final (:name, :issue) in file.unusable) (name: names[name] ?? name, issue: issue)]);
     }
     return ImportFound(
       hosts: hosts,
@@ -128,7 +152,7 @@ class ImportFound {
           for (final key in file.keys) ImportedKey(keyNames.of(key.name), key.text),
       ],
       knownHosts: KnownHostsFile.all([for (final file in files) ?file.knownHosts]),
-      unusable: [for (final file in files) ...file.unusable],
+      unusable: [...unusable],
     );
   }
 

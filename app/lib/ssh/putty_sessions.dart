@@ -48,12 +48,13 @@ ImportFound parsePuttyRegistry(String text, {String Function(List<int> bytes) de
 
 typedef Sessions = Map<String, Map<String, String>>;
 
-ImportFound hostsOfSessions(Map<SessionProgram, Sessions> programs) {
+ImportFound hostsOfSessions(Map<SessionProgram, Sessions> programs) =>
+    ImportFound.all([for (final MapEntry(:key, :value) in programs.entries) _hostsOf(key, value)]);
+
+ImportFound _hostsOf(SessionProgram program, Sessions sessions) {
   final reader = _SessionReader();
-  for (final MapEntry(key: program, value: sessions) in programs.entries) {
-    for (final MapEntry(key: name, value: settings) in sessions.entries) {
-      if (name != 'Default Settings') reader.read(program, name, settings, sessions);
-    }
+  for (final MapEntry(key: name, value: settings) in sessions.entries) {
+    if (name != 'Default Settings') reader.read(program, name, settings, sessions);
   }
   return ImportFound(hosts: reader.hosts, unusable: reader.unusable);
 }
@@ -62,7 +63,6 @@ class _SessionReader {
   final hosts = <ImportedHost>[];
   final unusable = <Unusable>[];
   final _names = UniqueNames();
-  final _seen = <(String, String, String?, int?)>{};
 
   static const _fileProtocolsOverSsh = {'0', '1', '2'};
 
@@ -88,7 +88,6 @@ class _SessionReader {
     final host = hostName.substring(at + 1);
     final user = text('UserName') ?? (at > 0 ? hostName.substring(0, at) : null);
     final port = int.tryParse(settings['PortNumber'] ?? '');
-    if (!_seen.add((fullName, host, user, port))) return;
     final alias = _names.of(name);
     if ((text('Password') ?? text('PasswordPlain')) != null) {
       unusable.add((name: alias, issue: ImportIssue.passwordLeftOut));
