@@ -30,6 +30,23 @@ void main() {
     );
   });
 
+  test('an escape sequence that arrives in pieces leaves nothing in the log', () async {
+    final dir = await Directory.systemTemp.createTemp('tildeck-logs');
+    addTearDown(() => dir.delete(recursive: true));
+    final log = await SessionLog.open(dir, 'x', DateTime(2026));
+    const output = 'a\x1b[31mred\x1b[0m\x1b]0;title\x1b\\ b\x1b(Bc\r\nd';
+    output.split('').forEach(log.add);
+    log
+      ..add('\n')
+      ..add('\x1b]0;')
+      ..add('never ends ' * 1000)
+      ..add('still here');
+    await log.close();
+    final text = await log.file.readAsString();
+    expect(text, startsWith('ared bc\nd\n'));
+    expect(text, endsWith('still here'));
+  });
+
   test('logs are off by default and kept in the settings', () {
     expect(const DeviceSettings().sessionLogs, isFalse);
     final on = const DeviceSettings().copyWith(sessionLogs: true);
