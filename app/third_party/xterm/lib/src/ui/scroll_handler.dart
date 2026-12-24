@@ -1,3 +1,7 @@
+import 'dart:math' show max;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/src/ui/infinite_scroll_view.dart';
@@ -42,9 +46,10 @@ class _TerminalScrollGestureHandlerState
   /// widget does nothing.
   var isAltBuffer = false;
 
-  /// The variable that tracks the line offset in last scroll event. Used to
-  /// determine how many the scroll events should be sent to the terminal.
-  var lastLineOffset = 0;
+  /// The offset of the last scroll event, and what of it was not sent yet.
+  var lastOffset = 0.0;
+
+  var unsentOffset = 0.0;
 
   /// This variable tracks the last offset where the scroll gesture started.
   /// Used to calculate the cell offset of the terminal mouse event.
@@ -76,39 +81,30 @@ class _TerminalScrollGestureHandlerState
   void _onTerminalUpdated() {
     if (isAltBuffer != widget.terminal.isUsingAltBuffer) {
       isAltBuffer = widget.terminal.isUsingAltBuffer;
+      lastOffset = 0;
+      unsentOffset = 0;
       setState(() {});
     }
   }
 
-  /// Send a single scroll event to the terminal. If [simulateScroll] is true,
-  /// then if the application doesn't recognize mouse wheel events, this method
-  /// will simulate scroll events by sending up/down arrow keys.
-  void _sendScrollEvent(bool up) {
-    final position = widget.getCellOffset(lastPointerPosition);
+  void _onScroll(double offset) {
+    unsentOffset += offset - lastOffset;
+    lastOffset = offset;
 
-    final handled = widget.terminal.mouseInput(
-      up ? TerminalMouseButton.wheelUp : TerminalMouseButton.wheelDown,
-      TerminalMouseButtonState.down,
-      position,
-    );
+    final linesPerEvent =
+        widget.terminal.mouseMode.reportScroll ? _wheelLines : 1;
+    final step = widget.getLineHeight() * linesPerEvent;
 
-    if (!handled && widget.simulateScroll) {
-      widget.terminal.keyInput(
-        up ? TerminalKey.arrowUp : TerminalKey.arrowDown,
+    while (unsentOffset.abs() >= step) {
+      final up = unsentOffset < 0;
+      unsentOffset += up ? step : -step;
+      _sendScroll(
+        widget.terminal,
+        widget.getCellOffset(lastPointerPosition),
+        up: up,
+        simulate: widget.simulateScroll,
       );
     }
-  }
-
-  void _onScroll(double offset) {
-    final currentLineOffset = offset ~/ widget.getLineHeight();
-
-    final delta = currentLineOffset - lastLineOffset;
-
-    for (var i = 0; i < delta.abs(); i++) {
-      _sendScrollEvent(delta < 0);
-    }
-
-    lastLineOffset = currentLineOffset;
   }
 
   @override
@@ -118,16 +114,104 @@ class _TerminalScrollGestureHandlerState
     }
 
     return Listener(
-      onPointerSignal: (event) {
-        lastPointerPosition = event.position;
-      },
-      onPointerDown: (event) {
-        lastPointerPosition = event.position;
-      },
+      onPointerDown: (event) => lastPointerPosition = event.localPosition,
+      onPointerPanZoomStart: (event) =>
+          lastPointerPosition = event.localPosition,
       child: InfiniteScrollView(
         onScroll: _onScroll,
         child: widget.child,
       ),
     );
+  }
+}
+
+const _wheelLines = 3;
+
+/// Sends one step of the wheel to the program, or one arrow key to a program
+/// that does not take the mouse.
+void _sendScroll(
+  Terminal terminal,
+  CellOffset cell, {
+  required bool up,
+  required bool simulate,
+}) {
+  final handled = terminal.mouseInput(
+    up ? TerminalMouseButton.wheelUp : TerminalMouseButton.wheelDown,
+    TerminalMouseButtonState.down,
+    CellOffset(cell.x, max(0, cell.y - terminal.buffer.scrollBack)),
+  );
+  if (!handled && simulate) {
+    terminal.keyInput(up ? TerminalKey.arrowUp : TerminalKey.arrowDown);
+  }
+}
+
+/// The mouse wheel over the terminal: to the program on the alternate screen,
+/// to [onZoom] with Ctrl held, and otherwise left to the scrollback. It sits
+/// inside the scrollback's [Scrollable] to be asked first.
+class TerminalWheelHandler extends StatefulWidget {
+  const TerminalWheelHandler({
+    super.key,
+    required this.terminal,
+    required this.getCellOffset,
+    required this.simulateScroll,
+    required this.child,
+    this.onZoom,
+  });
+
+  final Terminal terminal;
+
+  final CellOffset Function(Offset) getCellOffset;
+
+  final bool simulateScroll;
+
+  /// Told 1 or -1.
+  final void Function(int direction)? onZoom;
+
+  final Widget child;
+
+  @override
+  State<TerminalWheelHandler> createState() => _TerminalWheelHandlerState();
+}
+
+class _TerminalWheelHandlerState extends State<TerminalWheelHandler> {
+  static const _notch = 100.0;
+
+  var _remainder = 0.0;
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    final keyboard = HardwareKeyboard.instance;
+    final zooms = keyboard.isControlPressed && widget.onZoom != null;
+    if (!zooms && !widget.terminal.isUsingAltBuffer) return;
+    final shift = keyboard.isShiftPressed;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      final delta = event.scrollDelta.dy;
+      if (zooms) return widget.onZoom!(delta < 0 ? 1 : -1);
+      if (!shift) _turn(delta, event.localPosition);
+    });
+  }
+
+  void _turn(double delta, Offset position) {
+    if (delta.sign != _remainder.sign) _remainder = 0;
+    _remainder += delta;
+    if (_remainder.abs() < _notch / 2) return;
+    final notches = max(1, (_remainder.abs() / _notch).round());
+    _remainder = 0;
+    final count = widget.terminal.mouseMode.reportScroll
+        ? notches
+        : notches * _wheelLines;
+    for (var i = 0; i < count; i++) {
+      _sendScroll(
+        widget.terminal,
+        widget.getCellOffset(position),
+        up: delta < 0,
+        simulate: widget.simulateScroll,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(onPointerSignal: _onPointerSignal, child: widget.child);
   }
 }

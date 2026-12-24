@@ -7,6 +7,8 @@ class CursorStyle {
 
   int attrs;
 
+  int link = 0;
+
   CursorStyle({this.foreground = 0, this.background = 0, this.attrs = 0});
 
   static final empty = CursorStyle();

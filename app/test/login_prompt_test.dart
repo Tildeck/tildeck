@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/ssh/password_prompt.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/login_prompt_dialog.dart';
@@ -18,8 +19,8 @@ SSHUserInfoRequest request(List<(String, bool)> prompts) =>
 
 void main() {
   test('password prompts are told apart from one-time codes', () {
-    for (final text in ['Password:', "deploy@web-01's password: ", 'Passcode:', '(ops@db) Password:']) {
-      expect(SshConnector.isPasswordPrompt(text), isTrue, reason: text);
+    for (final text in ['Password:', "deploy@web-01's password: ", 'Passcode:', '(ops@db) Password:', 'Passwort:']) {
+      expect(asksForAccountPassword(text), isTrue, reason: text);
     }
     for (final text in [
       'Verification code:',
@@ -27,8 +28,9 @@ void main() {
       'OTP:',
       'Duo passcode or option (1-2):',
       'Token:',
+      'Einmalpasswort:',
     ]) {
-      expect(SshConnector.isPasswordPrompt(text), isFalse, reason: text);
+      expect(asksForAccountPassword(text), isFalse, reason: text);
     }
   });
 

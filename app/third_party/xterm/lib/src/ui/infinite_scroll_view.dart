@@ -22,6 +22,7 @@ class InfiniteScrollView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scrollable(
+      excludeFromSemantics: true,
       viewportBuilder: (context, position) {
         return _InfiniteScrollView(
           position: position,

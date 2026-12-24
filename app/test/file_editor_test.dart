@@ -1,44 +1,41 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/ssh/file_browser.dart';
-import 'package:tildeck/theme.dart';
+import 'package:re_editor/re_editor.dart';
 import 'package:tildeck/ui/file_editor_page.dart';
 
-/// Saves into memory; the first save finds the file changed on the server.
-class ChangedOnceBrowser extends FileBrowser {
-  ChangedOnceBrowser() : super(() => throw UnimplementedError());
+import 'fake_files.dart';
 
-  final saves = <(String, bool)>[];
-
-  @override
-  Future<bool> saveText(EditedFile file, String text, {bool overwrite = false}) async {
-    if (saves.isEmpty && !overwrite) {
-      saves.add((text, overwrite));
-      problem = FileProblem.changed;
-      return false;
-    }
-    saves.add((text, overwrite));
-    problem = null;
-    return true;
-  }
-}
+const _path = '/etc/app/app.conf';
 
 void main() {
-  testWidgets('edit and save; a change on the server asks; leaving unsaved asks', (tester) async {
-    final browser = ChangedOnceBrowser();
-    final file = EditedFile(path: '/etc/app/app.conf', text: 'port=80\n', modified: 1, size: 8, crlf: false);
+  late FakeServer server;
+  late FakeServerBrowser browser;
+
+  setUp(() {
+    server = FakeServer({_path: 'port=80\nhost=a\nhost=b\n'});
+    browser = FakeServerBrowser(server);
+  });
+
+  tearDown(() => browser.dispose());
+
+  FileEditorPageState editor(WidgetTester tester) => tester.state(find.byType(FileEditorPage));
+
+  Future<void> edit(WidgetTester tester, String text) async {
+    editor(tester).text.text = text;
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    final file = (await browser.openText(server.entries[_path]!))!;
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        home: Builder(
+      fakeApp(
+        Builder(
           builder: (context) => Scaffold(
             body: Center(
               child: FilledButton(
@@ -55,38 +52,106 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('openEditor')));
-    await tester.pumpAndSettle();
+    await tap(tester, 'openEditor');
+  }
 
+  testWidgets('edit and save; a change on the server asks; leaving unsaved asks', (tester) async {
+    await open(tester);
     bool canSave() => tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('saveFile'))).enabled;
     expect(canSave(), isFalse, reason: 'nothing to save yet');
-    await tester.enterText(find.byKey(const ValueKey('editorText')), 'port=8080\n');
-    await tester.pump();
+    await edit(tester, 'port=8080\n');
     expect(find.text('app.conf *'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('saveFile')));
-    await tester.pumpAndSettle();
-    expect(find.text('Changed on the server'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('saveAnyway')));
-    await tester.pumpAndSettle();
-    expect(browser.saves, [('port=8080\n', false), ('port=8080\n', true)]);
+    await tap(tester, 'saveFile');
+    expect(server.textOf(_path), 'port=8080\n');
     expect(find.text('app.conf'), findsOneWidget, reason: 'saved: no longer marked');
 
-    // Unsaved changes: back asks, and keeping them stays.
-    await tester.enterText(find.byKey(const ValueKey('editorText')), 'port=9090\n');
-    await tester.pump();
-    final back = find.byType(BackButton);
-    await tester.tap(back);
+    server.addFile(_path, 'someone else');
+    await edit(tester, 'port=8081\n');
+    await tap(tester, 'saveFile');
+    expect(find.text('Changed on the server'), findsOneWidget);
+    expect(server.textOf(_path), 'someone else');
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'port=8081\n');
+
+    await edit(tester, 'port=9090\n');
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.text('Discard your changes?'), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('editorText')), findsOneWidget);
-    await tester.tap(back);
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('discardChanges')));
-    await tester.pumpAndSettle();
+    await tap(tester, 'discardChanges');
     expect(find.byKey(const ValueKey('openEditor')), findsOneWidget, reason: 'left without saving');
-    expect(browser.saves, hasLength(2));
+    expect(server.textOf(_path), 'port=8081\n');
+  });
+
+  testWidgets('back to the text as it was saved is not a change', (tester) async {
+    await open(tester);
+    await edit(tester, 'port=8080\n');
+    expect(find.text('app.conf *'), findsOneWidget);
+    await edit(tester, 'port=80\nhost=a\nhost=b\n');
+    expect(find.text('app.conf'), findsOneWidget);
+  });
+
+  testWidgets('a connection that dropped keeps the text, and the next save connects again', (tester) async {
+    await open(tester);
+    await edit(tester, 'port=8080\n');
+    server.drop();
+    await tap(tester, 'saveFile');
+    expect(find.byKey(const ValueKey('editorProblem')), findsOneWidget);
+    expect(server.textOf(_path), 'port=80\nhost=a\nhost=b\n', reason: 'what was there is whole');
+    server.online = true;
+    await tap(tester, 'saveAgain');
+    expect(find.byKey(const ValueKey('editorProblem')), findsNothing);
+    expect(server.textOf(_path), 'port=8080\n');
+  });
+
+  testWidgets('text is found, counted, and stepped through', (tester) async {
+    await open(tester);
+    await tap(tester, 'editorFind');
+    await tester.enterText(find.byKey(const ValueKey('editorFindInput')), 'host');
+    await waitFor(tester, () => find.text('1/2').evaluate().isNotEmpty);
+    await tap(tester, 'findNext');
+    expect(find.text('2/2'), findsOneWidget);
+    await tap(tester, 'findClose');
+    expect(find.byKey(const ValueKey('editorFindInput')), findsNothing);
+  });
+
+  testWidgets('what a phone keyboard types arrives where the cursor is', (tester) async {
+    await open(tester);
+    await tester.tapAt(tester.getTopLeft(find.byType(CodeEditor)) + const Offset(300, 16));
+    await tester.pumpAndSettle();
+    final state = tester.testTextInput.editingState!;
+    final line = state['text'] as String;
+    final at = state['selectionExtent'] as int;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/textinput',
+      const JSONMethodCodec().encodeMethodCall(
+        MethodCall('TextInputClient.updateEditingStateWithDeltas', [
+          -1,
+          {
+            'deltas': [
+              {
+                'oldText': line,
+                'deltaText': '80',
+                'deltaStart': at,
+                'deltaEnd': at,
+                'selectionBase': at + 2,
+                'selectionExtent': at + 2,
+                'selectionAffinity': 'TextAffinity.downstream',
+                'selectionIsDirectional': false,
+                'composingBase': -1,
+                'composingExtent': -1,
+              },
+            ],
+          },
+        ]),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(editor(tester).text.text, 'port=8080\nhost=a\nhost=b\n');
   });
 }

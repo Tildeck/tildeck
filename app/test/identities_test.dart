@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
+import 'package:tildeck/ui/save_after_connecting.dart';
+import 'package:tildeck/ui/sign_in_form.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -60,10 +63,11 @@ void main() {
       ),
     );
 
-    // No identity of its own: the group's, over the group's username.
     const inGroup = HostEntry(id: 'h1', name: 'Web', group: 'Production', host: 'web.example.com', username: 'root');
     var target = (await connectionTargetFor(context, vault, inGroup))!;
-    expect((target.username, target.privateKey == deployKey, target.password == null), ('deploy', true, true));
+    expect((target.username, target.privateKey == deployKey, target.password == null), ('root', true, true));
+    final nameless = inGroup.copyWith(username: '');
+    expect((await connectionTargetFor(context, vault, nameless))!.username, 'deploy');
 
     // Its own identity wins over the group's.
     final own = HostEntry.fromJson('h2', {...inGroup.dataJson(), 'identity_id': 'i-pw'});
@@ -95,7 +99,60 @@ void main() {
     expect((target.username, target.password == ownPassword), ('me', true));
   });
 
-  testWidgets('identities are added in their page, and one in use is not deleted', (tester) async {
+  testWidgets('signing in again as the same user stays with that user, also when an identity changes meanwhile', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(app(const Scaffold()));
+    ChosenSignIn? chosen;
+    askSignIn(
+      tester.element(find.byType(Scaffold)),
+      vault,
+      const ConnectionTarget(host: 'web.test', username: 'admin'),
+      refused: 'refused',
+      sameUser: true,
+    ).then((answer) => chosen = answer).ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Identity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin (admin)'), findsOneWidget);
+    await tester.runAsync(
+      () => vault.put(IdentityEntry(id: 'i-pw', name: 'Admin', username: 'root', password: newAdminPassword)),
+    );
+    await tester.tap(find.byKey(const ValueKey('signInConnect')));
+    await tester.pumpAndSettle();
+    expect(chosen!.login.username, 'admin');
+  });
+
+  for (final (typed, kept) in [('deploy', 'deploy'), ('ops', '')]) {
+    testWidgets("saving a later try as $typed stores '$kept' as the host's own username", (tester) async {
+      final vault = await openVault(tester);
+      const host = HostEntry(id: 'h', name: 'web', host: 'web.test', username: '', group: 'Office');
+      await tester.runAsync(() => vault.putAll([const GroupEntry(id: 'g', name: 'Office', username: 'ops'), host]));
+      await tester.pumpWidget(app(const Scaffold()));
+      ChosenSignIn? chosen;
+      askSignIn(
+        tester.element(find.byType(Scaffold)),
+        vault,
+        ConnectionTarget(host: 'web.test', username: typed, hostId: 'h'),
+        refused: 'refused',
+      ).then((answer) => chosen = answer).ignore();
+      await tester.pumpAndSettle();
+      final password = testSecret();
+      await tester.enterText(find.byKey(const ValueKey('askPassword')), password);
+      await tester.tap(find.byKey(const ValueKey('saveSignIn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('signInConnect')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async => chosen!.login.onSignedIn!());
+      final saved = vault.entry<HostEntry>('h')!;
+      expect((saved.username, saved.password == password), (kept, true));
+    });
+  }
+
+  testWidgets('identities are added in their page, and one in use is not deleted before its users are shown', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -121,7 +178,9 @@ void main() {
     // Deploy is the group's identity: it stays.
     await tester.tap(find.byKey(const ValueKey('deleteIdentity-Deploy')));
     await tester.pumpAndSettle();
-    expect(find.text('Hosts or groups use this identity. Choose another for them first.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('usedBy')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     expect(vault.identities.length, 3);
   });
 

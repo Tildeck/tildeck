@@ -16,7 +16,35 @@
   "errorUnsupportedProtocol": "This app version cannot sync with this server. Update the app or the server.",
   "errorDatabaseUnavailable": "The server cannot reach its database. Ask the server operator to check it.",
   "newConnection": "New connection",
-  "newConnectionIntro": "Connect to a server over SSH. Saved hosts arrive with the vault in a later version.",
+  "newConnectionIntro": "Connect once, without saving. You can save the host after it connects.",
+  "addressLabel": "Address",
+  "quickAddressHint": "user@example.com",
+  "connectTo": "Connect to {target}",
+  "@connectTo": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "offerSaveHost": "Save {host} to your hosts?",
+  "@offerSaveHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "offerSaveHostPassword": "Save {host} to your hosts, with its password?",
+  "@offerSaveHostPassword": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "passwordMayBeEmpty": "Leave it empty for an account without a password.",
+  "pasteKey": "Paste a key",
   "hostLabel": "Host",
   "hostHint": "server.example.com",
   "portLabel": "Port",
@@ -39,11 +67,91 @@
     }
   },
   "disconnected": "Disconnected",
+  "statusConnected": "Connected",
+  "statusConnecting": "Connecting",
+  "statusReconnecting": "Reconnecting in {seconds} s",
+  "@statusReconnecting": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "statusWaiting": "Waiting for you",
+  "statusUnread": "New output",
+  "sessionDropped": "Connection lost",
+  "sessionReconnected": "Connected again",
   "reconnect": "Reconnect",
+  "connectionDetails": "Details",
+  "hideConnectionDetails": "Hide details",
+  "copyConnectionLog": "Copy log",
+  "signInAnotherWay": "Sign in another way",
+  "signInTo": "Sign in",
+  "saveSignInToHost": "Save for this host",
+  "saveSignInToIdentity": "Save in the identity {name}",
+  "@saveSignInToIdentity": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "saveSignInHelp": "Saved in the vault once the server accepts it.",
+  "logConnecting": "Connecting to",
+  "logThroughProxy": "Through the proxy",
+  "logThroughJump": "Through the host",
+  "logConnected": "Reached the server",
+  "logOldAlgorithmsAllowed": "Old algorithms are allowed for this host",
+  "logServerVersion": "Server software",
+  "logKeyExchange": "Key exchange",
+  "logHostKeyAlgorithm": "Host key type",
+  "logCipher": "Encryption",
+  "logIntegrity": "Integrity check",
+  "logHostKey": "Host key",
+  "logHostKeyKnown": "The host key is the one you trust",
+  "logHostKeyAsked": "Waiting for you to check the host key",
+  "logHostKeyTrusted": "You trusted the host key",
+  "logHostKeyRefused": "You did not trust the host key",
+  "logTryPassword": "Signing in with the password",
+  "logTryKey": "Signing in with a key",
+  "logTryQuestions": "Answering the server's questions",
+  "logRefused": "The server refused",
+  "logPartlyAccepted": "Accepted, and the server asks for one more step",
+  "logSignedIn": "Signed in",
+  "logMoshStarting": "Starting mosh-server",
+  "logMoshWaiting": "Waiting for Mosh to answer",
+  "logShellOpen": "The terminal is open",
   "closeSession": "Close",
+  "closeSessionsTitle": "{count, plural, =1{Close an open connection?} other{Close {count} open connections?}}",
+  "@closeSessionsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "closeSessionsBody": "What runs there may stop: {names}",
+  "@closeSessionsBody": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "quitTitle": "Close Tildeck?",
+  "quitBody": "{count, plural, =1{1 connection is open, and closing ends it.} other{{count} connections are open, and closing ends them.}}",
+  "@quitBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dontAskAgain": "Do not ask again",
   "copy": "Copy",
   "paste": "Paste",
   "copied": "Copied",
+  "selectAll": "Select all",
   "errConnUnreachable": "Could not reach the server. Check the address, the port, and your network.",
   "errConnTimeout": "The server did not answer in time. Check the address and your network, then try again.",
   "errConnAuthFailed": "The server rejected the username or the credentials.",
@@ -52,6 +160,36 @@
   "errConnKeyPassphraseRequired": "This key is protected by a passphrase. Enter it and connect again.",
   "errConnKeyPassphraseWrong": "The key passphrase is wrong.",
   "errConnDisconnected": "The connection closed unexpectedly.",
+  "errMoshIndirect": "Mosh needs a direct connection, and this server is reached through a jump host or a proxy. Connect with SSH instead.",
+  "errMoshMissing": "mosh-server was not found on the server. Install the mosh package there (sudo apt install mosh on Debian and Ubuntu), or put its full path in the host's Mosh command. Until then, connect with SSH.",
+  "errMoshFailed": "mosh-server did not start on the server. Check the Mosh command in the host's settings, or connect with SSH.",
+  "errMoshBlocked": "Sign-in worked, but nothing came back over UDP. Open UDP ports 60000 to 61000 in the server's firewall, or connect with SSH.",
+  "connectWithSsh": "Connect with SSH",
+  "lastContactSeconds": "Last contact {seconds} s ago",
+  "@lastContactSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "lastContactMinutes": "Last contact {minutes} min ago",
+  "@lastContactMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "lastContactHours": "Last contact {hours} h ago",
+  "@lastContactHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "errConnNoCommonAlgorithm": "The server and Tildeck have no encryption method in common. If this is an old device, edit the host and turn on Allow old algorithms.",
   "hostKeyNewTitle": "Trust this server?",
   "hostKeyNewBody": "This is the first connection to {host}. Make sure the fingerprint matches the server's key before you trust it.",
   "@hostKeyNewBody": {
@@ -84,16 +222,139 @@
   "pwCommon": "This password is too common. Choose another one.",
   "pwMismatch": "The passwords do not match.",
   "createVaultButton": "Create vault",
+  "welcomeTitle": "Welcome to Tildeck",
+  "welcomeIntro": "Your servers, keys, and commands in one encrypted vault, on this device and wherever you sync it.",
+  "welcomeStart": "Start here",
+  "welcomeStartHelp": "A new vault on this device. You can connect it to sync later.",
+  "welcomeAccount": "I have an account",
+  "welcomeAccountHelp": "Sign in to your Tildeck server, and your vault comes here.",
+  "welcomeRestore": "Restore a backup",
+  "welcomeRestoreHelp": "Open a backup file you saved from Tildeck.",
+  "backAction": "Back",
+  "showPassword": "Show the password",
+  "hidePassword": "Hide the password",
+  "pwWeak": "Easy to guess. A few random words make a better password.",
+  "pwFair": "Good. A longer one is stronger.",
+  "pwStrong": "Strong",
+  "restoreIntro": "The vault is made on this device with everything in the backup, and opens with the same master password.",
+  "restoreChooseFile": "Choose the backup file",
+  "restoreButton": "Restore",
+  "firstStepsTitle": "Your vault is ready",
+  "firstStepsIntro": "A few things to set up now, or any time later.",
+  "firstStepsImport": "Import your hosts",
+  "firstStepsImportHelp": "From an SSH configuration, PuTTY, MobaXterm, SecureCRT, Ansible, a CSV file, or a cloud account.",
+  "firstStepsAddHost": "Add your first host",
+  "firstStepsAddHostHelp": "An address, a username, and a password or a key.",
+  "firstStepsDone": "Go to Tildeck",
+  "vaultNotCreated": "The vault could not be saved on this device. Check that there is free space and try again.",
+  "tryAgain": "Try again",
+  "vaultDamagedTitle": "The vault file cannot be read",
+  "vaultDamagedBody": "The file on this device is damaged or does not open. Try again first. If that does not help, keep it aside and start over: then restore a backup, or sign in to your account to get your vault back.",
+  "vaultDamagedStartOver": "Keep the file aside and start over",
+  "vaultSetAside": "The old file is kept at {path}",
+  "@vaultSetAside": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultNewerTitle": "Update Tildeck to open this vault",
+  "vaultNewerBody": "A newer version of Tildeck saved this vault. Nothing in it changed. Install the latest version, then open it again.",
+  "openReleases": "Open the download page",
+  "vaultOpenElsewhereTitle": "Tildeck is already open",
+  "vaultOpenElsewhereBody": "Another copy of Tildeck on this device has the vault open. Close it, then try again.",
   "unlockTitle": "Unlock Tildeck",
   "unlockButton": "Unlock",
   "wrongPassword": "Wrong master password.",
+  "unlockFailed": "The vault did not open because something went wrong on this device. Close other apps and try again.",
   "working": "One moment",
   "lockNow": "Lock",
   "damagedRecords": "Some saved items could not be read and were left untouched.",
   "hostsTitle": "Hosts",
+  "connectionsTitle": "Connections",
+  "noConnectionsYet": "Nothing is open. Tap a host to connect, and every terminal, server's files, and running port forward shows here.",
+  "openSessionsTitle": "Open sessions",
   "noHostsYet": "No saved hosts yet. Add one, or connect once with quick connect.",
   "addHost": "Add host",
   "editHost": "Edit host",
+  "addressMissing": "Enter an address to save this host.",
+  "portMissing": "Not saved yet: check the port.",
+  "usernameAsked": "Empty: asked when you connect.",
+  "passwordKeptInVault": "Saved in the vault.",
+  "passwordAskedEachTime": "Not saved: asked at each connection.",
+  "passwordNotNeededWithKey": "Not saved. The key signs in.",
+  "passwordFromGroup": "Empty uses the password of {source}.",
+  "@passwordFromGroup": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "forgetPassword": "Remove the saved password",
+  "inheritedFromGroup": "Empty uses {value}, from the group {group}.",
+  "@inheritedFromGroup": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "inheritedFromIdentity": "Empty uses {value}, from the identity {identity} of the group {group}.",
+  "@inheritedFromIdentity": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "identity": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "portFromGroup": "From {group}",
+  "@portFromGroup": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "choiceFromGroup": "{value} (from {group})",
+  "@choiceFromGroup": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "choiceDeleted": "It was deleted. Choose another one.",
+  "deletedEntry": "Deleted",
+  "envFromGroup": "One per line, as NAME=value. From the group: {names}",
+  "@envFromGroup": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "partGroupAndTags": "Group and tags",
+  "partProtocol": "Protocol",
+  "partRoute": "Jump hosts and proxy",
+  "partSession": "Terminal and startup",
+  "partLookAndNotes": "Icon, color and notes",
+  "alsoTelnet": "Also Telnet",
+  "alsoTelnetHelp": "A second way in, with its own port and sign-in. Choose it from the menu of the host.",
+  "connectsWith": "A click connects with",
   "quickConnect": "Quick connect",
   "deleteAction": "Delete",
   "editAction": "Edit",
@@ -103,22 +364,185 @@
   "hostNameLabel": "Name",
   "hostNameHint": "Production web",
   "groupLabel": "Group",
-  "groupHint": "Optional",
+  "groupPathHint": "Production/Web",
+  "noGroup": "No group",
+  "newGroup": "New group",
+  "newGroupInside": "New group in {group}",
+  "@newGroupInside": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "newSubgroup": "New group inside",
+  "groupNameLabel": "Group name",
+  "groupNameTaken": "There is already a group with this name here.",
+  "groupNameTakenThere": "There is already a group named {name} there.",
+  "@groupNameTakenThere": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "groupNameSlash": "A name cannot contain a slash (/).",
+  "groupSearchHint": "Search or new group",
+  "createGroupNamed": "New group: {name}",
+  "@createGroupNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addHostHere": "Add a host here",
+  "renameGroup": "Rename the group",
+  "moveGroupTitle": "Move {name} into",
+  "@moveGroupTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "moveAction": "Move",
+  "deleteGroupTitle": "Delete the group {name}?",
+  "@deleteGroupTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteGroupBody": "{count, plural, =1{It has 1 host.} other{It has {count} hosts, with the groups inside it.}} Keep the hosts outside the group, or delete them too?",
+  "@deleteGroupBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteGroupBodyInside": "{count, plural, =1{It has 1 host.} other{It has {count} hosts, with the groups inside it.}} Move the hosts up to {parent}, or delete them too?",
+  "@deleteGroupBodyInside": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteGroupKeepHosts": "Keep the hosts",
+  "deleteGroupAndHosts": "{count, plural, =1{Delete the host too} other{Delete {count} hosts too}}",
+  "@deleteGroupAndHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupDeleted": "Group {name} deleted",
+  "@groupDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "savePassword": "Save the password in the vault",
   "askPasswordEachTime": "Without it, Tildeck asks for the password at every connection.",
   "keyLabel": "Key",
   "chooseKey": "Choose a key",
   "keysTitle": "Keys",
   "noKeysYet": "No keys yet.",
+  "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
+  "searchKeys": "Search keys",
+  "dropToImportKey": "Drop to import the key",
+  "keyDetailsTitle": "Key details",
+  "keyTypeLabel": "Type",
+  "keyCommentLabel": "Comment",
+  "publicKeyLabel": "Public key",
+  "usedByTitle": "Used by",
+  "usedByGroups": "Groups",
+  "usedByNothing": "No host, group or identity uses this key.",
+  "deleteUsedTitle": "Delete {name}?",
+  "@deleteUsedTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteUsedIntro": "It is still used by:",
+  "deleteUsedConnection": "They will not connect until you choose something else for them.",
+  "deleteUsedKey": "Without it they ask how to sign in at the next connection.",
+  "deleteUsedIdentity": "Without it they sign in with their own username and password or key.",
+  "keyPassphraseLabel": "Key passphrase",
+  "keyPassphraseTitle": "Passphrase for {name}",
+  "@keyPassphraseTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "keyPassphraseNeeded": "This key is protected: enter its passphrase.",
+  "keyPassphraseWrong": "The passphrase does not open this key.",
+  "keyNotAKey": "This is not a private key. Paste the whole key, with its BEGIN and END lines.",
+  "keyIsPublic": "This is the public half of a key. Import the private key, the file without .pub.",
+  "keyUnsupported": "Tildeck cannot use this kind of key. Use Ed25519, ECDSA or RSA.",
+  "keyOnSecurityKey": "This key works only with a hardware security key, such as a YubiKey, which Tildeck does not support yet. Import another key.",
+  "keyFileUnreadable": "{name} could not be read as a key: it is not a text file.",
+  "@keyFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "keyFromClipboard": "Paste",
+  "clipboardEmpty": "The clipboard has no text. Copy the key first.",
+  "savePassphrase": "Save the passphrase in the vault",
+  "savePassphraseHelp": "Otherwise it is asked for when you connect, once each time the vault opens.",
+  "askPassphraseOnce": "Not asked again until the vault locks.",
+  "passphraseSaved": "Protected, and the passphrase is saved.",
+  "passphraseAsked": "Protected. The passphrase is asked for when you connect.",
+  "keyWithoutPassphrase": "No passphrase of its own: the vault protects it.",
+  "setKeyPassphrase": "Set a passphrase",
+  "changeKeyPassphrase": "Change the passphrase",
+  "removeKeyPassphrase": "Remove it",
+  "nextPassphrase": "New passphrase",
+  "repeatPassphrase": "Repeat the passphrase",
+  "passphrasesDiffer": "The passphrases do not match.",
+  "newKeyPassphrase": "Passphrase (optional)",
   "addKey": "Add key",
   "keyNameLabel": "Key name",
   "keyNameHint": "Laptop Ed25519",
-  "keyInUse": "This key is used by a saved host. Change those hosts first.",
   "save": "Save",
-  "passwordFor": "Password for {target}",
-  "@passwordFor": {
+  "noKeyUsePassword": "No key",
+  "connectionStopped": "Not connected",
+  "missingJumpHost": "The jump host of {host} was deleted. Choose another one, or a direct connection, in its settings.",
+  "@missingJumpHost": {
     "placeholders": {
-      "target": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "missingProxy": "The proxy of {host} was deleted. Choose another one, or no proxy, in its settings.",
+  "@missingProxy": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "missingKey": "The key of {host} was deleted. Choose another key, or a password, in its settings.",
+  "@missingKey": {
+    "placeholders": {
+      "host": {
         "type": "String"
       }
     }
@@ -128,10 +552,12 @@
   "emailLabel": "Email",
   "deviceNameLabel": "Device name",
   "masterPasswordProof": "Your vault's master password. It never leaves this device.",
+  "accountOrVaultPassword": "To sign in: the account's master password. To create an account: the one that opens the vault on this device. It never leaves this device.",
   "createAccountButton": "Create account",
   "signInButton": "Sign in",
   "errorWrongMasterPassword": "That is not this vault's master password.",
   "errorInvalidCredentials": "Wrong email or master password.",
+  "errorAccountPassword": "Wrong email or master password. The account's master password can be different from the one that opens this device.",
   "errorEmailTaken": "An account with this email already exists. Sign in to it instead.",
   "errorRegistrationClosed": "This server does not accept new accounts.",
   "errorRegistrationInvite": "This server creates accounts by invitation only. Enter the invitation code you received.",
@@ -140,10 +566,47 @@
   "errorRateLimited": "Too many attempts. Wait a few minutes and try again.",
   "errorAccountDisabled": "This account is disabled. Contact the server's administrator.",
   "errorDeviceRevoked": "This request was removed from the account. Sign in again to ask once more.",
-  "errorDifferentVault": "This account holds a different vault than the one on this device.",
+  "errorDifferentVault": "This account holds a different vault than the one on this device. Sign in to it from Settings, Account and sync, to choose what happens to this one.",
+  "otherVaultTitle": "This account already has a vault",
+  "otherVaultIntro": "The vault on this device is a different one. Choose what happens to what you saved here. Nothing changes until you choose.",
+  "otherVaultBring": "Add this device's entries to the account",
+  "otherVaultBringHelp": "What you saved here joins the account's vault and reaches your other devices. Identical entries are not added twice, and nothing in the account is replaced: a group with other details than the account's group of the same name is added beside it with a number.",
+  "otherVaultReplace": "Use only the account's vault",
+  "otherVaultReplaceHelp": "What is saved only on this device is deleted from it.",
+  "otherVaultReplaceTitle": "Delete this device's vault?",
+  "otherVaultReplaceBody": "{hosts, plural, =0{Everything saved in this device's vault is deleted} =1{This device's vault is deleted, with 1 host and everything else in it} other{This device's vault is deleted, with {hosts} hosts and everything else in it}}, and the account's vault takes its place. To keep a copy, cancel and save a backup first, in Settings, Backup.",
+  "@otherVaultReplaceBody": {
+    "placeholders": {
+      "hosts": {
+        "type": "int"
+      }
+    }
+  },
+  "otherVaultReplaceConfirm": "Delete and replace",
+  "otherVaultUnreadable": "{count, plural, =1{1 entry on this device cannot be read, and joining the account would lose it for good} other{{count} entries on this device cannot be read, and joining the account would lose them for good}}. Nothing was changed. To bring the rest, cancel, save a backup in Settings, Backup, and erase this device's vault in Settings, Security. Then restore the backup on the first screen, sign in again, and add this device's entries to the account.",
+  "@otherVaultUnreadable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "otherVaultPassword": "After that, this device opens with the account's master password.",
+  "otherVaultBrought": "{added, plural, =0{Nothing new to add} =1{1 entry added to the account} other{{added} entries added to the account}}, {already, plural, =0{none were there already} =1{1 was there already} other{{already} were there already}}",
+  "@otherVaultBrought": {
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "already": {
+        "type": "int"
+      }
+    }
+  },
+  "otherVaultReplaced": "This device now has the account's vault.",
   "errorSyncFailed": "The server refused the request. Try again later.",
   "recoveryTitle": "Your recovery key",
-  "recoveryIntro": "If you forget your master password, this key is the only way back into your vault. Write it down or print it, and keep it somewhere safe. Tildeck shows it only this once.",
+  "recoveryIntro": "If you forget your master password, this key is the only way back into your vault. Write it down or print it, and keep it somewhere safe. Tildeck shows it only now, and creates your account once you have saved it.",
   "recoverySaved": "I saved my recovery key somewhere safe",
   "continueButton": "Continue",
   "signedInAs": "Signed in as {email}",
@@ -173,6 +636,16 @@
     }
   },
   "notSyncedYet": "Not synced yet",
+  "syncedJustNow": "Synced just now",
+  "syncWaiting": "{count, plural, =1{1 change here waits to be sent.} other{{count} changes here wait to be sent.}}",
+  "@syncWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "problemNotSaved": "This device could not save what arrived. Check that there is free space. Tildeck keeps trying.",
   "problemEmailNotConfirmed": "Confirm your email address to start syncing: open the link sent to {email}.",
   "@problemEmailNotConfirmed": {
     "placeholders": {
@@ -207,6 +680,10 @@
     }
   },
   "removeDeviceBody": "It stops syncing at once. Its vault stays on it, locked with the master password.",
+  "signOutOtherDevices": "Sign out all other devices",
+  "signOutOtherDevicesTitle": "Sign out all other devices?",
+  "signOutOtherDevicesBody": "They stop syncing at once, and need approval to sign in again. Their vaults stay on them, locked with the master password.",
+  "otherDevicesSignedOut": "The other devices were signed out.",
   "signOutOfSync": "Sign out of sync",
   "signOutBody": "This device stops syncing and is removed from the account. The vault stays on this device.",
   "pendingTitle": "Approve this device",
@@ -227,7 +704,6 @@
     }
   },
   "pendingWaiting": "This screen continues by itself once the device is approved.",
-  "haveAccount": "I already have a sync account",
   "signInTitle": "Sign in to sync",
   "signInIntro": "Your vault comes from your server, encrypted, and opens here with your master password.",
   "inviteCodeLabel": "Invitation code",
@@ -242,6 +718,33 @@
   "changePasswordButton": "Change password",
   "passwordChanged": "Master password changed.",
   "forgotPassword": "Forgot your master password?",
+  "forgotLocalIntro": "This vault is not connected to a sync account, so only its master password opens it. There is no way to reset it.",
+  "forgotHaveKey": "I have a recovery key",
+  "forgotHaveKeyHelp": "If this vault was once connected to a sync account.",
+  "eraseVaultTitle": "Erase this device's vault",
+  "eraseVaultHelp": "Delete everything saved in it here, and start over.",
+  "eraseLocalBody": "Every host, password, key, snippet, and setting in this vault is deleted from this device for good. The only way to get them back is a backup file you saved.",
+  "eraseSyncedBody": "The vault is deleted from this device. Your account's copy stays on the server, and signing in again with the master password or the recovery key brings it back.",
+  "eraseUnsynced": "{count, plural, =1{1 change made here has not reached the server and will be lost.} other{{count} changes made here have not reached the server and will be lost.}}",
+  "@eraseUnsynced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eraseDeviceStays": "This device stays in the account's list of devices until you remove it there.",
+  "eraseConfirmWord": "ERASE",
+  "eraseConfirmLabel": "Type {word} to confirm",
+  "@eraseConfirmLabel": {
+    "placeholders": {
+      "word": {
+        "type": "String"
+      }
+    }
+  },
+  "eraseButton": "Erase the vault",
+  "eraseFailed": "The vault file could not be deleted. Close other copies of Tildeck and try again.",
   "recoverTitle": "Recover your vault",
   "recoverIntro": "Set a new master password with the recovery key you saved when you created your sync account. Your other devices will be signed out and sign in again with the new password.",
   "recoveryKeyLabel": "Recovery key",
@@ -249,34 +752,238 @@
   "errorInvalidRecoveryKey": "That recovery key has a typo. Check it character by character.",
   "errorRecoveryFailed": "The email or the recovery key is not right.",
   "filesTitle": "Files",
+  "openFiles": "Open files",
+  "openTerminal": "Open terminal",
   "refresh": "Refresh",
   "newFolder": "New folder",
   "upload": "Upload",
   "parentFolder": "Parent folder",
   "folderEmpty": "This folder is empty.",
+  "filesOpening": "Opening the files",
+  "filterHint": "Filter by name",
+  "nothingMatches": "No name here matches the filter.",
+  "itemCount": "{count, plural, =0{No items} =1{1 item} other{{count} items}}",
+  "spaceLeft": "{free} free of {total}",
+  "@spaceLeft": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@itemCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "transfersTitle": "Transfers",
   "clearFinished": "Clear finished",
   "transferDone": "Done",
-  "fileSaved": "Saved to {location}",
-  "folderCreated": "Folder {name} created",
-  "folderNameLabel": "Folder name",
-  "create": "Create",
-  "fileErrorNoSftp": "This server does not offer file transfer (SFTP).",
-  "fileErrorDenied": "The server refused: no permission here.",
-  "fileErrorNotFound": "It is no longer there. Refresh the folder.",
-  "fileErrorExists": "Something with this name is already here. Nothing was replaced.",
-  "fileErrorDisconnected": "The connection closed. Reconnect the session and open the files again.",
-  "fileErrorFailed": "The server could not do that.",
-  "@fileSaved": {
+  "transferPaused": "Paused",
+  "transferInterrupted": "The connection dropped. Resume to go on from here.",
+  "transferSkipped": "Skipped",
+  "transferAsks": "Something with this name is already there",
+  "transferAnswer": "Choose",
+  "transferPause": "Pause",
+  "transferResume": "Resume",
+  "transferSpeed": "{size}/s",
+  "sizeProgress": "{done} of {total}",
+  "timeLeftSeconds": "{seconds, plural, =1{1 second left} other{{seconds} seconds left}}",
+  "timeLeftMinutes": "{minutes, plural, =1{1 minute left} other{{minutes} minutes left}}",
+  "timeLeftHours": "{hours} h {minutes} min left",
+  "transferFilesFailed": "{count, plural, =1{1 file failed} other{{count} files failed}}: {problem}",
+  "itemsLeftOut": "{count, plural, =1{1 link or special file was left out} other{{count} links or special files were left out}}",
+  "partialLeft": "A partial file was left behind: {path}",
+  "partlyReplaced": "This file was only partly replaced: {path}",
+  "@partlyReplaced": {
     "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "deletedOf": "Deleted {done} of {total}",
+  "@deletedOf": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stopDeleting": "Stop",
+  "transfersRunning": "{count, plural, =1{1 transfer} other{{count} transfers}}",
+  "transfersInterrupted": "{count, plural, =1{1 cut off} other{{count} cut off}}",
+  "transfersFailed": "{count, plural, =1{1 failed} other{{count} failed}}",
+  "transfersAllDone": "{count, plural, =1{1 transfer ended} other{{count} transfers ended}}",
+  "removeFromList": "Remove from the list",
+  "conflictFileTitle": "This file already exists",
+  "conflictFolderTitle": "This folder already exists",
+  "conflictBody": "{name} is already in {place}.",
+  "conflictMergeHelp": "Merging adds what is missing and asks about files in both.",
+  "conflictExisting": "There now",
+  "conflictIncoming": "Coming",
+  "conflictForRest": "Do the same for the rest",
+  "conflictReplace": "Replace",
+  "conflictMerge": "Merge",
+  "conflictKeepBoth": "Keep both",
+  "conflictSkip": "Skip",
+  "@conflictBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "@transfersAllDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersInterrupted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transfersRunning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@partialLeft": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@itemsLeftOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@transferFilesFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeLeftHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@timeLeftMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@timeLeftSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "@sizeProgress": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@transferSpeed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "fileSaved": "Saved to {location}",
+  "filesSavedTo": "{count} items saved to {location}",
+  "showInFolder": "Show in folder",
+  "shareFile": "Share",
+  "transferResultGone": "{name} is no longer in the folder it was saved to.",
+  "@transferResultGone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "noProgramOpens": "{name} could not be opened. No program here takes it.",
+  "@noProgramOpens": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@filesSavedTo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
       "location": {
         "type": "String"
       }
     }
   },
-  "@folderCreated": {
+  "folderNameLabel": "Folder name",
+  "create": "Create",
+  "fileErrorNoSftp": "This server does not offer file transfer (SFTP).",
+  "fileErrorDenied": "There is no permission to do that here.",
+  "fileErrorNotFound": "It is no longer there. Refresh the folder.",
+  "fileErrorExists": "Something with this name is already here. Nothing was replaced.",
+  "fileErrorDisconnected": "The connection closed. Reconnect to go on.",
+  "fileErrorFailed": "The server could not do that.",
+  "fileErrorBadName": "That name cannot be used here. Choose another one.",
+  "fileErrorLocalDenied": "This device refused: the file or folder is protected or in use.",
+  "fileErrorNoSpace": "There is no space left there. Free some and try again.",
+  "fileErrorFolderAccessLost": "Tildeck can no longer use that folder. Choose a download folder again.",
+  "fileErrorNotEncodable": "The file uses an older character set (Latin-1) that has no place for some of these characters.",
+  "@fileSaved": {
     "placeholders": {
-      "name": {
+      "location": {
         "type": "String"
       }
     }
@@ -289,6 +996,38 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "@snippetVariablesHelp": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "snippetAddVariable": "Add a variable",
+  "searchSnippets": "Search snippets",
+  "snippetFolderHint": "Nginx",
+  "snippetsDeleted": "{count, plural, =1{Snippet deleted} other{{count} snippets deleted}}",
+  "@snippetsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
+  "@snippetFolderDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "renameFolder": "Rename folder",
+  "deleteFolder": "Delete folder",
+  "moveToFolder": "Move to a folder",
+  "noFolder": "No folder",
+  "selectSeveral": "Select several",
   "runOnHosts": "Run on several hosts",
   "runOnHostsTitle": "Run \"{name}\" on",
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
@@ -309,17 +1048,150 @@
       }
     }
   },
-  "searchHosts": "Search hosts",
+  "searchOrConnect": "Search or user@host",
+  "sortHosts": "Sort",
+  "sortHostsByName": "By name",
+  "sortHostsByLastUsed": "By last use",
+  "sortHostsByAdded": "By date added",
+  "showAsList": "Show as a list",
+  "showAsGrid": "Show as a grid",
+  "hostsCounted": "{count, plural, =1{1 host} other{{count} hosts}}",
+  "@hostsCounted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAction": "Select",
+  "clearSelection": "Clear the selection",
+  "moveToGroup": "Move to a group",
+  "moveHostsTitle": "{count, plural, =1{Move the host to} other{Move {count} hosts to}}",
+  "@moveHostsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostsMoved": "{count, plural, =1{1 host moved to {group}} other{{count} hosts moved to {group}}}",
+  "@hostsMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "hostsMovedOut": "{count, plural, =1{1 host taken out of its group} other{{count} hosts taken out of their groups}}",
+  "@hostsMovedOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addTags": "Add tags",
+  "addTagsTitle": "{count, plural, =1{Add tags to 1 host} other{Add tags to {count} hosts}}",
+  "@addTagsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostsTagged": "{count, plural, =1{Tags added to 1 host} other{Tags added to {count} hosts}}",
+  "@hostsTagged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setSignIn": "Key or identity",
+  "setSignInTitle": "{count, plural, =1{Sign in to 1 host with} other{Sign in to {count} hosts with}}",
+  "@setSignInTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noKeysOrIdentities": "No keys or identities yet. Add one in its own section first.",
+  "hostsSignInSet": "{count, plural, =1{Sign-in changed for 1 host} other{Sign-in changed for {count} hosts}}",
+  "@hostsSignInSet": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostsDeleted": "{count, plural, =1{1 host deleted} other{{count} hosts deleted}}",
+  "@hostsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectWith": "Connect with {protocol}",
+  "@connectWith": {
+    "placeholders": {
+      "protocol": {
+        "type": "String"
+      }
+    }
+  },
+  "copySshCommand": "Copy as an ssh command",
+  "copySshLink": "Copy as an ssh:// link",
+  "copiedText": "Copied: {text}",
+  "@copiedText": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "clearSearch": "Clear search",
   "noHostsMatch": "No host matches this search.",
   "groupSettings": "Group settings",
   "groupSettingsTitle": "Group: {name}",
   "groupSettingsIntro": "Hosts in this group use these settings wherever they leave a field empty. A host's own value always wins.",
+  "groupPasswordHelp": "For hosts that have no password or key of their own.",
+  "groupPortHelp": "For SSH hosts that name no port of their own.",
   "noneOption": "None",
   "clearGroupSettings": "Remove the group settings",
-  "fromGroup": "Empty takes the group's: {username}",
   "tagsLabel": "Tags",
-  "tagsHint": "production, web, eu",
+  "addTagHint": "Type a tag and press Enter",
+  "removeTag": "Remove the tag {tag}",
+  "@removeTag": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "renameTagTitle": "Rename the tag {tag}",
+  "@renameTagTitle": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagDeleted": "The tag {tag} was removed from every host",
+  "@tagDeleted": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "noTagsYet": "No tags yet. Add them in a host, under Group and tags.",
+  "tagFilterHelp": "Choose tags to show only the hosts that have all of them.",
+  "clearFilter": "Clear the filter",
   "envLabel": "Environment variables",
   "envHelp": "One per line, as NAME=value. The server accepts only names its AcceptEnv setting allows.",
   "envInvalid": "Write one variable per line, as NAME=value.",
@@ -330,23 +1202,60 @@
       }
     }
   },
-  "@fromGroup": {
+  "terminalSettingsTitle": "Terminal appearance",
+  "appearanceShort": "Look",
+  "fontSizeLabel": "Font size",
+  "fontSizeHelp": "The size sessions open with. In a terminal, Ctrl and + or -, Ctrl and the wheel, or a pinch changes only that session, and Ctrl and 0 brings this size back.",
+  "terminalThemeLabel": "Color scheme",
+  "themeOfSettings": "As in the settings",
+  "themeOfHost": "Only for {host}",
+  "@themeOfHost": {
     "placeholders": {
-      "username": {
+      "host": {
         "type": "String"
       }
     }
   },
-  "terminalSettingsTitle": "Terminal appearance",
-  "fontSizeLabel": "Font size",
-  "fontSizeHelp": "In a terminal, Ctrl and + or - changes it too, and Ctrl and 0 brings back the default.",
-  "terminalThemeLabel": "Color scheme",
   "searchTerminal": "Search the terminal",
+  "clearTerminal": "Clear the terminal",
+  "textSizeLabel": "Text size",
+  "thisSessionOnly": "This session only",
+  "textLarger": "Larger text",
+  "textSmaller": "Smaller text",
+  "resetTextSize": "Back to the default text size",
   "noMatches": "No matches",
   "matchOf": "{current} of {total}",
   "previousMatch": "Previous match",
   "nextMatch": "Next match",
   "closeSearch": "Close search",
+  "openLink": "Open link",
+  "openLinkTitle": "Open this address?",
+  "openLinkShownAs": "The link shows: {text}",
+  "@openLinkShownAs": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "pasteLinesTitle": "Paste {count} lines?",
+  "@pasteLinesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runLinesTitle": "Run {count} lines?",
+  "@runLinesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pasteLinesBody": "Each line runs as soon as it arrives.",
+  "insertAction": "Insert",
   "renameTab": "Rename tab",
   "tabNameLabel": "Tab name",
   "tabNameHelp": "Empty shows the connection again.",
@@ -363,6 +1272,9 @@
   "moreActions": "More",
   "historyTitle": "History",
   "historyEmpty": "No connections yet.",
+  "clearHistory": "Clear history",
+  "historyCleared": "History cleared.",
+  "saveAsHost": "Save as host",
   "recentTitle": "Recent",
   "durationHours": "{hours} h {minutes} min",
   "durationMinutes": "{minutes} min",
@@ -392,8 +1304,16 @@
     }
   },
   "fillPassword": "Fill saved password",
+  "fillPasswordOf": "Password of {name}",
+  "@fillPasswordOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands from the server's own history and from your snippets, and the saved password at a password prompt. The history is read from the server for each session and never stored. Takes effect in new sessions.",
+  "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
   "splitView": "Split view",
   "unsplitView": "Single view",
   "forwardsTitle": "Port forwarding",
@@ -416,10 +1336,53 @@
   "forwardOnServer": "server",
   "forwardListening": "Listening on {address}, {count, plural, =0{no connections yet} =1{1 connection} other{{count} connections}}",
   "forwardStopped": "Off",
+  "stopForward": "Stop",
   "forwardHostMissing": "Host deleted",
   "forwardErrorConnect": "Could not connect to the host.",
-  "forwardErrorPort": "The port is taken or not allowed here.",
-  "forwardErrorRefused": "The server refused to listen on that port.",
+  "forwardErrorPort": "Port {port} is taken. Close what uses it, or choose another port.",
+  "@forwardErrorPort": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardErrorLowPort": "This device does not let apps listen on port {port}. Choose a port of 1024 or higher.",
+  "@forwardErrorLowPort": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardErrorAddress": "{address} is not an address of this device. Use 127.0.0.1, or 0.0.0.0 for every network.",
+  "@forwardErrorAddress": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "forwardErrorRefused": "The server refused to listen on port {port}. It may be taken there, below 1024, or not allowed by the server's settings.",
+  "@forwardErrorRefused": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "forwardNeedsSsh": "Port forwarding needs an SSH host",
+  "forwardOpenInBrowser": "Open in the browser",
+  "forwardAutoStart": "Start with the app",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardDeleted": "Deleted the rule {name}",
+  "@forwardDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "forwardErrorFailed": "The rule could not start.",
   "@forwardListening": {
     "placeholders": {
@@ -432,6 +1395,11 @@
     }
   },
   "jumpHostLabel": "Connect through",
+  "jumpHostsOrder": "In this order, the first one is reached first.",
+  "addJumpHost": "Add a jump host",
+  "removeJumpHost": "Remove the jump host",
+  "moveUp": "Move up",
+  "moveDown": "Move down",
   "jumpHostHelp": "Another saved host to reach this one through, like ssh -J. The address above is as that host sees it.",
   "groupJumpHostHelp": "Hosts in the group connect through this host unless they choose another. The host itself connects directly.",
   "directConnection": "Directly",
@@ -457,6 +1425,8 @@
   },
   "agentForwarding": "Agent forwarding",
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
+  "allowOldAlgorithms": "Allow old algorithms",
+  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
   "proxyLabel": "Proxy",
   "noProxy": "No proxy",
   "addProxy": "New proxy",
@@ -473,24 +1443,48 @@
   "importKey": "Import a key",
   "generateButton": "Generate",
   "keyEd25519Help": "Ed25519: short, fast, and accepted by every current server. The usual choice.",
-  "keyRsaHelp": "RSA 4096: for old servers that do not accept Ed25519. Takes a few seconds to make.",
+  "keyRsaHelp": "RSA: for old servers that do not accept Ed25519. A long key takes a few seconds to make.",
+  "keyEcdsaHelp": "ECDSA: for servers or rules that ask for a NIST curve.",
   "keyFromFile": "From a file",
   "keyUnreadable": "This is not a private key, or its passphrase is wrong.",
   "copyPublicKey": "Copy the public key",
   "publicKeyCopied": "Public key copied.",
   "installKey": "Install on a server",
-  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does. After that, the key can sign in there.",
+  "installKeyHelp": "Adds the public key to authorized_keys on the server, signing in the way that host already does, then checks that the key signs in.",
+  "installKeyNoHosts": "Save an SSH host first, then install the key on it.",
+  "installKeyPath": "File on the server (optional)",
+  "installKeyPathHelp": "Only if the server reads keys from another file.",
+  "installKeyAdding": "Adding the key to the server",
+  "installKeyChecking": "Signing in with the key to check it",
+  "installKeyWorks": "Installed. {host} accepted a sign-in with this key.",
+  "@installKeyWorks": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "installKeyRefused": "The key was added on {host}, but signing in with it did not work. Check which file the server reads keys from (AuthorizedKeysFile) and that it allows key sign-in.",
+  "@installKeyRefused": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "useKeyForHost": "Use it for this host",
+  "useKeyForHostHelp": "Tildeck can sign in to this host with the key from now on.",
   "installKeyOn": "Server",
   "installKeyButton": "Install",
-  "keyInstalled": "Installed on {host}.",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
-  "exportPassphrase": "Passphrase for the file (recommended)",
+  "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
-  "@keyInstalled": {
+  "keyExportFailed": "The file could not be saved: {reason}",
+  "@keyExportFailed": {
     "placeholders": {
-      "host": {
+      "reason": {
         "type": "String"
       }
     }
@@ -540,8 +1534,9 @@
   "renameAction": "Rename",
   "newNameLabel": "New name",
   "deleteEntryTitle": "Delete from the server?",
-  "deleteFileBody": "{name} will be deleted from the server. This cannot be undone.",
-  "deleteFolderBody": "The folder {name} and everything in it will be deleted from the server. This cannot be undone.",
+  "deleteLocalTitle": "Delete from this computer?",
+  "deleteFileBody": "{name} will be deleted. This cannot be undone.",
+  "deleteFolderBody": "The folder {name} and everything in it will be deleted. This cannot be undone.",
   "entryDeleted": "{name} deleted.",
   "permissionsTitle": "Permissions",
   "permissionOwner": "Owner",
@@ -553,14 +1548,64 @@
   "copyPath": "Copy the path",
   "pathCopied": "Path copied.",
   "download": "Download",
+  "downloadTo": "Download to",
   "viewOptions": "View",
   "showHiddenFiles": "Show hidden files",
   "sortByName": "Sort by name",
   "sortBySize": "Sort by size",
   "sortByModified": "Sort by date",
+  "sortByKind": "Sort by type",
   "goToFolder": "Go to a folder",
   "folderPathLabel": "Path",
+  "places": "Favorites and recent folders",
+  "addFavorite": "Add this folder to favorites",
+  "removeFavorite": "Remove this folder from favorites",
+  "favorites": "Favorites",
+  "recentFolders": "Recent",
+  "homeFolder": "Home folder",
   "open": "Open",
+  "openDefaultProgram": "Open in its program",
+  "openWithProgram": "Open with another program",
+  "cannotShowTitle": "Not shown here",
+  "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
+  "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
+  "imageUnreadable": "This picture could not be shown. Download it instead.",
+  "copyOpening": "Opening a copy",
+  "copyWatching": "Open in another program. What you save there goes back to the server.",
+  "copyUploading": "Saving to the server",
+  "copyUploaded": "Saved on the server at {time}",
+  "copyChangedOnServer": "Changed on the server too. Nothing was replaced.",
+  "copyFailed": "Not saved on the server. {problem}",
+  "replaceOnServer": "Replace on the server",
+  "stopFollowing": "Stop following and remove the copy",
+  "@copyFailed": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "@copyUploaded": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@cannotShowDownload": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@cannotShowOpen": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "@deleteFileBody": {
     "placeholders": {
       "name": {
@@ -583,10 +1628,43 @@
     }
   },
   "editFile": "Edit",
-  "fileErrorTooLarge": "Too large to edit here (over 2 MB). Download it instead.",
+  "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
+  "fileErrorNotRegular": "This is a pipe, a socket or a device, not a file. It cannot be opened or copied.",
+  "fileErrorOldCharacterSet": "This name uses an old character set that Tildeck cannot use. Rename it on the server in UTF-8, then refresh.",
+  "fileErrorInTheWay": "A file there has the name of a folder you are copying. Rename or delete it, then try again.",
+  "fileErrorChangedMeanwhile": "The file kept changing while it was copied. Try again when nothing writes to it.",
   "fileErrorChanged": "The file changed on the server since it was opened.",
   "fileSavedOnServer": "Saved on the server.",
+  "fileHalfWritten": "The file on the server is only partly written. Save again to repair it.",
+  "mixedLineEnds": "Mixed line ends",
+  "goneFromServerTitle": "No longer on the server",
+  "goneFromServerBody": "{name} was deleted or moved since you opened it. Saving now creates it again.",
+  "saveUtf8Title": "Save as UTF-8?",
+  "saveUtf8Body": "The file uses an older character set (Latin-1) that has no place for some of what you typed. Programs that read the file must accept UTF-8.",
+  "saveUtf8": "Save as UTF-8",
+  "reconnectAndSave": "Reconnect and save",
+  "findInFile": "Find in the file",
+  "findPrevious": "Previous match",
+  "findNext": "Next match",
+  "lineOf": "Line {line} of {total}",
+  "@lineOf": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@goneFromServerBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "changedOnServerTitle": "Changed on the server",
   "changedOnServerBody": "{name} changed on the server since you opened it. Saving now replaces those changes.",
   "saveAnyway": "Save anyway",
@@ -608,9 +1686,10 @@
       }
     }
   },
+  "unsavedNewBody": "What you entered is not saved.",
   "uploadFolder": "Upload a folder",
   "selectedCount": "{count} selected",
-  "deleteSeveralBody": "{count, plural, =1{1 item} other{{count} items}} will be deleted from the server, folders with everything in them. This cannot be undone.",
+  "deleteSeveralBody": "{count, plural, =1{1 item} other{{count} items}} will be deleted, folders with everything in them. This cannot be undone.",
   "filesProgress": "{done} of {total} files",
   "transferCancelled": "Cancelled",
   "@selectedCount": {
@@ -653,20 +1732,38 @@
   "shortcutCloseTab": "Close the tab",
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
+  "shortcutGoToTab": "Go to tab 1 to 8, or the last",
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
   "shortcutFind": "Find in the terminal",
+  "shortcutSidePanel": "Snippets and commands beside the terminal",
   "shortcutFontSize": "Larger or smaller text",
+  "shortcutScroll": "Scroll the terminal by a page",
+  "shortcutSuggestion": "Take the suggestion",
+  "shortcutMarkSuggestion": "Choose another suggestion",
+  "ctrlClick": "Ctrl+click",
   "closeOtherTabs": "Close the other tabs",
   "columnName": "Name",
   "columnSize": "Size",
   "columnModified": "Modified",
+  "columnKind": "Type",
   "thisComputer": "This computer",
-  "downloadToPane": "Download to this computer's folder",
-  "downloadToDownloads": "Download to Downloads",
-  "uploadToServer": "Upload to the server",
-  "hideThisComputer": "Hide this computer",
-  "showThisComputer": "Show this computer beside the server",
+  "changeSide": "Show other files here",
+  "otherServer": "Another server",
+  "chooseServer": "Which server?",
+  "openServers": "Connected now",
+  "savedServers": "Saved servers",
+  "twoSides": "Two sides",
+  "oneSide": "One side",
+  "swapSides": "Swap sides",
+  "copyToSide": "Copy to {place}",
+  "@copyToSide": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
   "dragBetweenPanes": "Drag files from one side to the other to copy them.",
   "errorUnsafeKdf": "This server asked for settings that would protect the master password too weakly. Nothing was sent. The server may be misconfigured, or not the one you meant.",
   "errorInsecureAddress": "An http:// address would send everything unencrypted. Use https://; http:// works only for a server on this computer.",
@@ -675,6 +1772,14 @@
   "settingsTerminal": "Terminal",
   "settingsSecurity": "Security",
   "settingsAccount": "Account and sync",
+  "downloadFolderLabel": "Download folder",
+  "downloadFolderSystem": "The system's Downloads folder",
+  "downloadFolderAsk": "Asked for at the first download",
+  "choose": "Choose",
+  "useDefault": "Use the default",
+  "programsLabel": "Programs for server files",
+  "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
   "settingsTheme": "Theme",
@@ -702,6 +1807,8 @@
   "blockScreenshotsHelp": "Keeps Tildeck out of screenshots, screen recordings, and the recent apps view. On this device only.",
   "unsavedChanges": "Unsaved changes",
   "settingsSaved": "Settings saved",
+  "changesSaved": "Saved",
+  "done": "Done",
   "totpTitle": "Two-factor sign-in",
   "totpHelp": "Signing in, changing the master password, and recovery also need a code from an authenticator app.",
   "totpNeedsAccount": "For a sync account: sign in to one to use it.",
@@ -737,7 +1844,7 @@
   "identityNameLabel": "Name",
   "identityNameHint": "For example: deploy at work",
   "identityLabel": "Identity",
-  "identityHelp": "Sign in as a saved identity, or enter the username and credentials below.",
+  "identityHelp": "A saved username with its password or key, instead of the fields above.",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
   "identityWithKey": "key {key}",
@@ -758,7 +1865,6 @@
       }
     }
   },
-  "identityInUse": "Hosts or groups use this identity. Choose another for them first.",
   "loginPromptTitle": "The server asks to sign in",
   "loginPromptIntro": "Signing in as {who}. The server asked:",
   "@loginPromptIntro": {
@@ -768,11 +1874,116 @@
       }
     }
   },
-  "importHostsTitle": "Import hosts",
-  "importFromDefault": "From this computer's SSH configuration (~/.ssh/config).",
-  "importFromFile": "From the chosen file.",
-  "importNoConfig": "This device has no SSH configuration (~/.ssh/config). Choose a file to import from.",
-  "importNothingFound": "No named hosts in this file. Hosts with wildcards (Host *) are defaults, not hosts.",
+  "importExportTitle": "Import and export",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
+  "importThisComputer": "This computer (~/.ssh)",
+  "importCloud": "Cloud account",
+  "importNetwork": "Local network",
+  "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
+  "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
+  "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
+  "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
+  "importPasswords": "Import the passwords too",
+  "importPasswordsHelp": "The source has passwords in plain text. In the vault they are encrypted. Delete the file afterwards.",
+  "importServerKeys": "{count, plural, =1{Trust 1 server from known_hosts} other{Trust {count} servers from known_hosts}}",
+  "@importServerKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importServerKeysHelp": "Connecting to them will not ask about their key, unless it changed.",
+  "importAction": "Import",
+  "importFinished": "Import finished",
+  "importAddedNothing": "Nothing was added.",
+  "importAddedHosts": "{count, plural, =1{1 host added} other{{count} hosts added}}",
+  "@importAddedHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedJumpHosts": "{count, plural, =1{1 jump host added, because a host connects through it} other{{count} jump hosts added, because hosts connect through them}}",
+  "@importAddedJumpHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedKeys": "{count, plural, =1{1 key added} other{{count} keys added}}",
+  "@importAddedKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedForwards": "{count, plural, =1{1 port forwarding rule added} other{{count} port forwarding rules added}}",
+  "@importAddedForwards": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedProxies": "{count, plural, =1{1 proxy added} other{{count} proxies added}}",
+  "@importAddedProxies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importTrustedServers": "{count, plural, =1{1 server is now trusted} other{{count} servers are now trusted}}",
+  "@importTrustedServers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importSkippedSaved": "{count, plural, =1{1 was already saved and stayed as it is} other{{count} were already saved and stayed as they are}}",
+  "@importSkippedSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importUnusable": "{count, plural, =1{1 could not be used} other{{count} could not be used}}",
+  "@importUnusable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importKeyFileMissing": "The key file was not found. Add the key on the Keys page and choose it in the host.",
+  "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
+  "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
+  "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
+  "importTunnel": "This port forwarding could not be read.",
+  "importIncludeMissing": "The included file was not found.",
+  "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
+  "importOtherKeyTrusted": "The vault already trusts a different key for this server, and kept it.",
+  "importAnsibleVault": "This value is encrypted with Ansible Vault and was not read. Set it in the host.",
+  "importAnsibleTemplate": "This value is an expression that only Ansible can work out. Set it in the host.",
+  "importAnsibleConnection": "Ansible does not reach it over SSH, so it was left out.",
+  "importAnsibleRange": "This range is not valid, or brings the file over 5,000 hosts, so it was left out. Fix it, or split the inventory and import it in parts.",
+  "importMoveTitle": "Moving from Termius",
+  "importMoveBody": "Termius does not export hosts. Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here. Hosts you also have in an SSH configuration come from that file instead. Private keys can be chosen here too, one file at a time.",
+  "importTemplate": "Save a CSV template",
+  "importTemplateSaved": "Template saved: {path}",
+  "@importTemplateSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "importChooseFile": "Choose a file",
   "importAlreadySaved": "Already saved",
   "importKeyFile": "key {file}",
@@ -799,28 +2010,213 @@
       }
     }
   },
-  "importedHosts": "{hosts, plural, =1{Imported 1 host} other{Imported {hosts} hosts}}, {keys, plural, =0{no new keys} =1{1 new key} other{{keys} new keys}}",
-  "@importedHosts": {
+  "cloudTitle": "Cloud accounts",
+  "cloudIntro": "Link an account, and its machines appear as hosts in a group. The key is kept in your encrypted vault and sent only to the provider.",
+  "cloudLinkedAccounts": "Linked",
+  "cloudNewLink": "Link an account",
+  "cloudPermissionTitle": "What the key needs",
+  "cloudPermissionSummary": "Read only",
+  "cloudPermissionAws": "In IAM, create a user with this policy only, and an access key for that user.",
+  "cloudPermissionDigitalOcean": "Under API, create a token with custom scopes, and choose only these two:",
+  "cloudPermissionAzure": "In Microsoft Entra, register an app and add a client secret. On the subscription, give the app the Reader role, or a custom role with only these actions:",
+  "cloudPermissionHetzner": "In the project, under Security, API tokens, create a token with this permission. A token covers one project.",
+  "cloudAccessKeyId": "Access key ID",
+  "cloudSecretAccessKey": "Secret access key",
+  "cloudSessionToken": "Session token (optional)",
+  "cloudSessionTokenHelp": "Only for a temporary key. Refreshing stops when the key expires.",
+  "cloudToken": "API token",
+  "cloudTenantId": "Directory (tenant) ID",
+  "cloudClientId": "Application (client) ID",
+  "cloudClientSecret": "Client secret",
+  "cloudClientSecretHelp": "The secret's Value, not its Secret ID.",
+  "cloudSubscriptionId": "Subscription ID",
+  "cloudSecretSaved": "Saved. Leave empty to keep it.",
+  "cloudFieldMissing": "This is needed to read the machines.",
+  "cloudIdInvalid": "This is not a full ID. Copy it from the Azure portal.",
+  "cloudServices": "Services",
+  "cloudServiceMissing": "Choose at least one service.",
+  "cloudRegions": "Regions",
+  "cloudRegionHint": "Add a region, such as eu-west-1",
+  "cloudRegionMissing": "Choose at least one region.",
+  "cloudRegionInvalid": "This is not a region name. It looks like eu-west-1.",
+  "cloudRemoveRegion": "Remove {region}",
+  "@cloudRemoveRegion": {
     "placeholders": {
-      "hosts": {
-        "type": "int"
-      },
-      "keys": {
+      "region": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudSectionAccount": "Account",
+  "cloudSectionHosts": "How the hosts are made",
+  "cloudSectionWhich": "Which machines",
+  "cloudAddress": "Address to connect to",
+  "cloudAddressPublic": "Public IPv4",
+  "cloudAddressPrivate": "Private IPv4",
+  "cloudAddressIpv6": "IPv6",
+  "cloudAddressDns": "DNS name",
+  "cloudUserByMachine": "The machine's usual one",
+  "cloudUserByMachineHelp": "Worked out from its image, such as ubuntu, ec2-user, or root.",
+  "cloudUserFromGroup": "One for the whole group",
+  "cloudGroupUsername": "Username for the group",
+  "cloudGroupMissing": "Enter a name for the group.",
+  "cloudTagsFrom": "What becomes a tag",
+  "cloudTagsLabels": "The machine's tags",
+  "cloudTagsRegion": "Region",
+  "cloudTagsSize": "Size",
+  "cloudSubgroups": "Subgroups",
+  "cloudSubgroupsNone": "None, all in one group",
+  "cloudSubgroupsRegion": "One for each region",
+  "cloudSubgroupsTag": "By the value of a tag",
+  "cloudSubgroupTag": "Tag name",
+  "cloudSubgroupTagMissing": "Enter the tag's name.",
+  "cloudSubgroupTagHelp": "Machines without this tag go in the group itself.",
+  "cloudOnlyTagged": "Only machines with the tag",
+  "cloudOnlyTaggedHelp": "Leave empty for all of them. With several, separated by commas, a machine needs every one.",
+  "cloudWithStopped": "Include stopped machines",
+  "cloudRefreshOnStart": "Refresh when Tildeck opens",
+  "cloudRefreshRules": "A refresh changes only what came from the cloud. What you edit in a host stays, and nothing is deleted without asking.",
+  "cloudGroupSettingsNote": "The key, port, and jump host come from the group's settings.",
+  "cloudLinkAction": "Link and read the machines",
+  "cloudSaveAction": "Save and refresh",
+  "cloudSaveOnly": "Save without refreshing",
+  "cloudReading": "Reading the machines",
+  "cloudUnlink": "Unlink",
+  "cloudUnlinked": "{provider} is unlinked. Its hosts stayed, and its key was removed from the vault.",
+  "@cloudUnlinked": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudLinkSettings": "Link settings",
+  "cloudNeverRefreshed": "Not refreshed yet",
+  "cloudRefreshedAt": "Refreshed {time}",
+  "@cloudRefreshedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudAdded": "{count, plural, =1{1 added} other{{count} added}}",
+  "@cloudAdded": {
+    "placeholders": {
+      "count": {
         "type": "int"
       }
     }
   },
-  "importedHostsKeysSkipped": "{hosts, plural, =1{Imported 1 host} other{Imported {hosts} hosts}}. {skipped, plural, =1{1 key file} other{{skipped} key files}} could not be read or need a passphrase: add them on the Keys page.",
-  "@importedHostsKeysSkipped": {
+  "cloudUpdated": "{count, plural, =1{1 updated} other{{count} updated}}",
+  "@cloudUpdated": {
     "placeholders": {
-      "hosts": {
-        "type": "int"
-      },
-      "skipped": {
+      "count": {
         "type": "int"
       }
     }
   },
+  "cloudNothingNew": "nothing changed",
+  "cloudWithoutAddress": "{count, plural, =1{1 machine has no address of the chosen kind, so it was not added.} other{{count} machines have no address of the chosen kind, so they were not added.}}",
+  "@cloudWithoutAddress": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudDeletedHere": "{count, plural, =1{1 host you deleted is still in the account.} other{{count} hosts you deleted are still in the account.}}",
+  "@cloudDeletedHere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudBringBack": "Bring back",
+  "cloudAbsentHosts": "{count, plural, =1{1 machine was not in the last refresh.} other{{count} machines were not in the last refresh.}}",
+  "@cloudAbsentHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudReview": "Review",
+  "cloudReviewTitle": "Machines that were not in the last refresh",
+  "cloudReviewBody": "Their hosts are still in your vault. Choose what to do with them.",
+  "cloudGone": "No longer in {provider}",
+  "@cloudGone": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudLeftOut": "Left out: stopped, or not chosen in the link settings",
+  "cloudLeftOutShort": "Left out of the refresh",
+  "cloudKeepHosts": "Keep, without the link",
+  "cloudHostsKept": "{count, plural, =1{1 host kept, no longer linked} other{{count} hosts kept, no longer linked}}",
+  "@cloudHostsKept": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cloudProblemWrongKey": "The provider refused the key. Check that it was copied in full and is still active.",
+  "cloudProblemNoPermission": "The key may not read the machines. Give it the permission that the link settings show.",
+  "cloudProblemLimit": "The provider asked to wait. Refresh again in a minute.",
+  "cloudProblemRegionOff": "This region is off for the account, or does not have the service. Turn it on with the provider, or remove it in the link settings.",
+  "cloudProblemExpired": "The key expired, or this device's clock is wrong. Enter a new key, or fix the clock.",
+  "cloudProblemNoConnection": "The provider could not be reached. Check the internet connection and refresh again.",
+  "cloudProblemSlow": "The provider did not answer in time. Refresh again.",
+  "cloudProblemImagesUnread": "The images could not be read, so usernames could not be worked out from them. Check that the key has every permission that the link settings show, and refresh again.",
+  "cloudProblemUnexpected": "The provider sent an answer Tildeck does not understand. Refresh again later.",
+  "cloudProblemsMore": "{count, plural, =1{1 more} other{{count} more}}",
+  "@cloudProblemsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverTitle": "Servers on this network",
+  "discoverIntro": "Tildeck asks the devices around you which of them offer SSH, and tries port 22 on the addresses next to this device's, 253 at most. It does not sign in anywhere. Search only a network where you may do this.",
+  "discoverNetwork": "Network",
+  "discoverStart": "Search",
+  "discoverAgain": "Search again",
+  "discoverStop": "Stop",
+  "discoverProgress": "{done} of {total} addresses checked",
+  "@discoverProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverNoNetwork": "This device is not on a local network. Connect to Wi-Fi or a cable, then search again.",
+  "discoverNothing": "No SSH server answered in {network}. One on another port is found only when it announces itself.",
+  "@discoverNothing": {
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
+  "discoverAdd": "{count, plural, =0{Add hosts} =1{Add 1 host} other{Add {count} hosts}}",
+  "@discoverAdd": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverUserHelp": "Leave empty to take it from the group, or to be asked.",
+  "discoverNewHosts": "For the hosts you add",
   "terminalFontLabel": "Font",
   "lineHeightLabel": "Line height",
   "cursorStyleLabel": "Cursor",
@@ -845,6 +2241,44 @@
   },
   "copyOnSelectLabel": "Copy on select",
   "copyOnSelectHelp": "Selected text is copied as soon as you select it.",
+  "rightClickPasteLabel": "Paste with a right click",
+  "rightClickPasteHelp": "Off, a right click opens a menu. When text is selected, a right click copies it either way.",
+  "confirmPasteLabel": "Ask before pasting several lines",
+  "confirmPasteHelp": "Only when every line would run as soon as it is pasted.",
+  "programClipboardLabel": "Let programs copy to the clipboard",
+  "programClipboardHelp": "Such as tmux or vim on the server. They can never read the clipboard.",
+  "gesturesLabel": "Touch gestures",
+  "gestureArrowsLabel": "Hold and drag for arrow keys",
+  "gestureArrowsHelp": "The farther you drag, the faster they repeat.",
+  "gestureTabLabel": "Double tap for Tab",
+  "gestureTabHelp": "Off, a double tap selects a word.",
+  "gesturePagesLabel": "Two fingers for PgUp and PgDn",
+  "gesturePagesHelp": "Off, two fingers scroll.",
+  "volumeKeysLabel": "Volume buttons",
+  "volumeKeysHelp": "In a terminal, each can type a key.",
+  "volumeUpLabel": "Volume up",
+  "volumeDownLabel": "Volume down",
+  "volumeKeyOff": "Changes the volume",
+  "keyBarTitle": "Key bar",
+  "keyBarHelp": "The keys above the keyboard: what shows, in which order, and groups of your own.",
+  "keyBarOrderHelp": "Drag a group by its handle to move it. Synced to all your devices.",
+  "restoreDefaults": "Restore defaults",
+  "editKeyGroup": "Edit group",
+  "keyGroupKeysHelp": "Tap keys below to add them. Tap a key here to remove it.",
+  "keyGroupText": "Or text to type",
+  "addAction": "Add",
+  "keyGroupBasic": "Main keys",
+  "keyGroupArrows": "Arrows",
+  "keyGroupTools": "Actions",
+  "keyGroupSymbols": "Symbols",
+  "keyGroupControl": "Ctrl keys",
+  "keyGroupNavigation": "Navigation",
+  "keyGroupEditing": "Editing",
+  "keyGroupFunctions": "F1 to F12",
+  "keypadKeys": "Keys",
+  "showKeypad": "More keys",
+  "showKeyboard": "Show the keyboard",
+  "hideKeyboard": "Hide the keyboard",
   "duplicateAction": "Duplicate",
   "copyName": "{name} (copy)",
   "@copyName": {
@@ -864,6 +2298,42 @@
   "paletteSection": "Section",
   "paletteAction": "Action",
   "settingsBackup": "Backup",
+  "settingsAbout": "About",
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutDevBuild": "Development build",
+  "aboutTagline": "A free, open source SSH client",
+  "aboutProject": "Project page",
+  "aboutProjectHelp": "Source code, releases, and reporting a problem.",
+  "aboutLicences": "Open source licences",
+  "aboutLicencesHelp": "The work of others that Tildeck is built on.",
+  "updatesCheck": "Check for updates",
+  "updatesAuto": "Check for updates once a day",
+  "updatesAutoHelp": "Asks GitHub for the latest release, and sends nothing else. On this device only.",
+  "updatesCurrent": "You have the latest version.",
+  "updatesAvailable": "Tildeck {version} is available.",
+  "@updatesAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesFailed": "Could not check for updates. Check the internet connection and try again.",
+  "linkNotOpened": "The link did not open. Its address is {url}",
+  "@linkNotOpened": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "backupIntro": "An encrypted copy of the vault in one file, for keeping or moving without a sync server. It opens only with the master password it was saved under. It holds hosts, keys, identities, snippets, and settings, not this device's sign-in.",
   "backupExport": "Save an encrypted backup",
   "backupExportHelp": "Saved to Downloads on the desktop, and where you choose on a phone.",
@@ -898,6 +2368,21 @@
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "keepAliveLabel": "Keep idle connections open",
+  "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
+  "keepAliveOff": "Off",
+  "keepAliveSeconds": "{count} seconds",
+  "@keepAliveSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "saveCommandsLabel": "Remember commands",
+  "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
+  "confirmCloseLabel": "Ask before closing an open connection",
+  "confirmCloseHelp": "When a tab or the window closes while a connection is open. Applies to this device.",
   "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
   "@reconnectingIn": {
     "placeholders": {
@@ -913,9 +2398,10 @@
     }
   },
   "reconnectNow": "Reconnect now",
-  "importFromPutty": "From PuTTY's saved sessions.",
   "importPutty": "From PuTTY",
-  "exportHostsCsv": "Export as CSV",
+  "exportHostsCsv": "Export hosts as CSV",
+  "exportHostsAnsible": "Export hosts as an Ansible inventory",
+  "addAsHost": "Add as a host",
   "hostsExported": "Hosts exported, without passwords or keys: {path}",
   "@hostsExported": {
     "placeholders": {
@@ -927,25 +2413,11 @@
   "copyToServer": "Copy to another server",
   "copyToServerTitle": "Copy to which server?",
   "copyToServerNone": "No other saved SSH host to copy to.",
-  "copyToServerWhere": "Into which folder on {server}?",
-  "@copyToServerWhere": {
-    "placeholders": {
-      "server": {
-        "type": "String"
-      }
-    }
-  },
-  "copyAction": "Copy",
-  "copiedToServer": "Copied to {server}",
-  "@copiedToServer": {
-    "placeholders": {
-      "server": {
-        "type": "String"
-      }
-    }
-  },
-  "copyToServerFailed": "Could not open the files of {server}.",
-  "@copyToServerFailed": {
+  "chooseFolder": "Choose a folder",
+  "noFoldersHere": "No folders inside this one.",
+  "copyHere": "Copy here",
+  "copyingTo": "Copying to {server}",
+  "@copyingTo": {
     "placeholders": {
       "server": {
         "type": "String"
@@ -963,23 +2435,16 @@
       }
     }
   },
-  "openFolderHostsBody": "Every host in this folder and the folders inside it opens in a tab of its own.",
+  "openSeveralBody": "Each host opens in a tab of its own.",
   "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
   "uploadAgain": "Upload this device's copy",
   "uploadAgainTitle": "Upload this device's copy?",
-  "uploadAgainBody": "Do this only if you know the server was restored from a backup. This device's entries go to the server again as the newest. If you do not know why the server went back, ask its administrator first.",
+  "uploadAgainBody": "Do this only if you know the server was restored from a backup. This device's entries go to the server again; an entry with a newer edit on the server keeps that edit. If you do not know why the server went back, ask its administrator first.",
   "highlightLabel": "Highlight keywords",
   "highlightHelp": "Errors, warnings, and successes stand out in the output. Words are separated by commas.",
   "highlightErrors": "Errors",
   "highlightWarnings": "Warnings",
   "highlightSuccess": "Successes",
-  "@snippetCommandHelp": {
-    "placeholders": {
-      "example": {
-        "type": "String"
-      }
-    }
-  },
   "runSnippet": "Run",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
@@ -990,7 +2455,18 @@
   "baudRateInvalid": "A number such as 9600 or 115200",
   "terminalTypeLabel": "Terminal type",
   "charsetLabel": "Character set",
+  "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
+  "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host or a proxy, so its terminal cannot open with Mosh.",
+  "moshCommandLabel": "Mosh server command",
+  "moshCommandHelp": "Runs on the server to start mosh-server. To choose its UDP ports, add for example:\n-p 60000:60010",
   "commandsTitle": "Commands",
+  "searchCommands": "Search commands",
+  "commandsThisHost": "This host",
+  "commandsAllHosts": "All hosts",
+  "clearCommands": "Clear saved commands",
+  "clearCommandsTitle": "Clear saved commands?",
+  "clearCommandsBody": "The commands saved for every host are deleted from the vault, on all your devices. This cannot be undone.",
+  "commandsCleared": "Saved commands cleared",
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",
@@ -1073,15 +2549,17 @@
   "tintRed": "Red",
   "tintPink": "Pink",
   "tintSlate": "Slate",
-  "formSectionGeneral": "General",
   "formSectionConnection": "Connection",
   "formSectionSignIn": "Sign in",
   "formSectionTerminal": "Terminal",
-  "formSectionDetails": "Tags and notes",
   "backgroundChannel": "Open connections",
   "backgroundConnections": "{count, plural, =1{1 connection is open} other{{count} connections are open}}",
   "@backgroundConnections": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "disconnectAll": "Disconnect all"
 }

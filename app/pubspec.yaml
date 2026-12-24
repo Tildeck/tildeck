@@ -10,6 +10,10 @@ environment:
   sdk: ^3.12.0
 
 dependencies:
+  # Reads MobaXterm's backup files, which are zip archives.
+  archive: ^4.3.0
+  # The time between two clicks, which tests set.
+  clock: ^1.1.2
   dartssh2: ^4.1.0
   # Native calls for serial ports on Windows.
   ffi: ^2.1.0
@@ -20,24 +24,39 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  # Local terminals on the desktop (ConPTY on Windows).
-  flutter_pty: ^0.4.2
+  # Local terminals on the desktop (ConPTY on Windows). A patched copy of
+  # flutter_pty 0.4.2: see third_party/flutter_pty/PATCHES.md.
+  flutter_pty:
+    path: third_party/flutter_pty
   http: ^1.4.0
   intl: any
   # Generated from server/openapi.json by `scripts/local.sh contract`.
   path_provider: ^2.1.5
   # Draws the systems' logos (lib/ui/os_logos.dart) from SVG path data.
   path_parsing: ^1.1.0
-  # Key generation (RSA) and fingerprints; dartssh2 already depends on it.
+  # The public half of an Ed25519 key from a PKCS#8 file; dartssh2 already
+  # depends on it.
+  pinenacl: ^0.6.0
+  # Key generation and fingerprints; dartssh2 already depends on it.
   pointycastle: ^4.0.0
   # QR codes for setting up two-factor sign-in in an authenticator app.
   qr_flutter: ^4.1.0
+  # The text editor of the files page: line numbers, search, and syntax
+  # colours (the languages and colours of re_highlight).
+  re_editor: ^0.10.0
+  re_highlight: ^0.0.3
   sodium: ^4.0.4
   tildeck_api:
     path: packages/tildeck_api
+  # Opens web pages and links in the browser (lib/platform/open_link.dart).
+  url_launcher: ^6.3.3
+  # Reads SecureCRT's exported sessions.
+  xml: ^7.0.1
   # A patched copy of xterm 4.0.0: see third_party/xterm/PATCHES.md.
   xterm:
     path: third_party/xterm
+  # Reads Ansible inventories.
+  yaml: ^3.1.4
 
 dev_dependencies:
   flutter_test:
@@ -54,6 +73,12 @@ flutter:
   assets:
     # Common passwords refused as master passwords (lib/vault/password_rules.dart).
     - assets/security/common-passwords.txt
+    # Shown with the other licences (lib/ui/about_settings.dart).
+    - assets/fonts/OFL.txt
+    - assets/fonts/jetbrains-mono/OFL.txt
+    - assets/fonts/nerd-symbols/LICENSE.txt
+    # This build's version (lib/updates.dart).
+    - pubspec.yaml
   fonts:
     # Heebo, SIL Open Font License 1.1 (assets/fonts/OFL.txt). Bundled so
     # Hebrew and English render the same on every device and in golden tests.
@@ -76,3 +101,9 @@ flutter:
           weight: 400
         - asset: assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf
           weight: 700
+    # Symbols Nerd Font Mono, MIT and the licenses of its icon sets
+    # (assets/fonts/nerd-symbols/LICENSE.txt): the icons that prompts such
+    # as Powerlevel10k and Starship draw, for every terminal font.
+    - family: SymbolsNerdFontMono
+      fonts:
+        - asset: assets/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf

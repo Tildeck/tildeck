@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/terminal_session.dart';
+import '../terminal/terminal_themes.dart';
+import '../theme.dart';
+import '../vault/host_settings.dart';
+import '../vault/models.dart';
+import '../vault/vault.dart';
+
+Future<void> showTerminalAppearance(
+  BuildContext context,
+  Vault vault,
+  TerminalSession session, {
+  required VoidCallback? onKeyBar,
+}) async {
+  final editsKeyBar = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
+        child: AppearanceList(
+          vault: vault,
+          session: session,
+          titled: true,
+          onKeyBar: onKeyBar == null ? null : () => Navigator.pop(sheet, true),
+        ),
+      ),
+    ),
+  );
+  if (editsKeyBar == true) onKeyBar?.call();
+}
+
+HostEntry? _themedHostOf(Vault vault, TerminalSession session) {
+  final host = vault.entry<HostEntry>(session.target.hostId);
+  return host != null && themeNamed(terminalThemeOf(vault, host)) != null ? host : null;
+}
+
+NamedTheme sessionTheme(Vault vault, TerminalSession session) => switch (_themedHostOf(vault, session)) {
+  null => themeById(vault.preferences.terminalTheme),
+  final host => themeById(terminalThemeOf(vault, host)),
+};
+
+class AppearanceList extends StatelessWidget {
+  const AppearanceList({super.key, required this.vault, required this.session, this.titled = false, this.onKeyBar});
+
+  final Vault vault;
+  final TerminalSession session;
+  final bool titled;
+  final VoidCallback? onKeyBar;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return ListenableBuilder(
+      listenable: vault,
+      builder: (context, _) {
+        final prefs = vault.preferences;
+        final current = sessionTheme(vault, session);
+        final themed = _themedHostOf(vault, session);
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            if (titled) ...[
+              Text(t.terminalSettingsTitle, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+            ],
+            TextSizeRow(session: session, defaultSize: prefs.fontSize ?? defaultFontSize),
+            if (onKeyBar != null) ...[
+              const SizedBox(height: 8),
+              ListTile(
+                key: const ValueKey('editKeyBar'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.keyboard_alt_outlined, color: c.brand),
+                title: Text(t.keyBarTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(t.keyBarHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: onKeyBar,
+              ),
+            ],
+            const SizedBox(height: 16),
+            Text(t.terminalThemeLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 3),
+            Text(
+              themed == null ? t.syncedToAllDevices : t.themeOfHost(themed.name),
+              style: TextStyle(color: c.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            PairedCards(
+              width: 156,
+              children: (width) => [
+                for (final theme in terminalThemes)
+                  ThemeChip(
+                    theme: theme,
+                    width: width,
+                    selected: theme.id == current.id,
+                    onTap: () => vault.put(
+                      themed == null
+                          ? prefs.copyWith(terminalTheme: theme.id)
+                          : HostEntry.fromJson(themed.id, {...themed.dataJson(), 'terminal_theme': theme.id}),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class TextSizeRow extends StatelessWidget {
+  const TextSizeRow({super.key, required this.session, required this.defaultSize});
+
+  final TerminalSession session;
+  final double defaultSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return ValueListenableBuilder(
+      valueListenable: session.textSize,
+      builder: (context, own, _) {
+        final size = own ?? defaultSize;
+        void resize(double by) => session.textSize.value = (size + by).clamp(minFontSize, maxFontSize);
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t.textSizeLabel,
+                    style: TextStyle(color: c.ink, fontWeight: FontWeight.w700),
+                  ),
+                  Text(t.thisSessionOnly, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                ],
+              ),
+            ),
+            if (own != null)
+              IconButton(
+                key: const ValueKey('textSizeReset'),
+                tooltip: t.resetTextSize,
+                icon: Icon(Icons.restart_alt_rounded, color: c.muted),
+                onPressed: () => session.textSize.value = null,
+              ),
+            IconButton(
+              key: const ValueKey('textSmaller'),
+              tooltip: t.textSmaller,
+              icon: Icon(Icons.remove_rounded, color: size <= minFontSize ? c.line : c.ink),
+              onPressed: size <= minFontSize ? null : () => resize(-1),
+            ),
+            SizedBox(
+              width: 30,
+              child: Text(
+                size == size.roundToDouble() ? '${size.round()}' : size.toStringAsFixed(1),
+                key: const ValueKey('textSizeValue'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.ink, fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('textLarger'),
+              tooltip: t.textLarger,
+              icon: Icon(Icons.add_rounded, color: size >= maxFontSize ? c.line : c.ink),
+              onPressed: size >= maxFontSize ? null : () => resize(1),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class PairedCards extends StatelessWidget {
+  const PairedCards({super.key, required this.width, required this.children});
+
+  final double width;
+  final List<Widget> Function(double width) children;
+
+  static const _gap = 10.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final fits = ((box.maxWidth + _gap) / (width + _gap)).floor();
+      return Wrap(
+        spacing: _gap,
+        runSpacing: _gap,
+        children: children(fits > 2 ? width : ((box.maxWidth - _gap) / 2).floorToDouble()),
+      );
+    },
+  );
+}
+
+class ThemeChip extends StatelessWidget {
+  const ThemeChip({super.key, required this.theme, required this.selected, required this.onTap, required this.width});
+
+  final NamedTheme theme;
+  final bool selected;
+  final VoidCallback onTap;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = theme.theme;
+    return InkWell(
+      key: ValueKey('theme-${theme.id}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: s.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? c.brand : c.line, width: selected ? 3 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    theme.name,
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(color: s.foreground, fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
+                if (selected) ...[const SizedBox(width: 6), Icon(Icons.check_circle, size: 16, color: s.cursor)],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final color in [s.red, s.green, s.yellow, s.blue, s.magenta, s.cyan])
+                  Expanded(child: Container(height: 8, color: color)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -94,7 +94,7 @@ class TerminalPainter {
   }) {
     final paint = Paint()
       ..color = _theme.cursor
-      ..strokeWidth = 1;
+      ..strokeWidth = hasFocus ? 2 : 1;
 
     if (!hasFocus) {
       paint.style = PaintingStyle.stroke;
@@ -109,14 +109,14 @@ class TerminalPainter {
         return;
       case TerminalCursorType.underline:
         return canvas.drawLine(
-          Offset(offset.dx, _cellSize.height - 1),
-          Offset(offset.dx + _cellSize.width, _cellSize.height - 1),
+          offset.translate(0, _cellSize.height - 1),
+          offset.translate(_cellSize.width, _cellSize.height - 1),
           paint,
         );
       case TerminalCursorType.verticalBar:
         return canvas.drawLine(
-          Offset(offset.dx, 0),
-          Offset(offset.dx, _cellSize.height),
+          offset.translate(1, 0),
+          offset.translate(1, _cellSize.height),
           paint,
         );
     }
@@ -172,7 +172,7 @@ class TerminalPainter {
   @pragma('vm:prefer-inline')
   void paintCellForeground(Canvas canvas, Offset offset, CellData cellData) {
     final charCode = cellData.content & CellContent.codepointMask;
-    if (charCode == 0) return;
+    if (charCode == 0 || cellData.flags & CellFlags.invisible != 0) return;
 
     final cacheKey = cellData.getHash() ^ _textScaler.hashCode;
     var paragraph = _paragraphCache.getLayoutFromCache(cacheKey);
@@ -193,6 +193,7 @@ class TerminalPainter {
         bold: cellFlags & CellFlags.bold != 0,
         italic: cellFlags & CellFlags.italic != 0,
         underline: cellFlags & CellFlags.underline != 0,
+        strikethrough: cellFlags & CellFlags.strikethrough != 0,
       );
 
       // Flutter does not draw an underline below a space which is not between
@@ -201,7 +202,7 @@ class TerminalPainter {
       // workaround the regular space CodePoint 0x20 is replaced with
       // the CodePoint 0xA0. This is a non breaking space and a underline can be
       // drawn below it.
-      var char = String.fromCharCode(charCode);
+      var char = CellClusters.textOf(charCode);
       if (cellFlags & CellFlags.underline != 0 && charCode == 0x20) {
         char = String.fromCharCode(0xA0);
       }

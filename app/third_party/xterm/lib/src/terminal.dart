@@ -63,6 +63,47 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// escape sequence.
   void Function(String code, List<String> args)? onPrivateOSC;
 
+  /// The addresses programs linked their output to (OSC 8), each once. Cells
+  /// refer to them by position; 0 is no link.
+  final List<String> _links;
+
+  final Map<String, int> _linkPositions;
+
+  static const _maxLinks = 0xffff;
+
+  /// The address the program linked the cell at [position] to, if any.
+  String? linkAt(CellOffset position) {
+    if (position.y < 0 || position.y >= lines.length) return null;
+    final line = lines[position.y];
+    if (position.x < 0 || position.x >= line.length) return null;
+    final link = line.getLink(position.x);
+    return link == 0 ? null : _links[link];
+  }
+
+  void _setLink(String address) {
+    if (address.isEmpty) {
+      _cursorStyle.link = 0;
+      return;
+    }
+    var position = _linkPositions[address];
+    if (position == null && _links.length <= _maxLinks) {
+      position = _linkPositions[address] = _links.length;
+      _links.add(address);
+    }
+    _cursorStyle.link = position ?? 0;
+  }
+
+  /// Clears the screen and the scrollback, keeping the cursor's line at the
+  /// top. A full-screen program keeps its screen.
+  void clearAll() {
+    if (isUsingAltBuffer) {
+      _mainBuffer.clearScrollback();
+    } else {
+      _mainBuffer.clearAroundCursor();
+    }
+    notifyListeners();
+  }
+
   /// Flag to toggle os specific behaviors.
   final TerminalTargetPlatform platform;
 
@@ -83,7 +124,9 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     this.onPrivateOSC,
     this.reflowEnabled = true,
     this.wordSeparators,
-  });
+    Terminal? linksOf,
+  })  : _links = linksOf?._links ?? [''],
+        _linkPositions = linksOf?._linkPositions ?? {};
 
   late final _parser = EscapeParser(this);
 
@@ -319,10 +362,11 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// See also:
   /// - [textInput]
   void paste(String text) {
+    final pasted = _emitter.pasted(text);
     if (_bracketedPasteMode) {
-      onOutput?.call(_emitter.bracketedPaste(text));
+      onOutput?.call(_emitter.bracketedPaste(pasted));
     } else {
-      textInput(text);
+      textInput(pasted);
     }
   }
 
@@ -330,14 +374,18 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   bool mouseInput(
     TerminalMouseButton button,
     TerminalMouseButtonState buttonState,
-    CellOffset position,
-  ) {
+    CellOffset position, {
+    bool motion = false,
+    int modifiers = 0,
+  }) {
     final output = mouseHandler?.call(TerminalMouseEvent(
       button: button,
       buttonState: buttonState,
       position: position,
       state: this,
       platform: platform,
+      motion: motion,
+      modifiers: modifiers,
     ));
     if (output != null) {
       onOutput?.call(output);
@@ -359,8 +407,6 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     newWidth = max(newWidth, 1);
     newHeight = max(newHeight, 1);
 
-    onResize?.call(newWidth, newHeight, pixelWidth ?? 0, pixelHeight ?? 0);
-
     //we need to resize both buffers so that they are ready when we switch between them
     _altBuffer.resize(_viewWidth, _viewHeight, newWidth, newHeight);
     _mainBuffer.resize(_viewWidth, _viewHeight, newWidth, newHeight);
@@ -374,6 +420,8 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
     _altBuffer.resetVerticalMargins();
     _mainBuffer.resetVerticalMargins();
+
+    onResize?.call(newWidth, newHeight, pixelWidth ?? 0, pixelHeight ?? 0);
   }
 
   @override
@@ -463,7 +511,7 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   @override
   void setTapStop() {
-    _tabStops.isSetAt(_buffer.cursorX);
+    _tabStops.setAt(_buffer.cursorX);
   }
 
   @override
@@ -902,6 +950,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   @override
   void unknownOSC(String ps, List<String> pt) {
+    if (ps == '8' && pt.length >= 2) {
+      _setLink(pt.sublist(1).join(';'));
+      return;
+    }
     onPrivateOSC?.call(ps, pt);
   }
 }

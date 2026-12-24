@@ -3,17 +3,22 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/app.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/server_check.dart';
+import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
 
-Widget page(Vault vault, ForwardManager manager) => MaterialApp(
+Widget page(Vault vault, ForwardManager manager, {RuleConnect? connect}) => MaterialApp(
   theme: buildTheme(Brightness.light),
   localizationsDelegates: const [
     AppLocalizations.delegate,
@@ -24,7 +29,7 @@ Widget page(Vault vault, ForwardManager manager) => MaterialApp(
   home: PortForwardsPage(
     vault: vault,
     manager: manager,
-    connect: (_, _) async => throw const SocketException('unreachable'),
+    connect: (_, _) => connect ?? ({required attended}) async => throw const SocketException('unreachable'),
   ),
 );
 
@@ -97,4 +102,151 @@ void main() {
     final status = tester.widget<Text>(find.byKey(const ValueKey('forwardStatus-Postgres')));
     expect(status.data, contains('Could not connect to the host.'));
   });
+
+  testWidgets('a rule says why it failed, starts on a double click, and is duplicated and deleted with undo', (
+    tester,
+  ) async {
+    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-forwards')))!;
+    addTearDown(() => dir.delete(recursive: true));
+    final vault = (await tester.runAsync(() async {
+      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await v.load();
+      await v.create(testSecret());
+      await v.put(const HostEntry(id: 'h1', name: 'Web 01', host: 'web.example.com', username: 'deploy'));
+      await v.put(
+        const HostEntry(id: 'h2', name: 'Switch', host: 'sw', username: '', protocol: ConnectionProtocol.telnet),
+      );
+      await v.put(
+        const PortForwardEntry(id: 'f1', name: 'Grafana', hostId: 'h1', bindPort: 3000, destHost: 'g', destPort: 3000),
+      );
+      return v;
+    }))!;
+    final manager = ForwardManager();
+    addTearDown(manager.dispose);
+    await tester.pumpWidget(
+      page(
+        vault,
+        manager,
+        connect: ({required attended}) async =>
+            throw const ConnectException(ConnectProblem.authFailed, null, 'bastion'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('forwardStatus-Grafana'));
+    await tester.tap(card);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(card).data, contains('At bastion: The server rejected the username'));
+
+    await tester.tap(find.byKey(const ValueKey('forwardMenu-Grafana')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('duplicateForward')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('forwardHost')));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch'), findsNothing, reason: 'Telnet carries no forwarding');
+    await tester.tap(find.text('Web 01').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('forwardBindPort')), '3001');
+    await tester.ensureVisible(find.byKey(const ValueKey('forwardAutoStart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('forwardAutoStart')));
+    await tester.tap(find.byKey(const ValueKey('saveForward')));
+    await waitFor(tester, () => find.byKey(const ValueKey('saveForward')).evaluate().isEmpty);
+    final copy = vault.forwards.singleWhere((r) => r.id != 'f1');
+    expect((copy.name, copy.bindPort, copy.autoStart), ('Grafana (copy)', 3001, true));
+
+    await tester.tap(find.byKey(const ValueKey('forwardMenu-Grafana')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await waitFor(tester, () => find.text('Undo').evaluate().isNotEmpty);
+    expect(vault.entry<PortForwardEntry>('f1'), isNull);
+    await tester.tap(find.text('Undo'));
+    await waitFor(tester, () => vault.entry<PortForwardEntry>('f1') != null);
+    expect(vault.entry<PortForwardEntry>('f1')!.bindPort, 3000);
+  });
+
+  test('a forwarded page opens at the address this device listens on', () {
+    PortForwardEntry on(String address) =>
+        PortForwardEntry(id: '', name: '', hostId: '', bindHost: address, bindPort: 1);
+    expect('${forwardedPage(on('0.0.0.0'), 8080)}', 'http://localhost:8080');
+    expect('${forwardedPage(on('192.168.1.5'), 8080)}', 'http://192.168.1.5:8080');
+  });
+
+  final env = Platform.environment;
+  testWidgets(
+    'a rule set to start with the app runs once the vault opens',
+    skip: env['TILDECK_TEST_SSH_HOST'] == null,
+    (tester) async {
+      final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-forwards')))!;
+      addTearDown(() => dir.delete(recursive: true));
+      final master = testSecret();
+      late int port;
+      final vault = (await tester.runAsync(() async {
+        final free = await ServerSocket.bind('127.0.0.1', 0);
+        port = free.port;
+        await free.close();
+        final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        await v.load();
+        await v.create(master);
+        await v.put(
+          HostEntry(
+            id: 'h1',
+            name: 'Web 01',
+            host: env['TILDECK_TEST_SSH_HOST']!,
+            port: int.parse(env['TILDECK_TEST_SSH_PORT'] ?? '2222'),
+            username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+            password: env['TILDECK_TEST_SSH_PASSWORD'],
+          ),
+        );
+        await v.put(
+          PortForwardEntry(
+            id: 'f1',
+            name: 'auto',
+            hostId: 'h1',
+            bindPort: port,
+            destHost: '127.0.0.1',
+            destPort: 2222,
+            autoStart: true,
+          ),
+        );
+        return v;
+      }))!;
+      await tester.pumpWidget(
+        TildeckApp(
+          vault: vault,
+          commonPasswords: CommonPasswords({}),
+          checker: ServerChecker(),
+          connector: SshConnector(knownHosts: MemoryKnownHosts()),
+          showKeyBar: false,
+          initialLocale: const Locale('en'),
+        ),
+      );
+      final trust = find.byKey(const ValueKey('trustHostKey'));
+      for (var i = 0; i < 500 && trust.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(trust);
+      Socket? socket;
+      for (var i = 0; i < 300 && socket == null; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          try {
+            socket = await Socket.connect('127.0.0.1', port);
+          } on SocketException {
+            return;
+          }
+        });
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(socket, isNotNull);
+      socket!.destroy();
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
 }

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import 'entry_users.dart';
 import 'item_card.dart';
 import 'keys_page.dart' show showKeyEditor, showKeyGenerator;
 
@@ -24,11 +26,10 @@ class IdentitiesPage extends StatelessWidget {
         actions: [
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 12),
-            child: FilledButton.icon(
+            child: HeaderAddButton(
               key: const ValueKey('addIdentity'),
+              label: t.addIdentity,
               onPressed: () => showIdentityEditor(context, vault),
-              icon: const Icon(Icons.add),
-              label: Text(t.addIdentity),
             ),
           ),
         ],
@@ -38,19 +39,7 @@ class IdentitiesPage extends StatelessWidget {
         builder: (context, _) {
           final identities = vault.identities;
           if (identities.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Text(
-                    t.noIdentitiesYet,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: c.muted, height: 1.5),
-                  ),
-                ),
-              ),
-            );
+            return EmptyPage(text: t.noIdentitiesYet);
           }
           return ListView(
             padding: listPadding(context),
@@ -72,14 +61,13 @@ class IdentitiesPage extends StatelessWidget {
                         iconSize: 19,
                         color: c.muted,
                         icon: const Icon(Icons.delete_outline),
-                        onPressed: () {
-                          if (vault.hosts.any((h) => h.identityId == identity.id) ||
-                              vault.groups.any((g) => g.identityId == identity.id)) {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.identityInUse)));
-                            return;
-                          }
-                          vault.delete(identity.id);
-                        },
+                        onPressed: () => deleteUsedEntry(
+                          context,
+                          vault,
+                          identity,
+                          name: identity.name,
+                          consequence: t.deleteUsedIdentity,
+                        ),
                       ),
                     ),
                 ],
@@ -138,17 +126,15 @@ class _IdentityEditorState extends State<_IdentityEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final id = widget.identity?.id ?? widget.vault.newId();
-    await widget.vault.put(
-      IdentityEntry(
-        id: id,
-        name: _name.text.trim(),
-        username: _username.text.trim(),
-        password: _auth == HostAuth.password && _savePassword ? _password.text : null,
-        keyId: _auth == HostAuth.key ? _keyId : null,
-      ),
+    final entry = IdentityEntry(
+      id: widget.identity?.id ?? widget.vault.newId(),
+      name: _name.text.trim(),
+      username: _username.text.trim(),
+      password: _auth == HostAuth.password && _savePassword ? _password.text : null,
+      keyId: _auth == HostAuth.key ? _keyId : null,
     );
-    if (mounted) Navigator.pop(context, id);
+    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.identity));
+    if (mounted) Navigator.pop(context, entry.id);
   }
 
   @override
@@ -160,7 +146,7 @@ class _IdentityEditorState extends State<_IdentityEditor> {
     return AlertDialog(
       title: Text(widget.identity == null ? t.addIdentity : t.editIdentity),
       content: SizedBox(
-        width: 440,
+        width: 520,
         child: Form(
           key: _form,
           child: SingleChildScrollView(
@@ -186,13 +172,10 @@ class _IdentityEditorState extends State<_IdentityEditor> {
                 ),
                 const SizedBox(height: 18),
                 SegmentedButton<HostAuth>(
+                  showSelectedIcon: false,
                   segments: [
-                    ButtonSegment(
-                      value: HostAuth.password,
-                      label: Text(t.authPassword),
-                      icon: const Icon(Icons.password),
-                    ),
-                    ButtonSegment(value: HostAuth.key, label: Text(t.authPrivateKey), icon: const Icon(Icons.key)),
+                    ButtonSegment(value: HostAuth.password, label: Text(t.authPassword)),
+                    ButtonSegment(value: HostAuth.key, label: Text(t.authPrivateKey)),
                   ],
                   selected: {_auth},
                   onSelectionChanged: (s) => setState(() => _auth = s.first),

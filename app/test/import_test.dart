@@ -1,0 +1,431 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/keys.dart';
+import 'package:tildeck/ssh/known_hosts_file.dart';
+import 'package:tildeck/ssh/local_files.dart';
+import 'package:tildeck/ssh/proxy.dart';
+import 'package:tildeck/ssh/ssh_config.dart';
+import 'package:tildeck/ui/import_hosts.dart';
+import 'package:tildeck/vault/host_import.dart';
+import 'package:tildeck/vault/import_source.dart';
+import 'package:tildeck/vault/imported_host.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
+
+import 'generated_keys.dart';
+import 'hosts_support.dart';
+import 'known_hosts_file_test.dart' show hashed;
+import 'ssh_config_test.dart' show config;
+import 'test_secrets.dart';
+
+class FakeFiles implements LocalFiles {
+  FakeFiles({this.picked, this.folder});
+
+  final PickedFile? picked;
+  final Directory? folder;
+
+  @override
+  Future<List<PickedFile>> pickToUpload() async => [?picked];
+
+  @override
+  Future<File> downloadTarget(String name) async => File('${folder!.path}/$name');
+
+  @override
+  Future<String?> keep(File downloaded, String name) async => downloaded.path;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+class PhoneSource extends ImportSource {
+  const PhoneSource() : super(environment: const {});
+
+  @override
+  bool get computerOffered => false;
+}
+
+PickedFile fileOf(String name, String text) => PickedFile(name, null, () => Stream.value(utf8.encode(text)));
+
+void main() {
+  Future<ImportResult> importAll(
+    Vault vault,
+    ImportFound found, {
+    Set<String>? only,
+    Future<String?> Function(String path)? readKeyFile,
+    bool passwords = false,
+  }) => importFound(
+    vault,
+    found,
+    hosts: only ?? {for (final h in found.hosts) h.alias},
+    keys: {for (final k in found.keys) k.name},
+    passwords: passwords,
+    readKeyFile: readKeyFile ?? (_) async => null,
+    defaultUser: 'local',
+  );
+
+  Map<String, HostEntry> byName(Vault vault) => {for (final h in vault.hosts) h.name: h};
+
+  test("a PuTTY session's .ppk key comes in when it has no passphrase", skip: keyFilesSkip, () async {
+    final vault = await newVault([]);
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'router', hostName: '10.0.0.1', user: 'admin', identityFiles: [r'C:\keys\work.ppk']),
+          ImportedHost(alias: 'safe', hostName: '10.0.0.2', user: 'admin', identityFiles: [r'C:\keys\locked.ppk']),
+        ],
+      ),
+      readKeyFile: (path) async => keyFile(path.endsWith('work.ppk') ? 'ed25519-v3-plain.ppk' : 'rsa-v2-encrypted.ppk'),
+    );
+    expect(
+      [result.hosts, result.keys],
+      [
+        ['router', 'safe'],
+        ['work.ppk'],
+      ],
+    );
+    expect(result.unusable, [(name: 'locked.ppk', issue: ImportIssue.keyUnreadable)]);
+    final key = vault.keys.single;
+    expect(key.fingerprint, keyFileFingerprint('ed25519-v3-plain').fingerprint);
+    expect(key.privateKey.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'), isTrue, reason: 'kept in OpenSSH form');
+    expect(byName(vault)['router']!.keyId, key.id);
+  });
+
+  test('hosts come with their keys and every jump host, creating the ones that were not chosen or saved', () async {
+    final vault = await newVault([]);
+    final ed25519 = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'test');
+    final read = <String>[];
+    final result = await importAll(
+      vault,
+      await readSshConfig(config),
+      only: {'web-01', 'db'},
+      readKeyFile: (path) async {
+        read.add(path);
+        return path.endsWith('id_ed25519') ? ed25519 : null;
+      },
+    );
+    expect(
+      [result.hosts, result.jumpHosts, result.keys],
+      [
+        ['web-01', 'db'],
+        ['bastion', 'other'],
+        ['id_ed25519'],
+      ],
+    );
+    expect(result.unusable, [(name: '~/.ssh/id_rsa', issue: ImportIssue.keyFileMissing)]);
+    expect(read.toSet().length, read.length, reason: 'each key file read once');
+
+    final hosts = byName(vault);
+    final web = hosts['web-01']!;
+    expect((web.host, web.username, web.auth), ('web-01.internal', 'me', HostAuth.key));
+    expect(vault.entry<KeyEntry>(web.keyId)!.name, 'id_ed25519');
+    expect(web.jumpHostIds, [hosts['bastion']!.id]);
+    expect((hosts['bastion']!.host, hosts['bastion']!.port), ('bastion.example.com', 2222));
+    expect(hosts['db']!.jumpHostIds, [hosts['bastion']!.id, hosts['other']!.id], reason: 'in the order of ssh');
+    expect(hosts['other']!.username, 'local', reason: "ssh's default: this computer's user");
+
+    final again = await importAll(
+      vault,
+      await readSshConfig('Host more\n  IdentityFile k\n  ProxyJump bastion\n'),
+      readKeyFile: (_) async => ed25519,
+    );
+    expect([...again.jumpHosts, ...again.keys], isEmpty, reason: 'both are saved already');
+    expect(byName(vault)['more']!.jumpHostIds, [hosts['bastion']!.id]);
+  });
+
+  test('a host is saved already only with the same protocol, port and user, its own or its group\'s', () async {
+    const group = GroupEntry(id: 'g', name: 'Office', username: 'office', port: 2200);
+    final vault = await newVault([
+      group,
+      const HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: '', group: 'Office'),
+      const HostEntry(id: 'switch', name: 'switch', host: '10.0.0.2', port: 2023, username: 'admin'),
+      const HostEntry(
+        id: 'own',
+        name: 'own',
+        host: 'own.example.com',
+        username: 'root',
+        ownPort: true,
+        group: 'Office',
+      ),
+    ]);
+    ImportedHost host(String address, {int? port, String? user, bool telnet = false, String group = ''}) =>
+        ImportedHost(alias: address, hostName: address, port: port, user: user, telnet: telnet, group: group);
+    String? like(ImportedHost host) => savedHostLike(vault, host, 'local')?.id;
+
+    expect(like(host('Web.example.com', port: 2200, user: 'office')), 'web');
+    expect(
+      like(host('web.example.com', user: 'office', group: 'Office')),
+      'web',
+      reason: 'it would take the port too',
+    );
+    expect(like(host('web.example.com', user: 'office')), isNull, reason: 'port 22, outside the group');
+    expect(like(host('own.example.com', user: 'root')), 'own');
+    expect(
+      like(host('own.example.com', user: 'root', group: 'Office')),
+      isNull,
+      reason: 'this one would use 2200',
+    );
+    expect(like(host('10.0.0.2', port: 2023, user: 'admin')), 'switch');
+    expect(like(host('10.0.0.2', port: 2023, user: 'admin', telnet: true)), isNull);
+  });
+
+  test('the server key of a saved host is recognised by the port it takes from its group', () async {
+    final vault = await newVault([
+      const GroupEntry(id: 'g', name: 'Office', port: 2200),
+      const HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: 'root', group: 'Office'),
+    ]);
+    final file = KnownHostsFile.parse(
+      '${hashed('[web.example.com]:2200')} ssh-ed25519 ${base64.encode(List.filled(51, 7))}\n',
+    );
+    expect(newServerKeys(vault, ImportFound(knownHosts: file)).map((key) => key.server.port), [2200]);
+  });
+
+  test('a jump host is found by the port and user it takes from its group', () async {
+    final vault = await newVault([
+      const GroupEntry(id: 'g', name: 'Office', username: 'office', port: 2200),
+      const HostEntry(id: 'j1', name: 'bastion', host: 'bastion.example.com', username: '', group: 'Office'),
+    ]);
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'web', jumps: ['office@bastion.example.com:2200']),
+          ImportedHost(alias: 'db', jumps: ['office@bastion:2200']),
+        ],
+      ),
+    );
+    expect(result.jumpHosts, isEmpty);
+    expect(
+      {
+        for (final name in ['web', 'db']) byName(vault)[name]!.jumpHostId,
+      },
+      {'j1'},
+    );
+
+    final again = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'gate', hostName: 'bastion.example.com', user: 'office', group: 'Office'),
+          ImportedHost(alias: 'mail', jumps: ['gate']),
+        ],
+      ),
+      only: {'mail'},
+    );
+    expect(again.jumpHosts, isEmpty);
+    expect(byName(vault)['mail']!.jumpHostId, 'j1');
+  });
+
+  test('proxies and tunnels come with their host', () async {
+    final vault = await newVault([]);
+    final password = testSecret();
+    final proxy = ProxyConfig(kind: ProxyKind.http, host: 'proxy', port: 3128, username: 'me', password: password);
+    const forward = (kind: ForwardKind.local, bindHost: '127.0.0.1', bindPort: 8080, destHost: 'db', destPort: 80);
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'a', proxy: proxy, forwards: [forward]),
+          ImportedHost(alias: 'b', proxy: proxy),
+        ],
+      ),
+    );
+    expect([...result.proxies, ...result.forwards], ['proxy:3128', 'a: 8080']);
+    expect(vault.proxies.single.password, isNull, reason: 'passwords come only when asked for');
+    expect(vault.hosts.map((h) => h.proxyId).toSet(), {vault.proxies.single.id});
+    final rule = vault.forwards.single;
+    expect((rule.hostId, rule.bindPort, rule.destHost, rule.destPort), (byName(vault)['a']!.id, 8080, 'db', 80));
+  });
+
+  test('this computer gives its configuration, what it includes, its known servers, and its other keys', () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    final vault = await newVault([]);
+    void write(String path, String text) => File('${home.path}/.ssh/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    write('config', 'Include config.d/*.conf\nInclude ~/.ssh/gone\nHost a\n  IdentityFile ~/.ssh/id_named\n');
+    write('config.d/2.conf', 'Host second\n');
+    write('config.d/1.conf', 'Host first\n');
+    write('config.d/notes.txt', 'Host never\n');
+    write('id_named', await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'named'));
+    write('id_other', await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'other'));
+    write('id_other.pub', 'ssh-ed25519 AAAA other');
+    write('known_hosts', 'x\n');
+    final source = ImportSource(files: FakeFiles(), environment: {'HOME': home.path, 'USER': 'me'});
+    final found = (await source.readComputer())!;
+    expect(found.hosts.map((h) => h.alias), ['first', 'second', 'a']);
+    expect(found.keys.map((k) => k.name), ['id_other'], reason: 'the key that a host names comes with the host');
+    expect(found.unusable, [(name: '~/.ssh/gone', issue: ImportIssue.includeMissing)]);
+    expect(found.knownHosts, isNotNull);
+  });
+
+  test('a configuration never makes the computer read from a network share its author chose', () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    File('${home.path}/share').writeAsStringSync('Host shared\n');
+    Directory('${home.path}/.ssh').createSync();
+    final shares = ['/${home.path}/share', '/${home.path}/shar?', r'\\server\share\x', r'\??\UNC\server\share\x'];
+    final source = ImportSource(
+      files: FakeFiles(picked: fileOf('config', [for (final share in shares) 'Include "$share"\n'].join())),
+      environment: {'HOME': home.path, 'USER': 'me'},
+    );
+    final found = (await source.pickFile())!;
+    expect(found.hosts, isEmpty);
+    expect(found.unusable, [for (final share in shares) (name: share, issue: ImportIssue.includeMissing)]);
+    expect(await source.readKeyFile(shares.first), isNull);
+    expect(await source.readKeyFile('~/share'), isNotNull);
+  });
+
+  Future<void> open(WidgetTester tester, Vault vault, ImportSource source) async {
+    await tester.pumpWidget(
+      localized(
+        Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showImportHosts(context, vault, source: source),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+  }
+
+  Future<void> appears(WidgetTester tester, String key) async {
+    for (var i = 0; i < 1000 && byKey(key).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the import lists the hosts, leaves out saved ones, and says what it did', (tester) async {
+    tester.window(const Size(1200, 1600));
+    final home = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-home')))!;
+    addTearDown(() => home.delete(recursive: true));
+    File('${home.path}/.ssh/config')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(config);
+    final vault = await tester.vaultWith([
+      const HostEntry(id: 'h1', name: 'Bastion', host: 'bastion.example.com', port: 2222, username: 'jump'),
+    ]);
+    final source = ImportSource(files: FakeFiles(), environment: {'HOME': home.path, 'USER': 'local'});
+    await open(tester, vault, source);
+    await appears(tester, 'import-db');
+    expect(find.text('Already saved'), findsOneWidget, reason: 'bastion is saved');
+    expect(find.text('Import 3 hosts'), findsOneWidget);
+    await tester.tapKey('import-web-02');
+    expect(find.text('Import 2 hosts'), findsOneWidget);
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
+    expect(find.text('2 hosts added'), findsOneWidget);
+    expect(find.text('web-01, db'), findsOneWidget);
+    expect(find.text('other'), findsOneWidget, reason: 'the jump host it had to create');
+    expect(find.text('bastion'), findsOneWidget, reason: 'the one already saved');
+    expect(find.text('~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
+    await tester.tapKey('importDone');
+    expect(vault.hosts.map((h) => h.name).toSet(), {'Bastion', 'web-01', 'db', 'other'});
+  });
+
+  testWidgets('a Telnet host can be imported beside an SSH host with the same details', (tester) async {
+    tester.window(const Size(360, 740));
+    final vault = await tester.vaultWith([
+      const HostEntry(id: 'h', name: 'router', host: '10.0.0.1', port: 2323, username: 'admin'),
+    ]);
+    final source = ImportSource(
+      files: FakeFiles(
+        picked: fileOf('hosts.csv', 'name,host,port,username,protocol\nConsole,10.0.0.1,2323,admin,telnet\n'),
+      ),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tapKey('importPickFile');
+    expect(find.text('Already saved'), findsNothing);
+    await tester.tapKey('importHostsConfirm');
+    expect({for (final h in vault.hosts) h.name: h.isTelnet}, {'router': false, 'Console': true});
+  });
+
+  testWidgets('on the phone a chosen file is imported, asking about its passwords', (tester) async {
+    tester.window(const Size(360, 740));
+    final password = testSecret();
+    final vault = await tester.vaultWith([]);
+    final source = ImportSource(
+      files: FakeFiles(picked: fileOf('hosts.csv', 'name;host;password\nWeb;web.example.com;$password\n')),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tapKey('importPickFile');
+    expect(byKey('import-Web'), findsOneWidget);
+    expect(find.textContaining(password), findsNothing);
+    await tester.scrollUntilVisible(byKey('importPasswords'), 100);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(byKey('importPasswords')).value, isFalse);
+    await tester.tapKey('importPasswords');
+    await tester.tapKey('importHostsConfirm');
+    expect(vault.hosts.single.password == password, isTrue);
+  });
+
+  testWidgets('without a folder of its own the phone starts with choosing a file', (tester) async {
+    tester.window(const Size(360, 740));
+    final vault = await tester.vaultWith([]);
+    await open(tester, vault, const PhoneSource());
+    await tester.pumpAndSettle();
+    expect(byKey('importPickFile'), findsOneWidget);
+    expect(find.textContaining('.ssh)'), findsNothing);
+    expect(byKey('importEmpty'), findsNothing, reason: 'nothing was read yet');
+    expect(find.textContaining('Termius').hitTestable(), findsWidgets);
+  });
+
+  testWidgets('the template is saved so that a spreadsheet opens it', (tester) async {
+    tester.window(const Size(360, 1200));
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-template')))!;
+    addTearDown(() => folder.delete(recursive: true));
+    final vault = await tester.vaultWith([]);
+    await open(
+      tester,
+      vault,
+      ImportSource(
+        files: FakeFiles(folder: folder),
+        environment: const {},
+      ),
+    );
+    await appears(tester, 'importEmpty');
+    await tester.openPart('importMove');
+    await tester.tap(byKey('importTemplate'));
+    await appears(tester, 'csvSaved');
+    final bytes = File('${folder.path}/tildeck-hosts-template.csv').readAsBytesSync();
+    expect(bytes.take(3), [0xef, 0xbb, 0xbf]);
+  });
+
+  testWidgets('hosts are exported as an Ansible inventory without their passwords', (tester) async {
+    tester.window(const Size(360, 1200));
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-inventory')))!;
+    addTearDown(() => folder.delete(recursive: true));
+    final host = sampleHost('web', group: 'Production');
+    final vault = await tester.vaultWith([host]);
+    await open(
+      tester,
+      vault,
+      ImportSource(
+        files: FakeFiles(folder: folder),
+        environment: const {},
+      ),
+    );
+    await appears(tester, 'importEmpty');
+    await tester.ensureVisible(byKey('exportHostsAnsible'));
+    await tester.tap(byKey('exportHostsAnsible'));
+    await appears(tester, 'csvSaved');
+    final inventory = File('${folder.path}/tildeck-hosts.ini').readAsStringSync();
+    expect(inventory, startsWith('web ansible_host=web.example.com'));
+    expect(inventory, contains('[Production]'));
+    expect(inventory.contains(host.password!), isFalse);
+  });
+}

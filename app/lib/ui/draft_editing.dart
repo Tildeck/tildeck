@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:io' show FileSystemException;
+
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../theme.dart';
+import '../vault/models.dart';
+import '../vault/take_back.dart';
+import '../vault/usage.dart';
+import '../vault/vault.dart';
+import 'form_section.dart';
+
+class EditorGuard {
+  Future<bool> Function()? _leave;
+
+  Future<bool> mayLeave() async => await _leave?.call() ?? true;
+}
+
+enum _Leaving { save, discard, stay }
+
+mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
+  Vault get vault;
+  String get entryId;
+  E get draft;
+  bool get draftIsValid;
+  String get draftName;
+  VoidCallback? get onPanelDone;
+  EditorGuard? get guard;
+  void fillFrom(E? entry);
+  void keepUnfinished(E draft) {}
+  Iterable<VaultEntry> get savedAlongside => const [];
+  Set<String> get filledInByTheApp => const {};
+  void showInvalidFields();
+
+  Map<String, Object?> _givenToVault = const {};
+  E? _opened;
+  Timer? _saveSoon;
+  final _beforeEditing = <String, Object?>{};
+  final _onDisk = <String, Object?>{};
+  final _alongsideOnDisk = <String, ({VaultEntry? entry, VaultEntry replacement})>{};
+  Future<bool>? _writing;
+  bool _waitsForDisk = false;
+  bool _savedSinceOpened = false;
+  bool _saveFailed = false;
+  bool _wroteAllOfIt = false;
+  bool _left = false;
+
+  static const _noEntry = Object();
+
+  static const _typingPause = Duration(milliseconds: 500);
+
+  bool get savesWhileTyping => onPanelDone != null;
+  bool get canUndo => _beforeEditing.isNotEmpty && (_isOnlyOurs || _stillOurs(_beforeEditing).isNotEmpty);
+  bool get saveFailed => _saveFailed;
+  bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty;
+
+  Map<String, Object?> get _changes => {
+    for (final MapEntry(:key, :value) in draft.dataJson().entries)
+      if (!sameData(value, _givenToVault[key])) key: value,
+  };
+
+  void startEditing() {
+    _opened = vault.entry<E>(entryId);
+    _givenToVault = draft.dataJson();
+    vault.beforeClosing.add(_saveBeforeClosing);
+    vault.addListener(_vaultChanged);
+    guard?._leave = mayLeave;
+  }
+
+  void draftChanged() {
+    if (!mounted || _left) return;
+    setState(() {});
+    if (!savesWhileTyping) return;
+    _saveSoon?.cancel();
+    if (hasUnsavedChanges && draftIsValid) _saveSoon = Timer(_typingPause, saveDraft);
+  }
+
+  void change(VoidCallback edit) {
+    setState(edit);
+    draftChanged();
+  }
+
+  Future<bool> saveDraft() async {
+    _saveSoon?.cancel();
+    if (vault.status != VaultStatus.unlocked) return true;
+    final changes = _changes, alongside = savedAlongside.toList();
+    if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk) return true;
+    final latest = vault.entry<E>(entryId)?.dataJson();
+    if (changes.isNotEmpty) _wroteAllOfIt = latest == null || _isOnlyOurs;
+    for (final key in changes.keys) {
+      final before = latest == null ? _noEntry : latest[key];
+      if (!_beforeEditing.containsKey(key) || !_isStillOurs(key, latest)) _beforeEditing[key] = before;
+      _onDisk.putIfAbsent(key, () => before);
+    }
+    for (final entry in alongside) {
+      final onDisk = _alongsideOnDisk[entry.id];
+      _alongsideOnDisk[entry.id] = (
+        entry: onDisk == null ? vault.entry<VaultEntry>(entry.id) : onDisk.entry,
+        replacement: entry,
+      );
+    }
+    final entries = [if (changes.isNotEmpty) _withLatest(changes), ...alongside];
+    _givenToVault = draft.dataJson();
+    if (!await _reachesDisk(vault.putAll(entries))) return false;
+    if (mounted) setState(() => _savedSinceOpened = true);
+    return true;
+  }
+
+  Future<bool> _reachesDisk(Future<void> writing) {
+    _waitsForDisk = true;
+    late final Future<bool> latest;
+    return _writing = latest = () async {
+      var failed = false;
+      try {
+        await writing;
+      } on FileSystemException {
+        failed = true;
+      }
+      if (!failed && identical(_writing, latest)) _forgetWhatIsOnDisk();
+      if (mounted) setState(() => _saveFailed = failed);
+      return !failed;
+    }();
+  }
+
+  void _forgetWhatIsOnDisk() {
+    _waitsForDisk = false;
+    _onDisk.clear();
+    _alongsideOnDisk.clear();
+  }
+
+  bool _isStillOurs(String key, Map<String, Object?>? latest) => sameData(latest?[key], _givenToVault[key]);
+
+  bool get _isOnlyOurs => switch (vault.entry<E>(entryId)) {
+    final entry? when _wroteAllOfIt =>
+      entry.newerFields.isEmpty && sameData(_typed(entry.dataJson()), _typed(_givenToVault)) && !_isInUse,
+    _ => false,
+  };
+
+  Map<String, Object?> _typed(Map<String, Object?> data) =>
+      {...data}..removeWhere((key, _) => filledInByTheApp.contains(key));
+
+  bool get _isInUse =>
+      !EntryUsers.of(vault, {entryId}).isEmpty ||
+      vault.workspaces.any((workspace) => workspace.hostIds.contains(entryId)) ||
+      vault.snippets.any((snippet) => snippet.targets.contains(entryId)) ||
+      vault.cloudLinks.any((link) => link.groupId == entryId);
+
+  VaultEntry _withLatest(Map<String, Object?> changes) => switch (vault.entry<E>(entryId)) {
+    null => draft,
+    final latest => VaultEntry.fromJson(entryId, draft.type, {...latest.dataJson(), ...changes}),
+  };
+
+  bool get _wasDeleted =>
+      (_opened != null || _beforeEditing.isNotEmpty) &&
+      vault.status == VaultStatus.unlocked &&
+      vault.entry<E>(entryId) == null;
+
+  void _vaultChanged() {
+    if (!savesWhileTyping) return;
+    if (_wasDeleted) return _close();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> undoChanges() async {
+    _saveSoon?.cancel();
+    final latest = vault.entry<E>(entryId)?.dataJson();
+    final undone = _stillOurs(_beforeEditing);
+    for (final key in undone.keys) {
+      _onDisk.putIfAbsent(key, () => latest?[key]);
+    }
+    final writing = _isOnlyOurs ? vault.delete(entryId) : vault.putAll([if (undone.isNotEmpty) _withLatest(undone)]);
+    _beforeEditing.clear();
+    _savedSinceOpened = _wroteAllOfIt = false;
+    _opened = vault.entry<E>(entryId);
+    fillFrom(_opened);
+    _givenToVault = draft.dataJson();
+    await _reachesDisk(writing);
+  }
+
+  Map<String, Object?> _stillOurs(Map<String, Object?> earlier) {
+    final latest = vault.entry<E>(entryId)?.dataJson();
+    return {
+      if (latest != null)
+        for (final MapEntry(:key, :value) in earlier.entries)
+          if (!identical(value, _noEntry) && _isStillOurs(key, latest)) key: value,
+    };
+  }
+
+  Future<void> saveAndClose() async {
+    if (!draftIsValid) {
+      showInvalidFields();
+      return;
+    }
+    if (await saveDraft()) _close();
+  }
+
+  void _close() {
+    if (!mounted || _left) return;
+    setState(() => _left = true);
+    final done = onPanelDone;
+    done == null ? Navigator.pop(context) : done();
+  }
+
+  Future<bool> mayLeave() async {
+    await _writing;
+    if (!mounted || !hasUnsavedChanges) return true;
+    if (savesWhileTyping && draftIsValid && await saveDraft()) return true;
+    if (!mounted) return true;
+    switch (await _askBeforeLeaving()) {
+      case _Leaving.save:
+        return saveDraft();
+      case _Leaving.discard:
+        await _discard();
+        return true;
+      case _Leaving.stay || null:
+        return false;
+    }
+  }
+
+  Future<void> _discard() async {
+    final earlier = _stillOurs(_onDisk);
+    final alongside = _alongsideOnDisk.values.where((e) => _holds(e.replacement)).toList();
+    final neverSaved = _onDisk.containsValue(_noEntry) && _isOnlyOurs;
+    _givenToVault = draft.dataJson();
+    if (!_waitsForDisk) return;
+    _forgetWhatIsOnDisk();
+    _saveFailed = false;
+    try {
+      await vault.putAll(
+        [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
+        deleting: [
+          if (neverSaved) entryId,
+          for (final e in alongside)
+            if (e.entry == null) e.replacement.id,
+        ],
+      );
+    } on FileSystemException {
+      return;
+    }
+  }
+
+  bool _holds(VaultEntry entry) => sameData(vault.entry<VaultEntry>(entry.id)?.dataJson(), entry.dataJson());
+
+  Future<_Leaving?> _askBeforeLeaving() {
+    final t = AppLocalizations.of(context);
+    final valid = draftIsValid;
+    return showDialog<_Leaving>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(t.unsavedTitle),
+        content: Text(draftName.isEmpty ? t.unsavedNewBody : t.unsavedBody(draftName)),
+        actions: [
+          TextButton(
+            key: const ValueKey('discardDraft'),
+            onPressed: () => Navigator.pop(context, _Leaving.discard),
+            child: Text(t.discard),
+          ),
+          TextButton(
+            key: const ValueKey('keepEditing'),
+            onPressed: () => Navigator.pop(context, _Leaving.stay),
+            child: Text(t.keepEditing),
+          ),
+          if (valid)
+            FilledButton(
+              key: const ValueKey('saveDraft'),
+              onPressed: () => Navigator.pop(context, _Leaving.save),
+              child: Text(t.save),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _saveBeforeClosing() {
+    if (hasUnsavedChanges && draftIsValid) saveDraft().ignore();
+  }
+
+  Future<void> closePanel() async {
+    if (await mayLeave()) _close();
+  }
+
+  Widget asksBeforeLeaving(Widget child) => PopScope(
+    canPop: savesWhileTyping || _left || !hasUnsavedChanges,
+    onPopInvokedWithResult: (popped, _) async {
+      if (!popped && !_left && await mayLeave()) _close();
+    },
+    child: child,
+  );
+
+  Widget editorFooter({required Key saveKey, required String missing, List<Widget> leading = const []}) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final unfinished = hasUnsavedChanges && !draftIsValid;
+    final status = !savesWhileTyping
+        ? null
+        : unfinished
+        ? missing
+        : _savedSinceOpened && !hasUnsavedChanges
+        ? t.changesSaved
+        : null;
+    final footer = FormFooter(
+      children: [
+        if (status != null)
+          Expanded(
+            child: Row(
+              children: [
+                Icon(
+                  unfinished ? Icons.edit_note_rounded : Icons.check_circle_outline_rounded,
+                  size: 18,
+                  color: unfinished ? c.danger : c.success,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    status,
+                    key: const ValueKey('draftStatus'),
+                    style: TextStyle(color: c.muted, fontSize: 12.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ...leading,
+        if (savesWhileTyping && canUndo)
+          TextButton(key: const ValueKey('undoChanges'), onPressed: undoChanges, child: Text(t.undo)),
+        FilledButton.icon(
+          key: saveKey,
+          onPressed: saveAndClose,
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: Text(savesWhileTyping ? t.done : t.save),
+        ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [if (_saveFailed) saveFailure(), footer],
+    );
+  }
+
+  Widget saveFailure() {
+    final c = context.colors;
+    return Container(
+      key: const ValueKey('saveFailure'),
+      color: Color.alphaBlend(c.danger.withValues(alpha: 0.1), c.surface),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
+          const SizedBox(width: 10),
+          Expanded(child: Text(AppLocalizations.of(context).vaultNotCreated, style: const TextStyle(height: 1.4))),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _saveSoon?.cancel();
+    vault.beforeClosing.remove(_saveBeforeClosing);
+    vault.removeListener(_vaultChanged);
+    if (guard?._leave == mayLeave) guard?._leave = null;
+    if (savesWhileTyping && !_left && !_wasDeleted && hasUnsavedChanges && vault.status == VaultStatus.unlocked) {
+      if (draftIsValid) {
+        final entry = _withLatest(_changes);
+        scheduleMicrotask(() => vault.put(entry).ignore());
+      } else {
+        keepUnfinished(draft);
+      }
+    }
+    super.dispose();
+  }
+}

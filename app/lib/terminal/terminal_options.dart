@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:xterm/xterm.dart';
 
 import '../vault/models.dart';
+import 'key_bar_layout.dart';
 import 'keyword_highlighter.dart';
 
 enum BellMode { none, visual, sound }
@@ -38,6 +39,16 @@ class TerminalOptions {
     this.copyOnSelect = false,
     this.autoReconnect = true,
     this.keywords = const KeywordRules(),
+    this.autocomplete = true,
+    this.rightClickPaste = true,
+    this.confirmMultilinePaste = true,
+    this.programClipboard = true,
+    this.gestureArrows = true,
+    this.gestureDoubleTapTab = true,
+    this.gestureTwoFingers = true,
+    this.keyBar,
+    this.volumeUp,
+    this.volumeDown,
   });
 
   factory TerminalOptions.of(PreferencesEntry prefs) {
@@ -61,6 +72,16 @@ class TerminalOptions {
               warnings: prefs.highlightWarnings ?? KeywordRules.defaultWarnings,
               success: prefs.highlightSuccess ?? KeywordRules.defaultSuccess,
             ),
+      autocomplete: prefs.autocomplete ?? true,
+      rightClickPaste: prefs.rightClickPaste ?? true,
+      confirmMultilinePaste: prefs.confirmMultilinePaste ?? true,
+      programClipboard: prefs.programClipboard ?? true,
+      gestureArrows: prefs.gestureArrows ?? true,
+      gestureDoubleTapTab: prefs.gestureDoubleTapTab ?? true,
+      gestureTwoFingers: prefs.gestureTwoFingers ?? true,
+      keyBar: KeyBarLayout.fromJson(prefs.keyBar),
+      volumeUp: BarKey.parse(prefs.volumeUpKey ?? ''),
+      volumeDown: BarKey.parse(prefs.volumeDownKey ?? ''),
     );
   }
 
@@ -76,9 +97,18 @@ class TerminalOptions {
 
   /// The words that stand out; null marks none.
   final KeywordRules? keywords;
+  final bool autocomplete;
+  final bool rightClickPaste;
+  final bool confirmMultilinePaste;
+  final bool programClipboard;
+  final bool gestureArrows;
+  final bool gestureDoubleTapTab;
+  final bool gestureTwoFingers;
+  final KeyBarLayout? keyBar;
+  final BarKey? volumeUp;
+  final BarKey? volumeDown;
 
-  /// The bundled font behind a system one that is missing.
-  List<String> get fontFallback => fontFamily == 'JetBrainsMono' ? const [] : const ['JetBrainsMono'];
+  List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }
 
 /// The waits before each automatic reconnection: then it stops.
@@ -89,3 +119,5 @@ const reconnectDelays = [
   Duration(seconds: 20),
   Duration(seconds: 30),
 ];
+
+const steadyConnection = Duration(seconds: 30);

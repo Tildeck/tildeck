@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 
+constexpr const wchar_t kWindowClassName[] = L"TILDECK_WINDOW";
+
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling
@@ -70,6 +72,8 @@ class Win32Window {
 
   // Called when Destroy is called.
   virtual void OnDestroy();
+
+  int show_command_ = SW_SHOWNORMAL;
 
  private:
   friend class WindowClassRegistrar;

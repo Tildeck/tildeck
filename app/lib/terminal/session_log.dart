@@ -25,6 +25,10 @@ class SessionLog {
   final File file;
   final IOSink _sink;
   bool _closed = false;
+  String _unfinished = '';
+
+  static final _unfinishedEscape = RegExp(r'\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()*+])?$');
+  static const _longestEscape = 4096;
 
   /// A new log in [dir], named by when it started and what it connects to.
   static Future<SessionLog> open(Directory dir, String label, DateTime at) async {
@@ -37,10 +41,13 @@ class SessionLog {
     return SessionLog._(file, file.openWrite(mode: FileMode.append));
   }
 
-  /// Output as the terminal received it.
   void add(String output) {
     if (_closed) return;
-    _sink.write(plainText(output));
+    final text = _unfinished + output;
+    final cut = _unfinishedEscape.firstMatch(text)?.start ?? text.length;
+    final end = text.length - cut > _longestEscape ? text.length : cut;
+    _unfinished = text.substring(end);
+    _sink.write(plainText(text.substring(0, end)));
   }
 
   Future<void> close() async {

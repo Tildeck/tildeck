@@ -31,6 +31,61 @@ class FormSectionTitle extends StatelessWidget {
   }
 }
 
+class FormFold extends StatelessWidget {
+  const FormFold({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.summary,
+    this.controller,
+    this.open = false,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final String summary;
+  final ExpansibleController? controller;
+  final bool open;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: c.raised,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: c.line),
+        ),
+        child: ExpansionTile(
+          controller: controller,
+          initiallyExpanded: open,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          leading: Icon(icon, size: 20, color: c.brand),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          subtitle: summary.isEmpty
+              ? null
+              : Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.muted, fontSize: 12.5),
+                ),
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
 /// The bar under a form, always in reach however long the form is.
 class FormFooter extends StatelessWidget {
   const FormFooter({super.key, required this.children});

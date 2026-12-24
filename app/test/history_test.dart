@@ -1,13 +1,16 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/history_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'hosts_support.dart' hide newVault;
 import 'test_secrets.dart';
 
 late Directory dir;
@@ -52,6 +55,61 @@ void main() {
     expect(entry.label, 'ops@web.example.com');
   });
 
+  testWidgets('a connection that was not saved is opened again or saved, and the history is cleared with a way back', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    final at = DateTime.utc(2026, 10, 1, 9);
+    await tester.runAsync(
+      () => vault.putAll([
+        for (final (i, hostId, label, protocol) in [
+          (0, 'web', 'ops@web.example.com', ConnectionProtocol.ssh),
+          (1, null, 'root@10.0.0.7:2222', ConnectionProtocol.ssh),
+          (2, null, 'root@10.0.0.8', null),
+          (3, null, '[2001:db8::7]:2323', ConnectionProtocol.telnet),
+          (4, null, 'COM3', ConnectionProtocol.serial),
+        ])
+          ConnectionLogEntry(
+            id: 'l$i',
+            hostId: hostId,
+            label: label,
+            protocol: protocol,
+            startedAt: at.subtract(Duration(hours: i)),
+          ),
+      ]),
+    );
+    final opened = <HostEntry>[];
+    tester.window(phoneScreen);
+    await tester.pumpWidget(localized(HistoryPage(vault: vault, onReconnect: opened.add)));
+    await tester.pumpAndSettle();
+    expect(find.text('root@10.0.0.7:2222'), findsOneWidget, reason: 'the address is written once');
+    for (var i = 0; i < 5; i++) {
+      await tester.tapKey('history-$i');
+    }
+    expect(
+      [for (final host in opened) (host.username, host.host, host.port, host.protocol)],
+      [
+        ('ops', 'web.example.com', 22, ConnectionProtocol.ssh),
+        ('root', '10.0.0.7', 2222, ConnectionProtocol.ssh),
+        ('root', '10.0.0.8', 22, ConnectionProtocol.ssh),
+        ('', '2001:db8::7', 2323, ConnectionProtocol.telnet),
+      ],
+    );
+
+    expect(byKey('saveHistory-0'), findsNothing, reason: 'it is a saved host');
+    await tester.tapKey('saveHistory-1');
+    expect(find.widgetWithText(TextField, '10.0.0.7'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tapKey('discardDraft');
+
+    await tester.tapKey('clearHistory');
+    expect(vault.history, isEmpty);
+    await tester.tap(find.text('Undo'));
+    await tester.saved();
+    expect(vault.history, hasLength(5));
+  });
+
   test('a connection that never opened is logged as failed', () async {
     final vault = await newVault();
     final session = TerminalSession(const ConnectionTarget(host: 'down.example.com', username: 'ops'));
@@ -59,6 +117,22 @@ void main() {
     moveTo(session, SessionState.closed, problem: ConnectProblem.unreachable);
     await vault.flush();
     expect(vault.history.single.failed, isTrue);
+  });
+
+  test('a connection of an erased vault is not written into the next one', () async {
+    final vault = await newVault();
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops'));
+    recordHistory(vault, session);
+    moveTo(session, SessionState.connected);
+    await vault.flush();
+    vault.lock();
+    moveTo(session, SessionState.closed, problem: ConnectProblem.disconnected);
+    moveTo(session, SessionState.connected);
+    await vault.erase();
+    moveTo(session, SessionState.closed);
+    await vault.create(testSecret());
+    await vault.flush();
+    expect(vault.history, isEmpty);
   });
 
   test('the history keeps the newest connections up to its limit', () async {

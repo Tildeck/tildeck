@@ -54,7 +54,7 @@ void main() {
       final client = await connect();
       final started = manager.start(
         PortForwardEntry(id: 'f0', name: 'x', hostId: 'h', bindPort: await freePort(), destHost: 'h', destPort: 1),
-        () => gate.future.then((_) => client),
+        ({required attended}) => gate.future.then((_) => client),
       );
       await manager.stopAll();
       gate.complete();
@@ -152,5 +152,99 @@ void main() {
         throwsA(isA<ForwardException>().having((e) => e.problem, 'problem', ForwardProblem.portInUse)),
       );
     });
+
+    test('an address that is not here, and a port the server keeps, are told apart', () async {
+      const elsewhere = PortForwardEntry(
+        id: 'f5',
+        name: 'elsewhere',
+        hostId: 'h',
+        bindHost: '192.0.2.1',
+        bindPort: 18099,
+        destHost: 'x',
+        destPort: 1,
+      );
+      await expectLater(
+        startForward(elsewhere, await connect()),
+        throwsA(isA<ForwardException>().having((e) => e.problem, 'problem', ForwardProblem.addressNotHere)),
+      );
+      const taken = PortForwardEntry(
+        id: 'f6',
+        name: 'taken there',
+        hostId: 'h',
+        kind: ForwardKind.remote,
+        bindPort: 2222,
+        destHost: 'x',
+        destPort: 1,
+      );
+      await expectLater(
+        startForward(taken, await connect()),
+        throwsA(isA<ForwardException>().having((e) => e.problem, 'problem', ForwardProblem.refusedByServer)),
+      );
+    });
+
+    test('a rule that drops connects again on its own, and one that is stopped does not', () async {
+      final manager = ForwardManager();
+      addTearDown(manager.dispose);
+      final asked = <bool>[];
+      late SSHClient client;
+      final rule = PortForwardEntry(
+        id: 'f7',
+        name: 'again',
+        hostId: 'h',
+        bindPort: await freePort(),
+        destHost: '127.0.0.1',
+        destPort: 2222,
+      );
+      await manager.start(rule, ({required attended}) async {
+        asked.add(attended);
+        return client = await connect();
+      });
+      expect(manager.active(rule.id), isNotNull);
+
+      client.close();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(manager.active(rule.id), isNull);
+      expect(manager.isOn(rule.id), isTrue);
+      expect(manager.retryIn(rule.id), 2);
+      expect(manager.causeOf(rule.id)!.problem, ConnectProblem.disconnected);
+      await _until(() => manager.active(rule.id) != null);
+      expect(asked, [true, false], reason: 'a reconnection asks the user nothing');
+      expect(manager.problemOf(rule.id), isNull);
+      final socket = await Socket.connect('127.0.0.1', rule.bindPort);
+      addTearDown(socket.destroy);
+      expect(await firstBytes(socket), startsWith('SSH-2.0-'));
+
+      client.close();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(manager.attemptOf(rule.id), 2, reason: 'a connection that ends soon counts as another attempt');
+      await manager.stop(rule.id);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(asked, hasLength(2));
+      expect(manager.isOn(rule.id), isFalse);
+    });
+
+    test('an edited rule moves to its new port', () async {
+      final manager = ForwardManager();
+      addTearDown(manager.dispose);
+      final rule = PortForwardEntry(
+        id: 'f8',
+        name: 'moves',
+        hostId: 'h',
+        bindPort: await freePort(),
+        destHost: '127.0.0.1',
+        destPort: 2222,
+      );
+      await manager.start(rule, ({required attended}) => connect());
+      final moved = PortForwardEntry.fromJson(rule.id, {...rule.dataJson(), 'bind_port': await freePort()});
+      await manager.restart(moved);
+      expect(manager.active(rule.id)!.boundPort, moved.bindPort);
+      await expectLater(Socket.connect('127.0.0.1', rule.bindPort), throwsA(isA<SocketException>()));
+    });
   });
+}
+
+Future<void> _until(bool Function() done) async {
+  for (var i = 0; i < 300 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
 }

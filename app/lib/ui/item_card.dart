@@ -144,3 +144,53 @@ EdgeInsets listPadding(BuildContext context, {double bottom = 24}) {
   final side = isDesktopLayout(context) ? 28.0 : 12.0;
   return EdgeInsets.fromLTRB(side, 12, side, bottom);
 }
+
+class HeaderAddButton extends StatelessWidget {
+  const HeaderAddButton({super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  static const _roomForLabel = 400.0;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.sizeOf(context).width < _roomForLabel
+      ? IconButton.filled(
+          tooltip: label,
+          style: IconButton.styleFrom(
+            backgroundColor: context.colors.brand,
+            foregroundColor: context.colors.brandContrast,
+          ),
+          onPressed: onPressed,
+          icon: const Icon(Icons.add_rounded),
+        )
+      : FilledButton.icon(onPressed: onPressed, icon: const Icon(Icons.add, size: 18), label: Text(label));
+}
+
+class EmptyPage extends StatelessWidget {
+  const EmptyPage({super.key, required this.text, this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.colors.muted, height: 1.5),
+            ),
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ],
+        ),
+      ),
+    ),
+  );
+}

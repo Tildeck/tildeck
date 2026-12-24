@@ -9,6 +9,7 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/terminal/key_bar_layout.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
@@ -20,6 +21,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final password = testSecret();
 
@@ -91,6 +93,59 @@ void main() {
     expect(again.value, const DeviceSettings());
   });
 
+  test('the files settings survive a restart, and wrong ones fall back', () {
+    const files = DeviceSettings(
+      downloadFolder: r'D:\Down',
+      downloadFolderName: 'Down',
+      openWith: {'txt': r'C:\editor.exe'},
+      filesSplit: 0.7,
+      filesOnePane: true,
+    );
+    expect(DeviceSettings.fromJson(files.toJson()), files);
+    expect(
+      DeviceSettings.fromJson({
+        'download_folder': 7,
+        'open_with': {'txt': 1},
+        'files_split': 'wide',
+        'files_one_pane': 'no',
+      }),
+      const DeviceSettings(),
+    );
+    expect(DeviceSettings.fromJson({'files_split': 9}).filesSplit, 0.8);
+  });
+
+  testWidgets('the files page shows the download folder and the programs, and a change made elsewhere arrives', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore(
+      initial: const DeviceSettings(downloadFolder: '/down', openWith: {'sql': '/bin/sql', 'txt': '/bin/edit'}),
+    );
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.files)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('/down'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('resetDownloadFolder')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('removeProgram-sql')));
+    await tester.pumpAndSettle();
+    expect(store.value.openWith, hasLength(2), reason: 'nothing is stored before saving');
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    await tester.pumpAndSettle();
+    expect(store.value.downloadFolder, isNull);
+    expect(store.value.openWith, {'txt': '/bin/edit'});
+
+    await store.update(store.value.copyWith(openWith: {'log': '/bin/less'}));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('program-log')), findsOneWidget);
+    expect(find.byKey(const ValueKey('saveBar')), findsNothing);
+  });
+
   test('a synced lock time is only ever one of the choices', () {
     PreferencesEntry from(Object? minutes) =>
         PreferencesEntry.fromJson(PreferencesEntry.fixedId, {'auto_lock_minutes': minutes});
@@ -98,6 +153,24 @@ void main() {
     for (final bad in [0, 7, 100000, -1, '15', null]) {
       expect(from(bad).autoLock, const Duration(minutes: 15), reason: '$bad');
     }
+  });
+
+  testWidgets('a setting changed on another device shows here, and never replaces what is being edited', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(fontSize: 18)));
+    expect((draft.dirty, draft.prefs.fontSize), (false, 18));
+
+    draft.setPrefs(draft.prefs.copyWith(fontSize: 20));
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(fontSize: 12)));
+    expect((draft.dirty, draft.prefs.fontSize), (true, 20));
+
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(scrollback: 5000)));
+    await tester.runAsync(draft.save);
+    expect((vault.preferences.fontSize, vault.preferences.scrollback), (20, 5000));
+    draft.dispose();
   });
 
   testWidgets('settings are saved together with one bar, or put back', (tester) async {
@@ -138,11 +211,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('autoLock-5')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('saveSettings')));
-    // Saving encrypts the preferences off the test clock.
-    for (var i = 0; i < 3000 && find.byKey(const ValueKey('saveBar')).evaluate().isNotEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump();
-    }
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
     await tester.pumpAndSettle();
     expect(store.value.themeMode, ThemeMode.dark);
     expect(vault.preferences.autoLockMinutes, 5);
@@ -150,6 +219,28 @@ void main() {
 
     // Phone-only options stay off the desktop.
     expect(find.byKey(const ValueKey('blockScreenshots')), findsNothing);
+  });
+
+  testWidgets('on a phone the list of settings says that a change is not saved, and saves it', (tester) async {
+    final vault = await openVault(tester);
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, sync: services(vault), settings: DeviceSettingsStore(), mobileOptions: true)),
+    );
+    final bar = find.byKey(const ValueKey('saveBar'));
+    expect(bar, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('settings-general')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(bar, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('discardSettings')));
+    await tester.pumpAndSettle();
+    expect(bar, findsNothing);
   });
 
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {
@@ -204,5 +295,79 @@ void main() {
     away();
     expect(vault.status, VaultStatus.locked, reason: 'immediately');
     back();
+  });
+
+  testWidgets('the key bar is arranged with the other settings, saved with their bar, and restored', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(byKey('settings-terminal'));
+    await tester.pumpAndSettle();
+    Future<void> tapInList(String key) async {
+      await tester.scrollUntilVisible(byKey(key), 200, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(byKey(key));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey(key));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.scrollUntilVisible(byKey('volumeUpKey'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(byKey('volumeUpKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('volumeUpKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ctrl').last);
+    await tester.pumpAndSettle();
+    await tapInList('gestureDoubleTapTab');
+    await tapInList('editKeyBar');
+    await tester.tap(byKey('keyGroupShown-arrows'));
+    await tester.pumpAndSettle();
+    final handle = find.descendant(of: byKey('keyGroup-symbols'), matching: find.byIcon(Icons.drag_indicator_rounded));
+    final drag = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    await tapInList('newKeyGroup');
+    await tester.enterText(byKey('keyGroupName'), 'tmux');
+    await tester.enterText(byKey('keyGroupText'), 'tmux ls');
+    await tester.tap(byKey('keyGroupAddText'));
+    await tester.tap(byKey('pad-f12'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyGroupDone'));
+    await tester.pumpAndSettle();
+    expect(vault.preferences.keyBar, isNull, reason: 'nothing is stored before saving');
+
+    Future<void> save() async {
+      await tester.tap(byKey('saveSettings'));
+      await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await save();
+    expect((vault.preferences.volumeUpKey, vault.preferences.volumeDownKey), ('ctrl', null));
+    final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
+    expect(vault.preferences.gestureDoubleTapTab, isFalse);
+    expect(layout.groups.first.id, 'symbols');
+    expect(layout.shown.map((g) => g.id), isNot(contains('arrows')));
+    expect(layout.groups.last.name, 'tmux');
+    expect(layout.groups.last.keys, ['text:tmux ls', 'f12']);
+
+    await tester.tap(byKey('restoreKeyBar'));
+    await tester.pumpAndSettle();
+    expect(byKey('saveBar'), findsOneWidget);
+    await save();
+    expect(KeyBarLayout.fromJson(vault.preferences.keyBar).toJson(), KeyBarLayout.standard.toJson());
   });
 }

@@ -1,108 +1,56 @@
-import 'dart:async';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:xterm/src/ui/gesture/touch_gestures.dart';
 
-class TerminalGestureDetector extends StatefulWidget {
+class TerminalGestureDetector extends StatelessWidget {
   const TerminalGestureDetector({
     super.key,
     this.child,
-    this.onSingleTapUp,
-    this.onTapUp,
     this.onTapDown,
+    this.onTapUp,
     this.onSecondaryTapDown,
     this.onSecondaryTapUp,
-    this.onTertiaryTapDown,
-    this.onTertiaryTapUp,
     this.onLongPressStart,
     this.onLongPressMoveUpdate,
-    this.onLongPressUp,
+    this.onLongPressEnd,
+    this.onLongPressCancel,
     this.onDragStart,
     this.onDragUpdate,
-    this.onDoubleTapDown,
+    this.onDragEnd,
+    this.onDragCancel,
+    this.onTwoFingerStart,
+    this.onTwoFingerUpdate,
   });
 
   final Widget? child;
 
-  final GestureTapUpCallback? onTapUp;
-
-  final GestureTapUpCallback? onSingleTapUp;
-
   final GestureTapDownCallback? onTapDown;
+
+  final GestureTapUpCallback? onTapUp;
 
   final GestureTapDownCallback? onSecondaryTapDown;
 
   final GestureTapUpCallback? onSecondaryTapUp;
 
-  final GestureTapDownCallback? onDoubleTapDown;
-
-  final GestureTapDownCallback? onTertiaryTapDown;
-
-  final GestureTapUpCallback? onTertiaryTapUp;
-
   final GestureLongPressStartCallback? onLongPressStart;
 
   final GestureLongPressMoveUpdateCallback? onLongPressMoveUpdate;
 
-  final GestureLongPressUpCallback? onLongPressUp;
+  final GestureLongPressEndCallback? onLongPressEnd;
+
+  final GestureLongPressCancelCallback? onLongPressCancel;
 
   final GestureDragStartCallback? onDragStart;
 
   final GestureDragUpdateCallback? onDragUpdate;
 
-  @override
-  State<TerminalGestureDetector> createState() =>
-      _TerminalGestureDetectorState();
-}
+  final GestureDragEndCallback? onDragEnd;
 
-class _TerminalGestureDetectorState extends State<TerminalGestureDetector> {
-  Timer? _doubleTapTimer;
+  final GestureDragCancelCallback? onDragCancel;
 
-  Offset? _lastTapOffset;
+  final GestureScaleStartCallback? onTwoFingerStart;
 
-  // True if a second tap down of a double tap is detected. Used to discard
-  // subsequent tap up / tap hold of the same tap.
-  bool _isDoubleTap = false;
-
-  // The down handler is force-run on success of a single tap and optimistically
-  // run before a long press success.
-  void _handleTapDown(TapDownDetails details) {
-    widget.onTapDown?.call(details);
-
-    if (_doubleTapTimer != null &&
-        _isWithinDoubleTapTolerance(details.globalPosition)) {
-      // If there was already a previous tap, the second down hold/tap is a
-      // double tap down.
-      widget.onDoubleTapDown?.call(details);
-
-      _doubleTapTimer!.cancel();
-      _doubleTapTimeout();
-      _isDoubleTap = true;
-    }
-  }
-
-  void _handleTapUp(TapUpDetails details) {
-    if (!_isDoubleTap) {
-      widget.onSingleTapUp?.call(details);
-      _lastTapOffset = details.globalPosition;
-      _doubleTapTimer = Timer(kDoubleTapTimeout, _doubleTapTimeout);
-    }
-    _isDoubleTap = false;
-  }
-
-  void _doubleTapTimeout() {
-    _doubleTapTimer = null;
-    _lastTapOffset = null;
-  }
-
-  bool _isWithinDoubleTapTolerance(Offset secondTapOffset) {
-    if (_lastTapOffset == null) {
-      return false;
-    }
-
-    final Offset difference = secondTapOffset - _lastTapOffset!;
-    return difference.distance <= kDoubleTapSlop;
-  }
+  final GestureScaleUpdateCallback? onTwoFingerUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -113,12 +61,10 @@ class _TerminalGestureDetectorState extends State<TerminalGestureDetector> {
       () => TapGestureRecognizer(debugOwner: this),
       (TapGestureRecognizer instance) {
         instance
-          ..onTapDown = _handleTapDown
-          ..onTapUp = _handleTapUp
-          ..onSecondaryTapDown = widget.onSecondaryTapDown
-          ..onSecondaryTapUp = widget.onSecondaryTapUp
-          ..onTertiaryTapDown = widget.onTertiaryTapDown
-          ..onTertiaryTapUp = widget.onTertiaryTapUp;
+          ..onTapDown = onTapDown
+          ..onTapUp = onTapUp
+          ..onSecondaryTapDown = onSecondaryTapDown
+          ..onSecondaryTapUp = onSecondaryTapUp;
       },
     );
 
@@ -126,16 +72,14 @@ class _TerminalGestureDetectorState extends State<TerminalGestureDetector> {
         GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
       () => LongPressGestureRecognizer(
         debugOwner: this,
-        supportedDevices: {
-          PointerDeviceKind.touch,
-          // PointerDeviceKind.mouse, // for debugging purposes only
-        },
+        supportedDevices: {PointerDeviceKind.touch},
       ),
       (LongPressGestureRecognizer instance) {
         instance
-          ..onLongPressStart = widget.onLongPressStart
-          ..onLongPressMoveUpdate = widget.onLongPressMoveUpdate
-          ..onLongPressUp = widget.onLongPressUp;
+          ..onLongPressStart = onLongPressStart
+          ..onLongPressMoveUpdate = onLongPressMoveUpdate
+          ..onLongPressEnd = onLongPressEnd
+          ..onLongPressCancel = onLongPressCancel;
       },
     );
 
@@ -148,15 +92,27 @@ class _TerminalGestureDetectorState extends State<TerminalGestureDetector> {
       (PanGestureRecognizer instance) {
         instance
           ..dragStartBehavior = DragStartBehavior.down
-          ..onStart = widget.onDragStart
-          ..onUpdate = widget.onDragUpdate;
+          ..onStart = onDragStart
+          ..onUpdate = onDragUpdate
+          ..onEnd = onDragEnd
+          ..onCancel = onDragCancel;
+      },
+    );
+
+    gestures[TwoFingerGestureRecognizer] =
+        GestureRecognizerFactoryWithHandlers<TwoFingerGestureRecognizer>(
+      () => TwoFingerGestureRecognizer(debugOwner: this),
+      (TwoFingerGestureRecognizer instance) {
+        instance
+          ..onStart = onTwoFingerStart
+          ..onUpdate = onTwoFingerUpdate;
       },
     );
 
     return RawGestureDetector(
       gestures: gestures,
       excludeFromSemantics: true,
-      child: widget.child,
+      child: child,
     );
   }
 }

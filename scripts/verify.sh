@@ -268,6 +268,11 @@ start_test_sshd() {
       return 1
     fi
   done
+  if ! docker exec "$SSH_CONTAINER" sh -c \
+    'apk add --no-cache --quiet mosh-server >/dev/null && mosh-server --version 2>&1 | grep -q "mosh 1\.4\."'; then
+    err "Could not install mosh-server 1.4 from the Alpine mirrors on the test SSH server."
+    return 1
+  fi
   plain="$(docker exec "$SSH_CONTAINER" cat /tmp/plain)" || return 1
   encrypted="$(docker exec "$SSH_CONTAINER" cat /tmp/encrypted)" || return 1
   if [[ "$plain" != *"-----END OPENSSH PRIVATE KEY-----" || "$encrypted" != *"-----END OPENSSH PRIVATE KEY-----" ]]; then
@@ -287,6 +292,7 @@ start_test_sshd() {
     -e TILDECK_TEST_SSH_KEY
     -e TILDECK_TEST_SSH_KEY_ENCRYPTED
     -e TILDECK_TEST_SSH_KEY_PASSPHRASE
+    -e "TILDECK_TEST_MOSH_HOST=$SSH_CONTAINER"
   )
 }
 
@@ -380,7 +386,7 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH and Telnet servers for the connection tests"
+  section "app: throwaway OpenSSH (with mosh-server) and Telnet servers for the connection tests"
   start_test_sshd || return 1
   start_test_telnetd || return 1
 

@@ -41,7 +41,7 @@ void main() {
       ('terminal', 'Color scheme'),
       ('security', 'Lock after inactivity'),
       ('password', 'Change master password'),
-      ('account', 'Sync'),
+      ('account', 'Account and sync'),
       ('shortcuts', 'Ctrl+Shift+T'),
       ('general', 'Language'),
     ]) {
@@ -61,8 +61,14 @@ void main() {
   testWidgets('a narrow window keeps the phone layout', (tester) async {
     await show(tester, const Size(800, 900));
     expect(find.byKey(const ValueKey('nav-hosts')), findsNothing);
-    expect(find.byKey(const ValueKey('hostsTab')), findsOneWidget);
+    expect(find.byKey(const ValueKey('placeConnections')), findsOneWidget);
     expect(find.byKey(const ValueKey('openSnippets')), findsOneWidget);
+  });
+
+  testWidgets('a phone on its side keeps the phone layout', (tester) async {
+    await show(tester, const Size(914, 411));
+    expect(find.byKey(const ValueKey('nav-hosts')), findsNothing);
+    expect(find.byKey(const ValueKey('placeConnections')), findsOneWidget);
   });
 
   testWidgets('a host is edited in a side panel beside the grid, and offered on a right-click', (tester) async {

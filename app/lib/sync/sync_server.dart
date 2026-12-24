@@ -67,7 +67,7 @@ class PullPage {
 }
 
 class PushResult {
-  const PushResult(this.accepted, this.conflicts);
+  const PushResult(this.accepted, this.conflicts, this.revision);
 
   /// The changes the server stored, as they were sent.
   final List<StoredRecord> accepted;
@@ -75,6 +75,8 @@ class PushResult {
   /// Refused changes, with the server's current record (null when the
   /// server has no such record).
   final List<(String, StoredRecord?)> conflicts;
+
+  final int revision;
 }
 
 /// The sync server's account and sync API (docs/security-model.md), over the
@@ -334,6 +336,20 @@ class SyncServer {
     return PullPage([for (final r in res.records) _recordIn(r)], res.revision, res.more);
   }
 
+  Future<PullPage> pullAll(String token) async {
+    final records = <String, StoredRecord>{};
+    var cursor = 0, more = true;
+    while (more) {
+      final page = await pull(token, cursor);
+      for (final record in page.records) {
+        records[record.id] = record;
+      }
+      cursor = page.revision;
+      more = page.more;
+    }
+    return PullPage(records.values.toList(), cursor, false);
+  }
+
   /// Sends up to 500 changes (the server's limit per push).
   Future<PushResult> push(String token, List<StoredRecord> changes) async {
     final res = await _call(
@@ -361,6 +377,7 @@ class SyncServer {
           if (sent[a.id] case final c? when c.version == a.version) c,
       ],
       [for (final c in res.conflicts) (c.id, c.current == null ? null : _recordIn(c.current!))],
+      res.revision,
     );
   }
 }

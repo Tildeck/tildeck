@@ -45,7 +45,9 @@ void main() {
         initialLocale: const Locale('en'),
       ),
     );
-    await waitFor(() => find.byKey(const ValueKey('createVault')).evaluate().isNotEmpty, 'the create screen');
+    await waitFor(() => find.byKey(const ValueKey('startHere')).evaluate().isNotEmpty, 'the first screen');
+    await tester.tap(find.byKey(const ValueKey('startHere')));
+    await tester.pump();
 
     // Too short, then a common password, then a good one.
     await tester.enterText(find.byKey(const ValueKey('masterPassword')), 'short');
@@ -55,12 +57,14 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('masterPassword')), '1q2w3e4r5t6y');
     await tester.tap(find.byKey(const ValueKey('createVault')));
     await tester.pump();
-    expect(find.text('This password is too common. Choose another one.'), findsOneWidget);
+    expect(find.text('This password is too common. Choose another one.'), findsWidgets);
 
     final password = testSecret();
     await tester.enterText(find.byKey(const ValueKey('masterPassword')), password);
     await tester.enterText(find.byKey(const ValueKey('confirmPassword')), password);
     await tester.tap(find.byKey(const ValueKey('createVault')));
+    await waitFor(() => find.byKey(const ValueKey('firstStepsDone')).evaluate().isNotEmpty, 'the first steps');
+    await tester.tap(find.byKey(const ValueKey('firstStepsDone')));
     await waitFor(() => find.byKey(const ValueKey('addHost')).evaluate().isNotEmpty, 'the hosts tab');
 
     await tester.tap(find.byKey(const ValueKey('addHost')));

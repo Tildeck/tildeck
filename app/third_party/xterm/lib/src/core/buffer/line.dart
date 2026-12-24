@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:xterm/src/core/buffer/cell_offset.dart';
 import 'package:xterm/src/core/cell.dart';
+import 'package:xterm/src/core/clusters.dart';
 import 'package:xterm/src/core/cursor.dart';
 import 'package:xterm/src/utils/circular_buffer.dart';
 import 'package:xterm/src/utils/unicode_v11.dart';
@@ -61,6 +62,10 @@ class BufferLine with IndexedItem {
     return _data[index * _cellSize + _cellContent] >> CellContent.widthShift;
   }
 
+  int getLink(int index) {
+    return _data[index * _cellSize + _cellAttributes] >> CellAttr.linkShift;
+  }
+
   void getCellData(int index, CellData cellData) {
     final offset = index * _cellSize;
     cellData.foreground = _data[offset + _cellForeground];
@@ -104,7 +109,8 @@ class BufferLine with IndexedItem {
     final offset = index * _cellSize;
     _data[offset + _cellForeground] = style.foreground;
     _data[offset + _cellBackground] = style.background;
-    _data[offset + _cellAttributes] = style.attrs;
+    _data[offset + _cellAttributes] =
+        style.attrs | (style.link << CellAttr.linkShift);
     _data[offset + _cellContent] = char | (witdh << CellContent.widthShift);
   }
 
@@ -331,12 +337,16 @@ class BufferLine with IndexedItem {
       to = _length;
     }
 
+    to = min(to, getTrimmedLength(to));
+
     final builder = StringBuffer();
     for (var i = from; i < to; i++) {
       final codePoint = getCodePoint(i);
-      final width = getWidth(i);
-      if (codePoint != 0 && i + width <= to) {
-        builder.writeCharCode(codePoint);
+      if (codePoint == 0) {
+        final isWideTail = i > 0 && getWidth(i - 1) == 2;
+        if (!isWideTail) builder.writeCharCode(0x20);
+      } else if (i + getWidth(i) <= to) {
+        builder.write(CellClusters.textOf(codePoint));
       }
     }
 

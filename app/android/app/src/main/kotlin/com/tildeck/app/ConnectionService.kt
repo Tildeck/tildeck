@@ -59,9 +59,13 @@ class ConnectionService : Service() {
     private fun openApp(requestCode: Int, action: String?): PendingIntent = PendingIntent.getActivity(
         this,
         requestCode,
-        Intent(this, MainActivity::class.java)
-            .setAction(action ?: Intent.ACTION_MAIN)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        if (action == null) {
+            MainActivity.launchIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(this, MainActivity::class.java)
+                .setAction(action)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

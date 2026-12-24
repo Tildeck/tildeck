@@ -6,16 +6,18 @@ import 'package:flutter/services.dart';
 
 import '../activity.dart';
 import '../l10n/app_localizations.dart';
-import '../logo.dart';
 import '../platform/biometric.dart';
 import '../settings/device_settings.dart';
-import '../sync/account_service.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
+import 'erase_vault_page.dart';
+import 'first_run.dart';
 import 'password_pages.dart';
+import 'unreadable_vault_page.dart';
+import 'vault_screen.dart';
 
 /// Shows the vault's creation or unlock screen until it is open, then
 /// [unlocked]. Once built, [unlocked] stays alive (offstage) while the vault
@@ -59,6 +61,13 @@ class VaultGate extends StatefulWidget {
 
 class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   Widget? _content;
+  late VaultStatus _status = widget.vault.status;
+
+  bool _biometricAvailable = false;
+  bool _askedBiometric = false;
+
+  bool _firstSteps = false;
+  bool _offerHosts = false;
   Timer? _idle;
   DateTime? _hiddenAt;
 
@@ -69,6 +78,15 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_onKey);
     userActivity.addListener(_touch);
     WidgetsBinding.instance.addObserver(this);
+    _askForBiometric();
+  }
+
+  Future<void> _askForBiometric() async {
+    final biometrics = widget.biometrics;
+    if (biometrics == null || _askedBiometric || _status != VaultStatus.missing) return;
+    _askedBiometric = true;
+    final available = await biometrics.available();
+    if (mounted) setState(() => _biometricAvailable = available);
   }
 
   /// Timers do not run while the app is in the background, so the time
@@ -102,11 +120,19 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   }
 
   void _changed() {
-    final status = widget.vault.status;
+    final status = widget.vault.status, before = _status;
+    _status = status;
     if (status == VaultStatus.unlocked) {
+      if (before == VaultStatus.missing) {
+        _offerHosts = widget.vault.account == null && widget.vault.hosts.isEmpty;
+        _firstSteps = _biometricAvailable || _offerHosts;
+      }
       _touch();
-    } else if (status == VaultStatus.locked) {
+    } else if (status != VaultStatus.loading) {
       _idle?.cancel();
+      _firstSteps = false;
+      if (status == VaultStatus.missing) _content = null;
+      _askForBiometric();
       // Screens and dialogs opened from the vault (an editor with a typed
       // password, the keys list, a password prompt) sit on the app's
       // navigator above this gate; they must not survive the lock.
@@ -131,259 +157,34 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final status = widget.vault.status;
-    if (status == VaultStatus.unlocked) _content ??= Builder(builder: widget.unlocked);
     final locked = status != VaultStatus.unlocked;
+    if (!locked && !_firstSteps) _content ??= Builder(builder: widget.unlocked);
 
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _touch(),
       child: Stack(
         children: [
-          if (_content != null)
-            Offstage(
-              offstage: locked,
-              child: ExcludeFocus(
-                excluding: locked,
-                child: TickerMode(enabled: !locked, child: _content!),
-              ),
-            ),
+          if (_content != null) Visibility(visible: !locked, maintainState: true, child: _content!),
           if (locked)
             switch (status) {
               VaultStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-              VaultStatus.missing => CreateVaultPage(
+              VaultStatus.missing => WelcomePage(
                 vault: widget.vault,
                 commonPasswords: widget.commonPasswords,
                 sync: widget.sync,
               ),
+              VaultStatus.unreadable => UnreadableVaultPage(vault: widget.vault),
               _ => UnlockPage(vault: widget.vault, sync: widget.sync, biometrics: widget.biometrics),
-            },
-        ],
-      ),
-    );
-  }
-}
-
-/// The shared frame of the create and unlock screens.
-class _VaultScreen extends StatelessWidget {
-  const _VaultScreen({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.all(28),
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TildeckLogo(tile: c.brand, stroke: c.brandContrast, size: 48),
-                ),
-                const SizedBox(height: 20),
-                ...children,
-              ],
+            }
+          else if (_firstSteps)
+            FirstStepsPage(
+              vault: widget.vault,
+              biometrics: _biometricAvailable ? widget.biometrics : null,
+              offerHosts: _offerHosts,
+              onDone: () => setState(() => _firstSteps = false),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class CreateVaultPage extends StatefulWidget {
-  const CreateVaultPage({super.key, required this.vault, required this.commonPasswords, this.sync});
-
-  final Vault vault;
-  final CommonPasswords commonPasswords;
-  final SyncServices? sync;
-
-  @override
-  State<CreateVaultPage> createState() => _CreateVaultPageState();
-}
-
-class _CreateVaultPageState extends State<CreateVaultPage> {
-  final _form = GlobalKey<FormState>();
-  final _password = TextEditingController();
-  final _confirm = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _password.dispose();
-    _confirm.dispose();
-    super.dispose();
-  }
-
-  Future<void> _create() async {
-    if (!_form.currentState!.validate()) return;
-    setState(() => _busy = true);
-    final password = _password.text;
-    _password.clear();
-    _confirm.clear();
-    await widget.vault.create(password);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final text = Theme.of(context).textTheme;
-
-    return _VaultScreen(
-      children: [
-        Text(t.createVaultTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(t.createVaultIntro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: c.danger.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.danger.withValues(alpha: 0.4)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.warning_amber_rounded, color: c.danger),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(t.noResetWarning, style: TextStyle(color: c.ink, height: 1.4)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        Form(
-          key: _form,
-          child: Column(
-            children: [
-              TextFormField(
-                key: const ValueKey('masterPassword'),
-                controller: _password,
-                obscureText: true,
-                autofocus: true,
-                textDirection: TextDirection.ltr,
-                enabled: !_busy,
-                decoration: InputDecoration(labelText: t.masterPasswordLabel, helperText: t.pwTooShort),
-                validator: (v) => switch (checkMasterPassword(v ?? '', widget.commonPasswords)) {
-                  PasswordProblem.tooShort => t.pwTooShort,
-                  PasswordProblem.common => t.pwCommon,
-                  null => null,
-                },
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const ValueKey('confirmPassword'),
-                controller: _confirm,
-                obscureText: true,
-                textDirection: TextDirection.ltr,
-                enabled: !_busy,
-                onFieldSubmitted: (_) => _create(),
-                decoration: InputDecoration(labelText: t.confirmPasswordLabel),
-                validator: (v) => v == _password.text ? null : t.pwMismatch,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const ValueKey('createVault'),
-          onPressed: _busy ? null : _create,
-          child: Text(_busy ? t.working : t.createVaultButton),
-        ),
-        if (widget.sync != null) ...[
-          const SizedBox(height: 10),
-          TextButton(
-            key: const ValueKey('haveAccount'),
-            onPressed: _busy
-                ? null
-                : () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute<void>(builder: (_) => SignInPage(services: widget.sync!))),
-            child: Text(t.haveAccount),
-          ),
         ],
-      ],
-    );
-  }
-}
-
-/// Signs in to an existing sync account on a device with no vault yet: the
-/// vault comes from the account. Closes itself once the vault is open.
-class SignInPage extends StatefulWidget {
-  const SignInPage({super.key, required this.services});
-
-  final SyncServices services;
-
-  @override
-  State<SignInPage> createState() => _SignInPageState();
-}
-
-class _SignInPageState extends State<SignInPage> {
-  PendingDevice? _pending;
-
-  @override
-  void dispose() {
-    _pending?.abandon();
-    super.dispose();
-  }
-
-  void _opened() {
-    if (mounted && widget.services.vault.status == VaultStatus.unlocked) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Scaffold(
-      appBar: AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: _pending == null
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AccountForm(
-                          services: widget.services,
-                          allowRegister: false,
-                          onPending: (p) => setState(() => _pending = p),
-                          onSignedIn: _opened,
-                        ),
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton(
-                            key: const ValueKey('signInForgot'),
-                            onPressed: () => Navigator.of(
-                              context,
-                            ).push(MaterialPageRoute<void>(builder: (_) => RecoveryPage(services: widget.services))),
-                            child: Text(AppLocalizations.of(context).forgotPassword),
-                          ),
-                        ),
-                      ],
-                    )
-                  : PendingDeviceView(
-                      pending: _pending!,
-                      deviceName: _pending!.deviceName,
-                      onDone: () {
-                        setState(() => _pending = null);
-                        _opened();
-                      },
-                    ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -398,7 +199,6 @@ class UnlockPage extends StatefulWidget {
   /// device has it turned on. Null offers only the master password.
   final BiometricUnlock? biometrics;
 
-  /// Offers recovery with the recovery key. Null hides it.
   final SyncServices? sync;
 
   @override
@@ -407,8 +207,10 @@ class UnlockPage extends StatefulWidget {
 
 class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
   final _password = TextEditingController();
+  final _passwordFocus = FocusNode();
+  bool _shown = false;
   bool _busy = false;
-  bool _wrong = false;
+  String? _problem;
   bool _biometric = false;
   String? _biometricProblem;
 
@@ -488,42 +290,71 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
+  }
+
+  void _forgot() {
+    final sync = widget.sync;
+    Widget erase(BuildContext _) => EraseVaultPage(vault: widget.vault, sync: sync, biometrics: widget.biometrics);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => widget.vault.hasAccount && sync != null
+            ? RecoveryPage(services: sync, erasePage: erase)
+            : ForgotPasswordPage(vault: widget.vault, sync: sync, biometrics: widget.biometrics),
+      ),
+    );
   }
 
   Future<void> _unlock() async {
     if (_password.text.isEmpty || _busy) return;
     setState(() {
       _busy = true;
-      _wrong = false;
+      _problem = null;
     });
-    final ok = await widget.vault.unlock(_password.text);
-    if (!mounted) return;
-    _password.clear();
-    setState(() {
-      _busy = false;
-      _wrong = !ok;
-    });
+    final t = AppLocalizations.of(context);
+    try {
+      final ok = await widget.vault.unlock(_password.text);
+      if (!mounted) return;
+      _password.clear();
+      if (!ok) {
+        setState(() => _problem = t.wrongPassword);
+        _passwordFocus.requestFocus();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _problem = t.unlockFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final text = Theme.of(context).textTheme;
-
-    return _VaultScreen(
+    return VaultScreen(
+      title: t.unlockTitle,
       children: [
-        Text(t.unlockTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 20),
         TextField(
           key: const ValueKey('unlockPassword'),
           controller: _password,
-          obscureText: true,
+          focusNode: _passwordFocus,
+          obscureText: !_shown,
           autofocus: true,
-          enabled: !_busy,
+          autocorrect: false,
+          enableSuggestions: false,
           textDirection: TextDirection.ltr,
           onSubmitted: (_) => _unlock(),
-          decoration: InputDecoration(labelText: t.masterPasswordLabel, errorText: _wrong ? t.wrongPassword : null),
+          decoration: InputDecoration(
+            labelText: t.masterPasswordLabel,
+            errorText: _problem,
+            errorMaxLines: 3,
+            suffixIcon: IconButton(
+              key: const ValueKey('showPassword'),
+              tooltip: _shown ? t.hidePassword : t.showPassword,
+              icon: Icon(_shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              onPressed: () => setState(() => _shown = !_shown),
+            ),
+          ),
         ),
         const SizedBox(height: 20),
         FilledButton(
@@ -548,18 +379,12 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
             style: TextStyle(color: context.colors.danger),
           ),
         ],
-        if (widget.sync != null) ...[
-          const SizedBox(height: 10),
-          TextButton(
-            key: const ValueKey('forgotPassword'),
-            onPressed: _busy
-                ? null
-                : () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute<void>(builder: (_) => RecoveryPage(services: widget.sync!))),
-            child: Text(t.forgotPassword),
-          ),
-        ],
+        const SizedBox(height: 10),
+        TextButton(
+          key: const ValueKey('forgotPassword'),
+          onPressed: _busy ? null : _forgot,
+          child: Text(t.forgotPassword),
+        ),
       ],
     );
   }

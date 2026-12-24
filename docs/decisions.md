@@ -60,3 +60,56 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | An answer to an upload carries about 8 MiB of refused entries, and the rest is sent again | One device could end the server by running it out of memory, and the app already repeats what was not answered | Agent |
 | Losing `CONFIG_ENCRYPTION_KEY` has a documented way back that turns off two-factor sign-in for every user | The key cannot be recovered, and otherwise the server never starts again | Agent |
 | Sign-in limits and the setup token stay in memory, so a deployment is one server container with one process | Simplest design that fits a personal or team server | Agent |
+
+## The client's parity wave (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Terminal turns it off | Agent |
+| Programs on a server may write to the clipboard, never read it; on by default, with a switch | tmux and vim users expect it. Reading would let a server take a copied password | Agent |
+| A changed server key is refused also while the vault is locked. Only the public keys of open sessions' servers stay in memory then | Reconnecting must not weaken host key checking | Agent |
+| Telnet does not reconnect by itself | A Telnet logout looks like a dropped connection | Agent |
+| A host without its own password or key takes its group's | One rule for every inherited setting. An older host that asked for a password may now use its group's key | Agent |
+| Files from a server that can run something never open by a click. Editing them in a chosen editor stays possible | A server must not be able to run a program on the user's computer | Agent |
+| ChaCha20-Poly1305 and AES-CTR are offered before AES-GCM. The accepted set is unchanged | AES-GCM in the SSH library is about twenty times slower, which made transfers slow | Agent |
+| Joining an account's vault keeps the account's entries when both sides have one, and adds a differing group under a numbered name | The account's data must never be overwritten by a device that joins | Agent |
+| Password prompts are recognised in English and several other languages, not in Hebrew | Hebrew is allowed only in the locale files | Agent |
+| An older app that edits a host, a group, or the settings drops fields it does not know. The changelog tells users to update every device first | Versions from now on keep unknown fields; nothing can change the versions before | Agent |
+| `ssh://` links fill the quick connect form and never connect by themselves. On Android they reach the window that is already open | A web page must not start a connection, and a second copy of the app would open the same vault twice | Agent |
+| `flutter_pty` is a patched copy in `app/third_party`, as `xterm` is | The published package ends PowerShell 7 and WSL at once on Windows and fails in home folders with Hebrew names | Agent |
+| The volume keys type nothing until the user chooses a key for them | Taking them over by default would surprise | Agent |
+
+## Mosh (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Mosh is a switch on an SSH host, off by default. The sign-in stays SSH | Older versions of the app connect to the same host with plain SSH | Agent |
+| Mosh's packets use AES-128-OCB, written for Tildeck after RFC 7253 and tested with its published vectors and against `mosh-server` | The protocol fixes the cipher, and libsodium does not offer it. It protects only the terminal's traffic; the vault uses libsodium alone, as the security model says | Agent |
+| When Mosh cannot connect, the reason is shown and plain SSH is offered, not used silently | The user chose Mosh for a reason and should know it is not active | Agent |
+| Jump hosts, proxies, and agent forwarding do not work with Mosh | Mosh talks to the server directly over UDP. Termius has the same limit | Agent |
+
+## Cloud accounts and network search (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Cloud keys are encrypted vault entries and sync to the user's other devices | A refresh then works on every device. The server sees only ciphertext | Agent |
+| A refresh never replaces what the user edited, and never deletes a host by itself. Machines that are gone are offered for removal | A wrong filter or a provider error must not cost hosts | Agent |
+| A refresh syncs first. Without a reachable sync server, the button still works | A host deleted on another device could otherwise return; that can still happen when the server cannot be reached, and preventing it needs a change of the security model | Agent |
+| Azure machines inside scale sets are not listed | They come and go by themselves, and nothing here can test it without an account | Agent |
+
+## Files, transfers, and joining after the reviews (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| A files tab and its transfers connect again and go on by themselves after a drop, with the terminals' waits and limit. A paused transfer stays paused | A phone changes networks all the time, and a cut download had to be resumed by hand | Agent |
+| On Android 10 and later downloads go to the phone's Downloads without a question. Another folder is a choice in the settings or with Download to | It is what a phone user expects, and Android's folder picker refuses Downloads itself | Agent |
+| Download to on Android also makes the chosen folder the default | Unchanged behaviour from before Downloads was the default. Open for Shlomi | Agent |
+| Joining an account's vault is refused while this device holds entries it cannot read, and the message says how to bring the rest | They would be lost for good without a word | Agent |
+| Joining, and deleting a group but keeping its hosts, add a numbered group rather than change what a host connects with | A host must not silently get another port, user, or key | Agent |
+| The CSV export writes the port and username a host really uses | A host that takes them from its group was exported with port 22 and no username, and came back as a new host | Agent |
+| An entry deleted on one device can return in two cases: another device moves to a new server first, or uploads again after a restored backup | A deletion carries no time in the approved security model. Closing this needs a change of the model. Open for Shlomi | Agent |
+| A files tab and its transfers stay on the server they were opened on, also after the host was edited. Files opened anew use the new details | A transfer that goes on after a drop must not write its second half to another server | Agent |
+| Reconnect in a files tab asks for a sign-in only after the server refused the last one, and then only for the same user | A sign-in as another user would move the tab and its transfers to other files | Agent |
+| When the connection drops while the app asks about a taken name, the question closes and comes back when the transfer goes on. On Android it is also asked again if the file changed since the answer | The answer was given about one file on one connection, and only that file may be replaced | Agent |
+| Undo takes back only values that nothing else changed since, and is hidden when there is nothing to take back | Undo must not delete what another device or another entry added | Agent |
+| Up to eight files of a folder are copied at a time, and connections share the line about evenly. The amount on the way follows the measured speed | Folders of small files were slow, and a large file held up every other request on its connection | Agent |

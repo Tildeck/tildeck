@@ -6,6 +6,66 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- On a phone, a bar at the bottom for Hosts, Connections, and Settings. Connections lists every open terminal, files tab, transfer, and running forward with its state, to open or close.
+- On a phone, a session fills the screen under one slim bar: back, the session's name, the snippets, and a menu. Tapping the name lists the open sessions, and a swipe on it goes to the next one.
+- Files on a phone stay open like a terminal, so you can go elsewhere and come back to the same folder and transfers.
+- Tabs can be dragged into another order, duplicated, reconnected, and all others closed, from a right-click or a long press; a + button opens a new connection, and Ctrl+Alt+1 to 9 go to a tab.
+- A tab, or a line in Connections, shows when a session has new output and when it waits for your answer, such as a password.
+- Closing a tab or the window while a connection is open asks first, until you choose not to be asked again; Settings, Terminal turns it back on.
+- A welcoming first screen with three ways to begin (start here, sign in to an account, restore a backup), a hint of how strong the master password is with a button to show it, and then optional first steps: biometric unlock, importing hosts, and the first host.
+- Signing in to an account on a device that already has another vault: add this device's entries to the account's vault, or use only the account's.
+- Erase this device's vault and start over, from the lock screen or Settings, Security, after typing a word; it says what is lost and what stays on the server.
+- Settings, About: the version, the project page, the licences, and a check for a newer release, by hand or once a day (nothing is sent but the request).
+- Sign out all other devices of the account at once, in Settings, Account and sync.
+- On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
+- Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
+- Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
+- Find SSH servers on the local network and add them as hosts, on Windows and Android.
+- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
+- CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
+- A known server can be added as a host.
+- Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; and drag hosts onto a group on the desktop.
+- Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.
+- Groups of their own: create an empty one, rename or move one with everything in it, and delete one, choosing what happens to its hosts; groups and tags are suggested while typing.
+- Tags: click one, or choose it from the Tags menu on a phone, to see only the hosts that have it, choose several, and rename or delete a tag on every host.
+- Type an address, such as `ssh user@host -p 2222`, `user@host:port`, or `telnet host`, in the hosts search or the command palette to connect at once.
+- Quick connect with a saved key, a pasted PuTTY key, an identity, a jump host, or a proxy, and with an offer to save the host after it connects.
+- Several jump hosts in order for a host or a group.
+- Telnet beside SSH on one host, with its own port, username, and password, and a choice of which one opens.
+- Groups can set a port and a password, and the editors show what a host takes from its group; a host can refuse its group's jump host, proxy, or startup snippet.
+- Copy a host as an ssh command or as an ssh:// link.
+- The commands you run on saved hosts are kept, encrypted, in the vault, and can be searched and run again on any host. What the server does not show, such as a typed password, is never kept. Settings > Terminal turns this off or clears them.
+- On the desktop, the snippets and the commands can stay open beside the terminal (Ctrl+Shift+S).
+- Run a snippet on several hosts from the Snippets page: search, whole groups, or all hosts. The choice is remembered with the snippet, and on the desktop the hosts open side by side.
+- Snippet folders can be created, renamed and deleted, and several snippets moved or deleted together; Undo brings deleted ones back.
+- Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
+- Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
+- Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
+- Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
+- Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
+- A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
+- When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.
+- Web addresses in a server's sign-in question open in the browser, and its text can be selected and copied, for a device code sign-in.
+- Keep-alive interval in Settings, Terminal: how often a quiet connection sends a small signal (10 seconds unless changed), or never.
+- Links in the terminal, as text or set by a program, open with Ctrl+click on the desktop and a tap on a phone (web and email addresses only); when the text hides the address, it is shown first.
+- The phone's key bar: groups of keys with Ctrl and Alt that hold for one key or lock, arrows that repeat while held, and buttons for snippets, commands, appearance, paste, and clearing; a keypad with the function keys, Ctrl combinations, and symbols takes the keyboard's place. Groups can be hidden, moved, and added in Settings, Terminal, on all devices.
+- Touch in the terminal: a long press selects a word, with handles and a menu to copy, paste, or select all, in closed sessions too; hold and drag sends arrows, a double tap Tab, and two fingers PgUp and PgDn, each of which can be turned off.
+- The text size of one session: Ctrl with the wheel, a pinch, or the terminal's menu; Ctrl+0 goes back to the setting.
+- Clear the terminal and what is above it: Ctrl+Shift+K, the terminal's menu, or the key bar.
+- Programs on the server, such as tmux and vim, can copy to the clipboard (never read it); it can be turned off in Settings, Terminal.
+- At a password prompt, the saved passwords of identities are offered beside the session's own, also with suggestions off.
+- Pasting several lines asks first when each would run as it arrives; it can be turned off in Settings, Terminal.
+- Files: two sides on the desktop, each showing this computer, an open server or a saved one, with copying between any two; the sides swap, one can be shown alone, and their widths are remembered.
+- Transfers belong to the app: they go on when the files close, another page opens or the vault locks, with speed, time left, pause, resume and retry; after a dropped connection a transfer goes on where it stopped.
+- When a copied file or folder has a name that is taken, Tildeck asks: replace, keep both or skip, once or, with several files, for all the rest; folders merge.
+- Files: a dropped connection says so and reconnects to the same folder; a first connection that fails can be tried again.
+- Files on this computer: drives and network paths, a typed path, hidden files, rename, delete and new folder; files dropped from Windows Explorer land in the folder they are dropped on.
+- On Android, whole folders upload, and files and folders download to the phone's Downloads, or into a folder chosen in Settings, Files or with Download to (on Android 9 and older, chosen at the first download); a finished download can be opened or shared, and Tildeck says so when it is no longer there.
+- Files: pictures and text open without saving them; the text editor has line numbers, syntax colours and search, and takes Latin-1 files and files up to 10 MB.
+- On the desktop, a server's file opens in its own program or a chosen one, remembered for its type, and each save goes back to the server.
+- Files: filter by typing, sort both ways and by type, select all, keys for everything on the desktop, recent and favorite folders for each server, free space, and owner and permissions in the list.
+- Settings, Files: the download folder and the programs chosen for file types.
+- Mosh for a host's terminal: it goes on when the network changes, drops, or the device sleeps, says when the server was last heard, and shows typing at once on a slow network. Turned on per host, with the mosh-server command and its UDP ports; when Mosh cannot connect, the reason is explained and plain SSH is offered.
 - The sync server lets a user replace the recovery key, change the account's email address, sign out every other device at once, and delete the account, which can be restored for 7 days (or as many as the administrator sets), also with the recovery key.
 - An administrator can require two-factor sign-in for every account, and change a user's email address, restore a deleted account, or erase it at once.
 - The admin panel's overview shows whether the public address and email are set up, and can show whether a newer release exists.
@@ -19,13 +79,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice; on its card, in the list, and on its tab.
 - Desktop tabs drawn as in a browser, named after the saved host, and a status line under each terminal (state, address, protocol, character set, terminal type, size).
 - Choose the app's look in Settings, General: Tildeck, Midnight, or Daylight, each light and dark; and a more polished, consistent UI underneath (type scale, one button family, fields, menus, dialogs).
-- The split view holds only the terminals put there: a tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
+- Split view: up to 16 terminals side by side in a grid, only those put there. A tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
 - Split view panes are sized by dragging the lines between them (a double click evens them), and swapped by dragging a pane's handle onto another.
 - Import PuTTY keys (.ppk, formats 2 and 3, with or without a passphrase), pasted or from a file; PuTTY sessions bring their unprotected .ppk keys too.
-- Transfers queue: at most two run at once in a files tab, the rest wait their turn and can be cancelled while waiting.
+- Transfers queue: at most three run at once, the rest wait their turn and can be cancelled while waiting.
 - Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
-- Serial connections on the desktop: a host can be a serial port (COM3, /dev/ttyUSB0) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
 - Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
 - Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
 - A server's sign-in banner shows at the top of the terminal, as text only.
@@ -34,7 +93,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
 - Workspaces: save the open tabs' hosts under a name, from a tab's menu, and open them all again from the hosts page or the command palette.
 - Type in every open terminal at once, from a button above the terminal; only what the user types or pastes is sent.
-- Split view shows every open terminal at once, up to 16, in a grid.
 - Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
 - Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
@@ -67,7 +125,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Agent forwarding per host: the server can sign in onward with the vault's keys during the session, without the keys leaving the device.
 - Jump hosts: connect to a host through another saved host, or a chain of them, set per host or per group.
 - Port forwarding: local, remote, and dynamic (SOCKS5) rules through saved hosts, synced across devices, turned on and off from their own page.
-- Split view on wide screens: two sessions side by side.
 - Autocomplete from the server's own history and from snippets, and the saved password offered at a password prompt; nothing typed is stored.
 - Connection history across devices, with recent hosts for one-tap reconnecting.
 - Terminal color schemes and font size, kept in step across devices; search in the terminal; renaming a tab.
@@ -83,17 +140,127 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - SSH sessions in the client: connect with a password or a private key, sessions in tabs, host key verification with a warning when a server's key changes, and an on-screen key bar on Android.
 - Project foundation: repository baseline, sync server shell with health checks and a settings registry, admin panel shell, client app shell for Windows and Android, Docker definitions, workflow scripts, and CI.
 - The sync server supports PostgreSQL 16 and newer, so it can use a database server you already run instead of the one in `docker-compose.yml`.
+- A color scheme for one host or a whole group, so that production can look different from test; the look can be changed beside the terminals on the desktop, and from a session's menu on a phone.
+- Fifteen more terminal color schemes, among them Tokyo Night, Catppuccin, Rosé Pine, Kanagawa, Everforest, Ayu, Night Owl, Material, and Flexoki.
+- The icons of Nerd Font prompts, such as Powerlevel10k and Starship, show with every terminal font.
+- History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
+- A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
+- The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
+- On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
 
 ### Changed
 
+- Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.
+- A dropped connection comes back in the same terminal, with everything that was on the screen and a line that marks when it dropped and when it returned. Reconnect is also in the tab's menu, and stays possible after the automatic attempts end.
+- Reconnecting uses the host's credentials as they are saved now, and asks again for a password that is not saved.
+- Running a snippet on several hosts offers SSH hosts only.
+- Sync feels immediate: a change is sent within about a second, and changes from other devices arrive when the app comes to the front and every 15 seconds while it is in use. The sync card shows the last sync, what went wrong, and how many changes wait.
+- The recovery key is shown and confirmed before the account is created, so leaving that page, or a lock, never loses it.
+- An import ends by naming what it added, what was already saved, and what could not be used and why; jump hosts that were not saved are created, with every hop of ProxyJump.
+- The host editor starts with the address and needs only that; the password is always there, and the rest is in folded parts. On the desktop edits are saved as you type, with an undo; on the phone, leaving with changes asks first; and locking the vault saves a valid draft.
+- A startup snippet with variables asks for their values before the host connects, and the snippet editor explains variables.
+- Editing a port forwarding rule that is running applies at once, only SSH hosts are offered for a rule, and deleting one can be undone.
+- A key's passphrase that is not saved is asked for when connecting, once until the vault locks.
+- Deleting a key or an identity names the hosts, groups and identities that use it first, and can be undone.
+- Suggestions match any part of a snippet's name or command, keep working after Tab and the arrows, and are taken with the right arrow on the desktop (Shift with the arrows chooses another, Escape hides them); a snippet of several lines is never run by choosing it, and its variables are asked for.
+- Highlighted words, suggestions, and the terminal's look apply to open sessions as soon as they are saved.
+- Ctrl with + and - changes only the session it is pressed in; a right click can open a menu instead of pasting.
 - The sync server refuses to start when an environment variable holds a value its setting does not accept, or a password that is still a placeholder, or when `CONFIG_ENCRYPTION_KEY` does not open the stored authenticator secrets.
 - Clients with IPv6 addresses are counted per /64 network in the sign-in limits.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
+- On a phone, the hosts come first: the search stays in place, and the other pages are one row that scrolls sideways. A tap on a tag opens the host like the rest of its card.
+- Nothing covers the terminal's text any more: its buttons moved to the line below it on the desktop and to the session's menu on a phone, and the offer to save a new host stands above it until it is answered.
+- The up and down arrows of the key bar are in sight on a narrow phone.
+- A large phone on its side keeps the phone layout.
+- Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
+- On a phone, an import starts with choosing a file.
+- The Hebrew texts use one word for each thing.
+- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
 
 ### Fixed
 
+- Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
+- A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
+- When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.
+- On servers that cannot replace a file in one step, a save or an upload that fails puts the old file back instead of losing it.
+- A file that is replaced by a larger one while it is copied is copied again; one that only grew, such as a log, is still done.
+- An import counts a host as already saved only when the protocol also matches, and with the port and username that it takes from its group. The CSV export writes that port and username too, so its file is recognised when it is imported again.
+- On Windows, a closed local terminal frees the memory it used.
+- Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it, and a startup command does not run any more.
+- A session that drops while the vault is locked reconnects to a server whose key is already trusted; an unknown server waits for the unlock, and a changed key is still refused. The history gets its end times after the unlock.
+- A command sent to several hosts no longer runs again when its session reconnects; the host's own startup snippet still does.
+- Ctrl and Alt of the phone's key bar work with a Hebrew keyboard: Ctrl and the letter on the C key is Ctrl+C.
+- A message at the bottom of the screen does not stay when the vault locks.
+- Back on Android goes to the previous place and never ends a session, however the app was opened; from the first screen it leaves the app with the connections open, also on Android 11 and older.
+- Changing the window's size, the tab, or the split view no longer closes a files tab or starts a terminal over.
+- Typing goes to the terminal in view at once after changing tabs, closing a dialog, or unlocking.
+- Files opened without a terminal also keep the connection open on Android while another app is in front.
+- The size shown under a terminal follows the window and the split view at once.
+- An entry or setting saved by a newer version no longer stops sync or unlocking: it is kept and synced as it is, and not shown.
+- A vault file that is damaged, from a newer version, or open in another copy of Tildeck shows a clear screen with what to do instead of loading forever, and the unlock button never stays busy after an error.
+- Two running copies of Tildeck can no longer write over each other's vault.
+- Moving to a new sync server from more than one device, or signing out and in, never replaces a newer edit with an older one, and a device's old copy does not bring back an entry that was already deleted on that server.
+- An entry deleted while an earlier edit of it is being uploaded stays deleted, also when the vault locks or the connection drops before the server answers.
+- When some of a device's entries cannot be read, joining an account's vault stops with a message that says how to bring the rest, instead of losing them.
+- Leaving the page while a joined vault is being saved no longer signs the device out or leaves the vault unusable, and neither does a recovery that could not be saved.
+- Restoring a backup, joining a vault, and undoing a deletion keep the details that a newer version of Tildeck saved.
+- Deleting a group but keeping its hosts keeps the settings and the cloud link of a subgroup whose name is already in use: it gets a number. So does a subgroup without settings when the group that has its name has some, so that its hosts go on connecting as before.
+- A sync server that was restored from a backup is noticed at every sign-in, and at an unlock while it is still behind what this device last received, also when nothing was edited since, and uploading this device's copy keeps the newer edit of each entry. An entry that another device deleted after the restore can come back with that upload; delete it again then.
+- With the vault locked, a files tab or a transfer that connects again never shows a server whose key changed as a new server.
+- A program in the terminal can no longer keep the vault from locking.
+- Joining an account's vault keeps the details of a group whose name the account already uses, also when only its hosts use it: it is added beside it with a number, with its hosts. So is a group without details whose name has details in the account, so that its hosts go on connecting as before. A host keeps the key it signs in with, also when the account has another key in its place.
+- An SSH configuration to import is never followed to a network share, and its host patterns can no longer freeze the app; a damaged MobaXterm backup or certificate is reported.
+- Detecting a server's system on first connection never replaces an edit made on another device.
+- Connecting the same vault to a new server or a new account sends every entry, without a warning that the server was restored from a backup.
+- After recovery from the sign-in page the open vault is shown, not the empty form.
+- PuTTY sessions with names in an older code page no longer stop the import.
+- A server whose RSA or ECDSA key is trusted is asked for that key first, instead of warning that its key changed.
+- A host's own username, password, or key wins over its group's identity.
+- A connection stops with a message when its jump host, proxy, or key was deleted, instead of connecting without it, and deleting one names what uses it first.
+- A port forwarding rule that cannot start says why: a wrong password, a port in use, a port the device or the server does not allow, or an address that is not this device's.
+- A key protected by a passphrase could not be exported again.
+- A jump host's sign-in banner is shown too.
+- Installing a public key no longer joins it to the last line of an authorized_keys file that does not end with a line break.
+- Ctrl+A and Ctrl+V reach the program in the terminal, and Ctrl+Insert and Shift+Insert copy and paste.
+- Copied terminal text keeps its gaps as spaces and joins lines that only wrapped; copying on select copies the same text again.
+- The mouse in full-screen programs: the wheel, drags, and moves are reported, at the right row in older programs too, and Shift selects text instead.
+- Text pasted into the terminal sends its line endings as Enter once, and cannot end the paste early.
+- Searching the terminal jumps to the right line at any text size, finds text that wraps, and follows new output.
+- Saving a file on a server writes it beside the old one and swaps them, so a dropped connection never leaves an empty or half-written file; its owner and permissions stay.
+- Editing or replacing a file through a link keeps the permissions of the file behind it, and notices when someone else changed that file; a copy of a private folder on another server stays private, and the set-user, set-group and sticky bits stay.
+- Text that is not saved yet in the file editor is there again after the vault locks and opens, typing in it keeps the vault from locking, and closing the app asks about it first.
+- Saving a text file keeps the line ends of every line that did not change, also when a file mixes them.
+- A transfer resumed while the network is still down keeps what arrived and says what is wrong; Disconnect all no longer connects again on its own.
+- Pipes, sockets and devices are left out of folder transfers and never opened, so they no longer hang the connection.
+- A full disk on a server is reported as such and ends a folder upload there; a file that changes while it is copied is copied again; and a file that could only be written in place says so when it is only partly replaced.
+- File names in an old character set are explained, and no longer stop the rest of their folder from being deleted.
+- While a large file transfers, folders open soon, a terminal on the same connection answers at once, and other files keep moving, also on a slow connection; and folders of many small files transfer faster.
+- On Android, downloading a folder of many files no longer slows down with each file, its files are written several at a time, and replacing a file never loses the old one when the new one cannot take its name, nor a file that was moved away or put there by another app meanwhile.
+- Partial files of transfers are removed when the app closes, and those of downloads at the next start.
+- Deleting a large folder is many times faster, shows how far it is and can be stopped; so can a large file on its way to another program.
+- Scripts can be opened in a chosen editor from the files page, and more kinds of files that run something are never opened straight away.
+- Two downloads of the same name at once no longer share a temporary file.
+- On Android, a download goes straight into the chosen folder, so leaving the app while the system asked where to save it no longer loses the file.
+- Files dropped on a files tab no longer also reach the terminals in other tabs.
+- Files move over SFTP many times faster: the connection prefers encryption that is quick in the app.
+- A setting stored by another page or another device no longer shows as an unsaved change on an open settings page.
+- With a finger, the files table scrolls instead of dragging files.
+- A server that drops the connection the moment it opens is reported as a lost connection everywhere, and a jump host that does so is named.
+- While typing goes to all sessions, an accepted suggestion or a command from the history also reaches all of them, pasted text is wrapped the way each session needs, and pasting several lines asks first when any of the sessions would run them.
+- On Windows, local terminals with PowerShell 7 and WSL open a prompt instead of ending at once.
+- On Windows, a local terminal opens in a home folder whose name is not in English letters, opens without freezing the window for a second, and ends the programs started in it when it closes.
+- In the terminal, accented letters, vowel points, joined emoji, and direction marks take the width the shell gives them, so the cursor and the rest of the line stay in place.
+- On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
+- Pasting a very long line into the terminal no longer freezes the app.
+- Saved session logs no longer contain leftovers of colour codes.
+- Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
+- A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.
+- Logging out of a server that sends no exit status no longer counts as a dropped connection, and a server that ends every connection at once is given up on instead of being tried for ever.
+- A window or split resized while a terminal opens tells the server its new size.
+- Reconnecting an open serial port waits until the port is free.
+- The arrow keys work in programs that ask for their own form of them.
 - The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
 - The server answers a device with about 8 MiB of entries at a time, also when it refuses an upload. One device could make the server run out of memory.
 - Many sign-ins at the same time no longer run the server's container out of memory.
@@ -103,7 +270,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The admin panel in Hebrew shows dates and sizes in the right order.
 - Emptying a setting in the admin panel returns it to its default.
 - A password stored in the admin panel's settings, such as the mail password, can be removed, not only replaced; the activity log shows the removal without the value. One set in the server's environment no longer says it can be replaced in the panel.
-- Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.
@@ -123,6 +289,15 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Two-factor codes typed with non-ASCII digits are refused like any wrong code instead of failing with a server error.
 - Account changes sent at the same time on the sync server are handled one after the other: an approved device's claim token works once, two-factor sign-in is turned on, off, or reset once and always asked for once it is on, a sign-in or password change sees a change that finished first (a new password, a disabled, deleted, or recovered account, a revoked device), and a revoke waits for a change from that device that has started. A sign-in or administrator change that overlapped turning two-factor sign-in off or deleting the account gets its usual answer instead of a server error.
 - A new device that was approved but has not finished connecting no longer gets access through another sign-in with its id: it waits for approval again, as the security model says.
+- The Undo and Save buttons of messages could hardly be read in the dark theme.
+- Adding a host while the search had the keyboard typed the address into the search.
+- After a wrong master password, the next try can be typed at once; the unlock page has a button to show the password.
+- In a wide window or on a tablet, Back closes an open menu of the files page, or the panel beside the terminal, before it leaves; on a phone, it ends a selection of files without leaving them.
+- Signing in to an account from a device with another vault asks for the account's master password, and a refusal says that the two can differ.
+- Texts and error messages that were cut or broken inside a word on narrow phones.
+- A key made for a hardware security key says so on import.
+- A server that drops the connection while it opens is always reported as a dropped connection.
+- On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 
 ### Security
 

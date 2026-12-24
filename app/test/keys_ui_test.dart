@@ -34,15 +34,6 @@ class TempFiles implements LocalFiles {
 
   @override
   Future<String?> keep(File downloaded, String name) async => downloaded.path;
-
-  @override
-  bool get folders => false;
-
-  @override
-  Future<Directory> folderTarget(String name) async => Directory('${dir.path}/$name');
-
-  @override
-  Future<Directory?> pickFolderToUpload() async => null;
 }
 
 Future<void> waitFor(WidgetTester tester, bool Function() done) async {
@@ -65,7 +56,7 @@ void main() {
       await v.create(testSecret());
       return v;
     }))!;
-    final other = generateEd25519(vault.crypto.sodium, 'other');
+    final other = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'other');
     final files = TempFiles(dir);
     final exportPassphrase = testSecret();
 
@@ -133,9 +124,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('This certificate is for a different key.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('certificateText')), certificateFor(key.publicKey!));
+    final savedElsewhere = testSecret();
+    await tester.runAsync(
+      () => vault.put(KeyEntry.fromJson(key.id, {...key.dataJson(), 'passphrase': savedElsewhere})),
+    );
     await tester.tap(find.byKey(const ValueKey('saveCertificate')));
     await waitFor(tester, () => find.byKey(const ValueKey('saveCertificate')).evaluate().isEmpty);
     expect(vault.entry<KeyEntry>(key.id)!.certificate, isNotNull);
+    expect(vault.entry<KeyEntry>(key.id)!.passphrase, savedElsewhere);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('certificate-Laptop'))).data,
       'Certificate for \u2066deploy\u2069, no end date',

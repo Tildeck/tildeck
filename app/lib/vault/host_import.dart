@@ -1,118 +1,305 @@
+import 'package:dartssh2/dartssh2.dart' show OpenSSHKeyPair;
+
 import '../ssh/keys.dart';
-import '../ssh/ppk.dart';
-import '../ssh/ssh_config.dart';
+import '../ssh/known_hosts_file.dart';
+import '../ssh/private_keys.dart';
+import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
+import 'host_settings.dart';
+import 'imported_host.dart';
 import 'models.dart';
 import 'vault.dart';
 
-/// What an import added.
-class HostImportResult {
-  const HostImportResult({required this.hosts, required this.keys, required this.unreadableKeys});
+class ImportResult {
+  final hosts = <String>[];
+  final jumpHosts = <String>[];
+  final keys = <String>[];
+  final forwards = <String>[];
+  final proxies = <String>[];
+  var trustedServers = 0;
+  final alreadySaved = <String>[];
+  final unusable = <Unusable>[];
 
-  final int hosts;
-  final int keys;
-
-  /// Key files that could not be read, or need a passphrase: their hosts
-  /// were saved to sign in with a password, and the keys can be added on
-  /// the Keys page.
-  final List<String> unreadableKeys;
+  bool get addedNothing =>
+      hosts.isEmpty && jumpHosts.isEmpty && keys.isEmpty && forwards.isEmpty && trustedServers == 0;
 }
 
-/// The username ssh uses when the configuration names none: this
-/// computer's user.
-String sshDefaultUser(Map<String, String> environment) => environment['USER'] ?? environment['USERNAME'] ?? '';
+String _userOf(ImportedHost host, String defaultUser) => host.user ?? (host.telnet ? '' : defaultUser);
 
-/// Whether the vault already has [host]: the same address, port, and user.
-bool alreadySaved(Vault vault, SshConfigHost host, String defaultUser) => vault.hosts.any(
-  (h) =>
-      h.host == host.address &&
-      h.port == (host.port ?? (host.telnet ? 23 : 22)) &&
-      h.username == (host.user ?? (host.telnet ? '' : defaultUser)),
-);
+HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) {
+  final imported = withInheritedAddress(
+    vault,
+    HostEntry(
+      id: '',
+      name: host.alias,
+      host: host.address,
+      port: host.portOrUsual,
+      ownPort: host.port != null,
+      username: _userOf(host, defaultUser),
+      group: host.group,
+      protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
+    ),
+  );
+  return vault.hosts.where((saved) {
+    if (saved.protocol != imported.protocol || saved.host.toLowerCase() != imported.host.toLowerCase()) return false;
+    final h = withInheritedAddress(vault, saved);
+    return h.port == imported.port && h.username == imported.username;
+  }).firstOrNull;
+}
 
-/// Saves [chosen] as hosts. Their key files are read through [readFile]
-/// (null when missing) and added as keys, unless the vault has the same key
-/// already. A ProxyJump naming another imported host, or a saved one by
-/// name, becomes the host's jump host.
-Future<HostImportResult> importSshHosts(
+List<ServerKey> newServerKeys(Vault vault, ImportFound found) {
+  final file = found.knownHosts;
+  if (file == null) return const [];
+  final trusted = _trusted(vault);
+  return [
+    for (final key in file.keysFor(_servers(vault, found)))
+      if (!trusted.containsKey(key.server)) key,
+  ];
+}
+
+Map<ServerAddress, String> _trusted(Vault vault) => {
+  for (final k in vault.knownHosts) (host: k.host.toLowerCase(), port: k.port): k.fingerprint,
+};
+
+Iterable<ServerAddress> _servers(Vault vault, ImportFound found) => {
+  for (final h in found.hosts) (host: h.address, port: h.portOrUsual),
+  for (final h in vault.hosts) (host: h.host, port: portOf(vault, h)),
+};
+
+Future<ImportResult> importFound(
   Vault vault,
-  List<SshConfigHost> chosen, {
-  required Future<String?> Function(String path) readFile,
+  ImportFound found, {
+  required Set<String> hosts,
+  required Set<String> keys,
+  bool serverKeys = true,
+  bool passwords = false,
+  required Future<String?> Function(String path) readKeyFile,
   required String defaultUser,
 }) async {
-  final keyIds = <String, String?>{};
-  final unreadable = <String>[];
-  var keysAdded = 0;
-  for (final host in chosen) {
-    for (final path in host.identityFiles) {
-      if (keyIds.containsKey(path)) continue;
-      final name = path.split(RegExp(r'[\\/]')).last;
-      final file = await readFile(path);
-      // A PuTTY key (as PuTTY sessions name them) comes in as OpenSSH when it
-      // has no passphrase; one with a passphrase is added on the Keys page.
-      final text = file != null && looksLikePpk(file) ? _openPpk(file) : file;
-      final info = text == null ? null : readKey(text, comment: name);
-      if (text == null || info == null) {
-        keyIds[path] = null;
-        unreadable.add(path);
-        continue;
+  final import = _Import(vault, found, passwords: passwords, readKeyFile: readKeyFile, defaultUser: defaultUser);
+  for (final key in found.keys) {
+    if (keys.contains(key.name)) import.addKey(key.name, key.text);
+  }
+  final chosen = [
+    for (final host in found.hosts)
+      if (hosts.contains(host.alias)) host,
+  ];
+  await import.addHosts(chosen);
+  if (serverKeys) import.addServerKeys();
+  import.result.unusable.addAll(found.unusable);
+  await vault.putAll(import.entries);
+  return import.result;
+}
+
+class _Import {
+  _Import(this.vault, this.found, {required this.passwords, required this.readKeyFile, required this.defaultUser});
+
+  final Vault vault;
+  final ImportFound found;
+  final bool passwords;
+  final Future<String?> Function(String path) readKeyFile;
+  final String defaultUser;
+
+  final entries = <VaultEntry>[];
+  final result = ImportResult();
+  final _added = DateTime.now();
+  final _keyIds = <String, String?>{};
+  final _hostIds = <String, String>{};
+
+  late final _byAlias = {for (final host in found.hosts) host.alias: host};
+
+  Iterable<T> _all<T extends VaultEntry>(Iterable<T> saved) => saved.followedBy(entries.whereType<T>());
+
+  String? addKey(String name, String file) {
+    final OpenSSHKeyPair pair;
+    try {
+      pair = openPrivateKey(file);
+    } on PrivateKeyException {
+      result.unusable.add((name: name, issue: ImportIssue.keyUnreadable));
+      return null;
+    }
+    final info = KeyInfo.of(pair, comment: name);
+    final same = _all(vault.keys).where((k) => k.fingerprint == info.fingerprint).firstOrNull;
+    if (same != null) return same.id;
+    final entry = KeyEntry(
+      id: vault.newId(),
+      name: name,
+      privateKey: pair.toPem(),
+      keyType: info.type,
+      fingerprint: info.fingerprint,
+      publicKey: info.publicKey,
+    );
+    entries.add(entry);
+    result.keys.add(name);
+    return entry.id;
+  }
+
+  Future<String?> _keyIn(String path) async {
+    if (_keyIds.containsKey(path)) return _keyIds[path];
+    final text = await readKeyFile(path);
+    if (text == null) result.unusable.add((name: path, issue: ImportIssue.keyFileMissing));
+    return _keyIds[path] = text == null ? null : addKey(path.split(RegExp(r'[\\/]')).last, text);
+  }
+
+  Future<void> addHosts(List<ImportedHost> chosen) async {
+    for (final host in chosen) {
+      _hostIds[host.alias] = vault.newId();
+    }
+    for (final host in chosen) {
+      await _addHost(host);
+      result.hosts.add(host.alias);
+    }
+    for (final host in found.hosts) {
+      if (!_hostIds.containsKey(host.alias) && savedHostLike(vault, host, defaultUser) != null) {
+        result.alreadySaved.add(host.alias);
       }
-      final existing = vault.keys.where((k) => k.fingerprint == info.fingerprint).firstOrNull;
-      if (existing != null) {
-        keyIds[path] = existing.id;
-        continue;
-      }
-      final id = vault.newId();
-      await vault.put(
-        KeyEntry(
-          id: id,
-          name: name,
-          privateKey: text,
-          keyType: info.type,
-          fingerprint: info.fingerprint,
-          publicKey: info.publicKey,
-        ),
-      );
-      keyIds[path] = id;
-      keysAdded++;
     }
   }
 
-  final ids = {for (final host in chosen) host.alias: vault.newId()};
-  String? jumpFor(SshConfigHost host) {
-    final hop = host.proxyJump;
-    if (hop == null) return null;
-    // [user@]name[:port]: the name is an alias here, or a saved host's name.
-    final name = hop.replaceFirst(RegExp(r'^[^@]*@'), '').replaceFirst(RegExp(r':\d+$'), '');
-    return ids[name] ?? vault.hosts.where((h) => h.name == name || h.host == name).firstOrNull?.id;
-  }
-
-  for (final host in chosen) {
-    final keyId = host.identityFiles.map((p) => keyIds[p]).nonNulls.firstOrNull;
-    await vault.put(
+  Future<void> _addHost(ImportedHost host) async {
+    final id = _hostIds[host.alias]!;
+    String? keyId;
+    for (final path in host.identityFiles) {
+      final id = await _keyIn(path);
+      keyId ??= id;
+    }
+    final jumps = [for (final hop in host.jumps) await _jumpHost(hop)];
+    entries.add(
       HostEntry(
-        id: ids[host.alias]!,
+        id: id,
         name: host.alias,
         host: host.address,
-        port: host.port ?? (host.telnet ? 23 : 22),
-        // Telnet signs in inside the terminal: no user unless one was given.
-        username: host.user ?? (host.telnet ? '' : defaultUser),
+        port: host.portOrUsual,
+        ownPort: host.port != null,
+        username: _userOf(host, defaultUser),
         auth: keyId == null ? HostAuth.password : HostAuth.key,
+        password: passwords ? host.password : null,
         keyId: keyId,
-        jumpHostId: jumpFor(host),
+        jumpHostId: jumps.lastOrNull,
+        earlierJumpHostIds: jumps.isEmpty ? const [] : jumps.sublist(0, jumps.length - 1),
+        proxyId: _proxyId(host.proxy),
         group: host.group,
         tags: host.tags,
         protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
+        createdAt: _added,
       ),
     );
+    for (final forward in host.forwards) {
+      final name = '${host.alias}: ${forward.bindPort}';
+      entries.add(
+        PortForwardEntry(
+          id: vault.newId(),
+          name: name,
+          hostId: id,
+          kind: forward.kind,
+          bindHost: forward.bindHost,
+          bindPort: forward.bindPort,
+          destHost: forward.destHost,
+          destPort: forward.destPort,
+        ),
+      );
+      result.forwards.add(name);
+    }
   }
-  return HostImportResult(hosts: chosen.length, keys: keysAdded, unreadableKeys: unreadable);
-}
 
-String? _openPpk(String text) {
-  try {
-    return ppkToOpenSsh(text);
-  } on PpkException {
-    return null;
+  static final _hop = RegExp(r'^(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+)|(.+?))(?::(\d+))?$');
+
+  Future<String> _jumpHost(String hop) async {
+    final written = _byAlias.containsKey(hop) ? null : _hop.firstMatch(hop.replaceFirst('ssh://', ''));
+    final user = written?[1];
+    final name = written?[2] ?? written?[3] ?? written?[4] ?? hop;
+    final port = int.tryParse(written?[5] ?? '');
+    final known = _byAlias[name];
+    final described = ImportedHost(
+      alias: name,
+      hostName: known?.address ?? name,
+      user: user ?? known?.user,
+      port: port ?? known?.port,
+      password: known?.password,
+      identityFiles: known?.identityFiles ?? const [],
+      jumps: known?.jumps ?? const [],
+      proxy: known?.proxy,
+      group: known?.group ?? '',
+    );
+    final sameAsKnown =
+        known != null &&
+        known.portOrUsual == described.portOrUsual &&
+        _userOf(known, defaultUser) == _userOf(described, defaultUser);
+    if (sameAsKnown) {
+      if (_hostIds[name] case final id?) return id;
+    }
+    final saved =
+        savedHostLike(vault, described, defaultUser) ??
+        vault.hosts
+            .where((h) => known == null && h.isSsh && h.name == name)
+            .map((h) => withInheritedAddress(vault, h))
+            .where((h) => (user == null || h.username == user) && (port == null || h.port == port))
+            .firstOrNull;
+    if (saved != null) return saved.id;
+    final alias = sameAsKnown ? name : hop;
+    if (_hostIds[alias] case final id?) return id;
+    final id = _hostIds[alias] = vault.newId();
+    await _addHost(
+      ImportedHost(
+        alias: alias,
+        hostName: described.address,
+        user: described.user,
+        port: described.port,
+        password: described.password,
+        identityFiles: described.identityFiles,
+        jumps: described.jumps,
+        proxy: described.proxy,
+        group: described.group,
+      ),
+    );
+    result.jumpHosts.add(alias);
+    return id;
+  }
+
+  String? _proxyId(ProxyConfig? proxy) {
+    if (proxy == null) return null;
+    bool same(ProxyEntry p) =>
+        p.kind == proxy.kind && p.host == proxy.host && p.port == proxy.port && p.username == proxy.username;
+    final existing = _all(vault.proxies).where(same).firstOrNull;
+    if (existing != null) return existing.id;
+    final entry = ProxyEntry(
+      id: vault.newId(),
+      name: '${proxy.host}:${proxy.port}',
+      kind: proxy.kind,
+      host: proxy.host,
+      port: proxy.port,
+      username: proxy.username,
+      password: passwords ? proxy.password : null,
+    );
+    entries.add(entry);
+    result.proxies.add(entry.name);
+    return entry.id;
+  }
+
+  void addServerKeys() {
+    final file = found.knownHosts;
+    if (file == null) return;
+    final trusted = _trusted(vault);
+    final servers = _servers(vault, found);
+    for (final key in file.keysFor(servers)) {
+      final known = trusted[key.server];
+      final server = key.server.port == 22 ? key.server.host : '${key.server.host}:${key.server.port}';
+      if (known == null) {
+        entries.add(
+          KnownHostEntry(
+            id: vault.newId(),
+            host: key.server.host,
+            port: key.server.port,
+            keyType: key.type,
+            fingerprint: key.fingerprint,
+          ),
+        );
+        result.trustedServers++;
+      } else if (known != key.fingerprint) {
+        result.unusable.add((name: server, issue: ImportIssue.otherKeyTrusted));
+      }
+    }
+    final hidden = file.unrecognizedFor(servers);
+    if (hidden > 0) result.unusable.add((name: 'known_hosts ($hidden)', issue: ImportIssue.hiddenServerNames));
   }
 }

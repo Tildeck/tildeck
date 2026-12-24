@@ -2,9 +2,9 @@
 
 A free, open source SSH client for Windows and Android with end-to-end encrypted sync through a self-hosted server.
 
-**Status: early foundation work.** The sync server, admin panel, and client app exist as foundation shells. Nothing in this repository can be installed or used yet.
+**Status: before the first release.** The Windows and Android clients, the sync server, and the admin panel work and are being tested. No installer, APK, or server image is published yet.
 
-The plan, its decisions, and its open blockers are in [docs/project-foundation.md](docs/project-foundation.md).
+The plan and its open blockers are in [docs/project-foundation.md](docs/project-foundation.md), and the decisions in [docs/decisions.md](docs/decisions.md).
 
 To run your own sync server, follow [docs/deployment.md](docs/deployment.md).
 

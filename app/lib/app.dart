@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,12 +7,17 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'cloud/cloud_refresher.dart';
+import 'files/transfers.dart';
+import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
 import 'platform/biometric.dart';
+import 'platform/open_link.dart';
 import 'platform/window_security.dart';
 import 'server_check.dart';
 import 'settings/device_settings.dart';
 import 'ssh/known_hosts.dart';
+import 'ssh/quick_target.dart';
 import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
 import 'sync/sync_engine.dart';
@@ -19,7 +25,9 @@ import 'sync/sync_server.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
+import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
+import 'updates.dart';
 import 'vault/biometric_unlock.dart';
 import 'vault/password_rules.dart';
 import 'vault/vault.dart';
@@ -41,6 +49,7 @@ class TildeckApp extends StatefulWidget {
     this.initialThemeMode = ThemeMode.system,
     this.settings,
     this.biometricPlatform,
+    this.updates,
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -72,11 +81,16 @@ class TildeckApp extends StatefulWidget {
   /// [vault] (a test), which then has none.
   final BiometricPlatform? biometricPlatform;
 
+  final UpdateChecker? updates;
+
   @override
   State<TildeckApp> createState() => _TildeckAppState();
 }
 
-class _TildeckAppState extends State<TildeckApp> {
+class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  late UpdateChecker? _updates = widget.updates;
+  final _openedLink = ValueNotifier(QuickTarget.parse(PlatformDispatcher.instance.defaultRouteName));
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -105,6 +119,9 @@ class _TildeckAppState extends State<TildeckApp> {
     _vault,
     widget.biometricPlatform ?? (widget.vault == null ? BiometricPlatform.device : null),
   );
+  late final UnfinishedDownloads? _unfinished = widget.vault == null
+      ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
+      : null;
   late final VaultKnownHosts _knownHosts = VaultKnownHosts(_vault);
   late final SshConnector _connector = widget.connector ?? SshConnector(knownHosts: _knownHosts);
   late final Future<CommonPasswords> _commonPasswords = widget.commonPasswords != null
@@ -116,10 +133,57 @@ class _TildeckAppState extends State<TildeckApp> {
   void initState() {
     super.initState();
     _engine; // Syncs from the first unlock on.
+    CloudRefresher.of(_vault).pullFirst = () async {
+      await _engine.sync();
+      return _engine.problem == null;
+    };
     if (_vault.status == VaultStatus.loading) _vault.load();
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);
-    _settings.load();
+    WidgetsBinding.instance.addObserver(this);
+    _startUpdates();
+    _unfinished?.start().ignore();
+  }
+
+  Future<void> _startUpdates() async {
+    await _settings.load();
+    if (_updates == null && widget.vault == null) {
+      final version = await UpdateChecker.versionOf(rootBundle);
+      if (!mounted) return;
+      setState(() => _updates = UpdateChecker(version: version, resolveFile: () => _supportFile('updates.json')));
+    }
+    await _checkForUpdate();
+  }
+
+  Future<void> _checkForUpdate() async {
+    final updates = _updates;
+    if (updates == null || !(_settings.value.checkUpdates ?? updates.isRelease)) return;
+    if (!await updates.checkIfDue() || !mounted) return;
+    final messenger = _messenger.currentState;
+    final context = _messenger.currentContext;
+    if (messenger == null || context == null || !context.mounted) return;
+    final t = AppLocalizations.of(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(t.updatesAvailable(updates.available!)),
+        duration: const Duration(seconds: 10),
+        persist: false,
+        action: SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage)),
+      ),
+    );
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation route) async {
+    final target = QuickTarget.parse('${route.uri}');
+    if (target != null) _openedLink.value = target;
+    return target != null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _engine.active = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) _checkForUpdate();
   }
 
   /// Applies what the app itself does with this device's settings.
@@ -130,15 +194,23 @@ class _TildeckAppState extends State<TildeckApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
     _engine.dispose();
+    _unfinished?.dispose();
+    _openedLink.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }
 
   /// Host keys trusted before the vault existed move into it once.
   void _onVault() {
+    if (_vault.status == VaultStatus.locked) {
+      _messenger.currentState
+        ?..clearSnackBars()
+        ..removeCurrentSnackBar();
+    }
     if (_vault.status != VaultStatus.unlocked || _importedLegacyKnownHosts || widget.vault != null) return;
     _importedLegacyKnownHosts = true;
     _supportFile('known_hosts.json').then(_knownHosts.importLegacyFile);
@@ -147,6 +219,11 @@ class _TildeckAppState extends State<TildeckApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scaffoldMessengerKey: _messenger,
+      builder: (context, child) => StatusBarStyle(
+        over: context.colors.page,
+        child: UpdateScope(updates: _updates, child: child!),
+      ),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light, palette: _settings.value.palette),
@@ -181,6 +258,7 @@ class _TildeckAppState extends State<TildeckApp> {
                 showKeyBar: widget.showKeyBar ?? Platform.isAndroid,
                 settings: _settings,
                 biometrics: _biometrics,
+                openedLink: _openedLink,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
                     locale: () => current.languageCode == 'he' ? const Locale('en') : const Locale('he'),

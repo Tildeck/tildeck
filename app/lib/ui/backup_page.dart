@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -8,6 +9,17 @@ import '../theme.dart';
 import '../vault/backup.dart';
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart';
+
+String backupProblemText(AppLocalizations t, BackupProblem problem) => switch (problem) {
+  BackupProblem.notABackup => t.backupNotABackup,
+  BackupProblem.newerVersion => t.backupNewer,
+  BackupProblem.wrongPassword => t.backupWrongPassword,
+};
+
+Future<String> readPickedText(PickedFile file) async {
+  final bytes = await file.read().fold(BytesBuilder(copy: false), (all, chunk) => all..add(chunk));
+  return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+}
 
 /// Saving the vault to an encrypted file, and adding a backup's entries to
 /// it: no sync server needed.
@@ -59,8 +71,7 @@ class _BackupPanelState extends State<BackupPanel> {
     final t = AppLocalizations.of(context);
     final picked = await widget.files.pickToUpload();
     if (picked.isEmpty || !mounted) return;
-    final bytes = await picked.first.read().fold<List<int>>([], (all, chunk) => all..addAll(chunk));
-    final text = utf8.decode(bytes, allowMalformed: true);
+    final text = await readPickedText(picked.first);
     if (!mounted) return;
     final password = await _askPassword(t.backupImportPasswordTitle, t.backupImportPasswordBody);
     if (password == null || !mounted) return;
@@ -74,13 +85,7 @@ class _BackupPanelState extends State<BackupPanel> {
       if (mounted) _message(t.backupImported(result.added, result.kept));
     } on BackupException catch (e) {
       if (mounted) {
-        setState(
-          () => _error = switch (e.problem) {
-            BackupProblem.notABackup => t.backupNotABackup,
-            BackupProblem.newerVersion => t.backupNewer,
-            BackupProblem.wrongPassword => t.backupWrongPassword,
-          },
-        );
+        setState(() => _error = backupProblemText(t, e.problem));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

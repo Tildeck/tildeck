@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:xterm/src/ui/controller.dart';
 import 'package:xterm/src/ui/cursor_type.dart';
 import 'package:xterm/src/ui/custom_text_edit.dart';
 import 'package:xterm/src/ui/gesture/gesture_handler.dart';
+import 'package:xterm/src/ui/gesture/touch_gestures.dart';
 import 'package:xterm/src/ui/input_map.dart';
 import 'package:xterm/src/ui/keyboard_listener.dart';
 import 'package:xterm/src/ui/keyboard_visibility.dart';
@@ -49,6 +51,10 @@ class TerminalView extends StatefulWidget {
     this.readOnly = false,
     this.hardwareKeyboardOnly = false,
     this.simulateScroll = true,
+    this.isLink,
+    this.onLinkOpen,
+    this.onZoomWheel,
+    this.touch = const TerminalTouchGestures(),
   });
 
   /// The underlying terminal that this widget renders.
@@ -142,6 +148,17 @@ class TerminalView extends StatefulWidget {
   /// emulators. True by default.
   final bool simulateScroll;
 
+  /// Whether the text at a cell is a link: a click with Ctrl, or a tap, opens
+  /// it with [onLinkOpen].
+  final bool Function(CellOffset cell)? isLink;
+
+  final void Function(CellOffset cell)? onLinkOpen;
+
+  /// Told 1 or -1 when the wheel turns with Ctrl held.
+  final void Function(int direction)? onZoomWheel;
+
+  final TerminalTouchGestures touch;
+
   @override
   State<TerminalView> createState() => TerminalViewState();
 }
@@ -222,21 +239,27 @@ class TerminalViewState extends State<TerminalView> {
       key: _scrollableKey,
       controller: _scrollController,
       viewportBuilder: (context, offset) {
-        return _TerminalView(
-          key: _viewportKey,
+        return TerminalWheelHandler(
           terminal: widget.terminal,
-          controller: _controller,
-          offset: offset,
-          padding: MediaQuery.of(context).padding,
-          autoResize: widget.autoResize,
-          textStyle: widget.textStyle,
-          textScaler: widget.textScaler ?? MediaQuery.textScalerOf(context),
-          theme: widget.theme,
-          focusNode: _focusNode,
-          cursorType: widget.cursorType,
-          alwaysShowCursor: widget.alwaysShowCursor,
-          onEditableRect: _onEditableRect,
-          composingText: _composingText,
+          simulateScroll: widget.simulateScroll,
+          getCellOffset: (offset) => renderTerminal.getCellOffset(offset),
+          onZoom: widget.onZoomWheel,
+          child: _TerminalView(
+            key: _viewportKey,
+            terminal: widget.terminal,
+            controller: _controller,
+            offset: offset,
+            padding: MediaQuery.of(context).padding,
+            autoResize: widget.autoResize,
+            textStyle: widget.textStyle,
+            textScaler: widget.textScaler ?? MediaQuery.textScalerOf(context),
+            theme: widget.theme,
+            focusNode: _focusNode,
+            cursorType: widget.cursorType,
+            alwaysShowCursor: widget.alwaysShowCursor,
+            onEditableRect: _onEditableRect,
+            composingText: _composingText,
+          ),
         );
       },
     );
@@ -300,7 +323,9 @@ class TerminalViewState extends State<TerminalView> {
       terminalView: this,
       terminalController: _controller,
       onTapUp: _onTapUp,
-      onTapDown: _onTapDown,
+      isLink: widget.isLink,
+      onLinkOpen: widget.onLinkOpen,
+      touch: widget.touch,
       onSecondaryTapDown:
           widget.onSecondaryTapDown != null ? _onSecondaryTapDown : null,
       onSecondaryTapUp:
@@ -345,7 +370,14 @@ class TerminalViewState extends State<TerminalView> {
     widget.onTapUp?.call(details, offset);
   }
 
-  void _onTapDown(_) {
+  void scrollBy(double pixels) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    position.jumpTo((position.pixels + pixels)
+        .clamp(position.minScrollExtent, position.maxScrollExtent));
+  }
+
+  void focusOrClearSelection() {
     if (_controller.selection != null) {
       _controller.clearSelection();
     } else {
@@ -372,6 +404,7 @@ class TerminalViewState extends State<TerminalView> {
   }
 
   void _onInsert(String text) {
+    if (text.isEmpty) return;
     final key = charToTerminalKey(text.trim());
 
     // On mobile platforms there is no guarantee that virtual keyboard will
@@ -416,6 +449,8 @@ class TerminalViewState extends State<TerminalView> {
       return KeyEventResult.ignored;
     }
 
+    if (_isAltGrCharacter(event)) return KeyEventResult.ignored;
+
     final handled = widget.terminal.keyInput(
       key,
       ctrl: HardwareKeyboard.instance.isControlPressed,
@@ -425,9 +460,35 @@ class TerminalViewState extends State<TerminalView> {
 
     if (handled) {
       _scrollToBottom();
+    } else if (_isMetaCharacter(event)) {
+      widget.terminal.textInput('\x1b${event.character}');
+      _scrollToBottom();
+      return KeyEventResult.handled;
     }
 
     return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  bool _isAltGrCharacter(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final character = event.character;
+    return defaultTargetPlatform == TargetPlatform.android &&
+        keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight) &&
+        !keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altLeft) &&
+        !keyboard.isControlPressed &&
+        character != null &&
+        character.runes.length == 1 &&
+        character.runes.first > 0x20 &&
+        character.toLowerCase() != event.logicalKey.keyLabel.toLowerCase();
+  }
+
+  bool _isMetaCharacter(KeyEvent event) {
+    final character = event.character;
+    return HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        character != null &&
+        character.length == 1 &&
+        character.codeUnitAt(0) > 0x20;
   }
 
   void _onKeyboardShow() {

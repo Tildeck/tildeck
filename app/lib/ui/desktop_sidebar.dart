@@ -4,12 +4,13 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../logo.dart';
 
-/// From this window width, the app lays out as a desktop app: a sidebar,
-/// with each section in place instead of one page over another. A wide
-/// tablet gets it too; a narrow window gets the phone layout.
 const desktopMinWidth = 900.0;
+const _tallerThanPhoneOnItsSide = 480.0;
 
-bool isDesktopLayout(BuildContext context) => MediaQuery.sizeOf(context).width >= desktopMinWidth;
+bool isDesktopLayout(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width >= desktopMinWidth && size.height >= _tallerThanPhoneOnItsSide;
+}
 
 /// Every section's bar in the desktop layout looks like one header: a
 /// large title on the page, actions at the end, no shade.
@@ -35,7 +36,7 @@ Widget deskSectionTheme(BuildContext context, Widget child) {
 }
 
 /// The sections of the desktop layout's sidebar.
-enum DeskSection { hosts, keys, identities, knownHosts, forwards, snippets, history, settings }
+enum DeskSection { hosts, keys, identities, knownHosts, forwards, snippets, history, settings, connections }
 
 /// The desktop layout's navigation: the vault's sections, then the app's
 /// own settings and the lock.
@@ -226,42 +227,52 @@ class ShortcutsList extends StatelessWidget {
       ('Ctrl+Shift+W', t.shortcutCloseTab),
       ('Ctrl+Tab', t.shortcutNextTab),
       ('Ctrl+Shift+Tab', t.shortcutPreviousTab),
+      ('Ctrl+Alt+1 ... 9', t.shortcutGoToTab),
       ('Ctrl+Shift+L', t.lockNow),
       ('Ctrl+Shift+C', t.shortcutCopy),
       ('Ctrl+Shift+V', t.shortcutPaste),
       ('Ctrl+Shift+F', t.shortcutFind),
+      ('Ctrl+Shift+S', t.shortcutSidePanel),
+      ('Ctrl+Shift+K', t.clearTerminal),
       ('Ctrl+ +  /  Ctrl+ -', t.shortcutFontSize),
+      ('Ctrl+0', t.resetTextSize),
+      ('Shift+PgUp  /  Shift+PgDn', t.shortcutScroll),
+      ('\u2192', t.shortcutSuggestion),
+      ('Shift+\u2191  /  Shift+\u2193', t.shortcutMarkSuggestion),
+      (t.ctrlClick, t.openLink),
       ('Ctrl+Shift+P', t.paletteTitle),
       ('Ctrl+/', t.keyboardShortcuts),
     ];
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (keys, what) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                children: [
-                  Expanded(child: Text(what)),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: c.page,
-                      border: Border.all(color: c.line),
-                      borderRadius: BorderRadius.circular(6),
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (keys, what) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(what)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: c.page,
+                        border: Border.all(color: c.line),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        keys,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12.5),
+                      ),
                     ),
-                    child: Text(
-                      keys,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12.5),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

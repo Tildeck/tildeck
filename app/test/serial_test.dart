@@ -146,13 +146,16 @@ void main() {
 
     await tester.enterText(find.byKey(const ValueKey('hostName')), 'Switch');
     await tester.enterText(find.byKey(const ValueKey('hostGroup')), 'Lab');
+    await tester.ensureVisible(find.text('Protocol'));
+    await tester.tap(find.text('Protocol'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Serial'));
     await tester.pumpAndSettle();
     expect(find.text('Serial port'), findsOneWidget);
     expect(find.text('Baud rate'), findsOneWidget);
     final port = tester.widget<TextFormField>(find.byKey(const ValueKey('port')));
     expect(port.controller!.text, '115200', reason: 'the default port moves to the usual baud rate');
-    for (final key in ['username', 'hostIdentity', 'jumpHost', 'agentForwarding', 'hostEnv', 'startupSnippet']) {
+    for (final key in ['username', 'password', 'hostIdentity', 'part-route']) {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
     }
     expect(find.byKey(const ValueKey('serialPorts')), findsOneWidget);

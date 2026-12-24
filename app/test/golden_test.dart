@@ -16,7 +16,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/app.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/local/local_browser.dart';
+import 'package:tildeck/files/line_ends.dart';
+import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/vault/password_rules.dart';
@@ -39,6 +40,7 @@ import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/history_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/ui/key_bar_editor.dart';
 import 'package:tildeck/ui/keys_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/host_key_dialog.dart';
@@ -54,7 +56,9 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_certificates.dart';
+import 'fake_files.dart';
 import 'fake_sync_server.dart';
+import 'shell_harness.dart';
 import 'test_secrets.dart';
 
 Future<void> loadFonts() async {
@@ -72,6 +76,7 @@ Future<void> loadFonts() async {
   await load('JetBrainsMono', [
     for (final w in ['Regular', 'Bold']) 'assets/fonts/jetbrains-mono/JetBrainsMono-$w.ttf',
   ]);
+  await load('SymbolsNerdFontMono', ['assets/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf']);
 
   // Material icons ship with the SDK; tests otherwise draw them as boxes.
   final sdk =
@@ -208,79 +213,51 @@ Widget app(Vault vault, String locale, ThemeMode mode) => TildeckApp(
   initialThemeMode: mode,
 );
 
-/// This computer's side, fixed for the images.
-class SampleLocal extends LocalBrowser {
-  SampleLocal() : super(home: r'C:\Users\shlomi\Projects');
+FakeLocalStore sampleComputer() => FakeLocalStore()
+  ..homeFolder = '/home/shlomi/Projects'
+  ..addFolder('/home/shlomi/Projects/site')
+  ..addFile('/home/shlomi/Projects/nginx.conf', '', size: 2210);
 
-  @override
-  Future<void> start() async {
-    path = r'C:\Users\shlomi\Projects';
-    final at = DateTime(2026, 9, 29, 9, 30);
-    entries = [
-      RemoteEntry(name: 'site', path: r'C:\Users\shlomi\Projects\site', isDirectory: true, isLink: false, modified: at),
-      RemoteEntry(
-        name: 'nginx.conf',
-        path: r'C:\Users\shlomi\Projects\nginx.conf',
-        isDirectory: false,
-        isLink: false,
-        size: 2210,
-        modified: at,
-      ),
-    ];
-    notifyListeners();
-  }
+FakeServerBrowser sampleFiles() => FakeServerBrowser(
+  FakeServer()
+    ..homeFolder = '/home/deploy/releases'
+    ..free = (free: 48318382080, total: 107374182400)
+    ..addFolder('/home/deploy/releases/current', link: true)
+    ..addFolder('/home/deploy/releases/v1.4.2')
+    ..addFile('/home/deploy/releases/deploy.log', '', size: 48213)
+    ..addFile('/home/deploy/releases/app-v1.4.2.tar.gz', '', size: 18874368),
+);
+
+TransferCenter sampleTransfers() {
+  final here = sampleComputer();
+  final server = FakeServer();
+  Transfer sample(String name, TransferDirection direction, int size, String into) => Transfer(
+    name: name,
+    direction: direction,
+    from: direction == TransferDirection.upload ? here : server,
+    to: direction == TransferDirection.upload ? server : here,
+    folder: '/',
+    entry: RemoteEntry(name: name, path: '/$name', isDirectory: false, isLink: false, size: size),
+    toLabel: into,
+    total: size,
+  );
+  return TransferCenter()
+    ..transfers.addAll([
+      sample('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000, 'deploy@prod-web-01.example.com')
+        ..show(state: TransferState.running, done: 13000000),
+      sample('deploy.log', TransferDirection.download, 48213, '/home/shlomi/Downloads')
+        ..show(state: TransferState.done, done: 48213),
+    ]);
 }
 
-/// A folder as it looks mid-work, without a server.
-class SampleBrowser extends FileBrowser {
-  SampleBrowser() : super(() => throw UnimplementedError());
-
-  @override
-  Future<void> start() async {
-    path = '/home/deploy/releases';
-    final at = DateTime(2026, 9, 30, 14, 5);
-    entries = [
-      RemoteEntry(
-        name: 'current',
-        path: '/home/deploy/releases/current',
-        isDirectory: true,
-        isLink: true,
-        modified: at,
-      ),
-      RemoteEntry(name: 'v1.4.2', path: '/home/deploy/releases/v1.4.2', isDirectory: true, isLink: false, modified: at),
-      RemoteEntry(
-        name: 'deploy.log',
-        path: '/home/deploy/releases/deploy.log',
-        isDirectory: false,
-        isLink: false,
-        size: 48213,
-        modified: at,
-        permissions: 0x1a4,
-      ),
-      RemoteEntry(
-        name: 'app-v1.4.2.tar.gz',
-        path: '/home/deploy/releases/app-v1.4.2.tar.gz',
-        isDirectory: false,
-        isLink: false,
-        size: 18874368,
-        modified: at,
-        permissions: 0x1ed,
-      ),
-    ];
-    transfers
-      ..add(
-        Transfer('app-v1.4.3.tar.gz', TransferDirection.upload, 20000000)
-          ..done = 13000000
-          ..state = TransferState.running,
-      )
-      ..add(
-        Transfer('deploy.log', TransferDirection.download, 48213)
-          ..done = 48213
-          ..state = TransferState.done,
-      );
-    notifyListeners();
-  }
-}
+Widget samplePage({required bool phone}) => FilesPage(
+  browser: sampleFiles(),
+  title: 'deploy@prod-web-01.example.com',
+  settings: DeviceSettingsStore(),
+  platform: FakeFilesPlatform(phone: phone),
+  center: sampleTransfers(),
+  localBrowser: phone ? null : FakeLocalBrowser(sampleComputer()),
+);
 
 /// Sync for [vault] against an in-memory server; syncing only on request.
 SyncServices syncServices(Vault vault, FakeSyncServer server) {
@@ -328,7 +305,16 @@ void main() {
 
       testWidgets('quick connect form $locale ${mode.name}', (tester) async {
         phone(tester);
-        await tester.pumpWidget(screen(locale, mode, Scaffold(body: ConnectForm(onConnect: (_) {}))));
+        final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+        await tester.pumpWidget(
+          screen(
+            locale,
+            mode,
+            Scaffold(
+              body: ConnectForm(vault: vault, onConnect: (_) {}),
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const ValueKey('host')), sampleTarget.host);
         await tester.enterText(find.byKey(const ValueKey('username')), sampleTarget.username);
@@ -348,6 +334,8 @@ void main() {
   }
 
   for (final (locale, mode, name) in [
+    ('en', ThemeMode.light, 'welcome'),
+    ('he', ThemeMode.dark, 'welcome'),
     ('en', ThemeMode.light, 'create'),
     ('he', ThemeMode.dark, 'create'),
     ('en', ThemeMode.dark, 'unlock'),
@@ -366,6 +354,10 @@ void main() {
       }))!;
       await tester.pumpWidget(app(vault, locale, mode));
       await settle(tester);
+      if (name == 'create') {
+        await tester.tap(find.byKey(const ValueKey('startHere')));
+        await tester.pumpAndSettle();
+      }
       await expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/${name}_vault_${locale}_${mode.name}.png'));
     });
   }
@@ -388,6 +380,31 @@ void main() {
       // The terminal is LTR even inside a Hebrew interface.
       expect(Directionality.of(tester.element(find.byType(TerminalView))), TextDirection.ltr);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/terminal_${locale}_${mode.name}.png'));
+    });
+
+    testWidgets('keypad and key bar editor $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final session = sampleSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        screen(
+          locale,
+          mode,
+          Scaffold(
+            body: TerminalPanel(session: session, showKeyBar: true, onReconnect: () {}),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('keypadToggle')));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/keypad_${locale}_${mode.name}.png'));
+
+      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+      final draft = SettingsDraft(vault, DeviceSettingsStore());
+      addTearDown(draft.dispose);
+      await tester.pumpWidget(screen(locale, mode, KeyBarEditorPage(draft: draft)));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/key_bar_${locale}_${mode.name}.png'));
     });
 
     testWidgets('changed host key $locale ${mode.name}', (tester) async {
@@ -441,7 +458,7 @@ void main() {
           Scaffold(
             body: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}),
+              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}, onBack: () {}),
             ),
           ),
         ),
@@ -509,23 +526,15 @@ void main() {
 
     testWidgets('files $locale ${mode.name}', (tester) async {
       phone(tester);
-      await tester.pumpWidget(
-        screen(locale, mode, FilesPage(browser: SampleBrowser(), title: 'deploy@prod-web-01.example.com')),
-      );
+      await tester.pumpWidget(screen(locale, mode, samplePage(phone: true)));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/files_${locale}_${mode.name}.png'));
     });
 
     testWidgets('desktop files $locale ${mode.name}', (tester) async {
       desktop(tester);
-      await tester.pumpWidget(
-        screen(
-          locale,
-          mode,
-          FilesPage(browser: SampleBrowser(), title: 'deploy@prod-web-01.example.com', localBrowser: SampleLocal()),
-        ),
-      );
+      await tester.pumpWidget(screen(locale, mode, samplePage(phone: false)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('row-app-v1.4.2.tar.gz')));
@@ -599,14 +608,15 @@ void main() {
         text:
             'server {\n    listen 80;\n    server_name app.example.com;\n\n    location / {\n'
             '        proxy_pass http://127.0.0.1:3000;\n    }\n}\n',
-        modified: 1,
-        size: 1,
-        crlf: false,
+        lineEnds: LineEnds.of(''),
       );
-      await tester.pumpWidget(screen(locale, mode, FileEditorPage(browser: SampleBrowser(), file: file)));
+      await tester.pumpWidget(screen(locale, mode, FileEditorPage(browser: sampleFiles(), file: file)));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const ValueKey('editorText')), '${file.text}# edited\n');
-      await tester.pumpAndSettle();
+      tester.state<FileEditorPageState>(find.byType(FileEditorPage)).text.text = '${file.text}# edited\n';
+      for (var i = 0; i < 4; i++) {
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/file_editor_${locale}_${mode.name}.png'));
     });
 
@@ -641,7 +651,7 @@ void main() {
       await tester.pumpWidget(app(vault, locale, mode));
       await settle(tester);
       expect(find.byKey(const ValueKey('nav-hosts')), findsOneWidget, reason: 'the sidebar');
-      expect(find.byKey(const ValueKey('hostsTab')), findsNothing, reason: 'the sidebar takes its place');
+      expect(find.byKey(const ValueKey('placeHosts')), findsNothing, reason: 'the sidebar takes its place');
       await expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/desktop_hosts_${locale}_${mode.name}.png'));
 
       // A host opens for editing in a panel beside the grid.
@@ -862,6 +872,7 @@ void main() {
           address: 'https://sync.example.com',
           email: 'shlomi@example.com',
           password: password,
+          recoveryKey: await first.accounts.newRecoveryKey(password),
           locale: 'en',
           deviceName: 'Office PC',
         );
@@ -929,7 +940,10 @@ void main() {
       addTearDown(manager.dispose);
       // A rule whose host could not be reached shows why.
       await tester.runAsync(
-        () => manager.start(vault.forwards.firstWhere((r) => r.id == 'f2'), () => throw const SocketException('down')),
+        () => manager.start(
+          vault.forwards.firstWhere((r) => r.id == 'f2'),
+          ({required attended}) => throw const SocketException('down'),
+        ),
       );
       await tester.pumpWidget(
         screen(
@@ -1044,6 +1058,49 @@ void main() {
         find.byType(TildeckApp),
         matchesGoldenFile('goldens/desktop_sessions_${locale}_${mode.name}.png'),
       );
+    });
+  }
+
+  for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
+    testWidgets('open sessions on a phone $locale ${mode.name}', (tester) async {
+      HostEntry device(String id, String name, HostTint? tint) => HostEntry(
+        id: id,
+        name: name,
+        host: '$id.example.com',
+        port: 23,
+        username: '',
+        protocol: ConnectionProtocol.telnet,
+        tint: tint,
+      );
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        locale: locale,
+        mode: mode,
+        keyBar: true,
+        hosts: [
+          device('core', 'Core switch, second floor', HostTint.amber),
+          device('edge', 'Edge router', null),
+          device('lab', 'Lab switch', HostTint.pink),
+        ],
+      );
+      for (final id in ['core', 'edge', 'lab']) {
+        await shell.tap('host-$id');
+        shell.connector.last('$id.example.com').send('Welcome to $id\r\n$id> ');
+        await shell.settle();
+        if (id != 'lab') await shell.tap('sessionBack');
+      }
+      shell.connector.last('core.example.com').send('\r\nPassword: ');
+      shell.connector.last('edge.example.com').send('show version\r\n');
+      shell.connector.last('lab.example.com').hangUp();
+      await shell.settle(30);
+      Future<void> look(String name) async =>
+          expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/phone_${name}_${locale}_${mode.name}.png'));
+      await look('session');
+      await shell.tap('sessionBack');
+      await shell.tap('placeConnections');
+      await shell.settle(30);
+      await look('connections');
     });
   }
 }

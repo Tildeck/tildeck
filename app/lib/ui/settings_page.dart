@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
@@ -8,21 +8,33 @@ import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_log.dart';
+import '../terminal/key_bar_layout.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
+import '../updates.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/command_store.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import 'about_settings.dart';
 import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
+import 'choice_card.dart';
+import 'choice_field.dart';
+import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
+import 'erase_vault_page.dart';
+import 'file_settings.dart';
+import 'key_bar_editor.dart';
 import 'password_pages.dart';
+import 'terminal_appearance.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
-enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts }
+enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -39,9 +51,11 @@ class SettingsPage extends StatefulWidget {
     this.initial = SettingsCategory.general,
     this.mobileOptions,
     this.biometrics,
+    this.commands,
   });
 
   final Vault vault;
+  final CommandStore? commands;
   final DeviceSettingsStore settings;
   final SyncServices sync;
   final SettingsCategory initial;
@@ -72,22 +86,42 @@ class _SettingsPageState extends State<SettingsPage> {
   String _title(AppLocalizations t, SettingsCategory c) => switch (c) {
     SettingsCategory.general => t.settingsGeneral,
     SettingsCategory.terminal => t.settingsTerminal,
+    SettingsCategory.files => t.filesTitle,
     SettingsCategory.security => t.settingsSecurity,
     SettingsCategory.password => t.navMasterPassword,
     SettingsCategory.account => t.settingsAccount,
     SettingsCategory.backup => t.settingsBackup,
     SettingsCategory.shortcuts => t.keyboardShortcuts,
+    SettingsCategory.about => t.settingsAbout,
   };
 
   IconData _icon(SettingsCategory c) => switch (c) {
     SettingsCategory.general => Icons.tune_rounded,
     SettingsCategory.terminal => Icons.terminal_rounded,
+    SettingsCategory.files => Icons.folder_outlined,
     SettingsCategory.security => Icons.shield_outlined,
     SettingsCategory.password => Icons.password_rounded,
     SettingsCategory.account => Icons.cloud_sync_outlined,
     SettingsCategory.backup => Icons.save_alt_rounded,
     SettingsCategory.shortcuts => Icons.keyboard_outlined,
+    SettingsCategory.about => Icons.info_outline_rounded,
   };
+
+  Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
+    SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
+    SettingsCategory.about when UpdateScope.of(context)?.state == UpdateState.available => context.colors.brand,
+    _ => null,
+  };
+
+  Widget _leading(BuildContext context, SettingsCategory category, Widget icon) {
+    final mark = _mark(context, category);
+    return Badge(
+      key: ValueKey('mark-${category.name}'),
+      isLabelVisible: mark != null,
+      backgroundColor: mark,
+      child: icon,
+    );
+  }
 
   /// What a group shows: its settings, or the page of an action.
   Widget _content(SettingsCategory c) => switch (c) {
@@ -99,7 +133,12 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.terminal => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => _TerminalSettings(draft: _draft),
+      content: () => _TerminalSettings(draft: _draft, commands: widget.commands, touch: _mobileOptions),
+    ),
+    SettingsCategory.files => _SettingsForm(
+      title: _title(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => FileSettings(device: _draft.device, onChanged: _draft.setDevice),
     ),
     SettingsCategory.security => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
@@ -110,6 +149,11 @@ class _SettingsPageState extends State<SettingsPage> {
         sync: widget.sync,
         biometrics: widget.biometrics,
       ),
+    ),
+    SettingsCategory.about => _SettingsForm(
+      title: _title(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => AboutSettings(draft: _draft),
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
@@ -136,7 +180,10 @@ class _SettingsPageState extends State<SettingsPage> {
   };
 
   @override
-  Widget build(BuildContext context) => isDesktopLayout(context) ? _desktop(context) : _mobile(context);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.sync.engine,
+    builder: (context, _) => isDesktopLayout(context) ? _desktop(context) : _mobile(context),
+  );
 
   Widget _desktop(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -172,7 +219,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         selectedColor: c.ink,
                         selectedTileColor: c.brand.withValues(alpha: 0.14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: Icon(_icon(category), size: 20),
+                        leading: _leading(context, category, Icon(_icon(category), size: 20)),
                         title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
                         onTap: () => setState(() => _category = category),
                       ),
@@ -196,13 +243,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final categories = SettingsCategory.values.where((c) => c != SettingsCategory.shortcuts);
     return Scaffold(
       appBar: AppBar(title: Text(t.settingsTitle)),
+      bottomNavigationBar: SaveBar(draft: _draft),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
           for (final category in categories)
             ListTile(
               key: ValueKey('settings-${category.name}'),
-              leading: Icon(_icon(category), color: c.brand),
+              leading: _leading(context, category, Icon(_icon(category), color: c.brand)),
               title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _content(category))),
@@ -216,7 +264,11 @@ class _SettingsPageState extends State<SettingsPage> {
 /// The settings being edited, before they are saved: this device's and
 /// the vault's preferences, compared with what is stored.
 class SettingsDraft extends ChangeNotifier {
-  SettingsDraft(this.vault, this.store) : device = store.value, prefs = vault.preferences {
+  SettingsDraft(this.vault, this.store)
+    : device = store.value,
+      prefs = vault.preferences,
+      _deviceBefore = store.value,
+      _prefsBefore = vault.preferences {
     vault.addListener(_stored);
     store.addListener(_stored);
   }
@@ -226,24 +278,13 @@ class SettingsDraft extends ChangeNotifier {
   DeviceSettings device;
   PreferencesEntry prefs;
 
-  bool get dirty => device != store.value || !_samePrefs(prefs, vault.preferences);
+  DeviceSettings _deviceBefore;
+  PreferencesEntry _prefsBefore;
+
+  bool get dirty => device != _deviceBefore || !_samePrefs(prefs, _prefsBefore);
 
   static bool _samePrefs(PreferencesEntry a, PreferencesEntry b) =>
-      a.terminalTheme == b.terminalTheme &&
-      a.fontSize == b.fontSize &&
-      a.autocomplete == b.autocomplete &&
-      a.autoLockMinutes == b.autoLockMinutes &&
-      a.fontFamily == b.fontFamily &&
-      a.lineHeight == b.lineHeight &&
-      a.cursorStyle == b.cursorStyle &&
-      a.bell == b.bell &&
-      a.scrollback == b.scrollback &&
-      a.copyOnSelect == b.copyOnSelect &&
-      a.autoReconnect == b.autoReconnect &&
-      a.highlight == b.highlight &&
-      listEquals(a.highlightErrors, b.highlightErrors) &&
-      listEquals(a.highlightWarnings, b.highlightWarnings) &&
-      listEquals(a.highlightSuccess, b.highlightSuccess);
+      jsonEncode(a.dataJson()) == jsonEncode(b.dataJson());
 
   /// A change stored elsewhere (another device, through sync) shows here,
   /// unless something is being edited.
@@ -262,15 +303,15 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   void reset() {
-    device = store.value;
-    prefs = vault.preferences;
+    device = _deviceBefore = store.value;
+    prefs = _prefsBefore = vault.preferences;
     notifyListeners();
   }
 
   Future<void> save() async {
-    if (!_samePrefs(prefs, vault.preferences)) await vault.put(prefs);
+    if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
     await store.update(device);
-    notifyListeners();
+    reset();
   }
 
   @override
@@ -332,12 +373,13 @@ class _SaveBarState extends State<SaveBar> {
   bool _busy = false;
 
   Future<void> _save() async {
-    final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
       await widget.draft.save();
-      messenger.showSnackBar(SnackBar(content: Text(t.settingsSaved)));
+      messenger.showSnackBar(
+        SnackBar(content: Builder(builder: (context) => Text(AppLocalizations.of(context).settingsSaved))),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -443,22 +485,17 @@ class _GeneralSettings extends StatelessWidget {
           key: const ValueKey('themeChoice'),
           showSelectedIcon: false,
           segments: [
-            ButtonSegment(value: ThemeMode.system, label: Text(t.themeSystem), icon: const Icon(Icons.contrast)),
-            ButtonSegment(
-              value: ThemeMode.light,
-              label: Text(t.themeLight),
-              icon: const Icon(Icons.light_mode_outlined),
-            ),
-            ButtonSegment(value: ThemeMode.dark, label: Text(t.themeDark), icon: const Icon(Icons.dark_mode_outlined)),
+            ButtonSegment(value: ThemeMode.system, label: Text(t.themeSystem)),
+            ButtonSegment(value: ThemeMode.light, label: Text(t.themeLight)),
+            ButtonSegment(value: ThemeMode.dark, label: Text(t.themeDark)),
           ],
           selected: {device.themeMode},
           onSelectionChanged: (v) => draft.setDevice(device.copyWith(themeMode: v.single)),
         ),
         _Label(t.settingsLook, t.thisDeviceOnly),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
+        PairedCards(
+          width: 176,
+          children: (width) => [
             for (final (palette, name) in [
               (ThemePalette.tildeck, t.paletteTildeck),
               (ThemePalette.midnight, t.paletteMidnight),
@@ -466,6 +503,7 @@ class _GeneralSettings extends StatelessWidget {
             ])
               _PaletteChoice(
                 palette: palette,
+                width: width,
                 name: name,
                 selected: device.palette == palette,
                 onTap: () => draft.setDevice(device.copyWith(palette: palette)),
@@ -479,9 +517,16 @@ class _GeneralSettings extends StatelessWidget {
 
 /// One look to choose: a small picture of it, light beside dark.
 class _PaletteChoice extends StatelessWidget {
-  const _PaletteChoice({required this.palette, required this.name, required this.selected, required this.onTap});
+  const _PaletteChoice({
+    required this.palette,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+    required this.width,
+  });
 
   final ThemePalette palette;
+  final double width;
   final String name;
   final bool selected;
   final VoidCallback onTap;
@@ -545,7 +590,7 @@ class _PaletteChoice extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 176,
+          width: width,
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
@@ -585,9 +630,12 @@ class _PaletteChoice extends StatelessWidget {
 }
 
 class _TerminalSettings extends StatelessWidget {
-  const _TerminalSettings({required this.draft});
+  const _TerminalSettings({required this.draft, required this.commands, required this.touch});
+
+  final CommandStore? commands;
 
   final SettingsDraft draft;
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
@@ -718,6 +766,82 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.copyOnSelectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.copyOnSelectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        if (!touch)
+          SwitchListTile(
+            key: const ValueKey('rightClickPaste'),
+            contentPadding: EdgeInsets.zero,
+            value: options.rightClickPaste,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(rightClickPaste: v)),
+            title: Text(t.rightClickPasteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.rightClickPasteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+        SwitchListTile(
+          key: const ValueKey('confirmPaste'),
+          contentPadding: EdgeInsets.zero,
+          value: options.confirmMultilinePaste,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(confirmMultilinePaste: v)),
+          title: Text(t.confirmPasteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.confirmPasteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
+          key: const ValueKey('programClipboard'),
+          contentPadding: EdgeInsets.zero,
+          value: options.programClipboard,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(programClipboard: v)),
+          title: Text(t.programClipboardLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.programClipboardHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (touch) ...[
+          _Label(t.gesturesLabel),
+          SwitchListTile(
+            key: const ValueKey('gestureArrows'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureArrows,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureArrows: v)),
+            title: Text(t.gestureArrowsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureArrowsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          SwitchListTile(
+            key: const ValueKey('gestureDoubleTapTab'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureDoubleTapTab,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureDoubleTapTab: v)),
+            title: Text(t.gestureTabLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureTabHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          SwitchListTile(
+            key: const ValueKey('gestureTwoFingers'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureTwoFingers,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureTwoFingers: v)),
+            title: Text(t.gesturePagesLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gesturePagesHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          _Label(t.volumeKeysLabel, t.volumeKeysHelp),
+          for (final (name, label, chosen, save) in [
+            ('volumeUpKey', t.volumeUpLabel, options.volumeUp, (String id) => prefs.copyWith(volumeUpKey: id)),
+            ('volumeDownKey', t.volumeDownLabel, options.volumeDown, (String id) => prefs.copyWith(volumeDownKey: id)),
+          ]) ...[
+            ChoiceField(
+              fieldKey: ValueKey(name),
+              label: label,
+              value: chosen?.id,
+              options: {for (final id in volumeKeyChoices) id: BarKey.parse(id)!.label},
+              emptyLabel: t.volumeKeyOff,
+              onChanged: (id) => draft.setPrefs(save(id ?? '')),
+            ),
+            const SizedBox(height: 14),
+          ],
+          ListTile(
+            key: const ValueKey('editKeyBar'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(t.keyBarTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.keyBarHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft))),
+          ),
+        ],
         if (!Platform.isAndroid && !Platform.isIOS) ...[
           SwitchListTile(
             key: const ValueKey('sessionLogs'),
@@ -801,6 +925,35 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autoReconnectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        _Label(t.keepAliveLabel, t.keepAliveHelp),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final seconds in PreferencesEntry.keepAliveChoices)
+              ChoiceChip(
+                key: ValueKey('keepAlive-$seconds'),
+                label: Text(
+                  seconds == 0
+                      ? t.keepAliveOff
+                      : seconds < 60
+                      ? t.keepAliveSeconds(seconds)
+                      : t.minutesCount(seconds ~/ 60),
+                ),
+                selected: (prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds) == seconds,
+                onSelected: (_) => draft.setPrefs(prefs.copyWith(keepAliveSeconds: seconds)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          key: const ValueKey('confirmCloseSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: draft.device.confirmClose,
+          onChanged: (v) => draft.setDevice(draft.device.copyWith(confirmClose: v)),
+          title: Text(t.confirmCloseLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.confirmCloseHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
         SwitchListTile(
           key: const ValueKey('autocompleteSwitch'),
           contentPadding: EdgeInsets.zero,
@@ -809,14 +962,32 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autocompleteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        SwitchListTile(
+          key: const ValueKey('saveCommandsSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.saveCommands ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(saveCommands: v)),
+          title: Text(t.saveCommandsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.saveCommandsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (draft.vault.commandHistories.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('clearCommands'),
+              icon: const Icon(Icons.delete_sweep_outlined),
+              label: Text(t.clearCommands),
+              onPressed: () => confirmClearCommands(context, draft.vault, store: commands),
+            ),
+          ),
         _Label(t.terminalThemeLabel, t.syncedToAllDevices),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
+        PairedCards(
+          width: 156,
+          children: (width) => [
             for (final theme in terminalThemes)
-              _ThemeChip(
+              ThemeChip(
                 theme: theme,
+                width: width,
                 selected: theme.id == current.id,
                 onTap: () => draft.setPrefs(prefs.copyWith(terminalTheme: theme.id)),
               ),
@@ -896,6 +1067,21 @@ class _SecuritySettings extends StatelessWidget {
         Divider(color: c.line),
         const SizedBox(height: 14),
         TwoFactorSettings(key: const ValueKey('twoFactor'), services: sync),
+        const SizedBox(height: 22),
+        Divider(color: c.line),
+        const SizedBox(height: 14),
+        ChoiceCard(
+          key: const ValueKey('openErase'),
+          icon: Icons.delete_forever_outlined,
+          color: c.danger,
+          title: t.eraseVaultTitle,
+          help: t.eraseVaultHelp,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => EraseVaultPage(vault: draft.vault, sync: sync, biometrics: biometrics),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -956,58 +1142,6 @@ class TerminalPreview extends StatelessWidget {
               span(' ', theme.foreground),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeChip extends StatelessWidget {
-  const _ThemeChip({required this.theme, required this.selected, required this.onTap});
-
-  final NamedTheme theme;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = theme.theme;
-    return InkWell(
-      key: ValueKey('theme-${theme.id}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 156,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: s.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? c.brand : c.line, width: selected ? 3 : 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    theme.name,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(color: s.foreground, fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                ),
-                if (selected) Icon(Icons.check_circle, size: 16, color: s.cursor),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final color in [s.red, s.green, s.yellow, s.blue, s.magenta, s.cyan])
-                  Expanded(child: Container(height: 8, color: color)),
-              ],
-            ),
-          ],
         ),
       ),
     );

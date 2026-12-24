@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/autocomplete.dart';
+import '../ssh/terminal_session.dart';
+import '../theme.dart';
+import '../vault/models.dart';
+
+typedef PasswordOffer = ({String? identity, String password});
+
+List<PasswordOffer> passwordOffers(TerminalSession session, List<IdentityEntry> identities) {
+  if (!session.offersPasswords) return const [];
+  final seen = <String>{};
+  final sameUser = [
+    for (final i in identities)
+      if (i.username == session.target.username) i,
+  ];
+  return [
+    if (session.target.password case final password? when password.isNotEmpty && seen.add(password))
+      (identity: null, password: password),
+    for (final i in {...sameUser, ...identities})
+      if (i.password case final password? when password.isNotEmpty && seen.add(password))
+        (identity: i.name, password: password),
+  ];
+}
+
+class SuggestionBar extends StatelessWidget {
+  const SuggestionBar({
+    super.key,
+    required this.passwords,
+    required this.suggestions,
+    required this.marked,
+    required this.showsKeys,
+    required this.onPassword,
+    required this.onSuggestion,
+  });
+
+  final List<PasswordOffer> passwords;
+  final List<Suggestion> suggestions;
+  final int marked;
+  final bool showsKeys;
+  final ValueChanged<String> onPassword;
+  final ValueChanged<Suggestion> onSuggestion;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      child: SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          children: [
+            for (final (i, offer) in passwords.indexed)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: ActionChip(
+                  key: ValueKey(i == 0 ? 'fillPassword' : 'fillPassword-$i'),
+                  avatar: Icon(Icons.key_rounded, size: 16, color: c.brand),
+                  label: Text(offer.identity == null ? t.fillPassword : t.fillPasswordOf(offer.identity!)),
+                  onPressed: () => onPassword(offer.password),
+                ),
+              ),
+            for (final (i, s) in suggestions.indexed)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: ActionChip(
+                  key: ValueKey('suggestion-$i'),
+                  side: BorderSide(color: i == marked ? c.brand : c.line, width: i == marked ? 2 : 1),
+                  backgroundColor: i == marked ? c.brand.withValues(alpha: 0.16) : null,
+                  avatar: Icon(s.snippet == null ? Icons.history_rounded : Icons.code_rounded, size: 16),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 320),
+                        child: Text(
+                          s.command.contains('\n') ? '${s.command.split('\n').first.trimRight()} \u2026' : s.command,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
+                        ),
+                      ),
+                      if (showsKeys && i == (marked < 0 ? 0 : marked)) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '\u2192',
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: c.muted),
+                        ),
+                      ],
+                    ],
+                  ),
+                  onPressed: () => onSuggestion(s),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

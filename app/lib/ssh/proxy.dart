@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'watched_socket.dart';
+
 enum ProxyKind { socks5, http }
 
 /// A proxy to open the connection through: SOCKS5, or HTTP with CONNECT.
@@ -69,7 +71,7 @@ Future<SSHSocket> connectThroughProxy(
     socket.destroy();
     rethrow;
   }
-  return _ProxiedSocket(socket, reader.handOff());
+  return PlainSocket(socket, reader.handOff());
 }
 
 Future<void> _socks5(ProxyConfig proxy, _Reader reader, Socket socket, String host, int port) async {
@@ -214,28 +216,4 @@ class _Reader {
     if (_closed) out.close();
     return out.stream;
   }
-}
-
-class _ProxiedSocket implements SSHSocket {
-  _ProxiedSocket(this._socket, this.stream);
-
-  final Socket _socket;
-
-  @override
-  final Stream<Uint8List> stream;
-
-  @override
-  StreamSink<List<int>> get sink => _socket;
-
-  @override
-  Future<void> get done => _socket.done;
-
-  @override
-  Future<void> close() => _socket.close();
-
-  @override
-  void destroy() => _socket.destroy();
-
-  @override
-  Future<void> flush() => _socket.flush();
 }

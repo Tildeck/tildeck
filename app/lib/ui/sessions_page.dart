@@ -1,52 +1,76 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show sqrt;
+import 'dart:ui' show AppExitResponse;
 
-import 'package:dartssh2/dartssh2.dart' show SSHClient;
+import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
+import '../files/files_platform.dart';
+import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
+import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
+import '../ssh/quick_target.dart';
+import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
-import '../terminal/terminal_themes.dart';
+import '../terminal/terminal_themes.dart' show defaultFontSize;
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/command_store.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
+import 'connect_host.dart';
+import 'connections_page.dart';
 import 'desktop_sidebar.dart';
-import 'pane_grid.dart';
 import 'drop_files.dart';
+import 'edit_failed_host.dart';
+import 'file_dialogs.dart';
 import 'files_page.dart';
 import 'history_page.dart';
-import 'host_avatar.dart';
+import 'host_key_dialog.dart';
+import 'hosts_page.dart';
 import 'identities_page.dart';
+import 'key_bar_editor.dart';
 import 'keys_page.dart';
+import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
-import 'host_key_dialog.dart';
+import 'pane_grid.dart';
+import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
+import 'quick_connect.dart';
+import 'save_after_connecting.dart';
 import 'server_picker.dart';
-import 'snippets_page.dart';
+import 'session_bar.dart';
+import 'session_dialogs.dart';
+import 'session_tab.dart';
 import 'settings_page.dart';
-import 'hosts_page.dart';
+import 'sign_in_form.dart';
+import 'snippets_page.dart';
+import 'tab_strip.dart';
+import 'terminal_appearance.dart';
 import 'terminal_panel.dart';
+import 'terminal_side_panel.dart';
+import 'transfers_view.dart';
+import 'vault_sections.dart';
 
-/// The main screen: saved hosts, and open SSH sessions in tabs. Terminals
-/// stay alive while another tab is shown.
 class SessionsPage extends StatefulWidget {
   const SessionsPage({
     super.key,
@@ -58,6 +82,7 @@ class SessionsPage extends StatefulWidget {
     required this.onToggleTheme,
     required this.settings,
     this.biometrics,
+    required this.openedLink,
   });
 
   final Vault vault;
@@ -65,6 +90,7 @@ class SessionsPage extends StatefulWidget {
   final SyncServices sync;
   final DeviceSettingsStore settings;
   final BiometricUnlock? biometrics;
+  final ValueNotifier<QuickTarget?> openedLink;
   final bool showKeyBar;
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
@@ -73,673 +99,758 @@ class SessionsPage extends StatefulWidget {
   State<SessionsPage> createState() => _SessionsPageState();
 }
 
-/// An open tab: a terminal, or the files of a server.
-sealed class _Tab {
-  Listenable get changes;
-  void dispose();
-}
-
-final class _TermTab extends _Tab {
-  _TermTab(this.session);
-  final TerminalSession session;
-
-  @override
-  Listenable get changes => session;
-
-  @override
-  void dispose() => session.dispose();
-}
-
-final class _FilesTab extends _Tab {
-  _FilesTab(this.browser, this.title);
-  final FileBrowser browser;
-
-  /// Who and where: user@host.
-  final String title;
-
-  @override
-  Listenable get changes => browser;
-
-  /// The files page owns its browser and closes it with itself.
-  @override
-  void dispose() {}
+enum _TabAction {
+  rename,
+  duplicate,
+  reconnect,
+  files,
+  terminal,
+  find,
+  clear,
+  appearance,
+  commands,
+  broadcast,
+  newConnection,
+  close,
+  closeOthers,
+  saveWorkspace,
 }
 
 class _SessionsPageState extends State<SessionsPage> {
-  final _tabs = <_Tab>[];
+  static const _splitMinWidth = 840.0;
+  static const _labelledActionsMinWidth = 1180.0;
+  static const _maxPanes = 16;
+  static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  /// The terminal in tab [i]; null for a files tab.
-  TerminalSession? _term(int i) => switch (_tabs[i]) {
-    _TermTab(:final session) => session,
-    _FilesTab() => null,
-  };
+  final _tabs = <SessionTab>[];
+  final _tabCount = ValueNotifier(0);
+  SessionTab? _current;
+  DeskSection _section = DeskSection.hosts;
 
-  /// -1 is the hosts tab, or on the desktop the chosen section.
-  int _selected = -1;
-
-  /// What is typed in one terminal goes to every open terminal.
+  final _split = <SessionTab>[];
+  bool _grid = false;
   bool _broadcast = false;
+  TerminalTab? _dragOver;
+  SidePanelView? _side;
 
-  /// Points each terminal's typing at the others while broadcasting; with
-  /// fewer than two terminals there is no one to send to, and it turns off.
-  void _wireBroadcast() {
-    final terms = [for (var i = 0; i < _tabs.length; i++) _term(i)].nonNulls.toList();
-    if (terms.length < 2) _broadcast = false;
-    for (final session in terms) {
-      session.onTyped = _broadcast
-          ? (data) {
-              for (final other in terms) {
-                if (other != session) other.receive(data);
-              }
-            }
-          : null;
+  final _forwards = ForwardManager();
+  final _connectedAddresses = <String>{};
+  late final _commands = CommandStore(widget.vault);
+  final _background = BackgroundConnections();
+  final _hostSearch = FocusNode(debugLabel: 'hostSearch');
+  late final AppLifecycleListener _lifecycle;
+
+  PreferencesEntry _prefs = const PreferencesEntry();
+  List<SnippetEntry> _snippets = const [];
+  bool _onTop = true;
+  bool _confirming = false;
+  bool _reporting = false;
+  TerminalTab? _typingIn;
+
+  Iterable<TerminalTab> get _terminals => _tabs.whereType<TerminalTab>();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
+    widget.vault.addListener(_vaultChanged);
+    _forwards.addListener(_forwardsChanged);
+    TransferCenter.instance.addListener(_reportConnections);
+    _background.onDisconnectAll = _disconnectAll;
+    widget.connector
+      ..askLogin = _askLogin
+      ..keepAlive = _keepAlive;
+    _readVault();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
+    widget.openedLink.addListener(_fillFromLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
+  }
+
+  Future<void> _fillFromLink() async {
+    final address = widget.openedLink.value;
+    if (address == null) return;
+    await widget.vault.whenUnlocked();
+    if (!mounted || widget.openedLink.value != address) return;
+    widget.openedLink.value = null;
+    await showQuickConnect(
+      context,
+      widget.vault,
+      asDialog: isDesktopLayout(context),
+      address: address,
+      onConnect: _open,
+    );
+  }
+
+  @override
+  void dispose() {
+    _background
+      ..onDisconnectAll = null
+      ..hide().ignore();
+    widget.vault.removeListener(_vaultChanged);
+    widget.openedLink.removeListener(_fillFromLink);
+    _forwards.removeListener(_forwardsChanged);
+    for (final tab in _tabs) {
+      tab.changes.removeListener(_reportConnections);
+      tab.dispose();
+    }
+    TransferCenter.instance
+      ..removeListener(_reportConnections)
+      ..cancelAll().ignore();
+    _releaseHostsOfRules();
+    _forwards.dispose();
+    _commands.dispose();
+    _lifecycle.dispose();
+    _hostSearch.dispose();
+    _tabCount.dispose();
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  void _readVault() {
+    if (!widget.vault.isUnlocked) return;
+    _prefs = widget.vault.preferences;
+    _snippets = widget.vault.snippets;
+    for (final tab in _terminals) {
+      tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
     }
   }
 
-  /// The desktop layout's section, shown when no session is.
-  DeskSection _section = DeskSection.hosts;
+  void _vaultChanged() => setState(_readVault);
 
-  /// The section's page, in place of the hosts list.
-  Widget _sectionPage() => switch (_section) {
-    DeskSection.hosts => _hostsPage(desktop: true),
-    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor),
-    DeskSection.identities => IdentitiesPage(vault: widget.vault),
-    DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
-    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
-    DeskSection.snippets => SnippetsPage(vault: widget.vault),
-    DeskSection.history => HistoryPage(
-      vault: widget.vault,
-      onReconnect: (host) async {
-        final target = await connectionTargetFor(context, widget.vault, host);
-        if (target != null) _open(target);
-      },
-    ),
-    DeskSection.settings => SettingsPage(
-      vault: widget.vault,
-      settings: widget.settings,
-      sync: widget.sync,
-      biometrics: widget.biometrics,
-    ),
-  };
+  Duration? _keepAlive() {
+    final seconds = _prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds;
+    return seconds == 0 ? null : Duration(seconds: seconds);
+  }
 
-  Widget _hostsPage({required bool desktop}) => HostsPage(
-    vault: widget.vault,
-    onConnect: _open,
-    // On the desktop, the sidebar has these.
-    onOpenForwards: desktop ? null : _openForwards,
-    desktop: desktop,
-    connectHost: _connectFor,
-    searchFocus: _hostSearch,
-    onFiles: _showFiles,
-  );
+  void _forwardsChanged() {
+    if (_forwards.running == 0) _releaseHostsOfRules();
+    _reportConnections();
+  }
 
-  /// The terminals the split view shows, in their places: the ones the
-  /// user put there (the button, or a tab dropped on a terminal), not every
-  /// one open. A new connection does not join it.
-  final _split = <_Tab>[];
+  void _releaseHostsOfRules() {
+    _connectedAddresses.forEach(widget.connector.knownHosts.release);
+    _connectedAddresses.clear();
+  }
 
-  /// The split view is on: it shows while a terminal in it is selected.
-  bool _grid = false;
+  void _add(SessionTab tab, {SessionTab? after}) {
+    setState(() {
+      _tabs.insert(after == null ? _tabs.length : _tabs.indexOf(after) + 1, tab);
+      _current = tab;
+    });
+    _tabCount.value = _tabs.length;
+    tab.changes.addListener(_reportConnections);
+    _reportConnections();
+  }
 
-  static const _splitMinWidth = 840.0;
-  static const _maxPanes = 16;
+  void _select(SessionTab? tab) => setState(() => _current = tab);
 
-  /// The split view's terminals as tab indexes, in their places.
-  List<int> get _gridTabs => [
-    for (final tab in _split)
-      if (_tabs.indexOf(tab) case final i when i >= 0 && _term(i) != null) i,
-  ];
+  void _showSection(DeskSection section) => setState(() {
+    _section = section;
+    _current = null;
+  });
 
-  /// The grid shows while a terminal in it is selected and another is in
-  /// it too; any other tab is shown alone.
-  bool get _splitShown => _grid && _selected >= 0 && _gridTabs.contains(_selected) && _gridTabs.length > 1;
+  void _newConnection() {
+    _showSection(DeskSection.hosts);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hostSearch.requestFocus());
+  }
 
-  /// Port forwarding rules that run, for as long as the app does.
-  final _forwards = ForwardManager();
+  void _cycle(int step) {
+    final places = [null, ..._tabs];
+    _select(places[(places.indexOf(_current) + step) % places.length]);
+  }
 
-  final _background = BackgroundConnections();
+  void _swipe(int step) {
+    final current = _current;
+    if (current != null) _select(_tabs[(_tabs.indexOf(current) + step) % _tabs.length]);
+  }
+
+  void _goToTab(int number) {
+    if (_tabs.isEmpty) return;
+    if (number == 9) return _select(_tabs.last);
+    if (number <= _tabs.length) _select(_tabs[number - 1]);
+  }
+
+  void _move(SessionTab tab, SessionTab beside, {required bool after}) => setState(() {
+    _tabs.remove(tab);
+    _tabs.insert(_tabs.indexOf(beside) + (after ? 1 : 0), tab);
+  });
+
+  Future<void> _close(List<SessionTab> closing) async {
+    final interrupted = closing.where((tab) => tab.closingInterrupts).toList();
+    if (interrupted.isNotEmpty) {
+      final t = AppLocalizations.of(context);
+      final names = interrupted.take(5).map((tab) => tab.title).join(', ');
+      final sure = await _confirm(
+        title: t.closeSessionsTitle(interrupted.length),
+        body: t.closeSessionsBody(interrupted.length > 5 ? '$names...' : names),
+        action: t.closeSession,
+      );
+      if (!sure || !mounted) return;
+    }
+    final desktop = isDesktopLayout(context);
+    final closed = closing.where(_tabs.contains).toList();
+    setState(() {
+      for (final tab in closed) {
+        final place = _tabs.indexOf(tab);
+        _tabs.removeAt(place);
+        _split.remove(tab);
+        if (_current == tab) _current = desktop && _tabs.isNotEmpty ? _tabs[place == 0 ? 0 : place - 1] : null;
+      }
+      if (_panes.length < 2) _grid = false;
+    });
+    for (final tab in closed) {
+      tab.changes.removeListener(_reportConnections);
+      tab.dispose();
+    }
+    _tabCount.value = _tabs.length;
+    _reportConnections();
+  }
+
+  Future<bool> _confirm({required String title, required String body, required String action}) async {
+    if (!widget.settings.value.confirmClose) return true;
+    if (_confirming) return false;
+    _confirming = true;
+    try {
+      final answer = await askToClose(context, title: title, body: body, action: action);
+      if (answer == null) return false;
+      if (!answer.askAgain) await widget.settings.update(widget.settings.value.copyWith(confirmClose: false));
+      return true;
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  Future<AppExitResponse> _exitRequested() async {
+    final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
+    final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
+    final unsaved = {
+      for (final tab in _tabs.whereType<FilesTab>())
+        for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
+    };
+    final t = AppLocalizations.of(context);
+    final sure = unsaved.isNotEmpty
+        ? await _confirmDiscard(unsaved)
+        : count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
+    if (!sure) return AppExitResponse.cancel;
+    await _commands.save();
+    await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
+    await Future.wait([
+      for (final tab in _terminals) tab.session.endMosh(),
+    ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
+    return AppExitResponse.exit;
+  }
+
+  Future<bool> _confirmDiscard(Set<String> names) async {
+    if (_confirming) return false;
+    _confirming = true;
+    try {
+      return await confirmDiscard(context, names.join(', '));
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  List<TransferConnection> _transferringBesides(Iterable<SessionTab> tabs) {
+    final counted = {for (final tab in tabs) ...tab.connections};
+    final found = <Object, TransferConnection>{};
+    for (final transfer in TransferCenter.instance.transfers.where((t) => t.active || t.reconnecting)) {
+      for (final (:label, :store) in transfer.servers) {
+        final connection = store.connection;
+        if (counted.contains(connection)) continue;
+        found[connection] = (label: label, transfers: (found[connection]?.transfers ?? 0) + 1);
+      }
+    }
+    return found.values.toList();
+  }
+
+  List<SessionTab> get _openTabs {
+    final terminals = _terminals.where((tab) => tab.open).toList();
+    final counted = {for (final tab in terminals) ...tab.connections};
+    final files = [
+      for (final tab in _tabs.whereType<FilesTab>())
+        if (tab.open && tab.connections.where(counted.add).toList().isNotEmpty) tab,
+    ];
+    return [...terminals, ...files];
+  }
 
   void _reportConnections() {
     if (_reporting) return;
     _reporting = true;
     scheduleMicrotask(() {
       _reporting = false;
-      _reportConnectionsNow();
+      if (!mounted) return;
+      final open = _openTabs;
+      _background
+          .update(
+            AppLocalizations.of(context),
+            sessions: [
+              for (final tab in open) tab.title,
+              for (final connection in _transferringBesides(open)) connection.label,
+            ],
+            forwards: _forwards.running,
+          )
+          .ignore();
+      if (_forwards.working || open.any((tab) => tab.state == SessionState.connected)) {
+        _background.askForNotifications().ignore();
+      }
     });
-  }
-
-  bool _reporting = false;
-
-  void _reportConnectionsNow() {
-    if (!mounted) return;
-    _background
-        .update(
-          AppLocalizations.of(context),
-          sessions: [
-            for (final tab in _tabs)
-              if (tab case _TermTab(:final session) when session.state != SessionState.closed || session.reconnecting)
-                session.displayName,
-          ],
-          forwards: _forwards.running,
-        )
-        .ignore();
-    if (_forwards.working || _tabs.any((tab) => tab is _TermTab && tab.session.state == SessionState.connected)) {
-      _background.askForNotifications().ignore();
-    }
   }
 
   void _disconnectAll() {
     _forwards.stopAll().ignore();
-    for (final tab in _tabs.whereType<_TermTab>()) {
+    for (final tab in _terminals.where((tab) => tab.open)) {
       tab.session.disconnect();
     }
-  }
-
-  void _dispose(_Tab tab) {
-    if (tab is _TermTab) tab.session.removeListener(_reportConnections);
-    tab.dispose();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportConnections());
-  }
-
-  /// The hosts search, which a new connection (Ctrl+Shift+T) starts in.
-  final _hostSearch = FocusNode(debugLabel: 'hostSearch');
-
-  @override
-  void dispose() {
-    for (final tab in _tabs) {
-      if (tab is _TermTab) tab.session.removeListener(_reportConnections);
-      tab.dispose();
+    TransferCenter.instance.disconnectAll();
+    for (final tab in _tabs.whereType<FilesTab>()) {
+      tab.disconnect();
     }
-    _background.onDisconnectAll = null;
-    _forwards.removeListener(_reportConnections);
-    _forwards.dispose();
-    _hostSearch.dispose();
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    super.dispose();
   }
 
-  /// To the hosts, typing into their search.
-  void _newConnection() {
-    setState(() {
-      _selected = -1;
-      _section = DeskSection.hosts;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _hostSearch.requestFocus());
-  }
-
-  /// The next or previous tab, the hosts counted as the first.
-  void _cycle(int step) {
-    final count = _tabs.length + 1;
-    setState(() => _selected = (_selected + 1 + step) % count - 1);
-  }
-
-  void _closeOthers(int keep) {
-    final kept = _tabs[keep];
-    for (final tab in _tabs.where((tab) => tab != kept).toList()) {
-      _dispose(tab);
+  void _wireBroadcast() {
+    final sessions = [for (final tab in _terminals) tab.session];
+    if (sessions.length < 2) _broadcast = false;
+    for (final session in sessions) {
+      session.alsoTypedIn = _broadcast ? [...sessions.where((other) => other != session)] : const [];
     }
-    setState(() {
-      _tabs
-        ..clear()
-        ..add(kept);
-      _selected = 0;
-    });
   }
 
-  /// The app's keys, as Windows Terminal has them: with Shift, so the
-  /// shell's own Ctrl keys (Ctrl+W deletes a word) stay the shell's.
+  static const _digits = [
+    PhysicalKeyboardKey.digit1,
+    PhysicalKeyboardKey.digit2,
+    PhysicalKeyboardKey.digit3,
+    PhysicalKeyboardKey.digit4,
+    PhysicalKeyboardKey.digit5,
+    PhysicalKeyboardKey.digit6,
+    PhysicalKeyboardKey.digit7,
+    PhysicalKeyboardKey.digit8,
+    PhysicalKeyboardKey.digit9,
+  ];
+
   Map<ShortcutActivator, VoidCallback> get _keys => {
     const SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true): _newConnection,
     const SingleActivator(LogicalKeyboardKey.keyW, control: true, shift: true): () {
-      if (_selected >= 0) _close(_selected);
+      if (_current case final tab?) _close([tab]);
     },
     const SingleActivator(LogicalKeyboardKey.tab, control: true): () => _cycle(1),
     const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): () => _cycle(-1),
     const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): widget.vault.lock,
     const SingleActivator(LogicalKeyboardKey.slash, control: true): () => showShortcuts(context),
     const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true): _openPalette,
+    const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): _toggleSnippets,
   };
 
-  /// The saved hosts open in terminal tabs, in tab order, each once.
-  List<String> get _openHostIds {
-    final ids = <String>[];
-    for (var i = 0; i < _tabs.length; i++) {
-      final id = _term(i)?.target.hostId;
-      if (id != null && !ids.contains(id)) ids.add(id);
-    }
-    return ids;
-  }
-
-  /// Saves the open hosts as a workspace, named by the user.
-  Future<void> _saveWorkspace() async {
-    final ids = _openHostIds;
-    if (ids.isEmpty) return;
-    final name = await showDialog<String>(context: context, builder: (_) => const _WorkspaceNameDialog());
-    if (name == null || !mounted) return;
-    await widget.vault.put(WorkspaceEntry(id: widget.vault.newId(), name: name, hostIds: ids));
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).workspaceSaved(name, ids.length))));
-  }
-
-  Future<void> _openWorkspace(WorkspaceEntry workspace) async {
-    for (final id in workspace.hostIds) {
-      final host = widget.vault.entry<HostEntry>(id);
-      if (host == null || !mounted) continue;
-      final target = await connectionTargetFor(context, widget.vault, host);
-      if (target != null && mounted) _open(target);
+  void _toggleSnippets() {
+    final current = _current;
+    if (current is! TerminalTab) return;
+    if (!isDesktopLayout(context)) {
+      _runSnippet(current.session);
+    } else {
+      setState(() => _side = _side == null ? SidePanelView.snippets : null);
     }
   }
 
-  /// Everything there is to go to or do, found by typing: the open tabs,
-  /// the saved hosts, the sections (on the desktop), and a few actions.
-  void _openPalette() {
-    final t = AppLocalizations.of(context);
-    final desktop = isDesktopLayout(context);
-    showCommandPalette(context, [
-      for (final (i, tab) in _tabs.indexed)
-        PaletteItem(
-          icon: tab is _FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
-          title: switch (tab) {
-            _TermTab(:final session) => session.displayName,
-            _FilesTab(:final title) => title,
-          },
-          kind: t.paletteOpenTab,
-          run: () => setState(() => _selected = i),
-        ),
-      for (final host in widget.vault.hosts)
-        PaletteItem(
-          icon: Icons.dns_outlined,
-          title: host.name,
-          detail: host.label,
-          kind: t.paletteConnect,
-          run: () async {
-            final target = await connectionTargetFor(context, widget.vault, host);
-            if (target != null && mounted) _open(target);
-          },
-        ),
-      if (desktop)
-        for (final (section, icon, label) in [
-          (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
-          (DeskSection.keys, Icons.key_outlined, t.keysTitle),
-          (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-          (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-          (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-          (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-          (DeskSection.history, Icons.history_rounded, t.historyTitle),
-          (DeskSection.settings, Icons.settings_outlined, t.settingsTitle),
-        ])
-          PaletteItem(
-            icon: icon,
-            title: label,
-            kind: t.paletteSection,
-            run: () => setState(() {
-              _section = section;
-              _selected = -1;
-            }),
-          ),
-      for (final w in widget.vault.workspaces)
-        PaletteItem(
-          icon: Icons.dashboard_outlined,
-          title: w.name,
-          kind: t.paletteWorkspace,
-          run: () => _openWorkspace(w),
-        ),
-      PaletteItem(icon: Icons.lock_outline, title: t.lockNow, kind: t.paletteAction, run: widget.vault.lock),
-      PaletteItem(
-        icon: Icons.keyboard_outlined,
-        title: t.keyboardShortcuts,
-        kind: t.paletteAction,
-        run: () => showShortcuts(context),
-      ),
-    ]);
-  }
+  void _showSide(SidePanelView view) => setState(() => _side = _side == view ? null : view);
 
-  /// Takes the app's keys before whatever has the focus (a terminal, a
-  /// field), and without taking the focus itself: typing must reach the
-  /// shell. Only while this page is on top: a page over it keeps its keys.
   bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
-    for (final MapEntry(key: activator, value: action) in _keys.entries) {
-      if (activator.accepts(event, HardwareKeyboard.instance)) {
-        action();
-        return true;
-      }
+    if (event is! KeyDownEvent || !mounted || !_onTop || !widget.vault.isUnlocked) return false;
+    final action = _shortcutFor(event);
+    action?.call();
+    return action != null;
+  }
+
+  VoidCallback? _shortcutFor(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final altGr = keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight);
+    if (keyboard.isControlPressed && keyboard.isAltPressed && !keyboard.isShiftPressed && !altGr) {
+      final digit = _digits.indexOf(event.physicalKey);
+      return digit < 0 ? null : () => _goToTab(digit + 1);
     }
-    return false;
+    for (final MapEntry(key: activator, value: action) in _keys.entries) {
+      if (activator.accepts(event, keyboard)) return action;
+    }
+    return null;
   }
 
-  @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
-    _forwards.addListener(_reportConnections);
-    _background.onDisconnectAll = _disconnectAll;
-    // Every connection opened from here (sessions, files, forwarding) shows
-    // a server's sign-in questions to the user.
-    widget.connector.askLogin = ({required target, required name, required instruction, required prompts}) async =>
-        mounted
-        ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
-        : null;
+  Future<bool> _askHostKey({
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async => mounted
+      ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
+      : false;
+
+  Future<List<String>?> _askLogin({
+    required ConnectionTarget target,
+    required String name,
+    required String instruction,
+    required List<SSHUserInfoPrompt> prompts,
+  }) async => mounted
+      ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
+      : null;
+
+  void _keepKnowing(ConnectionTarget target) {
+    final addresses = '${target.addresses}';
+    _connectedAddresses.add(addresses);
+    widget.connector.knownHosts.hold(addresses, target.addresses);
   }
 
-  /// An authenticated connection to a saved host, for a forwarding rule.
-  Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
-    if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
+  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
+    _keepKnowing(target);
+    SSHClient? latest;
+    Future<T> question<T>(T declined, Future<T> Function() ask) async {
+      await widget.vault.whenUnlocked();
+      bool ended() => !mounted || (latest?.isClosed ?? false);
+      if (ended()) return declined;
+      final answer = await ask();
+      return ended() ? declined : answer;
+    }
+
     return widget.connector.connect(
       target,
-      promptHostKey: ({required target, required presented, required status, previous}) async => mounted
-          ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-          : false,
+      onClient: (client) {
+        latest = client;
+        onClient?.call(client);
+      },
+      promptHostKey: ({required target, required presented, required status, previous}) async =>
+          status == HostKeyStatus.changed && !widget.vault.isUnlocked
+          ? false
+          : question(
+              false,
+              () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
+            ),
+      askLogin: ({required target, required name, required instruction, required prompts}) =>
+          question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
     );
   }
 
-  void _openForwards() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
-      ),
-    );
+  Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
+    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
+    if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
+    return _connect(target);
   }
 
-  /// [attempt] counts automatic reconnections; one of those replaces its
-  /// tab without switching to it.
-  Future<void> _open(ConnectionTarget target, {int? replacing, int attempt = 0}) async {
+  RuleConnect _connectRule(BuildContext context, HostEntry host) {
+    ConnectionTarget? target;
+    return ({required attended}) async {
+      final signIn = target ??= mounted
+          ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
+          : null;
+      if (signIn == null) throw const ForwardCancelled();
+      if (attended) return _connect(signIn);
+      _keepKnowing(signIn);
+      return widget.connector.connect(
+        signIn,
+        askUser: false,
+        promptHostKey: ({required target, required presented, required status, previous}) async => false,
+      );
+    };
+  }
+
+  Future<void> _startForwards() async {
+    await widget.vault.whenUnlocked();
+    if (!mounted) return;
+    for (final rule in widget.vault.forwards.where((rule) => rule.autoStart)) {
+      final host = widget.vault.entry<HostEntry>(rule.hostId);
+      if (host == null || !host.isSsh) continue;
+      await _forwards.start(rule, _connectRule(context, host), keepTrying: true);
+      if (!mounted) return;
+    }
+  }
+
+  Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
+    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
+    return target != null && await widget.connector.acceptsKey(target, promptHostKey: _askHostKey);
+  }
+
+  Future<ConnectionTarget?> _targetOf(
+    HostEntry host, {
+    ConnectionProtocol? protocol,
+    StartupSnippet startup = StartupSnippet.askForValues,
+  }) => connectionTargetFor(context, widget.vault, host, protocol: protocol, startup: startup);
+
+  Future<void> _connectHost(HostEntry host) async {
+    final target = await _targetOf(host);
+    if (target != null && mounted) unawaited(_open(target));
+  }
+
+  Future<void> _open(ConnectionTarget target, {String? runOnce, SessionTab? after}) async {
     final host = widget.vault.entry<HostEntry>(target.hostId);
-    final session = TerminalSession(target, scrollback: TerminalOptions.of(widget.vault.preferences).scrollback)
-      ..autocomplete = widget.vault.preferences.autocomplete ?? true
-      ..reconnectAttempt = attempt
+    final options = TerminalOptions.of(_prefs);
+    final session = TerminalSession(target, scrollback: options.scrollback)
+      ..vault = widget.vault
+      ..runOnce = runOnce
+      ..autocomplete = _prefs.autocomplete ?? true
+      ..autoReconnect = options.autoReconnect
+      ..markText = _markText
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
-    // A host whose system is not known yet learns it from this connection.
+    if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
     if (host != null && host.os == null && host.isSsh) {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
         if (latest == null || latest.os != null) return;
-        // Only the icon depends on it: a vault that cannot save now (locked
-        // meanwhile) leaves it to the next connection.
-        widget.vault.put(HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name})).ignore();
+        final detected = HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name});
+        widget.vault.putAll(const [], refreshed: [detected]).ignore();
       };
     }
-    setState(() {
-      if (replacing == null) {
-        _tabs.add(_TermTab(session));
-        _selected = _tabs.length - 1;
-      } else {
-        final old = _tabs[replacing];
-        _dispose(old);
-        _tabs[replacing] = _TermTab(session);
-        // A reconnected terminal keeps its place in the split view.
-        final place = _split.indexOf(old);
-        if (place >= 0) _split[place] = _tabs[replacing];
-        if (attempt == 0) _selected = replacing;
-      }
-    });
-    session.addListener(_reportConnections);
-    _reportConnections();
-    // A local shell is not a server: it stays out of the synced history.
+    final tab = TerminalTab(session);
+    _add(tab, after: after);
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {
-      try {
-        session.log = await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
-      } catch (_) {
-        // A log that cannot be written does not stop the session.
-      }
-      if (!mounted) return;
+      final log = await _openLog(target);
+      if (!mounted || !_tabs.contains(tab)) return unawaited(log?.close());
+      session.log = log;
     }
-    unawaited(
-      session.start(
-        widget.connector,
-        // The prompt arrives after network round trips; if the page is gone
-        // by then, the key is simply not trusted.
-        ({required target, required presented, required status, previous}) async => mounted
-            ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-            : false,
-      ),
-    );
+    unawaited(session.start(widget.connector, _askHostKey));
   }
 
-  /// Shows every terminal in a grid, or one again.
-  /// Shows the split view, or one terminal again. Turned on with nothing
-  /// chosen, it takes the selected terminal and the newest other one.
-  void _toggleSplit() {
-    setState(() {
-      if (_splitShown) {
-        _grid = false;
-        return;
-      }
-      _split.removeWhere((tab) => !_tabs.contains(tab));
-      final current = _tabs[_selected];
-      if (!_split.contains(current) && _split.length < _maxPanes) _split.add(current);
-      if (_gridTabs.length < 2) {
-        for (var i = _tabs.length - 1; i >= 0; i--) {
-          if (_term(i) != null && !_split.contains(_tabs[i])) {
-            _split.add(_tabs[i]);
-            break;
-          }
-        }
-      }
-      _grid = true;
-    });
+  Future<SessionLog?> _openLog(ConnectionTarget target) async {
+    try {
+      return await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
+    } catch (_) {
+      return null;
+    }
   }
 
-  /// Puts [dragged] into the split view beside [target], before or after it
-  /// (in reading order, so the side it was dropped on). [target] joins too
-  /// when it was shown alone; the dragged terminal becomes the active one.
-  void _placeInSplit(_Tab dragged, _Tab target, {required bool after}) {
-    if (dragged == target) return;
-    setState(() {
-      _split.removeWhere((tab) => !_tabs.contains(tab));
-      if (!_split.contains(target)) _split.add(target);
-      final moving = _split.remove(dragged);
-      if (!moving && _split.length >= _maxPanes) return;
-      _split.insert(_split.indexOf(target) + (after ? 1 : 0), dragged);
-      _grid = true;
-      _selected = _tabs.indexOf(dragged);
-    });
-  }
-
-  /// Takes a terminal out of the split view; it stays open as a tab.
-  void _removeFromSplit(_Tab tab) {
-    setState(() {
-      _split.remove(tab);
-      if (_gridTabs.length < 2) {
-        _grid = false;
-      } else if (_tabs.indexOf(tab) == _selected) {
-        // The split view stays on screen, with another of its terminals active.
-        _selected = _gridTabs.first;
-      }
-    });
-  }
-
-  /// While a terminal is dragged over [target], its two halves take it:
-  /// before or after [target], as the side shows. They let every click
-  /// through to the terminal beneath.
-  Widget _dropHalves(_Tab target) {
-    final c = context.colors;
-    Widget half({required bool after}) => Expanded(
-      child: DragTarget<_Tab>(
-        onWillAcceptWithDetails: (d) => d.data != target && d.data is _TermTab,
-        onAcceptWithDetails: (d) => _placeInSplit(d.data, target, after: after),
-        // The box itself takes no clicks: they reach the terminal.
-        builder: (context, offered, _) => IgnorePointer(
-          child: ColoredBox(
-            key: ValueKey('drop-${after ? 'after' : 'before'}-${_tabs.indexOf(target)}'),
-            color: offered.isEmpty ? Colors.transparent : c.brand.withValues(alpha: 0.22),
-          ),
-        ),
-      ),
-    );
-    return Positioned.fill(
-      // Stretched: an empty box is otherwise as high as nothing.
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(after: false), half(after: true)]),
-    );
-  }
-
-  /// One pane of the grid. A click on another pane makes it the active one,
-  /// whose tab is selected and whose actions the bar shows. Its handle is
-  /// dragged to another place in the split view, as a tab is from the bar;
-  /// its other button takes it out of the split view.
-  Widget _pane(int i) {
-    final c = context.colors;
+  String _markText(SessionMark mark) {
+    if (!mounted) return '';
     final t = AppLocalizations.of(context);
-    final active = i == _selected;
-    final tab = _tabs[i];
-    Widget button(Widget icon) => Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(6)),
-      child: icon,
-    );
-    return Listener(
-      onPointerDown: active ? null : (_) => setState(() => _selected = i),
-      child: Container(
-        key: ValueKey('pane-$i'),
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(color: active ? c.brand : c.line, width: active ? 2 : 1),
-        ),
-        child: Stack(
-          children: [
-            Positioned.fill(child: _panel(i)),
-            _dropHalves(tab),
-            PositionedDirectional(
-              top: 4,
-              end: 4,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Draggable<_Tab>(
-                    key: ValueKey('paneHandle-$i'),
-                    data: tab,
-                    feedback: _dragChip(context, tab),
-                    child: Tooltip(
-                      message: t.movePane,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.grab,
-                        child: button(Icon(Icons.drag_indicator_rounded, size: 16, color: c.muted)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: t.removeFromSplit,
-                    child: InkWell(
-                      key: ValueKey('paneRemove-$i'),
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _removeFromSplit(tab),
-                      child: button(Icon(Icons.close_fullscreen_rounded, size: 16, color: c.muted)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    final text = switch (mark) {
+      SessionMark.dropped => t.sessionDropped,
+      SessionMark.reconnected => t.sessionReconnected,
+    };
+    return timedMark(DateFormat.Hm().format(DateTime.now()), text, Directionality.of(context));
   }
 
-  Widget _panel(int i) {
-    final tab = _tabs[i];
-    if (tab is _FilesTab) {
-      return FilesPage(
-        key: ObjectKey(tab),
-        browser: tab.browser,
-        title: tab.title,
-        otherServer: (context) => pickOtherServer(context, widget.vault, _connectFor, except: tab.title),
-      );
+  Future<ConnectionTarget?> _freshTarget(TerminalTab tab) async {
+    final target = await _savedTarget(tab.session);
+    return tab.withoutMosh ? target?.withoutMosh() : target;
+  }
+
+  Future<ConnectionTarget?> _savedTarget(TerminalSession session) async {
+    final host = widget.vault.entry<HostEntry>(session.target.hostId);
+    if (host == null) {
+      return canSignInAgain(session) ? _signInAgain(session) : session.target;
     }
-    final session = (tab as _TermTab).session;
-    return ListenableBuilder(
-      key: ObjectKey(session),
-      listenable: widget.vault,
-      builder: (context, _) {
-        final prefs = widget.vault.preferences;
-        final panel = TerminalPanel(
-          session: session,
-          showKeyBar: widget.showKeyBar,
-          onReconnect: () => _open(session.target, replacing: i),
-          onAutoReconnect: (attempt) => _open(session.target, replacing: i, attempt: attempt),
-          theme: themeById(prefs.terminalTheme).theme,
-          fontSize: prefs.fontSize ?? defaultFontSize,
-          onFontSize: (size) => widget.vault.put(prefs.copyWith(fontSize: size)),
-          snippets: {for (final x in widget.vault.snippets) x.name: x.command},
-          options: TerminalOptions.of(prefs),
-        );
-        if (!_dropSupported) return panel;
-        final t = AppLocalizations.of(context);
-        final c = context.colors;
-        return DropTarget(
-          onDragEntered: (_) => setState(() => _dragOver = i),
-          onDragExited: (_) => setState(() => _dragOver = null),
-          onDragDone: (detail) {
-            setState(() => _dragOver = null);
-            _dropped(session, [for (final f in detail.files) f.path]);
-          },
-          child: Stack(
-            children: [
-              panel,
-              if (_dragOver == i)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(
-                      key: const ValueKey('dropHint'),
-                      color: c.brand.withValues(alpha: 0.18),
-                      child: Center(
-                        child: Text(
-                          session.target.protocol == ConnectionProtocol.local
-                              ? t.dropPastePaths
-                              : t.dropUploadTo(session.target.host),
-                          style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+    final fresh = await _targetOf(host, protocol: session.target.protocol, startup: StartupSnippet.onlyWithoutValues);
+    return fresh != null && fresh.protocol == ConnectionProtocol.ssh && startupAsksForValues(widget.vault, host)
+        ? fresh.withStartupCommand(session.target.startupCommand)
+        : fresh;
+  }
+
+  Future<ConnectionTarget?> _signInAgain(TerminalSession session) =>
+      signInAgain(context, widget.vault, session.target, problem: session.problem!, via: session.problemVia);
+
+  Future<void> _reconnect(SessionTab tab) async {
+    switch (tab) {
+      case FilesTab():
+        tab.reconnect();
+      case TerminalTab():
+        await _reconnectTo(tab, _freshTarget(tab));
+    }
+  }
+
+  Future<void> _reconnectTo(TerminalTab tab, Future<ConnectionTarget?> next) async {
+    tab.session.cancelReconnect();
+    final target = await next;
+    if (target != null && _tabs.contains(tab)) await tab.session.reconnect(target);
+  }
+
+  Future<void> _editFailedHost(TerminalTab tab) async {
+    if (await editFailedHost(context, widget.vault, tab.session) && mounted) await _reconnect(tab);
+  }
+
+  Future<void> _duplicate(TerminalTab tab) async {
+    final session = tab.session;
+    final target = session.wasConnected ? session.target : await _freshTarget(tab);
+    if (target != null && mounted) await _open(target, after: _tabs.contains(tab) ? tab : null);
+  }
+
+  late final _places = ServerPlaces(
+    vault: widget.vault,
+    connect: _connectFiles,
+    autoReconnect: _reconnectsFiles,
+    open: () => [
+      for (final session in {
+        for (final TerminalTab(:session) in _terminals)
+          if (session.isSsh && session.state == SessionState.connected) session.target.label: session,
+      }.values)
+        (label: session.target.label, files: () => _browserOf(session)),
+    ],
+  );
+
+  bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
+
+  OpenConnection _connectFiles(HostEntry host) => _keptOnItsServer(
+    ({required asks}) => !mounted
+        ? Future.value()
+        : connectionTargetFor(
+            context,
+            widget.vault,
+            widget.vault.entry<HostEntry>(host.id) ?? host,
+            protocol: ConnectionProtocol.ssh,
+            startup: StartupSnippet.none,
+            asks: asks,
           ),
-        );
-      },
+  );
+
+  OpenConnection _keptOnItsServer(
+    Future<ConnectionTarget?> Function({required bool asks}) latest, {
+    ConnectionTarget? opened,
+  }) {
+    var lastTried = opened;
+    ConnectException? refusal;
+    ConnectionTarget? refusedAsSaved;
+    bool wasRefused(ConnectionTarget saved) => switch (refusedAsSaved) {
+      final refused? => saved.reachesSameServer(refused) && saved.signsInLike(refused),
+      null => false,
+    };
+    bool isOfThisServer(ConnectionTarget saved) => opened == null || saved.reachesSameServer(opened!);
+    return (opening, {required attended}) async {
+      final saved = await latest(asks: false);
+      final mustAsk = saved == null && opened == null;
+      final fromHost = mustAsk
+          ? await latest(asks: true)
+          : saved != null && isOfThisServer(saved) && !wasRefused(saved)
+          ? saved
+          : null;
+      final target = fromHost != null || mustAsk
+          ? fromHost
+          : refusal != null && attended && mounted && widget.vault.isUnlocked
+          ? await signInAgain(
+              context,
+              widget.vault,
+              lastTried!,
+              problem: refusal!.problem,
+              via: refusal!.via,
+              sameUser: opened != null,
+            )
+          : lastTried;
+      if (target == null) throw const FileProblemException(FileProblem.disconnected);
+      lastTried = target;
+      refusal = null;
+      try {
+        final client = await _connect(target, onClient: opening);
+        opened = target;
+        return client;
+      } on ConnectException catch (e) {
+        if (signInProblems.contains(e.problem) && target.hop(e.via) != null) {
+          refusal = e;
+          if (target == fromHost) refusedAsSaved = target;
+        }
+        rethrow;
+      }
+    };
+  }
+
+  static ConnectionTarget _onTheServerOf(ConnectionTarget opened, ConnectionTarget latest) =>
+      latest.reachesSameServer(opened) ? latest : opened;
+
+  Future<SftpClient?> _sftpOf(TerminalSession session, ConnectionTarget opened) async {
+    if (session.target.mosh) return null;
+    await session.reconnected();
+    final client = session.target.reachesSameServer(opened) ? session.client : null;
+    return client == null ? null : await openSftpOn(client);
+  }
+
+  FileBrowser _browserOf(TerminalSession session) {
+    final opened = session.target;
+    return filesOver(
+      _keptOnItsServer(({required asks}) async => session.target, opened: opened),
+      shared: () => _sftpOf(session, opened),
+      autoReconnect: _reconnectsFiles,
     );
   }
 
-  /// Files can be dragged in from the desktop's file manager.
-  static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  FilesTab _filesOf(TerminalSession session) {
+    final opened = session.target;
+    return FilesTab(
+      _browserOf(session),
+      address: opened.label,
+      hostName: session.hostName,
+      origin: (session: session, target: opened),
+      terminalTarget: () async => _onTheServerOf(opened, session.target),
+    );
+  }
 
-  /// Runs a snippet here, or opens a session on each chosen host and runs
-  /// it there.
+  void _openFilesOf(TerminalSession session) {
+    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.isOver(session) && tab.open).firstOrNull;
+    shown == null ? _add(_filesOf(session)) : _select(shown);
+  }
+
+  void _openHostFiles(HostEntry host) {
+    final side = _places.filesOf(host);
+    _add(FilesTab(side.browser, address: side.title, hostName: host.name, terminalTarget: () => _targetOf(host)));
+  }
+
+  Future<void> _openTerminalOf(FilesTab files) async {
+    final origin = _terminals.where((tab) => files.isOver(tab.session)).firstOrNull;
+    if (origin != null) return _select(origin);
+    final target = await files.terminalTarget();
+    if (target != null && mounted) await _open(target, after: _tabs.contains(files) ? files : null);
+  }
+
   Future<void> _runSnippet(TerminalSession session) async {
     final choice = await showSnippetPicker(context, widget.vault);
-    if (choice == null || !mounted) return;
+    if (choice != null && mounted) await _useSnippet(session, choice);
+  }
+
+  Future<void> _useSnippet(TerminalSession session, SnippetChoice choice) async {
     switch (choice) {
       case RunHere(:final snippet):
         final command = await snippetCommandToRun(context, snippet);
         if (command != null) session.run(command);
+      case PasteHere(:final snippet):
+        final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
+        final command = filled?.trimRight();
+        if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
       case RunOnHosts(:final snippet, :final hosts):
-        // Asked once, the same values on every host.
-        final command = await snippetCommandToRun(context, snippet);
-        if (command == null) return;
-        for (final host in hosts) {
-          if (!mounted) return;
-          final target = await connectionTargetFor(context, widget.vault, host);
-          if (target != null) _open(target.withStartupCommand(command));
-        }
+        return _runOnHosts(snippet, hosts);
     }
+    session.panel?.focus();
   }
 
-  void _openFiles(TerminalSession session) {
-    final target = session.target;
-    _showFiles(FileBrowser(session.openSftp), '${target.username}@${target.host}');
+  Future<void> _showCommands(TerminalSession session) =>
+      showCommandHistory(context, widget.vault, session, store: _commands);
+
+  void _showAppearance(TerminalSession session) => isDesktopLayout(context)
+      ? setState(() => _side = SidePanelView.appearance)
+      : showTerminalAppearance(context, widget.vault, session, onKeyBar: widget.showKeyBar ? _editKeyBar : null);
+
+  Future<void> _editKeyBar() async {
+    final draft = SettingsDraft(widget.vault, widget.settings);
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft)));
+    draft.dispose();
   }
 
-  /// The terminal a drag is over, to show where the files will go.
-  int? _dragOver;
+  Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
+    final command = await snippetCommandToRun(context, snippet);
+    if (command == null) return;
+    final before = {..._tabs};
+    for (final host in hosts) {
+      if (!mounted) return;
+      final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.onlyWithoutValues);
+      if (target != null && mounted) unawaited(_open(target, runOnce: command));
+    }
+    final opened = _terminals.where((tab) => !before.contains(tab)).take(_maxPanes).toList();
+    if (!mounted || opened.isEmpty) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (opened.length < 2 || !isDesktopLayout(context)) return;
+    _splitOnly(opened);
+  }
 
-  /// Files dropped on a terminal: over SSH they are uploaded to the
-  /// server's home folder, shown in a files tab with their progress; in a
-  /// local terminal their paths are typed, quoted, as a terminal does.
+  void _splitOnly(List<TerminalTab> panes) => setState(() {
+    _split
+      ..clear()
+      ..addAll(panes);
+    _grid = true;
+    _current = panes.first;
+  });
+
   Future<void> _dropped(TerminalSession session, List<String> paths) async {
     if (paths.isEmpty || session.state != SessionState.connected) return;
     if (session.target.protocol == ConnectionProtocol.local) {
@@ -750,199 +861,591 @@ class _SessionsPageState extends State<SessionsPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).dropNeedsSsh)));
       return;
     }
-    final target = session.target;
-    final browser = FileBrowser(session.openSftp);
-    await browser.start();
-    if (!mounted) {
-      browser.dispose();
-      return;
-    }
-    _showFiles(browser, '${target.username}@${target.host}');
-    await uploadDropped(browser, paths);
+    final tab = _filesOf(session);
+    await tab.browser.start();
+    if (!mounted) return tab.dispose();
+    _add(tab);
+    final folder = tab.browser.path;
+    if (folder == null) return;
+    final dropped = await localChoice(paths);
+    TransferCenter.instance.copy(
+      dropped.entries,
+      from: dropped.store,
+      to: tab.browser.store,
+      folder: folder,
+      toLabel: tab.address,
+    );
   }
 
-  /// Files open as a tab beside the terminals on the desktop, and as a page
-  /// on a phone.
-  void _showFiles(FileBrowser browser, String title) {
-    if (isDesktopLayout(context)) {
-      setState(() {
-        _tabs.add(_FilesTab(browser, title));
-        _selected = _tabs.length - 1;
-      });
+  List<TerminalTab> get _savedHostTabs => [
+    for (final tab in _terminals)
+      if (tab.session.target.hostId != null) tab,
+  ];
+
+  Future<void> _saveWorkspace() async {
+    if (_savedHostTabs.isEmpty) return;
+    final name = await askWorkspaceName(context);
+    if (name == null || !mounted) return;
+    final tabs = _savedHostTabs;
+    await widget.vault.put(
+      WorkspaceEntry(
+        id: widget.vault.newId(),
+        name: name,
+        hostIds: [for (final tab in tabs) tab.session.target.hostId!],
+        tabNames: [for (final tab in tabs) tab.session.title],
+        splitTabs: [
+          if (_grid)
+            for (final tab in _panes)
+              if (tabs.contains(tab)) tabs.indexOf(tab as TerminalTab),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).workspaceSaved(name, tabs.length))));
+  }
+
+  Future<void> _openWorkspace(WorkspaceEntry workspace) async {
+    final opened = <int, TerminalTab>{};
+    for (final (i, id) in workspace.hostIds.indexed) {
+      final host = widget.vault.entry<HostEntry>(id);
+      if (host == null || !mounted) continue;
+      final before = {..._tabs};
+      await _connectHost(host);
+      final tab = _terminals.where((tab) => !before.contains(tab)).firstOrNull;
+      if (tab == null) continue;
+      tab.session.rename(workspace.tabNames.elementAtOrNull(i));
+      opened[i] = tab;
+    }
+    final panes = [for (final i in workspace.splitTabs.take(_maxPanes)) ?opened[i]];
+    if (mounted && panes.length > 1) _splitOnly(panes);
+  }
+
+  Future<void> _rename(TerminalTab tab) async {
+    final name = await askTabName(context, tab.session.title ?? '');
+    if (name != null && _tabs.contains(tab)) tab.session.rename(name);
+  }
+
+  void _openPalette() {
+    final t = AppLocalizations.of(context);
+    showCommandPalette(context, [
+      for (final tab in _tabs)
+        PaletteItem(
+          icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
+          title: tab.title,
+          kind: t.paletteOpenTab,
+          run: () => _select(tab),
+        ),
+      for (final host in widget.vault.hosts)
+        PaletteItem(
+          icon: Icons.dns_outlined,
+          title: host.name,
+          detail: host.label,
+          kind: t.paletteConnect,
+          run: () => _connectHost(host),
+        ),
+      if (isDesktopLayout(context))
+        for (final (section, icon, label) in [
+          (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
+          (DeskSection.keys, Icons.key_outlined, t.keysTitle),
+          (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
+          (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
+          (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
+          (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
+          (DeskSection.history, Icons.history_rounded, t.historyTitle),
+          (DeskSection.settings, Icons.settings_outlined, t.settingsTitle),
+        ])
+          PaletteItem(icon: icon, title: label, kind: t.paletteSection, run: () => _showSection(section)),
+      for (final workspace in widget.vault.workspaces)
+        PaletteItem(
+          icon: Icons.dashboard_outlined,
+          title: workspace.name,
+          kind: t.paletteWorkspace,
+          run: () => _openWorkspace(workspace),
+        ),
+      PaletteItem(icon: Icons.lock_outline, title: t.lockNow, kind: t.paletteAction, run: widget.vault.lock),
+      PaletteItem(
+        icon: Icons.keyboard_outlined,
+        title: t.keyboardShortcuts,
+        kind: t.paletteAction,
+        run: () => showShortcuts(context),
+      ),
+    ], quick: (query) => quickConnectItem(t, query, (target) => _connectHost(quickHost(widget.vault, target))));
+  }
+
+  List<_TabAction> _tabActions(SessionTab tab) => [
+    if (tab is TerminalTab) ...[
+      _TabAction.rename,
+      if (tab.session.target.protocol != ConnectionProtocol.serial) _TabAction.duplicate,
+    ],
+    _TabAction.reconnect,
+    if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
+    if (tab is FilesTab) _TabAction.terminal,
+    _TabAction.close,
+    if (_tabs.length > 1) _TabAction.closeOthers,
+    if (_savedHostTabs.isNotEmpty) _TabAction.saveWorkspace,
+  ];
+
+  (String, IconData, String) _describe(AppLocalizations t, _TabAction action) => switch (action) {
+    _TabAction.rename => ('tabRename', Icons.edit_outlined, t.renameTab),
+    _TabAction.duplicate => ('tabDuplicate', Icons.control_point_duplicate_rounded, t.duplicateAction),
+    _TabAction.reconnect => ('tabReconnect', Icons.refresh_rounded, t.reconnect),
+    _TabAction.files => ('tabFiles', Icons.folder_open_rounded, t.openFiles),
+    _TabAction.terminal => ('tabTerminal', Icons.terminal_rounded, t.openTerminal),
+    _TabAction.find => ('sessionFind', Icons.search_rounded, t.searchTerminal),
+    _TabAction.clear => ('sessionClear', Icons.cleaning_services_outlined, t.clearTerminal),
+    _TabAction.appearance => ('sessionAppearance', Icons.palette_outlined, t.terminalSettingsTitle),
+    _TabAction.commands => ('openCommands', Icons.history_rounded, t.commandsTitle),
+    _TabAction.broadcast => ('broadcast', Icons.cell_tower_outlined, t.broadcastInput),
+    _TabAction.newConnection => ('sessionNew', Icons.add_rounded, t.newConnection),
+    _TabAction.close => ('tabClose', Icons.close_rounded, t.closeSession),
+    _TabAction.closeOthers => ('tabCloseOthers', Icons.clear_all_rounded, t.closeOtherTabs),
+    _TabAction.saveWorkspace => ('tabSaveWorkspace', Icons.dashboard_outlined, t.saveWorkspace),
+  };
+
+  List<PopupMenuEntry<_TabAction>> _menuOf(BuildContext context, List<_TabAction> actions) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return [
+      for (final action in actions)
+        if (_describe(t, action) case (final key, final icon, final label))
+          PopupMenuItem(
+            key: ValueKey(key),
+            value: action,
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: action == _TabAction.broadcast && _broadcast ? c.danger : c.muted),
+                const SizedBox(width: 14),
+                Flexible(child: Text(label)),
+              ],
+            ),
+          ),
+    ];
+  }
+
+  Future<void> _tabMenu(SessionTab tab, Offset at) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<_TabAction>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: _menuOf(context, _tabActions(tab)),
+    );
+    if (action != null && mounted) await _act(action, tab);
+  }
+
+  Future<void> _act(_TabAction action, SessionTab tab) async {
+    switch (action) {
+      case _TabAction.rename:
+        await _rename(tab as TerminalTab);
+      case _TabAction.duplicate:
+        await _duplicate(tab as TerminalTab);
+      case _TabAction.reconnect:
+        await _reconnect(tab);
+      case _TabAction.files:
+        _openFilesOf((tab as TerminalTab).session);
+      case _TabAction.terminal:
+        await _openTerminalOf(tab as FilesTab);
+      case _TabAction.find:
+        (tab as TerminalTab).session.panel?.find();
+      case _TabAction.clear:
+        (tab as TerminalTab).session.panel?.clear();
+      case _TabAction.appearance:
+        _showAppearance((tab as TerminalTab).session);
+      case _TabAction.commands:
+        await _showCommands((tab as TerminalTab).session);
+      case _TabAction.broadcast:
+        setState(() => _broadcast = !_broadcast);
+      case _TabAction.newConnection:
+        _newConnection();
+      case _TabAction.close:
+        await _close([tab]);
+      case _TabAction.closeOthers:
+        await _close([..._tabs]..remove(tab));
+      case _TabAction.saveWorkspace:
+        await _saveWorkspace();
+    }
+  }
+
+  List<SessionTab> get _panes => [
+    for (final tab in _split)
+      if (_tabs.contains(tab)) tab,
+  ];
+
+  bool get _splitShown => _grid && _panes.length > 1 && _panes.contains(_current);
+
+  bool get _splitFits => MediaQuery.sizeOf(context).width >= _splitMinWidth && isDesktopLayout(context);
+
+  List<SessionTab> get _visible => !widget.vault.isUnlocked
+      ? const []
+      : _splitShown && _splitFits
+      ? _panes
+      : [?_current];
+
+  void _toggleSplit() => setState(() {
+    if (_splitShown) {
+      _grid = false;
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FilesPage(
-          browser: browser,
-          title: title,
-          otherServer: (context) => pickOtherServer(context, widget.vault, _connectFor, except: title),
+    final current = _current;
+    if (current == null) return;
+    if (!_split.contains(current) && _split.length < _maxPanes) _split.add(current);
+    if (_panes.length < 2) {
+      final newest = _terminals.where((tab) => !_split.contains(tab)).lastOrNull;
+      if (newest != null) _split.add(newest);
+    }
+    _grid = true;
+  });
+
+  void _placeInSplit(SessionTab dragged, SessionTab target, {required bool after}) {
+    if (dragged == target) return;
+    setState(() {
+      if (!_split.contains(target)) _split.add(target);
+      final moving = _split.remove(dragged);
+      if (!moving && _split.length >= _maxPanes) return;
+      _split.insert(_split.indexOf(target) + (after ? 1 : 0), dragged);
+      _grid = true;
+      _current = dragged;
+    });
+  }
+
+  void _removeFromSplit(SessionTab tab) => setState(() {
+    _split.remove(tab);
+    if (_panes.length < 2) {
+      _grid = false;
+    } else if (tab == _current) {
+      _current = _panes.first;
+    }
+  });
+
+  Widget _dropHalves(SessionTab target) {
+    final c = context.colors;
+    Widget half({required bool after}) => Expanded(
+      child: DragTarget<SessionTab>(
+        onWillAcceptWithDetails: (drag) => drag.data != target && drag.data is TerminalTab,
+        onAcceptWithDetails: (drag) => _placeInSplit(drag.data, target, after: after),
+        builder: (context, offered, _) => IgnorePointer(
+          child: ColoredBox(
+            key: ValueKey('drop-${after ? 'after' : 'before'}-${_tabs.indexOf(target)}'),
+            color: offered.isEmpty ? Colors.transparent : c.brand.withValues(alpha: 0.22),
+          ),
+        ),
+      ),
+    );
+    return Positioned.fill(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(after: false), half(after: true)]),
+    );
+  }
+
+  Widget _pane(SessionTab tab) {
+    final c = context.colors;
+    final active = tab == _current;
+    return Listener(
+      onPointerDown: active ? null : (_) => _select(tab),
+      child: Container(
+        key: ValueKey('pane-${_tabs.indexOf(tab)}'),
+        foregroundDecoration: BoxDecoration(
+          border: Border.all(color: active ? c.brand : c.line, width: active ? 2 : 1),
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(child: _panel(tab, inPane: true)),
+            _dropHalves(tab),
+          ],
         ),
       ),
     );
   }
 
-  void _close(int index) {
-    setState(() {
-      _split.remove(_tabs[index]);
-      if (_gridTabs.length < 2) _grid = false;
-      _dispose(_tabs.removeAt(index));
-      // Keep showing the same session when a tab before it closes; when the
-      // shown tab closes, show its left neighbour (or the new connection tab).
-      if (index <= _selected) _selected--;
-    });
+  Widget _paneControls(SessionTab tab) {
+    final c = context.colors;
+    final t = AppLocalizations.of(context);
+    final i = _tabs.indexOf(tab);
+    Widget button(IconData icon) => SizedBox(
+      width: 30,
+      height: double.infinity,
+      child: Icon(icon, size: 17, color: c.muted),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Draggable<SessionTab>(
+          key: ValueKey('paneHandle-$i'),
+          data: tab,
+          feedback: DraggedTab(tab: tab),
+          child: Tooltip(
+            message: t.movePane,
+            child: MouseRegion(cursor: SystemMouseCursors.grab, child: button(Icons.drag_indicator_rounded)),
+          ),
+        ),
+        Tooltip(
+          message: t.removeFromSplit,
+          child: InkWell(
+            key: ValueKey('paneRemove-$i'),
+            canRequestFocus: false,
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => _removeFromSplit(tab),
+            child: button(Icons.close_fullscreen_rounded),
+          ),
+        ),
+      ],
+    );
   }
 
-  /// The tabs, and the selected session's actions beside them.
-  Widget _sessionBar(BuildContext context, {required bool showHome}) {
+  Widget _panel(SessionTab tab, {bool inPane = false}) => KeyedSubtree(
+    key: tab.panelKey,
+    child: KeepSize(
+      shown: tab is FilesTab || _visible.contains(tab),
+      child: switch (tab) {
+        FilesTab() => _filesPanel(tab),
+        TerminalTab() => _terminalPanel(tab, inPane: inPane),
+      },
+    ),
+  );
+
+  Widget _filesPanel(FilesTab tab) => Theme(
+    data: Theme.of(
+      context,
+    ).copyWith(appBarTheme: Theme.of(context).appBarTheme.copyWith(toolbarHeight: sessionBarHeight)),
+    child: FilesPage(
+      key: tab.page,
+      browser: tab.browser,
+      title: tab.address,
+      settings: widget.settings,
+      places: _places,
+    ),
+  );
+
+  Widget _terminalPanel(TerminalTab tab, {required bool inPane}) {
+    final session = tab.session;
+    final panel = Focus(
+      focusNode: tab.area,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: TerminalPanel(
+        session: session,
+        focusNode: tab.focus,
+        showKeyBar: widget.showKeyBar,
+        showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
+        notice: SaveOffer(vault: widget.vault, session: session),
+        onReconnect: () => _reconnect(tab),
+        onSignInAgain: () => _reconnectTo(tab, _signInAgain(session)),
+        onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
+        onPlainSsh: () {
+          tab.withoutMosh = true;
+          _reconnect(tab);
+        },
+        theme: sessionTheme(widget.vault, session).theme,
+        fontSize: _prefs.fontSize ?? defaultFontSize,
+        snippets: _snippets,
+        identities: widget.vault.identities,
+        options: TerminalOptions.of(_prefs),
+        paneControls: inPane ? _paneControls(tab) : null,
+        isAppShortcut: (event) => _shortcutFor(event) != null,
+        onSnippets: () => _runSnippet(session),
+        onHistory: () => _showCommands(session),
+        onAppearance: () => _showAppearance(session),
+      ),
+    );
+    if (!_dropSupported) return panel;
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    return DropTarget(
+      enable: _visible.contains(tab),
+      onDragEntered: (_) => setState(() => _dragOver = tab),
+      onDragExited: (_) => setState(() => _dragOver = null),
+      onDragDone: (detail) {
+        setState(() => _dragOver = null);
+        _dropped(session, [for (final file in detail.files) file.path]);
+      },
+      child: Stack(
+        children: [
+          panel,
+          if (_dragOver == tab)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  key: const ValueKey('dropHint'),
+                  color: c.brand.withValues(alpha: 0.18),
+                  child: Center(
+                    child: Text(
+                      session.target.protocol == ConnectionProtocol.local
+                          ? t.dropPastePaths
+                          : t.dropUploadTo(session.target.host),
+                      style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _content(Widget home) {
+    final current = _current;
+    final panes = _splitShown && _splitFits ? _panes : const <SessionTab>[];
+    final columns = sqrt(panes.length).ceil();
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IndexedStack(
+            sizing: StackFit.expand,
+            index: panes.isNotEmpty
+                ? null
+                : current == null
+                ? 0
+                : _tabs.indexOf(current) + 1,
+            children: [home, for (final tab in _tabs) panes.contains(tab) ? const SizedBox.shrink() : _panel(tab)],
+          ),
+        ),
+        if (panes.isNotEmpty)
+          Positioned.fill(
+            child: ResizableGrid(
+              rows: [
+                for (var row = 0; row < panes.length; row += columns)
+                  [for (final tab in panes.skip(row).take(columns)) _pane(tab)],
+              ],
+            ),
+          )
+        else if (current is TerminalTab && _splitFits)
+          _dropHalves(current),
+      ],
+    );
+  }
+
+  void _settle(Duration _) {
+    if (!mounted) return;
+    final visible = _visible;
+    for (final tab in _terminals) {
+      tab.session.shown = visible.contains(tab);
+    }
+    scheduleMicrotask(_focusTerminal);
+  }
+
+  void _focusTerminal() {
+    if (!mounted) return;
+    final current = _current;
+    final typingIn = _onTop && current is TerminalTab && _visible.contains(current) ? current : null;
+    final arrived = typingIn != _typingIn;
+    _typingIn = typingIn;
+    if (typingIn == null || typingIn.area.hasFocus) return;
+    final focused = FocusManager.instance.primaryFocus;
+    if (arrived || focused == null || focused is FocusScopeNode) typingIn.focus.requestFocus();
+  }
+
+  Widget _desktopBar() {
+    final current = _current;
     return Row(
       children: [
         Expanded(
-          child: _TabStrip(
-            inSplit: _split.toSet(),
+          child: TabStrip(
             tabs: _tabs,
-            selected: _selected,
-            showHome: showHome,
-            onSelect: (i) => setState(() => _selected = i),
-            onClose: _close,
-            onCloseOthers: _closeOthers,
-            onSaveWorkspace: _openHostIds.isEmpty ? null : _saveWorkspace,
+            current: current,
+            inSplit: _split.toSet(),
+            onSelect: _select,
+            onClose: (tab) => _close([tab]),
+            onRename: _rename,
+            onMenu: _tabMenu,
+            onMove: _move,
+            onNew: _newConnection,
           ),
         ),
-        if (_selected >= 0 && _term(_selected) != null)
-          ListenableBuilder(
-            listenable: _term(_selected)!,
-            builder: (context, _) {
-              final session = _term(_selected)!;
-              final connected = session.state == SessionState.connected;
-              final terminals = [for (var i = 0; i < _tabs.length; i++) _term(i)].nonNulls.length;
-              final canSplit = terminals > 1 && MediaQuery.sizeOf(context).width >= _splitMinWidth;
-              if (!connected && terminals < 2) return const SizedBox.shrink();
-              // Compact, as tools in a tab bar are.
-              final barButton = OutlinedButton.styleFrom(
+        if (current is TerminalTab)
+          ListenableBuilder(listenable: current.changes, builder: (context, _) => _desktopActions(current)),
+      ],
+    );
+  }
+
+  Widget _desktopActions(TerminalTab tab) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final session = tab.session;
+    final connected = tab.state == SessionState.connected;
+    final terminals = _terminals.length;
+    if (!connected && terminals < 2) return const SizedBox.shrink();
+    final labelled = MediaQuery.sizeOf(context).width >= _labelledActionsMinWidth;
+    Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      child: labelled
+          ? OutlinedButton.icon(
+              key: ValueKey(key),
+              style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 32),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 visualDensity: VisualDensity.compact,
-              );
-              // The same band as the tabs beside it.
-              return Container(
-                height: 44,
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                decoration: BoxDecoration(
-                  color: Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page),
-                  border: Border(bottom: BorderSide(color: c.line)),
-                ),
-                child: Row(
-                  children: [
-                    if (canSplit) ...[
-                      IconButton(
-                        key: const ValueKey('splitView'),
-                        tooltip: _splitShown ? t.unsplitView : t.splitView,
-                        isSelected: _splitShown,
-                        icon: const Icon(Icons.vertical_split_outlined),
-                        selectedIcon: const Icon(Icons.vertical_split),
-                        onPressed: _toggleSplit,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    if (terminals > 1) ...[
-                      IconButton(
-                        key: const ValueKey('broadcast'),
-                        tooltip: t.broadcastInput,
-                        isSelected: _broadcast,
-                        icon: const Icon(Icons.cell_tower_outlined),
-                        selectedIcon: Icon(Icons.cell_tower, color: c.danger),
-                        onPressed: () => setState(() => _broadcast = !_broadcast),
-                      ),
-                      if (_broadcast) ...[
-                        Text(
-                          t.broadcastOn(terminals),
-                          style: TextStyle(color: c.danger, fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                        const SizedBox(width: 12),
-                      ] else
-                        const SizedBox(width: 4),
-                    ],
-                    if (connected) ...[
-                      OutlinedButton.icon(
-                        style: barButton,
-                        key: const ValueKey('openSnippetPicker'),
-                        onPressed: () => _runSnippet(session),
-                        icon: const Icon(Icons.code_rounded, size: 18),
-                        label: Text(t.snippetsTitle),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        style: barButton,
-                        key: const ValueKey('openCommands'),
-                        onPressed: () => showCommandHistory(context, widget.vault, session),
-                        icon: const Icon(Icons.history_rounded, size: 18),
-                        label: Text(t.commandsTitle),
-                      ),
-                      if (session.isSsh) ...[
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          style: barButton,
-                          key: const ValueKey('openFiles'),
-                          onPressed: () => _openFiles(session),
-                          icon: const Icon(Icons.folder_open_rounded, size: 18),
-                          label: Text(t.filesTitle),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
+              ),
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            )
+          : IconButton(
+              key: ValueKey(key),
+              tooltip: label,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(icon, size: 20),
+              onPressed: onPressed,
+            ),
     );
-  }
-
-  /// The selected session, the grid, or [home] when no session is chosen.
-  Widget _content(BuildContext context, Widget home) {
-    final wide = MediaQuery.sizeOf(context).width >= _splitMinWidth;
-    if (!_splitShown || !wide) {
-      final single = IndexedStack(
-        index: _selected + 1,
-        children: [home, for (final (i, _) in _tabs.indexed) _panel(i)],
-      );
-      // A terminal shown alone takes another dropped on it: the two split.
-      if (!wide || _selected < 0 || _term(_selected) == null) return single;
-      return Stack(
+    return Container(
+      height: tabBarHeight,
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      decoration: BoxDecoration(
+        color: tabBarColor(c),
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Row(
         children: [
-          Positioned.fill(child: single),
-          _dropHalves(_tabs[_selected]),
+          if (terminals > 1 && _splitFits)
+            IconButton(
+              key: const ValueKey('splitView'),
+              tooltip: _splitShown ? t.unsplitView : t.splitView,
+              isSelected: _splitShown,
+              icon: const Icon(Icons.vertical_split_outlined),
+              selectedIcon: const Icon(Icons.vertical_split),
+              onPressed: _toggleSplit,
+            ),
+          if (terminals > 1) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              key: const ValueKey('broadcast'),
+              tooltip: t.broadcastInput,
+              isSelected: _broadcast,
+              icon: const Icon(Icons.cell_tower_outlined),
+              selectedIcon: Icon(Icons.cell_tower, color: c.danger),
+              onPressed: () => setState(() => _broadcast = !_broadcast),
+            ),
+          ],
+          if (_broadcast)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: Text(
+                t.broadcastOn(terminals),
+                style: TextStyle(color: c.danger, fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          if (connected) ...[
+            action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
+            action('openCommands', Icons.history_rounded, t.commandsTitle, () => _showSide(SidePanelView.commands)),
+            if (session.isSsh)
+              action('openFiles', Icons.folder_open_rounded, t.filesTitle, () => _openFilesOf(session)),
+          ],
         ],
-      );
-    }
-    // As square as it gets: two side by side, four in two rows, and so on;
-    // a shorter last row's panes are wider.
-    final panes = _gridTabs;
-    final columns = sqrt(panes.length).ceil();
-    return ResizableGrid(
-      rows: [
-        for (var row = 0; row < panes.length; row += columns) [for (final i in panes.skip(row).take(columns)) _pane(i)],
-      ],
+      ),
     );
   }
 
-  /// A sidebar with the sections, the tabs above the content: a desktop
-  /// app, not a phone screen stretched.
-  Widget _desktop(BuildContext context) {
+  Widget _desktop() {
     final c = context.colors;
+    final section = _section == DeskSection.connections ? DeskSection.hosts : _section;
     return Scaffold(
       body: Row(
         children: [
           DesktopSidebar(
-            section: _section,
-            sectionShown: _selected < 0,
-            onSection: (s) => setState(() {
-              _section = s;
-              _selected = -1;
-            }),
+            section: section,
+            sectionShown: _current == null,
+            onSection: _showSection,
             onLock: widget.vault.lock,
             onToggleLocale: widget.onToggleLocale,
             onToggleTheme: widget.onToggleTheme,
@@ -954,14 +1457,34 @@ class _SessionsPageState extends State<SessionsPage> {
               color: c.page,
               child: Column(
                 children: [
-                  if (_tabs.isNotEmpty) _sessionBar(context, showHome: false),
+                  if (_tabs.isNotEmpty) _desktopBar(),
                   Expanded(
-                    // Each section keeps its own state while another shows.
-                    child: _content(
-                      context,
-                      KeyedSubtree(key: ValueKey(_section), child: deskSectionTheme(context, _sectionPage())),
+                    key: const ValueKey('content'),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _content(
+                            KeyedSubtree(
+                              key: ValueKey(section),
+                              child: deskSectionTheme(context, _sectionPage(section)),
+                            ),
+                          ),
+                        ),
+                        if ((_current, _side) case (TerminalTab(:final session), final view?))
+                          TerminalSidePanel(
+                            vault: widget.vault,
+                            store: _commands,
+                            session: session,
+                            view: view,
+                            onView: (view) => setState(() => _side = view),
+                            onSnippet: (choice) => _useSnippet(session, choice),
+                            onKeyBar: widget.showKeyBar ? _editKeyBar : null,
+                            onClose: () => setState(() => _side = null),
+                          ),
+                      ],
                     ),
                   ),
+                  if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                 ],
               ),
             ),
@@ -971,28 +1494,101 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // Every change to the tabs rebuilds, so the wiring follows them.
-    _wireBroadcast();
-    if (isDesktopLayout(context)) return _desktop(context);
+  Widget _sectionPage(DeskSection section) => switch (section) {
+    DeskSection.hosts || DeskSection.connections => HostsPage(
+      vault: widget.vault,
+      onConnect: _open,
+      desktop: isDesktopLayout(context),
+      sections: isDesktopLayout(context) ? null : _vaultSections(),
+      searchFocus: _hostSearch,
+      onFiles: _openHostFiles,
+      onOpenWorkspace: _openWorkspace,
+    ),
+    DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
+    DeskSection.identities => IdentitiesPage(vault: widget.vault),
+    DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
+    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
+    DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
+    DeskSection.history => HistoryPage(vault: widget.vault, onReconnect: _connectHost),
+    DeskSection.settings => SettingsPage(
+      vault: widget.vault,
+      settings: widget.settings,
+      sync: widget.sync,
+      biometrics: widget.biometrics,
+      commands: _commands,
+    ),
+  };
+
+  void _pushSection(DeskSection section) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _sectionPage(section)));
+
+  Widget _vaultSections() {
+    final t = AppLocalizations.of(context);
+    return VaultSections(
+      sections: [
+        for (final (key, section, icon, label) in [
+          ('openKeys', DeskSection.keys, Icons.key_rounded, t.keysTitle),
+          ('openIdentities', DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
+          ('openSnippets', DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
+          ('openKnownHosts', DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
+          ('openForwards', DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
+          ('openHistory', DeskSection.history, Icons.history_rounded, t.historyTitle),
+        ])
+          (key: key, icon: icon, label: label, open: () => _pushSection(section)),
+      ],
+    );
+  }
+
+  static const _phonePlaces = [DeskSection.hosts, DeskSection.connections, DeskSection.settings];
+
+  DeskSection get _phonePlace => _phonePlaces.contains(_section) ? _section : DeskSection.hosts;
+
+  Widget _phone() {
+    final current = _current;
+    return Scaffold(
+      body: Column(
+        children: [
+          if (current != null) _phoneBar(current),
+          Expanded(
+            key: const ValueKey('content'),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: current != null,
+              child: SafeArea(
+                top: false,
+                left: current != null,
+                right: current != null,
+                bottom: current != null,
+                child: Column(
+                  children: [
+                    Expanded(child: _content(_phoneHome())),
+                    if (current is! FilesTab) TransferStrip(center: TransferCenter.instance),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: current == null ? _phoneNavigation() : null,
+    );
+  }
+
+  Widget _phoneHome() {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: c.desk,
-        foregroundColor: c.deskInk,
-        titleSpacing: 16,
-        title: Row(
+    AppBar bar(Widget title, [List<Widget>? actions]) =>
+        AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk, titleSpacing: 16, title: title, actions: actions);
+    final hosts = Scaffold(
+      appBar: bar(
+        Row(
           children: [
             TildeckLogo(tile: c.deskBright, stroke: c.desk, size: 26),
             const SizedBox(width: 10),
             Text(t.appName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
           ],
         ),
-        actions: [
+        [
           IconButton(
             key: const ValueKey('lockVault'),
             tooltip: t.lockNow,
@@ -1008,529 +1604,195 @@ class _SessionsPageState extends State<SessionsPage> {
             onPressed: () =>
                 Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountPage(services: widget.sync))),
           ),
-          // The rest in one menu, so the bar fits a phone.
-          PopupMenuButton<String>(
-            key: const ValueKey('moreMenu'),
-            tooltip: t.moreActions,
-            iconColor: c.deskMuted,
-            onSelected: (action) {
-              switch (action) {
-                case 'settings':
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SettingsPage(
-                        vault: widget.vault,
-                        settings: widget.settings,
-                        sync: widget.sync,
-                        biometrics: widget.biometrics,
-                      ),
-                    ),
-                  );
-                case 'language':
-                  widget.onToggleLocale();
-                case 'theme':
-                  widget.onToggleTheme();
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                key: const ValueKey('openSettings'),
-                value: 'settings',
-                child: ListTile(leading: const Icon(Icons.settings_outlined), title: Text(t.settingsTitle)),
-              ),
-              PopupMenuItem(
-                value: 'language',
-                child: ListTile(leading: const Icon(Icons.translate_rounded), title: Text(_otherLanguageName(context))),
-              ),
-              PopupMenuItem(
-                value: 'theme',
-                child: ListTile(
-                  leading: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-                  title: Text(dark ? t.switchToLight : t.switchToDark),
-                ),
-              ),
-            ],
-          ),
           const SizedBox(width: 8),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _sessionBar(context, showHome: true),
-            Expanded(child: _content(context, _hostsPage(desktop: false))),
-          ],
-        ),
+      body: SafeArea(child: _sectionPage(DeskSection.hosts)),
+    );
+    final place = _phonePlace;
+    return IndexedStack(
+      sizing: StackFit.expand,
+      index: place == DeskSection.hosts ? 0 : 1,
+      children: [
+        hosts,
+        switch (place) {
+          DeskSection.connections => Scaffold(
+            appBar: bar(Text(t.connectionsTitle, style: const TextStyle(fontWeight: FontWeight.w700))),
+            body: ConnectionsPage(
+              vault: widget.vault,
+              tabs: [..._tabs],
+              forwards: _forwards,
+              transferring: () => _transferringBesides(_tabs),
+              onSelect: _select,
+              onClose: (tab) => _close([tab]),
+              onNew: _newConnection,
+              onOpenForwards: () => _pushSection(DeskSection.forwards),
+            ),
+          ),
+          DeskSection.settings => _sectionPage(DeskSection.settings),
+          _ => const SizedBox.shrink(),
+        },
+      ],
+    );
+  }
+
+  Widget _phoneNavigation() {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: c.line)),
+      ),
+      child: NavigationBar(
+        height: 64,
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: c.brand.withValues(alpha: 0.18),
+        selectedIndex: _phonePlaces.indexOf(_phonePlace),
+        onDestinationSelected: (i) => _showSection(_phonePlaces[i]),
+        destinations: [
+          NavigationDestination(
+            key: const ValueKey('placeHosts'),
+            icon: const Icon(Icons.dns_outlined),
+            selectedIcon: Icon(Icons.dns_rounded, color: c.brand),
+            label: t.hostsTitle,
+          ),
+          NavigationDestination(
+            key: const ValueKey('placeConnections'),
+            icon: _connectionsBadge(const Icon(Icons.terminal_rounded)),
+            selectedIcon: _connectionsBadge(Icon(Icons.terminal_rounded, color: c.brand)),
+            label: t.connectionsTitle,
+          ),
+          NavigationDestination(
+            key: const ValueKey('placeSettings'),
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings_rounded, color: c.brand),
+            label: t.settingsTitle,
+          ),
+        ],
       ),
     );
   }
 
-  /// The other language, named in its own language.
+  Widget _connectionsBadge(Widget icon) => ListenableBuilder(
+    listenable: Listenable.merge([_forwards, TransferCenter.instance, for (final tab in _tabs) tab.changes]),
+    builder: (context, _) {
+      final c = context.colors;
+      final count = _tabs.length + _transferringBesides(_tabs).length + _forwards.running;
+      final waiting = _tabs.any((tab) => tab.waitsForUser);
+      return Badge(
+        isLabelVisible: count > 0,
+        backgroundColor: waiting ? c.danger : c.brand,
+        textColor: waiting ? Colors.white : c.brandContrast,
+        label: Text('$count'),
+        child: icon,
+      );
+    },
+  );
+
+  Widget _phoneBar(SessionTab tab) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return SessionBar(
+      tab: tab,
+      count: _tabs.length,
+      others: _tabs.where((other) => other != tab),
+      onBack: () => _select(null),
+      onSwitcher: () => showSessionSwitcher(
+        context,
+        changes: _tabCount,
+        tabs: () => _tabs,
+        current: () => _current,
+        onSelect: _select,
+        onClose: (tab) => _close([tab]),
+        onNew: _newConnection,
+      ),
+      onSwipe: _swipe,
+      actions: [
+        if (_broadcast)
+          IconButton(
+            key: const ValueKey('broadcastOff'),
+            tooltip: t.broadcastOn(_terminals.length),
+            icon: Icon(Icons.cell_tower, color: c.danger),
+            onPressed: () => setState(() => _broadcast = false),
+          ),
+        ListenableBuilder(
+          listenable: tab.changes,
+          builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: _phoneActions(tab)),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _phoneActions(SessionTab tab) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final connected = tab.state == SessionState.connected;
+    return [
+      if (tab is TerminalTab && connected) ...[
+        IconButton(
+          key: const ValueKey('openSnippetPicker'),
+          tooltip: t.snippetsTitle,
+          icon: const Icon(Icons.code_rounded),
+          onPressed: () => _runSnippet(tab.session),
+        ),
+        if (tab.session.isSsh)
+          IconButton(
+            key: const ValueKey('openFiles'),
+            tooltip: t.filesTitle,
+            icon: const Icon(Icons.folder_open_rounded),
+            onPressed: () => _openFilesOf(tab.session),
+          ),
+      ],
+      if (tab is FilesTab)
+        IconButton(
+          key: const ValueKey('openTerminal'),
+          tooltip: t.openTerminal,
+          icon: const Icon(Icons.terminal_rounded),
+          onPressed: () => _openTerminalOf(tab),
+        ),
+      PopupMenuButton<_TabAction>(
+        key: const ValueKey('sessionMenu'),
+        tooltip: t.moreActions,
+        iconColor: c.deskMuted,
+        position: PopupMenuPosition.under,
+        onSelected: (action) => _act(action, tab),
+        itemBuilder: (context) => _menuOf(context, [
+          if (tab is TerminalTab && widget.showKeyBar) ...[_TabAction.find, _TabAction.clear, _TabAction.appearance],
+          if (tab is TerminalTab && connected) _TabAction.commands,
+          if (tab is TerminalTab && _terminals.length > 1) _TabAction.broadcast,
+          _TabAction.newConnection,
+          ..._tabActions(tab).where((action) => action != _TabAction.files && action != _TabAction.terminal),
+        ]),
+      ),
+    ];
+  }
+
+  void _goBack() {
+    final current = _current;
+    if (current == null) return _showSection(DeskSection.hosts);
+    if (current is FilesTab && (current.page.currentState?.stepsBack ?? false)) return;
+    if (current is TerminalTab && _side != null && isDesktopLayout(context)) return setState(() => _side = null);
+    _select(null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _wireBroadcast();
+    _onTop = ModalRoute.isCurrentOf(context) ?? true;
+    WidgetsBinding.instance.addPostFrameCallback(_settle);
+    final atHome = _current == null && _section == DeskSection.hosts;
+    return PopScope(
+      canPop: atHome || !widget.vault.isUnlocked,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _goBack();
+      },
+      child: isDesktopLayout(context) ? _desktop() : _phone(),
+    );
+  }
+
   String _otherLanguageName(BuildContext context) {
     final other = Localizations.localeOf(context).languageCode == 'he' ? const Locale('en') : const Locale('he');
     return lookupAppLocalizations(other).nativeLanguageName;
-  }
-}
-
-/// Asks for a tab name; an empty one brings back the connection label.
-Future<void> _rename(BuildContext context, TerminalSession session) async {
-  final name = await showDialog<String>(
-    context: context,
-    builder: (_) => _RenameDialog(initial: session.title ?? ''),
-  );
-  if (name != null) session.rename(name);
-}
-
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_RenameDialog> createState() => _RenameDialogState();
-}
-
-class _RenameDialogState extends State<_RenameDialog> {
-  late final _name = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(t.renameTab),
-      content: TextField(
-        key: const ValueKey('tabName'),
-        controller: _name,
-        autofocus: true,
-        onSubmitted: (_) => Navigator.pop(context, _name.text),
-        decoration: InputDecoration(labelText: t.tabNameLabel, helperText: t.tabNameHelp),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, _name.text), child: Text(t.save)),
-      ],
-    );
-  }
-}
-
-class _TabStrip extends StatelessWidget {
-  const _TabStrip({
-    required this.inSplit,
-    required this.tabs,
-    required this.selected,
-    required this.onSelect,
-    required this.onClose,
-    required this.onCloseOthers,
-    required this.showHome,
-    this.onSaveWorkspace,
-  });
-
-  final ValueChanged<int> onCloseOthers;
-
-  /// Saves the open hosts as a workspace; null when none are saved hosts.
-  final VoidCallback? onSaveWorkspace;
-
-  final List<_Tab> tabs;
-  final int selected;
-
-  /// The tabs in the split view, marked as such.
-  final Set<_Tab> inSplit;
-
-  /// The hosts tab; on the desktop the sidebar takes its place.
-  final bool showHome;
-  final ValueChanged<int> onSelect;
-  final ValueChanged<int> onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-
-    Widget tab({
-      required bool on,
-      required Widget Function(bool hover) child,
-      required VoidCallback onTap,
-      VoidCallback? onRename,
-      VoidCallback? onMiddleClick,
-      void Function(Offset at)? onMenu,
-      Key? key,
-    }) => _BrowserTab(
-      key: key,
-      on: on,
-      onTap: onTap,
-      onRename: onRename,
-      onMiddleClick: onMiddleClick,
-      onMenu: onMenu,
-      child: child,
-    );
-
-    /// The close button: on the shown tab, and on another under the pointer.
-    Widget closeButton(int i, bool hover) {
-      final visible = i == selected || hover;
-      return IgnorePointer(
-        ignoring: !visible,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 120),
-          opacity: visible ? 1 : 0,
-          child: IconButton(
-            tooltip: t.closeSession,
-            visualDensity: VisualDensity.compact,
-            iconSize: 15,
-            color: c.muted,
-            icon: const Icon(Icons.close_rounded),
-            onPressed: () => onClose(i),
-          ),
-        ),
-      );
-    }
-
-    Future<void> menu(Offset at, int i, TerminalSession? session) async {
-      final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-      final action = await showMenu<String>(
-        context: context,
-        position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-        items: [
-          if (session != null)
-            PopupMenuItem(key: const ValueKey('tabRename'), value: 'rename', child: Text(t.renameTab)),
-          PopupMenuItem(key: const ValueKey('tabClose'), value: 'close', child: Text(t.closeSession)),
-          if (tabs.length > 1)
-            PopupMenuItem(key: const ValueKey('tabCloseOthers'), value: 'others', child: Text(t.closeOtherTabs)),
-          if (onSaveWorkspace != null)
-            PopupMenuItem(key: const ValueKey('tabSaveWorkspace'), value: 'workspace', child: Text(t.saveWorkspace)),
-        ],
-      );
-      if (!context.mounted) return;
-      switch (action) {
-        case 'rename':
-          await _rename(context, session!);
-        case 'close':
-          onClose(i);
-        case 'others':
-          onCloseOthers(i);
-        case 'workspace':
-          onSaveWorkspace?.call();
-      }
-    }
-
-    // Browser tabs: they stand on the line under them, and the shown one
-    // opens onto the content below.
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page),
-        border: Border(bottom: BorderSide(color: c.line)),
-      ),
-      padding: const EdgeInsetsDirectional.only(start: 8, end: 8, top: 6),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (final (i, item) in tabs.indexed)
-            ListenableBuilder(
-              listenable: item.changes,
-              builder: (context, _) {
-                final session = switch (item) {
-                  _TermTab(:final session) => session,
-                  _FilesTab() => null,
-                };
-                final shown = tab(
-                  key: ValueKey('tab-$i'),
-                  on: i == selected,
-                  onTap: () => onSelect(i),
-                  onRename: session == null ? null : () => _rename(context, session),
-                  onMiddleClick: () => onClose(i),
-                  onMenu: (at) => menu(at, i, session),
-                  child: (hover) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: switch (item) {
-                      _TermTab(:final session) => [
-                        if (inSplit.contains(item)) ...[
-                          Icon(Icons.grid_view_rounded, size: 13, color: c.brand),
-                          const SizedBox(width: 6),
-                        ],
-                        _SessionMark(
-                          session: session,
-                          ring: i == selected ? c.page : Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page),
-                        ),
-                        const SizedBox(width: 8),
-                        // A connection label is Latin content: always LTR. A
-                        // name the user gave keeps its own direction.
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            session.displayName,
-                            textDirection: session.namedByAddress ? TextDirection.ltr : null,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: i == selected ? c.ink : c.muted,
-                              fontWeight: i == selected ? FontWeight.w600 : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        closeButton(i, hover),
-                      ],
-                      _FilesTab(:final title) => [
-                        Icon(Icons.folder_open_rounded, size: 16, color: c.brand),
-                        const SizedBox(width: 8),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            title,
-                            textDirection: TextDirection.ltr,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: i == selected ? c.ink : c.muted,
-                              fontWeight: i == selected ? FontWeight.w600 : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        closeButton(i, hover),
-                      ],
-                    },
-                  ),
-                );
-                // A terminal's tab is dragged onto a terminal to split
-                // beside it, on the side it is dropped.
-                if (item is! _TermTab) return shown;
-                return Draggable<_Tab>(
-                  key: ValueKey('tabDrag-$i'),
-                  data: item,
-                  // Pulled down out of the bar; sideways the bar scrolls.
-                  affinity: Axis.vertical,
-                  feedback: _dragChip(context, item),
-                  child: shown,
-                );
-              },
-            ),
-          if (showHome)
-            tab(
-              key: const ValueKey('hostsTab'),
-              on: selected == -1,
-              onTap: () => onSelect(-1),
-              child: (_) => Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.dns_outlined, size: 18, color: c.brand),
-                  const SizedBox(width: 6),
-                  Text(
-                    t.hostsTitle,
-                    style: TextStyle(color: c.brand, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Asks for a new workspace's name.
-class _WorkspaceNameDialog extends StatefulWidget {
-  const _WorkspaceNameDialog();
-
-  @override
-  State<_WorkspaceNameDialog> createState() => _WorkspaceNameDialogState();
-}
-
-class _WorkspaceNameDialogState extends State<_WorkspaceNameDialog> {
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _name.text.trim();
-    if (name.isNotEmpty) Navigator.pop(context, name);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(t.saveWorkspace),
-      content: TextField(
-        key: const ValueKey('workspaceName'),
-        controller: _name,
-        autofocus: true,
-        decoration: InputDecoration(labelText: t.workspaceNameLabel, hintText: t.workspaceNameHint),
-        onSubmitted: (_) => _save(),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('saveWorkspaceConfirm'), onPressed: _save, child: Text(t.save)),
-      ],
-    );
-  }
-}
-
-/// What follows the pointer while a terminal is dragged: its name.
-Widget _dragChip(BuildContext context, _Tab tab) {
-  final c = context.colors;
-  final title = switch (tab) {
-    _TermTab(:final session) => session.displayName,
-    _FilesTab(:final title) => title,
-  };
-  return Material(
-    color: c.brand,
-    borderRadius: BorderRadius.circular(8),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Text(
-        title,
-        style: TextStyle(color: c.brandContrast, fontWeight: FontWeight.w700),
-      ),
-    ),
-  );
-}
-
-/// One tab of the bar, as a browser draws it: the shown one in the content's
-/// colour, joined to it; the others plain, lit under the pointer.
-class _BrowserTab extends StatefulWidget {
-  const _BrowserTab({
-    super.key,
-    required this.on,
-    required this.onTap,
-    required this.child,
-    this.onRename,
-    this.onMiddleClick,
-    this.onMenu,
-  });
-
-  final bool on;
-  final VoidCallback onTap;
-  final VoidCallback? onRename;
-  final VoidCallback? onMiddleClick;
-  final void Function(Offset at)? onMenu;
-  final Widget Function(bool hover) child;
-
-  @override
-  State<_BrowserTab> createState() => _BrowserTabState();
-}
-
-class _BrowserTabState extends State<_BrowserTab> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    const radius = BorderRadius.vertical(top: Radius.circular(9));
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 2),
-      // A middle click closes a tab, as in a browser.
-      child: Listener(
-        onPointerDown: (e) {
-          if (e.buttons == kMiddleMouseButton) widget.onMiddleClick?.call();
-        },
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: widget.on
-                  ? c.page
-                  : _hover
-                  ? c.raised.withValues(alpha: 0.7)
-                  : Colors.transparent,
-              borderRadius: radius,
-            ),
-            foregroundDecoration: BoxDecoration(
-              // The shown tab's top edge in the brand's colour.
-              border: widget.on ? Border(top: BorderSide(color: c.brand, width: 2)) : null,
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: radius,
-                onTap: widget.onTap,
-                onDoubleTap: widget.onRename,
-                onLongPress: widget.onRename,
-                onSecondaryTapUp: widget.onMenu == null ? null : (d) => widget.onMenu!(d.globalPosition),
-                child: Semantics(
-                  selected: widget.on,
-                  // Marks the shown tab, for tests and screen readers alike.
-                  child: KeyedSubtree(
-                    key: widget.on ? const ValueKey('shownTab') : null,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
-                      child: widget.child(_hover),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A tab's mark: the host's, with the connection's state as a dot on its
-/// corner; the dot alone for a terminal that is not a saved host.
-class _SessionMark extends StatelessWidget {
-  const _SessionMark({required this.session, required this.ring});
-
-  final TerminalSession session;
-
-  /// The tab's colour, around the dot.
-  final Color ring;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final state = switch (session.state) {
-      SessionState.connected => c.success,
-      SessionState.connecting => c.brandBright,
-      SessionState.closed => session.problem == null ? c.muted : c.danger,
-    };
-    if (session.hostName == null) {
-      return Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: state),
-      );
-    }
-    return SizedBox.square(
-      dimension: 20,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          HostAvatar(
-            os: session.os,
-            tint: session.tint,
-            serial: session.target.protocol == ConnectionProtocol.serial,
-            telnet: session.target.protocol == ConnectionProtocol.telnet,
-            size: 20,
-          ),
-          PositionedDirectional(
-            end: -3,
-            bottom: -3,
-            child: Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: state,
-                border: Border.all(color: ring, width: 2),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

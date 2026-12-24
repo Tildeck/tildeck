@@ -1,137 +1,174 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/open_link.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/key_bar_layout.dart';
 import '../terminal/keyword_highlighter.dart';
+import '../terminal/sticky_modifiers.dart';
 import '../terminal/terminal_options.dart';
+import '../terminal/terminal_search.dart';
+import '../terminal/terminal_text.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
+import '../vault/models.dart';
+import 'connection_log_view.dart';
+import 'mosh_silence.dart';
+import 'paste_dialog.dart';
+import 'sign_in_form.dart' show canSignInAgain;
+import 'snippet_run.dart' show snippetCommandToRun;
+import 'terminal_appearance.dart';
+import 'terminal_key_bar.dart';
+import 'terminal_suggestions.dart';
+import 'touch_selection.dart';
 
-/// The terminal of one session. Terminal content is always left to right,
-/// whatever the interface language.
 class TerminalPanel extends StatefulWidget {
   TerminalPanel({
     super.key,
     required this.session,
     required this.showKeyBar,
+    bool? showStatusLine,
     required this.onReconnect,
     TerminalTheme? theme,
     this.fontSize = defaultFontSize,
-    this.onFontSize,
-    this.snippets = const {},
+    this.snippets = const [],
+    this.identities = const [],
     this.options = const TerminalOptions(),
-    this.onAutoReconnect,
-  }) : theme = theme ?? terminalThemes.first.theme;
+    this.focusNode,
+    this.isAppShortcut,
+    this.notice,
+    this.paneControls,
+    this.onSignInAgain,
+    this.onEditHost,
+    this.onPlainSsh,
+    this.onSnippets,
+    this.onHistory,
+    this.onAppearance,
+    this.openLink = openLinkOutside,
+  }) : theme = theme ?? terminalThemes.first.theme,
+       showStatusLine = showStatusLine ?? !showKeyBar;
 
   final TerminalSession session;
 
-  /// The on-screen key bar for touch devices, whose keyboards have no Esc,
-  /// Tab, Ctrl, or arrow keys.
   final bool showKeyBar;
+  final bool showStatusLine;
   final VoidCallback onReconnect;
   final TerminalTheme theme;
   final double fontSize;
+  final List<SnippetEntry> snippets;
+  final List<IdentityEntry> identities;
 
-  /// Ctrl and + or - (or 0, back to the default) asks for another size.
-  final ValueChanged<double>? onFontSize;
-
-  /// Snippet names and commands, offered among the suggestions.
-  final Map<String, String> snippets;
-
-  /// Font, line height, cursor, bell, and copying on selection.
   final TerminalOptions options;
 
-  /// Reconnects on its own after a drop: the attempt number. Null never.
-  final ValueChanged<int>? onAutoReconnect;
+  final FocusNode? focusNode;
+  final bool Function(KeyEvent event)? isAppShortcut;
+  final Widget? notice;
+  final Widget? paneControls;
+
+  final VoidCallback? onSignInAgain;
+  final VoidCallback? onEditHost;
+  final VoidCallback? onPlainSsh;
+  final VoidCallback? onSnippets;
+  final VoidCallback? onHistory;
+  final VoidCallback? onAppearance;
+  final OpenLink openLink;
 
   @override
   State<TerminalPanel> createState() => _TerminalPanelState();
 }
 
-/// One search hit: a line of the buffer and the columns it spans.
-typedef _Hit = ({int line, int start, int end});
-
-class _TerminalPanelState extends State<TerminalPanel> {
+class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserver {
   TerminalSession get session => widget.session;
 
+  static const _maxProgramCopy = 256 * 1024;
+  static const _padding = 8.0;
+
+  final _view = GlobalKey<TerminalViewState>();
   final _scroll = ScrollController();
   final _searchField = TextEditingController();
   final _searchFocus = FocusNode();
-  final _terminalFocus = FocusNode();
+  FocusNode? _ownFocus;
+  FocusNode get _terminalFocus => widget.focusNode ?? (_ownFocus ??= FocusNode());
+  late final _search = TerminalSearch(session.terminal, session.controller);
   bool _searching = false;
-  List<_Hit> _hits = const [];
-  int _current = -1;
-  final _highlights = <TerminalHighlight>[];
+  KeywordHighlighter? _keywords;
 
-  static const _maxHits = 500;
-
-  /// The screen flashes for a moment at a bell, when the bell is visual.
   bool _flash = false;
   Timer? _flashTimer;
   Timer? _copyTimer;
   String? _copied;
+  bool _selected = false;
+
+  bool _keypad = false;
+  bool _hardwareKeyboard = false;
+  double _keyboardHeight = 0;
+  Offset? _touchedAt;
+  double _pinchedFrom = 0;
+
+  List<Suggestion> _suggestions = const [];
+  String? _suggestedFor;
+  int _marked = -1;
+  int? _dismissedLine;
+
+  Offset? _pointer;
+  TerminalLink? _linkUnderPointer;
+  TerminalHighlight? _linkMark;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
+    session.terminal.onPrivateOSC = _programSequence;
+    session.panel = (focus: _terminalFocus.requestFocus, find: _openSearch, clear: _clear);
     session.controller.addListener(_selectionChanged);
-    session.addListener(_maybeReconnect);
-    final keywords = widget.options.keywords;
-    if (keywords != null) _keywords = KeywordHighlighter(session.terminal, session.controller, keywords)..scan();
-    // A session that dropped before this panel was built.
+    _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _maybeReconnect();
+      if (!mounted) return;
+      _keyboardHeight = View.of(context).viewInsets.bottom;
+      session.followTyping(widget.options.autocomplete);
     });
   }
 
-  KeywordHighlighter? _keywords;
-  Timer? _reconnectTimer;
-  int _reconnectIn = 0;
-
-  /// The attempt a reconnection now would be: after a drop from a working
-  /// session, the first; after a failed attempt, the next.
-  int get _nextAttempt => session.wasConnected ? 1 : session.reconnectAttempt + 1;
-
-  /// A dropped connection (or a failed attempt to bring it back) tries
-  /// again after a wait, a few times, unless the user said no.
-  void _maybeReconnect() {
-    if ((_reconnectTimer?.isActive ?? false) && !session.reconnecting) {
-      _reconnectTimer!.cancel();
-      setState(() => _reconnectIn = -1);
-    }
-    final retry = widget.onAutoReconnect;
-    if (retry == null || !widget.options.autoReconnect || _reconnectTimer != null) return;
-    if (session.state != SessionState.closed) return;
-    final again = session.wasConnected || session.reconnectAttempt > 0;
-    final problem = session.problem;
-    final transient =
-        problem == ConnectProblem.disconnected ||
-        problem == ConnectProblem.unreachable ||
-        problem == ConnectProblem.timeout;
-    final attempt = _nextAttempt;
-    if (!again || !transient || attempt > reconnectDelays.length) return;
-    _reconnectIn = reconnectDelays[attempt - 1].inSeconds;
-    _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return timer.cancel();
-      if (--_reconnectIn <= 0) {
-        timer.cancel();
-        retry(attempt);
-      } else {
-        setState(() {});
-      }
+  @override
+  void didUpdateWidget(TerminalPanel old) {
+    super.didUpdateWidget(old);
+    final keywordsChanged = old.options.keywords != widget.options.keywords;
+    if (!keywordsChanged && old.options.autocomplete == widget.options.autocomplete) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (keywordsChanged) _highlightKeywords();
+      session.followTyping(widget.options.autocomplete);
     });
-    session.reconnecting = true;
-    setState(() {});
   }
 
-  void _cancelReconnect() => session.reconnecting = false;
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final height = View.of(context).viewInsets.bottom;
+    final risen = height > _keyboardHeight;
+    _keyboardHeight = height;
+    if (!risen || !(_hardwareKeyboard || _keypad)) return;
+    setState(() {
+      _keypad = false;
+      _hardwareKeyboard = false;
+    });
+  }
+
+  void _highlightKeywords() {
+    _keywords?.dispose();
+    final keywords = widget.options.keywords;
+    _keywords = keywords == null ? null : (KeywordHighlighter(session.terminal, session.controller, keywords)..scan());
+  }
 
   void _bell() {
     switch (widget.options.bell) {
@@ -149,10 +186,30 @@ class _TerminalPanelState extends State<TerminalPanel> {
     }
   }
 
-  /// With copying on selection, a selection is copied once it stops
-  /// changing: dragging changes it many times.
+  void _programSequence(String code, List<String> arguments) {
+    if (code != '52' || !widget.options.programClipboard || arguments.length < 2) return;
+    final encoded = arguments[1];
+    if (encoded.isEmpty || encoded == '?' || encoded.length > _maxProgramCopy * 4 ~/ 3 + 4) return;
+    final String text;
+    try {
+      text = utf8.decode(base64.decode(base64.normalize(encoded)), allowMalformed: true);
+    } on FormatException {
+      return;
+    }
+    if (text.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: text));
+    _tellCopied();
+  }
+
   void _selectionChanged() {
-    if (!widget.options.copyOnSelect) return;
+    final wasSelected = _selected;
+    final selected = _selected = session.controller.selection != null;
+    if (wasSelected && !selected) {
+      _copied = null;
+      _copyTimer?.cancel();
+      if (_touchedAt != null) setState(() => _touchedAt = null);
+    }
+    if (!selected || !widget.options.copyOnSelect) return;
     _copyTimer?.cancel();
     _copyTimer = Timer(const Duration(milliseconds: 300), () {
       final text = session.selectedText;
@@ -164,19 +221,29 @@ class _TerminalPanelState extends State<TerminalPanel> {
 
   @override
   void dispose() {
-    _reconnectTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_modifierChanged);
     _keywords?.dispose();
-    session.removeListener(_maybeReconnect);
     _flashTimer?.cancel();
     _copyTimer?.cancel();
     session.controller.removeListener(_selectionChanged);
     if (session.terminal.onBell == _bell) session.terminal.onBell = null;
-    _clearHighlights();
+    if (session.terminal.onPrivateOSC == _programSequence) session.terminal.onPrivateOSC = null;
+    session.panel = null;
+    _linkMark?.dispose();
+    _search.dispose();
     _scroll.dispose();
     _searchField.dispose();
     _searchFocus.dispose();
-    _terminalFocus.dispose();
+    _ownFocus?.dispose();
     super.dispose();
+  }
+
+  void _tellCopied() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).copied), duration: const Duration(seconds: 1)));
   }
 
   Future<void> _copy() async {
@@ -184,155 +251,446 @@ class _TerminalPanelState extends State<TerminalPanel> {
     if (text == null || text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     session.controller.clearSelection();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).copied), duration: const Duration(seconds: 1)),
-      );
-    }
+    _tellCopied();
   }
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (data?.text case final text?) session.paste(text);
+    final text = data?.text;
+    if (text == null || text.isEmpty || !mounted || session.state != SessionState.connected) return;
+    if (_touchedAt != null) {
+      session.controller.clearSelection();
+      setState(() => _touchedAt = null);
+    }
+    final runsLines = session.runsPastedLines && linesOf(text).length > 1;
+    if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
+    session.paste(text);
+    _toEnd();
   }
 
-  void _size(double size) => widget.onFontSize?.call(size.clamp(minFontSize, maxFontSize));
+  void _toEnd() {
+    if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+  }
+
+  void _selectAll() {
+    final buffer = session.terminal.buffer;
+    session.controller.setSelection(
+      buffer.createAnchor(0, 0),
+      buffer.createAnchor(session.terminal.viewWidth, buffer.lines.length - 1),
+    );
+    _touchedAt ??= widget.showKeyBar ? Offset.zero : null;
+    setState(() {});
+  }
+
+  void _clear() {
+    session.controller.clearSelection();
+    session.clear();
+    _toEnd();
+  }
+
+  double get _fontSize => session.textSize.value ?? widget.fontSize;
+
+  void _resize(double size) => session.textSize.value = size.clamp(minFontSize, maxFontSize);
 
   void _openSearch() {
     setState(() => _searching = true);
     _searchFocus.requestFocus();
     _searchField.selection = TextSelection(baseOffset: 0, extentOffset: _searchField.text.length);
+    if (_searchField.text.isNotEmpty) _find(_searchField.text);
   }
 
   void _closeSearch() {
-    _clearHighlights();
-    setState(() {
-      _searching = false;
-      _hits = const [];
-      _current = -1;
-    });
+    _search.stop();
+    setState(() => _searching = false);
     _terminalFocus.requestFocus();
   }
 
-  void _clearHighlights() {
-    for (final h in _highlights) {
-      h.dispose();
-    }
-    _highlights.clear();
-  }
-
-  /// Finds every occurrence of the query in the buffer, case-insensitive,
-  /// and highlights them; the last (newest) one is current.
-  void _search(String query) {
-    final hits = <_Hit>[];
-    final needle = query.toLowerCase();
-    if (needle.isNotEmpty) {
-      final lines = session.terminal.buffer.lines;
-      for (var i = 0; i < lines.length && hits.length < _maxHits; i++) {
-        final text = lines[i].getText().toLowerCase();
-        for (var at = text.indexOf(needle); at >= 0 && hits.length < _maxHits; at = text.indexOf(needle, at + 1)) {
-          hits.add((line: i, start: at, end: at + needle.length));
-        }
-      }
-    }
-    setState(() {
-      _hits = hits;
-      _current = hits.isEmpty ? -1 : hits.length - 1;
-    });
-    _paintHits();
-  }
-
-  void _paintHits() {
-    _clearHighlights();
-    final buffer = session.terminal.buffer;
-    for (final (i, hit) in _hits.indexed) {
-      _highlights.add(
-        session.controller.highlight(
-          p1: buffer.createAnchor(hit.start, hit.line),
-          p2: buffer.createAnchor(hit.end, hit.line),
-          // Translucent, so the matched text stays readable.
-          color: (i == _current ? widget.theme.searchHitBackgroundCurrent : widget.theme.searchHitBackground)
-              .withValues(alpha: 0.45),
-        ),
-      );
-    }
-    if (_current >= 0) _reveal(_hits[_current].line);
-  }
-
-  /// Scrolls so [line] shows, about a third from the top.
-  void _reveal(int line) {
-    if (!_scroll.hasClients) return;
-    final lineHeight = widget.fontSize * 1.2;
-    final top = (line - session.terminal.viewHeight ~/ 3) * lineHeight;
-    _scroll.jumpTo(top.clamp(0.0, _scroll.position.maxScrollExtent));
+  void _find(String query) {
+    _search.find(query, widget.theme);
+    _reveal();
   }
 
   void _step(int by) {
-    if (_hits.isEmpty) return;
-    setState(() => _current = (_current + by) % _hits.length);
-    _paintHits();
+    _search.step(by);
+    _reveal();
   }
+
+  void _reveal() {
+    final hit = _search.current;
+    final view = _view.currentState;
+    if (hit == null || view == null || !_scroll.hasClients) return;
+    final top = (hit.begin.y - session.terminal.viewHeight ~/ 3) * view.renderTerminal.lineHeight;
+    _scroll.jumpTo(top.clamp(0.0, _scroll.position.maxScrollExtent));
+  }
+
+  Set<KeyAction> get _keyActions => {
+    if (widget.onSnippets != null) KeyAction.snippets,
+    if (widget.onHistory != null) KeyAction.history,
+    if (widget.onAppearance != null) KeyAction.appearance,
+    KeyAction.paste,
+    KeyAction.clear,
+  };
+
+  void _press(BarKey key) {
+    switch (key.action) {
+      case KeyAction.snippets:
+        return widget.onSnippets?.call();
+      case KeyAction.history:
+        return widget.onHistory?.call();
+      case KeyAction.appearance:
+        return widget.onAppearance?.call();
+      case KeyAction.paste:
+        _paste();
+        return;
+      case KeyAction.clear:
+        return _clear();
+      case null:
+    }
+    switch (key.sticky) {
+      case StickyKey.ctrl:
+        return session.modifiers.tapCtrl();
+      case StickyKey.alt:
+        return session.modifiers.tapAlt();
+      case null:
+    }
+    final held = session.modifiers.take();
+    final ctrl = key.ctrl || held.ctrl;
+    final alt = key.alt || held.alt;
+    if (key.key case final terminalKey?) {
+      _sendKey(terminalKey, ctrl: ctrl, alt: alt, shift: key.shift);
+    } else if (key.text case final text?) {
+      final typed = ctrl ? controlCharacter(text) ?? text : text;
+      session.terminal.textInput(alt ? '\x1b$typed' : typed);
+      _toEnd();
+    }
+  }
+
+  void _sendKey(TerminalKey key, {bool ctrl = false, bool alt = false, bool shift = false}) {
+    if (!session.terminal.keyInput(key, ctrl: ctrl, alt: alt, shift: shift)) session.terminal.keyInput(key);
+    _toEnd();
+  }
+
+  void _gestureKey(TerminalKey key) {
+    final held = session.modifiers.take();
+    _sendKey(key, ctrl: held.ctrl, alt: held.alt);
+  }
+
+  void _toggleKeypad() {
+    if (_keypad) {
+      setState(() => _keypad = false);
+      _view.currentState?.requestKeyboard();
+      return;
+    }
+    setState(() => _keypad = true);
+    _view.currentState?.closeKeyboard();
+  }
+
+  void _hideKeyboard() {
+    setState(() => _keypad = false);
+    _view.currentState?.closeKeyboard();
+  }
+
+  KeyEventResult _keyPressed(FocusNode node, KeyEvent event) {
+    const usbKeyboardPage = 0x07;
+    if (widget.showKeyBar && !_hardwareKeyboard && event.physicalKey.usbHidUsage >> 16 == usbKeyboardPage) {
+      setState(() {
+        _hardwareKeyboard = true;
+        _keypad = false;
+      });
+    }
+    final volume = switch (event.logicalKey) {
+      LogicalKeyboardKey.audioVolumeUp => widget.options.volumeUp,
+      LogicalKeyboardKey.audioVolumeDown => widget.options.volumeDown,
+      _ => null,
+    };
+    if (volume != null) {
+      if (event is KeyDownEvent || (event is KeyRepeatEvent && volume.repeats)) _press(volume);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (widget.isAppShortcut?.call(event) ?? false) return KeyEventResult.handled;
+    final keyboard = HardwareKeyboard.instance;
+    final (ctrl, shift, alt) = (keyboard.isControlPressed, keyboard.isShiftPressed, keyboard.isAltPressed);
+    final key = event.logicalKey;
+    if (alt && key == LogicalKeyboardKey.f4 && Platform.isWindows) return KeyEventResult.skipRemainingHandlers;
+    final run = alt || keyboard.isMetaPressed
+        ? null
+        : switch ((ctrl, shift)) {
+            (true, true) => _ctrlShiftShortcut(key),
+            (true, false) => _ctrlShortcut(key),
+            (false, true) => _shiftShortcut(key),
+            (false, false) => _suggestionShortcut(key),
+          };
+    if (run == null) return KeyEventResult.ignored;
+    run();
+    return KeyEventResult.handled;
+  }
+
+  VoidCallback? _ctrlShiftShortcut(LogicalKeyboardKey key) => switch (key) {
+    LogicalKeyboardKey.keyC => _copy,
+    LogicalKeyboardKey.keyV => _paste,
+    LogicalKeyboardKey.keyF => _openSearch,
+    LogicalKeyboardKey.keyK => _clear,
+    LogicalKeyboardKey.equal || LogicalKeyboardKey.add => () => _resize(_fontSize + 1),
+    _ => null,
+  };
+
+  VoidCallback? _ctrlShortcut(LogicalKeyboardKey key) => switch (key) {
+    LogicalKeyboardKey.insert => _copy,
+    LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => () => _resize(_fontSize + 1),
+    LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => () => _resize(_fontSize - 1),
+    LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => session.textSize.value = null,
+    _ => null,
+  };
+
+  VoidCallback? _shiftShortcut(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.insert) return _paste;
+    if (_suggestions.isNotEmpty) {
+      if (key == LogicalKeyboardKey.arrowDown) return () => _mark(1);
+      if (key == LogicalKeyboardKey.arrowUp) return () => _mark(-1);
+    }
+    final view = _view.currentState;
+    if (session.terminal.isUsingAltBuffer || view == null || !_scroll.hasClients) return null;
+    final page = _scroll.position.viewportDimension - view.renderTerminal.lineHeight;
+    return switch (key) {
+      LogicalKeyboardKey.pageUp => () => view.scrollBy(-page),
+      LogicalKeyboardKey.pageDown => () => view.scrollBy(page),
+      LogicalKeyboardKey.home => () => _scroll.jumpTo(0),
+      LogicalKeyboardKey.end => _toEnd,
+      _ => null,
+    };
+  }
+
+  VoidCallback? _suggestionShortcut(LogicalKeyboardKey key) {
+    if (_suggestions.isEmpty) return null;
+    final chosen = _suggestions[_marked.clamp(0, _suggestions.length - 1)];
+    return switch (key) {
+      LogicalKeyboardKey.arrowRight when session.commandLine.cursorAtEnd => () => _accept(chosen),
+      LogicalKeyboardKey.tab when _marked >= 0 => () => _accept(chosen),
+      LogicalKeyboardKey.escape => () => setState(() => _dismissedLine = session.line.number),
+      _ => null,
+    };
+  }
+
+  void _mark(int by) => setState(() => _marked = (_marked < 0 ? 0 : _marked + by) % _suggestions.length);
+
+  void _updateSuggestions() {
+    final follows =
+        session.state == SessionState.connected &&
+        session.autocomplete &&
+        widget.options.autocomplete &&
+        !session.atPasswordPrompt;
+    final typed = follows ? session.commandLine.text : null;
+    if (typed != _suggestedFor) {
+      _suggestedFor = typed;
+      _marked = -1;
+    }
+    _suggestions = typed == null || _dismissedLine == session.line.number
+        ? const []
+        : suggest(typed, session.history, snippets: widget.snippets);
+    if (_marked >= _suggestions.length) _marked = -1;
+  }
+
+  Future<void> _accept(Suggestion suggestion) async {
+    final snippet = suggestion.snippet;
+    if (snippet == null) return session.complete(suggestion.command);
+    final t = AppLocalizations.of(context);
+    final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
+    if (filled == null || !mounted) return;
+    final command = withoutFinalLineBreak(filled);
+    if (linesOf(command).length < 2) return session.complete(command);
+    if (!await confirmSnippetLines(context, session, command)) return;
+    session.eraseTyped();
+    session.paste(command);
+  }
+
+  TerminalLink? _linkAt(CellOffset cell) => linkAt(session.terminal, cell);
+
+  void _openLink(TerminalLink link) {
+    final address = link.address.trim();
+    showLink(
+      context,
+      Uri.tryParse(address) ?? Uri(path: address),
+      shownAs: link.hidesAddress ? link.text.trim() : null,
+      open: widget.openLink,
+    );
+  }
+
+  void _openLinkAt(CellOffset cell) {
+    final link = _linkAt(cell);
+    if (link != null) _openLink(link);
+  }
+
+  bool _modifierChanged(KeyEvent event) {
+    if (_pointer != null) _followPointer();
+    return false;
+  }
+
+  void _followPointer() {
+    final view = _view.currentState;
+    final pointer = _pointer;
+    final link = view == null || pointer == null || !HardwareKeyboard.instance.isControlPressed
+        ? null
+        : _linkAt(view.renderTerminal.getCellOffset(view.renderTerminal.globalToLocal(pointer)));
+    if (link?.span == _linkUnderPointer?.span && link?.address == _linkUnderPointer?.address) return;
+    _linkMark?.dispose();
+    _linkMark = link == null
+        ? null
+        : session.controller.highlight(
+            p1: session.terminal.buffer.createAnchorFromOffset(link.span.begin),
+            p2: session.terminal.buffer.createAnchorFromOffset(link.span.end),
+            color: widget.theme.foreground.withValues(alpha: 0.22),
+          );
+    setState(() => _linkUnderPointer = link);
+  }
+
+  Future<void> _openMenu(Offset position, {CellOffset? cell}) async {
+    final t = AppLocalizations.of(context);
+    final connected = session.state == SessionState.connected;
+    final link = cell == null ? null : _linkAt(cell);
+    PopupMenuItem<VoidCallback> item(String id, IconData icon, String label, VoidCallback run) => PopupMenuItem(
+      key: ValueKey('terminal-$id'),
+      value: run,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: context.colors.muted),
+          const SizedBox(width: 12),
+          Flexible(child: Text(label)),
+        ],
+      ),
+    );
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final run = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(position & Size.zero, Offset.zero & overlay.size),
+      items: [
+        if (link != null) item('openLink', Icons.open_in_new_rounded, t.openLink, () => _openLink(link)),
+        if (session.selectedText?.isNotEmpty ?? false) item('copy', Icons.copy_rounded, t.copy, _copy),
+        if (connected) item('paste', Icons.content_paste_rounded, t.paste, _paste),
+        item('selectAll', Icons.select_all_rounded, t.selectAll, _selectAll),
+        item('find', Icons.search_rounded, t.searchTerminal, _openSearch),
+        item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
+        const PopupMenuDivider(),
+        _TextSizeEntry(session: session, defaultSize: widget.fontSize),
+        if (widget.onAppearance case final open?)
+          item('appearance', Icons.palette_outlined, t.terminalSettingsTitle, open),
+      ],
+    );
+    if (run != null && mounted) run();
+  }
+
+  void _rightClicked(TapDownDetails details, CellOffset cell) {
+    if (session.selectedText?.isNotEmpty ?? false) {
+      _copy();
+    } else if (widget.options.rightClickPaste) {
+      _paste();
+    } else {
+      _openMenu(details.globalPosition, cell: cell);
+    }
+  }
+
+  Widget _terminal() {
+    final options = widget.options;
+    return MouseRegion(
+      onHover: (event) {
+        _pointer = event.position;
+        if (HardwareKeyboard.instance.isControlPressed || _linkUnderPointer != null) _followPointer();
+      },
+      onExit: (_) {
+        _pointer = null;
+        _followPointer();
+      },
+      child: ClipRect(
+        child: TerminalView(
+          key: _view,
+          session.terminal,
+          controller: session.controller,
+          scrollController: _scroll,
+          focusNode: _terminalFocus,
+          theme: widget.theme,
+          textStyle: TerminalStyle(
+            fontFamily: options.fontFamily,
+            fontFamilyFallback: [...options.fontFallback, ...const TerminalStyle().fontFamilyFallback],
+            fontSize: _fontSize,
+            height: options.lineHeight,
+          ),
+          cursorType: options.cursor,
+          mouseCursor: _linkUnderPointer == null ? SystemMouseCursors.text : SystemMouseCursors.click,
+          padding: const EdgeInsets.all(_padding),
+          autofocus: true,
+          shortcuts: const {},
+          onKeyEvent: _keyPressed,
+          onTapUp: (_, _) {
+            if (_touchedAt != null) setState(() => _touchedAt = null);
+          },
+          onSecondaryTapDown: _rightClicked,
+          isLink: (cell) => _linkAt(cell) != null,
+          onLinkOpen: _openLinkAt,
+          onZoomWheel: (direction) => _resize(_fontSize + direction),
+          touch: TerminalTouchGestures(
+            dragSendsArrows: options.gestureArrows,
+            doubleTapSendsTab: options.gestureDoubleTapTab,
+            twoFingersSendPages: options.gestureTwoFingers,
+            onKey: _gestureKey,
+            onZoomStart: () => _pinchedFrom = _fontSize,
+            onZoom: (scale) => _resize((_pinchedFrom * scale * 2).round() / 2),
+            onSelected: (at) => setState(() => _touchedAt = at),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _touchSelection(Offset at) {
+    final selection = session.controller.selection?.normalized;
+    final cell = selection?.begin ?? _view.currentState?.renderTerminal.getCellOffset(at);
+    return Positioned.fill(
+      child: TouchSelection(
+        view: _view,
+        terminal: session.terminal,
+        controller: session.controller,
+        scroll: _scroll,
+        at: at,
+        onCopy: _copy,
+        onPaste: session.state == SessionState.connected ? _paste : null,
+        onSelectAll: _selectAll,
+        onOpenLink: cell == null || _linkAt(cell) == null ? null : () => _openLinkAt(cell),
+      ),
+    );
+  }
+
+  List<Widget> _statusButtons(AppLocalizations t) => [
+    if (session.state == SessionState.connected)
+      _StatusButton(
+        key: const ValueKey('terminalSearch'),
+        name: t.searchTerminal,
+        icon: Icons.search_rounded,
+        onPressed: _openSearch,
+      ),
+    Builder(
+      builder: (button) => _StatusButton(
+        key: const ValueKey('terminalMenu'),
+        name: t.settingsTerminal,
+        icon: Icons.tune_rounded,
+        onPressed: () => _openMenu((button.findRenderObject()! as RenderBox).localToGlobal(Offset.zero)),
+      ),
+    ),
+    ?widget.paneControls,
+  ];
 
   @override
   Widget build(BuildContext context) {
-    // The interface direction, read before the terminal forces LTR, for the
-    // parts that speak the interface language.
     final appDirection = Directionality.of(context);
     final t = AppLocalizations.of(context);
+    final c = context.colors;
     final theme = widget.theme;
     return ListenableBuilder(
-      listenable: session,
+      listenable: Listenable.merge([session, session.textSize]),
       builder: (context, _) {
-        final view = CallbackShortcuts(
-          // The desktop terminal convention: Ctrl+C and Ctrl+V belong to the
-          // remote program, so copy and paste add Shift.
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): _copy,
-            const SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true): _paste,
-            const SingleActivator(LogicalKeyboardKey.keyF, control: true, shift: true): _openSearch,
-            const SingleActivator(LogicalKeyboardKey.equal, control: true): () => _size(widget.fontSize + 1),
-            const SingleActivator(LogicalKeyboardKey.equal, control: true, shift: true): () =>
-                _size(widget.fontSize + 1),
-            const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true): () => _size(widget.fontSize + 1),
-            const SingleActivator(LogicalKeyboardKey.minus, control: true): () => _size(widget.fontSize - 1),
-            const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): () => _size(widget.fontSize - 1),
-            const SingleActivator(LogicalKeyboardKey.digit0, control: true): () => _size(defaultFontSize),
-          },
-          child: Stack(
-            children: [
-              TerminalView(
-                session.terminal,
-                controller: session.controller,
-                scrollController: _scroll,
-                focusNode: _terminalFocus,
-                theme: theme,
-                textStyle: TerminalStyle(
-                  fontFamily: widget.options.fontFamily,
-                  fontFamilyFallback: [...widget.options.fontFallback, ...const TerminalStyle().fontFamilyFallback],
-                  fontSize: widget.fontSize,
-                  height: widget.options.lineHeight,
-                ),
-                cursorType: widget.options.cursor,
-                padding: const EdgeInsets.all(8),
-                autofocus: true,
-                // Right click copies a selection, or pastes when nothing is
-                // selected, as in the Windows console.
-                onSecondaryTapDown: (_, _) => session.selectedText?.isNotEmpty == true ? _copy() : _paste(),
-              ),
-              // A visual bell: the screen lights up for a moment.
-              if (_flash)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(
-                      key: const ValueKey('bellFlash'),
-                      color: theme.foreground.withValues(alpha: 0.12),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-
+        _updateSuggestions();
+        final connected = session.state == SessionState.connected;
+        final passwords = connected ? passwordOffers(session, widget.identities) : const <PasswordOffer>[];
+        final showsBar = widget.showKeyBar && connected && !_hardwareKeyboard;
         return Directionality(
           textDirection: TextDirection.ltr,
           child: ColoredBox(
@@ -342,63 +700,138 @@ class _TerminalPanelState extends State<TerminalPanel> {
                 if (_searching)
                   Directionality(
                     textDirection: appDirection,
-                    child: _SearchBar(
-                      field: _searchField,
-                      focus: _searchFocus,
-                      count: _hits.isEmpty
-                          ? (_searchField.text.isEmpty ? '' : t.noMatches)
-                          : t.matchOf(_current + 1, _hits.length),
-                      onChanged: _search,
-                      onNext: () => _step(1),
-                      onPrevious: () => _step(-1),
-                      onClose: _closeSearch,
+                    child: ListenableBuilder(
+                      listenable: _search,
+                      builder: (context, _) => _SearchBar(
+                        field: _searchField,
+                        focus: _searchFocus,
+                        count: _search.isEmpty
+                            ? ''
+                            : _search.count == 0
+                            ? t.noMatches
+                            : t.matchOf(_search.position, _search.count),
+                        onChanged: _find,
+                        onNext: () => _step(1),
+                        onPrevious: () => _step(-1),
+                        onClose: _closeSearch,
+                      ),
                     ),
                   ),
+                if (widget.notice case final notice?) Directionality(textDirection: appDirection, child: notice),
                 Expanded(
                   child: Stack(
                     children: [
-                      Positioned.fill(child: view),
-                      if (!_searching && session.state == SessionState.connected)
+                      Positioned.fill(child: _terminal()),
+                      if (_flash)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: ColoredBox(
+                              key: const ValueKey('bellFlash'),
+                              color: theme.foreground.withValues(alpha: 0.12),
+                            ),
+                          ),
+                        ),
+                      if (!widget.showStatusLine)
+                        if (session.silence case final silence?)
+                          Positioned(
+                            top: 8,
+                            left: 12,
+                            child: _SilenceMark(text: lastContactText(t, silence), direction: appDirection),
+                          ),
+                      if (_linkUnderPointer case final link?)
                         Positioned(
-                          top: 6,
-                          right: 10,
-                          child: IconButton.filledTonal(
-                            key: const ValueKey('terminalSearch'),
-                            tooltip: t.searchTerminal,
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
-                            onPressed: _openSearch,
-                            icon: const Icon(Icons.search_rounded),
+                          left: 8,
+                          right: 8,
+                          bottom: 6,
+                          child: IgnorePointer(
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Container(
+                                key: const ValueKey('linkHint'),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: c.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: c.line),
+                                ),
+                                child: Text(
+                                  link.address,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: c.ink),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       if (session.state != SessionState.connected)
-                        Positioned(
+                        Positioned.fill(
                           left: 12,
                           right: 12,
+                          top: 12,
                           bottom: 12,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Directionality(
+                              textDirection: appDirection,
+                              child: _StatusBanner(
+                                session: session,
+                                onReconnect: widget.onReconnect,
+                                onSignInAgain: widget.onSignInAgain,
+                                onEditHost: widget.onEditHost,
+                                onPlainSsh: widget.onPlainSsh,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_touchedAt case final at?)
+                        Positioned.fill(
                           child: Directionality(
                             textDirection: appDirection,
-                            child: _StatusBanner(
-                              session: session,
-                              onReconnect: widget.onReconnect,
-                              reconnectIn: _reconnectTimer?.isActive == true ? _reconnectIn : null,
-                              attempt: _nextAttempt,
-                              onCancel: _cancelReconnect,
-                            ),
+                            child: Stack(children: [_touchSelection(at)]),
                           ),
                         ),
                     ],
                   ),
                 ),
-                if (session.state == SessionState.connected && session.autocomplete)
+                if (passwords.isNotEmpty || _suggestions.isNotEmpty)
                   Directionality(
                     textDirection: appDirection,
-                    child: _SuggestionBar(session: session, snippets: widget.snippets),
+                    child: SuggestionBar(
+                      passwords: passwords,
+                      suggestions: _suggestions,
+                      marked: _marked,
+                      showsKeys: !widget.showKeyBar || _hardwareKeyboard,
+                      onPassword: session.fillPassword,
+                      onSuggestion: _accept,
+                    ),
                   ),
-                if (widget.showKeyBar && session.state == SessionState.connected)
-                  KeyBar(session: session, onCopy: _copy, onPaste: _paste),
-                // On the desktop, where there is room: what this terminal is.
-                if (!widget.showKeyBar) _StatusLine(session: session),
+                if (showsBar)
+                  Directionality(
+                    textDirection: appDirection,
+                    child: TerminalKeyBar(
+                      layout: widget.options.keyBar ?? KeyBarLayout.standard,
+                      modifiers: session.modifiers,
+                      actions: _keyActions,
+                      keypadShown: _keypad,
+                      onKey: _press,
+                      onKeypad: _toggleKeypad,
+                      onHideKeyboard: _hideKeyboard,
+                    ),
+                  ),
+                if (showsBar && _keypad)
+                  Directionality(
+                    textDirection: appDirection,
+                    child: TerminalKeypad(modifiers: session.modifiers, onKey: _press),
+                  ),
+                if (widget.showStatusLine)
+                  _StatusLine(
+                    session: session,
+                    appDirection: appDirection,
+                    height: widget.showKeyBar ? 40 : 28,
+                    buttons: _statusButtons(t),
+                  ),
               ],
             ),
           ),
@@ -408,64 +841,64 @@ class _TerminalPanelState extends State<TerminalPanel> {
   }
 }
 
-/// Suggestions for the line being typed: commands from the server's
-/// history and snippets, or the saved password at a password prompt. A tap
-/// completes the line; the user still presses Enter.
-class _SuggestionBar extends StatelessWidget {
-  const _SuggestionBar({required this.session, required this.snippets});
+class _SilenceMark extends StatelessWidget {
+  const _SilenceMark({required this.text, required this.direction});
 
-  final TerminalSession session;
-  final Map<String, String> snippets;
+  final String text;
+  final TextDirection direction;
 
   @override
   Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
     final c = context.colors;
-    final canFill = session.atPasswordPrompt && session.target.password != null;
-    final typed = session.line.line;
-    final suggestions = canFill || typed == null
-        ? const <Suggestion>[]
-        : suggest(typed, session.history, snippets: snippets);
-    if (!canFill && suggestions.isEmpty) return const SizedBox.shrink();
-    return Material(
-      color: c.surface,
-      child: SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    return DecoratedBox(
+      key: const ValueKey('lastContact'),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          textDirection: direction,
           children: [
-            if (canFill)
-              ActionChip(
-                key: const ValueKey('fillPassword'),
-                avatar: Icon(Icons.key_rounded, size: 16, color: c.brand),
-                label: Text(t.fillPassword),
-                onPressed: session.fillPassword,
-              ),
-            for (final (i, s) in suggestions.indexed)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: ActionChip(
-                  key: ValueKey('suggestion-$i'),
-                  avatar: Icon(s.snippetName == null ? Icons.history_rounded : Icons.code_rounded, size: 16),
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: Text(
-                      s.command,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
-                    ),
-                  ),
-                  onPressed: () => session.complete(s.command),
-                ),
-              ),
+            Icon(Icons.cloud_off_rounded, size: 16, color: c.danger),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              textDirection: direction,
+              style: TextStyle(color: c.ink, fontSize: 13),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+class _TextSizeEntry extends PopupMenuEntry<VoidCallback> {
+  const _TextSizeEntry({required this.session, required this.defaultSize});
+
+  final TerminalSession session;
+  final double defaultSize;
+
+  @override
+  double get height => 56;
+
+  @override
+  bool represents(VoidCallback? value) => false;
+
+  @override
+  State<_TextSizeEntry> createState() => _TextSizeEntryState();
+}
+
+class _TextSizeEntryState extends State<_TextSizeEntry> {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
+    child: TextSizeRow(session: widget.session, defaultSize: widget.defaultSize),
+  );
 }
 
 class _SearchBar extends StatelessWidget {
@@ -545,32 +978,46 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.keyPassphraseRequired => t.errConnKeyPassphraseRequired,
   ConnectProblem.keyPassphraseWrong => t.errConnKeyPassphraseWrong,
   ConnectProblem.disconnected => t.errConnDisconnected,
+  ConnectProblem.noCommonAlgorithm => t.errConnNoCommonAlgorithm,
   ConnectProblem.localShellFailed => t.errLocalShell,
   ConnectProblem.serialFailed => t.errSerial,
+  ConnectProblem.moshIndirect => t.errMoshIndirect,
+  ConnectProblem.moshMissing => t.errMoshMissing,
+  ConnectProblem.moshFailed => t.errMoshFailed,
+  ConnectProblem.moshBlocked => t.errMoshBlocked,
 };
 
-class _StatusBanner extends StatelessWidget {
+class _StatusBanner extends StatefulWidget {
   const _StatusBanner({
     required this.session,
     required this.onReconnect,
-    this.reconnectIn,
-    this.attempt = 1,
-    this.onCancel,
+    this.onSignInAgain,
+    this.onEditHost,
+    this.onPlainSsh,
   });
 
   final TerminalSession session;
   final VoidCallback onReconnect;
 
-  /// Seconds before the next automatic reconnection; null when none waits.
-  final int? reconnectIn;
-  final int attempt;
-  final VoidCallback? onCancel;
+  final VoidCallback? onSignInAgain;
+  final VoidCallback? onEditHost;
+  final VoidCallback? onPlainSsh;
+
+  @override
+  State<_StatusBanner> createState() => _StatusBannerState();
+}
+
+class _StatusBannerState extends State<_StatusBanner> {
+  var _details = false;
 
   @override
   Widget build(BuildContext context) {
+    final _StatusBanner(:session, :onReconnect) = widget;
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final log = session.connectionLog;
     final connecting = session.state == SessionState.connecting;
+    final reconnectIn = session.reconnectIn;
     final message = connecting
         ? t.connectingTo(session.target.label)
         : switch (session.problem) {
@@ -606,7 +1053,7 @@ class _StatusBanner extends StatelessWidget {
                   child: Text(
                     reconnectIn == null
                         ? shown
-                        : '$shown ${t.reconnectingIn(reconnectIn!, attempt, reconnectDelays.length)}',
+                        : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt, reconnectDelays.length)}',
                     key: const ValueKey('sessionStatus'),
                     style: TextStyle(color: c.ink),
                   ),
@@ -614,8 +1061,46 @@ class _StatusBanner extends StatelessWidget {
               ],
             );
             final buttons = [
-              if (reconnectIn != null && onCancel != null)
-                TextButton(key: const ValueKey('cancelReconnect'), onPressed: onCancel, child: Text(t.cancel)),
+              ListenableBuilder(
+                listenable: log,
+                builder: (context, _) => log.entries.isEmpty
+                    ? const SizedBox.shrink()
+                    : TextButton(
+                        key: const ValueKey('connectionDetails'),
+                        onPressed: () => setState(() => _details = !_details),
+                        child: Text(_details ? t.hideConnectionDetails : t.connectionDetails),
+                      ),
+              ),
+              if (_details)
+                TextButton(
+                  key: const ValueKey('copyConnectionLog'),
+                  onPressed: () => _copyLog(t),
+                  child: Text(t.copyConnectionLog),
+                ),
+              if (session.failedToConnect && reconnectIn == null && widget.onEditHost != null)
+                TextButton(
+                  key: const ValueKey('editFailedHost'),
+                  onPressed: widget.onEditHost,
+                  child: Text(t.editHost),
+                ),
+              if (!connecting && widget.onSignInAgain != null && canSignInAgain(session))
+                TextButton(
+                  key: const ValueKey('signInAgain'),
+                  onPressed: widget.onSignInAgain,
+                  child: Text(t.signInAnotherWay),
+                ),
+              if (!connecting && widget.onPlainSsh != null && (session.problem?.isMosh ?? false))
+                TextButton(
+                  key: const ValueKey('plainSsh'),
+                  onPressed: widget.onPlainSsh,
+                  child: Text(t.connectWithSsh),
+                ),
+              if (reconnectIn != null)
+                TextButton(
+                  key: const ValueKey('cancelReconnect'),
+                  onPressed: session.cancelReconnect,
+                  child: Text(t.cancel),
+                ),
               if (!connecting)
                 TextButton(
                   key: const ValueKey('reconnectNow'),
@@ -623,8 +1108,7 @@ class _StatusBanner extends StatelessWidget {
                   child: Text(reconnectIn == null ? t.reconnect : t.reconnectNow),
                 ),
             ];
-            if (buttons.isEmpty) return status;
-            if (box.maxWidth >= 420) {
+            if (!_details && buttons.length <= 3 && box.maxWidth >= 420 + 60 * buttons.length) {
               return Row(
                 children: [
                   Expanded(child: status),
@@ -633,12 +1117,18 @@ class _StatusBanner extends StatelessWidget {
               );
             }
             return Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 status,
+                if (_details) ...[
+                  const SizedBox(height: 10),
+                  Divider(height: 1, color: c.line),
+                  Flexible(child: ConnectionLogView(log: log)),
+                ],
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
-                  child: Wrap(children: buttons),
+                  child: Wrap(alignment: WrapAlignment.end, children: buttons),
                 ),
               ],
             );
@@ -647,91 +1137,53 @@ class _StatusBanner extends StatelessWidget {
       ),
     );
   }
-}
 
-/// Esc, Tab, Ctrl, arrows, and the symbols a phone keyboard hides.
-class KeyBar extends StatelessWidget {
-  const KeyBar({super.key, required this.session, required this.onCopy, required this.onPaste});
-
-  final TerminalSession session;
-  final VoidCallback onCopy;
-  final VoidCallback onPaste;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final terminal = session.terminal;
-
-    Widget key(String label, VoidCallback onTap, {bool on = false, Key? id}) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: Material(
-        color: on ? const Color(0xFF2DD4BF) : const Color(0xFF1B2B2F),
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          key: id,
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 44),
-            height: 40,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'JetBrainsMono',
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: on ? const Color(0xFF061A1A) : const Color(0xFFE7F4F2),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    void send(TerminalKey k) {
-      terminal.keyInput(k, ctrl: session.ctrlLatched);
-      if (session.ctrlLatched) session.toggleCtrl();
-    }
-
-    return Container(
-      color: const Color(0xFF0F2226),
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            key('Esc', () => send(TerminalKey.escape), id: const ValueKey('key-esc')),
-            key('Tab', () => send(TerminalKey.tab), id: const ValueKey('key-tab')),
-            key('Ctrl', session.toggleCtrl, on: session.ctrlLatched, id: const ValueKey('key-ctrl')),
-            key('←', () => send(TerminalKey.arrowLeft)),
-            key('↑', () => send(TerminalKey.arrowUp)),
-            key('↓', () => send(TerminalKey.arrowDown)),
-            key('→', () => send(TerminalKey.arrowRight)),
-            for (final symbol in ['|', '~', '/', '-', '_', r'$']) key(symbol, () => terminal.textInput(symbol)),
-            key(t.copy, onCopy),
-            key(t.paste, onPaste),
-          ],
-        ),
-      ),
-    );
+  Future<void> _copyLog(AppLocalizations t) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: connectionLogText(t, widget.session.connectionLog)));
+    messenger.showSnackBar(SnackBar(content: Text(t.copied), duration: const Duration(seconds: 1)));
   }
 }
 
-/// A thin line under a desktop terminal: whom it is connected to and how,
-/// and its size.
+class _StatusButton extends StatelessWidget {
+  const _StatusButton({super.key, required this.name, required this.icon, required this.onPressed});
+
+  final String name;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: name,
+    child: InkWell(
+      canRequestFocus: false,
+      borderRadius: BorderRadius.circular(6),
+      onTap: onPressed,
+      child: SizedBox(
+        width: 30,
+        height: double.infinity,
+        child: Icon(icon, size: 17, color: context.colors.muted),
+      ),
+    ),
+  );
+}
+
 class _StatusLine extends StatefulWidget {
-  const _StatusLine({required this.session});
+  const _StatusLine({required this.session, required this.appDirection, required this.height, required this.buttons});
 
   final TerminalSession session;
+
+  final TextDirection appDirection;
+  final double height;
+  final List<Widget> buttons;
 
   @override
   State<_StatusLine> createState() => _StatusLineState();
 }
 
 class _StatusLineState extends State<_StatusLine> {
-  // The size changes with the window: followed as the terminal changes.
+  static const _roomForSize = 320.0;
+
   late final Terminal _terminal = widget.session.terminal..addListener(_changed);
 
   void _changed() {
@@ -753,14 +1205,14 @@ class _StatusLineState extends State<_StatusLine> {
     final style = TextStyle(fontSize: 11.5, color: c.muted, height: 1.2);
     return Container(
       key: const ValueKey('terminalStatusLine'),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: widget.height,
+      padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
         color: c.page,
         border: Border(top: BorderSide(color: c.line)),
       ),
-      child: Builder(
-        builder: (context) => Row(
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
           children: [
             Container(
               width: 7,
@@ -782,13 +1234,13 @@ class _StatusLineState extends State<_StatusLine> {
                   target.label,
                   if (!local) ...[
                     switch (target.protocol) {
-                      ConnectionProtocol.ssh => 'SSH',
+                      ConnectionProtocol.ssh => target.mosh ? 'Mosh' : 'SSH',
                       ConnectionProtocol.telnet => 'Telnet',
                       ConnectionProtocol.serial => 'Serial',
                       ConnectionProtocol.local => '',
                     },
-                    target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
-                    if (target.protocol != ConnectionProtocol.serial) target.terminalType,
+                    target.mosh || target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
+                    if (target.protocol != ConnectionProtocol.serial && !target.mosh) target.terminalType,
                   ],
                 ].join('    '),
                 textDirection: TextDirection.ltr,
@@ -798,11 +1250,23 @@ class _StatusLineState extends State<_StatusLine> {
               ),
             ),
             const SizedBox(width: 12),
-            Text(
-              '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
-              textDirection: TextDirection.ltr,
-              style: style,
-            ),
+            if (session.silence case final silence?) ...[
+              Text(
+                lastContactText(AppLocalizations.of(context), silence),
+                key: const ValueKey('lastContact'),
+                textDirection: widget.appDirection,
+                style: style.copyWith(color: c.danger, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 12),
+            ],
+            if (box.maxWidth >= _roomForSize)
+              Text(
+                '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
+                textDirection: TextDirection.ltr,
+                style: style,
+              ),
+            const SizedBox(width: 6),
+            ...widget.buttons,
           ],
         ),
       ),

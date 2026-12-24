@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
@@ -24,13 +23,28 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
 
 void main() {
   test('a workspace keeps its hosts in order', () {
-    const w = WorkspaceEntry(id: 'w', name: 'Morning', hostIds: ['b', 'a']);
-    final back = VaultEntry.fromJson('w', w.type, w.dataJson())! as WorkspaceEntry;
+    const w = WorkspaceEntry(
+      id: 'w',
+      name: 'Morning',
+      hostIds: ['b', 'a'],
+      tabNames: [null, 'logs'],
+      splitTabs: [1, 0],
+    );
+    final back = VaultEntry.fromJson('w', w.type, w.dataJson()) as WorkspaceEntry;
     expect(back.name, 'Morning');
     expect(back.hostIds, ['b', 'a']);
+    expect(back.tabNames, [null, 'logs']);
+    expect(back.splitTabs, [1, 0]);
+    final older =
+        VaultEntry.fromJson('w', w.type, const {
+              'name': 'Morning',
+              'host_ids': ['b'],
+            })
+            as WorkspaceEntry;
+    expect([older.tabNames, older.splitTabs], [isEmpty, isEmpty]);
   });
 
-  testWidgets('a workspace opens its hosts in order, skipping deleted ones; removing it can be undone', (tester) async {
+  testWidgets('a saved workspace is offered with the hosts; removing it can be undone', (tester) async {
     tester.view.physicalSize = const Size(600, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -57,7 +71,11 @@ void main() {
           GlobalWidgetsLocalizations.delegate,
         ],
         home: Scaffold(
-          body: HostsPage(vault: vault, onConnect: (ConnectionTarget t) => opened.add(t.host)),
+          body: HostsPage(
+            vault: vault,
+            onConnect: (_) {},
+            onOpenWorkspace: (workspace) => opened.addAll(workspace.hostIds),
+          ),
         ),
       ),
     );
@@ -65,8 +83,8 @@ void main() {
 
     expect(find.text('Morning · 3'), findsOneWidget);
     await tester.tap(find.text('Morning · 3'));
-    await waitFor(tester, () => opened.length == 2);
-    expect(opened, ['db.example.com', 'web.example.com']);
+    await tester.pumpAndSettle();
+    expect(opened, ['b', 'gone', 'a']);
 
     await tester.tap(find.byTooltip('Remove workspace'));
     await waitFor(tester, () => find.text('Undo').evaluate().isNotEmpty);

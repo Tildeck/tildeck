@@ -266,11 +266,9 @@ void main() {
     for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
       tester.binding.handleAppLifecycleStateChanged(state);
     }
-    // No frames are drawn in the background; the lock and the screen's
-    // first steps still run.
+    await waitFor(tester, () => vault.status == VaultStatus.locked, 'the lock');
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();
-    expect(vault.status, VaultStatus.locked);
     expect(platform.prompts, 0, reason: 'no prompt the system would close unseen');
 
     // On the way back the first frame comes while the app is inactive, not
@@ -279,9 +277,13 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
+    await waitFor(
+      tester,
+      () => find.byKey(const ValueKey('unlockBiometric')).evaluate().isNotEmpty,
+      'the unlock screen',
+    );
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();
-    expect(find.byKey(const ValueKey('unlockBiometric')), findsOneWidget);
     expect(platform.prompts, 0, reason: 'not yet in front');
 
     // In front: the prompt comes, and unlocks.

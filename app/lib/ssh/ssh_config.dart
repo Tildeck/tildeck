@@ -1,134 +1,166 @@
-/// Hosts from an OpenSSH client configuration (~/.ssh/config), for
-/// importing: the named hosts, with the options Tildeck keeps.
-///
-/// As ssh_config(5) says, for each option the first value found wins, from
-/// the `Host` blocks whose patterns match the host's name, in file order; so
-/// a `Host *` block at the end gives defaults. `Match` blocks and `Include`
-/// are not followed. A pattern with a wildcard or a negation names no host
-/// of its own.
-class SshConfigHost {
-  SshConfigHost({
-    required this.alias,
-    this.hostName,
-    this.user,
-    this.port,
-    this.identityFiles = const [],
-    this.proxyJump,
-    this.group = '',
-    this.tags = const [],
-    this.telnet = false,
-  });
-
-  /// The name after `Host`.
-  final String alias;
-  final String? hostName;
-  final String? user;
-  final int? port;
-
-  /// Paths as written (they may start with ~).
-  final List<String> identityFiles;
-
-  /// The first hop of ProxyJump: an alias or [user@]host[:port].
-  final String? proxyJump;
-
-  // From other sources than an SSH configuration (CSV, PuTTY).
-  final String group;
-  final List<String> tags;
-  final bool telnet;
-
-  String get address => hostName ?? alias;
-}
+import '../vault/imported_host.dart';
+import '../vault/models.dart' show ForwardKind;
 
 class _Block {
-  _Block(this.patterns);
+  _Block(this.patterns, {this.within});
 
   final List<String> patterns;
+  final _Block? within;
   final options = <String, List<String>>{};
 
+  _Block continued() => _Block(patterns, within: within);
+
   bool matches(String name) {
+    if (within?.matches(name) == false) return false;
     var matched = false;
     for (final pattern in patterns) {
       final negated = pattern.startsWith('!');
-      if (_glob(negated ? pattern.substring(1) : pattern).hasMatch(name)) {
+      if (matchesGlob(negated ? pattern.substring(1) : pattern, name)) {
         if (negated) return false;
         matched = true;
       }
     }
     return matched;
   }
+}
 
-  static RegExp _glob(String pattern) {
-    final escaped = pattern.split('').map((ch) {
-      if (ch == '*') return '.*';
-      if (ch == '?') return '.';
-      return RegExp.escape(ch);
-    }).join();
-    return RegExp('^$escaped\$', caseSensitive: false);
+bool matchesGlob(String pattern, String name) {
+  final wanted = pattern.toLowerCase(), text = name.toLowerCase();
+  var at = 0, next = 0, afterStar = -1, starTook = 0;
+  while (at < text.length) {
+    if (next < wanted.length && wanted[next] == '*') {
+      afterStar = ++next;
+      starTook = at;
+    } else if (next < wanted.length && (wanted[next] == '?' || wanted[next] == text[at])) {
+      next++;
+      at++;
+    } else if (afterStar >= 0) {
+      next = afterStar;
+      at = ++starTook;
+    } else {
+      return false;
+    }
+  }
+  return wanted.substring(next).replaceAll('*', '').isEmpty;
+}
+
+typedef IncludedFiles = Future<List<String>?> Function(String path);
+
+Future<List<String>?> _noFiles(String path) async => null;
+
+Future<ImportFound> readSshConfig(String text, {IncludedFiles included = _noFiles}) async {
+  final reader = _Reader(included);
+  await reader.read(text, _Block(['*']), depth: 0);
+  return ImportFound(hosts: reader.hosts(), unusable: reader.unusable);
+}
+
+class _Reader {
+  _Reader(this.included);
+
+  static const _deepestInclude = 16;
+
+  final IncludedFiles included;
+  final blocks = <_Block>[];
+  final unusable = <Unusable>[];
+
+  Future<void> read(String text, _Block start, {required int depth}) async {
+    var current = start;
+    var inMatch = false;
+    blocks.add(current);
+    for (final raw in text.split(RegExp(r'\r?\n'))) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final match = RegExp(r'^(\S+?)(?:\s*=\s*|\s+)(.*)$').firstMatch(line);
+      if (match == null) continue;
+      final keyword = match[1]!.toLowerCase();
+      final value = match[2]!.trim();
+      if (keyword == 'host') {
+        inMatch = false;
+        current = _Block(_words(value), within: start.within);
+        blocks.add(current);
+        continue;
+      }
+      if (keyword == 'match') inMatch = true;
+      if (inMatch) continue;
+      if (keyword == 'include') {
+        for (final path in _words(value)) {
+          await _include(path, current, depth: depth);
+        }
+        blocks.add(current = current.continued());
+        continue;
+      }
+      current.options.putIfAbsent(keyword, () => []).add(_unquote(value));
+    }
+  }
+
+  Future<void> _include(String path, _Block parent, {required int depth}) async {
+    final texts = depth == _deepestInclude ? null : await included(path);
+    if (texts == null) {
+      unusable.add((name: path, issue: ImportIssue.includeMissing));
+      return;
+    }
+    for (final text in texts) {
+      await read(text, _Block(['*'], within: parent), depth: depth + 1);
+    }
+  }
+
+  List<ImportedHost> hosts() {
+    final aliases = {
+      for (final block in blocks)
+        for (final pattern in block.patterns)
+          if (!pattern.contains(RegExp(r'[*?!]')) && block.matches(pattern)) pattern,
+    };
+    return [for (final alias in aliases) _host(alias)];
+  }
+
+  ImportedHost _host(String alias) {
+    final matching = [
+      for (final block in blocks)
+        if (block.matches(alias)) block.options,
+    ];
+    String? first(String option) => matching.map((o) => o[option]?.first).nonNulls.firstOrNull;
+    List<String> all(String option) => [for (final options in matching) ...?options[option]];
+    final jumps = first('proxyjump') ?? jumpInCommand(first('proxycommand'));
+    final command = first('proxycommand');
+    if (jumps == null && command != null && command.toLowerCase() != 'none') {
+      unusable.add((name: alias, issue: ImportIssue.proxyKind));
+    }
+    return ImportedHost(
+      alias: alias,
+      hostName: first('hostname')?.replaceAllMapped(RegExp('%([h%])'), (m) => m[1] == 'h' ? alias : '%'),
+      user: first('user'),
+      port: int.tryParse(first('port') ?? ''),
+      identityFiles: [...all('identityfile').where((path) => path.toLowerCase() != 'none')],
+      jumps: jumps == null || jumps.toLowerCase() == 'none'
+          ? const []
+          : [
+              for (final hop in jumps.split(','))
+                if (hop.trim().isNotEmpty) hop.trim(),
+            ],
+      forwards: [
+        for (final (option, kind) in [
+          ('localforward', ForwardKind.local),
+          ('remoteforward', ForwardKind.remote),
+          ('dynamicforward', ForwardKind.dynamic),
+        ])
+          for (final value in all(option)) ?_forward(alias, kind, value),
+      ],
+    );
+  }
+
+  ImportedForward? _forward(String alias, ForwardKind kind, String value) {
+    final words = _words(value);
+    final forward = parseTunnel(kind, words.firstOrNull ?? '', words.skip(1).firstOrNull ?? '');
+    if (forward == null) unusable.add((name: '$alias: $value', issue: ImportIssue.tunnel));
+    return forward;
   }
 }
 
-List<SshConfigHost> parseSshConfig(String text) {
-  final blocks = <_Block>[];
-  // Options before any Host line apply to every host.
-  var current = _Block(['*']);
-  blocks.add(current);
-  var inMatch = false;
-  for (final raw in text.split(RegExp(r'\r?\n'))) {
-    final line = raw.trim();
-    if (line.isEmpty || line.startsWith('#')) continue;
-    final match = RegExp(r'^(\S+?)(?:\s*=\s*|\s+)(.*)$').firstMatch(line);
-    if (match == null) continue;
-    final keyword = match[1]!.toLowerCase();
-    final value = match[2]!.trim();
-    if (keyword == 'host') {
-      inMatch = false;
-      current = _Block(_words(value));
-      blocks.add(current);
-      continue;
-    }
-    if (keyword == 'match') {
-      inMatch = true;
-      continue;
-    }
-    if (inMatch) continue;
-    current.options.putIfAbsent(keyword, () => []).add(_unquote(value));
-  }
-
-  final aliases = <String>[];
-  for (final block in blocks.skip(1)) {
-    for (final pattern in block.patterns) {
-      if (pattern.contains(RegExp(r'[*?!]')) || aliases.contains(pattern)) continue;
-      aliases.add(pattern);
-    }
-  }
-  return [
-    for (final alias in aliases)
-      () {
-        String? first(String option) {
-          for (final block in blocks) {
-            final values = block.options[option];
-            if (values != null && values.isNotEmpty && block.matches(alias)) return values.first;
-          }
-          return null;
-        }
-
-        // IdentityFile is the one option that adds up across blocks.
-        final identities = [
-          for (final block in blocks)
-            if (block.matches(alias)) ...?block.options['identityfile'],
-        ];
-        final proxyJump = first('proxyjump');
-        return SshConfigHost(
-          alias: alias,
-          // %h is the name being connected to, %% a percent sign.
-          hostName: first('hostname')?.replaceAllMapped(RegExp('%([h%])'), (m) => m[1] == 'h' ? alias : '%'),
-          user: first('user'),
-          port: int.tryParse(first('port') ?? ''),
-          identityFiles: identities,
-          proxyJump: proxyJump == null || proxyJump.toLowerCase() == 'none' ? null : proxyJump.split(',').first.trim(),
-        );
-      }(),
-  ];
+String? jumpInCommand(String? command) {
+  final words = _words(command ?? '');
+  if (words.isEmpty || !RegExp(r'(^|[\\/])ssh(\.exe)?$').hasMatch(words.first)) return null;
+  final rest = words.skip(1).join(' ').replaceFirst('-W %h:%p', '').replaceFirst('-q', '').trim();
+  return rest.isEmpty || rest.contains(RegExp(r'\s')) || rest.startsWith('-') ? null : rest;
 }
 
 List<String> _words(String value) => [for (final m in RegExp(r'"([^"]*)"|(\S+)').allMatches(value)) m[1] ?? m[2]!];

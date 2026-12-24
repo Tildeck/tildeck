@@ -1,0 +1,527 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/foundation.dart';
+
+import '../ssh/reconnection.dart';
+import '../ssh/shared_connection.dart';
+import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
+import 'entry.dart';
+import 'file_store.dart';
+import 'pace.dart';
+
+class SftpStore extends FileStore {
+  SftpStore(this._open, {this.onClose, bool Function()? autoReconnect}) : autoReconnect = autoReconnect ?? (() => true);
+
+  final Future<SftpClient> Function() _open;
+
+  final VoidCallback? onClose;
+
+  final bool Function() autoReconnect;
+
+  @override
+  late final Reconnection reconnection = Reconnection(
+    allowed: () => autoReconnect() && wasConnected,
+    again: () => connect(attended: false).ignore(),
+    changed: _connectionChanged,
+  );
+
+  bool wasConnected = false;
+  bool attended = true;
+
+  SftpClient? _sftp;
+  Future<SftpClient>? _opening;
+  int _attempt = 0;
+  int _holds = 0;
+
+  @override
+  bool get isLocal => false;
+
+  @override
+  bool get connected => _sftp != null;
+
+  bool get opening => _opening != null;
+
+  @override
+  bool get reconnecting => reconnection.waiting != null || (opening && wasConnected);
+
+  @override
+  bool get cutOff => !connected && !opening && reconnection.problem != null;
+
+  void _connectionChanged() {
+    for (final listener in onConnection.toList()) {
+      listener(this);
+    }
+  }
+
+  void cancelReconnect() {
+    reconnection.stop();
+    _connectionChanged();
+  }
+
+  @override
+  Object get connection => switch (_sftp) {
+    null => this,
+    final sftp => connectionOf(sftp) ?? this,
+  };
+
+  @override
+  void hold() => _holds++;
+
+  @override
+  void release() {
+    if (--_holds > 0) return;
+    disconnect();
+  }
+
+  void disconnect() {
+    reconnection.stop();
+    reconnection.problem = null;
+    final sftp = _sftp;
+    if (sftp == null && _opening == null) return;
+    _sftp = null;
+    _opening = null;
+    _attempt++;
+    if (sftp != null) {
+      sftp.close().ignore();
+      releaseConnection(sftp);
+    }
+    onClose?.call();
+  }
+
+  Future<SftpClient> connect({bool attended = true}) async {
+    if (_sftp case final open?) return open;
+    if (_opening case final opening?) return opening;
+    reconnection.stop();
+    this.attended = attended;
+    final opening = _opening = _connect(++_attempt);
+    if (wasConnected) _connectionChanged();
+    try {
+      final sftp = await opening;
+      _settled(opening, null);
+      return sftp;
+    } catch (e) {
+      _settled(opening, e);
+      rethrow;
+    }
+  }
+
+  void _settled(Future<SftpClient> opening, Object? failure) {
+    if (!identical(_opening, opening)) return;
+    _opening = null;
+    if (failure != null) {
+      reconnection.lost(switch (failure) {
+        ConnectException(:final problem) => problem,
+        FileProblemException() => null,
+        _ => problemOf(failure) == FileProblem.disconnected ? ConnectProblem.disconnected : null,
+      });
+    }
+    _connectionChanged();
+  }
+
+  Future<SftpClient> _connect(int attempt) async {
+    final sftp = await _open();
+    final connection = connectionOf(sftp);
+    try {
+      await sftp.handshake;
+    } on SftpAbortError {
+      if (connection == null || connection.isClosed) rethrow;
+      onClose?.call();
+      throw const FileProblemException(FileProblem.noSftp);
+    }
+    if (attempt != _attempt) {
+      sftp.close().ignore();
+      throw const FileProblemException(FileProblem.disconnected);
+    }
+    _sftp = sftp;
+    wasConnected = true;
+    reconnection.connected();
+    holdConnection(sftp);
+    connection?.done.then((_) => _dropped(sftp), onError: (_) => _dropped(sftp)).ignore();
+    if (_holds <= 0) disconnect();
+    return sftp;
+  }
+
+  void _dropped(SftpClient sftp) {
+    if (identical(_sftp, sftp)) lost();
+  }
+
+  @protected
+  void lost() {
+    disconnect();
+    reconnection.lost(ConnectProblem.disconnected);
+    _connectionChanged();
+  }
+
+  Future<T> _run<T>(Future<T> Function(SftpClient sftp) action, {String at = ''}) async {
+    final sftp = await connect();
+    try {
+      return await action(sftp);
+    } catch (e) {
+      throw _failed(sftp, e, at);
+    }
+  }
+
+  Object _failed(SftpClient sftp, Object e, String at) {
+    final known = asFileProblem(e);
+    if (identical(known, e)) return e;
+    final problem = problemOf(e);
+    if (problem == FileProblem.disconnected) _dropped(sftp);
+    return problem == FileProblem.notFound ? FileProblemException(missing(at)) : known;
+  }
+
+  Future<T> _tellingFull<T>(SftpClient sftp, String folder, Future<T> Function() writing) async {
+    try {
+      return await writing();
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.failure && await _isFull(sftp, folder)) {
+        throw const FileProblemException(FileProblem.noSpace);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _isFull(SftpClient sftp, String folder) async {
+    try {
+      final disk = await sftp.statvfs(folder);
+      if (disk.totalBlocks == 0) return false;
+      final noNamesLeft = disk.totalInodes > 0 && disk.freeInodesForNonRoot == 0;
+      return noNamesLeft || disk.freeBlocksForNonRoot * disk.fundamentalBlockSize < unsureTail;
+    } on SftpError {
+      return false;
+    }
+  }
+
+  @override
+  String join(String folder, String name) => joinRemote(folder, name);
+
+  @override
+  String parent(String path) => parentOf(path);
+
+  @override
+  String safeName(String name) {
+    if (name.isEmpty || name == '.' || name == '..') return '_';
+    return name.replaceAll('/', '_').replaceAll('\u0000', '_');
+  }
+
+  @override
+  Future<String> home() => _run((sftp) => sftp.absolute('.'));
+
+  @override
+  Future<List<RemoteEntry>> list(String folder) => _run((sftp) async {
+    final names = await sftp.listdir(folder);
+    return Future.wait([
+      for (final n in names)
+        if (n.filename != '.' && n.filename != '..') _followed(sftp, _entry(folder, n)),
+    ]);
+  }, at: folder);
+
+  Future<RemoteEntry> _followed(SftpClient sftp, RemoteEntry entry) async {
+    if (!entry.isLink) return entry;
+    try {
+      final target = await sftp.stat(entry.path);
+      return _entryOf(
+        entry.path,
+        target,
+        isLink: true,
+        owner: target.userID == entry.ownerId ? entry.owner : null,
+        group: target.groupID == entry.groupId ? entry.group : null,
+      );
+    } on SftpStatusError {
+      return RemoteEntry(
+        name: entry.name,
+        path: entry.path,
+        isDirectory: false,
+        isLink: true,
+        modified: entry.modified,
+        owner: entry.owner,
+        group: entry.group,
+      );
+    }
+  }
+
+  static final _longname = RegExp(r'^\S{10,}\s+\d+\s+(\S+)\s+(\S+)\s');
+
+  static RemoteEntry _entry(String folder, SftpName n) {
+    final owners = _longname.firstMatch(n.longname);
+    return _entryOf(joinRemote(folder, n.filename), n.attr, owner: owners?[1], group: owners?[2]);
+  }
+
+  static bool _isSpecial(SftpFileAttrs attrs) => switch (attrs.type) {
+    SftpFileType.pipe || SftpFileType.socket || SftpFileType.characterDevice || SftpFileType.blockDevice => true,
+    _ => false,
+  };
+
+  static const _anyMode = 0xfff;
+  static const _ownerWrites = 0x80;
+  static const _setIdOrSticky = 0xe00;
+
+  static RemoteEntry _entryOf(String path, SftpFileAttrs attrs, {bool isLink = false, String? owner, String? group}) =>
+      RemoteEntry(
+        name: path.substring(path.lastIndexOf('/') + 1),
+        path: path,
+        isDirectory: attrs.isDirectory,
+        isLink: isLink || attrs.isSymbolicLink,
+        isSpecial: _isSpecial(attrs),
+        size: attrs.size,
+        modified: attrs.modifyTime == null ? null : DateTime.fromMillisecondsSinceEpoch(attrs.modifyTime! * 1000),
+        permissions: attrs.mode == null ? null : attrs.mode!.value & _anyMode,
+        owner: owner ?? attrs.userID?.toString(),
+        group: group ?? attrs.groupID?.toString(),
+        ownerId: attrs.userID,
+        groupId: attrs.groupID,
+      );
+
+  @override
+  Future<RemoteEntry?> info(String path) => _run((sftp) async {
+    try {
+      return await _followed(sftp, _entryOf(path, await sftp.stat(path, followLink: false)));
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.noSuchFile) return null;
+      rethrow;
+    }
+  });
+
+  @override
+  Future<void> createFolder(String path, {int? permissions}) => _run(
+    (sftp) => _tellingFull(
+      sftp,
+      parentOf(path),
+      () => sftp.mkdir(path, permissions == null ? null : SftpFileAttrs(mode: SftpFileMode.value(permissions | 0x1c0))),
+    ),
+  );
+
+  @override
+  Future<void> setFolderPermissions(String path, int permissions) => _run((sftp) async {
+    try {
+      final now = (await sftp.stat(path)).mode?.value;
+      if (now == null || now & 0x1ff == permissions & 0x1ff) return;
+      final mode = now & _setIdOrSticky | permissions & 0x1ff;
+      await sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
+    } on SftpStatusError catch (e) {
+      if (!_refused(e)) rethrow;
+    }
+  });
+
+  @override
+  Future<void> rename(String from, String to) => _run((sftp) => sftp.rename(from, to), at: from);
+
+  @override
+  Future<void> removeFile(String path) => _run((sftp) => sftp.remove(path), at: path);
+
+  @override
+  Future<void> removeFolder(String path) => _run((sftp) => sftp.rmdir(path), at: path);
+
+  Future<void> setPermissions(String path, int mode) =>
+      _run((sftp) => sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode & _anyMode))), at: path);
+
+  Future<({int free, int total})?> space(String path) => _run((sftp) async {
+    try {
+      final fs = await sftp.statvfs(path);
+      final total = fs.totalBlocks * fs.fundamentalBlockSize;
+      return total <= 0 ? null : (free: fs.freeBlocksForNonRoot * fs.fundamentalBlockSize, total: total);
+    } on SftpExtensionError {
+      return null;
+    } on SftpStatusError {
+      return null;
+    }
+  });
+
+  static const _chunk = 32 * 1024;
+  static const _chunksAtOnce = Pace.most ~/ _chunk;
+
+  @override
+  int get unsureTail => _chunk * _chunksAtOnce;
+
+  @override
+  Stream<Uint8List> read(String path, {int offset = 0}) async* {
+    final sftp = await connect();
+    final lane = PaceLane(Pace.of(connectionOf(sftp) ?? sftp));
+    SftpFile? file;
+    try {
+      file = await sftp.open(path);
+      final size = (await file.stat()).size ?? 0;
+      final sizeIsUntold = size == 0;
+      final chunks = sizeIsUntold ? file.read(offset: offset, chunkSize: _chunk) : _pieces(file, lane, offset, size);
+      await for (final chunk in chunks) {
+        yield chunk;
+      }
+    } catch (e) {
+      throw _failed(sftp, e, path);
+    } finally {
+      lane.close();
+      file?.close().ignore();
+    }
+  }
+
+  static Stream<Uint8List> _pieces(SftpFile file, PaceLane lane, int offset, int size) async* {
+    final ahead = Queue<(int, Future<Uint8List>)>();
+    var next = offset;
+    while (true) {
+      while (next < size && ahead.length < _chunksAtOnce) {
+        final length = min(_chunk, size - next);
+        ahead.add((length, _piece(file, lane, next, length)..ignore()));
+        next += length;
+      }
+      if (ahead.isEmpty) return;
+      final (length, reply) = ahead.removeFirst();
+      final piece = await reply;
+      if (piece.isNotEmpty) yield piece;
+      final endedEarly = piece.length < length;
+      if (endedEarly) return;
+    }
+  }
+
+  static Future<Uint8List> _piece(SftpFile file, PaceLane lane, int offset, int length) async {
+    final turn = await lane.turn(length);
+    var answered = false;
+    try {
+      final piece = BytesBuilder(copy: false);
+      await file.read(offset: offset, length: length, chunkSize: length, maxPendingRequests: 1).forEach(piece.add);
+      answered = true;
+      return piece.takeBytes();
+    } finally {
+      lane.ended(turn, answered: answered);
+    }
+  }
+
+  @override
+  Future<void> write(
+    Draft draft,
+    Stream<Uint8List> data, {
+    required int offset,
+    required void Function(int written) onProgress,
+    required StopSignal stop,
+  }) => _run(
+    (sftp) => _tellingFull(sftp, parentOf(draft.path), () async {
+      var mode = SftpFileOpenMode.write;
+      if (!draft.inPlace) mode |= SftpFileOpenMode.create;
+      if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
+      final file = await sftp.open(draft.path, mode: mode);
+      final lane = PaceLane(Pace.of(connectionOf(sftp) ?? sftp));
+      final writes = <Future<void>>{};
+      Object? failure;
+      var sent = 0, written = 0;
+      try {
+        await pump(data, (chunk) async {
+          for (var at = 0; at < chunk.length; at += _chunk) {
+            final piece = Uint8List.sublistView(chunk, at, min(at + _chunk, chunk.length));
+            final turn = await lane.turn(piece.length);
+            if (failure case final failure?) {
+              lane.ended(turn, answered: false);
+              throw failure;
+            }
+            late final Future<void> write;
+            write = file
+                .writeBytes(piece, offset: offset + sent, chunkSize: _chunk)
+                .then((_) => onProgress(written += piece.length))
+                .onError((Object e, _) => failure ??= e)
+                .whenComplete(() {
+                  writes.remove(write);
+                  lane.ended(turn, answered: failure == null);
+                });
+            writes.add(write);
+            sent += piece.length;
+          }
+        }, stop);
+        await Future.wait(writes);
+        if (failure case final failure?) throw failure;
+      } finally {
+        lane.close();
+        await file.close();
+      }
+    }),
+  );
+
+  static bool _refused(SftpStatusError e) => problemOf(e) != FileProblem.disconnected;
+
+  @override
+  Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) => _run((sftp) async {
+    final real = replaces != null && replaces.isLink ? await sftp.absolute(target) : target;
+    final path = joinRemote(parentOf(real), draftName());
+    final mode = replaces?.permissions ?? permissions;
+    if (mode == null) return Draft(path, real);
+    try {
+      final file = await sftp.open(
+        path,
+        mode: SftpFileOpenMode.write | SftpFileOpenMode.create | SftpFileOpenMode.exclusive,
+      );
+      try {
+        if (replaces?.ownerId != null) {
+          final mine = await file.stat();
+          if (mine.userID != replaces!.ownerId || mine.groupID != replaces.groupId) {
+            await file.setStat(SftpFileAttrs(userID: replaces.ownerId, groupID: replaces.groupId));
+          }
+        }
+        await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff | _ownerWrites)));
+      } finally {
+        await file.close();
+      }
+      return Draft(path, real, permissions: mode);
+    } on SftpStatusError catch (e) {
+      if (!_refused(e)) rethrow;
+      await sftp.remove(path).catchError((Object _) {});
+      if (replaces == null) return Draft(path, real);
+      return Draft(real, real, inPlace: true, permissions: mode);
+    }
+  });
+
+  @override
+  Future<String> commit(Draft draft, int length, {bool replace = false}) => _run((sftp) async {
+    if (draft.inPlace) {
+      await sftp.setStat(draft.path, SftpFileAttrs(size: length));
+      if (draft.permissions case final mode? when mode & _setIdOrSticky != 0) {
+        await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode))).catchError((Object _) {});
+      }
+      return draft.target;
+    }
+    if (draft.permissions case final mode? when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
+      await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
+    }
+    if (!replace) {
+      try {
+        await sftp.stat(draft.target, followLink: false);
+        throw const FileProblemException(FileProblem.exists);
+      } on SftpStatusError catch (e) {
+        if (e.code != SftpStatusCode.noSuchFile) rethrow;
+      }
+    } else if ((await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {
+      await _swap(sftp, draft);
+      return draft.target;
+    }
+    await sftp.rename(draft.path, draft.target);
+    return draft.target;
+  });
+
+  static Future<void> _swap(SftpClient sftp, Draft draft) async {
+    final original = joinRemote(parentOf(draft.target), draftName());
+    try {
+      await sftp.rename(draft.target, original);
+    } on SftpStatusError catch (e) {
+      if (e.code != SftpStatusCode.noSuchFile) rethrow;
+      return sftp.rename(draft.path, draft.target);
+    }
+    try {
+      await sftp.rename(draft.path, draft.target);
+    } catch (_) {
+      await sftp.rename(original, draft.target);
+      rethrow;
+    }
+    await sftp.remove(original).catchError((Object _) {});
+  }
+
+  @override
+  Future<void> discard(Draft draft) async {
+    if (draft.inPlace) return;
+    await _run((sftp) async {
+      try {
+        await sftp.remove(draft.path);
+      } on SftpStatusError catch (e) {
+        if (e.code != SftpStatusCode.noSuchFile) rethrow;
+      }
+    });
+  }
+}

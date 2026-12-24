@@ -9,36 +9,59 @@ import 'package:xterm/xterm.dart';
 
 import '../activity.dart';
 import '../local/local_shell.dart';
+import '../mosh/session.dart';
+import '../mosh/start.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_marks.dart';
+import '../terminal/sticky_modifiers.dart';
 import '../vault/models.dart' show HostTint;
+import '../vault/outside_text.dart';
+import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
-import 'file_browser.dart';
+import 'command_line.dart';
+import 'command_recorder.dart';
+import 'connection_log.dart';
 import 'host_os.dart';
+import 'known_hosts.dart';
+import 'reconnection.dart';
 import 'serial.dart';
+import 'shared_connection.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
+import 'watched_socket.dart';
 
 enum SessionState { connecting, connected, closed }
 
-/// One open tab: an SSH shell wired to a terminal emulator. The terminal
-/// exists before the connection, so the tab can show progress and errors.
 class TerminalSession extends ChangeNotifier {
-  /// [scrollback] is how many lines stay above the screen.
-  /// [openSerial] opens a serial target's port.
-  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort}) {
+  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort, this.now = DateTime.now}) {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
-    line.onEnter = _entered;
+    _recorder = CommandRecorder(terminal, _ran);
+    commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
+    terminal.onTitleChange = _titled;
+    _keyboard.onPasted = (text) {
+      if (state != SessionState.connected) return;
+      for (final other in alsoTypedIn) {
+        other._pasteHere(text);
+      }
+    };
   }
 
-  final ConnectionTarget target;
+  ConnectionTarget target;
+
+  Vault? vault;
+
+  bool autoReconnect = true;
+
+  String Function(SessionMark mark)? markText;
+
   final SerialOpener openSerial;
+  final DateTime Function() now;
   late final Terminal terminal;
   late final _KeyboardTerminal _keyboard;
 
-  /// Told what the user types or pastes here (not what the app sends, such
-  /// as a saved password), to send it to other sessions too.
-  void Function(String data)? onTyped;
+  Iterable<TerminalSession> alsoTypedIn = const [];
   late final TerminalController controller;
 
   SessionState state = SessionState.connecting;
@@ -73,18 +96,45 @@ class TerminalSession extends ChangeNotifier {
 
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
+  late final CommandLine commandLine;
 
-  /// The commands run in this session, oldest first, each once; in memory
-  /// only. What is typed at a password prompt is not one.
+  final modifiers = StickyModifiers();
+
+  final textSize = ValueNotifier<double?>(null);
+
+  final programTitle = ValueNotifier<String?>(null);
+
+  void _titled(String title) {
+    final plain = withoutControls(title);
+    programTitle.value = plain.isEmpty ? null : plain;
+  }
+
+  void followTyping(bool on) {
+    if (autocomplete == on) return;
+    autocomplete = on;
+    final client = _client;
+    if (on && history.isEmpty && client != null && state == SessionState.connected) {
+      unawaited(_loadHistory(_run, client));
+    }
+    notifyListeners();
+  }
+
   final commands = <String>[];
+  late CommandRecorder _recorder;
 
-  void _entered(String typed) {
-    final command = typed.trim();
-    if (command.isEmpty || atPasswordPrompt) return;
+  void Function(String command)? onCommand;
+
+  String? runOnce;
+
+  ({void Function() focus, void Function() find, void Function() clear})? panel;
+
+  void _ran(String command) {
     commands
       ..remove(command)
       ..add(command);
     if (commands.length > 200) commands.removeAt(0);
+    onCommand?.call(command);
+    notifyListeners();
   }
 
   /// The cursor's line asks for a password.
@@ -102,128 +152,335 @@ class TerminalSession extends ChangeNotifier {
   /// failure to connect.
   bool wasConnected = false;
 
-  /// Which automatic reconnection this session is (0 for the first try).
-  int reconnectAttempt = 0;
+  bool failedToConnect = false;
 
-  bool get reconnecting => _reconnecting;
-  bool _reconnecting = false;
-  set reconnecting(bool value) {
-    if (_reconnecting == value) return;
-    _reconnecting = value;
+  late final Reconnection reconnection = Reconnection(
+    allowed: () => autoReconnect && wasConnected,
+    again: () {
+      _release();
+      unawaited(_connect(_connector!));
+    },
+    changed: notifyListeners,
+    now: now,
+  );
+
+  int get reconnectAttempt => reconnection.attempt;
+  int? get reconnectIn => reconnection.waiting;
+
+  bool get reconnecting => reconnectIn != null;
+
+  bool unread = false;
+
+  bool _shown = true;
+  set shown(bool value) {
+    _shown = value;
+    if (!value || !unread) return;
+    unread = false;
     notifyListeners();
   }
+
+  bool _asking = false;
+
+  bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
+
+  SshConnector? _connector;
+  late HostKeyPrompt _promptHostKey;
+
+  int _run = 0;
+
+  final _clients = <SSHClient>[];
+
+  SSHClient? get client => switch (_client) {
+    final client? when !client.isClosed && !target.mosh => client,
+    _ => null,
+  };
 
   SSHSession? _shell;
 
   /// The jump host [problem] happened at, when not the target itself.
   String? problemVia;
 
+  ConnectionLog connectionLog = ConnectionLog();
+
   SSHClient? _client;
   _Link? _link;
+  MoshSession? _mosh;
+
+  Duration? get silence => state == SessionState.connected ? _mosh?.silence : null;
 
   /// Where the output is saved, when the user turned logs on.
   SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
 
   /// The session's bytes as text, in the host's charset.
-  Stream<String> _decode(Stream<List<int>> bytes) => switch (target.charset) {
+  Stream<String> _decode(Stream<List<int>> bytes) => switch (_charset) {
     TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
     TerminalCharset.latin1 => bytes.map(latin1.decode),
   };
 
   /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
-  Uint8List _encode(String text) => switch (target.charset) {
+  Uint8List _encode(String text) => switch (_charset) {
     TerminalCharset.utf8 => utf8.encode(text),
     TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
   };
 
+  TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
+
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
 
-  /// Connects and opens an interactive shell sized to the terminal.
-  Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    try {
-      final link = switch (target.protocol) {
-        ConnectionProtocol.ssh => await _openSsh(connector, promptHostKey),
-        ConnectionProtocol.telnet => await _openTelnet(connector, promptHostKey),
-        ConnectionProtocol.local => _openLocal(),
-        ConnectionProtocol.serial => _openSerial(),
-      };
-      if (state == SessionState.closed) return link.close();
-      _link = link;
+  Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) {
+    _connector = connector;
+    _promptHostKey = promptHostKey;
+    return state == SessionState.closed ? Future.value() : _connect(connector);
+  }
 
-      // Streams can split a multi-byte character; the decoders keep the
-      // partial bytes until the rest arrives.
+  Future<void> reconnect([ConnectionTarget? next]) async {
+    final connector = _connector;
+    if (connector == null) return;
+    reconnection.attempt = 0;
+    final portFreed = target.protocol == ConnectionProtocol.serial ? _link?.done : null;
+    if (next != null) target = next;
+    _release();
+    _close(null);
+    final run = _run;
+    await portFreed?.timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (run == _run) await _connect(connector);
+  }
+
+  Future<void> _connect(SshConnector connector) async {
+    final run = ++_run;
+    connector.knownHosts.hold(this, target.addresses);
+    reconnection.stop();
+    problem = null;
+    problemVia = null;
+    failedToConnect = false;
+    connectionLog = ConnectionLog();
+    state = SessionState.connecting;
+    notifyListeners();
+    try {
+      final link = await switch (target.protocol) {
+        ConnectionProtocol.ssh when target.mosh => _openMosh(run, connector),
+        ConnectionProtocol.ssh => _openSsh(run, connector),
+        ConnectionProtocol.telnet => _openTelnet(run, connector),
+        ConnectionProtocol.local => Future.sync(_openLocal),
+        ConnectionProtocol.serial => Future.sync(_openSerial),
+      };
+      if (run != _run) return link.close();
+      _link = link;
+      if (wasConnected) _mark(SessionMark.reconnected);
+      if (_mosh case final mosh?) {
+        _recorder = CommandRecorder(mosh.server, _ran, fullScreen: _inFullScreen);
+        mosh.show();
+        _outputArrived();
+      }
+
       _subscriptions.add(
         _decode(link.output).listen((data) {
           terminal.write(data);
-          log?.add(data);
-          _checkPrompt();
+          _wrote(data);
         }),
       );
       terminal.onOutput = (data) {
-        // Soft keyboard typing sends no key events: tell the idle lock.
-        userActivity.ping();
-        line.feed(data);
-        if (autocomplete) notifyListeners();
-        final input = applyCtrl(data);
+        final input = _keyboard.typing ? modifiers.applyTo(data) : data;
+        if (_keyboard.receiving) {
+          userActivity.ping();
+          _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
+          commandLine.feed(input);
+          if (autocomplete || atPasswordPrompt) notifyListeners();
+        }
         link.write(_encode(input));
-        if (_keyboard.typing) onTyped?.call(input);
+        if (!_keyboard.typing) return;
+        for (final other in alsoTypedIn) {
+          other._receive(input);
+        }
       };
-      terminal.onResize = (width, height, pixelWidth, pixelHeight) =>
-          link.resize(width, height, pixelWidth, pixelHeight);
+      terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+        link.resize(width, height, pixelWidth, pixelHeight);
+        scheduleMicrotask(() {
+          if (run == _run) notifyListeners();
+        });
+      };
+      if (link.openedAt != (terminal.viewWidth, terminal.viewHeight)) {
+        link.resize(terminal.viewWidth, terminal.viewHeight, 0, 0);
+      }
 
       state = SessionState.connected;
       wasConnected = true;
+      reconnection.connected();
       notifyListeners();
       final client = _client;
-      if (autocomplete && client != null) unawaited(_loadHistory(client));
-      if (onOsDetected != null && client != null) unawaited(_detectOs(client));
-      final startup = target.startupCommand;
-      if (startup != null && startup.trim().isNotEmpty) run(startup);
+      if (client != null) {
+        final asked = Future.wait([
+          if (autocomplete) _loadHistory(run, client),
+          if (onOsDetected != null) _detectOs(run, client),
+        ]);
+        unawaited(
+          asked.whenComplete(() {
+            if (_mosh != null && run == _run) _closeClients();
+          }),
+        );
+      }
+      final command = runOnce ?? target.startupCommand;
+      runOnce = null;
+      if (command != null && command.trim().isNotEmpty) this.run(command);
 
       await link.done;
-      // A shell that ends without an exit status or signal did not exit:
-      // the connection dropped.
-      // A serial line ends on its own only when the device goes away.
+      if (run != _run) return;
       final shell = _shell;
       final dropped = shell != null
-          ? shell.exitCode == null && shell.exitSignal == null
+          ? client!.isClosed && shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
       _close(dropped ? ConnectProblem.disconnected : null);
     } on ConnectException catch (e) {
+      if (run != _run) return;
       problemVia = e.via;
+      if (e.problem.isMosh) connectionLog.fail(target.label, e.problem, e.detail);
       _close(e.problem);
-    } catch (_) {
+    } catch (e) {
+      if (run != _run) return;
+      if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
       _close(ConnectProblem.disconnected);
     }
   }
 
-  Future<_Link> _openSsh(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    // The banner shows before the shell, as with OpenSSH.
+  void _wrote(String data) {
+    log?.add(data);
+    _recorder.written();
+    _outputArrived();
+    if (_shown || unread) return;
+    unread = true;
+    notifyListeners();
+  }
+
+  Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
+    await vault?.whenUnlocked();
+    if (run != _run || state != SessionState.connecting) return declined;
+    _asking = true;
+    notifyListeners();
+    try {
+      final answer = await ask();
+      return run == _run ? answer : declined;
+    } finally {
+      if (run == _run) {
+        _asking = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  HostKeyPrompt _hostKeyPromptIn(int run) => ({required target, required presented, required status, previous}) async {
+    if (status == HostKeyStatus.changed && !(vault?.isUnlocked ?? true)) return false;
+    return _question(
+      run,
+      false,
+      () => _promptHostKey(target: target, presented: presented, status: status, previous: previous),
+    );
+  };
+
+  LoginPrompt? _loginPromptIn(int run, SshConnector connector) {
+    final askLogin = connector.askLogin;
+    if (askLogin == null) return null;
+    return ({required target, required name, required instruction, required prompts}) =>
+        _question(run, null, () => askLogin(target: target, name: name, instruction: instruction, prompts: prompts));
+  }
+
+  void _opened(int run, SSHClient client) => run == _run ? _clients.add(client) : client.close();
+
+  void _mark(SessionMark mark) {
+    final text = markText?.call(mark);
+    if (text != null) terminal.write(markLine(mark, text, atLineStart: terminal.buffer.cursorX == 0));
+  }
+
+  bool get _aboutToReconnect => (state == SessionState.connecting && wasConnected) || reconnectIn == 1;
+
+  Future<void> reconnected() {
+    if (!_aboutToReconnect) return Future.value();
+    final ended = Completer<void>();
+    void look() {
+      if (_aboutToReconnect) return;
+      removeListener(look);
+      ended.complete();
+    }
+
+    addListener(look);
+    return ended.future;
+  }
+
+  void cancelReconnect() {
+    if (!reconnecting) return;
+    reconnection.stop();
+    notifyListeners();
+  }
+
+  Future<SSHClient> _signIn(int run, SshConnector connector) async {
     final client = await connector.connect(
       target,
-      promptHostKey: ({required target, required presented, required status, previous}) async =>
-          await promptHostKey(target: target, presented: presented, status: status, previous: previous) &&
-          state != SessionState.closed,
-      onBanner: (banner) => terminal.write(bannerText(banner)),
+      promptHostKey: _hostKeyPromptIn(run),
+      askLogin: _loginPromptIn(run, connector),
+      onClient: (client) => _opened(run, client),
+      onBanner: (banner) => _showBanner(run, banner),
+      log: connectionLog,
     );
-    if (state == SessionState.closed) {
-      client.close();
-      throw const ConnectException(ConnectProblem.disconnected);
-    }
-    _client = client;
+    if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
+    return _client = client;
+  }
+
+  Future<_Link> _openSsh(int run, SshConnector connector) async {
+    final client = await _signIn(run, connector);
+    final (width, height) = (terminal.viewWidth, terminal.viewHeight);
     final shell = _shell = await client.shell(
-      pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
+      pty: SSHPtyConfig(type: target.terminalType, width: width, height: height),
       environment: target.environment.isEmpty ? null : target.environment,
     );
+    connectionLog.add(target.label, LogStep.shellOpen);
     return _Link(
+      openedAt: (width, height),
       output: shell.stdout.cast<List<int>>(),
       write: shell.write,
       resize: shell.resizeTerminal,
       done: shell.done,
       close: shell.close,
     );
+  }
+
+  static const _moshAnswer = Duration(seconds: 10);
+
+  Future<_Link> _openMosh(int run, SshConnector connector) async {
+    if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
+    final log = connectionLog;
+    final client = await _signIn(run, connector);
+    final address = (client.socket as WatchedSocket).address!;
+    log.add(target.label, LogStep.moshStarting);
+    final MoshServer server;
+    try {
+      server = await startMoshServer(client, command: target.moshCommand, environment: target.environment);
+    } on MoshStartException catch (e) {
+      if (run == _run) terminal.write(bannerText(e.output));
+      throw ConnectException(switch (e.problem) {
+        MoshStartProblem.missing => ConnectProblem.moshMissing,
+        MoshStartProblem.failed => ConnectProblem.moshFailed,
+      });
+    }
+    if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
+    log.add(target.label, LogStep.moshWaiting, 'UDP ${server.port}');
+    final session = _mosh = MoshSession(terminal, address, server, onOutput: _wrote, onSilence: notifyListeners);
+    await Future.any([session.ready, session.done]).timeout(_moshAnswer, onTimeout: () {});
+    if (session.incompatible || !session.answered) {
+      throw ConnectException(session.incompatible ? ConnectProblem.moshFailed : ConnectProblem.moshBlocked);
+    }
+    log.add(target.label, LogStep.shellOpen);
+    return _Link(
+      output: const Stream.empty(),
+      write: session.write,
+      resize: (width, height, _, _) => session.resize(width, height),
+      done: session.done,
+      close: session.close,
+    );
+  }
+
+  void _showBanner(int run, String banner) {
+    if (run == _run) terminal.write(bannerText(banner));
   }
 
   _Link _openLocal() {
@@ -244,6 +501,7 @@ class TerminalSession extends ChangeNotifier {
       throw const ConnectException(ConnectProblem.localShellFailed);
     }
     return _Link(
+      openedAt: (terminal.viewWidth, terminal.viewHeight),
       output: pty.output.cast<List<int>>(),
       write: pty.write,
       resize: (width, height, _, _) => pty.resize(height, width),
@@ -264,8 +522,15 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
-  Future<_Link> _openTelnet(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    final socket = await connector.openSocket(target, promptHostKey: promptHostKey);
+  Future<_Link> _openTelnet(int run, SshConnector connector) async {
+    final socket = await connector.openSocket(
+      target,
+      promptHostKey: _hostKeyPromptIn(run),
+      askLogin: _loginPromptIn(run, connector),
+      onClient: (client) => _opened(run, client),
+      onBanner: (banner) => _showBanner(run, banner),
+      log: connectionLog,
+    );
     final telnet = TelnetChannel(
       socket,
       terminalType: target.terminalType.toUpperCase(),
@@ -281,51 +546,22 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
-  /// An SFTP channel on this session's connection, for browsing files: no
-  /// second sign-in.
-  Future<SftpClient> openSftp() async {
-    final client = _client;
-    if (client == null || state != SessionState.connected) {
-      throw const FileProblemException(FileProblem.disconnected);
-    }
-    return client.sftp();
-  }
-
-  /// Ctrl from the on-screen key bar: it applies to the next character typed
-  /// on the soft keyboard, which has no Ctrl key of its own.
-  bool ctrlLatched = false;
-
-  void toggleCtrl() {
-    ctrlLatched = !ctrlLatched;
-    notifyListeners();
-  }
-
-  @visibleForTesting
-  String applyCtrl(String data) {
-    if (!ctrlLatched || data.length != 1) return data;
-    ctrlLatched = false;
-    notifyListeners();
-    final code = data.toUpperCase().codeUnitAt(0);
-    // Ctrl+A to Ctrl+Z and Ctrl+[ \ ] ^ _ are the ASCII control codes 1 to 31.
-    return code >= 0x40 && code <= 0x5f ? String.fromCharCode(code & 0x1f) : data;
-  }
-
-  Future<void> _loadHistory(SSHClient client) async {
+  Future<void> _loadHistory(int run, SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
+      if (run != _run) return;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
       notifyListeners();
     } catch (_) {
       // A server that refuses exec channels, or no history: no suggestions.
-      history = const [];
     }
   }
 
-  Future<void> _detectOs(SSHClient client) async {
+  Future<void> _detectOs(int run, SSHClient client) async {
     try {
       final out = await client.run(osCommand, stderr: false).timeout(const Duration(seconds: 8));
       final found = parseOs(utf8.decode(out, allowMalformed: true));
-      if (found == null) return;
+      if (found == null || run != _run) return;
       os = found;
       onOsDetected?.call(found);
       notifyListeners();
@@ -334,36 +570,54 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
-  void _checkPrompt() {
-    final buffer = terminal.buffer;
-    final y = buffer.absoluteCursorY;
-    final prompt = y < buffer.lines.length && isPasswordPrompt(buffer.lines[y].getText());
-    if (prompt != atPasswordPrompt) {
-      atPasswordPrompt = prompt;
-      notifyListeners();
+  void _outputArrived() {
+    final prompt = commandLine.awaitsPassword;
+    final changed = prompt != atPasswordPrompt;
+    atPasswordPrompt = prompt;
+    if (changed || (autocomplete && line.line == null)) notifyListeners();
+  }
+
+  bool get offersPasswords => atPasswordPrompt && line.line == '';
+
+  void complete(String command) => _replaceLine(command, whenUnknown: command);
+
+  void eraseTyped() => _replaceLine('', whenUnknown: '');
+
+  void _replaceLine(String command, {required String whenUnknown}) {
+    if (state != SessionState.connected) return;
+    final input = commandLine.inputFor(command) ?? whenUnknown;
+    _enterHere(input);
+    for (final other in alsoTypedIn) {
+      other._enterHere(other.commandLine.inputFor(command) ?? input);
     }
   }
 
-  /// Completes the typed line with [command], without running it.
-  void complete(String command) {
-    if (state != SessionState.connected) return;
-    _keyboard.fromApp(() => terminal.textInput(completionInput(line.line ?? '', command)));
+  void _enterHere(String input) {
+    if (state != SessionState.connected || input.isEmpty) return;
+    _keyboard.fromApp(() => terminal.textInput(input));
   }
 
-  /// Takes [data] as if typed here: what another session broadcast.
-  void receive(String data) {
+  void _pasteHere(String text) {
+    if (state == SessionState.connected) _keyboard.pasteHere(text);
+  }
+
+  bool get runsPastedLines =>
+      !terminal.bracketedPasteMode ||
+      alsoTypedIn.any((other) => other.state == SessionState.connected && !other.terminal.bracketedPasteMode);
+
+  void _receive(String data) {
     final link = _link;
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
-    line.feed(data);
+    commandLine.feed(data);
+    _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
     link.write(_encode(data));
   }
 
-  /// Answers a password prompt with the password this session signed in
-  /// with.
-  void fillPassword() {
-    final password = target.password;
-    if (state != SessionState.connected || password == null || !atPasswordPrompt) return;
+  void fillPassword([String? saved]) {
+    final password = saved ?? target.password;
+    if (state != SessionState.connected || password == null) return;
+    if (!commandLine.awaitsPassword || !offersPasswords) return;
     _keyboard.fromApp(() => terminal.textInput('$password\r'));
     atPasswordPrompt = false;
     notifyListeners();
@@ -380,7 +634,6 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
   }
 
-  /// Text typed or pasted by the user, sent as if from the keyboard.
   void paste(String text) {
     if (state == SessionState.connected) terminal.paste(text);
   }
@@ -393,31 +646,87 @@ class TerminalSession extends ChangeNotifier {
 
   void _close(ConnectProblem? why) {
     if (state == SessionState.closed) return;
-    unawaited(log?.close());
+    final wasOpen = state == SessionState.connected;
     problem = why;
+    failedToConnect = !wasOpen && why != null;
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
+    atPasswordPrompt = false;
+    _asking = false;
+    modifiers.release();
+    programTitle.value = null;
+    commandLine.reset();
+    _recorder.reset();
+    final mosh = _mosh?..close();
+    _mosh = null;
+    if (wasOpen) {
+      mosh?.leaveScreen();
+      terminal.write(terminalModesReset);
+      if (why != null) _mark(SessionMark.dropped);
+    }
+    if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
+    _closeClients();
+    reconnection.lost(why);
     notifyListeners();
   }
 
-  /// Ends the session and releases the connection.
-  void disconnect() {
-    // Closed here on purpose: not a drop.
+  bool _inFullScreen() => _mosh?.inFullScreen ?? terminal.isUsingAltBuffer;
+
+  void clear() {
+    final link = _link;
+    if (_mosh == null || link == null) return terminal.clearAll();
+    if (!atPasswordPrompt) link.write(Uint8List.fromList(const [0x0c]));
+  }
+
+  Future<void> endMosh() async {
+    final mosh = _mosh;
+    if (mosh == null) return;
+    disconnect();
+    await mosh.released;
+  }
+
+  void _closeClients() {
+    final clients = [..._clients], main = _client;
+    void close() {
+      for (final client in clients) {
+        client.close();
+      }
+    }
+
+    _clients.clear();
+    _client = null;
+    main == null ? close() : closeWhenFree(main, close);
+  }
+
+  void _release() {
+    _run++;
     _shell = null;
-    problem = null;
-    reconnecting = false;
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
+    _subscriptions.clear();
     _link?.close();
-    _client?.close();
+    _link = null;
+    _mosh?.close();
+    _closeClients();
+  }
+
+  void disconnect() {
+    problem = null;
+    cancelReconnect();
+    _release();
     _close(null);
   }
 
   @override
   void dispose() {
     disconnect();
+    _connector?.knownHosts.release(this);
+    unawaited(log?.close());
+    modifiers.dispose();
+    textSize.dispose();
+    programTitle.dispose();
     super.dispose();
   }
 }
@@ -430,8 +739,10 @@ class _Link {
     required this.resize,
     required this.done,
     required this.close,
+    this.openedAt,
   });
 
+  final (int, int)? openedAt;
   final Stream<List<int>> output;
   final void Function(Uint8List data) write;
   final void Function(int width, int height, int pixelWidth, int pixelHeight) resize;
@@ -447,6 +758,8 @@ class _KeyboardTerminal extends Terminal {
 
   bool _app = false;
   var _depth = 0;
+
+  bool get receiving => _depth > 0;
 
   /// Input is being given by the user right now.
   bool get typing => _depth > 0 && !_app;
@@ -480,6 +793,13 @@ class _KeyboardTerminal extends Terminal {
   @override
   void textInput(String text) => _typed(() => super.textInput(text));
 
+  void Function(String text)? onPasted;
+
+  void pasteHere(String text) => fromApp(() => _typed(() => super.paste(text)));
+
   @override
-  void paste(String text) => _typed(() => super.paste(text));
+  void paste(String text) {
+    pasteHere(text);
+    onPasted?.call(text);
+  }
 }
