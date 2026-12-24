@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../vault/models.dart';
+import '../vault/when_unlocked.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'file_dialogs.dart';
 import 'file_editor_page.dart';
@@ -196,6 +197,7 @@ class FileActions {
   Future<void> open(FilesSide side, RemoteEntry entry) async {
     final browser = side.browser;
     if (entry.isDirectory) return browser.open(entry.path);
+    if (entry.isSpecial) return say(fileProblemText(_t, FileProblem.notRegular));
     if (browser is! FileBrowser) {
       if (!await platform.openLocal(entry.path) && _mounted) say(_t.noProgramOpens(entry.name));
       return;
@@ -221,15 +223,22 @@ class FileActions {
   Future<void> _editor(FileBrowser browser, EditedFile file) async {
     if (!_mounted) return;
     final page = FileEditorPage(browser: browser, file: file);
-    if (!isDesktopLayout(_context)) {
+    if (isDesktopLayout(_context)) {
+      await showDialog<void>(
+        context: _context,
+        barrierDismissible: false,
+        builder: (_) => Dialog(insetPadding: const EdgeInsets.all(40), clipBehavior: Clip.antiAlias, child: page),
+      );
+    } else {
       await Navigator.of(_context).push(MaterialPageRoute<void>(builder: (_) => page));
-      return;
     }
-    await showDialog<void>(
-      context: _context,
-      barrierDismissible: false,
-      builder: (_) => Dialog(insetPadding: const EdgeInsets.all(40), clipBehavior: Clip.antiAlias, child: page),
-    );
+    final vault = places?.vault;
+    if (file.unsaved == null || vault == null) return;
+    await vault.whenUnlocked();
+    await WidgetsBinding.instance.endOfFrame;
+    if (file.unsaved != file.text) return _editor(browser, file);
+    file.unsaved = null;
+    browser.editing = null;
   }
 
   Future<void> _preview(FilesSide side, RemoteEntry entry) async {
@@ -270,10 +279,11 @@ class FileActions {
 
   Future<void> openInProgram(FileBrowser browser, RemoteEntry entry, {String? program}) async {
     final t = _t;
-    say(t.openingFile(entry.name));
     try {
       final known = browser.opened.where((copy) => copy.version.path == entry.path).firstOrNull;
+      if (known?.state == CopyState.opening) return;
       final copy = known ?? await OpenedCopy.open(browser, entry, await platform.temporary());
+      if (copy == null) return;
       if (browser.disposed) return copy.close();
       copy.watch();
       browser.openedChanged();
@@ -311,19 +321,21 @@ class FileActions {
     final browser = side.browser;
     final server = browser is FileBrowser ? browser : null;
     final one = entries.length == 1 ? entries.single : null;
-    final file = one != null && !one.isDirectory ? one : null;
-    final programs = platform.opensPrograms && file != null && !isRunnable(file.name);
+    final file = one != null && !one.isDirectory && !one.isSpecial ? one : null;
+    final programs = platform.opensPrograms && file != null;
     return [
-      if (one != null) (id: 'open', label: t.open, icon: Icons.visibility_outlined, run: () => open(side, one)),
+      if (one != null && !one.isSpecial)
+        (id: 'open', label: t.open, icon: Icons.visibility_outlined, run: () => open(side, one)),
       if (server != null && file != null)
         (id: 'edit', label: t.editFile, icon: Icons.edit_outlined, run: () => edit(server, file)),
       if (server != null && programs) ...[
-        (
-          id: 'openDefault',
-          label: t.openDefaultProgram,
-          icon: Icons.open_in_new_rounded,
-          run: () => openInProgram(server, file),
-        ),
+        if (!isRunnable(file.name))
+          (
+            id: 'openDefault',
+            label: t.openDefaultProgram,
+            icon: Icons.open_in_new_rounded,
+            run: () => openInProgram(server, file),
+          ),
         (id: 'openWith', label: t.openWithProgram, icon: Icons.apps_rounded, run: () => openWith(server, file)),
       ],
       if (server == null && one != null && platform.hasLocalFiles)

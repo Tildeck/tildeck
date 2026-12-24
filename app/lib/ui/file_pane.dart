@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../local/local_browser.dart';
 import '../ssh/file_browser.dart';
 import '../theme.dart';
+import 'deletion_bar.dart';
 import 'file_actions.dart';
 import 'file_problem.dart';
 import 'file_table.dart';
@@ -579,6 +580,7 @@ class _FilePaneState extends State<FilePane> {
           ),
           if (browser.loading) const LinearProgressIndicator(minHeight: 2) else Container(height: 2, color: c.page),
           if (ready) BrowserProblemBar(browser: browser),
+          DeletionBar(browser: browser),
           if (browser is FileBrowser) OpenedCopies(browser: browser),
           Expanded(
             child: !ready
@@ -713,15 +715,28 @@ class _OpenedCopy extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final locale = localeOf(context);
+    String opening() => switch (copy.version.size) {
+      final size? =>
+        '${t.copyOpening}  ·  ${t.sizeProgress(formatSize(copy.arrived, locale), formatSize(size, locale))}',
+      null => t.copyOpening,
+    };
     return ListenableBuilder(
       listenable: copy,
       builder: (context, _) {
         final (text, color) = switch (copy.state) {
+          CopyState.opening => (opening(), c.muted),
           CopyState.watching => (t.copyWatching, c.muted),
           CopyState.uploading => (t.copyUploading, c.muted),
           CopyState.uploaded => (t.copyUploaded(TimeOfDay.fromDateTime(copy.uploadedAt!).format(context)), c.success),
           CopyState.changedOnServer => (t.copyChangedOnServer, c.danger),
-          CopyState.failed => (t.copyFailed(fileProblemText(t, copy.problem ?? FileProblem.failed)), c.danger),
+          CopyState.failed => (
+            [
+              t.copyFailed(fileProblemText(t, copy.problem ?? FileProblem.failed)),
+              if (copy.version.halfWritten) t.fileHalfWritten,
+            ].join(' '),
+            c.danger,
+          ),
         };
         return Container(
           key: ValueKey('openedCopy-${copy.name}'),
@@ -758,7 +773,7 @@ class _OpenedCopy extends StatelessWidget {
                 TextButton(key: ValueKey('copyRetry-${copy.name}'), onPressed: copy.upload, child: Text(t.tryAgain)),
               IconButton(
                 key: ValueKey('copyClose-${copy.name}'),
-                tooltip: t.stopFollowing,
+                tooltip: copy.state == CopyState.opening ? t.cancel : t.stopFollowing,
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 onPressed: () {

@@ -40,6 +40,10 @@ final _random = Random.secure();
 
 String draftName() => '.tildeck-${List.generate(12, (_) => _random.nextInt(16).toRadixString(16)).join()}.part';
 
+bool isDraft(String path) => _draft.hasMatch(path);
+
+final _draft = RegExp(r'(^|[/\\])\.?tildeck-[0-9a-f]{12}\.part$');
+
 abstract class FileStore {
   bool get isLocal;
 
@@ -67,12 +71,16 @@ abstract class FileStore {
 
   String nameKey(String name) => name;
 
+  String? addressHere(String path) => null;
+
   Future<String> home();
   Future<List<RemoteEntry>> list(String folder);
 
   Future<RemoteEntry?> info(String path);
 
-  Future<void> createFolder(String path);
+  Future<void> createFolder(String path, {int? permissions});
+
+  Future<void> setFolderPermissions(String path, int permissions) async {}
   Future<void> rename(String from, String to);
   Future<void> removeFile(String path);
   Future<void> removeFolder(String path);
@@ -149,13 +157,16 @@ class LocalStore extends FileStore {
   String safeName(String name) => localNameFor(name);
 
   @override
+  String? addressHere(String path) => path;
+
+  @override
   String nameKey(String name) => Platform.isWindows || Platform.isMacOS ? name.toLowerCase() : name;
 
   static Future<T> _try<T>(Future<T> Function() action) async {
     try {
       return await action();
     } catch (e) {
-      throw FileProblemException(problemOf(e));
+      throw asFileProblem(e);
     }
   }
 
@@ -164,9 +175,14 @@ class LocalStore extends FileStore {
     path: path,
     isDirectory: stat.type == FileSystemEntityType.directory,
     isLink: isLink,
+    isSpecial: switch (stat.type) {
+      FileSystemEntityType.file || FileSystemEntityType.directory => false,
+      FileSystemEntityType.notFound => !isLink,
+      _ => true,
+    },
     size: stat.type == FileSystemEntityType.file ? stat.size : null,
     modified: stat.type == FileSystemEntityType.notFound ? null : stat.modified,
-    permissions: Platform.isWindows ? null : stat.mode & 0x1ff,
+    permissions: Platform.isWindows ? null : stat.mode & 0xfff,
   );
 
   @override
@@ -193,7 +209,7 @@ class LocalStore extends FileStore {
   });
 
   @override
-  Future<void> createFolder(String path) => _try(() => Directory(path).create());
+  Future<void> createFolder(String path, {int? permissions}) => _try(() => Directory(path).create());
 
   @override
   Future<void> rename(String from, String to) => _try(() async {
@@ -220,7 +236,7 @@ class LocalStore extends FileStore {
   Stream<Uint8List> read(String path, {int offset = 0}) => File(path)
       .openRead(offset)
       .map((chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk))
-      .handleError((Object e) => throw FileProblemException(problemOf(e)));
+      .handleError((Object e) => throw asFileProblem(e));
 
   @override
   Future<void> write(

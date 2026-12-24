@@ -21,6 +21,10 @@ String fileProblemText(AppLocalizations t, FileProblem problem) => switch (probl
   FileProblem.notEncodable => t.fileErrorNotEncodable,
   FileProblem.folderAccessLost => t.fileErrorFolderAccessLost,
   FileProblem.badName => t.fileErrorBadName,
+  FileProblem.notRegular => t.fileErrorNotRegular,
+  FileProblem.oldCharacterSet => t.fileErrorOldCharacterSet,
+  FileProblem.fileInTheWay => t.fileErrorInTheWay,
+  FileProblem.changedMeanwhile => t.fileErrorChangedMeanwhile,
 };
 
 String? browserProblemText(AppLocalizations t, FolderBrowser browser) =>

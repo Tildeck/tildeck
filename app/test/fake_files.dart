@@ -26,6 +26,9 @@ mixin MemoryFiles on FileStore {
   var homeFolder = '/home/deploy';
   var pieceSize = 1024;
   Completer<void>? writesWaitFor;
+  void Function(String path)? whenRead;
+  Completer<void>? readsWaitFor;
+  Completer<void>? removalsWaitFor;
   var writesUntilGate = 0;
   var _clock = 0;
 
@@ -46,6 +49,14 @@ mixin MemoryFiles on FileStore {
     if (path != '/' && !entries.containsKey(parentOf(path))) addFolder(parentOf(path));
     entries[path] = _entry(path, folder: true, link: link);
   }
+
+  void addPipe(String path) => entries[path] = RemoteEntry(
+    name: path.substring(path.lastIndexOf('/') + 1),
+    path: path,
+    isDirectory: false,
+    isLink: false,
+    isSpecial: true,
+  );
 
   void addFile(String path, String text, {int? size}) => addBytes(path, Uint8List.fromList(text.codeUnits), size: size);
 
@@ -105,7 +116,7 @@ mixin MemoryFiles on FileStore {
   }
 
   @override
-  Future<void> createFolder(String path) async {
+  Future<void> createFolder(String path, {int? permissions}) async {
     _check(path);
     addFolder(path);
   }
@@ -125,6 +136,7 @@ mixin MemoryFiles on FileStore {
 
   @override
   Future<void> removeFile(String path) async {
+    await removalsWaitFor?.future;
     _check(path);
     _known(path);
     entries.remove(path);
@@ -143,8 +155,10 @@ mixin MemoryFiles on FileStore {
     _check(path);
     _known(path);
     final bytes = contents[path]!;
+    whenRead?.call(path);
     for (var i = offset; i < bytes.length; i += pieceSize) {
       _check(path);
+      if (i > offset) await readsWaitFor?.future;
       yield Uint8List.sublistView(bytes, i, i + pieceSize > bytes.length ? bytes.length : i + pieceSize);
     }
   }

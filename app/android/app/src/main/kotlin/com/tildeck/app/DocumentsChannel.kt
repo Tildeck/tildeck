@@ -166,6 +166,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
         "folder" to (row.getString(2) == Document.MIME_TYPE_DIR),
         "size" to if (row.isNull(3)) null else row.getLong(3),
         "modified" to if (row.isNull(4)) null else row.getLong(4),
+        "renames" to (row.getInt(5) and Document.FLAG_SUPPORTS_RENAME != 0),
     )
 
     private fun create(folder: Uri, name: String, isFolder: Boolean): String {
@@ -235,6 +236,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED,
+            Document.COLUMN_FLAGS,
         )
     }
 }

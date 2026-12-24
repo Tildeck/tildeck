@@ -786,8 +786,28 @@
   "timeLeftMinutes": "{minutes, plural, =1{1 minute left} other{{minutes} minutes left}}",
   "timeLeftHours": "{hours} h {minutes} min left",
   "transferFilesFailed": "{count, plural, =1{1 file failed} other{{count} files failed}}: {problem}",
-  "linksLeftOut": "{count, plural, =1{1 link was left out} other{{count} links were left out}}",
+  "itemsLeftOut": "{count, plural, =1{1 link or special file was left out} other{{count} links or special files were left out}}",
   "partialLeft": "A partial file was left behind: {path}",
+  "partlyReplaced": "This file was only partly replaced: {path}",
+  "@partlyReplaced": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "deletedOf": "Deleted {done} of {total}",
+  "@deletedOf": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stopDeleting": "Stop",
   "transfersRunning": "{count, plural, =1{1 transfer} other{{count} transfers}}",
   "transfersInterrupted": "{count, plural, =1{1 cut off} other{{count} cut off}}",
   "transfersFailed": "{count, plural, =1{1 failed} other{{count} failed}}",
@@ -849,7 +869,7 @@
       }
     }
   },
-  "@linksLeftOut": {
+  "@itemsLeftOut": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -912,14 +932,6 @@
   "showInFolder": "Show in folder",
   "shareFile": "Share",
   "noProgramOpens": "{name} could not be opened. No program here takes it.",
-  "openingFile": "Opening {name}",
-  "@openingFile": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "@noProgramOpens": {
     "placeholders": {
       "name": {
@@ -1526,6 +1538,7 @@
   "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
   "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
   "imageUnreadable": "This picture could not be shown. Download it instead.",
+  "copyOpening": "Opening a copy",
   "copyWatching": "Open in another program. What you save there goes back to the server.",
   "copyUploading": "Saving to the server",
   "copyUploaded": "Saved on the server at {time}",
@@ -1585,8 +1598,14 @@
   "editFile": "Edit",
   "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
+  "fileErrorNotRegular": "This is a pipe, a socket or a device, not a file. It cannot be opened or copied.",
+  "fileErrorOldCharacterSet": "This name uses an old character set that Tildeck cannot use. Rename it on the server in UTF-8, then refresh.",
+  "fileErrorInTheWay": "A file there has the name of a folder you are copying. Rename or delete it, then try again.",
+  "fileErrorChangedMeanwhile": "The file kept changing while it was copied. Try again when nothing writes to it.",
   "fileErrorChanged": "The file changed on the server since it was opened.",
   "fileSavedOnServer": "Saved on the server.",
+  "fileHalfWritten": "The file on the server is only partly written. Save again to repair it.",
+  "mixedLineEnds": "Mixed line ends",
   "goneFromServerTitle": "No longer on the server",
   "goneFromServerBody": "{name} was deleted or moved since you opened it. Saving now creates it again.",
   "saveUtf8Title": "Save as UTF-8?",

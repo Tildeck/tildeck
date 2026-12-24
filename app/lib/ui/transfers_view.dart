@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'file_dialogs.dart';
 import 'file_texts.dart';
+import 'terminal_panel.dart' show connectProblemText;
 
 Future<void> _answer(BuildContext context, Transfer transfer) async {
   final question = transfer.question;
@@ -232,11 +233,17 @@ class _Status extends StatelessWidget {
       TransferState.running when tr.question != null => (t.transferAsks, c.brand),
       TransferState.running => (null, null),
       TransferState.paused => (t.transferPaused, null),
-      TransferState.interrupted => (t.transferInterrupted, c.danger),
+      TransferState.interrupted => (
+        switch (tr.connectProblem) {
+          final problem? => connectProblemText(t, problem),
+          null => t.transferInterrupted,
+        },
+        c.danger,
+      ),
       TransferState.done => (t.transferDone, c.success),
       TransferState.skipped => (t.transferSkipped, null),
       TransferState.cancelled => (t.transferCancelled, null),
-      TransferState.failed when tr.files > 1 => (
+      TransferState.failed when tr.files > 1 && tr.filesFailed > 0 => (
         t.transferFilesFailed(tr.filesFailed, fileProblemText(t, tr.problem ?? FileProblem.failed)),
         c.danger,
       ),
@@ -246,6 +253,10 @@ class _Status extends StatelessWidget {
       TransferState.running || TransferState.paused || TransferState.interrupted || TransferState.done => true,
       _ => false,
     };
+    final halfWritten = switch (tr.state) {
+      TransferState.interrupted || TransferState.failed || TransferState.cancelled => tr.halfWritten,
+      _ => null,
+    };
     final parts = [
       ?state,
       if (tr.files > 1 && tr.state != TransferState.cancelled) t.filesProgress(tr.filesDone, tr.files),
@@ -253,7 +264,8 @@ class _Status extends StatelessWidget {
       if (tr.speed case final speed?) t.transferSpeed(formatSize(speed, locale)),
       if (tr.timeLeft case final left?) formatTimeLeft(t, left),
       if (tr.toLabel.isNotEmpty) ltr(tr.toLabel),
-      if (tr.linksLeftOut > 0) t.linksLeftOut(tr.linksLeftOut),
+      if (tr.leftOut > 0) t.itemsLeftOut(tr.leftOut),
+      if (halfWritten != null) t.partlyReplaced(halfWritten),
       if (tr.leftover case final path?) t.partialLeft(path),
     ];
     return Text.rich(
@@ -269,7 +281,7 @@ class _Status extends StatelessWidget {
         ],
       ),
       style: style,
-      maxLines: tr.state == TransferState.failed || tr.leftover != null ? 4 : 2,
+      maxLines: tr.active ? 2 : 4,
       overflow: TextOverflow.ellipsis,
     );
   }

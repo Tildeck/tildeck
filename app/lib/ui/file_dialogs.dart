@@ -108,6 +108,26 @@ Future<bool> confirmDelete(BuildContext context, List<RemoteEntry> entries, {req
   return sure ?? false;
 }
 
+Future<bool> confirmDiscard(BuildContext context, String names) async {
+  final t = AppLocalizations.of(context);
+  final discard = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(t.unsavedTitle),
+      content: Text(t.unsavedBody(names)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.keepEditing)),
+        FilledButton(
+          key: const ValueKey('discardChanges'),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(t.discard),
+        ),
+      ],
+    ),
+  );
+  return discard ?? false;
+}
+
 class PermissionsDialog extends StatefulWidget {
   const PermissionsDialog({super.key, required this.entry});
 

@@ -12,6 +12,8 @@ class DocumentStore extends FileStore {
   static const _piece = 256 * 1024;
 
   final Map<String, String> _uris;
+  final _listed = <String>{};
+  bool? _renames;
 
   @override
   bool get isLocal => true;
@@ -75,6 +77,14 @@ class DocumentStore extends FileStore {
 
   Future<bool> share(String path) async => await _call<bool>('share', {'uri': await _uri(path)}) ?? false;
 
+  static Future<void> delete(String uri) => _call<void>('delete', {'uri': uri});
+
+  static Future<String?> nameOf(String uri) async =>
+      (await _call<Map<Object?, Object?>>('info', {'uri': uri}))?['name'] as String?;
+
+  @override
+  String? addressHere(String path) => _uris[path];
+
   Future<String> _uri(String path) async =>
       await _find(path) ?? (throw const FileProblemException(FileProblem.notFound));
 
@@ -83,13 +93,14 @@ class DocumentStore extends FileStore {
     if (known != null) return known;
     if (path == '/') return null;
     final folder = await _find(parentOf(path));
-    if (folder == null) return null;
+    if (folder == null || _listed.contains(parentOf(path))) return null;
     await _children(parentOf(path), folder);
     return _uris[path];
   }
 
   Future<List<RemoteEntry>> _children(String folder, String uri) async {
     final found = await _call<List<Object?>>('list', {'uri': uri}) ?? const [];
+    _listed.add(folder);
     return [
       for (final item in found)
         () {
@@ -132,11 +143,16 @@ class DocumentStore extends FileStore {
   }
 
   @override
-  Future<void> createFolder(String path) async {
+  Future<void> createFolder(String path, {int? permissions}) async {
+    await _create(path, isFolder: true);
+    _listed.add(path);
+  }
+
+  Future<void> _create(String path, {required bool isFolder}) async {
     _uris[path] = (await _call<String>('create', {
       'folder': await _uri(parentOf(path)),
       'name': path.substring(path.lastIndexOf('/') + 1),
-      'isFolder': true,
+      'isFolder': isFolder,
     }))!;
   }
 
@@ -156,7 +172,10 @@ class DocumentStore extends FileStore {
   }
 
   @override
-  Future<void> removeFolder(String path) => removeFile(path);
+  Future<void> removeFolder(String path) {
+    _listed.remove(path);
+    return removeFile(path);
+  }
 
   @override
   Stream<Uint8List> read(String path, {int offset = 0}) async* {
@@ -203,25 +222,42 @@ class DocumentStore extends FileStore {
 
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
-    final folder = parentOf(target);
-    final name = draftName().substring(1);
-    final path = joinRemote(folder, name);
-    _uris[path] = (await _call<String>('create', {'folder': await _uri(folder), 'name': name, 'isFolder': false}))!;
-    return Draft(path, target);
+    final path = _beside(target);
+    if (_renames ?? true) {
+      await _create(path, isFolder: false);
+      _renames ??= (await _call<Map<Object?, Object?>>('info', {'uri': _uris[path]}))?['renames'] != false;
+      if (_renames!) return Draft(path, target);
+      await removeFile(path);
+    }
+    if (await _find(target) != null) return Draft(target, target, inPlace: true);
+    await _create(target, isFolder: false);
+    return Draft(target, target);
   }
+
+  static String _beside(String target) => joinRemote(parentOf(target), draftName().substring(1));
 
   @override
   Future<String> commit(Draft draft, int length, {bool replace = false}) async {
-    if (await _find(draft.target) != null) {
-      if (!replace) throw const FileProblemException(FileProblem.exists);
-      await removeFile(draft.target);
+    if (draft.path == draft.target) return draft.target;
+    if (await _find(draft.target) == null) {
+      await rename(draft.path, draft.target);
+      return draft.target;
     }
-    await rename(draft.path, draft.target);
+    if (!replace) throw const FileProblemException(FileProblem.exists);
+    final old = _beside(draft.target);
+    await rename(draft.target, old);
+    try {
+      await rename(draft.path, draft.target);
+    } catch (_) {
+      await rename(old, draft.target);
+      rethrow;
+    }
+    await removeFile(old);
     return draft.target;
   }
 
   @override
   Future<void> discard(Draft draft) async {
-    if (_uris.containsKey(draft.path)) await removeFile(draft.path);
+    if (!draft.inPlace && _uris.containsKey(draft.path)) await removeFile(draft.path);
   }
 }

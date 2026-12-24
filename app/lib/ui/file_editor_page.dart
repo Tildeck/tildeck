@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../activity.dart';
 import '../files/code_language.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../theme.dart';
+import 'file_dialogs.dart';
 import 'file_texts.dart';
 
 class FileEditorPage extends StatefulWidget {
@@ -28,6 +30,7 @@ class FileEditorPageState extends State<FileEditorPage> {
   var _saving = false;
   String? _problem;
   var _dropped = false;
+  var _discarded = false;
 
   late final _language = languageOf(widget.file.path);
   final _toolbar = MobileSelectionToolbarController(
@@ -73,12 +76,22 @@ class FileEditorPageState extends State<FileEditorPage> {
   @override
   void initState() {
     super.initState();
-    text.addListener(_changed);
+    if (widget.file.unsaved case final kept?) {
+      _saved = text.codeLines;
+      text.text = kept;
+      widget.file.unsaved = null;
+      _dirty = true;
+    }
+    text
+      ..addListener(_changed)
+      ..addListener(userActivity.ping);
   }
 
   @override
   void dispose() {
-    text.removeListener(_changed);
+    text
+      ..removeListener(_changed)
+      ..removeListener(userActivity.ping);
     _find.dispose();
     text.dispose();
     super.dispose();
@@ -88,6 +101,7 @@ class FileEditorPageState extends State<FileEditorPage> {
     final lines = text.codeLines;
     final dirty = !identical(lines, _saved) && !lines.equals(_saved);
     if (dirty != _dirty) setState(() => _dirty = dirty);
+    widget.browser.editing = dirty ? widget.file.name : null;
   }
 
   Future<void> _save({bool overwrite = false}) async {
@@ -124,7 +138,7 @@ class FileEditorPageState extends State<FileEditorPage> {
       case final problem:
         setState(() {
           _dropped = problem == FileProblem.disconnected;
-          _problem = browserProblemText(t, widget.browser);
+          _problem = [?browserProblemText(t, widget.browser), if (widget.file.halfWritten) t.fileHalfWritten].join(' ');
         });
     }
   }
@@ -146,23 +160,17 @@ class FileEditorPageState extends State<FileEditorPage> {
   }
 
   Future<void> _leave() async {
-    final t = AppLocalizations.of(context);
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(t.unsavedTitle),
-        content: Text(t.unsavedBody(widget.file.name)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.keepEditing)),
-          FilledButton(
-            key: const ValueKey('discardChanges'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(t.discard),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) Navigator.of(context).pop();
+    if (!await confirmDiscard(context, widget.file.name) || !mounted) return;
+    _discarded = true;
+    Navigator.of(context).pop();
+  }
+
+  void _left() {
+    if (_dirty && !_discarded) {
+      widget.file.unsaved = text.text;
+    } else {
+      widget.browser.editing = null;
+    }
   }
 
   @override
@@ -174,7 +182,7 @@ class FileEditorPageState extends State<FileEditorPage> {
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _leave();
+        didPop ? _left() : _leave();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -307,7 +315,12 @@ class FileEditorPageState extends State<FileEditorPage> {
                       Text(
                         [
                           widget.file.encoding == TextEncoding.latin1 ? 'Latin-1' : 'UTF-8',
-                          if (widget.file.crlf) 'CRLF',
+                          if (widget.file.lineEnds.mixed)
+                            t.mixedLineEnds
+                          else if (widget.file.lineEnds.usual case '\r\n')
+                            'CRLF'
+                          else if (widget.file.lineEnds.usual case '\r')
+                            'CR',
                         ].join('  ·  '),
                         style: TextStyle(color: c.muted, fontSize: 12),
                       ),

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import '../ssh/ssh_connector.dart' show ConnectException;
+
 enum FileProblem {
   noSftp,
   denied,
@@ -17,6 +19,10 @@ enum FileProblem {
   notEncodable,
   folderAccessLost,
   badName,
+  notRegular,
+  oldCharacterSet,
+  fileInTheWay,
+  changedMeanwhile,
 }
 
 class FileProblemException implements Exception {
@@ -29,6 +35,7 @@ class FileProblemException implements Exception {
 
 FileProblem problemOf(Object e) => switch (e) {
   FileProblemException(:final problem) => problem,
+  ConnectException() => FileProblem.disconnected,
   SftpStatusError(code: SftpStatusCode.permissionDenied) => FileProblem.denied,
   SftpStatusError(code: SftpStatusCode.noSuchFile) => FileProblem.notFound,
   SftpStatusError(code: SftpStatusCode.noConnection || SftpStatusCode.connectionLost) => FileProblem.disconnected,
@@ -40,6 +47,14 @@ FileProblem problemOf(Object e) => switch (e) {
   FileSystemException(:final osError) => _localProblem(osError?.errorCode),
   _ => FileProblem.failed,
 };
+
+Object asFileProblem(Object e) =>
+    e is FileProblemException || e is ConnectException ? e : FileProblemException(problemOf(e));
+
+const _unreadableCharacter = '\uFFFD';
+
+FileProblem missing(String path) =>
+    path.contains(_unreadableCharacter) ? FileProblem.oldCharacterSet : FileProblem.notFound;
 
 FileProblem _localProblem(int? code) => switch ((Platform.isWindows, code)) {
   (true, 2 || 3) || (false, 2) => FileProblem.notFound,
@@ -53,6 +68,7 @@ class RemoteEntry {
     required this.path,
     required this.isDirectory,
     required this.isLink,
+    this.isSpecial = false,
     this.size,
     this.modified,
     this.permissions,
@@ -66,6 +82,8 @@ class RemoteEntry {
   final String path;
   final bool isDirectory;
   final bool isLink;
+
+  final bool isSpecial;
   final int? size;
   final DateTime? modified;
   final int? permissions;
@@ -77,20 +95,6 @@ class RemoteEntry {
   bool get isHidden => name.startsWith('.');
 
   String get extension => extensionOf(name);
-
-  RemoteEntry followed({required bool isDirectory, int? size}) => RemoteEntry(
-    name: name,
-    path: path,
-    isDirectory: isDirectory,
-    isLink: true,
-    size: size,
-    modified: modified,
-    permissions: permissions,
-    owner: owner,
-    group: group,
-    ownerId: ownerId,
-    groupId: groupId,
-  );
 }
 
 String extensionOf(String name) {
@@ -107,11 +111,13 @@ String numberedName(String name, int number, {bool isDirectory = false}) {
 
 String permissionString(int mode) {
   const letters = 'rwxrwxrwx';
-  final out = StringBuffer();
-  for (var i = 0; i < 9; i++) {
-    out.write(mode & (1 << (8 - i)) != 0 ? letters[i] : '-');
+  final out = [for (var i = 0; i < 9; i++) mode & (1 << (8 - i)) != 0 ? letters[i] : '-'];
+  for (final (i, letter) in const ['s', 's', 't'].indexed) {
+    if (mode & (1 << (11 - i)) == 0) continue;
+    final at = i * 3 + 2;
+    out[at] = out[at] == 'x' ? letter : letter.toUpperCase();
   }
-  return out.toString();
+  return out.join();
 }
 
 String joinRemote(String folder, String name) => folder.endsWith('/') ? '$folder$name' : '$folder/$name';

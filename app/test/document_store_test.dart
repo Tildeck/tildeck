@@ -19,6 +19,9 @@ class FakeDocuments {
   final contents = <String, List<int>>{};
   final open = <int, (String, int)>{};
   var lost = false;
+  var renames = true;
+  var renamesLeft = 1 << 30;
+  var listings = 0;
   var _next = 0;
 
   String add(String folder, String name, {String? text}) {
@@ -35,6 +38,7 @@ class FakeDocuments {
     'folder': folders.contains(uri),
     'size': contents[uri]?.length,
     'modified': 1000,
+    'renames': renames,
   };
 
   Map<String, String> filesIn(String folder) => {
@@ -49,6 +53,7 @@ class FakeDocuments {
       case 'pickFiles':
         return [for (final uri in contents.keys) _describe(uri)];
       case 'list':
+        listings++;
         return [
           for (final uri in parents.keys)
             if (parents[uri] == a['uri']) _describe(uri),
@@ -58,6 +63,7 @@ class FakeDocuments {
       case 'create':
         return add(a['folder'] as String, a['name'] as String, text: a['isFolder'] == true ? null : '');
       case 'rename':
+        if (!renames || renamesLeft-- <= 0) throw PlatformException(code: 'failed');
         names[a['uri'] as String] = a['name'] as String;
         return a['uri'];
       case 'delete':
@@ -120,6 +126,52 @@ void main() {
     transfer.question!.answer(ConflictAnswer.replace);
     await transfer.finished;
     expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+  });
+
+  Future<Transfer> replacing(String text) async {
+    phone.add('root', 'big.bin', text: text);
+    final transfer = center
+        .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
+        .single;
+    while (transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    transfer.question!.answer(ConflictAnswer.replace);
+    return transfer.finished;
+  }
+
+  test('a rename that fails at the end leaves the old file as it was', () async {
+    phone.renamesLeft = 1;
+    expect((await replacing('the old one')).state, TransferState.failed);
+    expect(phone.filesIn('root').values, contains('the old one'));
+
+    phone
+      ..contents.clear()
+      ..parents.clear()
+      ..names.removeWhere((uri, _) => uri != 'root')
+      ..renamesLeft = 1 << 30;
+    phone.renamesLeft = 0;
+    expect((await replacing('the old one')).state, TransferState.failed);
+    expect(phone.filesIn('root'), {'big.bin': 'the old one'});
+  });
+
+  test('where nothing can be renamed, files arrive under their own names at once', () async {
+    phone.renames = false;
+    expect((await download('/home/deploy/big.bin')).state, TransferState.done);
+    expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+    phone.contents.clear();
+    phone.parents.clear();
+    expect((await replacing('old')).state, TransferState.done);
+    expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+  });
+
+  test('a folder of many files is not listed again for each of them', () async {
+    for (var i = 0; i < 200; i++) {
+      server.addFile('/home/deploy/many/$i.txt', '$i');
+    }
+    expect((await download('/home/deploy/many')).state, TransferState.done);
+    expect(phone.contents, hasLength(200));
+    expect(phone.listings, 1);
   });
 
   test('files chosen on the phone upload, two of one name too', () async {

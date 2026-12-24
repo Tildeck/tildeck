@@ -10,6 +10,7 @@ import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../theme.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'deletion_bar.dart';
 import 'file_actions.dart';
 import 'file_pane.dart';
 import 'file_problem.dart';
@@ -468,6 +469,7 @@ class _FilesPageState extends State<FilesPage> {
                   _PathBar(side: _mainSide, actions: _do),
                   if (_main.path != null) BrowserProblemBar(browser: _main),
                   if (_main.loading) const LinearProgressIndicator(minHeight: 2),
+                  DeletionBar(browser: _main),
                   Expanded(
                     child: _main.path == null
                         ? BrowserNotOpen(browser: _main)

@@ -8,6 +8,16 @@ import 'file_store.dart';
 
 enum SortBy { name, size, modified, kind }
 
+class Deletion {
+  Deletion._();
+
+  int found = 0;
+  int done = 0;
+  bool _stopped = false;
+
+  void stop() => _stopped = true;
+}
+
 abstract class FolderBrowser extends ChangeNotifier {
   FolderBrowser() {
     store.watchers.add(_folderChanged);
@@ -88,27 +98,25 @@ abstract class FolderBrowser extends ChangeNotifier {
 
   void _folderChanged(String folder) {
     if (folder != path || _disposed) return;
-    if (_relisting) {
-      _relistAgain = true;
-      return;
-    }
-    _relisting = true;
-    unawaited(_relist());
+    _relistAgain = true;
+    if (!_relisting) unawaited(_relist());
   }
 
   Future<void> _relist() async {
-    do {
+    _relisting = true;
+    while (_relistAgain && !_disposed && store.connected) {
       _relistAgain = false;
-      final folder = path!;
+      final listing = Stopwatch()..start();
       try {
-        final list = await store.list(folder);
-        if (folder == path) _show(list);
-      } on FileProblemException {
+        await _list();
+      } catch (_) {
         break;
       }
-    } while (_relistAgain && !_disposed);
+      changed();
+      final rest = listing.elapsed * 5;
+      if (_relistAgain && rest.inMilliseconds > 100) await Future<void>.delayed(rest);
+    }
     _relisting = false;
-    changed();
   }
 
   List<RemoteEntry> _sorted(List<RemoteEntry> list) {
@@ -178,25 +186,79 @@ abstract class FolderBrowser extends ChangeNotifier {
     await _list();
   });
 
+  Deletion? deleting;
+
+  static const _removalsAtOnce = 16;
+
   Future<void> deleteAll(List<RemoteEntry> list) => guard(() async {
+    final deletion = deleting = Deletion._();
     try {
-      for (final entry in list) {
-        await _remove(entry);
-      }
+      final problem = await _removeAll(list, deletion);
+      if (problem != null) throw problem;
     } finally {
+      deleting = null;
       if (store.connected) await _list();
     }
   });
 
-  Future<void> delete(RemoteEntry entry) => deleteAll([entry]);
+  Future<Object?> _removeAll(List<RemoteEntry> list, Deletion deletion) async {
+    Object? first;
+    Future<void> each<T>(List<T> items, Future<void> Function(T item) act) async {
+      final waiting = items.iterator;
+      Future<void> lane() async {
+        while (!deletion._stopped && waiting.moveNext()) {
+          try {
+            await act(waiting.current);
+          } catch (e) {
+            first ??= e;
+            if (problemOf(e) == FileProblem.disconnected) deletion.stop();
+          }
+          _tellSometimes();
+        }
+      }
 
-  Future<void> _remove(RemoteEntry entry) async {
-    if (!entry.isDirectory || entry.isLink) return store.removeFile(entry.path);
-    for (final inside in await store.list(entry.path)) {
-      await _remove(inside);
+      await Future.wait([for (var i = 0; i < _removalsAtOnce; i++) lane()]);
     }
-    await store.removeFolder(entry.path);
+
+    final files = <RemoteEntry>[];
+    final levels = <List<RemoteEntry>>[];
+    void sort(List<RemoteEntry> found, List<RemoteEntry> folders) {
+      for (final entry in found) {
+        (entry.isDirectory && !entry.isLink ? folders : files).add(entry);
+      }
+      deletion.found += found.length;
+    }
+
+    var level = <RemoteEntry>[];
+    sort(list, level);
+    while (level.isNotEmpty) {
+      levels.add(level);
+      final below = <RemoteEntry>[];
+      await each(level, (folder) async => sort(await store.list(folder.path), below));
+      level = below;
+    }
+    await each(files, (file) async {
+      await store.removeFile(file.path);
+      deletion.done++;
+    });
+    for (final folders in levels.reversed) {
+      await each(folders, (folder) async {
+        await store.removeFolder(folder.path);
+        deletion.done++;
+      });
+    }
+    return first;
   }
+
+  final _sinceTold = Stopwatch()..start();
+
+  void _tellSometimes() {
+    if (_sinceTold.elapsedMilliseconds < 100) return;
+    _sinceTold.reset();
+    changed();
+  }
+
+  Future<void> delete(RemoteEntry entry) => deleteAll([entry]);
 
   int _working = 0;
 

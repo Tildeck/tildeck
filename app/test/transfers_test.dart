@@ -163,7 +163,7 @@ void main() {
       ..addFolder('/me/site/loop', link: true);
     final transfer = upload(['/me/site']).single;
     await transfer.finished;
-    expect((transfer.state, transfer.linksLeftOut), (TransferState.done, 1));
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 1));
     expect(server.namesIn('/home/deploy/site'), ['a.txt']);
   });
 
@@ -224,5 +224,68 @@ void main() {
     await cut.finished;
     center.clearEnded();
     expect(center.transfers, [cut]);
+  });
+
+  test('cancelling a transfer that waits behind the question of another ends it at once', () async {
+    here
+      ..addFile('/me/a.txt', 'new a')
+      ..addFile('/me/b.txt', 'new b');
+    server
+      ..addFile('/home/deploy/a.txt', 'old a')
+      ..addFile('/home/deploy/b.txt', 'old b');
+    final started = upload(['/me/a.txt', '/me/b.txt']);
+    await question();
+    final asking = center.waitingForAnswer!;
+    final behind = started.firstWhere((t) => t != asking);
+    await center.cancel(behind).timeout(const Duration(seconds: 1));
+    expect(behind.state, TransferState.cancelled);
+    asking.question!.answer(ConflictAnswer.replace);
+    await asking.finished;
+    await Future<void>.delayed(Duration.zero);
+    expect(center.waitingForAnswer, isNull);
+    expect(server.textOf('/home/deploy/${behind.name}'), startsWith('old'));
+  });
+
+  test('a file that never stops changing is not passed off as a whole one', () async {
+    here.addFile('/me/a.db', 'a' * 3000);
+    var written = 0;
+    here.whenRead = (path) {
+      if (written < 2) here.addFile(path, '${++written}' * 3000);
+    };
+    final transfer = upload(['/me/a.db']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.problem), (TransferState.failed, FileProblem.changedMeanwhile));
+    expect(server.namesIn('/home/deploy'), isEmpty);
+    center.resume(transfer);
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(server.textOf('/home/deploy/a.db'), '2' * 3000);
+  });
+
+  test('pipes and devices are left out of a folder, and are no file to copy alone', () async {
+    here
+      ..addFile('/me/run/a.txt', 'a')
+      ..addPipe('/me/run/control');
+    final transfer = upload(['/me/run']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 1));
+    final alone = upload(['/me/run/control']).single;
+    await alone.finished;
+    expect((alone.state, alone.problem), (TransferState.failed, FileProblem.notRegular));
+  });
+
+  test('a log that only grew while it was copied is done', () async {
+    here.addFile('/me/app.log', 'a' * 3000);
+    final gate = server.writesWaitFor = Completer();
+    server.writesUntilGate = 1;
+    final transfer = upload(['/me/app.log']).single;
+    while (transfer.done < 1024) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    here.addFile('/me/app.log', '${'a' * 3000}more');
+    gate.complete();
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(server.textOf('/home/deploy/app.log'), startsWith('a' * 3000));
   });
 }

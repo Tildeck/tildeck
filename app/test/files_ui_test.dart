@@ -394,6 +394,74 @@ void main() {
       expect(here.textOf('/me/notes.txt'), 'hello');
     });
 
+    testWidgets('a script opens in a chosen editor, never in what would run it; a pipe is not opened at all', (
+      tester,
+    ) async {
+      server
+        ..addFile('/home/deploy/deploy.sh', 'echo hi')
+        ..addPipe('/home/deploy/control');
+      await open(tester, size: deskSize);
+      await tap(tester, 'rowMenu-deploy.sh');
+      expect(byKey('action-openWith'), findsOneWidget);
+      expect(byKey('action-openDefault'), findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      await tap(tester, 'rowMenu-control');
+      for (final action in ['open', 'edit', 'openWith', 'openDefault']) {
+        expect(byKey('action-$action'), findsNothing, reason: action);
+      }
+      expect(byKey('action-delete'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await click(tester, 'row-control');
+      await tester.pump(const Duration(milliseconds: 50));
+      await click(tester, 'row-control');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not a file'), findsOneWidget);
+    });
+
+    testWidgets('deleting a folder shows how far it is, and Stop keeps the rest', (tester) async {
+      for (var i = 0; i < 40; i++) {
+        server.addFile('/home/deploy/logs/$i.log', '$i');
+      }
+      final gate = server.removalsWaitFor = Completer();
+      await open(tester, size: deskSize);
+      await tap(tester, 'rowMenu-logs');
+      await tap(tester, 'action-delete');
+      await tester.tap(byKey('confirmDelete'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Deleted 0 of 41'), findsOneWidget);
+      await tester.tap(byKey('stopDeleting'));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(byKey('deletionProgress'), findsNothing);
+      final left = server.namesIn('/home/deploy/logs').length;
+      expect(left, inExclusiveRange(0, 40));
+      expect(browser.problem, isNull);
+    });
+
+    testWidgets('a large file on its way to a program shows how much arrived, and can be given up', (tester) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-copies')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      server
+        ..addFile('/home/deploy/film.mkv', 'x' * 4096)
+        ..readsWaitFor = Completer();
+      await open(tester, size: deskSize);
+      platform.copies = copies;
+      await tap(tester, 'rowMenu-film.mkv');
+      await tester.tap(byKey('action-openDefault'));
+      await waitFor(tester, () => browser.opened.singleOrNull?.arrived == 1024);
+      await tester.pump();
+      expect(find.textContaining('Opening a copy'), findsOneWidget);
+      await tester.tap(byKey('copyClose-film.mkv'));
+      await waitFor(tester, () => browser.opened.isEmpty);
+      expect(platform.did, isEmpty);
+      server.readsWaitFor!.complete();
+      await waitFor(tester, () => Directory('${copies.path}/tildeck-open-files').listSync().isEmpty);
+    });
+
     testWidgets('the sides swap, and one side alone and the width of each are remembered', (tester) async {
       await open(tester, size: deskSize);
       double left(String key) => tester.getTopLeft(byKey(key)).dx;

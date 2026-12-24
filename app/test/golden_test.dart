@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/app.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/files/line_ends.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
@@ -606,6 +607,7 @@ void main() {
         text:
             'server {\n    listen 80;\n    server_name app.example.com;\n\n    location / {\n'
             '        proxy_pass http://127.0.0.1:3000;\n    }\n}\n',
+        lineEnds: LineEnds.of(''),
       );
       await tester.pumpWidget(screen(locale, mode, FileEditorPage(browser: sampleFiles(), file: file)));
       await tester.pumpAndSettle();

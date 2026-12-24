@@ -97,19 +97,43 @@ class SftpStore extends FileStore {
     }
   }
 
-  Future<T> _run<T>(Future<T> Function(SftpClient sftp) action) async {
+  Future<T> _run<T>(Future<T> Function(SftpClient sftp) action, {String at = ''}) async {
     final sftp = await connect();
     try {
       return await action(sftp);
     } catch (e) {
-      throw _failed(sftp, e);
+      throw _failed(sftp, e, at);
     }
   }
 
-  FileProblemException _failed(SftpClient sftp, Object e) {
+  Object _failed(SftpClient sftp, Object e, String at) {
+    final known = asFileProblem(e);
+    if (identical(known, e)) return e;
     final problem = problemOf(e);
-    if (problem == FileProblem.disconnected && e is! FileProblemException) _dropped(sftp);
-    return FileProblemException(problem);
+    if (problem == FileProblem.disconnected) _dropped(sftp);
+    return problem == FileProblem.notFound ? FileProblemException(missing(at)) : known;
+  }
+
+  Future<T> _tellingFull<T>(SftpClient sftp, String folder, Future<T> Function() writing) async {
+    try {
+      return await writing();
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.failure && await _isFull(sftp, folder)) {
+        throw const FileProblemException(FileProblem.noSpace);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _isFull(SftpClient sftp, String folder) async {
+    try {
+      final disk = await sftp.statvfs(folder);
+      if (disk.totalBlocks == 0) return false;
+      final noNamesLeft = disk.totalInodes > 0 && disk.freeInodesForNonRoot == 0;
+      return noNamesLeft || disk.freeBlocksForNonRoot * disk.fundamentalBlockSize < unsureTail;
+    } on SftpError {
+      return false;
+    }
   }
 
   @override
@@ -134,15 +158,29 @@ class SftpStore extends FileStore {
       for (final n in names)
         if (n.filename != '.' && n.filename != '..') _followed(sftp, _entry(folder, n)),
     ]);
-  });
+  }, at: folder);
 
   Future<RemoteEntry> _followed(SftpClient sftp, RemoteEntry entry) async {
     if (!entry.isLink) return entry;
     try {
       final target = await sftp.stat(entry.path);
-      return entry.followed(isDirectory: target.isDirectory, size: target.size);
+      return _entryOf(
+        entry.path,
+        target,
+        isLink: true,
+        owner: target.userID == entry.ownerId ? entry.owner : null,
+        group: target.groupID == entry.groupId ? entry.group : null,
+      );
     } on SftpStatusError {
-      return entry;
+      return RemoteEntry(
+        name: entry.name,
+        path: entry.path,
+        isDirectory: false,
+        isLink: true,
+        modified: entry.modified,
+        owner: entry.owner,
+        group: entry.group,
+      );
     }
   }
 
@@ -153,19 +191,30 @@ class SftpStore extends FileStore {
     return _entryOf(joinRemote(folder, n.filename), n.attr, owner: owners?[1], group: owners?[2]);
   }
 
-  static RemoteEntry _entryOf(String path, SftpFileAttrs attrs, {String? owner, String? group}) => RemoteEntry(
-    name: path.substring(path.lastIndexOf('/') + 1),
-    path: path,
-    isDirectory: attrs.isDirectory,
-    isLink: attrs.isSymbolicLink,
-    size: attrs.size,
-    modified: attrs.modifyTime == null ? null : DateTime.fromMillisecondsSinceEpoch(attrs.modifyTime! * 1000),
-    permissions: attrs.mode == null ? null : attrs.mode!.value & 0x1ff,
-    owner: owner ?? attrs.userID?.toString(),
-    group: group ?? attrs.groupID?.toString(),
-    ownerId: attrs.userID,
-    groupId: attrs.groupID,
-  );
+  static bool _isSpecial(SftpFileAttrs attrs) => switch (attrs.type) {
+    SftpFileType.pipe || SftpFileType.socket || SftpFileType.characterDevice || SftpFileType.blockDevice => true,
+    _ => false,
+  };
+
+  static const _anyMode = 0xfff;
+  static const _ownerWrites = 0x80;
+  static const _setIdOrSticky = 0xe00;
+
+  static RemoteEntry _entryOf(String path, SftpFileAttrs attrs, {bool isLink = false, String? owner, String? group}) =>
+      RemoteEntry(
+        name: path.substring(path.lastIndexOf('/') + 1),
+        path: path,
+        isDirectory: attrs.isDirectory,
+        isLink: isLink || attrs.isSymbolicLink,
+        isSpecial: _isSpecial(attrs),
+        size: attrs.size,
+        modified: attrs.modifyTime == null ? null : DateTime.fromMillisecondsSinceEpoch(attrs.modifyTime! * 1000),
+        permissions: attrs.mode == null ? null : attrs.mode!.value & _anyMode,
+        owner: owner ?? attrs.userID?.toString(),
+        group: group ?? attrs.groupID?.toString(),
+        ownerId: attrs.userID,
+        groupId: attrs.groupID,
+      );
 
   @override
   Future<RemoteEntry?> info(String path) => _run((sftp) async {
@@ -178,19 +227,37 @@ class SftpStore extends FileStore {
   });
 
   @override
-  Future<void> createFolder(String path) => _run((sftp) => sftp.mkdir(path));
+  Future<void> createFolder(String path, {int? permissions}) => _run(
+    (sftp) => _tellingFull(
+      sftp,
+      parentOf(path),
+      () => sftp.mkdir(path, permissions == null ? null : SftpFileAttrs(mode: SftpFileMode.value(permissions | 0x1c0))),
+    ),
+  );
 
   @override
-  Future<void> rename(String from, String to) => _run((sftp) => sftp.rename(from, to));
+  Future<void> setFolderPermissions(String path, int permissions) => _run((sftp) async {
+    try {
+      final now = (await sftp.stat(path)).mode?.value;
+      if (now == null || now & 0x1ff == permissions & 0x1ff) return;
+      final mode = now & _setIdOrSticky | permissions & 0x1ff;
+      await sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
+    } on SftpStatusError catch (e) {
+      if (!_refused(e)) rethrow;
+    }
+  });
 
   @override
-  Future<void> removeFile(String path) => _run((sftp) => sftp.remove(path));
+  Future<void> rename(String from, String to) => _run((sftp) => sftp.rename(from, to), at: from);
 
   @override
-  Future<void> removeFolder(String path) => _run((sftp) => sftp.rmdir(path));
+  Future<void> removeFile(String path) => _run((sftp) => sftp.remove(path), at: path);
+
+  @override
+  Future<void> removeFolder(String path) => _run((sftp) => sftp.rmdir(path), at: path);
 
   Future<void> setPermissions(String path, int mode) =>
-      _run((sftp) => sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff))));
+      _run((sftp) => sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode & _anyMode))), at: path);
 
   Future<({int free, int total})?> space(String path) => _run((sftp) async {
     try {
@@ -220,7 +287,7 @@ class SftpStore extends FileStore {
         yield chunk;
       }
     } catch (e) {
-      throw _failed(sftp, e);
+      throw _failed(sftp, e, path);
     } finally {
       file?.close().ignore();
     }
@@ -233,30 +300,32 @@ class SftpStore extends FileStore {
     required int offset,
     required void Function(int written) onProgress,
     required StopSignal stop,
-  }) => _run((sftp) async {
-    var mode = SftpFileOpenMode.write;
-    if (!draft.inPlace) mode |= SftpFileOpenMode.create;
-    if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
-    final file = await sftp.open(draft.path, mode: mode);
-    try {
-      final writer = file.write(
-        data,
-        offset: offset,
-        onProgress: onProgress,
-        chunkSize: _chunk,
-        maxPendingRequests: _chunksAtOnce,
-      );
-      void halt() => writer.abort().ignore();
-      stop.onAsked(halt);
+  }) => _run(
+    (sftp) => _tellingFull(sftp, parentOf(draft.path), () async {
+      var mode = SftpFileOpenMode.write;
+      if (!draft.inPlace) mode |= SftpFileOpenMode.create;
+      if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
+      final file = await sftp.open(draft.path, mode: mode);
       try {
-        await writer.done;
+        final writer = file.write(
+          data,
+          offset: offset,
+          onProgress: onProgress,
+          chunkSize: _chunk,
+          maxPendingRequests: _chunksAtOnce,
+        );
+        void halt() => writer.abort().ignore();
+        stop.onAsked(halt);
+        try {
+          await writer.done;
+        } finally {
+          stop.forget(halt);
+        }
       } finally {
-        stop.forget(halt);
+        await file.close();
       }
-    } finally {
-      await file.close();
-    }
-  });
+    }),
+  );
 
   static bool _refused(SftpStatusError e) => problemOf(e) != FileProblem.disconnected;
 
@@ -278,7 +347,7 @@ class SftpStore extends FileStore {
             await file.setStat(SftpFileAttrs(userID: replaces.ownerId, groupID: replaces.groupId));
           }
         }
-        await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode | 0x80)));
+        await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff | _ownerWrites)));
       } finally {
         await file.close();
       }
@@ -287,7 +356,7 @@ class SftpStore extends FileStore {
       if (!_refused(e)) rethrow;
       await sftp.remove(path).catchError((Object _) {});
       if (replaces == null) return Draft(path, real);
-      return Draft(real, real, inPlace: true);
+      return Draft(real, real, inPlace: true, permissions: mode);
     }
   });
 
@@ -295,9 +364,12 @@ class SftpStore extends FileStore {
   Future<String> commit(Draft draft, int length, {bool replace = false}) => _run((sftp) async {
     if (draft.inPlace) {
       await sftp.setStat(draft.path, SftpFileAttrs(size: length));
+      if (draft.permissions case final mode? when mode & _setIdOrSticky != 0) {
+        await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode))).catchError((Object _) {});
+      }
       return draft.target;
     }
-    if (draft.permissions case final mode? when mode & 0x80 == 0) {
+    if (draft.permissions case final mode? when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
       await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
     }
     if (!replace) {

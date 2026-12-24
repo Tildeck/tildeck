@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../files/entry.dart';
 import '../files/file_store.dart';
 import '../files/folder_browser.dart';
+import '../files/line_ends.dart';
 import '../files/opened_copy.dart';
 import '../files/sftp_store.dart';
 
@@ -25,6 +26,8 @@ class FileVersion {
   DateTime? modified;
   int? size;
 
+  bool halfWritten = false;
+
   String get name => path.substring(path.lastIndexOf('/') + 1);
 
   bool matches(RemoteEntry now) => now.modified == modified && now.size == size;
@@ -36,13 +39,15 @@ class EditedFile extends FileVersion {
     required this.text,
     super.modified,
     super.size,
-    this.crlf = false,
+    required this.lineEnds,
     this.encoding = TextEncoding.utf8,
   }) : super(path);
 
-  final String text;
-  final bool crlf;
+  String text;
+  LineEnds lineEnds;
   TextEncoding encoding;
+
+  String? unsaved;
 }
 
 typedef FilesSide = ({FolderBrowser browser, String title});
@@ -79,6 +84,14 @@ class FileBrowser extends FolderBrowser {
   };
 
   final opened = <OpenedCopy>[];
+
+  String? editing;
+
+  Iterable<String> get unsaved => [
+    ?editing,
+    for (final copy in opened)
+      if (copy.unsaved) copy.name,
+  ];
 
   ({int free, int total})? space;
 
@@ -152,7 +165,8 @@ class FileBrowser extends FolderBrowser {
 
   Future<Uint8List> _bytes(RemoteEntry entry, int limit) async {
     final now = await store.info(entry.path);
-    if (now == null) throw const FileProblemException(FileProblem.notFound);
+    if (now == null) throw FileProblemException(missing(entry.path));
+    if (now.isSpecial) throw const FileProblemException(FileProblem.notRegular);
     if ((now.size ?? 0) > limit) throw const FileProblemException(FileProblem.tooLarge);
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in store.read(entry.path)) {
@@ -174,13 +188,12 @@ class FileBrowser extends FolderBrowser {
       final now = await store.info(entry.path);
       final bytes = await _bytes(entry, editLimit);
       final (text, encoding) = decodeText(bytes) ?? (throw const FileProblemException(FileProblem.notText));
-      final crlf = text.contains('\r\n');
       opened = EditedFile(
         path: entry.path,
-        text: crlf ? text.replaceAll('\r\n', '\n') : text,
+        text: LineEnds.plain(text),
         modified: now?.modified,
         size: now?.size,
-        crlf: crlf,
+        lineEnds: LineEnds.of(text),
         encoding: encoding,
       );
     });
@@ -190,8 +203,12 @@ class FileBrowser extends FolderBrowser {
   Future<bool> saveText(EditedFile file, String text, {bool overwrite = false}) async {
     var saved = false;
     await guard(() async {
-      final bytes = encodeText(file.crlf ? text.replaceAll('\n', '\r\n') : text, file.encoding);
+      final restored = file.lineEnds.restore(text);
+      final bytes = encodeText(restored, file.encoding);
       await replaceContents(file, () => Stream.value(bytes), overwrite: overwrite);
+      file
+        ..text = text
+        ..lineEnds = LineEnds.of(restored);
       saved = true;
     });
     return saved;
@@ -203,9 +220,12 @@ class FileBrowser extends FolderBrowser {
     bool overwrite = false,
   }) async {
     final now = await store.info(file.path);
-    if (now == null && !overwrite) throw const FileProblemException(FileProblem.notFound);
-    if (now != null && !overwrite && !file.matches(now)) throw const FileProblemException(FileProblem.changed);
+    if (!overwrite && !file.halfWritten) {
+      if (now == null) throw FileProblemException(missing(file.path));
+      if (!file.matches(now)) throw const FileProblemException(FileProblem.changed);
+    }
     final draft = await store.draft(file.path, replaces: now);
+    file.halfWritten = file.halfWritten || draft.inPlace;
     var length = 0;
     try {
       await store.write(draft, contents(), offset: 0, onProgress: (written) => length = written, stop: StopSignal());
@@ -214,6 +234,7 @@ class FileBrowser extends FolderBrowser {
       if (store.connected) await store.discard(draft).catchError((Object _) {});
       rethrow;
     }
+    file.halfWritten = false;
     final after = await store.info(file.path);
     file
       ..modified = after?.modified

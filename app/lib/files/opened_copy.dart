@@ -7,19 +7,21 @@ import '../ssh/file_browser.dart';
 import 'file_store.dart';
 import 'transfers.dart';
 
-enum CopyState { watching, uploading, uploaded, changedOnServer, failed }
+enum CopyState { opening, watching, uploading, uploaded, changedOnServer, failed }
 
 class OpenedCopy extends ChangeNotifier {
-  OpenedCopy._(this._browser, this.version, this.file, this._seen);
+  OpenedCopy._(this._browser, this.version, this.file);
 
   final FileBrowser _browser;
   final FileVersion version;
   final File file;
-  CopyState state = CopyState.watching;
+  CopyState state = CopyState.opening;
+  int arrived = 0;
   FileProblem? problem;
   DateTime? uploadedAt;
 
-  (DateTime, int) _seen;
+  (DateTime, int)? _seen;
+  final _stop = StopSignal();
   Timer? _timer;
   bool _checking = false;
   bool _closed = false;
@@ -29,23 +31,53 @@ class OpenedCopy extends ChangeNotifier {
   static Directory _folder(Directory temporary) =>
       Directory('${temporary.path}${Platform.pathSeparator}tildeck-open-files');
 
-  static Future<OpenedCopy> open(FileBrowser browser, RemoteEntry entry, Directory temporary) async {
+  static Future<OpenedCopy?> open(FileBrowser browser, RemoteEntry entry, Directory temporary) async {
     final store = browser.store;
     final now = await store.info(entry.path);
-    if (now == null) throw const FileProblemException(FileProblem.notFound);
+    if (now == null) throw FileProblemException(missing(entry.path));
+    if (now.isSpecial) throw const FileProblemException(FileProblem.notRegular);
     final folder = await (await _folder(temporary).create(recursive: true)).createTemp('file-');
     final local = LocalStore.instance;
     final path = local.join(folder.path, local.safeName(entry.name));
+    final copy = OpenedCopy._(browser, FileVersion.of(now), File(path));
+    browser.opened.add(copy);
+    browser.openedChanged();
     try {
-      await local.write(Draft(path, path), store.read(entry.path), offset: 0, onProgress: (_) {}, stop: StopSignal());
+      await local.write(
+        Draft(path, path),
+        store.read(entry.path),
+        offset: 0,
+        onProgress: copy._arrive,
+        stop: copy._stop,
+      );
+      if (!copy._closed) {
+        copy
+          .._seen = await _stamp(copy.file)
+          .._become(CopyState.watching);
+        return copy;
+      }
     } catch (_) {
-      await _remove(folder);
+      await copy._forget();
+      if (copy._closed) return null;
       rethrow;
     }
-    final file = File(path);
-    final copy = OpenedCopy._(browser, FileVersion.of(now), file, await _stamp(file));
-    browser.opened.add(copy);
-    return copy;
+    await copy._forget();
+    return null;
+  }
+
+  Future<void> _forget() async {
+    _browser.opened.remove(this);
+    _browser.openedChanged();
+    await _remove(file.parent);
+  }
+
+  final _sinceTold = Stopwatch()..start();
+
+  void _arrive(int bytes) {
+    arrived = bytes;
+    if (_closed || _sinceTold.elapsedMilliseconds < 100) return;
+    _sinceTold.reset();
+    notifyListeners();
   }
 
   static Future<(DateTime, int)> _stamp(File file) async {
@@ -95,6 +127,7 @@ class OpenedCopy extends ChangeNotifier {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    if (state == CopyState.opening) return _stop.ask();
     _timer?.cancel();
     _browser.opened.remove(this);
     _browser.store.hold();

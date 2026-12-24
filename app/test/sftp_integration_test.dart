@@ -187,7 +187,7 @@ void main() {
       );
       final down = await download(await browse(), 'site');
       expect((down.state, down.files, down.filesDone, down.total), (TransferState.done, 2, 2, 17));
-      expect(down.linksLeftOut, 1);
+      expect(down.leftOut, 1);
       expect(await File('${local.path}/site/index.html').readAsString(), '<h1>hi</h1>');
       expect(await File('${local.path}/site/css/app.css').readAsString(), 'body{}');
       expect(await Directory('${local.path}/site/empty').exists(), isTrue);
@@ -387,7 +387,7 @@ void main() {
         final browser = await browse();
         RemoteEntry entry(String name) => browser.entries.firstWhere((e) => e.name == name);
         final file = (await browser.openText(entry('win.conf')))!;
-        expect((file.text, file.crlf), ('a\nb\n', true));
+        expect((file.text, file.lineEnds.usual), ('a\nb\n', '\r\n'));
         expect(await browser.saveText(file, 'a\nc\n'), isTrue);
         expect(utf8.decode(await client.run('cat ~/$folder/win.conf')), 'a\r\nc\r\n');
         expect(await run('stat -c %a win.conf && ls -A | wc -l'), '604\n3', reason: 'and nothing temporary is left');
@@ -418,12 +418,224 @@ void main() {
       expect(await client.run('cat ~/$folder/menu.txt'), latin1.encode('caf\u00e9 cr\u00e8me'));
     });
 
-    test('saving through a link changes the file it points to, and the link stays', () async {
-      await run('mkdir real && printf old > real/app.conf && ln -s real/app.conf app.conf');
+    test('saving through a link changes the file it points to and keeps its permissions, and the link stays', () async {
+      await run('mkdir real && printf old > real/app.conf && chmod 600 real/app.conf && ln -s real/app.conf app.conf');
+      final browser = await browse();
+      final link = browser.entries.firstWhere((e) => e.name == 'app.conf');
+      expect((link.isLink, link.permissions), (true, 0x180), reason: 'what the permissions dialog starts from');
+      final file = (await browser.openText(link))!;
+      expect(await browser.saveText(file, 'new'), isTrue);
+      expect(await run('test -L app.conf && cat real/app.conf && stat -c " %a" real/app.conf'), 'new 600');
+
+      final mine = File('${local.path}/app.conf')..writeAsStringSync('mine');
+      final replaced = upload(browser, mine.path);
+      (await question()).answer(ConflictAnswer.replace);
+      expect((await replaced).state, TransferState.done);
+      expect(await run('test -L app.conf && cat real/app.conf && stat -c " %a" real/app.conf'), 'mine 600');
+
+      final other = await browse('/real');
+      final copy = center.copy([link], from: browser.store, to: other.store, folder: other.path!).single;
+      (await question()).answer(ConflictAnswer.keepBoth);
+      expect((await copy.finished).state, TransferState.done);
+      expect(await run('stat -c "%a %F" "real/app (2).conf"'), '600 regular file');
+    });
+
+    test('a link to nothing yet makes its file, with ordinary permissions', () async {
+      await run('mkdir real && ln -s real/new.conf new.conf');
+      final browser = await browse();
+      final mine = File('${local.path}/new.conf')..writeAsStringSync('mine');
+      final going = upload(browser, mine.path);
+      (await question()).answer(ConflictAnswer.replace);
+      expect((await going).state, TransferState.done);
+      expect(await run('test -L new.conf && cat real/new.conf && stat -c " %a" real/new.conf'), 'mine 644');
+    });
+
+    test('a change of the same length behind a link is noticed before saving', () async {
+      await run('mkdir real && printf port=80 > real/app.conf && ln -s real/app.conf app.conf');
       final browser = await browse();
       final file = (await browser.openText(browser.entries.firstWhere((e) => e.name == 'app.conf')))!;
+      await run('printf port=81 > real/app.conf && touch -d 2030-01-01 real/app.conf');
+      expect(await browser.saveText(file, 'port=82'), isFalse);
+      expect(browser.problem, FileProblem.changed);
+      expect(await run('cat real/app.conf'), 'port=81');
+    });
+
+    test('the set-user, set-group and sticky bits stay', () async {
+      await run('mkdir shared && chmod 2775 shared && printf old > tool && chmod 4755 tool');
+      final browser = await browse();
+      RemoteEntry entry(String name) => browser.entries.firstWhere((e) => e.name == name);
+      await browser.setPermissions(entry('shared'), entry('shared').permissions!);
+      expect(await run('stat -c %a shared'), '2775');
+      final file = (await browser.openText(entry('tool')))!;
       expect(await browser.saveText(file, 'new'), isTrue);
-      expect(await run('test -L app.conf && cat real/app.conf'), 'new');
+      expect(await run('cat tool && stat -c " %a" tool'), 'new 4755');
+    });
+
+    test('a private folder stays private on another server, also one that takes no new files', () async {
+      await run(
+        'mkdir -p dest priv/open priv/closed && printf x > priv/closed/f && chmod 700 priv && '
+        'chmod 750 priv/open && chmod 550 priv/closed',
+      );
+      final source = await browse(), other = await browse('/dest');
+      final copy = center.copy(
+        [source.entries.firstWhere((e) => e.name == 'priv')],
+        from: source.store,
+        to: other.store,
+        folder: other.path!,
+      );
+      expect((await copy.single.finished).state, TransferState.done);
+      expect(
+        await run('cd dest && stat -c "%a %n" priv priv/open priv/closed | tr "\n" " " && cat priv/closed/f'),
+        '700 priv 750 priv/open 550 priv/closed x',
+      );
+    });
+
+    test('pipes in a folder are left out, and never opened', () async {
+      await run('mkdir spool && printf a > spool/a.txt && mkfifo spool/pipe && printf z > spool/z.txt');
+      final browser = await browse();
+      final down = await download(browser, 'spool').timeout(const Duration(seconds: 15));
+      expect((down.state, down.files, down.leftOut), (TransferState.done, 2, 1));
+      await browser.goTo('spool');
+      final pipe = browser.entries.firstWhere((e) => e.name == 'pipe');
+      expect(await browser.openText(pipe).timeout(const Duration(seconds: 5)), isNull);
+      expect(browser.problem, FileProblem.notRegular);
+      expect((await download(browser, 'pipe')).problem, FileProblem.notRegular);
+    });
+
+    test('a full disk says so, and ends the folder there', () async {
+      final folderThere = '/dev/shm/$folder';
+      final free = int.parse(
+        await run(
+          "df -B1 --output=avail /dev/shm 2>/dev/null | tail -1 || df -k /dev/shm | awk 'NR==2 {print \$4 * 1024}'",
+        ),
+      );
+      expect(free, lessThan(1 << 30), reason: 'a small disk to fill');
+      addTearDown(() => run('rm -rf $folderThere'));
+      await run('mkdir $folderThere && head -c ${free - (3 << 20)} /dev/zero > $folderThere/fill');
+      final big = Directory('${local.path}/big')..createSync();
+      for (var i = 0; i < 40; i++) {
+        File('${big.path}/$i.bin').writeAsBytesSync(List.filled(512 * 1024, 7));
+      }
+      final browser = files();
+      await browser.open(folderThere);
+      final going = await upload(browser, big.path);
+      expect((going.state, going.problem), (TransferState.failed, FileProblem.noSpace));
+      expect(going.filesFailed, 0, reason: 'it did not go on to try the rest');
+      expect(await run('ls -A $folderThere/big | grep -c part || true'), '0');
+    });
+
+    test(
+      'disconnecting during an upload does not sign in again, and a failed sign-in later keeps what arrived',
+      () async {
+        var signIns = 0;
+        var reachable = true;
+        final browser = filesOver((_) async {
+          if (!reachable) throw const ConnectException(ConnectProblem.unreachable);
+          signIns++;
+          return signIn();
+        });
+        addTearDown(browser.dispose);
+        await browser.start();
+        await browser.goTo(folder);
+        final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(60 << 20, 5));
+        final chosen = await localChoice([big.path]);
+        final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+        await until(() => going.done > 1 << 20);
+        center.disconnectAll();
+        browser.disconnect();
+        await going.finished;
+        await Future<void>.delayed(const Duration(seconds: 2));
+        expect((signIns, browser.store.connected), (1, false));
+
+        reachable = false;
+        final arrived = going.done;
+        center.resume(going);
+        await going.finished;
+        expect((going.state, going.connectProblem), (TransferState.interrupted, ConnectProblem.unreachable));
+        expect((going.done, going.leftover), (arrived, null));
+
+        reachable = true;
+        center.resume(going);
+        expect((await going.finished).state, TransferState.done);
+        expect(await run('ls -A && wc -c < big.bin'), 'big.bin\n${60 << 20}');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'a file written in place and cut off says that it is only partly replaced, and can be tried again',
+      () async {
+        await run('mkdir closed && head -c 40000000 /dev/zero > closed/big.bin && chmod 555 closed');
+        final browser = await browse('/closed');
+        final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(40000000, 5));
+        final chosen = await localChoice([big.path]);
+        final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+        (await question()).answer(ConflictAnswer.replace);
+        await until(() => going.done > 1 << 20);
+        await center.cancel(going);
+        expect((going.state, going.halfWritten), (TransferState.cancelled, '${browser.path}/big.bin'));
+        expect(going.canRetry, isTrue);
+        center.resume(going);
+        expect((await going.finished).state, TransferState.done);
+        expect(going.halfWritten, isNull);
+        expect(await run(r"tr -d '\005' < closed/big.bin | wc -c"), '0');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test('a file that changes while it is sent is sent again, whole', () async {
+      final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(60 << 20, 1));
+      final browser = await browse();
+      final chosen = await localChoice([big.path]);
+      final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+      await until(() => going.done > 4 << 20);
+      big.writeAsBytesSync(List.filled(60 << 20, 2));
+      expect((await going.finished).state, TransferState.done);
+      expect(await run(r"tr -d '\002' < big.bin | wc -c"), '0');
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('a name in an old character set is explained, and the rest of its folder is deleted', () async {
+      await client.run(
+        "cd ~/$folder && mkdir old && cd old && printf a > \"\$(printf 'caf\\351.txt')\" && printf b > b.txt",
+      );
+      final browser = await browse();
+      final down = await download(browser, 'old');
+      expect((down.state, down.problem, down.filesDone), (TransferState.failed, FileProblem.oldCharacterSet, 1));
+      await browser.delete(browser.entries.single);
+      expect(browser.problem, FileProblem.oldCharacterSet);
+      expect(await run('ls old | wc -l'), '1');
+    });
+
+    test('a folder file by file: a file there with the name of a folder is in the way', () async {
+      await run('mkdir site && printf old > site/css');
+      final site = Directory('${local.path}/site/css')..createSync(recursive: true);
+      File('${site.path}/a.css').writeAsStringSync('new');
+      final going = upload(await browse(), site.parent.path);
+      (await question()).answer(ConflictAnswer.replace);
+      expect(((await going).state, (await going).problem), (TransferState.failed, FileProblem.fileInTheWay));
+      expect(await run('cat site/css'), 'old');
+    });
+
+    test('a large folder is deleted several files at a time, tells how far it is, and can be stopped', () async {
+      await run('mkdir -p many/deep && cd many && seq 3000 | xargs touch && cd deep && seq 1000 | xargs touch');
+      final browser = await browse();
+      final counts = <(int, int)>{};
+      void stopEarly() {
+        if (browser.deleting case final now?) {
+          counts.add((now.done, now.found));
+          if (now.done > 500) now.stop();
+        }
+      }
+
+      browser.addListener(stopEarly);
+      await browser.delete(browser.entries.single);
+      browser.removeListener(stopEarly);
+      expect(browser.problem, isNull);
+      expect(browser.deleting, isNull);
+      expect(counts.last.$2, 4002);
+      expect(int.parse(await run('find many | wc -l')), inExclusiveRange(1000, 3502));
+      await browser.delete(browser.entries.single);
+      expect(browser.entries, isEmpty);
     });
 
     test('in a folder that takes no new files, the file itself is written, shorter or longer', () async {
@@ -458,7 +670,7 @@ void main() {
     test('a copy opened in a program goes back at each save, never over a change on the server', () async {
       await run('printf one > notes.txt && chmod 600 notes.txt');
       final browser = await browse();
-      final copy = await OpenedCopy.open(browser, browser.entries.single, local);
+      final copy = (await OpenedCopy.open(browser, browser.entries.single, local))!;
       expect(await copy.file.readAsString(), 'one');
       await copy.check();
       expect(copy.state, CopyState.watching);
