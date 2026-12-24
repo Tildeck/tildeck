@@ -216,6 +216,7 @@ void main() {
 
       client.close();
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(manager.attemptOf(rule.id), 2, reason: 'a connection that ends soon counts as another attempt');
       await manager.stop(rule.id);
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       expect(asked, hasLength(2));

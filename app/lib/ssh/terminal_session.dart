@@ -14,7 +14,7 @@ import '../mosh/start.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
-import '../terminal/terminal_options.dart' show reconnectDelays;
+import '../terminal/terminal_options.dart' show reconnectDelays, steadyConnection;
 import '../vault/models.dart' show HostTint;
 import '../vault/outside_text.dart';
 import '../vault/vault.dart';
@@ -34,9 +34,7 @@ import 'watched_socket.dart';
 enum SessionState { connecting, connected, closed }
 
 class TerminalSession extends ChangeNotifier {
-  /// [scrollback] is how many lines stay above the screen.
-  /// [openSerial] opens a serial target's port.
-  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort}) {
+  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort, this.now = DateTime.now}) {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
     _recorder = CommandRecorder(terminal, _ran);
@@ -59,6 +57,7 @@ class TerminalSession extends ChangeNotifier {
   String Function(SessionMark mark)? markText;
 
   final SerialOpener openSerial;
+  final DateTime Function() now;
   late final Terminal terminal;
   late final _KeyboardTerminal _keyboard;
 
@@ -159,6 +158,7 @@ class TerminalSession extends ChangeNotifier {
 
   int? reconnectIn;
   Timer? _reconnectTimer;
+  DateTime? _connectedAt;
 
   bool get reconnecting => reconnectIn != null;
 
@@ -231,11 +231,14 @@ class TerminalSession extends ChangeNotifier {
   Future<void> reconnect([ConnectionTarget? next]) async {
     final connector = _connector;
     if (connector == null) return;
-    if (next != null) target = next;
     reconnectAttempt = 0;
+    final portFreed = target.protocol == ConnectionProtocol.serial ? _link?.done : null;
+    if (next != null) target = next;
     _release();
     _close(null);
-    await _connect(connector);
+    final run = _run;
+    await portFreed?.timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (run == _run) await _connect(connector);
   }
 
   Future<void> _connect(SshConnector connector) async {
@@ -292,10 +295,13 @@ class TerminalSession extends ChangeNotifier {
           if (run == _run) notifyListeners();
         });
       };
+      if (link.openedAt != (terminal.viewWidth, terminal.viewHeight)) {
+        link.resize(terminal.viewWidth, terminal.viewHeight, 0, 0);
+      }
 
       state = SessionState.connected;
       wasConnected = true;
-      reconnectAttempt = 0;
+      _connectedAt = now();
       notifyListeners();
       final client = _client;
       if (client != null) {
@@ -317,7 +323,7 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       final shell = _shell;
       final dropped = shell != null
-          ? shell.exitCode == null && shell.exitSignal == null
+          ? client!.isClosed && shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
       _close(dropped ? ConnectProblem.disconnected : null);
     } on ConnectException catch (e) {
@@ -420,12 +426,14 @@ class TerminalSession extends ChangeNotifier {
 
   Future<_Link> _openSsh(int run, SshConnector connector) async {
     final client = await _signIn(run, connector);
+    final (width, height) = (terminal.viewWidth, terminal.viewHeight);
     final shell = _shell = await client.shell(
-      pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
+      pty: SSHPtyConfig(type: target.terminalType, width: width, height: height),
       environment: target.environment.isEmpty ? null : target.environment,
     );
     connectionLog.add(target.label, LogStep.shellOpen);
     return _Link(
+      openedAt: (width, height),
       output: shell.stdout.cast<List<int>>(),
       write: shell.write,
       resize: shell.resizeTerminal,
@@ -460,7 +468,6 @@ class TerminalSession extends ChangeNotifier {
       throw ConnectException(session.incompatible ? ConnectProblem.moshFailed : ConnectProblem.moshBlocked);
     }
     log.add(target.label, LogStep.shellOpen);
-    session.resize(terminal.viewWidth, terminal.viewHeight);
     return _Link(
       output: const Stream.empty(),
       write: session.write,
@@ -492,6 +499,7 @@ class TerminalSession extends ChangeNotifier {
       throw const ConnectException(ConnectProblem.localShellFailed);
     }
     return _Link(
+      openedAt: (terminal.viewWidth, terminal.viewHeight),
       output: pty.output.cast<List<int>>(),
       write: pty.write,
       resize: (width, height, _, _) => pty.resize(height, width),
@@ -637,6 +645,8 @@ class TerminalSession extends ChangeNotifier {
   void _close(ConnectProblem? why) {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
+    if (_connectedAt case final since? when now().difference(since) >= steadyConnection) reconnectAttempt = 0;
+    _connectedAt = null;
     problem = why;
     failedToConnect = !wasOpen && why != null;
     state = SessionState.closed;
@@ -729,8 +739,10 @@ class _Link {
     required this.resize,
     required this.done,
     required this.close,
+    this.openedAt,
   });
 
+  final (int, int)? openedAt;
   final Stream<List<int>> output;
   final void Function(Uint8List data) write;
   final void Function(int width, int height, int pixelWidth, int pixelHeight) resize;

@@ -6,9 +6,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
+import 'package:tildeck/ssh/serial.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/session_marks.dart';
+import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -70,8 +72,57 @@ void main() {
 
     lines.opened.last.drop();
     await tester.pump();
-    expect(session.reconnectAttempt, 1, reason: 'a connection that worked starts the count again');
+    expect(session.reconnectAttempt, 2, reason: 'a connection that ends at once counts as another attempt');
+    await tester.pump(const Duration(seconds: 5));
+    lines.clock = lines.clock.add(steadyConnection);
+    lines.opened.last.drop();
+    await tester.pump();
+    expect(session.reconnectAttempt, 1, reason: 'a connection that lasted starts the count again');
     session.cancelReconnect();
+  });
+
+  testWidgets('a server that ends each connection at once is given up on', (tester) async {
+    final session = await connected(tester);
+    for (var second = 0; second < 300; second++) {
+      lines.opened.last.drop();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(lines.opened, hasLength(1 + reconnectDelays.length));
+    expect((session.state, session.reconnecting), (SessionState.closed, false));
+  });
+
+  testWidgets('reconnecting a serial line waits until its port is free', (tester) async {
+    final events = <String>[];
+    var inUse = false;
+    SerialLine open(String port, int baudRate) {
+      events.add(inUse ? 'refused' : 'opened');
+      if (inUse) throw const ConnectException(ConnectProblem.serialFailed);
+      inUse = true;
+      final done = Completer<void>();
+      return SerialLine(
+        output: const Stream.empty(),
+        write: (_) {},
+        done: done.future,
+        close: () => Timer(const Duration(milliseconds: 50), () {
+          inUse = false;
+          if (!done.isCompleted) done.complete();
+        }),
+      );
+    }
+
+    final session = TerminalSession(serialTarget, openSerial: open)..autoReconnect = false;
+    unawaited(session.start(offlineConnector(), refuseHostKey));
+    await tester.pump();
+    unawaited(session.reconnect());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(events, ['opened', 'opened']);
+    expect(session.state, SessionState.connected);
+
+    unawaited(session.reconnect());
+    session.dispose();
+    await tester.pump(const Duration(seconds: 5));
+    expect(events, hasLength(2), reason: 'closed while it waited');
   });
 
   testWidgets('a program that held the screen leaves an ordinary one behind when the connection drops', (tester) async {

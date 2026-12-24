@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
-import '../terminal/terminal_options.dart' show reconnectDelays;
+import '../terminal/terminal_options.dart' show reconnectDelays, steadyConnection;
 import '../vault/models.dart';
 import 'ssh_connector.dart';
 
@@ -163,12 +163,16 @@ class _Run {
 
   ActiveForward? active;
   Timer? timer;
+  late DateTime openedAt;
   int? retryIn;
   int attempt = 0;
 }
 
 /// while the vault is locked, like open sessions.
 class ForwardManager extends ChangeNotifier {
+  ForwardManager({this.now = DateTime.now});
+
+  final DateTime Function() now;
   final _runs = <String, _Run>{};
   final _problems = <String, (ForwardProblem, ConnectException?)>{};
   var _disposed = false;
@@ -202,7 +206,7 @@ class ForwardManager extends ChangeNotifier {
       if (!_current(run)) return await active.stop();
       run
         ..active = active
-        ..attempt = 0
+        ..openedAt = now()
         ..keepTrying = true;
       _problems.remove(run.rule.id);
       unawaited(client.done.then((_) => _dropped(run), onError: (_) => _dropped(run)));
@@ -220,6 +224,7 @@ class ForwardManager extends ChangeNotifier {
 
   void _dropped(_Run run) {
     if (!_current(run)) return;
+    if (now().difference(run.openedAt) >= steadyConnection) run.attempt = 0;
     run.active?.stop().ignore();
     run.active = null;
     _failed(run, ForwardProblem.connectFailed, const ConnectException(ConnectProblem.disconnected));

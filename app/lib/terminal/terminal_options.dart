@@ -114,3 +114,5 @@ const reconnectDelays = [
   Duration(seconds: 20),
   Duration(seconds: 30),
 ];
+
+const steadyConnection = Duration(seconds: 30);

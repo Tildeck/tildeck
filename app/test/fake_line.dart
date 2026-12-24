@@ -34,7 +34,10 @@ class FakeLines {
     );
   }
 
-  TerminalSession session({ConnectionTarget target = serialTarget}) => TerminalSession(target, openSerial: open);
+  var clock = DateTime.utc(2026);
+
+  TerminalSession session({ConnectionTarget target = serialTarget}) =>
+      TerminalSession(target, openSerial: open, now: () => clock);
 }
 
 class FakeOpenLine {

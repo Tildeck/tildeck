@@ -212,6 +212,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Saved session logs no longer contain leftovers of colour codes.
 - Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
 - A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.
+- Logging out of a server that sends no exit status no longer counts as a dropped connection, and a server that ends every connection at once is given up on instead of being tried for ever.
+- A window or split resized while a terminal opens tells the server its new size.
+- Reconnecting an open serial port waits until the port is free.
 - The arrow keys work in programs that ask for their own form of them.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
