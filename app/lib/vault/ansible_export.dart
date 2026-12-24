@@ -45,7 +45,7 @@ String _line(Vault vault, HostEntry host, String name) {
     'ansible_host=${_value(host.host)}',
     if (address.port != 22) 'ansible_port=${address.port}',
     if (address.username.isNotEmpty) 'ansible_user=${_value(address.username)}',
-    if (jumps.isNotEmpty) "ansible_ssh_common_args='-o ProxyJump=${jumps.join(',')}'",
+    if (jumps.isNotEmpty) 'ansible_ssh_common_args=${_value('-o ProxyJump=${_value(jumps.join(','))}')}',
   ].join(' ');
 }
 
@@ -63,7 +63,7 @@ String _unique(String name, Set<String> taken) {
 }
 
 String _word(String name, {required String or}) {
-  final word = name.trim().replaceAll(RegExp(r'''[\s\[\]:,#;="']+'''), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+  final word = name.trim().replaceAll(RegExp(r'''[\s\[\]:,#;="'\\]+'''), '-').replaceAll(RegExp(r'^-+|-+$'), '');
   return word.isEmpty ? or : word;
 }
 
@@ -72,4 +72,7 @@ String _groupName(String name) {
   return RegExp(r'^\d').hasMatch(word) ? '_$word' : word;
 }
 
-String _value(String text) => text.contains(RegExp(r'''[\s#"']''')) ? "'${text.replaceAll("'", '')}'" : text;
+String _value(String text) =>
+    text.contains(RegExp(r'''[\s#"'\\]''')) ? "'${text.replaceAll("'", _quoteInQuotes)}'" : text;
+
+const _quoteInQuotes = '\'"\'"\'';

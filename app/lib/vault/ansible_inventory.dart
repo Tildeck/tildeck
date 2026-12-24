@@ -56,12 +56,18 @@ class _Inventory {
   final _groups = <String, _Group>{};
   final _hosts = <String, Map<String, String>>{};
   final _unusable = <Unusable>[];
+  final _notFitting = <String>[];
+  final _readBodies = <String, Set<Object>>{};
   final _unreadable = <(String variable, String text, ImportIssue issue), List<String>>{};
 
   _Group _group(String name) => _groups.putIfAbsent(name, _Group.new);
 
   void _addHost(String group, String pattern, Map<String, String> variables) {
     final (names, port) = _hostsAndPort(pattern);
+    if (names == null || _hosts.length + names.where((n) => !_hosts.containsKey(n)).length > _mostHosts) {
+      _notFitting.add(pattern);
+      return;
+    }
     for (final name in names) {
       _group(group).hosts.add(name);
       _hosts.putIfAbsent(name, () => {}).addAll({'ansible_port': ?port, ...variables});
@@ -71,7 +77,7 @@ class _Inventory {
   void readYaml(Map<String, Object?> groups) {
     void read(String name, Object? body) {
       final group = _group(name);
-      if (body is! Map) return;
+      if (body is! Map || !_readBodies.putIfAbsent(name, Set.identity).add(body)) return;
       for (final MapEntry(:key, :value) in _entries(body['hosts'])) {
         _addHost(name, key, _variables(value));
       }
@@ -128,6 +134,7 @@ class _Inventory {
     hosts: [for (final name in _hosts.keys) ?_host(name)],
     unusable: [
       ..._unusable,
+      if (_notFitting.isNotEmpty) (name: _shortened(_notFitting), issue: ImportIssue.ansibleRange),
       for (final MapEntry(key: (variable, _, issue), value: hosts) in _unreadable.entries)
         (name: '$variable: ${_shortened(hosts)}', issue: issue),
     ],
@@ -214,37 +221,42 @@ class _Inventory {
   }
 }
 
-(List<String>, String?) _hostsAndPort(String pattern) {
+(List<String>?, String?) _hostsAndPort(String pattern) {
   final ipv6 = RegExp(r'^\[([0-9a-fA-F:.]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*)\](?::(\d+))?$').firstMatch(pattern);
   if (ipv6 != null && pattern.contains(RegExp(r'::|(?::[0-9a-fA-F]+){3}'))) return ([ipv6[1]!], ipv6[2]);
   final withPort = RegExp(r'^([^:\[\]]*(?:\[[^\]]*\][^:\[\]]*)*):(\d+)$').firstMatch(pattern);
-  return (_expanded(withPort?[1] ?? pattern), withPort?[2]);
+  return (_expanded(withPort?[1] ?? pattern, most: _mostHosts), withPort?[2]);
 }
 
-const _mostHostsInRange = 5000;
+const _mostHosts = 5000;
 
-List<String> _expanded(String pattern) {
+List<String>? _expanded(String pattern, {required int most}) {
   final range = RegExp(r'^(.*?)\[(\w+):(\w+)(?::(\d+))?\](.*)$').firstMatch(pattern);
   if (range == null) return [pattern];
   final first = range[2]!, last = range[3]!;
   final step = int.tryParse(range[4] ?? '') ?? 1;
   final from = int.tryParse(first), to = int.tryParse(last);
-  final List<String> values;
+  final List<String>? values;
   if (from != null && to != null) {
     final width = first.startsWith('0') ? first.length : 0;
-    values = [
-      for (var n = from; step > 0 && n <= to && n - from < _mostHostsInRange; n += step) '$n'.padLeft(width, '0'),
-    ];
+    values = _counted(from, to, step, most: most)?.map((n) => '$n'.padLeft(width, '0')).toList();
   } else if (first.length == 1 && last.length == 1) {
-    values = [for (var n = first.codeUnitAt(0); step > 0 && n <= last.codeUnitAt(0); n += step) String.fromCharCode(n)];
+    values = _counted(first.codeUnitAt(0), last.codeUnitAt(0), step, most: most)?.map(String.fromCharCode).toList();
   } else {
     return [pattern];
   }
-  final rest = _expanded(range[5]!);
+  if (values == null) return null;
+  final rest = _expanded(range[5]!, most: most ~/ values.length);
+  if (rest == null) return null;
   return [
     for (final value in values)
       for (final end in rest) '${range[1]}$value$end',
   ];
+}
+
+List<int>? _counted(int from, int to, int step, {required int most}) {
+  if (step < 1 || from > to || (to - from) ~/ step >= most) return null;
+  return [for (var n = from; n <= to; n += step) n];
 }
 
 List<String> _jumpsIn(String arguments) {
@@ -277,11 +289,16 @@ List<String> _words(String line) {
     if (quote != null) {
       if (ch == quote) {
         quote = null;
+      } else if (ch == r'\' && quote == '"' && i + 1 < line.length && r'\"'.contains(line[i + 1])) {
+        word.write(line[++i]);
       } else {
         word.write(ch);
       }
     } else if (ch == '"' || ch == "'") {
       quote = ch;
+      started = true;
+    } else if (ch == r'\' && i + 1 < line.length) {
+      word.write(line[++i]);
       started = true;
     } else if (ch == '#' && !started) {
       break;

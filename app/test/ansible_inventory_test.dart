@@ -122,6 +122,49 @@ void main() {
     ]);
   });
 
+  test('a range that is too large, or the wrong way round, is named and brings nothing', () async {
+    final found = await read('hosts', '[web]\nweb[1:6000].x\nr[1:5000]h[1:2000]\nup[5:1]\nok[0:9990:10]\n');
+    expect(found.hosts, hasLength(1000));
+    expect(found.hosts.last.alias, 'ok9990');
+    expect(found.unusable, [(name: 'web[1:6000].x, r[1:5000]h[1:2000], up[5:1]', issue: ImportIssue.ansibleRange)]);
+  });
+
+  test('a file brings at most as many hosts as one range, and names what did not fit', () async {
+    final found = await read('hosts', '[a]\nx[1:3000]\n[b]\nx[1:3000]\ny[1:3000]\nlast\n');
+    expect(found.hosts, hasLength(3001));
+    expect(found.unusable, [(name: 'y[1:3000]', issue: ImportIssue.ansibleRange)]);
+  });
+
+  test('a YAML file whose groups repeat each other is read once', () async {
+    const levels = 40;
+    final text = StringBuffer('all:\n  children:\n    g0: &g0\n      hosts:\n        h:\n');
+    for (var i = 1; i <= levels; i++) {
+      text.write('    g$i: &g$i\n      children:\n        a$i: *g${i - 1}\n        b$i: *g${i - 1}\n');
+    }
+    final watch = Stopwatch()..start();
+    final found = await read('hosts.yml', '$text');
+    expect(found.hosts.single.alias, 'h');
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('a backslash is read as Ansible reads it, and leaves so that Ansible reads it back', () async {
+    final found = await read('hosts', r"""
+[win]
+a ansible_user=CORP\\admin
+b ansible_user='CORP\admin'
+c ansible_user="CORP\\admin"
+""");
+    expect(found.hosts.map((h) => h.user), everyElement(r'CORP\admin'));
+    final vault = await newVault([
+      const HostEntry(id: 'j', name: 'gate', host: '203.0.113.1', username: r'CORP\gate'),
+      const HostEntry(id: 'w', name: 'web', host: '10.0.0.5', username: r"CORP\o'neil", jumpHostId: 'j'),
+    ]);
+    final text = hostsToAnsibleInventory(vault);
+    expect(text, contains(r"gate ansible_host=203.0.113.1 ansible_user='CORP\gate'"));
+    final web = byName(await read('tildeck-hosts.ini', text))['web']!;
+    expect((web.user, web.jumps.single), (r"CORP\o'neil", r'CORP\gate@203.0.113.1'));
+  });
+
   test('a file that is encrypted as a whole says so', () async {
     final found = await read('hosts.yml', '\$ANSIBLE_VAULT;1.1;AES256\n3438\n');
     expect(found.unusable.single.issue, ImportIssue.ansibleVault);

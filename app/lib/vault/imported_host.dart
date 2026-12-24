@@ -56,6 +56,7 @@ enum ImportIssue {
   ansibleVault,
   ansibleTemplate,
   ansibleConnection,
+  ansibleRange,
 }
 
 typedef Unusable = ({String name, ImportIssue issue});
