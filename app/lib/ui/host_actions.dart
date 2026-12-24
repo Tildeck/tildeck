@@ -86,10 +86,11 @@ Future<void> _change(
   HostEntry Function(HostEntry host) edit,
   String Function(AppLocalizations t, int count) message,
 ) async {
-  if (hosts.isEmpty) return;
+  final latest = latestOf(vault, hosts);
+  if (latest.isEmpty) return;
   final show = undoOf(context);
-  final text = message(AppLocalizations.of(context), hosts.length);
-  show(text, await changeForNow(vault, entries: hosts.map(edit)));
+  final text = message(AppLocalizations.of(context), latest.length);
+  show(text, await changeForNow(vault, entries: latest.map(edit)));
 }
 
 Future<void> moveHosts(BuildContext context, Vault vault, List<HostEntry> hosts, String group) => _change(
@@ -246,7 +247,7 @@ Future<bool> deleteHosts(BuildContext context, Vault vault, List<HostEntry> host
   if (!await confirmDeletingUsed(context, vault, ids, name: name, consequence: t.deleteUsedConnection)) return false;
   if (!context.mounted) return false;
   final show = undoOf(context);
-  final takeBack = await changeForNow(vault, deleting: hosts);
+  final takeBack = await changeForNow(vault, deleting: latestOf(vault, hosts));
   show(hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), takeBack);
   return true;
 }

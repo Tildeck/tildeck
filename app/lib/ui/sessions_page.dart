@@ -703,21 +703,27 @@ class _SessionsPageState extends State<SessionsPage> {
     ConnectionTarget? opened,
   }) {
     ConnectException? refusal;
+    ConnectionTarget? refusedAsSaved;
+    bool wasRefused(ConnectionTarget saved) => switch (refusedAsSaved) {
+      final refused? => saved.reachesSameServer(refused) && saved.signsInLike(refused),
+      null => false,
+    };
     return (opening, {required attended}) async {
-      final bound = opened;
-      final saved = await latest(asks: bound == null);
-      final target = bound == null || (saved?.reachesSameServer(bound) ?? false)
+      final saved = await latest(asks: opened == null);
+      final base = opened ?? saved;
+      if (base == null) throw const FileProblemException(FileProblem.disconnected);
+      final target = saved != null && saved.reachesSameServer(base) && !wasRefused(saved)
           ? saved
           : refusal != null && attended && mounted && widget.vault.isUnlocked
           ? await signInAgain(
               context,
               widget.vault,
-              bound,
+              base,
               problem: refusal!.problem,
               via: refusal!.via,
-              sameUser: true,
+              sameUser: opened != null,
             )
-          : bound;
+          : base;
       if (target == null) throw const FileProblemException(FileProblem.disconnected);
       refusal = null;
       try {
@@ -725,7 +731,10 @@ class _SessionsPageState extends State<SessionsPage> {
         opened = target;
         return client;
       } on ConnectException catch (e) {
-        if (signInProblems.contains(e.problem) && target.hop(e.via) != null) refusal = e;
+        if (signInProblems.contains(e.problem) && target.hop(e.via) != null) {
+          refusal = e;
+          if (target == saved) refusedAsSaved = target;
+        }
         rethrow;
       }
     };

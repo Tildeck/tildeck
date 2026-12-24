@@ -114,34 +114,39 @@ void main() {
     expect(center.unfinishedHere, [phone.keeps.single]);
   });
 
-  test('a file that can only be written in place is asked about once, also after a failure and a new try', () async {
-    phone.renames = false;
-    server.readsWaitFor = Completer();
-    phone.add('root', 'big.bin', text: 'old');
-    final transfer = center
-        .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
-        .single;
-    while (transfer.question == null) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    transfer.question!.answer(ConflictAnswer.replace);
-    while (transfer.halfWritten == null) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    final cancelled = center.cancel(transfer);
-    server.readsWaitFor!.complete();
-    server.readsWaitFor = null;
-    await cancelled;
-    expect((transfer.state, transfer.canRetry), (TransferState.cancelled, true));
-    phone.contents[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = [1, 2, 3, 4, 5];
-    center.resume(transfer);
-    while (transfer.active && transfer.question == null) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    expect(transfer.question, isNull);
-    expect(transfer.state, TransferState.done);
-    expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
-  });
+  test(
+    'a file that can only be written in place is asked about again on a new try, since another app may have written it',
+    () async {
+      phone.renames = false;
+      server.readsWaitFor = Completer();
+      phone.add('root', 'big.bin', text: 'old');
+      final transfer = center
+          .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
+          .single;
+      while (transfer.question == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      transfer.question!.answer(ConflictAnswer.replace);
+      while (transfer.halfWritten == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final cancelled = center.cancel(transfer);
+      server.readsWaitFor!.complete();
+      server.readsWaitFor = null;
+      await cancelled;
+      expect((transfer.state, transfer.canRetry), (TransferState.cancelled, true));
+      phone.contents[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = [1, 2, 3, 4, 5];
+      center.resume(transfer);
+      while (transfer.active && transfer.question == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(transfer.question!.existing!.size, 5);
+      transfer.question!.answer(ConflictAnswer.replace);
+      await transfer.finished;
+      expect(transfer.state, TransferState.done);
+      expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+    },
+  );
 
   test('a question cut off at the end is not asked again when the file is out of the way', () async {
     final transfer = await replacingWhile((old) => phone.modified[old] = 2000);

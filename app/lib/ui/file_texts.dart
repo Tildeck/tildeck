@@ -78,7 +78,11 @@ TextAlign startOf(BuildContext context) =>
     Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
 
 Future<String?> problemWithResult(AppLocalizations t, Transfer transfer, Future<bool> Function() use) async {
-  final isThere = await transfer.to.info(transfer.result!).then((entry) => entry != null, onError: (_) => false);
-  if (!isThere) return t.transferResultGone(transfer.name);
-  return await use() ? null : t.noProgramOpens(transfer.name);
+  try {
+    if (await transfer.to.info(transfer.result!) == null) return t.transferResultGone(transfer.name);
+    return await use() ? null : t.noProgramOpens(transfer.name);
+  } catch (e) {
+    final problem = problemOf(e);
+    return problem == FileProblem.notFound ? t.transferResultGone(transfer.name) : fileProblemText(t, problem);
+  }
 }

@@ -12,9 +12,10 @@ List<String> snippetFolderNames(Vault vault) => {
 }.where((name) => name.isNotEmpty).toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
 Future<void> moveSnippets(Vault vault, Iterable<SnippetEntry> snippets, String folder) async {
-  for (final snippet in snippets.toList()) {
-    if (snippet.folder != folder) await vault.put(snippet.copyWith(folder: folder));
-  }
+  await vault.putAll([
+    for (final snippet in latestOf(vault, snippets))
+      if (snippet.folder != folder) snippet.copyWith(folder: folder),
+  ]);
 }
 
 Future<void> addSnippetFolder(BuildContext context, Vault vault) async {

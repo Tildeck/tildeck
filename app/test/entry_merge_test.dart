@@ -166,18 +166,11 @@ void main() {
     test('what a newer version saved without a value does not make another entry of it', () {
       HostEntry saved(Map<String, Object?> newer) =>
           VaultEntry.fromJson('id-web', HostEntry.recordType, {...web().dataJson(), ...newer}) as HostEntry;
-      final unset = saved({'new_option': null, 'new_switch': false, 'new_list': <String>[], 'new_text': ''});
+      final unset = saved({'new_option': null});
       expect(merged([unset], [web()]).add, isEmpty);
       expect(merged([web()], [unset]).add, isEmpty);
-      expect(
-        merged(
-          [
-            saved({'new_switch': true}),
-          ],
-          [unset],
-        ).add,
-        hasLength(1),
-      );
+      final switchedOff = saved({'new_switch': false});
+      expect(merged([switchedOff], [web()]).add.single.newerFields, {'new_switch': false});
     });
 
     test('nothing is added when nothing differs, however the entries refer to each other', () {
@@ -261,6 +254,7 @@ void main() {
 
     for (final (whose, mine, theirs) in [
       ('of this vault', fromANewerVersion('newer', true), plain),
+      ('of this vault, that is switched off', fromANewerVersion('newer', false), plain),
       ('of the account', plain, fromANewerVersion('newer', true)),
     ]) {
       test('is brought beside it when only a newer version knows the details $whose', () {
@@ -270,16 +264,6 @@ void main() {
         expect(merge.add.whereType<HostEntry>().single.group, 'Production (2)');
       });
     }
-
-    test('is the same one when a newer version saved its details empty', () {
-      final merge = mergeEntries(
-        mine: [fromANewerVersion('newer', false), host],
-        theirs: [plain],
-        taken: {plain.id},
-        newId: () => 'new',
-      );
-      expect((merge.add.single as HostEntry).group, 'Production');
-    });
 
     test('is brought beside it when only the hosts of the account make the group', () {
       final merge = mergeEntries(

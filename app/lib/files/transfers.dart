@@ -222,6 +222,7 @@ class TransferCenter extends ChangeNotifier {
   List<Transfer> get running => transfers.where((t) => t.state == TransferState.running).toList();
   Transfer? get waitingForAnswer => transfers.where((t) => t.question != null).firstOrNull;
   final _undeleted = <String>{};
+  final _commits = <(FileStore?, String), Future<void>>{};
   Set<String> get unfinishedHere => {
     ..._undeleted,
     for (final transfer in transfers) ...transfer.to.undeleted,
@@ -631,13 +632,13 @@ class TransferCenter extends ChangeNotifier {
     }
   }
 
-  Future<ConflictAnswer> _ask(Transfer t, Conflict conflict) {
+  Future<ConflictAnswer> _ask(Transfer t, Conflict conflict, {bool replaceAgain = true}) {
     final stop = t._stop;
     return _unlessStopped(
       stop,
       t._batch.oneAtATime(() async {
         final known = t._batch.known(conflict);
-        if (known != null) return known;
+        if (known != null && (replaceAgain || known != ConflictAnswer.replace)) return known;
         if (stop.asked) throw const _Stopped();
         t.question = conflict;
         _tell();
@@ -693,12 +694,24 @@ class TransferCenter extends ChangeNotifier {
       } on FileProblemException catch (e) {
         if (e.problem != FileProblem.exists) rethrow;
       }
-      if (!await _settle(t, job)) return null;
+      if (!await _settle(t, job, replaceAgain: false)) return null;
       job.draft = job.draft?.goingTo(job.target, replaces: job.existing);
     }
   }
 
-  Future<bool> _settle(Transfer t, _Job job) async {
+  Future<String> _commit(Transfer t, _Job job) {
+    final target = (t.to.isLocal ? null : t.to, job.target.toLowerCase());
+    final commit = (_commits[target] ?? Future.value()).then(
+      (_) => t.to.commit(job.draft!, job.offset, replace: job.replace),
+    );
+    final ended = _commits[target] = commit.then((_) {}, onError: (_) {});
+    ended.whenComplete(() {
+      if (_commits[target] == ended) _commits.remove(target);
+    }).ignore();
+    return commit;
+  }
+
+  Future<bool> _settle(Transfer t, _Job job, {bool replaceAgain = true}) async {
     final to = t.to;
     job
       ..replace = false
@@ -716,6 +729,7 @@ class TransferCenter extends ChangeNotifier {
           incoming: job.source,
           existing: existing,
         ),
+        replaceAgain: replaceAgain,
       );
       switch (answer) {
         case ConflictAnswer.skip:
@@ -756,8 +770,6 @@ class TransferCenter extends ChangeNotifier {
         ..offset = max(sure, 0);
     } else {
       job.offset = 0;
-      final holdsOurOwnPart = job.writing;
-      if (holdsOurOwnPart) job.existing = await to.info(job.target);
       draft = job.draft = await _unlessTaken(
         t,
         job,
@@ -776,7 +788,7 @@ class TransferCenter extends ChangeNotifier {
       await _write(t, job, draft);
     }
     _checkStopped(t);
-    final result = await _unlessTaken(t, job, () => to.commit(job.draft!, job.offset, replace: job.replace));
+    final result = await _unlessTaken(t, job, () => _commit(t, job));
     if (result == null) return _discard(t, job);
     job.done = true;
     if (!t.entry.isDirectory) t.result = result;

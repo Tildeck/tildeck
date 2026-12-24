@@ -141,7 +141,9 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       {...data}..removeWhere((key, _) => filledInByTheApp.contains(key));
 
   bool get _isInUse =>
-      !EntryUsers.of(vault, {entryId}).isEmpty || vault.cloudLinks.any((link) => link.groupId == entryId);
+      !EntryUsers.of(vault, {entryId}).isEmpty ||
+      vault.workspaces.any((workspace) => workspace.hostIds.contains(entryId)) ||
+      vault.cloudLinks.any((link) => link.groupId == entryId);
 
   VaultEntry _withLatest(Map<String, Object?> changes) => switch (vault.entry<E>(entryId)) {
     null => draft,

@@ -172,7 +172,7 @@ String? _place(VaultEntry entry) => switch (entry) {
 };
 
 String _content(VaultEntry entry, [String Function(String id)? idThere]) {
-  final data = {...entry.newerValues, ...entry.dataJson()};
+  final data = {...entry.newerFields, ...entry.dataJson()};
   switch (entry) {
     case HostEntry():
       data.remove('created_at');

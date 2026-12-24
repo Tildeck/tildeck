@@ -19,16 +19,6 @@ sealed class VaultEntry {
 
   Map<String, Object?> get newerFields => _newerFields[this] ?? const {};
 
-  Map<String, Object?> get newerValues => {
-    for (final MapEntry(:key, :value) in newerFields.entries)
-      if (!_isUnset(value)) key: value,
-  };
-
-  static bool _isUnset(Object? value) => switch (value) {
-    null || false || '' || List(isEmpty: true) || Map(isEmpty: true) => true,
-    _ => false,
-  };
-
   VaultEntry changedBy(Map<String, Object?> changes) => fromJson(id, type, {...newerFields, ...dataJson(), ...changes});
 
   static const currentSchema = 1;
@@ -49,7 +39,7 @@ sealed class VaultEntry {
     final known = dataJson();
     final newer = {
       for (final MapEntry(:key, :value) in data.entries)
-        if (!known.containsKey(key)) key: value,
+        if (value != null && !known.containsKey(key)) key: value,
     };
     if (newer.isNotEmpty) _newerFields[this] = newer;
   }
@@ -692,7 +682,7 @@ class GroupEntry extends VaultEntry {
       identityId != null ||
       terminalTheme != null;
 
-  bool get isOnlyAName => !hasSettings && newerValues.isEmpty;
+  bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
   GroupEntry renamed(String name) => changedBy({'name': name}) as GroupEntry;
 

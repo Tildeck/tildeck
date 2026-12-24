@@ -60,10 +60,10 @@ class UnfinishedDownloads {
   Future<void> _write() async {
     final now = {..._kept, ..._center.unfinishedHere};
     if (setEquals(now, _written)) return;
-    _written = now;
     final file = await resolveFile();
     await file.parent.create(recursive: true);
     await file.writeAsString(jsonEncode(now.toList()));
+    _written = now;
   }
 
   void dispose() {

@@ -184,7 +184,10 @@ class CloudGroupLine extends StatelessWidget {
     final message = AppLocalizations.of(context).cloudHostsKept(decision.hosts.length);
     show(
       message,
-      await changeForNow(vault, entries: [for (final host in decision.hosts) host.copyWith(cloud: () => null)]),
+      await changeForNow(
+        vault,
+        entries: [for (final host in latestOf(vault, decision.hosts)) host.copyWith(cloud: () => null)],
+      ),
     );
   }
 }

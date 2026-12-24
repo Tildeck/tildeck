@@ -10,13 +10,25 @@ import 'file_dialogs.dart';
 import 'file_texts.dart';
 import 'terminal_panel.dart' show connectProblemText;
 
-Future<void> _answer(BuildContext context, Transfer transfer) async {
+Future<void> _answer(BuildContext context, TransferCenter center, Transfer transfer) async {
   final question = transfer.question;
   if (question == null) return;
+  final navigator = Navigator.of(context, rootNavigator: true);
+  var open = true;
+  void closeWithQuestion() {
+    if (open && transfer.question != question && !question.answered) {
+      open = false;
+      navigator.pop();
+    }
+  }
+
+  center.addListener(closeWithQuestion);
   await showDialog<void>(
     context: context,
     builder: (_) => ConflictDialog(conflict: question, place: _place(context, transfer)),
   );
+  open = false;
+  center.removeListener(closeWithQuestion);
 }
 
 String _place(BuildContext context, Transfer transfer) =>
@@ -67,19 +79,7 @@ class _ConflictAskerState extends State<ConflictAsker> {
     if (!mounted || question == null || question == _asked) return;
     if (!Visibility.of(context) || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     _asked = question;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    var open = true;
-    void closeWithQuestion() {
-      if (open && transfer!.question != question && !question.answered) {
-        open = false;
-        navigator.pop();
-      }
-    }
-
-    widget.center.addListener(closeWithQuestion);
-    await _answer(context, transfer!);
-    open = false;
-    widget.center.removeListener(closeWithQuestion);
+    await _answer(context, widget.center, transfer!);
     _look();
   }
 
@@ -183,7 +183,7 @@ class _TransferRow extends StatelessWidget {
           if (tr.question != null)
             FilledButton.tonal(
               key: ValueKey('answerTransfer-${tr.name}'),
-              onPressed: () => _answer(context, tr),
+              onPressed: () => _answer(context, center, tr),
               child: Text(t.transferAnswer),
             ),
           if (tr.canPause && tr.question == null)

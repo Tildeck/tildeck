@@ -168,6 +168,16 @@ class ConnectionTarget {
   bool reachesSameServer(ConnectionTarget other) =>
       username == other.username && listEquals([..._route], [...other._route]);
 
+  bool signsInLike(ConnectionTarget other) =>
+      password == other.password &&
+      privateKey == other.privateKey &&
+      passphrase == other.passphrase &&
+      certificate == other.certificate &&
+      switch ((jump, other.jump)) {
+        (final mine?, final theirs?) => mine.signsInLike(theirs),
+        (final mine, final theirs) => mine == theirs,
+      };
+
   ConnectionTarget? hop(String? via) => via == null || via == label ? this : jump?.hop(via);
 
   ConnectionTarget signingInWith(LoginDetails login, {String? via}) => via == null || via == label

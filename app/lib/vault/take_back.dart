@@ -7,6 +7,10 @@ typedef TakeBack = Future<void> Function();
 
 bool sameData(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
+List<E> latestOf<E extends VaultEntry>(Vault vault, Iterable<E> entries) => [
+  for (final entry in entries) ?vault.entry<E>(entry.id),
+];
+
 Future<TakeBack> changeForNow(
   Vault vault, {
   Iterable<VaultEntry> entries = const [],

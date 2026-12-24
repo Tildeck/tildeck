@@ -83,7 +83,8 @@ class _SignInFormState extends State<_SignInForm> {
   var _save = false;
   String? _usernameError;
 
-  IdentityEntry? get _identity => _how == _How.identity ? _vault.entry<IdentityEntry>(_identityId) : null;
+  IdentityEntry? get _identity =>
+      _how == _How.identity ? _identities.where((identity) => identity.id == _identityId).firstOrNull : null;
   bool get _asksPassword =>
       _asksHow && (_how == _How.password || (_identity?.auth == HostAuth.password && _identity?.password == null));
 
