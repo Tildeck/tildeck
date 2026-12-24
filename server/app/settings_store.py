@@ -10,6 +10,7 @@ not even when it comes from the environment: callers see only its state.
 import logging
 import os
 from dataclasses import dataclass
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from sqlalchemy import select
@@ -82,6 +83,34 @@ REGISTRY: dict[str, SettingSpec] = {
             default="30",
             description="Account requests allowed per client address in 15 minutes",
         ),
+        SettingSpec(
+            key="account_deletion_days",
+            env_var="ACCOUNT_DELETION_DAYS",
+            default="7",
+            description="Days before the data of an account its owner deleted is erased; 0 erases it at once",
+        ),
+        SettingSpec(
+            key="require_totp",
+            env_var="REQUIRE_TOTP",
+            default="off",
+            kind="choice",
+            choices=("off", "on"),
+            description="Whether every account must use two-factor sign-in",
+        ),
+        SettingSpec(
+            key="require_totp_grace_days",
+            env_var="REQUIRE_TOTP_GRACE_DAYS",
+            default="7",
+            description="Days devices already signed in keep syncing after two-factor sign-in becomes required",
+        ),
+        SettingSpec(
+            key="update_check",
+            env_var="UPDATE_CHECK",
+            default="off",
+            kind="choice",
+            choices=("off", "on"),
+            description="Whether the server asks GitHub if a newer release exists",
+        ),
     )
 }
 
@@ -123,6 +152,14 @@ def _validate_positive_int(key: str, value: str) -> None:
         raise InvalidSettingValue(key)
 
 
+MAX_GRACE_DAYS = 365
+
+
+def _validate_grace_days(key: str, value: str) -> None:
+    if not value.isascii() or not value.isdigit() or int(value) > MAX_GRACE_DAYS:
+        raise InvalidSettingValue(key)
+
+
 def _validate_idle_days(key: str, value: str) -> None:
     _validate_positive_int(key, value)
     if int(value) > MAX_IDLE_DAYS:
@@ -134,6 +171,8 @@ VALIDATORS = {
     "smtp_port": _validate_port,
     "smtp_from": _validate_email,
     "device_idle_days": _validate_idle_days,
+    "account_deletion_days": _validate_grace_days,
+    "require_totp_grace_days": _validate_grace_days,
     "signin_limit_per_account": _validate_positive_int,
     "signin_limit_per_address": _validate_positive_int,
 }
@@ -144,6 +183,28 @@ def _spec(key: str) -> SettingSpec:
         return REGISTRY[key]
     except KeyError:
         raise UnknownSetting(key) from None
+
+
+def _validate(spec: SettingSpec, value: str) -> None:
+    if spec.choices is not None and value not in spec.choices:
+        raise InvalidSettingValue(spec.key)
+    validator = VALIDATORS.get(spec.key)
+    if validator is not None and value:
+        validator(spec.key, value)
+
+
+def invalid_environment() -> list[str]:
+    """The environment variables that set a managed setting to a value it does not accept."""
+    invalid = []
+    for spec in REGISTRY.values():
+        value = env_value(spec)
+        if value is None:
+            continue
+        try:
+            _validate(spec, value)
+        except InvalidSettingValue:
+            invalid.append(spec.env_var)
+    return invalid
 
 
 def env_value(spec: SettingSpec) -> str | None:
@@ -166,17 +227,18 @@ async def get_value(session: AsyncSession, key: str) -> str | None:
     return spec.default
 
 
+async def get_days(session: AsyncSession, key: str) -> timedelta:
+    value = await get_value(session, key)
+    return timedelta(days=int(value or REGISTRY[key].default))
+
+
 async def set_value(session: AsyncSession, key: str, value: str, *, actor: str, source: str = "user") -> None:
     """Store a value and log the change. Raises SettingLocked when the
     environment owns the field."""
     spec = _spec(key)
     if env_value(spec) is not None:
         raise SettingLocked(key)
-    if spec.choices is not None and value not in spec.choices:
-        raise InvalidSettingValue(key)
-    validate = VALIDATORS.get(key)
-    if validate is not None and value:
-        validate(key, value)
+    _validate(spec, value)
     row = await session.get(Setting, key)
     if row is None:
         old_plain = None

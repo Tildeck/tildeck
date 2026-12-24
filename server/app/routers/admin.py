@@ -12,15 +12,18 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, audit, clock, settings_store
-from app.accounts import RateLimiter
+from app import accounts, admins, audit, clock, deletion, mailer, release_check, settings_store, totp_policy
+from app.accounts import RateLimiter, client_address
+from app.config import get_app_version
 from app.db import get_db
 from app.models import Account, Admin, AdminSession, AuditEntry, Device, Invite, Record
 from app.protocol import ApiError, ErrorCode
-from app.routers.account import mail_account, revoke_device, send_invite
+from app.release_check import ReleaseState
+from app.routers.account import mail_account, revoke_device
+from app.routers.account_changes import address_taken, set_address
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
@@ -34,12 +37,8 @@ USERNAME_PATTERN = r"^[A-Za-z0-9._@-]{3,100}$"
 MIN_PASSWORD = 12
 
 
-def _address(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
 def _limit_address(request: Request) -> None:
-    if not limiter.take(f"addr:{_address(request)}", ADDRESS_LIMIT):
+    if not limiter.take(f"addr:{client_address(request)}", ADDRESS_LIMIT):
         raise ApiError(429, ErrorCode.rate_limited)
 
 
@@ -251,6 +250,7 @@ class UserRow(BaseModel):
     email: str
     email_verified: bool
     disabled: bool
+    erase_at: datetime | None
     created_at: datetime
     last_seen_at: datetime | None
     devices: int
@@ -278,7 +278,7 @@ async def _user_rows(session: AsyncSession, account_id: str | None = None) -> li
         select(
             Record.account_id,
             func.count().filter(Record.deleted.is_(False)).label("records"),
-            func.coalesce(func.sum(func.length(Record.ct)), 0).label("storage"),
+            func.coalesce(func.sum(func.octet_length(Record.ct)), 0).label("storage"),
         )
         .group_by(Record.account_id)
         .subquery()
@@ -297,6 +297,7 @@ async def _user_rows(session: AsyncSession, account_id: str | None = None) -> li
             email=account.email,
             email_verified=account.email_verified_at is not None,
             disabled=account.disabled_at is not None,
+            erase_at=account.erase_at,
             created_at=account.created_at,
             last_seen_at=last_seen,
             devices=device_count or 0,
@@ -404,22 +405,63 @@ async def disable_user_totp(
 
 @router.delete("/users/{account_id}", status_code=204)
 async def delete_user(
-    account_id: str, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+    account_id: str, request: Request, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
 ) -> Response:
     """Deletes the account with its devices and records. The vaults on the
     user's devices stay, locked with the master password."""
     account = await _account(session, account_id, delete=True)
-    audit.record(
+    await deletion.erase(
         session,
+        request.app.state.mailer,
+        account,
         actor=caller.name,
         source="admin",
-        action="account_deleted",
-        entity="account",
-        entity_id=account.id,
-        old_value=account.email,
+        tell_owner=deletion.is_scheduled(account),
     )
-    await session.execute(delete(Account).where(Account.id == account.id))
-    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/users/{account_id}/restore", status_code=204)
+async def restore_user(
+    account_id: str, request: Request, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+) -> Response:
+    """Takes back the deletion the owner asked for, during its grace period."""
+    account = await _account(session, account_id, lock=True)
+    if deletion.is_scheduled(account):
+        deletion.restore(session, account, actor=caller.name, source="admin")
+        await session.commit()
+        await mail_account(request, session, account, "account_restored")
+    return Response(status_code=204)
+
+
+class AddressChange(BaseModel):
+    email: str = Field(max_length=320)
+
+
+@router.put("/users/{account_id}/email", status_code=204)
+async def change_user_email(
+    account_id: str,
+    body: AddressChange,
+    request: Request,
+    caller: Caller = Depends(current_admin),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    """Changes the address an account signs in with. The administrator
+    vouches for it, so it counts as confirmed; both addresses are told."""
+    email = accounts.normalize_email(body.email)
+    if not accounts.is_email(email):
+        raise ApiError(422, ErrorCode.invalid_email)
+    account = await _account(session, account_id, delete=True)
+    old, locale = account.email, account.locale
+    if email == old:
+        return Response(status_code=204)
+    if await address_taken(session, email):
+        raise ApiError(409, ErrorCode.email_taken)
+    await set_address(session, account, email, actor=caller.name, source="admin")
+    for address in (old, email):
+        await mailer.notify(
+            request.app.state.mailer, session, to=address, locale=locale, kind="email_changed", email=email
+        )
     return Response(status_code=204)
 
 
@@ -484,8 +526,39 @@ async def change_settings(
             await session.rollback()
             status, code = refusals[type(e)]
             return JSONResponse({"error": code.value, "key": key}, status_code=status)
+    await totp_policy.note_when_required(session)
     await session.commit()
     return Response(status_code=204)
+
+
+# --- Health ------------------------------------------------------------------
+
+
+class ServerHealth(BaseModel):
+    email_missing: list[str]
+    public_url: str | None
+    public_url_https: bool
+    version: str
+    release: ReleaseState
+
+
+@router.get("/health", response_model=ServerHealth)
+async def server_health(
+    caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+) -> ServerHealth:
+    """What an operator should look at: email, the public address, and, when
+    the update check is on, whether a newer release exists."""
+    public_url = await settings_store.get_value(session, "public_url") or None
+    asks = await settings_store.get_value(session, "update_check") == "on"
+    email_missing = await mailer.missing_settings(session)
+    await session.commit()
+    return ServerHealth(
+        email_missing=email_missing,
+        public_url=public_url,
+        public_url_https=public_url is not None and public_url.lower().startswith("https://"),
+        version=get_app_version(),
+        release=await release_check.releases.state() if asks else ReleaseState(state="off"),
+    )
 
 
 # --- Invitations -------------------------------------------------------------
@@ -558,7 +631,9 @@ async def create_invite(
         new_value=email,
     )
     await session.commit()
-    emailed = await send_invite(request, session, email, code, body.locale)
+    emailed = await mailer.notify(
+        request.app.state.mailer, session, to=email, locale=body.locale, kind="invite", code=code
+    )
     return InviteCreated(id=invite.id, email=email, code=code, expires_at=invite.expires_at, emailed=emailed)
 
 

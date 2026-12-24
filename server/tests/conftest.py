@@ -59,6 +59,10 @@ for _var in (
     "DEVICE_IDLE_DAYS",
     "SIGNIN_LIMIT_PER_ACCOUNT",
     "SIGNIN_LIMIT_PER_ADDRESS",
+    "ACCOUNT_DELETION_DAYS",
+    "REQUIRE_TOTP",
+    "REQUIRE_TOTP_GRACE_DAYS",
+    "UPDATE_CHECK",
 ):
     os.environ.pop(_var, None)
 

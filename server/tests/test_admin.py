@@ -56,6 +56,8 @@ async def clean():
             "devices",
             "accounts",
             "settings",
+            "milestones",
+            "invites",
             "audit_entries",
         ):
             await conn.execute(text(f"DELETE FROM {table}"))
@@ -228,6 +230,9 @@ async def test_nothing_is_open_without_a_session(panel):
         ("GET", "/api/admin/users"),
         ("GET", "/api/admin/settings"),
         ("GET", "/api/admin/activity"),
+        ("GET", "/api/admin/health"),
+        ("PUT", f"/api/admin/users/{uuid.uuid4()}/email"),
+        ("POST", f"/api/admin/users/{uuid.uuid4()}/restore"),
         ("POST", f"/api/admin/devices/{uuid.uuid4()}/revoke"),
         ("DELETE", f"/api/admin/users/{uuid.uuid4()}"),
     ]:

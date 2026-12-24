@@ -1,7 +1,8 @@
-"""The pages behind links in emails: address verification and approval of a
-new device. Plain server-rendered pages in the account's language.
+"""The pages behind links in emails: address verification, approval of a new
+device, and confirmation of a new address. Plain server-rendered pages in the
+account's language.
 
-Both need a button press: mail scanners open links on their own, and that
+All need a button press: mail scanners open links on their own, and that
 must never confirm an address or approve a device.
 These routes are not part of the API contract.
 """
@@ -10,13 +11,16 @@ import html
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, audit, clock
+from app import accounts, audit, clock, deletion
 from app.db import get_db
-from app.mailer import text
+from app.mailer import notify, text
 from app.models import Account, Device, EmailToken
+from app.protocol import ApiError
 from app.routers.account import approve_device
+from app.routers.account_changes import set_address
 
 router = APIRouter(prefix="/links", include_in_schema=False)
 
@@ -62,7 +66,9 @@ async def _usable(session: AsyncSession, token: str, purpose: str) -> tuple[Emai
     if link is None or link.purpose != purpose or link.used_at is not None or link.expires_at < clock.now():
         return None
     account = await session.get(Account, link.account_id)
-    return (link, account) if account is not None and account.disabled_at is None else None
+    if account is None or account.disabled_at is not None or deletion.is_scheduled(account):
+        return None
+    return link, account
 
 
 def _invalid(request: Request) -> HTMLResponse:
@@ -126,3 +132,36 @@ async def approve_confirm(token: str, request: Request, session: AsyncSession = 
     link.used_at = clock.now()
     await approve_device(request, session, account, device, f"{account.email} (email link)")
     return _page(account.locale, "approved_title", "approved_body")
+
+
+@router.get("/email/{token}")
+async def new_address_page(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
+    found = await _usable(session, token, "email")
+    if found is None:
+        return _invalid(request)
+    link, account = found
+    button = html.escape(text(account.locale, "email_button"))
+    form = f'<form method="post"><button type="submit">{button}</button></form>'
+    return _page(
+        account.locale, "email_title", "email_page_body", form=form, email=link.new_email or "", old=account.email
+    )
+
+
+@router.post("/email/{token}")
+async def confirm_new_address(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
+    found = await _usable(session, token, "email")
+    if found is None:
+        return _invalid(request)
+    await session.execute(select(Account.id).where(Account.id == found[1].id).with_for_update())
+    session.expire_all()
+    found = await _usable(session, token, "email")
+    if found is None:
+        return _invalid(request)
+    link, account = found
+    old, new, locale = account.email, link.new_email or "", account.locale
+    try:
+        await set_address(session, account, new, actor=old, source="user")
+    except ApiError:
+        return _page(locale, "email_taken_title", "email_taken_body", status=409, email=new)
+    await notify(request.app.state.mailer, session, to=old, locale=locale, kind="email_changed", email=new)
+    return _page(locale, "email_done_title", "email_done_body", email=new)

@@ -8,6 +8,7 @@ wrapped vault keys, and the KDF parameters the client chose.
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import time
 import uuid
@@ -15,10 +16,11 @@ from collections import defaultdict, deque
 from datetime import timedelta
 from functools import lru_cache
 
+from anyio import CapacityLimiter, to_thread
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from pydantic import BaseModel, Field, field_validator
-from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
 
 from app import clock
 from app.config import get_settings
@@ -27,6 +29,9 @@ from app.config import get_settings
 # with Argon2id on the client), so moderate server parameters suffice; they
 # still make a stolen database useless for signing in.
 _hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+
+CONCURRENT_HASHES = 4
+_hashing = CapacityLimiter(CONCURRENT_HASHES)
 
 MIN_KDF_OPS = 3
 MIN_KDF_MEM = 64 * 1024 * 1024
@@ -101,7 +106,7 @@ def normalize_email(email: str) -> str:
 
 
 async def hash_key(key_b64: str) -> str:
-    return await run_in_threadpool(_hasher.hash, key_b64)
+    return await to_thread.run_sync(_hasher.hash, key_b64, limiter=_hashing)
 
 
 @lru_cache
@@ -120,7 +125,7 @@ async def verify_key(stored_hash: str | None, key_b64: str) -> bool:
         except VerificationError, InvalidHashError:
             return False
 
-    return await run_in_threadpool(check)
+    return await to_thread.run_sync(check, limiter=_hashing)
 
 
 def new_token() -> tuple[str, str]:
@@ -150,6 +155,19 @@ def fake_salt(email: str) -> str:
 
 def expires_in(delta: timedelta):
     return clock.now() + delta
+
+
+def client_address(request: Request) -> str:
+    """The address a client is counted under. An IPv6 client is counted by its /64 network, which is what one
+    subscriber gets, so it cannot start over by moving to another address of its own."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if address.version == 6 and address.ipv4_mapped is None:
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
 
 
 class RateLimiter:
@@ -192,6 +210,12 @@ class RateLimiter:
         events = self._events.get(key)
         if events:
             events.pop()
+
+    def forget_idle(self) -> None:
+        now = time.monotonic()
+        for key in list(self._events):
+            if not self._trim(key, now):
+                del self._events[key]
 
     def reset(self) -> None:
         self._events.clear()

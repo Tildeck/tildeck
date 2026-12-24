@@ -77,6 +77,130 @@ class AccountApi {
     }
   }
 
+  /// Cancel Email Change
+  ///
+  /// Forgets a new address that was not confirmed yet.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<Response> cancelEmailChangeWithHttpInfo({ int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/account/email';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'DELETE',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Cancel Email Change
+  ///
+  /// Forgets a new address that was not confirmed yet.
+  ///
+  /// Parameters:
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<void> cancelEmailChange({ int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await cancelEmailChangeWithHttpInfo(tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
+  /// Change Email
+  ///
+  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [EmailChange] emailChange (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<Response> changeEmailWithHttpInfo(EmailChange emailChange, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/account/email';
+
+    // ignore: prefer_final_locals
+    Object? postBody = emailChange;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Change Email
+  ///
+  /// Sends a confirmation link to the new address and tells the current one. Nothing changes until the link is confirmed, within 24 hours.
+  ///
+  /// Parameters:
+  ///
+  /// * [EmailChange] emailChange (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<void> changeEmail(EmailChange emailChange, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await changeEmailWithHttpInfo(emailChange, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
   /// Change Password
   ///
   /// Re-wraps the same vault key under a new master password. Every other device is signed out unless the user asks to keep them.
@@ -333,6 +457,78 @@ class AccountApi {
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }
+  }
+
+  /// Delete Account
+  ///
+  /// Locks the account at once: no device can sync, and signing in only offers to restore it. Its data is erased for good at erase_at.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [OwnerProof] ownerProof (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<Response> deleteAccountWithHttpInfo(OwnerProof ownerProof, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/account/delete';
+
+    // ignore: prefer_final_locals
+    Object? postBody = ownerProof;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Delete Account
+  ///
+  /// Locks the account at once: no device can sync, and signing in only offers to restore it. Its data is erased for good at erase_at.
+  ///
+  /// Parameters:
+  ///
+  /// * [OwnerProof] ownerProof (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<DeletionResult?> deleteAccount(OwnerProof ownerProof, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await deleteAccountWithHttpInfo(ownerProof, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'DeletionResult',) as DeletionResult;
+    
+    }
+    return null;
   }
 
   /// Disable Totp
@@ -593,6 +789,70 @@ class AccountApi {
     return null;
   }
 
+  /// Replace Recovery Key
+  ///
+  /// Replaces the recovery key: the old one stops working at once.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [RecoveryKeyChange] recoveryKeyChange (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<Response> replaceRecoveryKeyWithHttpInfo(RecoveryKeyChange recoveryKeyChange, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/account/recovery-key';
+
+    // ignore: prefer_final_locals
+    Object? postBody = recoveryKeyChange;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Replace Recovery Key
+  ///
+  /// Replaces the recovery key: the old one stops working at once.
+  ///
+  /// Parameters:
+  ///
+  /// * [RecoveryKeyChange] recoveryKeyChange (required):
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<void> replaceRecoveryKey(RecoveryKeyChange recoveryKeyChange, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await replaceRecoveryKeyWithHttpInfo(recoveryKeyChange, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
   /// Resend Verification
   ///
   /// Note: This method returns the HTTP [Response].
@@ -647,6 +907,78 @@ class AccountApi {
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }
+  }
+
+  /// Restore Account
+  ///
+  /// Takes the deletion of an account back and signs the device in, with the same answer as a sign-in. A device that kept its token sends it too and needs no new approval; the other devices' tokens work again.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [SigninRequest] signinRequest (required):
+  ///
+  /// * [String] authorization:
+  ///
+  /// * [int] tildeckProtocol:
+  Future<Response> restoreAccountWithHttpInfo(SigninRequest signinRequest, { String? authorization, int? tildeckProtocol, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/account/restore';
+
+    // ignore: prefer_final_locals
+    Object? postBody = signinRequest;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Restore Account
+  ///
+  /// Takes the deletion of an account back and signs the device in, with the same answer as a sign-in. A device that kept its token sends it too and needs no new approval; the other devices' tokens work again.
+  ///
+  /// Parameters:
+  ///
+  /// * [SigninRequest] signinRequest (required):
+  ///
+  /// * [String] authorization:
+  ///
+  /// * [int] tildeckProtocol:
+  Future<SigninResult?> restoreAccount(SigninRequest signinRequest, { String? authorization, int? tildeckProtocol, Future<void>? abortTrigger, }) async {
+    final response = await restoreAccountWithHttpInfo(signinRequest, authorization: authorization, tildeckProtocol: tildeckProtocol, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SigninResult',) as SigninResult;
+    
+    }
+    return null;
   }
 
   /// Revoke
@@ -712,6 +1044,74 @@ class AccountApi {
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }
+  }
+
+  /// Revoke Other Devices
+  ///
+  /// Signs out every device of the account but this one, those waiting for approval included.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<Response> revokeOtherDevicesWithHttpInfo({ int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/devices/revoke-others';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (tildeckProtocol != null) {
+      headerParams[r'Tildeck-Protocol'] = parameterToString(tildeckProtocol);
+    }
+    if (authorization != null) {
+      headerParams[r'authorization'] = parameterToString(authorization);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Revoke Other Devices
+  ///
+  /// Signs out every device of the account but this one, those waiting for approval included.
+  ///
+  /// Parameters:
+  ///
+  /// * [int] tildeckProtocol:
+  ///
+  /// * [String] authorization:
+  Future<SignedOutDevices?> revokeOtherDevices({ int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await revokeOtherDevicesWithHttpInfo(tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SignedOutDevices',) as SignedOutDevices;
+    
+    }
+    return null;
   }
 
   /// Signin

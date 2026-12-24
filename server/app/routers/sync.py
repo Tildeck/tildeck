@@ -6,24 +6,26 @@ change is exactly the next version of its record and stamps it with the
 next revision of the account, which is the cursor clients pull from.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import accounts, clock
 from app.db import get_db
-from app.models import Account, Record
+from app.models import Record
 from app.protocol import ApiError, ErrorCode, errors, require_protocol
-from app.routers.account import Caller, current_device
+from app.routers.account import Caller, current_device, locked_account
 
 router = APIRouter(prefix="/api/sync", tags=["sync"], dependencies=[Depends(require_protocol)])
 
 MAX_CHANGES = 500
 MAX_CIPHERTEXT = 1024 * 1024  # base64 characters of one record
 PULL_LIMIT = 1000
+PULL_BYTES = 8 * 1024 * 1024
 
 UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 
@@ -100,6 +102,17 @@ def _stored(r: Record) -> StoredRecord:
     return StoredRecord(id=r.id, version=r.version, deleted=r.deleted, nonce=r.nonce, ct=r.ct, revision=r.revision)
 
 
+def _first_page(waiting: Sequence[tuple[str, int]]) -> list[str]:
+    """The records of one answer: as many as fit in PULL_LIMIT and PULL_BYTES, and always at least one."""
+    ids, size = [], 0
+    for record_id, record_size in waiting[:PULL_LIMIT]:
+        size += record_size
+        if ids and size > PULL_BYTES:
+            break
+        ids.append(record_id)
+    return ids
+
+
 def _verified(caller: Caller) -> None:
     if caller.account.email_verified_at is None:
         raise ApiError(403, ErrorCode.email_not_verified)
@@ -119,16 +132,21 @@ async def pull(
     """Every record, tombstones included, stored after revision `since`, in
     revision order."""
     _verified(caller)
-    rows = (
-        await session.scalars(
-            select(Record)
+    waiting = (
+        await session.execute(
+            select(Record.id, func.coalesce(func.octet_length(Record.ct), 0))
             .where(Record.account_id == caller.account.id, Record.revision > since)
             .order_by(Record.revision)
             .limit(PULL_LIMIT + 1)
         )
     ).all()
-    more = len(rows) > PULL_LIMIT
-    page = rows[:PULL_LIMIT]
+    ids = _first_page(waiting)
+    more = len(ids) < len(waiting)
+    page = (
+        await session.scalars(
+            select(Record).where(Record.account_id == caller.account.id, Record.id.in_(ids)).order_by(Record.revision)
+        )
+    ).all()
     # With nothing new, the cursor moves to the account's latest revision.
     cursor = page[-1].revision if page else max(since, caller.account.revision)
     return PullResponse(records=[_stored(r) for r in page], revision=cursor, more=more)
@@ -148,14 +166,7 @@ async def push(
     record. Revisions are assigned in one transaction per push, with the
     account row locked, so they never collide or go backwards."""
     _verified(caller)
-    # populate_existing: the account is already in this session (loaded to
-    # authenticate); the locked read must refresh its revision counter.
-    account = await session.scalar(
-        select(Account)
-        .where(Account.id == caller.account.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    account = await locked_account(session, caller)
     ids = [c.id for c in body.changes]
     # Each record at most once per push: the records are loaded once, below,
     # and a second change to a record created in this push would find it

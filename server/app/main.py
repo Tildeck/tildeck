@@ -1,8 +1,9 @@
 """Application entry point: uvicorn app.main:app."""
 
+import asyncio
 import logging
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -10,13 +11,13 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app import admins, migrations_runner, panel, settings_store
+from app import admins, housekeeping, migrations_runner, panel, settings_store, totp_policy
 from app.body_limit import BodyLimitMiddleware, RequestTooLarge
 from app.config import get_app_version, get_settings
 from app.db import async_session
 from app.mailer import SmtpMailer
 from app.protocol import ApiError, ErrorCode
-from app.routers import account, admin, health, links, sync
+from app.routers import account, account_changes, admin, health, links, sync
 
 # Uvicorn configures only its own loggers. Without this every app log line
 # below WARNING is dropped.
@@ -41,7 +42,13 @@ logging.getLogger("uvicorn.access").addFilter(_HideLinkTokens())
 
 
 def assert_startup_config() -> None:
-    """Refuse to start a production process on placeholder configuration."""
+    """Refuse to start on an environment value a setting does not accept, and
+    in production on placeholder configuration."""
+    invalid = settings_store.invalid_environment()
+    if invalid:
+        raise RuntimeError(
+            "Refusing to start: the environment sets a value that is not valid for " + ", ".join(invalid)
+        )
     settings = get_settings()
     if settings.APP_ENV != "production":
         return
@@ -62,9 +69,17 @@ async def lifespan(app: FastAPI):
         raise
     async with async_session() as session:
         await settings_store.assert_startup_state(session)
+        await totp_policy.note_when_required(session)
+        await session.commit()
         await admins.ensure_setup_token(session)
     logger.info("Tildeck server %s started", get_app_version())
-    yield
+    chores = asyncio.create_task(housekeeping.run(app))
+    try:
+        yield
+    finally:
+        chores.cancel()
+        with suppress(asyncio.CancelledError):
+            await chores
 
 
 def create_app() -> FastAPI:
@@ -81,7 +96,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse({"error": exc.code.value}, status_code=exc.status_code)
+        return JSONResponse(exc.body.model_dump(mode="json", exclude_none=True), status_code=exc.status_code)
 
     @app.exception_handler(RequestTooLarge)
     async def too_large(request: Request, exc: RequestTooLarge) -> JSONResponse:
@@ -109,6 +124,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(account.router)
+    app.include_router(account_changes.router)
     app.include_router(sync.router)
     app.include_router(links.router)
     app.include_router(admin.router)
