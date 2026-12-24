@@ -11,6 +11,7 @@ import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/updates.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -95,6 +96,7 @@ class Shell {
     ThemeMode mode = ThemeMode.light,
     SshConnector? connector,
     bool keyBar = false,
+    UpdateChecker? updates,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -123,6 +125,7 @@ class Shell {
         connector: connector ?? fake,
         showKeyBar: keyBar,
         settings: settings,
+        updates: updates,
       ),
     );
     final shell = Shell(tester, vault, secret, fake, settings);

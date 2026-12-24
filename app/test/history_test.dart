@@ -61,6 +61,22 @@ void main() {
     expect(vault.history.single.failed, isTrue);
   });
 
+  test('a connection of an erased vault is not written into the next one', () async {
+    final vault = await newVault();
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops'));
+    recordHistory(vault, session);
+    moveTo(session, SessionState.connected);
+    await vault.flush();
+    vault.lock();
+    moveTo(session, SessionState.closed, problem: ConnectProblem.disconnected);
+    moveTo(session, SessionState.connected);
+    await vault.erase();
+    moveTo(session, SessionState.closed);
+    await vault.create(testSecret());
+    await vault.flush();
+    expect(vault.history, isEmpty);
+  });
+
   test('the history keeps the newest connections up to its limit', () async {
     final vault = await newVault();
     final start = DateTime.utc(2026, 1, 1);

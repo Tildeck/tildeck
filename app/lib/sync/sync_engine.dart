@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/foundation.dart';
 
@@ -22,19 +23,19 @@ enum SyncProblem {
   /// Anything else the server refused.
   failed,
 
+  notSaved,
+
   /// The server lost records it had accepted: restored from a backup, or
   /// not to be trusted. This device's changes wait for the user.
   serverBehind,
 }
 
-/// Keeps the vault in step with the sync server (docs/security-model.md,
-/// "Sync"): it pulls before it pushes, after unlock, a few seconds after a
-/// local change, every minute while the vault is open, and on request.
 class SyncEngine extends ChangeNotifier {
   SyncEngine({
     required this.vault,
     SyncServer Function(String address)? serverFor,
-    this.changeDelay = const Duration(seconds: 2),
+    this.changeDelay = const Duration(milliseconds: 700),
+    this.activeInterval = const Duration(seconds: 15),
     this.interval = const Duration(minutes: 1),
   }) : _serverFor = serverFor ?? SyncServer.new,
        _lastStatus = vault.status {
@@ -44,6 +45,9 @@ class SyncEngine extends ChangeNotifier {
   final Vault vault;
   final SyncServer Function(String address) _serverFor;
   final Duration changeDelay;
+
+  final Duration activeInterval;
+
   final Duration interval;
 
   /// The most changes one push carries: the server's limit.
@@ -82,8 +86,28 @@ class SyncEngine extends ChangeNotifier {
   bool _again = false;
   bool _disposed = false;
   Timer? _changeTimer;
-  Timer? _intervalTimer;
+  Timer? _nextTimer;
   VaultStatus _lastStatus;
+
+  bool get active => _active;
+  bool _active = true;
+  set active(bool value) {
+    if (value == _active) return;
+    _active = value;
+    if (!_signedInAndOpen) return;
+    if (value) {
+      sync();
+    } else {
+      _scheduleNext();
+    }
+  }
+
+  bool get _signedInAndOpen => vault.status == VaultStatus.unlocked && vault.account != null;
+
+  void _scheduleNext() {
+    _nextTimer?.cancel();
+    _nextTimer = Timer(_active && problem == null ? activeInterval : interval, sync);
+  }
 
   bool get running => _running;
   DateTime? lastSynced;
@@ -104,21 +128,26 @@ class SyncEngine extends ChangeNotifier {
     final status = vault.status;
     final opened = status == VaultStatus.unlocked && _lastStatus != VaultStatus.unlocked;
     _lastStatus = status;
-    if (status != VaultStatus.unlocked || vault.account == null) {
+    if (!_signedInAndOpen) {
       _changeTimer?.cancel();
-      _intervalTimer?.cancel();
-      _intervalTimer = null;
+      _nextTimer?.cancel();
+      _nextTimer = null;
+      problem = null;
+      if (status == VaultStatus.missing || (status == VaultStatus.unlocked && vault.account == null)) lastSynced = null;
       return;
     }
-    _intervalTimer ??= Timer.periodic(interval, (_) => sync());
     if (opened) {
       sync();
-    } else if (!_running && problem == null && vault.dirtyRecords.isNotEmpty) {
-      // A failed sync waits for the next interval instead of retrying on
-      // every change.
-      _changeTimer?.cancel();
-      _changeTimer = Timer(changeDelay, sync);
+      return;
     }
+    if (_nextTimer == null) _scheduleNext();
+    if (!_running) _sendChangesSoon();
+  }
+
+  void _sendChangesSoon() {
+    if (problem != null || vault.waitingChanges == 0) return;
+    _changeTimer?.cancel();
+    _changeTimer = Timer(changeDelay, sync);
   }
 
   /// Runs one sync. A request while one runs queues exactly one more, and
@@ -152,7 +181,13 @@ class SyncEngine extends ChangeNotifier {
     } finally {
       _running = false;
       // Disposed while a request was on its way: nobody is listening.
-      if (!_disposed) notifyListeners();
+      if (!_disposed) {
+        if (_signedInAndOpen) {
+          _scheduleNext();
+          _sendChangesSoon();
+        }
+        notifyListeners();
+      }
     }
   }
 
@@ -160,10 +195,12 @@ class SyncEngine extends ChangeNotifier {
     final account = vault.account;
     if (vault.status != VaultStatus.unlocked || account == null) return;
     final server = serverFor(account.server);
+    bool superseded() => !identical(vault.account, account);
     try {
       var more = true;
       while (more) {
         final page = await server.pull(account.token, vault.cursor);
+        if (superseded()) return;
         await vault.applyPulled(page.records, page.revision);
         more = page.more;
       }
@@ -176,12 +213,14 @@ class SyncEngine extends ChangeNotifier {
         if (dirty.isEmpty) break;
         for (final chunk in pushChunks(dirty)) {
           final result = await server.push(account.token, chunk);
+          if (superseded()) return;
           await vault.applyPushed(accepted: result.accepted, conflicts: result.conflicts);
         }
       }
       problem = vault.serverBehind.isEmpty ? null : SyncProblem.serverBehind;
       lastSynced = DateTime.now();
     } on SyncFailure catch (e) {
+      if (superseded()) return;
       problem = switch ((e.status, e.code)) {
         (_, 'email_not_verified') => SyncProblem.emailNotConfirmed,
         (_, 'unsupported_protocol') => SyncProblem.unsupportedProtocol,
@@ -191,6 +230,8 @@ class SyncEngine extends ChangeNotifier {
       };
     } on StateError {
       // The vault locked while syncing; the next unlock syncs again.
+    } on FileSystemException {
+      problem = SyncProblem.notSaved;
     }
   }
 
@@ -199,7 +240,7 @@ class SyncEngine extends ChangeNotifier {
     _disposed = true;
     vault.removeListener(_onVault);
     _changeTimer?.cancel();
-    _intervalTimer?.cancel();
+    _nextTimer?.cancel();
     super.dispose();
   }
 }

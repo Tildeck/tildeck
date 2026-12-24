@@ -50,6 +50,7 @@ SyncEngine engineFor(Vault vault) => SyncEngine(
   serverFor: (a) => SyncServer(a, client: server.client),
   // Only explicit syncs in these tests.
   changeDelay: const Duration(days: 1),
+  activeInterval: const Duration(days: 1),
   interval: const Duration(days: 1),
 );
 
@@ -433,6 +434,149 @@ void main() {
     expect(a.vault.account == null, isTrue, reason: 'no account');
     await a.vault.unlock(password);
     expect(a.vault.account!.token == server.tokenA, isTrue, reason: 'the device token');
+  });
+
+  test('a value or a document from a newer version never stops sync, and stays as it is', () async {
+    final a = await firstDevice();
+    final known = a.vault.newId(), mosh = a.vault.newId(), later = a.vault.newId();
+    final futureHost = {...host(mosh, 'From the future').dataJson(), 'protocol': 'mosh', 'mosh_port': 60001};
+    await a.vault.putAll([
+      host(known, 'Database'),
+      UnknownEntry(id: mosh, type: HostEntry.recordType, data: futureHost),
+      UnknownEntry(id: later, type: HostEntry.recordType, data: host(later, 'Later').dataJson(), schema: 2),
+    ]);
+    await a.sync();
+
+    final b = await secondDevice(a);
+    await b.sync();
+    expect(b.engine.problem, isNull);
+    expect(b.vault.hosts.map((h) => h.name), ['Database']);
+    expect(b.vault.damaged, isEmpty);
+
+    await b.vault.put(host(known, 'Renamed'));
+    await b.sync();
+    b.vault.lock();
+    expect(await b.vault.unlock(password), isTrue);
+    expect(b.vault.hosts.map((h) => h.name), ['Renamed']);
+    expect(b.vault.entry<HostEntry>(mosh), isNull);
+    expect(b.vault.entry<UnknownEntry>(mosh)!.data, futureHost);
+    expect(b.vault.entry<UnknownEntry>(later)!.schema, 2);
+  });
+
+  test('signing out and in to a new server sends every entry as new, without a warning', () async {
+    final a = await firstDevice();
+    final id = a.vault.newId(), gone = a.vault.newId();
+    await a.vault.putAll([host(id, 'Database'), host(gone, 'Old')]);
+    await a.sync();
+    await a.vault.put(host(id, 'Database 2'));
+    await a.sync();
+    await a.vault.delete(gone);
+    await a.sync();
+
+    await a.vault.setAccount(null);
+    server = FakeSyncServer();
+    await a.vault.setAccount(
+      SyncAccount(
+        server: 'https://new.example.test',
+        email: 'user@example.test',
+        deviceId: VaultCrypto.newId(),
+        deviceName: 'a',
+        token: server.tokenA,
+      ),
+    );
+    await a.sync();
+    expect(a.engine.problem, isNull);
+    expect(a.vault.dirtyRecords, isEmpty);
+    expect(server.records[id]!['version'], 1);
+    final b = await secondDevice(a);
+    await b.sync();
+    expect(b.vault.hosts.single.name, 'Database 2');
+  });
+
+  test('a new account on the same server gets every entry as new', () async {
+    final a = await firstDevice();
+    final id = a.vault.newId();
+    await a.vault.put(host(id, 'Database'));
+    await a.sync();
+    await a.vault.put(host(id, 'Database 2'));
+    await a.sync();
+    await a.vault.setAccount(null);
+    server.records.clear();
+    await a.vault.setAccount(accountFor(server.tokenA, 'a'), newAccount: true);
+    await a.sync();
+    expect(a.engine.problem, isNull);
+    expect(server.records[id]!['version'], 1);
+  });
+
+  test('signing out and in to the same account still notices a server that went back', () async {
+    final a = await firstDevice();
+    final id = a.vault.newId();
+    await a.vault.put(host(id, 'Database'));
+    await a.sync();
+    final old = Map.of(server.records[id]!);
+    await a.vault.put(host(id, 'Database 2'));
+    await a.sync();
+    await a.vault.put(host(id, 'Database 3'));
+    await a.sync();
+    server.records[id] = old;
+    await a.vault.setAccount(null);
+    await a.vault.setAccount(accountFor(server.tokenA, 'a'));
+    await a.sync();
+    expect(a.engine.problem, SyncProblem.serverBehind);
+    expect(a.vault.hosts.single.name, 'Database 3');
+  });
+
+  test('the answer to a request sent before signing out changes nothing after it', () async {
+    final a = await firstDevice();
+    await a.vault.put(host(a.vault.newId(), 'Database'));
+    server.duringPush = () => a.vault.setAccount(null);
+    await a.sync();
+    expect(a.vault.dirtyRecords, hasLength(1), reason: 'whatever account comes next still gets it');
+  });
+
+  test('a change is sent within about a second, and coming to the front fetches', () async {
+    final a = await firstDevice();
+    await a.sync();
+    final live = SyncEngine(
+      vault: a.vault,
+      serverFor: (address) => SyncServer(address, client: server.client),
+    );
+    addTearDown(live.dispose);
+    await a.vault.put(host(a.vault.newId(), 'Database'));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(server.records, hasLength(1));
+
+    final b = await secondDevice(a);
+    await b.sync();
+    await b.vault.put(host(b.vault.newId(), 'From elsewhere'));
+    await b.sync();
+    live.active = false;
+    expect(a.vault.hosts, hasLength(1));
+    live.active = true;
+    await live.idle;
+    expect(a.vault.hosts, hasLength(2));
+  });
+
+  test('while the app is in front, changes from elsewhere arrive on their own', () async {
+    final a = await firstDevice();
+    await a.sync();
+    final b = await secondDevice(a);
+    final live = SyncEngine(
+      vault: a.vault,
+      serverFor: (address) => SyncServer(address, client: server.client),
+      activeInterval: const Duration(milliseconds: 50),
+    );
+    addTearDown(live.dispose);
+    await live.sync();
+    await b.vault.put(host(b.vault.newId(), 'From elsewhere'));
+    await b.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(a.vault.hosts.single.name, 'From elsewhere');
+
+    await live.idle;
+    final written = a.file.lastModifiedSync();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(a.file.lastModifiedSync(), written, reason: 'a sync with nothing new writes nothing');
   });
 
   test('recovery keys: written with a checksum, forgiving of case and look-alike letters', () async {

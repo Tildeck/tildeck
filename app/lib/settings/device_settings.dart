@@ -31,6 +31,7 @@ class DeviceSettings {
     this.blockScreenshots = false,
     this.sessionLogs = false,
     this.confirmClose = true,
+    this.checkUpdates,
   });
 
   /// Null follows the device language.
@@ -49,6 +50,7 @@ class DeviceSettings {
   final bool sessionLogs;
 
   final bool confirmClose;
+  final bool? checkUpdates;
 
   DeviceSettings copyWith({
     Locale? Function()? locale,
@@ -58,6 +60,7 @@ class DeviceSettings {
     bool? blockScreenshots,
     bool? sessionLogs,
     bool? confirmClose,
+    bool? checkUpdates,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -66,6 +69,7 @@ class DeviceSettings {
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
     confirmClose: confirmClose ?? this.confirmClose,
+    checkUpdates: checkUpdates ?? this.checkUpdates,
   );
 
   Map<String, Object?> toJson() => {
@@ -76,6 +80,7 @@ class DeviceSettings {
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
     'confirm_close': confirmClose,
+    'check_updates': ?checkUpdates,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -91,6 +96,7 @@ class DeviceSettings {
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
       confirmClose: json['confirm_close'] != false,
+      checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
     );
   }
 
@@ -103,11 +109,20 @@ class DeviceSettings {
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
-      other.confirmClose == confirmClose;
+      other.confirmClose == confirmClose &&
+      other.checkUpdates == checkUpdates;
 
   @override
-  int get hashCode =>
-      Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs, confirmClose);
+  int get hashCode => Object.hash(
+    locale,
+    themeMode,
+    palette,
+    backgroundLock,
+    blockScreenshots,
+    sessionLogs,
+    confirmClose,
+    checkUpdates,
+  );
 }
 
 /// This device's settings, loaded once and written on every change.

@@ -4,14 +4,16 @@ import '../l10n/app_localizations.dart';
 import '../server_check.dart';
 import '../sync/account_service.dart';
 import '../theme.dart';
-import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
+import 'choice_card.dart';
+import 'new_password_fields.dart';
 import 'two_factor.dart';
+import 'vault_screen.dart';
 
 /// The frame of the password screens: a title, an intro, and a form.
-class _PasswordScreen extends StatelessWidget {
-  const _PasswordScreen({required this.title, required this.intro, required this.children});
+class PasswordScreen extends StatelessWidget {
+  const PasswordScreen({super.key, required this.title, required this.intro, required this.children});
 
   final String title;
   final String intro;
@@ -47,64 +49,6 @@ class _PasswordScreen extends StatelessWidget {
     );
   }
 }
-
-/// A new master password and its confirmation, with the vault's rules.
-class _NewPasswordFields extends StatelessWidget {
-  const _NewPasswordFields({
-    required this.password,
-    required this.confirm,
-    required this.common,
-    required this.enabled,
-  });
-
-  final TextEditingController password;
-  final TextEditingController confirm;
-  final CommonPasswords common;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    return Column(
-      children: [
-        TextFormField(
-          key: const ValueKey('newPassword'),
-          controller: password,
-          obscureText: true,
-          textDirection: TextDirection.ltr,
-          enabled: enabled,
-          decoration: InputDecoration(labelText: t.newPasswordLabel, helperText: t.pwTooShort),
-          validator: (v) => switch (checkMasterPassword(v ?? '', common)) {
-            PasswordProblem.tooShort => t.pwTooShort,
-            PasswordProblem.common => t.pwCommon,
-            null => null,
-          },
-        ),
-        const SizedBox(height: 14),
-        TextFormField(
-          key: const ValueKey('newPasswordConfirm'),
-          controller: confirm,
-          obscureText: true,
-          textDirection: TextDirection.ltr,
-          enabled: enabled,
-          decoration: InputDecoration(labelText: t.confirmPasswordLabel),
-          validator: (v) => v == password.text ? null : t.pwMismatch,
-        ),
-      ],
-    );
-  }
-}
-
-Widget _errorLine(BuildContext context, String? message) => message == null
-    ? const SizedBox.shrink()
-    : Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: Text(
-          message,
-          key: const ValueKey('passwordError'),
-          style: TextStyle(color: context.colors.danger, height: 1.4),
-        ),
-      );
 
 /// Changes the master password. The vault and its records stay as they
 /// are; only the password that opens the vault changes.
@@ -166,7 +110,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final signedIn = widget.services.vault.account != null;
-    return _PasswordScreen(
+    return PasswordScreen(
       title: t.changePasswordTitle,
       intro: t.changePasswordIntro,
       children: [
@@ -186,7 +130,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 validator: (v) => (v ?? '').isEmpty ? t.fieldRequired : null,
               ),
               const SizedBox(height: 14),
-              _NewPasswordFields(
+              NewPasswordFields(
                 password: _password,
                 confirm: _confirm,
                 common: widget.services.commonPasswords,
@@ -207,7 +151,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             ],
           ),
         ),
-        _errorLine(context, _error),
+        ErrorLine(_error, key: const ValueKey('passwordError')),
         const SizedBox(height: 20),
         FilledButton(
           key: const ValueKey('changePassword'),
@@ -222,9 +166,11 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
 /// Sets a new master password with the recovery key. Opened from the
 /// unlock screen or from sign-in; closes itself once the vault is open.
 class RecoveryPage extends StatefulWidget {
-  const RecoveryPage({super.key, required this.services});
+  const RecoveryPage({super.key, required this.services, this.erasePage});
 
   final SyncServices services;
+
+  final WidgetBuilder? erasePage;
 
   @override
   State<RecoveryPage> createState() => _RecoveryPageState();
@@ -275,7 +221,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
         ),
       );
       s.engine.sync();
-      if (s.vault.status == VaultStatus.unlocked) navigator.maybePop();
+      if (s.vault.status == VaultStatus.unlocked) navigator.popUntil((route) => route.isFirst);
     } catch (e) {
       if (mounted) setState(() => _error = accountErrorText(t, e));
     } finally {
@@ -287,7 +233,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
-    return _PasswordScreen(
+    return PasswordScreen(
       title: t.recoverTitle,
       intro: t.recoverIntro,
       children: [
@@ -331,7 +277,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
                 decoration: InputDecoration(labelText: t.recoveryKeyLabel),
               ),
               const SizedBox(height: 14),
-              _NewPasswordFields(
+              NewPasswordFields(
                 password: _password,
                 confirm: _confirm,
                 common: widget.services.commonPasswords,
@@ -349,13 +295,24 @@ class _RecoveryPageState extends State<RecoveryPage> {
             ],
           ),
         ),
-        _errorLine(context, _error),
+        ErrorLine(_error, key: const ValueKey('passwordError')),
         const SizedBox(height: 20),
         FilledButton(
           key: const ValueKey('recover'),
           onPressed: _busy ? null : _submit,
           child: Text(_busy ? t.working : t.recoverButton),
         ),
+        if (widget.erasePage != null) ...[
+          const SizedBox(height: 28),
+          ChoiceCard(
+            key: const ValueKey('openErase'),
+            icon: Icons.delete_forever_outlined,
+            color: context.colors.danger,
+            title: t.eraseVaultTitle,
+            help: t.eraseVaultHelp,
+            onTap: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: widget.erasePage!)),
+          ),
+        ],
       ],
     );
   }

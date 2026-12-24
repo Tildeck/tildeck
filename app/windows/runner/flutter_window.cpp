@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "window_placement.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -13,6 +14,8 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  show_command_ = RestoreWindowPlacement(GetHandle());
 
   RECT frame = GetClientArea();
 
@@ -57,6 +60,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Results of Windows Hello calls finished on a worker thread.
   if (BiometricChannel::HandleWindowMessage(message, wparam, lparam)) {
     return 0;
+  }
+
+  if (message == WM_CLOSE || (message == WM_ENDSESSION && wparam)) {
+    SaveWindowPlacement(hwnd);
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

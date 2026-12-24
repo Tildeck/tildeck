@@ -7,6 +7,10 @@ void recordHistory(Vault vault, TerminalSession session, {DateTime Function() no
   final unsaved = <String, ConnectionLogEntry>{};
 
   void save() {
+    if (vault.status == VaultStatus.missing) {
+      vault.removeListener(save);
+      return unsaved.clear();
+    }
     if (!vault.isUnlocked || unsaved.isEmpty) return;
     vault.removeListener(save);
     final entries = unsaved.values.toList();

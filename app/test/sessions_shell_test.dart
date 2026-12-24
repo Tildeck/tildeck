@@ -7,10 +7,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/updates.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'golden_test.dart' show loadFonts;
@@ -30,6 +33,19 @@ void main() {
   Future<void> type(Shell shell, String text) async {
     shell.tester.testTextInput.enterText(text);
     await shell.settle();
+  }
+
+  List<MethodCall> recordBackgroundCalls(WidgetTester tester) {
+    backgroundConnectionsSupported = true;
+    addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('tildeck/background');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    return calls;
   }
 
   List<String> tabNames(WidgetTester tester) => [
@@ -441,16 +457,44 @@ void main() {
     expect(tester.widget<Text>(shell.key('forwardStatus-db')).data, contains('Off'), reason: 'no late failure');
   });
 
+  testWidgets('erasing the vault ends its sessions and the Android connection service', (tester) async {
+    final calls = recordBackgroundCalls(tester);
+    final shell = await Shell.start(tester, size: phone);
+    await open(shell, 'alpha');
+    expect([for (final call in calls) call.method], contains('show'));
+    await shell.lock();
+    await tester.runAsync(shell.vault.erase);
+    await shell.settle();
+    expect(shell.connector.last('alpha.test').closed, isTrue);
+    expect(calls.last.method, 'hide');
+    expect(shell.shows('startHere'), isTrue);
+
+    await tester.runAsync(() => shell.vault.create(shell.secret));
+    await shell.settle();
+    await shell.tap('firstStepsDone');
+    await shell.tap('placeConnections');
+    expect(shell.shows('connection-0'), isFalse);
+  });
+
+  testWidgets('news of an update leaves a full screen session by itself', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: phone,
+      updates: UpdateChecker(
+        version: '1.3.0',
+        releaseBuild: true,
+        client: MockClient((_) async => http.Response('{"tag_name": "v1.4.0"}', 200)),
+      ),
+    );
+    await open(shell, 'alpha');
+    expect(find.text('Tildeck 1.4.0 is available.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await shell.settle();
+    expect(find.text('Tildeck 1.4.0 is available.'), findsNothing);
+  });
+
   testWidgets('files without a terminal keep the Android connection service running', (tester) async {
-    backgroundConnectionsSupported = true;
-    addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
-    final calls = <MethodCall>[];
-    const channel = MethodChannel('tildeck/background');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return true;
-    });
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final calls = recordBackgroundCalls(tester);
     final gate = Completer<void>();
     final shell = await Shell.start(
       tester,

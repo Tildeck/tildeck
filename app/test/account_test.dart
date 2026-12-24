@@ -28,6 +28,7 @@ class Device {
       vault: vault,
       serverFor: (a) => SyncServer(a, client: server.client),
       changeDelay: const Duration(days: 1),
+      activeInterval: const Duration(days: 1),
       interval: const Duration(days: 1),
     );
     accounts = AccountService(vault: vault, engine: engine);
@@ -60,10 +61,12 @@ Future<(Device, String)> registered() async {
   final a = await Device('a').load();
   await a.vault.create(password);
   await a.vault.put(HostEntry(id: a.vault.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
-  final rk = await a.accounts.register(
+  final rk = await a.accounts.newRecoveryKey(password);
+  await a.accounts.register(
     address: address,
     email: email,
     password: password,
+    recoveryKey: rk,
     locale: 'en',
     deviceName: 'Office PC',
   );
@@ -259,6 +262,131 @@ void main() {
 
     await c.accounts.disableTwoFactor(server.totpCode);
     expect(await c.accounts.twoFactorEnabled(), isFalse);
+  });
+
+  Future<Device> withOwnVault() async {
+    final b = await Device('b').load();
+    await b.vault.create(testSecret());
+    return b;
+  }
+
+  Future<OtherVault> signInElsewhere(Device b) async {
+    final pending = (await b.accounts.signIn(address: address, email: email, password: password, deviceName: 'Phone'))!;
+    server.devices[pending.pending.deviceId]!['status'] = 'active';
+    try {
+      await pending.collect();
+      fail('the vaults differ');
+    } on DifferentVault catch (e) {
+      pending.abandon();
+      return e.choice!;
+    }
+  }
+
+  test("a device's own entries join the account's vault, once each, and nothing there is replaced", () async {
+    final (a, _) = await registered();
+    final keyText = testSecret();
+    const trusted = KnownHostEntry(id: 'kh-a', host: 'web', port: 22, keyType: 'ssh-ed25519', fingerprint: 'SHA256:A');
+    final accountKey = KeyEntry(id: a.vault.newId(), name: 'Laptop', privateKey: keyText);
+    final shared = a.vault.newId();
+    await a.vault.putAll([
+      accountKey,
+      trusted,
+      const PreferencesEntry(fontSize: 20),
+      HostEntry(id: shared, name: 'Same id', host: 'one.example.com', username: 'ops'),
+    ]);
+    await a.engine.sync();
+
+    final b = await withOwnVault();
+    final sameKey = KeyEntry(id: b.vault.newId(), name: 'Laptop', privateKey: keyText);
+    await b.vault.putAll([
+      sameKey,
+      const KnownHostEntry(id: 'kh-b', host: 'WEB', port: 22, keyType: 'ssh-ed25519', fingerprint: 'SHA256:B'),
+      const PreferencesEntry(fontSize: 11),
+      HostEntry(id: b.vault.newId(), name: 'Database', host: 'db.example.com', username: 'ops'),
+      HostEntry(id: shared, name: 'Same id', host: 'two.example.com', username: 'ops'),
+      HostEntry(
+        id: b.vault.newId(),
+        name: 'Only here',
+        host: 'lab.example.com',
+        username: 'me',
+        auth: HostAuth.key,
+        keyId: sameKey.id,
+        jumpHostId: shared,
+      ),
+    ]);
+
+    final result = await (await signInElsewhere(b)).bringEntries();
+    expect(result, (added: 2, already: 4));
+    expect(b.vault.vaultId, a.vault.vaultId);
+    await b.engine.sync();
+    expect(b.engine.problem, isNull);
+    await a.engine.sync();
+    for (final vault in [a.vault, b.vault]) {
+      expect(vault.hosts.map((h) => h.host).toSet(), {
+        'db.example.com',
+        'one.example.com',
+        'two.example.com',
+        'lab.example.com',
+      });
+      expect(vault.hosts, hasLength(4));
+      expect(vault.keys.single.id, accountKey.id);
+      expect(vault.knownHosts.single.fingerprint, 'SHA256:A');
+      expect(vault.preferences.fontSize, 20);
+      final brought = vault.hosts.firstWhere((h) => h.name == 'Only here');
+      expect(brought.keyId, accountKey.id);
+      expect(vault.entry<HostEntry>(brought.jumpHostId)!.host, 'two.example.com');
+      expect(vault.entry<HostEntry>(shared)!.host, 'one.example.com');
+    }
+    expect(await b.opensWith(password), isTrue, reason: "the account's master password opens it now");
+  });
+
+  test("replacing this device's vault takes the account's, and a failure on the way keeps the old one", () async {
+    await registered();
+    final b = await withOwnVault();
+    await b.vault.put(HostEntry(id: b.vault.newId(), name: 'Only here', host: 'lab.example.com', username: 'me'));
+    final file = File('${dir.path}/b.json');
+    final before = file.readAsStringSync();
+    final ownId = b.vault.vaultId;
+    final choice = await signInElsewhere(b);
+    expect(file.readAsStringSync(), before, reason: 'nothing changed until the user chooses');
+
+    final blocked = Directory('${file.path}.$pid.tmp')..createSync();
+    await expectLater(choice.replaceVault(), throwsA(isA<FileSystemException>()));
+    expect(file.readAsStringSync(), before);
+    expect(b.vault.vaultId, ownId);
+    expect(b.vault.hosts.single.name, 'Only here');
+    expect(b.vault.account, isNull);
+    blocked.deleteSync();
+
+    await choice.replaceVault();
+    expect(b.vault.hosts.single.name, 'Database');
+    expect(await b.opensWith(password), isTrue);
+  });
+
+  test('leaving the choice removes the device from the account and keeps its vault', () async {
+    await registered();
+    final b = await withOwnVault();
+    final choice = await signInElsewhere(b);
+    await choice.abandon();
+    expect(server.devices.values.firstWhere((d) => d['name'] == 'Phone')['status'], 'revoked');
+    expect(b.vault.status, VaultStatus.unlocked);
+    expect(b.vault.account, isNull);
+    await expectLater(choice.bringEntries(), throwsStateError);
+  });
+
+  test('every other device is signed out in one action', () async {
+    final (a, _) = await registered();
+    final b = await secondDevice();
+    await (await Device(
+      'c',
+    ).load()).accounts.signIn(address: address, email: email, password: password, deviceName: 'Waiting');
+    await a.accounts.signOutOtherDevices();
+    expect(
+      {for (final d in server.devices.values) d['name']: d['status']},
+      {'Office PC': 'active', 'Phone': 'revoked', 'Waiting': 'revoked'},
+    );
+    await b.engine.sync();
+    expect(b.engine.problem, SyncProblem.signedOut);
   });
 
   test('a device holding another vault is refused before anything changes on the server', () async {

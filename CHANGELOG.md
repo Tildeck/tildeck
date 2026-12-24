@@ -12,6 +12,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Tabs can be dragged into another order, duplicated, reconnected, and all others closed, from a right-click or a long press; a + button opens a new connection, and Ctrl+Alt+1 to 9 go to a tab.
 - A tab, or a line in Connections, shows when a session has new output and when it waits for your answer, such as a password.
 - Closing a tab or the window while a connection is open asks first, until you choose not to be asked again; Settings, Terminal turns it back on.
+- A welcoming first screen with three ways to begin (start here, sign in to an account, restore a backup), a hint of how strong the master password is with a button to show it, and then optional first steps: biometric unlock, importing hosts, and the first host.
+- Signing in to an account on a device that already has another vault: add this device's entries to the account's vault, or use only the account's.
+- Erase this device's vault and start over, from the lock screen or Settings, Security, after typing a word; it says what is lost and what stays on the server.
+- Settings, About: the version, the project page, the licences, and a check for a newer release, by hand or once a day (nothing is sent but the request).
+- Sign out all other devices of the account at once, in Settings, Account and sync.
+- On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -90,6 +96,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A dropped connection comes back in the same terminal, with everything that was on the screen and a line that marks when it dropped and when it returned. Reconnect is also in the tab's menu, and stays possible after the automatic attempts end.
 - Reconnecting uses the host's credentials as they are saved now, and asks again for a password that is not saved.
 - Running a snippet on several hosts offers SSH hosts only.
+- Sync feels immediate: a change is sent within about a second, and changes from other devices arrive when the app comes to the front and every 15 seconds while it is in use. The sync card shows the last sync, what went wrong, and how many changes wait.
+- The recovery key is shown and confirmed before the account is created, so leaving that page, or a lock, never loses it.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
@@ -104,6 +112,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Typing goes to the terminal in view at once after changing tabs, closing a dialog, or unlocking.
 - Files opened without a terminal also keep the connection open on Android while another app is in front.
 - The size shown under a terminal follows the window and the split view at once.
+- An entry or setting saved by a newer version no longer stops sync or unlocking: it is kept and synced as it is, and not shown.
+- A vault file that is damaged, from a newer version, or open in another copy of Tildeck shows a clear screen with what to do instead of loading forever, and the unlock button never stays busy after an error.
+- Two running copies of Tildeck can no longer write over each other's vault.
+- Connecting the same vault to a new server or a new account sends every entry, without a warning that the server was restored from a backup.
+- After recovery from the sign-in page the open vault is shown, not the empty form.
+- A setting changed on another device no longer shows as an unsaved change on an open settings page.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.

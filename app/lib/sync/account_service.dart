@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
+import 'package:tildeck_api/api.dart' as api;
 
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart';
@@ -22,7 +23,9 @@ class TotpRequired implements Exception {
 
 /// The account holds a different vault than the one on this device.
 class DifferentVault implements Exception {
-  const DifferentVault();
+  const DifferentVault([this.choice]);
+
+  final OtherVault? choice;
 }
 
 /// The typed recovery key is not a recovery key: a typo, caught by its
@@ -75,6 +78,62 @@ class PendingDevice {
   }
 }
 
+class OtherVault {
+  OtherVault._(this._service, this.account, this._kdf, this._wrapPw, this._vaultId, this._vaultKey);
+
+  final AccountService _service;
+  final SyncAccount account;
+  final KdfParams _kdf;
+  final Sealed _wrapPw;
+  final String _vaultId;
+  SecureKey? _vaultKey;
+
+  Future<({int added, int already})> bringEntries() => _switch(bringEntries: true);
+
+  Future<void> replaceVault() => _switch(bringEntries: false);
+
+  Future<({int added, int already})> _switch({required bool bringEntries}) async {
+    final key = _vaultKey;
+    if (key == null) throw StateError('abandoned');
+    final server = _service.engine.serverFor(account.server);
+    final records = <String, StoredRecord>{};
+    var cursor = 0, more = true;
+    while (more) {
+      final page = await server.pull(account.token, cursor);
+      for (final record in page.records) {
+        records[record.id] = record;
+      }
+      cursor = page.revision;
+      more = page.more;
+    }
+    if (_vaultKey == null) throw StateError('abandoned');
+    final result = await _service.vault.switchTo(
+      vaultId: _vaultId,
+      kdf: _kdf,
+      wrapPw: _wrapPw,
+      vaultKey: key,
+      account: account,
+      records: records.values,
+      cursor: cursor,
+      bringEntries: bringEntries,
+    );
+    _vaultKey = null;
+    return result;
+  }
+
+  Future<void> abandon() async {
+    final key = _vaultKey;
+    if (key == null) return;
+    _vaultKey = null;
+    key.dispose();
+    try {
+      await _service.engine.serverFor(account.server).revoke(account.token, account.deviceId);
+    } on SyncFailure {
+      return;
+    }
+  }
+}
+
 /// Registration and sign-in (docs/security-model.md, "Accounts and
 /// devices"), connecting the vault on this device to a sync account.
 class AccountService {
@@ -90,13 +149,23 @@ class AccountService {
     return host.isEmpty || host == 'localhost' ? Platform.operatingSystem : host;
   }
 
-  /// Registers the vault on this device as a new account and signs this
-  /// device in. Returns the recovery key, written for the user; it is not
-  /// kept anywhere. Throws [WrongMasterPassword] or [SyncFailure].
-  Future<String> register({
+  Future<String> newRecoveryKey(String password) async {
+    final keys = await vault.passwordKeys(password);
+    if (keys == null) throw const WrongMasterPassword();
+    keys.dispose();
+    final recoveryKey = vault.crypto.newRecoveryKey();
+    try {
+      return RecoveryKeyCodec(vault.crypto).encode(recoveryKey);
+    } finally {
+      recoveryKey.fillRange(0, recoveryKey.length, 0);
+    }
+  }
+
+  Future<void> register({
     required String address,
     required String email,
     required String password,
+    required String recoveryKey,
     required String locale,
     required String deviceName,
     String? inviteCode,
@@ -104,9 +173,12 @@ class AccountService {
     final keys = await vault.passwordKeys(password);
     if (keys == null) throw const WrongMasterPassword();
     final crypto = vault.crypto;
-    final recoveryKey = crypto.newRecoveryKey();
-    final recovery = crypto.recoveryKeys(recoveryKey);
+    RecoveryKeys? recovery;
     try {
+      final rk = RecoveryKeyCodec(crypto).decode(recoveryKey);
+      if (rk == null) throw const InvalidRecoveryKey();
+      recovery = crypto.recoveryKeys(rk);
+      rk.fillRange(0, rk.length, 0);
       final deviceId = VaultCrypto.newId();
       final signedIn = await engine
           .serverFor(address)
@@ -125,22 +197,14 @@ class AccountService {
           );
       await vault.setAccount(
         SyncAccount(server: address, email: email, deviceId: deviceId, deviceName: deviceName, token: signedIn.token),
+        newAccount: true,
       );
-      return RecoveryKeyCodec(crypto).encode(recoveryKey);
     } finally {
       keys.dispose();
-      recovery.dispose();
-      recoveryKey.fillRange(0, recoveryKey.length, 0);
+      recovery?.dispose();
     }
   }
 
-  /// Signs this device in to an existing account. With no vault on this
-  /// device yet, it opens the account's vault; with one, the account must
-  /// hold that same vault (a device signing in again after its token
-  /// expired or it was removed). Returns null when signed in, or the
-  /// pending device when another device must approve it first. Throws
-  /// [WrongMasterPassword], [TotpRequired], [DifferentVault], or
-  /// [SyncFailure].
   Future<PendingDevice?> signIn({
     required String address,
     required String email,
@@ -208,7 +272,10 @@ class AccountService {
       throw StateError('sign-in needs an open vault or none');
     }
     if (vault.status == VaultStatus.unlocked) {
-      if (signedIn.vaultId != vault.vaultId) throw const DifferentVault();
+      if (signedIn.vaultId != vault.vaultId) {
+        final key = vault.crypto.unwrapVaultKey(keys.keyEncryptionKey, signedIn.wrapPw, signedIn.vaultId);
+        throw DifferentVault(OtherVault._(this, account, signedIn.kdf, signedIn.wrapPw, signedIn.vaultId, key));
+      }
       // The master password changed on another device: the typed password
       // opens the account's wrapped key, which replaces this device's.
       if (!_sameSealed(signedIn.wrapPw, vault.wrapPw)) {
@@ -373,6 +440,22 @@ class AccountService {
   Future<void> disableTwoFactor(String code) {
     final account = vault.account!;
     return engine.serverFor(account.server).disableTotp(account.token, code.replaceAll(' ', ''));
+  }
+
+  Future<void> signOutOtherDevices() async {
+    final account = vault.account!;
+    final server = engine.serverFor(account.server);
+    final view = await server.account(account.token);
+    SyncFailure? failure;
+    for (final device in view.devices) {
+      if (device.current || device.status == api.DeviceViewStatusEnum.revoked) continue;
+      try {
+        await server.revoke(account.token, device.id);
+      } on SyncFailure catch (e) {
+        failure = e;
+      }
+    }
+    if (failure != null) throw failure;
   }
 
   /// Removes this device from the account and forgets the account here.

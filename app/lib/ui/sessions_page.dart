@@ -138,7 +138,9 @@ class _SessionsPageState extends State<SessionsPage> {
 
   @override
   void dispose() {
-    _background.onDisconnectAll = null;
+    _background
+      ..onDisconnectAll = null
+      ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
     _forwards.removeListener(_reportConnections);
     for (final tab in _tabs) {

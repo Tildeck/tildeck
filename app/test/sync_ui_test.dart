@@ -111,6 +111,13 @@ void main() {
     final written = tester.widget<SelectableText>(find.byKey(const ValueKey('recoveryKey'))).data!;
     expect(RecoveryKeyCodec(await tester.runAsync(VaultCrypto.load) as VaultCrypto).decode(written), isNotNull);
     expect(tester.widget<FilledButton>(find.byKey(const ValueKey('recoveryContinue'))).onPressed, isNull);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(server.account == null, isTrue);
+    expect(find.byKey(const ValueKey('recoveryKey')), findsNothing);
+    await tap(tester, 'syncRegister');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('recoveryKey'))), 'a recovery key');
     await tap(tester, 'recoverySaved');
     await tester.pump();
     await tap(tester, 'recoveryContinue');
@@ -207,7 +214,7 @@ void main() {
       'the new sign-in',
     );
     // Approval alone starts a sync; nobody presses "Sync now".
-    await waitFor(tester, () => shown(find.textContaining('Last synced')), 'a sync');
+    await waitFor(tester, () => shown(find.text('Synced just now')), 'a sync');
   });
 
   testWidgets('a forgotten master password is reset with the recovery key, then changed again', (tester) async {
@@ -225,17 +232,22 @@ void main() {
       vault: vault,
       serverFor: (a) => SyncServer(a, client: server.client),
       changeDelay: const Duration(days: 1),
+      activeInterval: const Duration(days: 1),
       interval: const Duration(days: 1),
     );
-    final recoveryKey = (await tester.runAsync(
-      () => AccountService(vault: vault, engine: engine).register(
+    final recoveryKey = (await tester.runAsync(() async {
+      final accounts = AccountService(vault: vault, engine: engine);
+      final key = await accounts.newRecoveryKey(password);
+      await accounts.register(
         address: 'https://sync.example.test',
         email: 'user@example.test',
         password: password,
+        recoveryKey: key,
         locale: 'en',
         deviceName: 'Office PC',
-      ),
-    ))!;
+      );
+      return key;
+    }))!;
     engine.dispose();
     vault.lock();
 
@@ -304,5 +316,161 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('approve-phone')));
     await waitFor(tester, () => !shown(find.byKey(const ValueKey('approve-phone'))), 'the approval');
     expect(server.devices['phone']!['status'], 'active');
+  });
+
+  Future<(Vault, String?)> vaultWith(
+    WidgetTester tester,
+    String name,
+    String host, {
+    required String secret,
+    bool registered = false,
+  }) async => (await tester.runAsync(() async {
+    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+    await v.load();
+    await v.create(secret);
+    await v.put(HostEntry(id: v.newId(), name: host, host: '$name.example.com', username: 'ops'));
+    if (!registered) return (v, null);
+    final engine = SyncEngine(
+      vault: v,
+      serverFor: (a) => SyncServer(a, client: server.client),
+    );
+    final accounts = AccountService(vault: v, engine: engine);
+    final key = await accounts.newRecoveryKey(secret);
+    await accounts.register(
+      address: 'https://sync.example.test',
+      email: 'user@example.test',
+      password: secret,
+      recoveryKey: key,
+      locale: 'en',
+      deviceName: 'Office PC',
+    );
+    await engine.sync();
+    engine.dispose();
+    return (v, key);
+  }))!;
+
+  Future<void> signInToTheOtherVault(WidgetTester tester, Vault mine) async {
+    await tester.pumpWidget(app(mine));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
+    await tester.tap(find.byKey(const ValueKey('openSync')));
+    await tester.pumpAndSettle();
+    await fillAccountForm(tester, device: 'Laptop');
+    await tap(tester, 'syncSignIn');
+    await waitFor(tester, () => shown(find.text('Approve this device')), 'the approval screen');
+    server.devices.values.firstWhere((d) => d['name'] == 'Laptop')['status'] = 'active';
+    await tester.pump(const Duration(seconds: 5));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('otherVaultBring'))), 'the choice');
+  }
+
+  void tall(WidgetTester tester) {
+    tester.view.physicalSize = const Size(860, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets("signing in with another vault on the device: its entries can join the account's", (tester) async {
+    tall(tester);
+    final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
+    final ownId = mine.vaultId;
+    await signInToTheOtherVault(tester, mine);
+    expect((mine.vaultId, mine.account), (ownId, null), reason: 'nothing changed yet');
+
+    await tap(tester, 'otherVaultBring');
+    await waitFor(tester, () => shown(find.text('Signed in as user@example.test')), 'the account');
+    expect(mine.vaultId, account.vaultId);
+    expect(mine.hosts.map((h) => h.name), ['Backup box', 'Database']);
+    await waitFor(tester, () => mine.waitingChanges == 0, 'the upload');
+    expect(shown(find.textContaining('restored from a backup')), isFalse);
+  });
+
+  testWidgets('or be replaced after a confirmation; leaving the choice changes nothing and removes the device', (
+    tester,
+  ) async {
+    tall(tester);
+    final (account, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final (mine, _) = await vaultWith(tester, 'b', 'Backup box', secret: newPassword);
+    final ownId = mine.vaultId;
+    await signInToTheOtherVault(tester, mine);
+    await tester.binding.handlePopRoute();
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('syncSignIn'))), 'the form');
+    expect(mine.vaultId, ownId);
+    await waitFor(
+      tester,
+      () => server.devices.values.every((d) => d['name'] != 'Laptop' || d['status'] == 'revoked'),
+      'the device to leave the account',
+    );
+    server.devices.removeWhere((_, d) => d['name'] == 'Laptop');
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await signInToTheOtherVault(tester, mine);
+    await tap(tester, 'otherVaultReplace');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('with 1 host and everything else in it'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('otherVaultReplaceConfirm')));
+    await waitFor(tester, () => shown(find.text('Signed in as user@example.test')), 'the account');
+    expect(mine.vaultId, account.vaultId);
+    expect(mine.hosts.map((h) => h.name), ['Database']);
+  });
+
+  testWidgets('recovery from the sign-in page of a new device ends in the open vault', (tester) async {
+    tall(tester);
+    final (_, key) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    final empty = (await tester.runAsync(() async {
+      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/new.json'));
+      await v.load();
+      return v;
+    }))!;
+    await tester.pumpWidget(app(empty));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('haveAccount'))), 'the first screen');
+    await tap(tester, 'haveAccount');
+    await tester.pumpAndSettle();
+    await tap(tester, 'signInForgot');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('recoverAddress')), 'https://sync.example.test');
+    await tester.enterText(find.byKey(const ValueKey('recoverEmail')), 'user@example.test');
+    await tester.enterText(find.byKey(const ValueKey('recoverKey')), key!);
+    await tester.enterText(find.byKey(const ValueKey('newPassword')), newPassword);
+    await tester.enterText(find.byKey(const ValueKey('newPasswordConfirm')), newPassword);
+    await tap(tester, 'recover');
+    await waitFor(tester, () => shown(find.text('Database')), 'the host in the open vault');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('syncSignIn')), findsNothing);
+  });
+
+  testWidgets('a problem shows with the last sync and what waits; all other devices are signed out at once', (
+    tester,
+  ) async {
+    tall(tester);
+    final (mine, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    for (final name in ['Phone', 'Tablet']) {
+      server.devices[name] = {'id': name, 'name': name, 'status': 'active', 'token': testSecret()};
+    }
+    await tester.pumpWidget(app(mine));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
+    await tester.tap(find.byKey(const ValueKey('openSync')));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('signOutOtherDevices'))), 'the devices');
+    await tap(tester, 'syncNow');
+    await waitFor(tester, () => shown(find.text('Synced just now')), 'a sync');
+
+    await tap(tester, 'signOutOtherDevices');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('signOutOtherDevicesConfirm')));
+    await waitFor(tester, () => !shown(find.text('Tablet')), 'the shorter list');
+    expect([
+      for (final n in ['Phone', 'Tablet']) server.devices[n]!['status'],
+    ], everyElement('revoked'));
+    expect(find.byKey(const ValueKey('signOutOtherDevices')), findsNothing);
+
+    server.refuse = 'something_new';
+    await tester.runAsync(
+      () => mine.put(HostEntry(id: mine.newId(), name: 'New', host: 'new.example.com', username: 'ops')),
+    );
+    await tap(tester, 'syncNow');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('syncDetails'))), 'the problem');
+    final details = tester.widget<Text>(find.byKey(const ValueKey('syncDetails'))).data!;
+    expect(details, contains('Synced just now'));
+    expect(details, contains('1 change here waits to be sent.'));
   });
 }

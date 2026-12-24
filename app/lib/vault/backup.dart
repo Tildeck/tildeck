@@ -35,49 +35,42 @@ class BackupException implements Exception {
   final BackupProblem problem;
 }
 
-/// The entries in a backup, opened with the master password it was made
-/// under. Records that do not open, or of a kind this version does not
-/// know, are left out.
 Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto crypto) async {
-  final Map<String, dynamic> j;
-  try {
-    final decoded = jsonDecode(text);
-    if (decoded is! Map<String, dynamic> || decoded['format'] != backupFormat) {
-      throw const BackupException(BackupProblem.notABackup);
-    }
-    j = decoded;
-  } on FormatException {
-    throw const BackupException(BackupProblem.notABackup);
-  }
-  if ((j['version'] as int? ?? 0) > backupVersion) throw const BackupException(BackupProblem.newerVersion);
-  final vaultId = j['vault_id'] as String;
-  final KdfParams kdf;
-  try {
-    kdf = KdfParams.fromJson(j['kdf'] as Map<String, dynamic>);
-  } on UnsafeKdf {
-    // Settings no vault of ours writes: not a backup to trust.
-    throw const BackupException(BackupProblem.notABackup);
-  }
+  final (:vaultId, :kdf, :wrapPw, :records) = _parse(text);
   final keys = await crypto.deriveKeys(password, kdf);
   final SecureKey vaultKey;
   try {
-    vaultKey = crypto.unwrapVaultKey(
-      keys.keyEncryptionKey,
-      Sealed.fromJson(j['wrap_pw'] as Map<String, dynamic>),
-      vaultId,
-    );
+    vaultKey = crypto.unwrapVaultKey(keys.keyEncryptionKey, wrapPw, vaultId);
   } on DecryptionFailed {
     throw const BackupException(BackupProblem.wrongPassword);
   } finally {
     keys.dispose();
   }
   try {
-    return [
-      for (final r in (j['records'] as List).cast<Map<String, dynamic>>())
-        ?_open(crypto, vaultKey, vaultId, StoredRecord.fromJson(r)),
-    ];
+    return [for (final record in records) ?_open(crypto, vaultKey, vaultId, record)];
   } finally {
     vaultKey.dispose();
+  }
+}
+
+({String vaultId, KdfParams kdf, Sealed wrapPw, List<StoredRecord> records}) _parse(String text) {
+  try {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    if (j['format'] != backupFormat) throw const BackupException(BackupProblem.notABackup);
+    if ((j['version'] as int? ?? 0) > backupVersion) throw const BackupException(BackupProblem.newerVersion);
+    return (
+      vaultId: j['vault_id'] as String,
+      kdf: KdfParams.fromJson(j['kdf'] as Map<String, dynamic>),
+      wrapPw: Sealed.fromJson(j['wrap_pw'] as Map<String, dynamic>),
+      records: [
+        for (final r in (j['records'] as List).cast<Map<String, dynamic>>())
+          if (r['deleted'] != true) StoredRecord.fromJson(r),
+      ],
+    );
+  } on BackupException {
+    rethrow;
+  } catch (_) {
+    throw const BackupException(BackupProblem.notABackup);
   }
 }
 
@@ -89,14 +82,12 @@ VaultEntry? _open(VaultCrypto crypto, SecureKey key, String vaultId, StoredRecor
     final doc = jsonDecode(utf8.decode(plain));
     plain.fillRange(0, plain.length, 0);
     if (doc is! Map<String, dynamic>) return null;
-    final type = doc['type'], data = doc['data'];
+    final type = doc['type'], data = doc['data'], schema = doc['v'];
     if (type is! String || data is! Map<String, dynamic>) return null;
-    return VaultEntry.fromJson(record.id, type, data);
+    return VaultEntry.fromJson(record.id, type, data, schema: schema is int ? schema : VaultEntry.currentSchema);
   } on DecryptionFailed {
     return null;
   } on FormatException {
-    return null;
-  } on TypeError {
     return null;
   }
 }
@@ -104,16 +95,12 @@ VaultEntry? _open(VaultCrypto crypto, SecureKey key, String vaultId, StoredRecor
 /// Adds [entries] to the vault: those it does not have yet. What it has is
 /// kept as it is, never overwritten by an older copy.
 Future<({int added, int kept})> importBackup(Vault vault, List<VaultEntry> entries) async {
-  var added = 0, kept = 0;
-  for (final entry in entries) {
-    if (vault.entry<VaultEntry>(entry.id) != null) {
-      kept++;
-      continue;
-    }
-    await vault.put(entry);
-    added++;
-  }
-  return (added: added, kept: kept);
+  final fresh = [
+    for (final entry in entries)
+      if (vault.entry<VaultEntry>(entry.id) == null) entry,
+  ];
+  if (fresh.isNotEmpty) await vault.putAll(fresh);
+  return (added: fresh.length, kept: entries.length - fresh.length);
 }
 
 /// "tildeck-backup-2026-10-02.json"
