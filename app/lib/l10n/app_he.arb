@@ -1178,6 +1178,8 @@
   "folderLabel": "תיקייה",
   "autoReconnectLabel": "התחברות מחדש כשהחיבור נופל",
   "autoReconnectHelp": "כמה פעמים, עם המתנה קצת ארוכה יותר בכל פעם.",
+  "backgroundLimited": "אנדרואיד מגביל את Tildeck ברקע",
+  "backgroundLimitedHelp": "חיבורים פתוחים עלולים להתנתק כשהמסך כבוי. לוחצים כאן לדף האפליקציה, נכנסים אל ״סוללה״ ובוחרים ״ללא הגבלה״.",
   "keepAliveLabel": "שמירה על חיבורים פתוחים",
   "keepAliveHelp": "כל כמה זמן Tildeck שולח אות קטן לשרת שקט, כדי שחומת אש לא תסגור את החיבור.",
   "keepAliveOff": "כבוי",
@@ -1281,6 +1283,8 @@
   "formSectionSignIn": "כניסה",
   "formSectionTerminal": "טרמינל",
   "backgroundChannel": "חיבורים פתוחים",
+  "waitingChannel": "חיבורים שממתינים לכם",
+  "waitingForAnswer": "ממתין לסיסמה או לתשובה",
   "backgroundConnections": "{count, plural, =1{חיבור אחד פתוח} other{{count} חיבורים פתוחים}}",
   "disconnectAll": "ניתוק הכול"
 }

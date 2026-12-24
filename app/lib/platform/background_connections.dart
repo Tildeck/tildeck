@@ -16,15 +16,23 @@ class BackgroundConnections {
   Map<String, String>? _shown;
   bool _askedForNotifications = false;
 
-  set onDisconnectAll(VoidCallback? action) {
+  final _known = <Object>{};
+  String? _waiting;
+
+  void listen({required VoidCallback onDisconnectAll, required void Function({required bool waiting}) onOpen}) {
     if (!_supported) return;
-    _channel.setMethodCallHandler(
-      action == null
-          ? null
-          : (call) async {
-              if (call.method == 'disconnectAll') action();
-            },
-    );
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'disconnectAll':
+          onDisconnectAll();
+        case 'open':
+          onOpen(waiting: call.arguments == 'waiting');
+      }
+    });
+  }
+
+  void stopListening() {
+    if (_supported) _channel.setMethodCallHandler(null);
   }
 
   Future<void> askForNotifications() async {
@@ -36,6 +44,7 @@ class BackgroundConnections {
   Future<void> hide() async {
     if (_shown == null) return;
     _shown = null;
+    _waiting = null;
     await _channel.invokeMethod<bool>('hide');
   }
 
@@ -52,5 +61,31 @@ class BackgroundConnections {
     if (mapEquals(_shown, texts)) return;
     _shown = texts;
     if (await _channel.invokeMethod<bool>('show', texts) != true) _shown = null;
+  }
+
+  Future<void> tellWaiting(AppLocalizations t, Map<Object, String> sessions, {required bool inFront}) async {
+    if (!_supported) return;
+    if (inFront) {
+      _known
+        ..clear()
+        ..addAll(sessions.keys);
+    } else {
+      _known.retainAll(sessions.keys);
+    }
+    final names = [
+      for (final MapEntry(key: session, value: name) in sessions.entries)
+        if (!_known.contains(session)) name,
+    ].join(', ');
+    if (names == (_waiting ?? '')) return;
+    if (names.isEmpty) {
+      _waiting = null;
+      return _channel.invokeMethod<void>('stopWaiting');
+    }
+    _waiting = names;
+    await _channel.invokeMethod<void>('waiting', {
+      'channel': t.waitingChannel,
+      'title': t.waitingForAnswer,
+      'text': names,
+    });
   }
 }

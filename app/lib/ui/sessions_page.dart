@@ -153,11 +153,15 @@ class _SessionsPageState extends State<SessionsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _commands.save().ignore(),
+      onExitRequested: _exitRequested,
+      onStateChange: (_) => _reportConnections(),
+    );
     widget.vault.addListener(_vaultChanged);
     _forwards.addListener(_forwardsChanged);
     TransferCenter.instance.addListener(_reportConnections);
-    _background.onDisconnectAll = _disconnectAll;
+    _background.listen(onDisconnectAll: _disconnectAll, onOpen: _openFromNotification);
     widget.connector
       ..askLogin = _askLogin
       ..keepAlive = _keepAlive;
@@ -185,7 +189,7 @@ class _SessionsPageState extends State<SessionsPage> {
   @override
   void dispose() {
     _background
-      ..onDisconnectAll = null
+      ..stopListening()
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
     widget.openedLink.removeListener(_fillFromLink);
@@ -391,10 +395,36 @@ class _SessionsPageState extends State<SessionsPage> {
             forwards: _forwards.running,
           )
           .ignore();
+      _background.tellWaiting(AppLocalizations.of(context), {
+        for (final tab in _tabs)
+          if (tab.waitsForUser) tab: tab.title,
+      }, inFront: _inFront).ignore();
       if (_forwards.working || open.any((tab) => tab.state == SessionState.connected)) {
         _background.askForNotifications().ignore();
       }
     });
+  }
+
+  static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  void _leavePages() => Navigator.of(
+    context,
+  ).popUntil((route) => route.isFirst || route is PopupRoute || route.popDisposition == RoutePopDisposition.doNotPop);
+
+  void _openFromNotification({required bool waiting}) {
+    final open = _openTabs;
+    final others = _forwards.running + _transferringBesides(open).length;
+    final tab = waiting
+        ? _tabs.where((tab) => tab.waitsForUser).singleOrNull
+        : others == 0
+        ? open.singleOrNull
+        : null;
+    if (widget.vault.isUnlocked) _leavePages();
+    if (tab != null) return _select(tab);
+    if (!isDesktopLayout(context)) _showSection(DeskSection.connections);
   }
 
   void _disconnectAll() {

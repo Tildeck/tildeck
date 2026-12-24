@@ -354,11 +354,12 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
-    await vault?.whenUnlocked();
     if (run != _run || state != SessionState.connecting) return declined;
     _asking = true;
     notifyListeners();
     try {
+      await vault?.whenUnlocked();
+      if (run != _run || state != SessionState.connecting) return declined;
       final answer = await ask();
       return run == _run ? answer : declined;
     } finally {

@@ -2515,6 +2515,8 @@
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "backgroundLimited": "Android limits Tildeck in the background",
+  "backgroundLimitedHelp": "Open sessions may drop while the screen is off. Open the app's page here, then Battery, and choose Unrestricted.",
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
@@ -2700,6 +2702,8 @@
   "formSectionSignIn": "Sign in",
   "formSectionTerminal": "Terminal",
   "backgroundChannel": "Open connections",
+  "waitingChannel": "Sessions waiting for you",
+  "waitingForAnswer": "Waiting for a password or an answer",
   "backgroundConnections": "{count, plural, =1{1 connection is open} other{{count} connections are open}}",
   "@backgroundConnections": {
     "placeholders": {
