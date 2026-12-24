@@ -82,7 +82,7 @@ class QuickTarget {
     try {
       host = Uri.decodeComponent(uri.host);
       user = Uri.decodeComponent(uri.userInfo.split(':').first.split(';').first);
-    } on ArgumentError {
+    } catch (_) {
       return null;
     }
     if (!_isHost(host)) return null;
