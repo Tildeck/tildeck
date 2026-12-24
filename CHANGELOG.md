@@ -66,6 +66,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Files: filter by typing, sort both ways and by type, select all, keys for everything on the desktop, recent and favorite folders for each server, free space, and owner and permissions in the list.
 - Settings, Files: the download folder and the programs chosen for file types.
 - Mosh for a host's terminal: it goes on when the network changes, drops, or the device sleeps, says when the server was last heard, and shows typing at once on a slow network. Turned on per host, with the mosh-server command and its UDP ports; when Mosh cannot connect, the reason is explained and plain SSH is offered.
+- The sync server lets a user replace the recovery key, change the account's email address, sign out every other device at once, and delete the account, which can be restored for 7 days (or as many as the administrator sets), also with the recovery key.
+- An administrator can require two-factor sign-in for every account, and change a user's email address, restore a deleted account, or erase it at once.
+- The admin panel's overview shows whether the public address and email are set up, and can show whether a newer release exists.
+- A guide for running the server: first start, HTTPS proxy, backups, restore, upgrades, and an existing PostgreSQL server ([docs/deployment.md](docs/deployment.md)).
+- `python -m app.reset_administrators` on the server lets an operator who lost the administrator's sign-in set up again.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -74,13 +79,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice; on its card, in the list, and on its tab.
 - Desktop tabs drawn as in a browser, named after the saved host, and a status line under each terminal (state, address, protocol, character set, terminal type, size).
 - Choose the app's look in Settings, General: Tildeck, Midnight, or Daylight, each light and dark; and a more polished, consistent UI underneath (type scale, one button family, fields, menus, dialogs).
-- The split view holds only the terminals put there: a tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
+- Split view: up to 16 terminals side by side in a grid, only those put there. A tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
 - Split view panes are sized by dragging the lines between them (a double click evens them), and swapped by dragging a pane's handle onto another.
 - Import PuTTY keys (.ppk, formats 2 and 3, with or without a passphrase), pasted or from a file; PuTTY sessions bring their unprotected .ppk keys too.
 - Transfers queue: at most three run at once, the rest wait their turn and can be cancelled while waiting.
 - Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
-- Serial connections on the desktop: a host can be a serial port (COM3, /dev/ttyUSB0) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
 - Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, for routers, switches, and boards with a console.
 - Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
 - A server's sign-in banner shows at the top of the terminal, as text only.
@@ -89,7 +93,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
 - Workspaces: save the open tabs' hosts under a name, from a tab's menu, and open them all again from the hosts page or the command palette.
 - Type in every open terminal at once, from a button above the terminal; only what the user types or pastes is sent.
-- Split view shows every open terminal at once, up to 16, in a grid.
 - Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
 - Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
@@ -122,7 +125,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Agent forwarding per host: the server can sign in onward with the vault's keys during the session, without the keys leaving the device.
 - Jump hosts: connect to a host through another saved host, or a chain of them, set per host or per group.
 - Port forwarding: local, remote, and dynamic (SOCKS5) rules through saved hosts, synced across devices, turned on and off from their own page.
-- Split view on wide screens: two sessions side by side.
 - Autocomplete from the server's own history and from snippets, and the saved password offered at a password prompt; nothing typed is stored.
 - Connection history across devices, with recent hosts for one-tap reconnecting.
 - Terminal color schemes and font size, kept in step across devices; search in the terminal; renaming a tab.
@@ -163,6 +165,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Suggestions match any part of a snippet's name or command, keep working after Tab and the arrows, and are taken with the right arrow on the desktop (Shift with the arrows chooses another, Escape hides them); a snippet of several lines is never run by choosing it, and its variables are asked for.
 - Highlighted words, suggestions, and the terminal's look apply to open sessions as soon as they are saved.
 - Ctrl with + and - changes only the session it is pressed in; a right click can open a menu instead of pasting.
+- The sync server refuses to start when an environment variable holds a value its setting does not accept, or a password that is still a placeholder, or when `CONFIG_ENCRYPTION_KEY` does not open the stored authenticator secrets.
+- Clients with IPv6 addresses are counted per /64 network in the sign-in limits.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
 - The client's tests keep no fixed keys or passwords: each verification run makes its own PuTTY and OpenSSH test keys (with puttygen) and its own passwords, passphrases, tokens, and codes, and the test SSH server's secrets reach its container through the environment, not on the docker command line. A guard fails when a private key file is tracked.
@@ -179,7 +183,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it, and a startup command does not run any more.
 - A session that drops while the vault is locked reconnects to a server whose key is already trusted; an unknown server waits for the unlock, and a changed key is still refused. The history gets its end times after the unlock.
 - A command sent to several hosts no longer runs again when its session reconnects; the host's own startup snippet still does.
-- Back on Android goes to the previous place and never ends a session; from the first screen it leaves the app with the connections open, also on Android 11 and older.
+- Ctrl and Alt of the phone's key bar work with a Hebrew keyboard: Ctrl and the letter on the C key is Ctrl+C.
+- A message at the bottom of the screen does not stay when the vault locks.
+- Back on Android goes to the previous place and never ends a session, however the app was opened; from the first screen it leaves the app with the connections open, also on Android 11 and older.
 - Changing the window's size, the tab, or the split view no longer closes a files tab or starts a terminal over.
 - Typing goes to the terminal in view at once after changing tabs, closing a dialog, or unlocking.
 - Files opened without a terminal also keep the connection open on Android while another app is in front.
@@ -241,6 +247,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A window or split resized while a terminal opens tells the server its new size.
 - Reconnecting an open serial port waits until the port is free.
 - The arrow keys work in programs that ask for their own form of them.
+- The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
+- The server answers a device with about 8 MiB of entries at a time, also when it refuses an upload. One device could make the server run out of memory.
+- Many sign-ins at the same time no longer run the server's container out of memory.
+- An approval of a new device sent at the same moment no longer undoes signing out the other devices, changing the password, or using the recovery key.
+- The second of two registrations with the same address at the same moment is told that the address is taken instead of getting a server error.
+- A mail server's user name without its password no longer counts as email that is set up.
+- The admin panel in Hebrew shows dates and sizes in the right order.
+- Emptying a setting in the admin panel returns it to its default.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.

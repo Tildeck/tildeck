@@ -13,6 +13,11 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config import get_settings
 
 logger = logging.getLogger("tildeck.migrations")
 
@@ -29,15 +34,6 @@ def make_config() -> Config:
     return cfg
 
 
-def _dsn() -> str:
-    """The database URL as asyncpg wants it: no SQLAlchemy dialect prefix."""
-    from app.config import get_settings
-
-    url = get_settings().DATABASE_URL
-    scheme, _, rest = url.partition("://")
-    return f"{scheme.split('+', 1)[0]}://{rest}"
-
-
 @contextmanager
 def _advisory_lock():
     """Hold the migration lock for the duration of the block, so two
@@ -50,16 +46,17 @@ def _advisory_lock():
     failure: list[BaseException] = []
 
     async def hold() -> None:
-        import asyncpg
-
-        connection = await asyncpg.connect(_dsn())
+        engine = create_async_engine(
+            get_settings().DATABASE_URL, poolclass=NullPool, isolation_level="AUTOCOMMIT", hide_parameters=True
+        )
         try:
-            await connection.execute("SELECT pg_advisory_lock($1)", MIGRATION_LOCK_KEY)
-            acquired.set()
-            await asyncio.to_thread(release.wait)
-            await connection.execute("SELECT pg_advisory_unlock($1)", MIGRATION_LOCK_KEY)
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
+                acquired.set()
+                await asyncio.to_thread(release.wait)
+                await connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK_KEY})
         finally:
-            await connection.close()
+            await engine.dispose()
 
     def run() -> None:
         try:

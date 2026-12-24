@@ -68,6 +68,7 @@ class SmtpMailer(Mailer):
             key: await settings_store.get_value(session, key)
             for key in ("smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password", "smtp_from")
         }
+        await session.commit()
         await run_in_threadpool(_deliver, values, mail)
 
 
@@ -88,14 +89,36 @@ def _deliver(values: dict[str, str | None], mail: Mail) -> None:
         if values["smtp_security"] == "starttls":
             client.starttls(context=context)
         if values["smtp_username"]:
-            client.login(values["smtp_username"], values["smtp_password"] or "")
+            client.login(values["smtp_username"], values["smtp_password"])
         client.send_message(message)
     logger.info("Sent %r to %s", mail.subject, mail.to)
 
 
+async def missing_settings(session: AsyncSession) -> list[str]:
+    needed = ["smtp_host", "smtp_from", "public_url"]
+    if await settings_store.get_value(session, "smtp_username"):
+        needed.append("smtp_password")
+    return [key for key in needed if not await settings_store.get_value(session, key)]
+
+
 async def email_configured(session: AsyncSession) -> bool:
-    """SMTP and the public address are both set: links in messages would work."""
-    for key in ("smtp_host", "smtp_from", "public_url"):
-        if not await settings_store.get_value(session, key):
-            return False
-    return True
+    return not await missing_settings(session)
+
+
+async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str) -> bool:
+    if not await email_configured(session):
+        return False
+    values.setdefault("server", await settings_store.get_value(session, "public_url") or "Tildeck")
+    try:
+        await mailer.send(
+            session,
+            Mail(
+                to=to,
+                subject=text(locale, f"{kind}_subject", **values),
+                body=text(locale, f"{kind}_body", **values),
+            ),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Could not send a %s message: %s", kind, exc)
+        return False

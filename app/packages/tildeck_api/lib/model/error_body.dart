@@ -13,25 +13,36 @@ part of openapi.api;
 class ErrorBody {
   /// Returns a new [ErrorBody] instance.
   ErrorBody({
+    this.eraseAt,
     required this.error,
   });
+
+  /// With account_deletion_scheduled: when the account's data is erased for good
+  DateTime? eraseAt;
 
   ErrorCode error;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is ErrorBody &&
+    other.eraseAt == eraseAt &&
     other.error == error;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (eraseAt == null ? 0 : eraseAt!.hashCode) +
     (error.hashCode);
 
   @override
-  String toString() => 'ErrorBody[error=$error]';
+  String toString() => 'ErrorBody[eraseAt=$eraseAt, error=$error]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.eraseAt != null) {
+      json[r'erase_at'] = this.eraseAt!.toUtc().toIso8601String();
+    } else {
+      json[r'erase_at'] = null;
+    }
       json[r'error'] = this.error;
     return json;
   }
@@ -53,6 +64,7 @@ class ErrorBody {
       }());
 
       return ErrorBody(
+        eraseAt: mapDateTime(json, r'erase_at', r''),
         error: ErrorCode.fromJson(json[r'error'])!,
       );
     }

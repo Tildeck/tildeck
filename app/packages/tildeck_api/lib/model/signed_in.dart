@@ -15,6 +15,7 @@ class SignedIn {
   SignedIn({
     required this.deviceToken,
     required this.emailVerified,
+    this.totpSetupRequired = false,
     required this.vault,
   });
 
@@ -22,12 +23,16 @@ class SignedIn {
 
   bool emailVerified;
 
+  /// The device can only turn two-factor sign-in on; it cannot sync before that
+  bool totpSetupRequired;
+
   VaultKeys vault;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is SignedIn &&
     other.deviceToken == deviceToken &&
     other.emailVerified == emailVerified &&
+    other.totpSetupRequired == totpSetupRequired &&
     other.vault == vault;
 
   @override
@@ -35,15 +40,17 @@ class SignedIn {
     // ignore: unnecessary_parenthesis
     (deviceToken.hashCode) +
     (emailVerified.hashCode) +
+    (totpSetupRequired.hashCode) +
     (vault.hashCode);
 
   @override
-  String toString() => 'SignedIn[deviceToken=$deviceToken, emailVerified=$emailVerified, vault=$vault]';
+  String toString() => 'SignedIn[deviceToken=$deviceToken, emailVerified=$emailVerified, totpSetupRequired=$totpSetupRequired, vault=$vault]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'device_token'] = this.deviceToken;
       json[r'email_verified'] = this.emailVerified;
+      json[r'totp_setup_required'] = this.totpSetupRequired;
       json[r'vault'] = this.vault;
     return json;
   }
@@ -71,6 +78,7 @@ class SignedIn {
       return SignedIn(
         deviceToken: mapValueOfType<String>(json, r'device_token')!,
         emailVerified: mapValueOfType<bool>(json, r'email_verified')!,
+        totpSetupRequired: mapValueOfType<bool>(json, r'totp_setup_required') ?? false,
         vault: VaultKeys.fromJson(json[r'vault'])!,
       );
     }

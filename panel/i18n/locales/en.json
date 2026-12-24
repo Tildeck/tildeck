@@ -74,6 +74,29 @@
       "activity": "Every sign-in, change, and administrative action."
     }
   },
+  "checks": {
+    "title": "Checks",
+    "settings": "Open settings",
+    "address": {
+      "label": "Public address",
+      "good": "Set, and it uses https.",
+      "missing": "Not set. Email links and the address people type in the app need it.",
+      "plain": "It does not start with https. The Android app refuses unencrypted connections, and passwords must not cross a network in the clear."
+    },
+    "email": {
+      "label": "Email",
+      "good": "The mail server is set up. Whether messages arrive is not checked here.",
+      "missing": "Not set up. Still needed: {settings}. Until then there are no approval links and no security messages, and only invitations can create accounts."
+    },
+    "release": {
+      "label": "Updates",
+      "off": "This server does not look for new versions. Turn the check on in the settings to ask GitHub.",
+      "current": "Version {version} is the newest.",
+      "newer": "Version {latest} is available. This server runs {version}. Back up the database before you update.",
+      "unknown": "GitHub did not give a usable answer. The server asks again later.",
+      "notes": "What is new"
+    }
+  },
   "users": {
     "title": "Users",
     "intro": "Everyone with an account on this server. Vaults are encrypted on the users' devices: you see how much they store, never what.",
@@ -90,6 +113,7 @@
     "active": "Active",
     "unconfirmed": "Email not confirmed",
     "disabled": "Disabled",
+    "deleting": "Being deleted",
     "deviceCount": "{n} device | {n} devices",
     "itemCount": "{n} item | {n} items"
   },
@@ -103,8 +127,22 @@
     "disableBody": "Every device of this account stops syncing at once. Nothing is deleted, and you can enable the account again.",
     "enableTitle": "Enable {email}?",
     "enableBody": "The account's devices can sync again.",
+    "enableDeletingBody": "The account is no longer disabled, but it is still being deleted: its devices can sync only after it is restored too.",
     "deleteTitle": "Delete {email}?",
     "deleteBody": "The account, its devices, and every synced item are deleted from this server for good. Vaults already on the user's devices stay there, locked with the master password.",
+    "eraseNow": "Erase now",
+    "restore": "Restore account",
+    "restoreTitle": "Restore {email}?",
+    "restoreBody": "The account's devices can sync again and nothing is erased. The owner gets an email about it.",
+    "restoreDisabledBody": "Nothing is erased, but the account stays disabled: its devices can sync only after you enable it too. The owner gets an email about it.",
+    "deletingTitle": "The owner deleted this account. Its data is erased on {date}.",
+    "deletingBody": "Until then no device can sync. The owner can restore the account by signing in, or you can restore it here.",
+    "deletingDisabledBody": "The account is also disabled, so its owner cannot restore it by signing in. You can restore it here until then.",
+    "emailChange": "Change email",
+    "emailTitle": "Change the email address",
+    "emailBody": "{email} signs in with this address. After the change only the new address works, without a confirmation link, so check that it really belongs to the owner. The devices stay signed in, and both addresses get an email when email is set up.",
+    "emailNew": "New email address",
+    "emailSave": "Change address",
     "devicesTitle": "Devices",
     "noDevices": "This account has no devices.",
     "deviceSeen": "Added {created}, last seen {seen}",
@@ -136,6 +174,7 @@
     "groups": {
       "general": "General",
       "email": "Email",
+      "accounts": "Accounts",
       "security": "Devices and limits"
     },
     "keys": {
@@ -146,6 +185,10 @@
       "registration_mode": {
         "label": "Registration",
         "help": "Who may create an account. Open registration needs email."
+      },
+      "update_check": {
+        "label": "Look for new versions",
+        "help": "The server asks GitHub for the latest release when you open the overview, at most every 6 hours. GitHub sees this server's address."
       },
       "smtp_host": {
         "label": "SMTP server",
@@ -175,6 +218,18 @@
         "label": "Device idle limit",
         "help": "Days a device may stay unused before it must sign in again."
       },
+      "require_totp": {
+        "label": "Two-factor sign-in",
+        "help": "When it is required, an account without it can sign in only to turn it on."
+      },
+      "require_totp_grace_days": {
+        "label": "Time to turn it on",
+        "help": "Days that devices already signed in keep syncing after it becomes required. 0 stops them at once."
+      },
+      "account_deletion_days": {
+        "label": "Time to restore a deleted account",
+        "help": "Days before the data of an account its owner deleted is erased for good. 0 erases it at once."
+      },
       "signin_limit_per_account": {
         "label": "Failed sign-ins per account",
         "help": "Allowed in 15 minutes before the account is paused."
@@ -189,6 +244,14 @@
         "closed": "Closed: nobody",
         "invite": "By invitation",
         "open": "Open: anyone"
+      },
+      "update_check": {
+        "off": "Off",
+        "on": "On"
+      },
+      "require_totp": {
+        "off": "Each user decides",
+        "on": "Required for everyone"
       },
       "smtp_security": {
         "starttls": "STARTTLS",
@@ -217,19 +280,28 @@
       "admin_created": "Administrator created",
       "admin_signin": "Administrator signed in",
       "admin_signin_failed": "Administrator sign-in failed",
+      "administrators_removed": "Every administrator removed on the server",
+      "settings_removed": "Stored settings removed on the server",
       "setting_changed": "Setting changed",
       "account_registered": "Account created",
       "account_disabled": "Account disabled",
       "account_enabled": "Account enabled",
       "account_deleted": "Account deleted",
+      "account_deletion_requested": "Account deletion requested",
+      "account_restored": "Account restored",
+      "account_change_refused": "Wrong master password for an account change",
       "email_verified": "Email confirmed",
+      "email_change_requested": "New email address requested",
+      "email_changed": "Email address changed",
       "signin_failed": "Sign-in failed",
       "device_pending": "Device waiting for approval",
       "device_approved": "Device approved",
       "device_revoked": "Device removed",
+      "other_devices_revoked": "Other devices signed out",
       "password_changed": "Master password changed",
       "recovery_used": "Recovery key used",
       "recovery_failed": "Recovery key attempt failed",
+      "recovery_key_replaced": "Recovery key replaced",
       "invite_created": "Invitation created",
       "invite_revoked": "Invitation cancelled",
       "totp_enabled": "Two-factor sign-in turned on",

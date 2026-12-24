@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// One account: its metadata and devices, and what an administrator can do
-// about it. Disabling stops every device at once and can be undone;
-// deleting removes the account, its devices, and its records for good.
 const { t } = useI18n()
 const route = useRoute()
 const { call } = useAdmin()
@@ -14,6 +11,7 @@ interface UserDetail {
   email: string
   email_verified: boolean
   disabled: boolean
+  erase_at: string | null
   created_at: string
   last_seen_at: string | null
   devices: number
@@ -32,10 +30,16 @@ const { data: user, error, status, refresh } = useAsyncData(
 )
 useHead({ title: () => user.value?.email ?? t('nav.users') })
 
-type Pending = { kind: 'disable' | 'enable' | 'delete' | 'totp' } | { kind: 'revoke', device: DeviceRow }
+type Pending = { kind: 'disable' | 'enable' | 'delete' | 'totp' | 'restore' | 'email' } | { kind: 'revoke', device: DeviceRow }
 const pending = ref<Pending | null>(null)
 const busy = ref(false)
 const actionError = ref('')
+const newEmail = ref('')
+
+function changeEmail() {
+  newEmail.value = ''
+  pending.value = { kind: 'email' }
+}
 
 const dialog = computed(() => {
   const p = pending.value
@@ -43,8 +47,10 @@ const dialog = computed(() => {
   const email = user.value.email
   switch (p.kind) {
     case 'disable': return { title: t('user.disableTitle', { email }), body: t('user.disableBody'), label: t('user.disable'), danger: true }
-    case 'enable': return { title: t('user.enableTitle', { email }), body: t('user.enableBody'), label: t('user.enable'), danger: false }
-    case 'delete': return { title: t('user.deleteTitle', { email }), body: t('user.deleteBody'), label: t('user.delete'), danger: true }
+    case 'enable': return { title: t('user.enableTitle', { email }), body: user.value.erase_at ? t('user.enableDeletingBody') : t('user.enableBody'), label: t('user.enable'), danger: false }
+    case 'delete': return { title: t('user.deleteTitle', { email }), body: t('user.deleteBody'), label: user.value.erase_at ? t('user.eraseNow') : t('user.delete'), danger: true }
+    case 'restore': return { title: t('user.restoreTitle', { email }), body: user.value.disabled ? t('user.restoreDisabledBody') : t('user.restoreBody'), label: t('user.restore'), danger: false }
+    case 'email': return { title: t('user.emailTitle'), body: t('user.emailBody', { email }), label: t('user.emailSave'), danger: false }
     case 'totp': return { title: t('user.totpTitle', { email }), body: t('user.totpBody'), label: t('user.totpOff'), danger: true }
     case 'revoke': return { title: t('user.revokeTitle', { device: p.device.name }), body: t('user.revokeBody'), label: t('user.revoke'), danger: true }
   }
@@ -59,6 +65,7 @@ async function run() {
   try {
     if (p.kind === 'revoke') await call(`/devices/${p.device.id}/revoke`, { method: 'POST' })
     else if (p.kind === 'delete') await call(`/users/${id.value}`, { method: 'DELETE' })
+    else if (p.kind === 'email') await call(`/users/${id.value}/email`, { method: 'PUT', body: { email: newEmail.value.trim() } })
     else if (p.kind === 'totp') await call(`/users/${id.value}/totp/disable`, { method: 'POST' })
     else await call(`/users/${id.value}/${p.kind}`, { method: 'POST' })
     pending.value = null
@@ -128,6 +135,13 @@ const statusClass: Record<DeviceRow['status'], string> = {
             {{ t('user.totpOff') }}
           </button>
           <button
+            type="button"
+            class="btn btn-quiet"
+            @click="changeEmail"
+          >
+            {{ t('user.emailChange') }}
+          </button>
+          <button
             v-if="user.disabled"
             type="button"
             class="btn btn-quiet"
@@ -148,10 +162,32 @@ const statusClass: Record<DeviceRow['status'], string> = {
             class="btn btn-danger"
             @click="pending = { kind: 'delete' }"
           >
-            {{ t('user.delete') }}
+            {{ user.erase_at ? t('user.eraseNow') : t('user.delete') }}
           </button>
         </div>
       </header>
+
+      <div
+        v-if="user.erase_at"
+        class="flex flex-col gap-3 rounded-2xl border border-danger/40 bg-danger/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+        role="status"
+      >
+        <div>
+          <p class="font-semibold">
+            {{ t('user.deletingTitle', { date: date(user.erase_at) }) }}
+          </p>
+          <p class="mt-1 text-sm text-muted">
+            {{ user.disabled ? t('user.deletingDisabledBody') : t('user.deletingBody') }}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-quiet shrink-0"
+          @click="pending = { kind: 'restore' }"
+        >
+          {{ t('user.restore') }}
+        </button>
+      </div>
 
       <p
         v-if="actionError"
@@ -176,7 +212,7 @@ const statusClass: Record<DeviceRow['status'], string> = {
           class="card flex flex-col gap-1 p-4"
         >
           <span class="text-xs font-medium uppercase tracking-wide text-muted">{{ item.label }}</span>
-          <span class="num text-lg font-bold">{{ item.value }}</span>
+          <span class="text-lg tabular-nums font-bold">{{ item.value }}</span>
         </div>
       </section>
 
@@ -231,8 +267,30 @@ const statusClass: Record<DeviceRow['status'], string> = {
       :confirm-label="dialog?.label ?? ''"
       :danger="dialog?.danger"
       :busy="busy"
+      :blocked="pending?.kind === 'email' && !newEmail.trim()"
       @confirm="run"
       @cancel="pending = null"
-    />
+    >
+      <form
+        v-if="pending?.kind === 'email'"
+        class="mt-4"
+        @submit.prevent="newEmail.trim() && run()"
+      >
+        <label
+          for="new-email"
+          class="label"
+        >{{ t('user.emailNew') }}</label>
+        <input
+          id="new-email"
+          v-model="newEmail"
+          type="email"
+          class="field"
+          dir="ltr"
+          maxlength="320"
+          autocomplete="off"
+          spellcheck="false"
+        >
+      </form>
+    </ConfirmDialog>
   </div>
 </template>

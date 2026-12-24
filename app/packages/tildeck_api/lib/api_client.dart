@@ -191,10 +191,14 @@ class ApiClient {
           return ClaimRequest.fromJson(value);
         case 'Conflict':
           return Conflict.fromJson(value);
+        case 'DeletionResult':
+          return DeletionResult.fromJson(value);
         case 'DeviceInfo':
           return DeviceInfo.fromJson(value);
         case 'DeviceView':
           return DeviceView.fromJson(value);
+        case 'EmailChange':
+          return EmailChange.fromJson(value);
         case 'ErrorBody':
           return ErrorBody.fromJson(value);
         case 'ErrorCode':
@@ -207,6 +211,8 @@ class ApiClient {
           return ModelSealed.fromJson(value);
         case 'NewPassword':
           return NewPassword.fromJson(value);
+        case 'OwnerProof':
+          return OwnerProof.fromJson(value);
         case 'PasswordChange':
           return PasswordChange.fromJson(value);
         case 'PreloginRequest':
@@ -223,6 +229,8 @@ class ApiClient {
           return Readiness.fromJson(value);
         case 'RecoveryComplete':
           return RecoveryComplete.fromJson(value);
+        case 'RecoveryKeyChange':
+          return RecoveryKeyChange.fromJson(value);
         case 'RecoveryStart':
           return RecoveryStart.fromJson(value);
         case 'RecoveryWrap':
@@ -233,6 +241,8 @@ class ApiClient {
           return ServerInfo.fromJson(value);
         case 'SignedIn':
           return SignedIn.fromJson(value);
+        case 'SignedOutDevices':
+          return SignedOutDevices.fromJson(value);
         case 'SigninRequest':
           return SigninRequest.fromJson(value);
         case 'SigninResult':

@@ -11,6 +11,7 @@ interface UserRow {
   email: string
   email_verified: boolean
   disabled: boolean
+  erase_at: string | null
   created_at: string
   last_seen_at: string | null
   devices: number
@@ -79,7 +80,7 @@ const shown = computed(() => {
             </div>
             <span class="text-xs text-muted">
               {{ t('users.deviceCount', user.devices) }}, {{ t('users.itemCount', user.records) }}
-              · <span class="num">{{ bytes(user.storage_bytes) }}</span>
+              · <span class="tabular-nums">{{ bytes(user.storage_bytes) }}</span>
             </span>
             <span class="text-xs text-muted">{{ t('users.lastSeen') }}: {{ date(user.last_seen_at) }}</span>
           </NuxtLink>
@@ -136,7 +137,7 @@ const shown = computed(() => {
                 {{ count(user.records) }}
               </td>
               <td class="px-4 py-3 text-end">
-                <span class="num">{{ bytes(user.storage_bytes) }}</span>
+                <span class="tabular-nums">{{ bytes(user.storage_bytes) }}</span>
               </td>
               <td class="px-4 py-3 text-muted">
                 {{ date(user.last_seen_at) }}

@@ -5,7 +5,6 @@ stable error code. Nothing here accepts or returns a master password, a
 vault key, or plaintext vault data.
 """
 
-import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -13,17 +12,16 @@ from typing import Literal
 import pyotp
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, audit, clock, crypto, settings_store
+from app import accounts, admins, audit, clock, crypto, deletion, settings_store, totp_policy
 from app.accounts import KdfParams, Sealed
 from app.db import get_db
-from app.mailer import Mail, email_configured, text
+from app.mailer import email_configured, notify
 from app.models import Account, Device, EmailToken, Invite
 from app.protocol import ApiError, ErrorCode, errors, require_protocol
-
-logger = logging.getLogger("tildeck.accounts")
 
 router = APIRouter(prefix="/api", tags=["account"], dependencies=[Depends(require_protocol)])
 
@@ -83,6 +81,9 @@ class SignedIn(BaseModel):
 
     device_token: str
     email_verified: bool
+    totp_setup_required: bool = Field(
+        default=False, description="The device can only turn two-factor sign-in on; it cannot sync before that"
+    )
     vault: VaultKeys
 
 
@@ -125,6 +126,14 @@ class AccountView(BaseModel):
     email_verified: bool
     locale: str
     totp_enabled: bool
+    totp_required: bool = Field(default=False, description="This server requires two-factor sign-in")
+    totp_required_from: datetime | None = Field(
+        default=None,
+        description="When this device stops syncing unless two-factor sign-in is turned on; absent when it is on",
+    )
+    email_change_available: bool = Field(default=False, description="This server can send the confirmation link")
+    pending_email: str | None = Field(default=None, description="A new address waiting to be confirmed")
+    deletion_days: int = Field(default=0, description="Days a deleted account can be restored; 0 erases at once")
     devices: list[DeviceView]
 
 
@@ -148,6 +157,9 @@ class RecoveryStart(BaseModel):
 class RecoveryWrap(BaseModel):
     vault_id: str
     wrap_rk: Sealed
+    erase_at: datetime | None = Field(
+        default=None, description="The account is to be erased then; completing the recovery takes that back"
+    )
 
 
 class RecoveryComplete(RecoveryStart):
@@ -173,17 +185,13 @@ class TotpCode(BaseModel):
 limiter = accounts.RateLimiter()
 
 
-def _address(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
-async def _limit(session: AsyncSession, request: Request, email: str | None = None) -> None:
+async def limit_attempts(session: AsyncSession, request: Request, email: str | None = None) -> None:
     """Refuse when the client address, or the account, is over its limit.
     Checked before any expensive work. An attempt on an account counts as a
     failure from the start, so attempts sent at once cannot all pass while
     the key is still being checked; _succeeded gives it back."""
     per_address = int(await settings_store.get_value(session, "signin_limit_per_address") or 30)
-    if not limiter.take(f"addr:{_address(request)}", per_address):
+    if not limiter.take(f"addr:{accounts.client_address(request)}", per_address):
         raise ApiError(429, ErrorCode.rate_limited)
     if email is not None:
         per_account = int(await settings_store.get_value(session, "signin_limit_per_account") or 10)
@@ -249,55 +257,17 @@ def _vault_keys(account: Account) -> VaultKeys:
     )
 
 
-async def _server_label(session: AsyncSession) -> str:
-    return await settings_store.get_value(session, "public_url") or "Tildeck"
+async def mail_account(request: Request, session: AsyncSession, account: Account, kind: str, **values: str) -> bool:
+    return await notify(request.app.state.mailer, session, to=account.email, locale=account.locale, kind=kind, **values)
 
 
-async def _mail(request: Request, session: AsyncSession, account: Account, kind: str, **values: str) -> bool:
-    """Sends a localized message; a failure is logged, never fatal: the
-    action it reports has already happened."""
-    if not await email_configured(session):
-        return False
-    values.setdefault("server", await _server_label(session))
-    try:
-        await request.app.state.mailer.send(
-            session,
-            Mail(
-                to=account.email,
-                subject=text(account.locale, f"{kind}_subject", **values),
-                body=text(account.locale, f"{kind}_body", **values),
-            ),
-        )
-        return True
-    except Exception as exc:  # noqa: BLE001 - mail delivery must not undo the action
-        logger.error("Could not send %s mail to account %s: %s", kind, account.id, exc)
-        return False
-
-
-# For the admin API: a security message to an account's owner.
-mail_account = _mail
-
-
-async def send_invite(request: Request, session: AsyncSession, email: str, code: str, locale: str) -> bool:
-    """Emails an invitation with its code, when email is configured."""
-    if not await email_configured(session):
-        return False
-    values = {"server": await _server_label(session), "code": code}
-    try:
-        await request.app.state.mailer.send(
-            session,
-            Mail(
-                to=email, subject=text(locale, "invite_subject", **values), body=text(locale, "invite_body", **values)
-            ),
-        )
-        return True
-    except Exception as exc:  # noqa: BLE001 - the invitation exists either way; its code is shown to the admin
-        logger.error("Could not send an invitation mail: %s", exc)
-        return False
-
-
-async def _link(
-    session: AsyncSession, account: Account, purpose: str, ttl: timedelta, device: Device | None = None
+async def new_link(
+    session: AsyncSession,
+    account: Account,
+    purpose: str,
+    ttl: timedelta,
+    device: Device | None = None,
+    new_email: str | None = None,
 ) -> str:
     token, token_hash = accounts.new_token()
     session.add(
@@ -306,6 +276,7 @@ async def _link(
             purpose=purpose,
             account_id=account.id,
             device_id=device.id if device else None,
+            new_email=new_email,
             expires_at=accounts.expires_in(ttl),
         )
     )
@@ -316,8 +287,17 @@ async def _link(
 def _issue_token(device: Device) -> str:
     token, token_hash = accounts.new_token()
     device.token_hash = token_hash
-    device.last_seen_at = clock.now()
+    device.last_seen_at = device.signed_in_at = clock.now()
     return token
+
+
+async def _signed_in(session: AsyncSession, account: Account, device: Device, token: str) -> SignedIn:
+    return SignedIn(
+        device_token=token,
+        email_verified=account.email_verified_at is not None,
+        totp_setup_required=await totp_policy.is_blocked(session, account, device),
+        vault=_vault_keys(account),
+    )
 
 
 async def _token_live(session: AsyncSession, device: Device) -> bool:
@@ -341,7 +321,7 @@ class Caller:
     device: Device
 
 
-async def current_device(
+async def signed_in_device(
     authorization: str | None = Header(default=None),
     session: AsyncSession = Depends(get_db),
 ) -> Caller:
@@ -355,6 +335,7 @@ async def current_device(
     account = await session.get(Account, device.account_id)
     if account is None or account.disabled_at is not None:
         raise ApiError(403, ErrorCode.account_disabled)
+    _refuse_scheduled(account)
     idle_days = int(await settings_store.get_value(session, "device_idle_days") or 90)
     if device.last_seen_at and clock.now() - device.last_seen_at > timedelta(days=idle_days):
         device.token_hash = None
@@ -365,7 +346,18 @@ async def current_device(
     return Caller(account=account, device=device)
 
 
-async def _transition(session: AsyncSession, caller: Caller) -> Account:
+async def current_device(caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)) -> Caller:
+    if await totp_policy.is_blocked(session, caller.account, caller.device):
+        raise ApiError(403, ErrorCode.totp_setup_required)
+    return caller
+
+
+def _refuse_scheduled(account: Account) -> None:
+    if deletion.is_scheduled(account):
+        raise ApiError(403, ErrorCode.account_deletion_scheduled, erase_at=account.erase_at)
+
+
+async def locked_account(session: AsyncSession, caller: Caller) -> Account:
     """The caller's account and then its device, read again and locked until
     the transaction ends, for a change to the account: the change decides
     from their current state, and a revoke of the device waits for it. A
@@ -379,7 +371,45 @@ async def _transition(session: AsyncSession, caller: Caller) -> Account:
         raise ApiError(401, ErrorCode.unauthorized)
     if account.disabled_at is not None:
         raise ApiError(403, ErrorCode.account_disabled)
+    _refuse_scheduled(account)
     return account
+
+
+async def prove_owner(
+    session: AsyncSession, request: Request, caller: Caller, auth_key: str, totp_code: str | None
+) -> Account:
+    email = caller.account.email
+    await limit_attempts(session, request, email)
+    account = await locked_account(session, caller)
+    if not await accounts.verify_key(account.auth_key_hash, auth_key):
+        audit.record(
+            session,
+            actor=account.email,
+            source="user",
+            action="account_change_refused",
+            entity="account",
+            entity_id=account.id,
+        )
+        await session.commit()
+        raise ApiError(401, ErrorCode.invalid_credentials)
+    await _second_factor(session, account, totp_code, ErrorCode.invalid_credentials, use=True)
+    _succeeded(email)
+    return account
+
+
+async def drop_email_change(session: AsyncSession, account: Account) -> None:
+    await session.execute(delete(EmailToken).where(EmailToken.account_id == account.id, EmailToken.purpose == "email"))
+
+
+ACCOUNT_REFUSED = (403, "The account is disabled or is being deleted")
+
+
+def signed_in_errors(*codes: tuple[int, str]) -> dict:
+    return errors(
+        (401, "Not signed in"),
+        (403, "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"),
+        *codes,
+    )
 
 
 # --- Routes ------------------------------------------------------------------
@@ -396,7 +426,7 @@ async def prelogin(
 ) -> PreloginResponse:
     """The KDF parameters for an address. An address without an account gets
     stable made-up parameters, so the answer does not reveal which exist."""
-    await _limit(session, request)
+    await limit_attempts(session, request)
     account = await _account_by_email(session, body.email)
     if account is None:
         return PreloginResponse(
@@ -422,7 +452,7 @@ async def prelogin(
 async def register(body: RegisterRequest, request: Request, session: AsyncSession = Depends(get_db)) -> SignedIn:
     """Creates an account and signs in the registering device, which created
     the vault. Syncing waits until the email address is confirmed."""
-    await _limit(session, request)
+    await limit_attempts(session, request)
     email = accounts.normalize_email(body.email)
     if not accounts.is_email(email):
         raise ApiError(422, ErrorCode.invalid_email)
@@ -462,7 +492,8 @@ async def register(body: RegisterRequest, request: Request, session: AsyncSessio
     )
     session.add(device)
     token = _issue_token(device)
-    link = None if invite is not None else await _link(session, account, "verify", VERIFY_TTL)
+    await _claim_address(session, email)
+    link = None if invite is not None else await new_link(session, account, "verify", VERIFY_TTL)
     audit.record(
         session,
         actor=email,
@@ -474,9 +505,18 @@ async def register(body: RegisterRequest, request: Request, session: AsyncSessio
     )
     await session.commit()
     if link is not None:
-        await _mail(request, session, account, "verify", link=link)
-        await session.commit()
-    return SignedIn(device_token=token, email_verified=invite is not None, vault=_vault_keys(account))
+        await mail_account(request, session, account, "verify", link=link)
+    return await _signed_in(session, account, device, token)
+
+
+async def _claim_address(session: AsyncSession, email: str) -> None:
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        if await _account_by_email(session, email) is not None:
+            raise ApiError(409, ErrorCode.email_taken) from None
+        raise
 
 
 async def _invite_for(session: AsyncSession, code: str, email: str) -> Invite:
@@ -503,7 +543,7 @@ async def _invite_for(session: AsyncSession, code: str, email: str) -> Invite:
     responses={202: {"model": SigninResult, "description": "The device waits for approval"}}
     | errors(
         (401, "Wrong credentials"),
-        (403, "Account disabled"),
+        ACCOUNT_REFUSED,
         (409, "This device was revoked"),
         (429, "Too many requests"),
     ),
@@ -516,22 +556,27 @@ async def signin(
     and one that has not collected its approval wait for approval: the device
     gets a one-time claim token and nothing else until another device or an
     email link approves it."""
+    account = await _first_factor(session, request, body)
+    if deletion.is_scheduled(account):
+        await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=False)
+        _succeeded(account.email)
+        _refuse_scheduled(account)
+    await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
+    _succeeded(account.email)
+    return await _sign_in(session, request, response, account, body.device)
+
+
+async def _first_factor(session: AsyncSession, request: Request, body: SigninRequest) -> Account:
     email = accounts.normalize_email(body.email)
-    await _limit(session, request, email)
+    await limit_attempts(session, request, email)
     account = await _account_by_email(session, email)
-    # Verified even for an unknown email, so the time taken does not tell
-    # which accounts exist.
     ok = await accounts.verify_key(account.auth_key_hash if account else None, body.auth_key)
     if account is not None and ok:
-        # From here to the commit the account is locked and read again:
-        # every check below rests on its current state. The key is checked
-        # first, so a wrong one never waits on the lock; it is checked again
-        # only if it changed while this waited.
         verified = account.auth_key_hash
         account = await _lock(session, account.id)
         if account is not None and account.auth_key_hash != verified:
             ok = await accounts.verify_key(account.auth_key_hash, body.auth_key)
-    if account is None or not ok:
+    if account is None or not ok or account.email != email or deletion.is_due(account):
         audit.record(
             session,
             actor=email,
@@ -542,12 +587,23 @@ async def signin(
         )
         await session.commit()
         raise ApiError(401, ErrorCode.invalid_credentials)
-    await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
-    _succeeded(email)
     if account.disabled_at is not None:
+        await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
+        _succeeded(email)
         raise ApiError(403, ErrorCode.account_disabled)
+    return account
 
-    device = await _lock_device(session, body.device.id)
+
+async def _sign_in(
+    session: AsyncSession,
+    request: Request,
+    response: Response,
+    account: Account,
+    info: DeviceInfo,
+    held_token: str | None = None,
+) -> SigninResult:
+    email = account.email
+    device = await _lock_device(session, info.id)
     if device is not None and device.account_id != account.id:
         raise ApiError(409, ErrorCode.device_revoked)
     if device is not None and device.status == "revoked":
@@ -556,7 +612,7 @@ async def signin(
     if (
         device is not None
         and device.status == "active"
-        and (approval_uncollected or await _token_live(session, device))
+        and (approval_uncollected or (await _token_live(session, device) and device.token_hash != held_token))
     ):
         device.status, device.token_hash = "pending", None
         audit.record(
@@ -573,13 +629,11 @@ async def signin(
         await session.commit()
         return SigninResult(
             status="active",
-            signed_in=SignedIn(
-                device_token=token, email_verified=account.email_verified_at is not None, vault=_vault_keys(account)
-            ),
+            signed_in=await _signed_in(session, account, device, token),
         )
 
     if device is None:
-        device = Device(id=body.device.id, account_id=account.id, name=body.device.name, status="pending")
+        device = Device(id=info.id, account_id=account.id, name=info.name, status="pending")
         session.add(device)
         audit.record(
             session,
@@ -594,19 +648,55 @@ async def signin(
     device.claim_token_hash = claim_hash
     emailed = False
     if account.email_verified_at is not None:
-        link = await _link(session, account, "approve", APPROVE_TTL, device)
+        link = await new_link(session, account, "approve", APPROVE_TTL, device)
         await session.commit()
-        emailed = await _mail(request, session, account, "approve", device=device.name, link=link)
+        emailed = await mail_account(request, session, account, "approve", device=device.name, link=link)
     await session.commit()
     response.status_code = 202
     return SigninResult(status="pending", device_id=device.id, claim_token=claim, email_approval=emailed)
 
 
 @router.post(
+    "/account/restore",
+    response_model=SigninResult,
+    operation_id="restoreAccount",
+    responses={202: {"model": SigninResult, "description": "Restored; the device waits for approval"}}
+    | errors(
+        (401, "Wrong credentials"),
+        ACCOUNT_REFUSED,
+        (409, "The account is not being deleted, or this device was revoked"),
+        (429, "Too many requests"),
+    ),
+)
+async def restore_account(
+    body: SigninRequest,
+    request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_db),
+) -> SigninResult:
+    """Takes the deletion of an account back and signs the device in, with
+    the same answer as a sign-in. A device that kept its token sends it too
+    and needs no new approval; the other devices' tokens work again."""
+    account = await _first_factor(session, request, body)
+    if not deletion.is_scheduled(account):
+        raise ApiError(409, ErrorCode.deletion_not_scheduled)
+    await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
+    _succeeded(account.email)
+    deletion.restore(session, account, actor=account.email, source="user")
+    held = accounts.token_hash(authorization.removeprefix("Bearer ").strip()) if authorization else None
+    result = await _sign_in(session, request, response, account, body.device, held)
+    await mail_account(request, session, account, "account_restored")
+    return result
+
+
+@router.post(
     "/devices/claim",
     response_model=SignedIn,
     operation_id="claimDevice",
-    responses=errors((401, "Wrong claim token"), (409, "Not approved yet"), (429, "Too many requests")),
+    responses=errors(
+        (401, "Wrong claim token"), ACCOUNT_REFUSED, (409, "Not approved yet"), (429, "Too many requests")
+    ),
 )
 async def claim(body: ClaimRequest, request: Request, session: AsyncSession = Depends(get_db)) -> SignedIn:
     """The pending device collects its approval with the claim token only it
@@ -614,7 +704,7 @@ async def claim(body: ClaimRequest, request: Request, session: AsyncSession = De
     # A waiting device asks every few seconds, so only wrong claim tokens
     # count against the address's limit.
     per_address = int(await settings_store.get_value(session, "signin_limit_per_address") or 30)
-    address_key = f"addr:{_address(request)}"
+    address_key = f"addr:{accounts.client_address(request)}"
     if limiter.exceeded(address_key, per_address):
         raise ApiError(429, ErrorCode.rate_limited)
 
@@ -641,24 +731,38 @@ async def claim(body: ClaimRequest, request: Request, session: AsyncSession = De
     device = check(await _lock_device(session, device.id))
     if account is None or account.disabled_at is not None:
         raise ApiError(403, ErrorCode.account_disabled)
+    _refuse_scheduled(account)
     device.claim_token_hash = None
     token = _issue_token(device)
     await session.commit()
-    return SignedIn(
-        device_token=token, email_verified=account.email_verified_at is not None, vault=_vault_keys(account)
-    )
+    return await _signed_in(session, account, device, token)
 
 
-@router.get("/account", response_model=AccountView, operation_id="getAccount", responses=errors((401, "Not signed in")))
-async def get_account(caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)) -> AccountView:
+@router.get("/account", response_model=AccountView, operation_id="getAccount", responses=signed_in_errors())
+async def get_account(
+    caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
+) -> AccountView:
     devices = (
         await session.scalars(select(Device).where(Device.account_id == caller.account.id).order_by(Device.created_at))
     ).all()
+    pending_email = await session.scalar(
+        select(EmailToken.new_email).where(
+            EmailToken.account_id == caller.account.id,
+            EmailToken.purpose == "email",
+            EmailToken.used_at.is_(None),
+            EmailToken.expires_at > clock.now(),
+        )
+    )
     return AccountView(
         email=caller.account.email,
         email_verified=caller.account.email_verified_at is not None,
         locale=caller.account.locale,
         totp_enabled=caller.account.totp_secret_encrypted is not None,
+        totp_required=await totp_policy.is_required(session),
+        totp_required_from=await totp_policy.setup_deadline(session, caller.account, caller.device),
+        email_change_available=await email_configured(session),
+        pending_email=pending_email,
+        deletion_days=(await settings_store.get_days(session, "account_deletion_days")).days,
         devices=[
             DeviceView(
                 id=d.id,
@@ -677,14 +781,14 @@ async def get_account(caller: Caller = Depends(current_device), session: AsyncSe
     "/account/totp/start",
     response_model=TotpEnrollment,
     operation_id="startTotp",
-    responses=errors((401, "Not signed in"), (409, "Two-factor sign-in is already on")),
+    responses=signed_in_errors((409, "Two-factor sign-in is already on")),
 )
 async def start_totp(
-    caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
 ) -> TotpEnrollment:
     """A new secret for two-factor sign-in. Nothing changes until a code
     from it is confirmed."""
-    account = await _transition(session, caller)
+    account = await locked_account(session, caller)
     if account.totp_secret_encrypted is not None:
         raise ApiError(409, ErrorCode.totp_already_enabled)
     secret = pyotp.random_base32()
@@ -698,16 +802,19 @@ async def start_totp(
     "/account/totp/confirm",
     status_code=204,
     operation_id="confirmTotp",
-    responses=errors(
+    responses=signed_in_errors(
         (401, "Not signed in or a wrong code"), (409, "No secret is being set up"), (429, "Too many requests")
     ),
 )
 async def confirm_totp(
-    body: TotpCode, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    body: TotpCode,
+    request: Request,
+    caller: Caller = Depends(signed_in_device),
+    session: AsyncSession = Depends(get_db),
 ) -> Response:
     """Turns two-factor sign-in on with a code from the new secret."""
-    await _limit(session, request, caller.account.email)
-    account = await _transition(session, caller)
+    await limit_attempts(session, request, caller.account.email)
+    account = await locked_account(session, caller)
     if account.totp_pending_encrypted is None:
         raise ApiError(409, ErrorCode.totp_not_enabled)
     # A secret pending while another is in use (left by an earlier version)
@@ -728,7 +835,7 @@ async def confirm_totp(
         session, actor=account.email, source="user", action="totp_enabled", entity="account", entity_id=account.id
     )
     await session.commit()
-    await _mail(request, session, account, "totp_enabled")
+    await mail_account(request, session, account, "totp_enabled")
     return Response(status_code=204)
 
 
@@ -736,18 +843,25 @@ async def confirm_totp(
     "/account/totp/disable",
     status_code=204,
     operation_id="disableTotp",
-    responses=errors(
-        (401, "Not signed in or a wrong code"), (409, "Two-factor sign-in is off"), (429, "Too many requests")
+    responses=signed_in_errors(
+        (401, "Not signed in or a wrong code"),
+        (409, "Two-factor sign-in is off, or this server requires it"),
+        (429, "Too many requests"),
     ),
 )
 async def disable_totp(
-    body: TotpCode, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    body: TotpCode,
+    request: Request,
+    caller: Caller = Depends(signed_in_device),
+    session: AsyncSession = Depends(get_db),
 ) -> Response:
     """Turns two-factor sign-in off; a current code proves the authenticator."""
-    await _limit(session, request, caller.account.email)
-    account = await _transition(session, caller)
+    await limit_attempts(session, request, caller.account.email)
+    account = await locked_account(session, caller)
     if account.totp_secret_encrypted is None:
         raise ApiError(409, ErrorCode.totp_not_enabled)
+    if await totp_policy.is_required(session):
+        raise ApiError(409, ErrorCode.totp_required_by_server)
     await _second_factor(session, account, body.code, ErrorCode.invalid_totp, use=True)
     _succeeded(account.email)
     account.totp_secret_encrypted = account.totp_pending_encrypted = account.totp_last_step = None
@@ -755,7 +869,7 @@ async def disable_totp(
         session, actor=account.email, source="user", action="totp_disabled", entity="account", entity_id=account.id
     )
     await session.commit()
-    await _mail(request, session, account, "totp_disabled")
+    await mail_account(request, session, account, "totp_disabled")
     return Response(status_code=204)
 
 
@@ -766,8 +880,12 @@ async def _own_device(session: AsyncSession, caller: Caller, device_id: str) -> 
     return device
 
 
-async def approve_device(request: Request, session: AsyncSession, account: Account, device: Device, actor: str) -> None:
-    """Shared by the in-app approval and the email link."""
+async def approve_device(request: Request, session: AsyncSession, account: Account, device_id: str, actor: str) -> None:
+    device = await _lock_device(session, device_id)
+    if device is None or device.account_id != account.id:
+        raise ApiError(404, ErrorCode.device_not_found)
+    if device.status != "pending":
+        raise ApiError(409, ErrorCode.device_revoked if device.status == "revoked" else ErrorCode.invalid_token)
     device.status = "active"
     device.approved_at = clock.now()
     audit.record(
@@ -780,22 +898,20 @@ async def approve_device(request: Request, session: AsyncSession, account: Accou
         new_value=device.name,
     )
     await session.commit()
-    await _mail(request, session, account, "device_added", device=device.name)
+    await mail_account(request, session, account, "device_added", device=device.name)
 
 
 @router.post(
     "/devices/{device_id}/approve",
     status_code=204,
     operation_id="approveDevice",
-    responses=errors((401, "Not signed in"), (404, "No such device"), (409, "Not pending")),
+    responses=signed_in_errors((404, "No such device"), (409, "Not pending")),
 )
 async def approve(
     device_id: str, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
 ) -> Response:
-    device = await _own_device(session, caller, device_id)
-    if device.status != "pending":
-        raise ApiError(409, ErrorCode.device_revoked if device.status == "revoked" else ErrorCode.invalid_token)
-    await approve_device(request, session, caller.account, device, caller.account.email)
+    account = await locked_account(session, caller)
+    await approve_device(request, session, account, device_id, account.email)
     return Response(status_code=204)
 
 
@@ -803,10 +919,13 @@ async def approve(
     "/devices/{device_id}/revoke",
     status_code=204,
     operation_id="revokeDevice",
-    responses=errors((401, "Not signed in"), (404, "No such device")),
+    responses=signed_in_errors((404, "No such device")),
 )
 async def revoke(
-    device_id: str, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    device_id: str,
+    request: Request,
+    caller: Caller = Depends(signed_in_device),
+    session: AsyncSession = Depends(get_db),
 ) -> Response:
     """Revokes a device (the current one signs out). Its token stops working
     immediately."""
@@ -837,24 +956,24 @@ async def revoke_device(
         new_value=device.name,
     )
     await session.commit()
-    await _mail(request, session, account, "device_revoked", device=device.name)
+    await mail_account(request, session, account, "device_revoked", device=device.name)
 
 
 @router.post(
     "/account/verify-email/resend",
     status_code=204,
     operation_id="resendVerification",
-    responses=errors((401, "Not signed in"), (503, "Email is not configured")),
+    responses=signed_in_errors((503, "Email is not configured")),
 )
 async def resend_verification(
-    request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    request: Request, caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
 ) -> Response:
     if caller.account.email_verified_at is None:
         if not await email_configured(session):
             raise ApiError(503, ErrorCode.email_unavailable)
-        link = await _link(session, caller.account, "verify", VERIFY_TTL)
+        link = await new_link(session, caller.account, "verify", VERIFY_TTL)
         await session.commit()
-        await _mail(request, session, caller.account, "verify", link=link)
+        await mail_account(request, session, caller.account, "verify", link=link)
     return Response(status_code=204)
 
 
@@ -864,21 +983,23 @@ async def _set_password(session: AsyncSession, account: Account, new: NewPasswor
     account.kdf_salt = new.kdf.salt
     account.auth_key_hash = await accounts.hash_key(new.auth_key)
     account.wrap_pw = new.wrap_pw.model_dump_json()
+    await drop_email_change(session, account)
 
 
-async def _revoke_others(session: AsyncSession, account: Account, keep: str | None) -> None:
-    await session.execute(
+async def revoke_others(session: AsyncSession, account: Account, keep: str | None) -> int:
+    result = await session.execute(
         update(Device)
         .where(Device.account_id == account.id, Device.status != "revoked", Device.id != (keep or ""))
         .values(status="revoked", revoked_at=clock.now(), token_hash=None, claim_token_hash=None)
     )
+    return result.rowcount
 
 
 @router.post(
     "/account/password",
     status_code=204,
     operation_id="changePassword",
-    responses=errors((401, "Wrong current credentials"), (429, "Too many requests")),
+    responses=signed_in_errors((401, "Wrong current credentials"), (429, "Too many requests")),
 )
 async def change_password(
     body: PasswordChange,
@@ -888,17 +1009,10 @@ async def change_password(
 ) -> Response:
     """Re-wraps the same vault key under a new master password. Every other
     device is signed out unless the user asks to keep them."""
-    await _limit(session, request, caller.account.email)
-    # The current key is checked against the locked account: a change that
-    # committed first (another password change, a recovery) is seen.
-    account = await _transition(session, caller)
-    if not await accounts.verify_key(account.auth_key_hash, body.auth_key):
-        raise ApiError(401, ErrorCode.invalid_credentials)
-    await _second_factor(session, account, body.totp_code, ErrorCode.invalid_credentials, use=True)
-    _succeeded(account.email)
+    account = await prove_owner(session, request, caller, body.auth_key, body.totp_code)
     await _set_password(session, account, body.new)
     if not body.keep_other_devices:
-        await _revoke_others(session, account, keep=caller.device.id)
+        await revoke_others(session, account, keep=caller.device.id)
     audit.record(
         session,
         actor=account.email,
@@ -908,7 +1022,7 @@ async def change_password(
         entity_id=account.id,
     )
     await session.commit()
-    await _mail(request, session, account, "password_changed")
+    await mail_account(request, session, account, "password_changed")
     return Response(status_code=204)
 
 
@@ -916,14 +1030,15 @@ async def _recovery_account(
     session: AsyncSession, request: Request, body: RecoveryStart, *, completing: bool
 ) -> Account:
     email = accounts.normalize_email(body.email)
-    await _limit(session, request, email)
+    await limit_attempts(session, request, email)
     account = await _account_by_email(session, email)
     ok = await accounts.verify_key(account.recovery_auth_hash if account else None, body.recovery_auth_key)
     if completing and account is not None and ok:
-        # Locked from here to the commit, as at sign-in. The recovery key's
-        # hash never changes, so it needs no second check.
+        verified = account.recovery_auth_hash
         account = await _lock(session, account.id)
-    if account is None or not ok:
+        if account is not None and account.recovery_auth_hash != verified:
+            ok = await accounts.verify_key(account.recovery_auth_hash, body.recovery_auth_key)
+    if account is None or not ok or account.email != email or deletion.is_due(account):
         audit.record(
             session,
             actor=email,
@@ -947,27 +1062,35 @@ async def _recovery_account(
     "/account/recovery/start",
     response_model=RecoveryWrap,
     operation_id="startRecovery",
-    responses=errors((401, "Wrong recovery key"), (429, "Too many requests")),
+    responses=errors((401, "Wrong recovery key"), (403, "The account is disabled"), (429, "Too many requests")),
 )
 async def recovery_start(
     body: RecoveryStart, request: Request, session: AsyncSession = Depends(get_db)
 ) -> RecoveryWrap:
     """Proves the recovery key and returns the vault key wrapped by it."""
     account = await _recovery_account(session, request, body, completing=False)
-    return RecoveryWrap(vault_id=account.vault_id, wrap_rk=Sealed.model_validate_json(account.wrap_rk))
+    return RecoveryWrap(
+        vault_id=account.vault_id, wrap_rk=Sealed.model_validate_json(account.wrap_rk), erase_at=account.erase_at
+    )
 
 
 @router.post(
     "/account/recovery/complete",
     response_model=SignedIn,
     operation_id="completeRecovery",
-    responses=errors((401, "Wrong recovery key"), (429, "Too many requests")),
+    responses=errors(
+        (401, "Wrong recovery key"),
+        (403, "The account is disabled"),
+        (409, "The device belongs to another account"),
+        (429, "Too many requests"),
+    ),
 )
 async def recovery_complete(
     body: RecoveryComplete, request: Request, session: AsyncSession = Depends(get_db)
 ) -> SignedIn:
     """Sets a new master password with the recovery key, signs out every
-    device, and signs in this one."""
+    device, and signs in this one. Takes the deletion of the account back,
+    so whoever learned the password cannot lock its owner out for good."""
     account = await _recovery_account(session, request, body, completing=True)
     # The device it signs in is locked before the others are signed out, and
     # another account's device ends the request at once, so two recoveries
@@ -976,7 +1099,7 @@ async def recovery_complete(
     if device is not None and device.account_id != account.id:
         raise ApiError(409, ErrorCode.device_revoked)
     await _set_password(session, account, body.new)
-    await _revoke_others(session, account, keep=device.id if device else None)
+    await revoke_others(session, account, keep=device.id if device else None)
     if device is None:
         device = Device(
             id=body.device.id, account_id=account.id, name=body.device.name, status="active", approved_at=clock.now()
@@ -995,8 +1118,11 @@ async def recovery_complete(
     audit.record(
         session, actor=account.email, source="user", action="recovery_used", entity="account", entity_id=account.id
     )
+    was_scheduled = deletion.is_scheduled(account)
+    if was_scheduled:
+        deletion.restore(session, account, actor=account.email, source="user")
     await session.commit()
-    await _mail(request, session, account, "recovery_used")
-    return SignedIn(
-        device_token=token, email_verified=account.email_verified_at is not None, vault=_vault_keys(account)
-    )
+    await mail_account(request, session, account, "recovery_used")
+    if was_scheduled:
+        await mail_account(request, session, account, "account_restored")
+    return await _signed_in(session, account, device, token)
