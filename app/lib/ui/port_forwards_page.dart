@@ -7,6 +7,7 @@ import '../ssh/ssh_connector.dart' show ConnectException;
 import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart';
@@ -313,7 +314,7 @@ class _ForwardEditorState extends State<_ForwardEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final rule = PortForwardEntry(
+    final edited = PortForwardEntry(
       id: widget.copy ? widget.vault.newId() : widget.rule?.id ?? widget.vault.newId(),
       name: _name.text.trim(),
       hostId: _hostId!,
@@ -324,6 +325,7 @@ class _ForwardEditorState extends State<_ForwardEditor> {
       destPort: _kind == ForwardKind.dynamic ? 0 : int.parse(_destPort.text.trim()),
       autoStart: _autoStart,
     );
+    final rule = onLatest(widget.vault, edited, opened: widget.rule);
     await widget.vault.put(rule);
     if (mounted) Navigator.pop(context, rule);
   }

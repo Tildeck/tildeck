@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/snippet_variables.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'snippet_folders.dart';
 import 'snippet_run.dart' show snippetStyle;
@@ -66,7 +67,7 @@ class _SnippetEditorState extends State<_SnippetEditor> {
       folder: _folder.trim(),
       targets: widget.snippet?.targets ?? const [],
     );
-    await widget.vault.put(entry);
+    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.snippet));
     if (mounted) Navigator.pop(context, entry.id);
   }
 

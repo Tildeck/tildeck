@@ -465,7 +465,8 @@ class _AddCertificateState extends State<_AddCertificate> {
       setState(() => _problem = t.certificateOtherKey);
       return;
     }
-    await widget.vault.put(key.withCertificate(_text.text.trim()));
+    final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
+    await widget.vault.put(latest.withCertificate(_text.text.trim()));
     if (mounted) Navigator.pop(context);
   }
 

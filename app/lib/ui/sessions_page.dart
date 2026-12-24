@@ -702,29 +702,36 @@ class _SessionsPageState extends State<SessionsPage> {
     Future<ConnectionTarget?> Function({required bool asks}) latest, {
     ConnectionTarget? opened,
   }) {
+    var lastTried = opened;
     ConnectException? refusal;
     ConnectionTarget? refusedAsSaved;
     bool wasRefused(ConnectionTarget saved) => switch (refusedAsSaved) {
       final refused? => saved.reachesSameServer(refused) && saved.signsInLike(refused),
       null => false,
     };
+    bool isOfThisServer(ConnectionTarget saved) => opened == null || saved.reachesSameServer(opened!);
     return (opening, {required attended}) async {
-      final saved = await latest(asks: opened == null);
-      final base = opened ?? saved;
-      if (base == null) throw const FileProblemException(FileProblem.disconnected);
-      final target = saved != null && saved.reachesSameServer(base) && !wasRefused(saved)
+      final saved = await latest(asks: false);
+      final mustAsk = saved == null && opened == null;
+      final fromHost = mustAsk
+          ? await latest(asks: true)
+          : saved != null && isOfThisServer(saved) && !wasRefused(saved)
           ? saved
+          : null;
+      final target = fromHost != null || mustAsk
+          ? fromHost
           : refusal != null && attended && mounted && widget.vault.isUnlocked
           ? await signInAgain(
               context,
               widget.vault,
-              base,
+              lastTried!,
               problem: refusal!.problem,
               via: refusal!.via,
               sameUser: opened != null,
             )
-          : base;
+          : lastTried;
       if (target == null) throw const FileProblemException(FileProblem.disconnected);
+      lastTried = target;
       refusal = null;
       try {
         final client = await _connect(target, onClient: opening);
@@ -733,7 +740,7 @@ class _SessionsPageState extends State<SessionsPage> {
       } on ConnectException catch (e) {
         if (signInProblems.contains(e.problem) && target.hop(e.via) != null) {
           refusal = e;
-          if (target == saved) refusedAsSaved = target;
+          if (target == fromHost) refusedAsSaved = target;
         }
         rethrow;
       }

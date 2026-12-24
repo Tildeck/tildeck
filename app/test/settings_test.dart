@@ -166,6 +166,10 @@ void main() {
     draft.setPrefs(draft.prefs.copyWith(fontSize: 20));
     await tester.runAsync(() => vault.put(vault.preferences.copyWith(fontSize: 12)));
     expect((draft.dirty, draft.prefs.fontSize), (true, 20));
+
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(scrollback: 5000)));
+    await tester.runAsync(draft.save);
+    expect((vault.preferences.fontSize, vault.preferences.scrollback), (20, 5000));
     draft.dispose();
   });
 

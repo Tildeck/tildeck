@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
-import 'package:flutter/material.dart' show Size, ValueKey;
+import 'package:flutter/material.dart' show AlertDialog, Size, ValueKey;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/transfers.dart';
@@ -106,6 +106,8 @@ class TargetsConnector extends SshConnector {
 
   final targets = <ConnectionTarget>[];
   var refusals = 0;
+  var outages = 0;
+  final refusedPasswords = <String>{};
 
   @override
   Future<SSHClient> connect(
@@ -120,6 +122,13 @@ class TargetsConnector extends SshConnector {
     targets.add(target);
     if (refusals > 0) {
       refusals--;
+      throw const ConnectException(ConnectProblem.authFailed);
+    }
+    if (outages > 0) {
+      outages--;
+      throw const ConnectException(ConnectProblem.unreachable);
+    }
+    if (refusedPasswords.contains(target.password) && !refusedPasswords.contains(target.jump?.password)) {
       throw const ConnectException(ConnectProblem.authFailed);
     }
     return super.connect(
@@ -600,6 +609,132 @@ void main() {
       await tester.tap(shell.key('filesReconnect'));
       await shell.until(() => browserIn(tester).store.connected, 'the connection with what the host saves now');
       expect((shell.shows('askPassword'), connector.targets.last.password), (false, password));
+      browserIn(tester).disconnect();
+      await shell.settle();
+    });
+
+    Future<void> openFilesOf(WidgetTester tester, Shell shell) async {
+      await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(autoReconnect: false)));
+      await shell.tap('hostMenu-server');
+      await shell.tap('hostFiles');
+    }
+
+    Future<void> untilOpen(WidgetTester tester, Shell shell, String what) async {
+      bool open() => browserIn(tester).store.connected && find.text('/config').evaluate().isNotEmpty;
+      await shell.until(() => shell.shows('trustHostKey') || open(), what);
+      if (shell.shows('trustHostKey')) await tester.tap(shell.key('trustHostKey'));
+      await shell.until(open, what);
+    }
+
+    testWidgets('files whose saved password was refused ask for another, and go on with it', (tester) async {
+      final (relay, _) = await relays(tester);
+      final password = env['TILDECK_TEST_SSH_PASSWORD']!, wrong = testSecret(), wrongAgain = testSecret();
+      final host = server().copyWith(host: '127.0.0.1', port: relay.ownPort, password: () => wrong);
+      final connector = TargetsConnector()..refusedPasswords.addAll([wrong, wrongAgain]);
+      final shell = await Shell.start(tester, size: const Size(360, 740), connector: connector, hosts: [host]);
+      List<String?> tried() => [for (final target in connector.targets) target.password];
+      await openFilesOf(tester, shell);
+      await shell.until(() => shell.shows('filesRetry'), 'the refusal to show');
+      await tester.tap(shell.key('filesRetry'));
+      await shell.until(() => shell.shows('askPassword'), 'the sign-in form');
+      expect(shell.shows('signInUsername'), isTrue, reason: 'nothing was opened yet, so another user is fine');
+      await tester.enterText(shell.key('askPassword'), password);
+      connector.outages = 1;
+      await shell.tap('signInConnect');
+      await shell.until(() => shell.shows('filesRetry'), 'the outage to show');
+      await tester.tap(shell.key('filesRetry'));
+      await untilOpen(tester, shell, 'the files');
+      expect(tried(), [wrong, password, password], reason: 'the typed password is not asked for again');
+
+      Future<void> dropAndReconnect() async {
+        relay.drop();
+        await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
+        await tester.tap(shell.key('filesReconnect'));
+      }
+
+      await dropAndReconnect();
+      await untilOpen(tester, shell, 'the files after a drop');
+      await tester.runAsync(() => shell.vault.put(host.copyWith(password: () => wrongAgain)));
+      await dropAndReconnect();
+      await shell.until(() => connector.targets.length == 5 && shell.shows('filesReconnect'), 'the second refusal');
+      expect(tried().skip(3), [password, wrongAgain], reason: 'a password saved since is tried');
+      await tester.tap(shell.key('filesReconnect'));
+      await shell.until(() => shell.shows('askPassword'), 'the sign-in form');
+      expect(shell.shows('signInUsername'), isFalse);
+      browserIn(tester).disconnect();
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+    });
+
+    testWidgets('files keep the password typed for the jump host while they ask for the one behind it', (tester) async {
+      final (relay, _) = await relays(tester);
+      final password = env['TILDECK_TEST_SSH_PASSWORD']!, atGate = testSecret(), atServer = testSecret();
+      final connector = TargetsConnector()..refusedPasswords.addAll([atGate, atServer]);
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: connector,
+        hosts: [
+          server().copyWith(id: 'gate', name: 'Gate', host: '127.0.0.1', port: relay.ownPort, password: () => atGate),
+          server().copyWith(host: '127.0.0.1', port: 2222, jumpHostIds: ['gate'], password: () => atServer),
+        ],
+      );
+      final asked = <String>[];
+      Future<void> signIn({bool cancel = false}) async {
+        await shell.until(() => shell.shows('filesRetry'), 'the refusal to show');
+        await tester.tap(shell.key('filesRetry'));
+        await shell.until(() => shell.shows('askPassword'), 'the sign-in form');
+        final form = find.byType(AlertDialog);
+        asked.add(
+          find.descendant(of: form, matching: find.textContaining(':${relay.ownPort}')).evaluate().isEmpty
+              ? 'server'
+              : 'gate',
+        );
+        await tester.enterText(shell.key('askPassword'), password);
+        cancel ? await tester.tap(find.text('Cancel')) : await tester.tap(shell.key('signInConnect'));
+        await shell.settle();
+      }
+
+      await openFilesOf(tester, shell);
+      await signIn(cancel: true);
+      await signIn();
+      await signIn();
+      expect(asked, ['gate', 'gate', 'server']);
+      for (final hop in ['jump host', 'server']) {
+        await shell.until(() => shell.shows('trustHostKey'), 'the host key question of the $hop');
+        await tester.tap(shell.key('trustHostKey'));
+        await shell.settle();
+      }
+      await untilOpen(tester, shell, 'the files');
+      browserIn(tester).disconnect();
+      await shell.settle();
+    });
+
+    testWidgets('files of a host that saves no password ask once for each try, also for the same password', (
+      tester,
+    ) async {
+      final password = env['TILDECK_TEST_SSH_PASSWORD']!;
+      final connector = TargetsConnector()..refusedPasswords.add(password);
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: connector,
+        hosts: [server().copyWith(password: () => null)],
+      );
+      Future<void> typePassword() async {
+        await shell.until(() => shell.shows('askPassword'), 'the sign-in form');
+        await tester.enterText(shell.key('askPassword'), password);
+        await shell.tap('signInConnect');
+      }
+
+      await openFilesOf(tester, shell);
+      await typePassword();
+      await shell.until(() => shell.shows('filesRetry'), 'the refusal to show');
+      connector.refusedPasswords.clear();
+      await tester.tap(shell.key('filesRetry'));
+      await typePassword();
+      expect(shell.shows('askPassword'), isFalse);
+      await untilOpen(tester, shell, 'the files');
       browserIn(tester).disconnect();
       await shell.settle();
     });

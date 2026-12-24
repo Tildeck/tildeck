@@ -124,9 +124,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('This certificate is for a different key.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('certificateText')), certificateFor(key.publicKey!));
+    final savedElsewhere = testSecret();
+    await tester.runAsync(
+      () => vault.put(KeyEntry.fromJson(key.id, {...key.dataJson(), 'passphrase': savedElsewhere})),
+    );
     await tester.tap(find.byKey(const ValueKey('saveCertificate')));
     await waitFor(tester, () => find.byKey(const ValueKey('saveCertificate')).evaluate().isEmpty);
     expect(vault.entry<KeyEntry>(key.id)!.certificate, isNotNull);
+    expect(vault.entry<KeyEntry>(key.id)!.passphrase, savedElsewhere);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('certificate-Laptop'))).data,
       'Certificate for \u2066deploy\u2069, no end date',

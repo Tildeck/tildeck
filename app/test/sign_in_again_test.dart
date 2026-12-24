@@ -112,10 +112,13 @@ void main() {
       await tester.tap(byKey('saveSignIn'));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(byKey('signInConnect'));
+      final signingIn = vault.entry<HostEntry>('h')!;
+      vault.put(HostEntry.fromJson('h', {...signingIn.dataJson(), 'notes': 'rack 4'})).ignore();
       await until(tester, () => byKey('openFiles').evaluate().isNotEmpty);
       expect(byKey('tab-0'), findsOneWidget);
       expect(byKey('tab-1'), findsNothing);
       await until(tester, () => vault.entry<HostEntry>('h')!.password == password);
+      expect(vault.entry<HostEntry>('h')!.notes, 'rack 4', reason: 'it arrived while the server was asked');
       await tester.tap(find.byTooltip('Close').first);
       await tester.pump(const Duration(seconds: 1));
     },

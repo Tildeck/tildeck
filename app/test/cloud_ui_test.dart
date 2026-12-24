@@ -254,8 +254,10 @@ void main() {
     expect(vault.hosts.map((h) => h.name).toSet(), {'web', 'old'});
 
     await tester.tapAndWait('cloudReview-link');
+    final old = named('old');
+    await tester.runAsync(() => vault.put(HostEntry.fromJson(old.id, {...old.dataJson(), 'notes': 'rack 4'})));
     await tester.tapAndWait('cloudKeep');
-    expect(named('old').cloud, isNull);
+    expect((named('old').cloud, named('old').notes), (null, 'rack 4'));
     expect(byKey('cloudReview-link'), findsNothing);
     await tester.tapAndWait('cloudRefresh-link');
     expect(vault.hosts.map((h) => h.name).toSet(), {'web', 'old'});

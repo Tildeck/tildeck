@@ -92,8 +92,10 @@ void main() {
 
     await tester.tap(byKey('changePassphrase'));
     await tester.pumpAndSettle();
+    await tester.runAsync(() => vault.put(KeyEntry.fromJson(id, {...key().dataJson(), 'name': 'Named elsewhere'})));
     await tester.tap(byKey('removePassphrase'));
     await waitFor(tester, () => byKey('removePassphrase').evaluate().isEmpty);
+    expect(key().name, 'Named elsewhere');
     expect(readKey(key().privateKey)!.fingerprint, key().fingerprint);
 
     await tester.enterText(byKey('renameKey'), 'Work laptop');

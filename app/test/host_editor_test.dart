@@ -209,6 +209,25 @@ void main() {
     expect(byKey('undoChanges'), findsNothing);
   });
 
+  for (final (what, usedBy) in [
+    ('a workspace', (String id) => WorkspaceEntry(id: 'w', name: 'Morning', hostIds: [id])),
+    ('a snippet', (String id) => SnippetEntry(id: 's', name: 'Uptime', command: 'uptime', targets: [id])),
+  ]) {
+    testWidgets('undo of a new host is not offered once $what uses it', (tester) async {
+      final vault = await tester.vaultWith([]);
+      await openNewHostPanel(tester, vault);
+      await tester.type('host', 'front.example.com');
+      await tester.pump(pause);
+      await tester.saved();
+      expect(byKey('undoChanges'), findsOneWidget);
+      await tester.runAsync(() => vault.put(usedBy(vault.hosts.single.id)));
+      await tester.pumpAndSettle();
+      expect(byKey('undoChanges'), findsNothing);
+      await tester.tapKey('saveHost');
+      expect(vault.hosts, hasLength(1));
+    });
+  }
+
   testWidgets('undo deletes a new host also after its first connection told which system it runs', (tester) async {
     final vault = await tester.vaultWith([]);
     await openNewHostPanel(tester, vault);

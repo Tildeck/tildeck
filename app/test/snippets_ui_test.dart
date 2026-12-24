@@ -145,9 +145,16 @@ void main() {
     await tester.tap(byKey('moveToNew'));
     await tester.pumpAndSettle();
     await tester.enterText(byKey('folderName'), 'Daily');
+    final uptime = vault.entry<SnippetEntry>('s2')!;
+    await tester.runAsync(() => vault.put(uptime.copyWith(command: 'uptime --pretty')));
     await tester.tap(byKey('saveFolderName'));
     await until(tester, () => shows('snippetFolder-Daily') && !shows('endChoosing'));
     expect(vault.snippets.where((s) => s.folder == 'Daily'), hasLength(2));
+    expect(
+      vault.entry<SnippetEntry>('s2')!.command,
+      'uptime --pretty',
+      reason: 'it arrived before the folder was named',
+    );
 
     await tester.longPress(byKey('snippet-Uptime'));
     await tester.pumpAndSettle();

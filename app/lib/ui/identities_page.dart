@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'entry_users.dart';
 import 'item_card.dart';
@@ -125,17 +126,15 @@ class _IdentityEditorState extends State<_IdentityEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final id = widget.identity?.id ?? widget.vault.newId();
-    await widget.vault.put(
-      IdentityEntry(
-        id: id,
-        name: _name.text.trim(),
-        username: _username.text.trim(),
-        password: _auth == HostAuth.password && _savePassword ? _password.text : null,
-        keyId: _auth == HostAuth.key ? _keyId : null,
-      ),
+    final entry = IdentityEntry(
+      id: widget.identity?.id ?? widget.vault.newId(),
+      name: _name.text.trim(),
+      username: _username.text.trim(),
+      password: _auth == HostAuth.password && _savePassword ? _password.text : null,
+      keyId: _auth == HostAuth.key ? _keyId : null,
     );
-    if (mounted) Navigator.pop(context, id);
+    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.identity));
+    if (mounted) Navigator.pop(context, entry.id);
   }
 
   @override

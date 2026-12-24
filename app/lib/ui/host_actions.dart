@@ -97,7 +97,7 @@ Future<void> moveHosts(BuildContext context, Vault vault, List<HostEntry> hosts,
   context,
   vault,
   [
-    for (final h in hosts)
+    for (final h in latestOf(vault, hosts))
       if (canonicalGroup(h.group) != group) h,
   ],
   (host) => host.copyWith(group: group),
@@ -247,7 +247,7 @@ Future<bool> deleteHosts(BuildContext context, Vault vault, List<HostEntry> host
   if (!await confirmDeletingUsed(context, vault, ids, name: name, consequence: t.deleteUsedConnection)) return false;
   if (!context.mounted) return false;
   final show = undoOf(context);
-  final takeBack = await changeForNow(vault, deleting: latestOf(vault, hosts));
+  final takeBack = await changeForNow(vault, deleting: hosts);
   show(hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), takeBack);
   return true;
 }
