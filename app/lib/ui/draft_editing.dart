@@ -41,7 +41,10 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   bool _waitsForDisk = false;
   bool _savedSinceOpened = false;
   bool _saveFailed = false;
+  bool _wroteAllOfIt = false;
   bool _left = false;
+
+  static const _noEntry = Object();
 
   static const _typingPause = Duration(milliseconds: 500);
 
@@ -84,9 +87,11 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     final changes = _changes, alongside = savedAlongside.toList();
     if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk) return true;
     final latest = vault.entry<E>(entryId)?.dataJson();
+    if (changes.isNotEmpty) _wroteAllOfIt = latest == null || _isOnlyOurs;
     for (final key in changes.keys) {
-      if (!_beforeEditing.containsKey(key) || !_isStillOurs(key, latest)) _beforeEditing[key] = latest?[key];
-      _onDisk.putIfAbsent(key, () => latest?[key]);
+      final before = latest == null ? _noEntry : latest[key];
+      if (!_beforeEditing.containsKey(key) || !_isStillOurs(key, latest)) _beforeEditing[key] = before;
+      _onDisk.putIfAbsent(key, () => before);
     }
     for (final entry in alongside) {
       final onDisk = _alongsideOnDisk[entry.id];
@@ -126,6 +131,11 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
 
   bool _isStillOurs(String key, Map<String, Object?>? latest) => _same(latest?[key], _givenToVault[key]);
 
+  bool get _isOnlyOurs => switch (vault.entry<E>(entryId)) {
+    final entry? when _wroteAllOfIt => entry.newerFields.isEmpty && _same(entry.dataJson(), _givenToVault),
+    _ => false,
+  };
+
   VaultEntry _withLatest(Map<String, Object?> changes) => switch (vault.entry<E>(entryId)) {
     null => draft,
     final latest => VaultEntry.fromJson(entryId, draft.type, {...latest.dataJson(), ...changes}),
@@ -147,10 +157,11 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     for (final key in undone.keys) {
       _onDisk.putIfAbsent(key, () => latest?[key]);
     }
-    final writing = _opened == null ? vault.delete(entryId) : vault.put(_withLatest(undone));
+    final writing = _isOnlyOurs ? vault.delete(entryId) : vault.putAll([if (undone.isNotEmpty) _withLatest(undone)]);
     _beforeEditing.clear();
-    _savedSinceOpened = false;
-    fillFrom(vault.entry<E>(entryId));
+    _savedSinceOpened = _wroteAllOfIt = false;
+    _opened = vault.entry<E>(entryId);
+    fillFrom(_opened);
     _givenToVault = draft.dataJson();
     await _reachesDisk(writing);
   }
@@ -158,8 +169,9 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   Map<String, Object?> _stillOurs(Map<String, Object?> earlier) {
     final latest = vault.entry<E>(entryId)?.dataJson();
     return {
-      for (final MapEntry(:key, :value) in earlier.entries)
-        if (_isStillOurs(key, latest)) key: value,
+      if (latest != null)
+        for (final MapEntry(:key, :value) in earlier.entries)
+          if (!identical(value, _noEntry) && _isStillOurs(key, latest)) key: value,
     };
   }
 
@@ -197,7 +209,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   Future<void> _discard() async {
     final earlier = _stillOurs(_onDisk);
     final alongside = _alongsideOnDisk.values.where((e) => _holds(e.replacement)).toList();
-    final neverSaved = _opened == null && !_savedSinceOpened;
+    final neverSaved = _onDisk.containsValue(_noEntry) && _isOnlyOurs;
     _givenToVault = draft.dataJson();
     if (!_waitsForDisk) return;
     _forgetWhatIsOnDisk();
@@ -206,7 +218,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       await vault.putAll(
         [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
         deleting: [
-          if (earlier.isNotEmpty && neverSaved) entryId,
+          if (neverSaved) entryId,
           for (final e in alongside)
             if (e.entry == null) e.replacement.id,
         ],
@@ -272,7 +284,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
         ? null
         : unfinished
         ? missing
-        : _savedSinceOpened && !_saveFailed
+        : _savedSinceOpened && !hasUnsavedChanges
         ? t.changesSaved
         : null;
     final footer = FormFooter(
