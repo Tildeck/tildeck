@@ -802,6 +802,14 @@ class _TerminalSettings extends StatelessWidget {
           subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
+          key: const ValueKey('confirmCloseSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: draft.device.confirmClose,
+          onChanged: (v) => draft.setDevice(draft.device.copyWith(confirmClose: v)),
+          title: Text(t.confirmCloseLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.confirmCloseHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
           key: const ValueKey('autocompleteSwitch'),
           contentPadding: EdgeInsets.zero,
           value: prefs.autocomplete ?? true,

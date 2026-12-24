@@ -36,6 +36,12 @@ void main() {
     expect(DeviceSettings.fromJson(on.toJson()), on);
   });
 
+  test('a file from before the question about closing keeps asking', () {
+    expect(DeviceSettings.fromJson(const {}).confirmClose, isTrue);
+    final off = const DeviceSettings().copyWith(confirmClose: false);
+    expect(DeviceSettings.fromJson(off.toJson()), off);
+  });
+
   test("a session's output goes to its log file, named by time and target", () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-logs');
     addTearDown(() => dir.delete(recursive: true));
