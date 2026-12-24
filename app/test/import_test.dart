@@ -134,6 +134,78 @@ void main() {
     expect(byName(vault)['more']!.jumpHostIds, [hosts['bastion']!.id]);
   });
 
+  test('a host is saved already only with the same protocol, port and user, its own or its group\'s', () async {
+    const group = GroupEntry(id: 'g', name: 'Office', username: 'office', port: 2200);
+    final vault = await newVault([
+      group,
+      const HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: '', group: 'Office'),
+      const HostEntry(id: 'switch', name: 'switch', host: '10.0.0.2', port: 2023, username: 'admin'),
+      const HostEntry(
+        id: 'own',
+        name: 'own',
+        host: 'own.example.com',
+        username: 'root',
+        ownPort: true,
+        group: 'Office',
+      ),
+    ]);
+    ImportedHost host(String address, {int? port, String? user, bool telnet = false, String group = ''}) =>
+        ImportedHost(alias: address, hostName: address, port: port, user: user, telnet: telnet, group: group);
+    String? like(ImportedHost host) => savedHostLike(vault, host, 'local')?.id;
+
+    expect(like(host('Web.example.com', port: 2200, user: 'office')), 'web');
+    expect(
+      like(host('web.example.com', user: 'office', group: 'Office')),
+      'web',
+      reason: 'it would take the port too',
+    );
+    expect(like(host('web.example.com', user: 'office')), isNull, reason: 'port 22, outside the group');
+    expect(like(host('own.example.com', user: 'root')), 'own');
+    expect(
+      like(host('own.example.com', user: 'root', group: 'Office')),
+      isNull,
+      reason: 'this one would use 2200',
+    );
+    expect(like(host('10.0.0.2', port: 2023, user: 'admin')), 'switch');
+    expect(like(host('10.0.0.2', port: 2023, user: 'admin', telnet: true)), isNull);
+  });
+
+  test('a jump host is found by the port and user it takes from its group', () async {
+    final vault = await newVault([
+      const GroupEntry(id: 'g', name: 'Office', username: 'office', port: 2200),
+      const HostEntry(id: 'j1', name: 'bastion', host: 'bastion.example.com', username: '', group: 'Office'),
+    ]);
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'web', jumps: ['office@bastion.example.com:2200']),
+          ImportedHost(alias: 'db', jumps: ['office@bastion:2200']),
+        ],
+      ),
+    );
+    expect(result.jumpHosts, isEmpty);
+    expect(
+      {
+        for (final name in ['web', 'db']) byName(vault)[name]!.jumpHostId,
+      },
+      {'j1'},
+    );
+
+    final again = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'gate', hostName: 'bastion.example.com', user: 'office', group: 'Office'),
+          ImportedHost(alias: 'mail', jumps: ['gate']),
+        ],
+      ),
+      only: {'mail'},
+    );
+    expect(again.jumpHosts, isEmpty);
+    expect(byName(vault)['mail']!.jumpHostId, 'j1');
+  });
+
   test('proxies and tunnels come with their host', () async {
     final vault = await newVault([]);
     final password = testSecret();
@@ -246,6 +318,25 @@ void main() {
     expect(find.text('~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
     await tester.tapKey('importDone');
     expect(vault.hosts.map((h) => h.name).toSet(), {'Bastion', 'web-01', 'db', 'other'});
+  });
+
+  testWidgets('a Telnet host can be imported beside an SSH host with the same details', (tester) async {
+    tester.window(const Size(360, 740));
+    final vault = await tester.vaultWith([
+      const HostEntry(id: 'h', name: 'router', host: '10.0.0.1', port: 2323, username: 'admin'),
+    ]);
+    final source = ImportSource(
+      files: FakeFiles(
+        picked: fileOf('hosts.csv', 'name,host,port,username,protocol\nConsole,10.0.0.1,2323,admin,telnet\n'),
+      ),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tapKey('importPickFile');
+    expect(find.text('Already saved'), findsNothing);
+    await tester.tapKey('importHostsConfirm');
+    expect({for (final h in vault.hosts) h.name: h.isTelnet}, {'router': false, 'Console': true});
   });
 
   testWidgets('on the phone a chosen file is imported, asking about its passwords', (tester) async {
