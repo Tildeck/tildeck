@@ -117,4 +117,23 @@ Host db
       (kind: ForwardKind.dynamic, bindHost: '127.0.0.1', bindPort: 1080, destHost: '', destPort: 0),
     ]);
   });
+  test('a pattern with many stars is matched at once', () {
+    final name = 'a' * 60;
+    final watch = Stopwatch()..start();
+    expect(matchesGlob('${'*a' * 30}*b', name), isFalse);
+    expect(matchesGlob('${'*a' * 30}*', name), isTrue);
+    expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+    for (final (pattern, text, matches) in [
+      ('*', '', true),
+      ('', 'a', false),
+      ('web-*.example.com', 'WEB-01.example.com', true),
+      ('web-*.example.com', 'web-01.example.org', false),
+      ('web-??', 'web-01', true),
+      ('web-??', 'web-1', false),
+      ('*.a.b', 'x.a.a.b', true),
+      ('10.0.0.1', '10a0b0c1', false),
+    ]) {
+      expect(matchesGlob(pattern, text), matches, reason: '$pattern on $text');
+    }
+  });
 }

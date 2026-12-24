@@ -15,7 +15,7 @@ class _Block {
     var matched = false;
     for (final pattern in patterns) {
       final negated = pattern.startsWith('!');
-      if (globPattern(negated ? pattern.substring(1) : pattern).hasMatch(name)) {
+      if (matchesGlob(negated ? pattern.substring(1) : pattern, name)) {
         if (negated) return false;
         matched = true;
       }
@@ -24,15 +24,24 @@ class _Block {
   }
 }
 
-bool matchesGlob(String pattern, String name) => globPattern(pattern).hasMatch(name);
-
-RegExp globPattern(String pattern) {
-  final escaped = pattern.split('').map((ch) {
-    if (ch == '*') return '.*';
-    if (ch == '?') return '.';
-    return RegExp.escape(ch);
-  }).join();
-  return RegExp('^$escaped\$', caseSensitive: false);
+bool matchesGlob(String pattern, String name) {
+  final wanted = pattern.toLowerCase(), text = name.toLowerCase();
+  var at = 0, next = 0, afterStar = -1, starTook = 0;
+  while (at < text.length) {
+    if (next < wanted.length && wanted[next] == '*') {
+      afterStar = ++next;
+      starTook = at;
+    } else if (next < wanted.length && (wanted[next] == '?' || wanted[next] == text[at])) {
+      next++;
+      at++;
+    } else if (afterStar >= 0) {
+      next = afterStar;
+      at = ++starTook;
+    } else {
+      return false;
+    }
+  }
+  return wanted.substring(next).replaceAll('*', '').isEmpty;
 }
 
 typedef IncludedFiles = Future<List<String>?> Function(String path);

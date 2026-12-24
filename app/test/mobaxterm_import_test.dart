@@ -65,4 +65,12 @@ void main() {
     final other = await readImportFile('photos.zip', zipOf('photo.jpg', 'x'));
     expect((other.passwordProtected, other.hosts.isEmpty), (false, true));
   });
+  test('a damaged backup, or one that unpacks to far too much, holds nothing to import', () async {
+    final backup = zipOf('MobaXterm.ini', sessions);
+    for (var length = 31; length < backup.length; length += 7) {
+      expect((await readImportFile('my.mobaconf', backup.sublist(0, length))).hosts.length, anyOf(0, 4));
+    }
+    final huge = zipOf('MobaXterm.ini', '$sessions\n${' ' * (17 * 1024 * 1024)}');
+    expect((await readImportFile('my.mobaconf', huge)).hosts, isEmpty);
+  });
 }

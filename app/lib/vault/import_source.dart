@@ -48,7 +48,11 @@ class ImportSource {
   Future<ImportFound?> pickFile() async {
     final picked = await files.pickToUpload();
     if (picked.isEmpty) return null;
-    final bytes = await picked.first.read().fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+    final bytes = <int>[];
+    await for (final chunk in picked.first.read()) {
+      bytes.addAll(chunk);
+      if (bytes.length > largestPickedFile) return const ImportFound();
+    }
     return readImportFile(picked.first.name, bytes, included: _included);
   }
 
@@ -57,7 +61,9 @@ class ImportSource {
     return exported == null ? const ImportFound() : parsePuttyRegistry(decodeText(exported), decodeLocal: localText);
   }
 
-  Future<String?> readKeyFile(String path) => _readText(_expanded(path));
+  Future<String?> readKeyFile(String path) async => _isNetworkShare(path) ? null : _readText(_expanded(path));
+
+  static bool _isNetworkShare(String path) => RegExp(r'^[/\\]([/\\]|\?\?[/\\])').hasMatch(path);
 
   String _expanded(String path) {
     final home = _home;
@@ -67,6 +73,8 @@ class ImportSource {
   }
 
   static const _largestFile = 4 * 1024 * 1024;
+
+  static const largestPickedFile = 32 * 1024 * 1024;
 
   static Future<String?> _readText(String path) async {
     final file = File(path);
@@ -99,7 +107,7 @@ class ImportSource {
 
   Future<List<String>?> _included(String path) async {
     final folder = _sshFolder;
-    if (folder == null) return null;
+    if (folder == null || _isNetworkShare(path)) return null;
     final expanded = _expanded(path).replaceAll(r'\', '/');
     final absolute = expanded.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(expanded);
     final full = absolute ? expanded : '${folder.replaceAll(r'\', '/')}/$expanded';

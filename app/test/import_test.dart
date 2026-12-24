@@ -171,6 +171,23 @@ void main() {
     expect(found.knownHosts, isNotNull);
   });
 
+  test('a configuration never makes the computer read from a network share its author chose', () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    File('${home.path}/share').writeAsStringSync('Host shared\n');
+    Directory('${home.path}/.ssh').createSync();
+    final shares = ['/${home.path}/share', '/${home.path}/shar?', r'\\server\share\x', r'\??\UNC\server\share\x'];
+    final source = ImportSource(
+      files: FakeFiles(picked: fileOf('config', [for (final share in shares) 'Include "$share"\n'].join())),
+      environment: {'HOME': home.path, 'USER': 'me'},
+    );
+    final found = (await source.pickFile())!;
+    expect(found.hosts, isEmpty);
+    expect(found.unusable, [for (final share in shares) (name: share, issue: ImportIssue.includeMissing)]);
+    expect(await source.readKeyFile(shares.first), isNull);
+    expect(await source.readKeyFile('~/share'), isNotNull);
+  });
+
   Future<void> open(WidgetTester tester, Vault vault, ImportSource source) async {
     await tester.pumpWidget(
       localized(
