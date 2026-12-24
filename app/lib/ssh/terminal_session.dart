@@ -257,6 +257,7 @@ class TerminalSession extends ChangeNotifier {
     if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
     _connectAgain = () => connector.connect(target, promptHostKey: promptHostKey);
     final client = _client = await _signIn(connector, promptHostKey);
+    final address = (client.socket as DirectSocket).address;
     final MoshServer server;
     try {
       server = await startMoshServer(client, command: target.moshCommand, environment: target.environment);
@@ -268,7 +269,6 @@ class TerminalSession extends ChangeNotifier {
         MoshStartProblem.failed => ConnectProblem.moshFailed,
       });
     }
-    final address = (client.socket as DirectSocket).address;
     final session = _mosh = MoshSession(terminal, address, server, onOutput: _wrote, onSilence: notifyListeners);
     await Future.any([session.ready, session.done]).timeout(_moshAnswer, onTimeout: () {});
     if (session.incompatible || !session.answered) {

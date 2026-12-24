@@ -88,6 +88,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- A server that drops the connection the moment it opens is reported as a lost connection everywhere, and a jump host that does so is named.
 - The arrow keys work in programs that ask for their own form of them.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.

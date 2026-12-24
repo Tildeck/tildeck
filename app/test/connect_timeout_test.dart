@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
@@ -36,4 +37,17 @@ void main() {
     'a server that hangs up before its key is seen did not refuse the password',
     () => expectProblem((client) => client.destroy(), ConnectProblem.disconnected),
   );
+
+  test('a server that resets the connection at once is a connection problem every time', () async {
+    const solSocket = 1;
+    const soLinger = 13;
+    final reset = Uint8List(8)..buffer.asByteData().setInt32(0, 1, Endian.host);
+    for (var i = 0; i < 60; i++) {
+      await expectProblem((client) {
+        client
+          ..setRawOption(RawSocketOption(solSocket, soLinger, reset))
+          ..destroy();
+      }, ConnectProblem.disconnected);
+    }
+  }, testOn: 'linux');
 }

@@ -325,6 +325,8 @@ class SshConnector {
       throw const ConnectException(ConnectProblem.timeout);
     } on SocketException catch (e) {
       throw ConnectException(ConnectProblem.unreachable, e.message);
+    } on OSError catch (e) {
+      throw ConnectException(ConnectProblem.disconnected, e.message);
     } on SSHChannelOpenError catch (e) {
       // The jump host could not reach the target.
       throw ConnectException(ConnectProblem.unreachable, e.description);

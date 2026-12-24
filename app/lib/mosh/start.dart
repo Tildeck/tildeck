@@ -69,13 +69,13 @@ String _withoutKey(String output) =>
     output.split('\n').where((line) => !line.contains('MOSH CONNECT')).join('\n').trim();
 
 class DirectSocket implements SSHSocket {
-  DirectSocket._(this._socket) : address = _socket.remoteAddress;
+  DirectSocket._(this._socket);
 
   static Future<DirectSocket> connect(String host, int port, {Duration? timeout}) async =>
       DirectSocket._(await Socket.connect(host, port, timeout: timeout));
 
   final Socket _socket;
-  final InternetAddress address;
+  InternetAddress get address => _socket.remoteAddress;
 
   @override
   Stream<Uint8List> get stream => _socket;
