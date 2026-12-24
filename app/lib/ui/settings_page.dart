@@ -11,18 +11,22 @@ import '../terminal/session_log.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
+import '../updates.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'about_settings.dart';
 import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
+import 'choice_card.dart';
 import 'desktop_sidebar.dart';
+import 'erase_vault_page.dart';
 import 'password_pages.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
-enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts }
+enum SettingsCategory { general, terminal, security, password, account, backup, shortcuts, about }
 
 /// Everything that can be set, in one place: on the desktop the groups
 /// beside their content, on a phone a list of groups that open as pages.
@@ -77,6 +81,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.account => t.settingsAccount,
     SettingsCategory.backup => t.settingsBackup,
     SettingsCategory.shortcuts => t.keyboardShortcuts,
+    SettingsCategory.about => t.settingsAbout,
   };
 
   IconData _icon(SettingsCategory c) => switch (c) {
@@ -87,7 +92,24 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.account => Icons.cloud_sync_outlined,
     SettingsCategory.backup => Icons.save_alt_rounded,
     SettingsCategory.shortcuts => Icons.keyboard_outlined,
+    SettingsCategory.about => Icons.info_outline_rounded,
   };
+
+  Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
+    SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
+    SettingsCategory.about when UpdateScope.of(context)?.state == UpdateState.available => context.colors.brand,
+    _ => null,
+  };
+
+  Widget _leading(BuildContext context, SettingsCategory category, Widget icon) {
+    final mark = _mark(context, category);
+    return Badge(
+      key: ValueKey('mark-${category.name}'),
+      isLabelVisible: mark != null,
+      backgroundColor: mark,
+      child: icon,
+    );
+  }
 
   /// What a group shows: its settings, or the page of an action.
   Widget _content(SettingsCategory c) => switch (c) {
@@ -110,6 +132,11 @@ class _SettingsPageState extends State<SettingsPage> {
         sync: widget.sync,
         biometrics: widget.biometrics,
       ),
+    ),
+    SettingsCategory.about => _SettingsForm(
+      title: _title(AppLocalizations.of(context), c),
+      draft: _draft,
+      content: () => AboutSettings(draft: _draft),
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
@@ -136,7 +163,10 @@ class _SettingsPageState extends State<SettingsPage> {
   };
 
   @override
-  Widget build(BuildContext context) => isDesktopLayout(context) ? _desktop(context) : _mobile(context);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.sync.engine,
+    builder: (context, _) => isDesktopLayout(context) ? _desktop(context) : _mobile(context),
+  );
 
   Widget _desktop(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -172,7 +202,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         selectedColor: c.ink,
                         selectedTileColor: c.brand.withValues(alpha: 0.14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: Icon(_icon(category), size: 20),
+                        leading: _leading(context, category, Icon(_icon(category), size: 20)),
                         title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
                         onTap: () => setState(() => _category = category),
                       ),
@@ -202,7 +232,7 @@ class _SettingsPageState extends State<SettingsPage> {
           for (final category in categories)
             ListTile(
               key: ValueKey('settings-${category.name}'),
-              leading: Icon(_icon(category), color: c.brand),
+              leading: _leading(context, category, Icon(_icon(category), color: c.brand)),
               title: Text(_title(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _content(category))),
@@ -216,7 +246,11 @@ class _SettingsPageState extends State<SettingsPage> {
 /// The settings being edited, before they are saved: this device's and
 /// the vault's preferences, compared with what is stored.
 class SettingsDraft extends ChangeNotifier {
-  SettingsDraft(this.vault, this.store) : device = store.value, prefs = vault.preferences {
+  SettingsDraft(this.vault, this.store)
+    : device = store.value,
+      prefs = vault.preferences,
+      _deviceBefore = store.value,
+      _prefsBefore = vault.preferences {
     vault.addListener(_stored);
     store.addListener(_stored);
   }
@@ -225,6 +259,9 @@ class SettingsDraft extends ChangeNotifier {
   final DeviceSettingsStore store;
   DeviceSettings device;
   PreferencesEntry prefs;
+
+  DeviceSettings _deviceBefore;
+  PreferencesEntry _prefsBefore;
 
   bool get dirty => device != store.value || !_samePrefs(prefs, vault.preferences);
 
@@ -248,7 +285,7 @@ class SettingsDraft extends ChangeNotifier {
   /// A change stored elsewhere (another device, through sync) shows here,
   /// unless something is being edited.
   void _stored() {
-    if (!dirty) reset();
+    if (device == _deviceBefore && _samePrefs(prefs, _prefsBefore)) reset();
   }
 
   void setDevice(DeviceSettings value) {
@@ -262,15 +299,15 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   void reset() {
-    device = store.value;
-    prefs = vault.preferences;
+    device = _deviceBefore = store.value;
+    prefs = _prefsBefore = vault.preferences;
     notifyListeners();
   }
 
   Future<void> save() async {
     if (!_samePrefs(prefs, vault.preferences)) await vault.put(prefs);
     await store.update(device);
-    notifyListeners();
+    reset();
   }
 
   @override
@@ -896,6 +933,21 @@ class _SecuritySettings extends StatelessWidget {
         Divider(color: c.line),
         const SizedBox(height: 14),
         TwoFactorSettings(key: const ValueKey('twoFactor'), services: sync),
+        const SizedBox(height: 22),
+        Divider(color: c.line),
+        const SizedBox(height: 14),
+        ChoiceCard(
+          key: const ValueKey('openErase'),
+          icon: Icons.delete_forever_outlined,
+          color: c.danger,
+          title: t.eraseVaultTitle,
+          help: t.eraseVaultHelp,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => EraseVaultPage(vault: draft.vault, sync: sync, biometrics: biometrics),
+            ),
+          ),
+        ),
       ],
     );
   }

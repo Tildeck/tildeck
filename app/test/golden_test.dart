@@ -348,6 +348,8 @@ void main() {
   }
 
   for (final (locale, mode, name) in [
+    ('en', ThemeMode.light, 'welcome'),
+    ('he', ThemeMode.dark, 'welcome'),
     ('en', ThemeMode.light, 'create'),
     ('he', ThemeMode.dark, 'create'),
     ('en', ThemeMode.dark, 'unlock'),
@@ -366,6 +368,10 @@ void main() {
       }))!;
       await tester.pumpWidget(app(vault, locale, mode));
       await settle(tester);
+      if (name == 'create') {
+        await tester.tap(find.byKey(const ValueKey('startHere')));
+        await tester.pumpAndSettle();
+      }
       await expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/${name}_vault_${locale}_${mode.name}.png'));
     });
   }
@@ -441,7 +447,7 @@ void main() {
           Scaffold(
             body: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}),
+              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}, onBack: () {}),
             ),
           ),
         ),
@@ -862,6 +868,7 @@ void main() {
           address: 'https://sync.example.com',
           email: 'shlomi@example.com',
           password: password,
+          recoveryKey: await first.accounts.newRecoveryKey(password),
           locale: 'en',
           deviceName: 'Office PC',
         );

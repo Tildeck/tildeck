@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'l10n/app_localizations.dart';
 import 'platform/biometric.dart';
+import 'platform/open_link.dart';
 import 'platform/window_security.dart';
 import 'server_check.dart';
 import 'settings/device_settings.dart';
@@ -20,6 +21,7 @@ import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
 import 'ui/vault_gate.dart';
+import 'updates.dart';
 import 'vault/biometric_unlock.dart';
 import 'vault/password_rules.dart';
 import 'vault/vault.dart';
@@ -41,6 +43,7 @@ class TildeckApp extends StatefulWidget {
     this.initialThemeMode = ThemeMode.system,
     this.settings,
     this.biometricPlatform,
+    this.updates,
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -72,11 +75,15 @@ class TildeckApp extends StatefulWidget {
   /// [vault] (a test), which then has none.
   final BiometricPlatform? biometricPlatform;
 
+  final UpdateChecker? updates;
+
   @override
   State<TildeckApp> createState() => _TildeckAppState();
 }
 
-class _TildeckAppState extends State<TildeckApp> {
+class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  late UpdateChecker? _updates = widget.updates;
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -119,7 +126,41 @@ class _TildeckAppState extends State<TildeckApp> {
     if (_vault.status == VaultStatus.loading) _vault.load();
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);
-    _settings.load();
+    WidgetsBinding.instance.addObserver(this);
+    _startUpdates();
+  }
+
+  Future<void> _startUpdates() async {
+    await _settings.load();
+    if (_updates == null && widget.vault == null) {
+      final version = await UpdateChecker.versionOf(rootBundle);
+      if (!mounted) return;
+      setState(() => _updates = UpdateChecker(version: version, resolveFile: () => _supportFile('updates.json')));
+    }
+    await _checkForUpdate();
+  }
+
+  Future<void> _checkForUpdate() async {
+    final updates = _updates;
+    if (updates == null || !(_settings.value.checkUpdates ?? updates.isRelease)) return;
+    if (!await updates.checkIfDue() || !mounted) return;
+    final messenger = _messenger.currentState;
+    final context = _messenger.currentContext;
+    if (messenger == null || context == null || !context.mounted) return;
+    final t = AppLocalizations.of(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(t.updatesAvailable(updates.available!)),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage)),
+      ),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _engine.active = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) _checkForUpdate();
   }
 
   /// Applies what the app itself does with this device's settings.
@@ -130,6 +171,7 @@ class _TildeckAppState extends State<TildeckApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
     _engine.dispose();
@@ -147,6 +189,8 @@ class _TildeckAppState extends State<TildeckApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scaffoldMessengerKey: _messenger,
+      builder: (context, child) => UpdateScope(updates: _updates, child: child!),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light, palette: _settings.value.palette),

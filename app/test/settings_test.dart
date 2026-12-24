@@ -100,6 +100,20 @@ void main() {
     }
   });
 
+  testWidgets('a setting changed on another device shows here, and never replaces what is being edited', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(fontSize: 18)));
+    expect((draft.dirty, draft.prefs.fontSize), (false, 18));
+
+    draft.setPrefs(draft.prefs.copyWith(fontSize: 20));
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(fontSize: 12)));
+    expect((draft.dirty, draft.prefs.fontSize), (true, 20));
+    draft.dispose();
+  });
+
   testWidgets('settings are saved together with one bar, or put back', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
