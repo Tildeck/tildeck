@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/platform/network_return.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
+import 'package:tildeck/ssh/reconnection.dart';
 import 'package:tildeck/ssh/serial.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -81,14 +83,15 @@ void main() {
     session.cancelReconnect();
   });
 
-  testWidgets('a server that ends each connection at once is given up on', (tester) async {
+  testWidgets('a server that ends each connection at once is tried again only at the longest wait', (tester) async {
     final session = await connected(tester);
     for (var second = 0; second < 300; second++) {
       lines.opened.last.drop();
       await tester.pump(const Duration(seconds: 1));
     }
-    expect(lines.opened, hasLength(1 + reconnectDelays.length));
-    expect((session.state, session.reconnecting), (SessionState.closed, false));
+    expect(lines.opened.length, inInclusiveRange(10, 1 + reconnectDelays.length + 8));
+    expect((session.state, session.reconnecting), (SessionState.closed, true));
+    session.cancelReconnect();
   });
 
   testWidgets('reconnecting a serial line waits until its port is free', (tester) async {
@@ -140,28 +143,72 @@ void main() {
     session.cancelReconnect();
   });
 
-  testWidgets('attempts wait longer each time and stop after the last, and the user can still reconnect', (
-    tester,
-  ) async {
+  testWidgets('attempts wait longer each time and go on at the last wait until the server is back', (tester) async {
     final session = await connected(tester);
     lines.failure = ConnectProblem.unreachable;
     lines.opened.single.drop();
     await tester.pump();
     final waits = <int>[];
-    while (session.reconnecting) {
+    while (waits.length < 60) {
       waits.add(session.reconnectIn!);
       await tester.pump(Duration(seconds: session.reconnectIn!));
       await tester.pump();
     }
-    expect(waits, [2, 5, 10, 20, 30]);
-    expect(lines.attempts, 6);
+    expect(waits.take(5), [2, 5, 10, 20, 30]);
+    expect(waits.skip(5), everyElement(30));
     expect((session.state, session.problem), (SessionState.closed, ConnectProblem.unreachable));
 
     lines.failure = null;
-    unawaited(session.reconnect());
+    await tester.pump(const Duration(seconds: 30));
     await tester.pump();
     expect(session.state, SessionState.connected);
     expect('BACK'.allMatches(screenOf(session)), hasLength(1));
+  });
+
+  testWidgets('coming back to the app, waking, and a network that returns try at once instead of waiting', (
+    tester,
+  ) async {
+    final session = await connected(tester);
+    lines.failure = ConnectProblem.unreachable;
+    Future<void> waitLong() async {
+      while (session.reconnectAttempt < 5) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      expect(session.reconnectIn, 30);
+    }
+
+    lines.opened.last.drop();
+    await tester.pump();
+    await waitLong();
+    var tries = lines.attempts;
+    Reconnection.tryAllNow();
+    await tester.pump();
+    expect((lines.attempts, session.reconnectIn), (tries + 1, 5), reason: 'and then the short waits again');
+
+    await waitLong();
+    tries = lines.attempts;
+    lines.clock = lines.clock.add(const Duration(hours: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect((lines.attempts, session.reconnectIn), (tries + 1, 5), reason: 'the clock jumped while asleep');
+
+    await waitLong();
+    tries = lines.attempts;
+    var addresses = <String>{};
+    final network = NetworkReturn(addresses: () async => addresses)..watchAddresses();
+    await tester.pump(const Duration(seconds: 6));
+    expect(lines.attempts, tries);
+    addresses = {'192.0.2.7'};
+    lines.failure = null;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect((lines.attempts, session.state), (tries + 1, SessionState.connected));
+
+    Reconnection.tryAllNow();
+    await tester.pump();
+    expect(lines.attempts, tries + 1, reason: 'nothing waits any more');
+    network.dispose();
   });
 
   testWidgets('it stays closed after an exit, a refused sign-in, a cancel, a close, or with it turned off', (
@@ -277,7 +324,7 @@ void main() {
     lines.opened.single.drop();
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('Reconnecting in 2 s (1 of 5)'), findsOneWidget);
+    expect(find.textContaining('Reconnecting in 2 s (attempt 1)'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('Reconnecting in 1 s'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('cancelReconnect')));

@@ -4,7 +4,6 @@ import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart' show ConnectException;
-import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
@@ -38,7 +37,7 @@ String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManag
   final reason = problem == null ? null : forwardProblemText(t, rule, problem, manager.causeOf(rule.id));
   final retryIn = manager.retryIn(rule.id);
   if (retryIn != null) {
-    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(rule.id), reconnectDelays.length)}';
+    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(rule.id))}';
   }
   return manager.isOn(rule.id) ? t.statusConnecting : reason ?? t.forwardStopped;
 }

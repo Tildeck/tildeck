@@ -117,7 +117,7 @@ class SftpStore extends FileStore {
         ConnectException(:final problem) => problem,
         FileProblemException() => null,
         _ => problemOf(failure) == FileProblem.disconnected ? ConnectProblem.disconnected : null,
-      });
+      }, askedUser: failure is ConnectException && failure.askedUser);
     }
     _connectionChanged();
   }

@@ -2505,7 +2505,7 @@
   "backupWrongPassword": "That is not the master password of this backup.",
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
-  "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
@@ -2521,16 +2521,13 @@
   "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
   "confirmCloseLabel": "Ask before closing an open connection",
   "confirmCloseHelp": "When a tab or the window closes while a connection is open. Applies to this device.",
-  "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
+  "reconnectingIn": "Reconnecting in {seconds} s (attempt {attempt}).",
   "@reconnectingIn": {
     "placeholders": {
       "seconds": {
         "type": "int"
       },
       "attempt": {
-        "type": "int"
-      },
-      "total": {
         "type": "int"
       }
     }

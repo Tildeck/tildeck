@@ -1051,9 +1051,7 @@ class _StatusBannerState extends State<_StatusBanner> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    reconnectIn == null
-                        ? shown
-                        : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt, reconnectDelays.length)}',
+                    reconnectIn == null ? shown : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt)}',
                     key: const ValueKey('sessionStatus'),
                     style: TextStyle(color: c.ink),
                   ),

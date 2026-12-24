@@ -92,7 +92,6 @@ class TerminalOptions {
   final int scrollback;
   final bool copyOnSelect;
 
-  /// A dropped connection reconnects on its own, a few times.
   final bool autoReconnect;
 
   /// The words that stand out; null marks none.
@@ -111,7 +110,6 @@ class TerminalOptions {
   List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }
 
-/// The waits before each automatic reconnection: then it stops.
 const reconnectDelays = [
   Duration(seconds: 2),
   Duration(seconds: 5),

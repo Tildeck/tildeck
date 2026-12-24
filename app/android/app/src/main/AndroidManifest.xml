@@ -2,6 +2,8 @@
     <!-- Sync talks to the operator's server. Debug builds get this from the
          debug manifest; release builds need it here. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Connects again as soon as the network returns. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Biometric unlock of the vault. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Open connections stay alive while another app is in front. -->

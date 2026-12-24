@@ -278,12 +278,14 @@ enum ConnectProblem {
 }
 
 class ConnectException implements Exception {
-  const ConnectException(this.problem, [this.detail, this.via]);
+  const ConnectException(this.problem, [this.detail, this.via, this.askedUser = false]);
   final ConnectProblem problem;
   final String? detail;
 
   /// The jump host the failure happened at, when not the target itself.
   final String? via;
+
+  final bool askedUser;
 
   @override
   String toString() => 'ConnectException($problem${detail == null ? '' : ': $detail'})';

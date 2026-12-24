@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
-import '../terminal/terminal_options.dart' show reconnectDelays, steadyConnection;
 import '../vault/models.dart';
+import 'reconnection.dart';
 import 'ssh_connector.dart';
 
 /// A rule that is running: its connection, and what it listens on.
@@ -162,10 +162,7 @@ class _Run {
   bool keepTrying;
 
   ActiveForward? active;
-  Timer? timer;
-  late DateTime openedAt;
-  int? retryIn;
-  int attempt = 0;
+  late final Reconnection reconnection;
 }
 
 /// while the vault is locked, like open sessions.
@@ -182,8 +179,8 @@ class ForwardManager extends ChangeNotifier {
   bool get working => _runs.values.any((run) => run.active != null);
   ActiveForward? active(String id) => _runs[id]?.active;
 
-  int? retryIn(String id) => _runs[id]?.retryIn;
-  int attemptOf(String id) => _runs[id]?.attempt ?? 0;
+  int? retryIn(String id) => _runs[id]?.reconnection.waiting;
+  int attemptOf(String id) => _runs[id]?.reconnection.attempt ?? 0;
 
   ForwardProblem? problemOf(String id) => _problems[id]?.$1;
   ConnectException? causeOf(String id) => _problems[id]?.$2;
@@ -191,6 +188,15 @@ class ForwardManager extends ChangeNotifier {
   Future<void> start(PortForwardEntry rule, RuleConnect connect, {bool keepTrying = false}) async {
     if (isOn(rule.id)) return;
     final run = _runs[rule.id] = _Run(rule, connect, keepTrying: keepTrying);
+    run.reconnection = Reconnection(
+      allowed: () => run.keepTrying,
+      again: () {
+        _open(run, attended: false);
+        _changed();
+      },
+      changed: _changed,
+      now: now,
+    );
     _problems.remove(rule.id);
     _changed();
     await _open(run, attended: true);
@@ -206,8 +212,8 @@ class ForwardManager extends ChangeNotifier {
       if (!_current(run)) return await active.stop();
       run
         ..active = active
-        ..openedAt = now()
-        ..keepTrying = true;
+        ..keepTrying = true
+        ..reconnection.connected();
       _problems.remove(run.rule.id);
       unawaited(client.done.then((_) => _dropped(run), onError: (_) => _dropped(run)));
     } on ForwardCancelled {
@@ -224,40 +230,28 @@ class ForwardManager extends ChangeNotifier {
 
   void _dropped(_Run run) {
     if (!_current(run)) return;
-    if (now().difference(run.openedAt) >= steadyConnection) run.attempt = 0;
     run.active?.stop().ignore();
     run.active = null;
     _failed(run, ForwardProblem.connectFailed, const ConnectException(ConnectProblem.disconnected));
     _changed();
   }
 
-  static const _passing = {ConnectProblem.disconnected, ConnectProblem.unreachable, ConnectProblem.timeout};
-
   void _failed(_Run run, ForwardProblem problem, [ConnectException? cause]) {
     if (!_current(run)) return;
     _problems[run.rule.id] = (problem, cause);
-    final heldByDroppedConnection = run.attempt > 0 && problem == ForwardProblem.refusedByServer;
-    final passing = _passing.contains(cause?.problem) || heldByDroppedConnection;
-    if (!run.keepTrying || !passing || run.attempt >= reconnectDelays.length) {
-      _runs.remove(run.rule.id);
-      return;
-    }
-    run.retryIn = reconnectDelays[run.attempt++].inSeconds;
-    run.timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      run.retryIn = run.retryIn! - 1;
-      if (run.retryIn! <= 0) {
-        timer.cancel();
-        run.retryIn = null;
-        _open(run, attended: false);
-      }
-      _changed();
-    });
+    final reconnection = run.reconnection;
+    final heldByDroppedConnection = reconnection.attempt > 0 && problem == ForwardProblem.refusedByServer;
+    reconnection.lost(
+      heldByDroppedConnection ? ConnectProblem.disconnected : cause?.problem,
+      askedUser: cause?.askedUser ?? false,
+    );
+    if (reconnection.waiting == null) _runs.remove(run.rule.id);
   }
 
   Future<void> stop(String id) async {
     final run = _runs.remove(id);
     _problems.remove(id);
-    run?.timer?.cancel();
+    run?.reconnection.stop();
     _changed();
     await run?.active?.stop();
   }

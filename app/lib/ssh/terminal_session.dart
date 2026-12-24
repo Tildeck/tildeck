@@ -180,6 +180,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   bool _asking = false;
+  bool _askedUser = false;
 
   bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
 
@@ -254,7 +255,7 @@ class TerminalSession extends ChangeNotifier {
     reconnection.stop();
     problem = null;
     problemVia = null;
-    failedToConnect = false;
+    failedToConnect = _askedUser = false;
     connectionLog = ConnectionLog();
     state = SessionState.connecting;
     notifyListeners();
@@ -307,6 +308,7 @@ class TerminalSession extends ChangeNotifier {
 
       state = SessionState.connected;
       wasConnected = true;
+      _askedUser = false;
       reconnection.connected();
       notifyListeners();
       final client = _client;
@@ -356,7 +358,7 @@ class TerminalSession extends ChangeNotifier {
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
     await vault?.whenUnlocked();
     if (run != _run || state != SessionState.connecting) return declined;
-    _asking = true;
+    _asking = _askedUser = true;
     notifyListeners();
     try {
       final answer = await ask();
@@ -667,7 +669,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    reconnection.lost(why);
+    reconnection.lost(why, askedUser: _askedUser);
     notifyListeners();
   }
 
