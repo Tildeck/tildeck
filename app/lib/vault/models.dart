@@ -15,18 +15,31 @@ sealed class VaultEntry {
   String get type;
   Map<String, Object?> dataJson();
 
+  static final _newerFields = Expando<Map<String, Object?>>();
+
+  Map<String, Object?> get newerFields => _newerFields[this] ?? const {};
+
   static const currentSchema = 1;
 
   static VaultEntry fromJson(String id, String type, Map<String, dynamic> data, {int schema = currentSchema}) {
     if (schema <= currentSchema) {
       try {
         final known = _known(id, type, data);
-        if (known != null) return known;
+        if (known != null) return known.._rememberNewerFieldsIn(data);
       } catch (_) {
         return UnknownEntry(id: id, type: type, data: data);
       }
     }
     return UnknownEntry(id: id, type: type, data: data, schema: schema);
+  }
+
+  void _rememberNewerFieldsIn(Map<String, dynamic> data) {
+    final known = dataJson();
+    final newer = {
+      for (final MapEntry(:key, :value) in data.entries)
+        if (!known.containsKey(key)) key: value,
+    };
+    if (newer.isNotEmpty) _newerFields[this] = newer;
   }
 
   static VaultEntry? _known(String id, String type, Map<String, dynamic> data) => switch (type) {

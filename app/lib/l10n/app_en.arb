@@ -583,6 +583,14 @@
     }
   },
   "otherVaultReplaceConfirm": "Delete and replace",
+  "otherVaultUnreadable": "{count, plural, =1{1 entry on this device cannot be read, and joining the account would lose it for good} other{{count} entries on this device cannot be read, and joining the account would lose them for good}}. Nothing was changed. To bring the rest, cancel and save a backup in Settings, Backup. Then sign in again, choose to use only the account's vault, and restore the backup.",
+  "@otherVaultUnreadable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "otherVaultPassword": "After that, this device opens with the account's master password.",
   "otherVaultBrought": "{added, plural, =0{Nothing new to add} =1{1 entry added to the account} other{{added} entries added to the account}}, {already, plural, =0{none were there already} =1{1 was there already} other{{already} were there already}}",
   "@otherVaultBrought": {

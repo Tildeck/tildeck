@@ -77,9 +77,9 @@ Future<Device> firstDevice() async {
 
 /// Another device of the same account: the vault from the server's keys,
 /// opened with the master password, as after sign-in.
-Future<Device> secondDevice(Device first) async {
+Future<Device> secondDevice(Device first, {String name = 'b'}) async {
   final clock = Clock();
-  final vault = vaultAt('b', clock);
+  final vault = vaultAt(name, clock);
   await vault.load();
   final crypto = await VaultCrypto.load();
   final keys = await crypto.deriveKeys(password, first.vault.kdf);
@@ -90,9 +90,9 @@ Future<Device> secondDevice(Device first) async {
     kdf: first.vault.kdf,
     wrapPw: first.vault.wrapPw,
     vaultKey: vaultKey,
-    account: accountFor(server.tokenB, 'b'),
+    account: accountFor(server.tokenB, name),
   );
-  return Device('b', vault, clock, engineFor(vault));
+  return Device(name, vault, clock, engineFor(vault));
 }
 
 HostEntry host(String id, String name) => HostEntry(id: id, name: name, host: 'db.example.com', username: 'ops');

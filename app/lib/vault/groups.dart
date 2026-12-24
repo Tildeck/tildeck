@@ -1,3 +1,4 @@
+import 'entry_merge.dart';
 import 'host_folders.dart';
 import 'models.dart';
 import 'vault.dart';
@@ -34,25 +35,39 @@ class GroupRemoval {
 }
 
 Future<GroupRemoval> deleteGroupKeepingHosts(Vault vault, String path) async {
-  final own = vault.groupNamed(path);
+  final own = [
+    for (final g in vault.groups)
+      if (canonicalGroup(g.name) == path) g,
+  ];
   final parent = parentOf(path);
-  final taken = {for (final g in vault.groups) canonicalGroup(g.name)};
-  final moved = _rebased(
+  final raised = _rebased(
     vault,
     path,
     (inside) => canonicalGroup('$parent/$inside'),
-  ).where((e) => e.id != own?.id).where((e) => e is! GroupEntry || !taken.contains(e.name)).toList();
-  final merged = [
+  ).where((e) => own.every((g) => g.id != e.id)).toList();
+  final outside = [
+    for (final h in vault.hosts)
+      if (!_inside(path, h.group)) h,
     for (final g in vault.groups)
-      if (_inside(path, g.name) && g.id != own?.id && moved.every((e) => e.id != g.id)) g,
+      if (!_inside(path, g.name)) g,
+  ];
+  final taken = groupPathsOf(outside);
+  final names = numberedNames({
+    for (final e in raised)
+      if (e is GroupEntry && taken.contains(e.name) && (e.hasSettings || _cloudLinksOf(vault, [e]).isNotEmpty)) e.name,
+  }, taken: taken.union(groupPathsOf(raised)));
+  final kept = {for (final e in outside.whereType<GroupEntry>()) canonicalGroup(e.name)};
+  final moved = [
+    for (final e in raised.map((e) => regrouped(e, names)))
+      if (e is! GroupEntry || !kept.contains(e.name)) e,
+  ];
+  final merged = [
+    for (final g in raised.whereType<GroupEntry>())
+      if (moved.every((e) => e.id != g.id)) vault.entry<GroupEntry>(g.id)!,
   ];
   final removal = GroupRemoval(
     changed: [for (final e in moved) vault.entry<VaultEntry>(e.id)!],
-    deleted: [
-      ?own,
-      ...merged,
-      ..._cloudLinksOf(vault, [?own, ...merged]),
-    ],
+    deleted: [...own, ...merged, ..._cloudLinksOf(vault, own)],
   );
   await vault.putAll(moved, deleting: [for (final e in removal.deleted) e.id]);
   return removal;

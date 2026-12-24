@@ -261,7 +261,9 @@ class SyncEngine extends ChangeNotifier {
       final onlyAskForRevision = chunks.isEmpty && round == 0 && _confirmRevision;
       if (chunks.isEmpty && !onlyAskForRevision) break;
       for (final chunk in onlyAskForRevision ? const [<StoredRecord>[]] : chunks) {
-        final result = await _answer(account, server.push(account.token, chunk));
+        final unchanged = vault.sending(chunk);
+        if (unchanged.isEmpty && chunk.isNotEmpty) continue;
+        final result = await _answer(account, server.push(account.token, unchanged));
         await vault.applyPushed(accepted: result.accepted, conflicts: result.conflicts);
         if (result.revision < pulled) wentBack = true;
       }

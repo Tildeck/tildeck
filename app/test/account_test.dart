@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -264,9 +265,11 @@ void main() {
     expect(await c.accounts.twoFactorEnabled(), isFalse);
   });
 
+  final ownPassword = testSecret();
+
   Future<Device> withOwnVault() async {
     final b = await Device('b').load();
-    await b.vault.create(testSecret());
+    await b.vault.create(ownPassword);
     return b;
   }
 
@@ -381,6 +384,92 @@ void main() {
     expect(b.vault.account, isNull);
     await expectLater(choice.bringEntries(), throwsStateError);
   });
+
+  Future<Device> withADamagedEntry() async {
+    final b = await withOwnVault();
+    await b.vault.put(HostEntry(id: b.vault.newId(), name: 'Only here', host: 'lab.example.com', username: 'me'));
+    final file = File('${dir.path}/b.json');
+    final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final sound = (j['records'] as List).single as Map<String, dynamic>;
+    (j['records'] as List).add({...sound, 'id': b.vault.newId()});
+    file.writeAsStringSync(jsonEncode(j));
+    b.vault.lock();
+    await b.vault.load();
+    return b;
+  }
+
+  test("an entry that cannot be read is never lost to joining the account's vault", () async {
+    final (a, _) = await registered();
+    final b = await withADamagedEntry();
+    final file = File('${dir.path}/b.json');
+    expect(b.vault.status, VaultStatus.locked);
+    expect(await b.vault.unlock(ownPassword), isTrue);
+    expect(b.vault.damaged, hasLength(1));
+    final before = file.readAsStringSync();
+
+    final choice = await signInElsewhere(b);
+    expect(await choice.bringEntries().then((_) => 'joined', onError: (Object _) => 'refused'), 'refused');
+    expect(file.readAsStringSync(), before);
+    expect((b.vault.hosts.single.name, b.vault.damaged.length), ('Only here', 1));
+
+    await choice.replaceVault();
+    expect(b.vault.vaultId, a.vault.vaultId);
+    expect(b.vault.damaged, isEmpty);
+  });
+
+  Future<void> untilTheSwitchIsBeingWritten(Device b, String ownId) async {
+    while (b.vault.vaultId == ownId) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  test('leaving while the joined vault is being written does not take its key or sign the device out', () async {
+    await registered();
+    final b = await withOwnVault();
+    final ownId = b.vault.vaultId;
+    final choice = await signInElsewhere(b);
+    final joining = choice.bringEntries();
+    await untilTheSwitchIsBeingWritten(b, ownId);
+    await choice.abandon();
+    await joining;
+    expect(server.devices.values.firstWhere((d) => d['name'] == 'Phone')['status'], 'active');
+    await b.vault.put(HostEntry(id: b.vault.newId(), name: 'After', host: 'after.example.com', username: 'me'));
+    await b.engine.sync();
+    expect(b.engine.problem, isNull);
+    expect(server.records, hasLength(2));
+    expect(await b.opensWith(password), isTrue);
+    expect(b.vault.hosts.map((h) => h.name), ['After', 'Database']);
+  });
+
+  for (final locks in [false, true]) {
+    test(
+      'leaving ${locks ? 'by a lock ' : ''}while a write that then fails signs the device out and keeps its vault',
+      () async {
+        await registered();
+        final b = await withOwnVault();
+        await b.vault.put(HostEntry(id: b.vault.newId(), name: 'Only here', host: 'lab.example.com', username: 'me'));
+        final ownId = b.vault.vaultId;
+        final choice = await signInElsewhere(b);
+        final blocked = Directory('${dir.path}/b.json.$pid.tmp')..createSync();
+        final joining = expectLater(choice.bringEntries(), throwsA(isA<FileSystemException>()));
+        await untilTheSwitchIsBeingWritten(b, ownId);
+        if (locks) b.vault.lock();
+        await choice.abandon();
+        await joining;
+        blocked.deleteSync();
+        expect(server.devices.values.firstWhere((d) => d['name'] == 'Phone')['status'], 'revoked');
+        expect(b.vault.vaultId, ownId);
+        if (locks) {
+          expect(b.vault.status, VaultStatus.locked);
+          expect(b.vault.hosts, isEmpty, reason: 'nothing readable stays behind the lock');
+          expect(await b.vault.unlock(ownPassword), isTrue);
+        }
+        expect(b.vault.hosts.single.name, 'Only here');
+        await b.vault.put(HostEntry(id: b.vault.newId(), name: 'After', host: 'after.example.com', username: 'me'));
+        expect(b.vault.hosts, hasLength(2));
+      },
+    );
+  }
 
   test('every other device is signed out in one action', () async {
     final (a, _) = await registered();

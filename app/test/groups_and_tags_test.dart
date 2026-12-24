@@ -47,6 +47,51 @@ void main() {
     expect(places(vault), before);
   });
 
+  test('a subgroup whose name exists outside the deleted group keeps its settings and links under a number', () async {
+    const link = CloudLinkEntry(
+      id: 'link',
+      provider: CloudProvider.hetzner,
+      groupId: 'inner-cloud',
+      hostIdSeed: 'seed',
+      credentials: {'token': 't'},
+    );
+    final vault = await newVault([
+      const GroupEntry(id: 'prod', name: 'Prod'),
+      const GroupEntry(id: 'inner', name: 'Prod/Web', port: 2222),
+      const GroupEntry(id: 'inner-cloud', name: 'Prod/Cloud'),
+      const GroupEntry(id: 'inner-plain', name: 'Prod/Plain'),
+      const GroupEntry(id: 'inner-prod', name: 'Prod/Prod', username: 'ops'),
+      const GroupEntry(id: 'inner-lab', name: 'Prod/Lab', username: 'lab'),
+      const GroupEntry(id: 'outer', name: 'Web', port: 22),
+      const GroupEntry(id: 'outer-cloud', name: 'Cloud'),
+      const GroupEntry(id: 'outer-plain', name: 'Plain'),
+      link,
+      sampleHost('in-web', group: 'Prod/Web/EU'),
+      sampleHost('in-plain', group: 'Prod/Plain'),
+      sampleHost('out-web', group: 'Web'),
+      sampleHost('out-lab', group: 'Lab'),
+    ]);
+    final before = places(vault);
+    final removal = await deleteGroupKeepingHosts(vault, 'Prod');
+    expect(places(vault), {
+      'inner': 'Web (2)',
+      'inner-cloud': 'Cloud (2)',
+      'inner-prod': 'Prod',
+      'inner-lab': 'Lab (2)',
+      'outer': 'Web',
+      'outer-cloud': 'Cloud',
+      'outer-plain': 'Plain',
+      'in-web': 'Web (2)/EU',
+      'in-plain': 'Plain',
+      'out-web': 'Web',
+      'out-lab': 'Lab',
+    });
+    expect(vault.groupNamed('Web (2)')?.port, 2222);
+    expect(vault.cloudLinks.single.groupId, 'inner-cloud');
+    await removal.undo(vault);
+    expect(places(vault), before);
+  });
+
   testWidgets('a group is created empty, renamed, moved and deleted from its menu', (tester) async {
     final vault = await tester.vaultWith(tree());
     await tester.showHosts(vault);
