@@ -11,12 +11,23 @@ List<E> latestOf<E extends VaultEntry>(Vault vault, Iterable<E> entries) => [
   for (final entry in entries) ?vault.entry<E>(entry.id),
 ];
 
+E onLatest<E extends VaultEntry>(Vault vault, E edited, {required E? opened}) {
+  final latest = vault.entry<E>(edited.id);
+  if (opened == null || latest == null) return edited;
+  final before = opened.dataJson();
+  return latest.changedBy({
+        for (final MapEntry(:key, :value) in edited.dataJson().entries)
+          if (!sameData(value, before[key])) key: value,
+      })
+      as E;
+}
+
 Future<TakeBack> changeForNow(
   Vault vault, {
   Iterable<VaultEntry> entries = const [],
   Iterable<VaultEntry> deleting = const [],
 }) async {
-  final deleted = deleting.toList();
+  final deleted = latestOf(vault, deleting);
   final changed = [for (final entry in entries) (before: vault.entry<VaultEntry>(entry.id)!, after: entry)];
   await vault.putAll([for (final change in changed) change.after], deleting: [for (final entry in deleted) entry.id]);
   return () => vault.putAll([

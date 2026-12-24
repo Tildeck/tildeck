@@ -16,6 +16,7 @@ import '../updates.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'about_settings.dart';
 import 'account_page.dart';
@@ -308,7 +309,7 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   Future<void> save() async {
-    if (!_samePrefs(prefs, vault.preferences)) await vault.put(prefs);
+    if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
     await store.update(device);
     reset();
   }

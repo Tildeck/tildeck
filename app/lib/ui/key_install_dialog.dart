@@ -147,7 +147,9 @@ class _InstallKeyState extends State<_InstallKey> {
                 FilledButton(
                   key: const ValueKey('useInstalledKey'),
                   onPressed: () async {
-                    await widget.vault.put(hostUsingKey(widget.vault, host!, widget.keyEntry));
+                    if (_host case final latest?) {
+                      await widget.vault.put(hostUsingKey(widget.vault, latest, widget.keyEntry));
+                    }
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: Text(t.useKeyForHost),

@@ -95,26 +95,26 @@ class _SignInFormState extends State<_SignInForm> {
     super.dispose();
   }
 
-  VaultEntry? _saved(String username) {
+  ({VaultEntry entry, Map<String, Object?> signIn})? _saved(String username) {
     final host = _vault.entry<HostEntry>(widget.target.hostId);
     if (host == null) return null;
-    if (!_asksHow) return HostEntry.fromJson(host.id, {...host.dataJson(), 'username': username});
+    if (!_asksHow) return (entry: host, signIn: {'username': username});
     final current = identityUsedBy(_vault, host);
-    if (_how == _How.identity) {
-      return HostEntry.fromJson(host.id, {...host.dataJson(), 'identity_id': _identityId});
-    }
+    if (_how == _How.identity) return (entry: host, signIn: {'identity_id': _identityId});
     if (_how == _How.password && current?.auth == HostAuth.password && current?.username == username) {
-      return IdentityEntry.fromJson(current!.id, {...current.dataJson(), 'password': _password.text});
+      return (entry: current!, signIn: {'password': _password.text});
     }
     final unchanged = current == null && username == widget.target.username;
-    return HostEntry.fromJson(host.id, {
-      ...host.dataJson(),
-      'username': unchanged ? host.username : username,
-      'auth': _how == _How.key ? HostAuth.key.name : HostAuth.password.name,
-      'password': _how == _How.key ? null : _password.text,
-      'key_id': _how == _How.key ? _keyId : null,
-      'identity_id': null,
-    });
+    return (
+      entry: host,
+      signIn: {
+        if (!unchanged) 'username': username,
+        'auth': _how == _How.key ? HostAuth.key.name : HostAuth.password.name,
+        'password': _how == _How.key ? null : _password.text,
+        'key_id': _how == _How.key ? _keyId : null,
+        'identity_id': null,
+      },
+    );
   }
 
   Future<void> _connect() async {
@@ -136,9 +136,10 @@ class _SignInFormState extends State<_SignInForm> {
     final target = widget.target;
     var toSave = _save ? _saved(username) : null;
     void saveOnce() {
-      final entry = toSave;
+      final saving = toSave;
       toSave = null;
-      if (entry != null) _vault.put(entry).ignore();
+      final latest = saving == null ? null : _vault.entry<VaultEntry>(saving.entry.id);
+      if (latest != null) _vault.put(latest.changedBy(saving!.signIn)).ignore();
     }
 
     Navigator.pop(
@@ -175,7 +176,7 @@ class _SignInFormState extends State<_SignInForm> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final saved = widget.sameUser ? null : _saved(_username.text.trim());
+    final saved = widget.sameUser ? null : _saved(_username.text.trim())?.entry;
     return AlertDialog(
       title: Text(t.signInTo),
       content: SizedBox(

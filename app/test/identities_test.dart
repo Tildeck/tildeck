@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
+import 'package:tildeck/ui/save_after_connecting.dart';
+import 'package:tildeck/ui/sign_in_form.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -94,6 +97,31 @@ void main() {
     );
     target = (await connectionTargetFor(context, vault, plain))!;
     expect((target.username, target.password == ownPassword), ('me', true));
+  });
+
+  testWidgets('signing in again as the same user stays with that user, also when an identity changes meanwhile', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(app(const Scaffold()));
+    ChosenSignIn? chosen;
+    askSignIn(
+      tester.element(find.byType(Scaffold)),
+      vault,
+      const ConnectionTarget(host: 'web.test', username: 'admin'),
+      refused: 'refused',
+      sameUser: true,
+    ).then((answer) => chosen = answer).ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Identity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin (admin)'), findsOneWidget);
+    await tester.runAsync(
+      () => vault.put(IdentityEntry(id: 'i-pw', name: 'Admin', username: 'root', password: newAdminPassword)),
+    );
+    await tester.tap(find.byKey(const ValueKey('signInConnect')));
+    await tester.pumpAndSettle();
+    expect(chosen!.login.username, 'admin');
   });
 
   testWidgets('identities are added in their page, and one in use is not deleted before its users are shown', (

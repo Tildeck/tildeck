@@ -5,6 +5,7 @@ import '../ssh/proxy.dart';
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
 import 'entry_users.dart';
@@ -113,20 +114,18 @@ class _ProxyEditorState extends State<_ProxyEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final id = widget.proxy?.id ?? widget.vault.newId();
     final username = _username.text.trim();
-    await widget.vault.put(
-      ProxyEntry(
-        id: id,
-        name: _name.text.trim(),
-        kind: _kind,
-        host: _host.text.trim(),
-        port: int.parse(_port.text.trim()),
-        username: username.isEmpty ? null : username,
-        password: username.isEmpty || _password.text.isEmpty ? null : _password.text,
-      ),
+    final entry = ProxyEntry(
+      id: widget.proxy?.id ?? widget.vault.newId(),
+      name: _name.text.trim(),
+      kind: _kind,
+      host: _host.text.trim(),
+      port: int.parse(_port.text.trim()),
+      username: username.isEmpty ? null : username,
+      password: username.isEmpty || _password.text.isEmpty ? null : _password.text,
     );
-    if (mounted) Navigator.pop(context, id);
+    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.proxy));
+    if (mounted) Navigator.pop(context, entry.id);
   }
 
   Future<void> _delete() async {

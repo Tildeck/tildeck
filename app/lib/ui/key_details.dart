@@ -234,9 +234,10 @@ class _ChangePassphraseState extends State<_ChangePassphrase> {
     final saved = key.passphrase != null || !privateKeyIsProtected(key.privateKey);
     final typed = KeyPassphrases.of(widget.vault)..forget(key.id);
     if (!saved && next.isNotEmpty) typed.remember(key.id, next);
+    final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
     await widget.vault.put(
       KeyEntry.fromJson(key.id, {
-        ...key.dataJson(),
+        ...latest.dataJson(),
         'private_key': pem.trim(),
         'passphrase': saved && next.isNotEmpty ? next : null,
       }),

@@ -3,6 +3,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ui/identities_page.dart';
+import 'package:tildeck/ui/port_forwards_page.dart';
+import 'package:tildeck/ui/proxy_editor.dart';
+import 'package:tildeck/ui/snippet_editor.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
@@ -138,6 +142,86 @@ void main() {
     await tester.tapKey('deleteUsed');
     expect(vault.hosts.map((h) => h.id), ['web']);
   });
+
+  testWidgets('what arrives while a dialog about hosts is open is kept, also by the undo', (tester) async {
+    final vault = await tester.vaultWith([
+      ...hosts(),
+      sampleHost('web').copyWith(jumpHostIds: ['b']),
+    ]);
+    await tester.showHosts(vault);
+    Future<void> arrives(Map<String, Object?> change, {List<String> deleting = const []}) async {
+      final b = vault.entry<HostEntry>('b')!;
+      await tester.runAsync(
+        () => vault.putAll([
+          HostEntry.fromJson('b', {...b.dataJson(), ...change}),
+        ], deleting: deleting),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'b');
+    await tapHolding(tester, LogicalKeyboardKey.controlLeft, 'c');
+    await tester.tapKey('moveSelected');
+    await arrives({'notes': 'rack 4'}, deleting: ['c']);
+    await tester.tapKey('pickGroup-Office');
+    HostEntry b() => vault.entry<HostEntry>('b')!;
+    expect((b().group, b().notes, vault.entry<HostEntry>('c')), ('Office', 'rack 4', null));
+
+    await tester.tapKey('hostMenu-b');
+    await tester.tapKey('hostDelete');
+    await arrives({'notes': 'rack 5'});
+    await tester.tapKey('deleteUsed');
+    expect(vault.entry<HostEntry>('b'), isNull);
+    await tester.tap(find.text('Undo'));
+    await tester.saved();
+    expect(b().notes, 'rack 5');
+  });
+
+  for (final (entry, open, field, save, elsewhere) in [
+    (
+      const SnippetEntry(id: 'e', name: 'Before', command: 'uptime'),
+      (BuildContext context, Vault vault) => showSnippetEditor(context, vault, snippet: vault.entry('e')),
+      'snippetName',
+      'saveSnippet',
+      {
+        'targets': ['a'],
+      },
+    ),
+    (
+      const IdentityEntry(id: 'e', name: 'Before', username: 'ops'),
+      (BuildContext context, Vault vault) => showIdentityEditor(context, vault, identity: vault.entry('e')),
+      'identityName',
+      'saveIdentity',
+      {'username': 'deploy'},
+    ),
+    (
+      const ProxyEntry(id: 'e', name: 'Before', host: 'proxy.test', port: 1080),
+      (BuildContext context, Vault vault) => showProxyEditor(context, vault, proxy: vault.entry('e')),
+      'proxyName',
+      'saveProxy',
+      {'port': 3128},
+    ),
+    (
+      const PortForwardEntry(id: 'e', name: 'Before', hostId: 'a', bindPort: 8080, destHost: 'db.test', destPort: 5432),
+      (BuildContext context, Vault vault) => showForwardEditor(context, vault, rule: vault.entry('e')),
+      'forwardName',
+      'saveForward',
+      {'dest_port': 5433},
+    ),
+  ]) {
+    testWidgets('saving a ${entry.type} keeps what arrived while its editor was open', (tester) async {
+      final vault = await tester.vaultWith([...hosts(), entry]);
+      tester.window(desktopWindow);
+      await tester.pumpWidget(localized(const Scaffold()));
+      open(tester.element(find.byType(Scaffold)), vault).ignore();
+      await tester.pumpAndSettle();
+      final change = {...entry.dataJson(), ...elsewhere};
+      await tester.runAsync(() => vault.put(VaultEntry.fromJson('e', entry.type, change)));
+      await tester.type(field, 'After');
+      await tester.tapKey(save);
+      expect(vault.entry<VaultEntry>('e')!.dataJson(), {...change, 'name': 'After'});
+    });
+  }
 
   testWidgets('dragging a selected host onto a group moves the whole selection', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
