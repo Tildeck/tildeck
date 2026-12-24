@@ -14,8 +14,12 @@ import '../theme.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart' show UnsafeKdf;
+import 'account_actions.dart';
+import 'keep_account.dart';
+import 'master_password_dialog.dart';
 import 'other_vault_view.dart';
 import 'two_factor.dart';
+import 'vault_screen.dart';
 
 /// Everything the sync screens need.
 class SyncServices {
@@ -34,12 +38,17 @@ class SyncServices {
   final CommonPasswords commonPasswords;
 }
 
+String momentText(AppLocalizations t, DateTime time) => DateFormat.yMMMd(t.localeName).add_Hm().format(time.toLocal());
+
 /// The localized message for a failed account request.
 String accountErrorText(AppLocalizations t, Object error) => switch (error) {
   WrongMasterPassword() => t.errorWrongMasterPassword,
   InvalidRecoveryKey() => t.errorInvalidRecoveryKey,
   DifferentVault() => t.errorDifferentVault,
   TotpRequired() => t.errorTotpRequired,
+  PasswordChangedElsewhere() => t.errorPasswordElsewhere,
+  DeletionScheduled(:final eraseAt) ||
+  SyncFailure(code: 'account_deletion_scheduled', :final eraseAt?) => t.errorDeletionScheduled(momentText(t, eraseAt)),
   UnsafeKdf() => t.errorUnsafeKdf,
   ServerFailed(:final problem) => switch (problem) {
     ServerProblem.invalidAddress => t.errorInvalidAddress,
@@ -54,6 +63,10 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'invalid_credentials' => t.errorInvalidCredentials,
     'recovery_failed' => t.errorRecoveryFailed,
     'invalid_totp' => t.errorInvalidTotp,
+    'totp_setup_required' => t.errorTwoFactorRequired,
+    'totp_required_by_server' => t.totpRequiredHere,
+    'totp_already_enabled' || 'totp_not_enabled' => t.errorTotpAlreadyOn,
+    'email_unavailable' => t.errorEmailUnavailable,
     'email_taken' => t.errorEmailTaken,
     'registration_closed' => t.errorRegistrationClosed,
     'registration_invite_required' => t.errorRegistrationInvite,
@@ -69,9 +82,12 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
   _ => t.errorSyncFailed,
 };
 
-String? syncProblemText(AppLocalizations t, SyncProblem? problem, String email) => switch (problem) {
+String? syncProblemText(AppLocalizations t, SyncProblem? problem, SyncAccount account) => switch (problem) {
   null => null,
-  SyncProblem.emailNotConfirmed => t.problemEmailNotConfirmed(email),
+  SyncProblem.emailNotConfirmed => t.problemEmailNotConfirmed(account.email),
+  SyncProblem.twoFactorRequired => t.problemTwoFactorRequired,
+  SyncProblem.deletionScheduled => t.problemDeletionScheduled(momentText(t, account.eraseAt!)),
+  SyncProblem.accountErased => t.problemAccountErased(momentText(t, account.eraseAt!)),
   SyncProblem.signedOut => t.problemSignedOut,
   SyncProblem.unreachable => t.problemUnreachable,
   SyncProblem.unsupportedProtocol => t.errorUnsupportedProtocol,
@@ -330,15 +346,13 @@ class _AccountFormState extends State<AccountForm> {
         s.engine.sync();
       } else {
         if (!mounted) return;
-        final pending = await withSecondFactor(
+        final pending = await signInOrKeepAccount(
           context,
-          (code) => s.accounts.signIn(
-            address: address,
-            email: email,
-            password: password,
-            deviceName: deviceName,
-            totpCode: code,
-          ),
+          s.accounts,
+          address: address,
+          email: email,
+          password: password,
+          deviceName: deviceName,
         );
         if (mounted) _password.clear();
         if (pending != null) {
@@ -482,14 +496,27 @@ class _AccountFormState extends State<AccountForm> {
   }
 }
 
-/// Shows the recovery key once, and continues only after the user says it
-/// is saved.
 class RecoveryKeyView extends StatefulWidget {
-  const RecoveryKeyView({super.key, required this.recoveryKey, required this.onDone, this.onBack});
+  const RecoveryKeyView({
+    super.key,
+    required this.recoveryKey,
+    required this.onDone,
+    this.onBack,
+    this.intro,
+    this.action,
+    this.back,
+    this.error,
+    this.busy = false,
+  });
 
   final String recoveryKey;
   final VoidCallback onDone;
   final VoidCallback? onBack;
+  final String? intro;
+  final String? action;
+  final String? back;
+  final String? error;
+  final bool busy;
 
   @override
   State<RecoveryKeyView> createState() => _RecoveryKeyViewState();
@@ -509,7 +536,7 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
       children: [
         Text(t.recoveryTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
         const SizedBox(height: 10),
-        Text(t.recoveryIntro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
+        Text(widget.intro ?? t.recoveryIntro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
         const SizedBox(height: 24),
         Container(
           padding: const EdgeInsets.all(18),
@@ -546,6 +573,7 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
           onChanged: (v) => setState(() => _saved = v ?? false),
           title: Text(t.recoverySaved),
         ),
+        ErrorLine(widget.error, key: const ValueKey('recoveryError')),
         const SizedBox(height: 12),
         Wrap(
           spacing: 12,
@@ -553,11 +581,15 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
           children: [
             FilledButton(
               key: const ValueKey('recoveryContinue'),
-              onPressed: _saved ? widget.onDone : null,
-              child: Text(t.createAccountButton),
+              onPressed: _saved && !widget.busy ? widget.onDone : null,
+              child: Text(widget.busy ? t.working : widget.action ?? t.createAccountButton),
             ),
             if (widget.onBack != null)
-              TextButton(key: const ValueKey('recoveryBack'), onPressed: widget.onBack, child: Text(t.backAction)),
+              TextButton(
+                key: const ValueKey('recoveryBack'),
+                onPressed: widget.busy ? null : widget.onBack,
+                child: Text(widget.back ?? t.backAction),
+              ),
           ],
         ),
       ],
@@ -698,7 +730,7 @@ class _SignedInView extends StatefulWidget {
 }
 
 class _SignedInViewState extends State<_SignedInView> {
-  List<api.DeviceView>? _devices;
+  bool _loading = true;
   bool _sent = false;
   bool _syncingNow = false;
 
@@ -711,16 +743,13 @@ class _SignedInViewState extends State<_SignedInView> {
   }
 
   Future<void> _loadDevices() async {
-    final account = s.vault.account;
-    if (account == null) return;
     try {
-      final view = await s.engine.serverFor(account.server).account(account.token);
-      final devices = view.devices.where((d) => d.status != api.DeviceViewStatusEnum.revoked).toList();
-      if (mounted) setState(() => _devices = devices);
-    } on SyncFailure {
-      // The reason shows in the sync status; the list returns with the
-      // next successful load.
-      if (mounted) setState(() => _devices ??= const []);
+      await s.engine.loadDetails();
+    } catch (e) {
+      final refused = e is SyncFailure && !e.unreachable;
+      if (refused && s.engine.problem == null) s.engine.sync().ignore();
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -791,26 +820,83 @@ class _SignedInViewState extends State<_SignedInView> {
     if (ok == true) await _deviceAction((server, token) => server.revoke(token, device.id));
   }
 
-  /// A device whose token expired signs in again with its own id and needs
-  /// no approval; a removed one waits for approval as a new device.
   Future<void> _signInAgain() async {
     final t = AppLocalizations.of(context);
     final account = s.vault.account!;
-    final typed = await showDialog<String>(context: context, builder: (_) => const _PasswordDialog());
-    if (typed == null || typed.isEmpty) return;
-    try {
-      if (!mounted) return;
-      final pending = await withSecondFactor(
+    final typed = await askMasterPassword(context, title: t.signInButton, action: t.signInButton);
+    if (typed == null || typed.isEmpty || !mounted) return;
+    await _signedInAgain(
+      signInOrKeepAccount(
         context,
-        (code) => s.accounts.signIn(
-          address: account.server,
-          email: account.email,
-          password: typed,
-          deviceName: account.deviceName,
-          totpCode: code,
-        ),
-      );
+        s.accounts,
+        address: account.server,
+        email: account.email,
+        password: typed,
+        deviceName: account.deviceName,
+      ),
+    );
+  }
+
+  Future<void> _keepAccount() async {
+    final t = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final account = s.vault.account!;
+    final typed = await askMasterPassword(
+      context,
+      title: t.keepAccountTitle,
+      body: t.keepAccountBody(momentText(t, account.eraseAt!)),
+      action: t.keepAccount,
+    );
+    if (typed == null || typed.isEmpty || !mounted) return;
+    final kept = withSecondFactor(
+      context,
+      (code) => s.accounts.signIn(
+        address: account.server,
+        email: account.email,
+        password: typed,
+        deviceName: account.deviceName,
+        totpCode: code,
+        restore: true,
+      ),
+    );
+    await _signedInAgain(
+      kept.then((pending) {
+        messenger.showSnackBar(SnackBar(content: Text(t.accountKept)));
+        return pending;
+      }),
+    );
+  }
+
+  Future<void> _setUpTwoFactor({required bool required}) async {
+    final t = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final on = await setUpTwoFactor(context, s.accounts, required: required);
+      if (on) messenger.showSnackBar(SnackBar(content: Text(t.totpTurnedOn)));
+    } on SyncFailure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(accountErrorText(t, e))));
+      if (e.code == 'totp_already_enabled') s.engine.sync().ignore();
+      await _loadDevices();
+    }
+  }
+
+  Future<void> _cancelEmailChange() async {
+    final t = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await s.accounts.cancelEmailChange();
+    } on SyncFailure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(accountErrorText(t, e))));
+    }
+    await _loadDevices();
+  }
+
+  Future<void> _signedInAgain(Future<PendingDevice?> signingIn) async {
+    final t = AppLocalizations.of(context);
+    try {
+      final pending = await signingIn;
       if (pending != null) {
+        if (!mounted) return pending.abandon();
         widget.onPending(pending);
       } else {
         await s.engine.sync();
@@ -827,11 +913,12 @@ class _SignedInViewState extends State<_SignedInView> {
 
   Future<void> _signOut() async {
     final t = AppLocalizations.of(context);
+    final eraseAt = s.engine.problem == SyncProblem.deletionScheduled ? s.vault.account?.eraseAt : null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(t.signOutOfSync),
-        content: Text(t.signOutBody),
+        content: Text(eraseAt == null ? t.signOutBody : t.signOutScheduledBody(momentText(t, eraseAt))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.cancel)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t.signOutOfSync)),
@@ -840,9 +927,6 @@ class _SignedInViewState extends State<_SignedInView> {
     );
     if (ok == true) await s.accounts.signOut();
   }
-
-  String _time(BuildContext context, DateTime time) =>
-      DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).add_Hm().format(time.toLocal());
 
   @override
   Widget build(BuildContext context) {
@@ -857,10 +941,18 @@ class _SignedInViewState extends State<_SignedInView> {
         ? t.notSyncedYet
         : DateTime.now().difference(synced) < const Duration(minutes: 1)
         ? t.syncedJustNow
-        : t.lastSynced(_time(context, synced));
+        : t.lastSynced(momentText(t, synced));
     final working = _syncingNow || (engine.running && synced == null && engine.problem == null);
-    final problem = working ? null : syncProblemText(t, engine.problem, account.email);
+    final problem = working ? null : syncProblemText(t, engine.problem, account);
     final waiting = s.vault.waitingChanges;
+    final ending = const {SyncProblem.deletionScheduled, SyncProblem.accountErased}.contains(engine.problem);
+    final blocked = engine.problem == SyncProblem.twoFactorRequired;
+    final details = engine.details;
+    final devices = [
+      for (final d in details?.devices ?? const <api.DeviceView>[])
+        if (d.status != api.DeviceViewStatusEnum.revoked) d,
+    ];
+    final due = twoFactorDueText(t, details);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -928,11 +1020,30 @@ class _SignedInViewState extends State<_SignedInView> {
                 spacing: 12,
                 runSpacing: 8,
                 children: [
-                  FilledButton(
-                    key: const ValueKey('syncNow'),
-                    onPressed: working ? null : _syncNow,
-                    child: Text(t.syncNow),
-                  ),
+                  if (engine.problem == SyncProblem.deletionScheduled)
+                    FilledButton(
+                      key: const ValueKey('keepAccount'),
+                      onPressed: _keepAccount,
+                      child: Text(t.keepAccount),
+                    )
+                  else if (engine.problem == SyncProblem.accountErased)
+                    FilledButton(
+                      key: const ValueKey('disconnectAccount'),
+                      onPressed: () => s.accounts.forgetErasedAccount(account),
+                      child: Text(t.disconnectAccount),
+                    )
+                  else if (blocked)
+                    FilledButton(
+                      key: const ValueKey('setUpTwoFactor'),
+                      onPressed: () => _setUpTwoFactor(required: true),
+                      child: Text(t.totpSetupTitle),
+                    )
+                  else
+                    FilledButton(
+                      key: const ValueKey('syncNow'),
+                      onPressed: working ? null : _syncNow,
+                      child: Text(t.syncNow),
+                    ),
                   if (engine.problem == SyncProblem.serverBehind)
                     OutlinedButton(
                       key: const ValueKey('uploadAgain'),
@@ -979,17 +1090,32 @@ class _SignedInViewState extends State<_SignedInView> {
             ],
           ),
         ),
-        const SizedBox(height: 28),
-        Text(t.devicesTitle, style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        if (_devices == null)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else
-          for (final device in _devices!) _deviceTile(context, device),
-        if ((_devices ?? const []).where((d) => !d.current).length > 1) ...[
+        if (due != null && !ending) ...[
+          const SizedBox(height: 16),
+          NoticeBox(key: const ValueKey('twoFactorDue'), icon: Icons.schedule_rounded, color: c.brand, text: due),
+          const SizedBox(height: 10),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              key: const ValueKey('setUpTwoFactor'),
+              onPressed: () => _setUpTwoFactor(required: false),
+              child: Text(t.totpSetupTitle),
+            ),
+          ),
+        ],
+        if (!ending && (_loading || devices.isNotEmpty)) ...[
+          const SizedBox(height: 28),
+          Text(t.devicesTitle, style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          if (devices.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else
+            for (final device in devices) _deviceTile(context, device),
+        ],
+        if (!ending && devices.where((d) => !d.current).length > 1) ...[
           const SizedBox(height: 12),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -1001,6 +1127,16 @@ class _SignedInViewState extends State<_SignedInView> {
             ),
           ),
         ],
+        if (details != null && !ending && engine.problem != SyncProblem.signedOut)
+          AccountActions(
+            services: s,
+            details: details,
+            onlyDeletion: blocked,
+            onCancelEmailChange: _cancelEmailChange,
+            onReturn: () {
+              if (mounted && s.vault.account != null) _loadDevices();
+            },
+          ),
         const SizedBox(height: 28),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -1025,7 +1161,7 @@ class _SignedInViewState extends State<_SignedInView> {
         ? t.devicePending
         : device.lastSeenAt == null
         ? null
-        : t.deviceLastSeen(_time(context, device.lastSeenAt!));
+        : t.deviceLastSeen(momentText(t, device.lastSeenAt!));
 
     return Container(
       margin: const EdgeInsets.only(top: 8),
@@ -1075,50 +1211,6 @@ class _SignedInViewState extends State<_SignedInView> {
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Asks for the master password; the dialog owns its field, so the field
-/// outlives the closing animation.
-class _PasswordDialog extends StatefulWidget {
-  const _PasswordDialog();
-
-  @override
-  State<_PasswordDialog> createState() => _PasswordDialogState();
-}
-
-class _PasswordDialogState extends State<_PasswordDialog> {
-  final _password = TextEditingController();
-
-  @override
-  void dispose() {
-    _password.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(t.signInButton),
-      content: TextField(
-        key: const ValueKey('signInAgainPassword'),
-        controller: _password,
-        obscureText: true,
-        autofocus: true,
-        textDirection: TextDirection.ltr,
-        onSubmitted: (_) => Navigator.pop(context, _password.text),
-        decoration: InputDecoration(
-          labelText: t.masterPasswordLabel,
-          helperText: t.masterPasswordProof,
-          helperMaxLines: 3,
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, _password.text), child: Text(t.signInButton)),
-      ],
     );
   }
 }

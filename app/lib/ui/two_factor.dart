@@ -4,9 +4,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_localizations.dart';
 import '../sync/account_service.dart';
+import '../sync/sync_engine.dart';
 import '../sync/sync_server.dart';
 import '../theme.dart';
+import '../vault/vault.dart';
 import 'account_page.dart';
+import 'vault_screen.dart';
 
 /// Runs [attempt] without a code; when the account has two-factor sign-in
 /// on, asks for a code from the authenticator app and runs it again with
@@ -27,6 +30,48 @@ Future<String?> askTotpCode(BuildContext context, {String? title}) => showDialog
   context: context,
   builder: (_) => _CodeDialog(title: title),
 );
+
+Future<bool> setUpTwoFactor(
+  BuildContext context,
+  AccountService accounts, {
+  SyncAccount? account,
+  bool required = false,
+}) async {
+  final setup = await accounts.startTwoFactor(account);
+  if (!context.mounted) return false;
+  final on = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _EnrollDialog(setup: setup, accounts: accounts, account: account, required: required),
+  );
+  if (on != true) return false;
+  final engine = accounts.engine;
+  if (account == null) {
+    engine.loadDetails().ignore();
+    engine.sync().ignore();
+  }
+  return true;
+}
+
+Future<void> offerRequiredTwoFactor(BuildContext context, SyncServices services) async {
+  if (services.engine.problem != SyncProblem.twoFactorRequired) return;
+  final t = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  var said = t.problemTwoFactorRequired;
+  try {
+    if (await setUpTwoFactor(context, services.accounts, required: true)) said = t.totpTurnedOn;
+  } on SyncFailure catch (e) {
+    said = accountErrorText(t, e);
+  }
+  messenger.showSnackBar(SnackBar(content: Text(said)));
+}
+
+String? twoFactorDueText(AppLocalizations t, AccountDetails? details) {
+  final due = details?.twoFactorDue;
+  final left = due?.difference(DateTime.now());
+  if (due == null || left == null || left.isNegative) return null;
+  return t.twoFactorDue(left.inDays, momentText(t, due));
+}
 
 class _CodeDialog extends StatefulWidget {
   const _CodeDialog({this.title});
@@ -113,7 +158,6 @@ class TwoFactorSettings extends StatefulWidget {
 }
 
 class _TwoFactorSettingsState extends State<TwoFactorSettings> {
-  bool? _enabled;
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -126,8 +170,7 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
 
   Future<void> _load() async {
     try {
-      final enabled = await widget.services.accounts.twoFactorEnabled();
-      if (mounted) setState(() => _enabled = enabled);
+      await widget.services.engine.loadDetails();
     } catch (e) {
       if (mounted) setState(() => _error = accountErrorText(AppLocalizations.of(context), e));
     } finally {
@@ -142,18 +185,11 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
       _error = null;
     });
     try {
-      final setup = await widget.services.accounts.startTwoFactor();
-      if (!mounted) return;
-      final on = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _EnrollDialog(setup: setup, accounts: widget.services.accounts),
-      );
-      if (on == true && mounted) {
-        setState(() => _enabled = true);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOn)));
+      if (await setUpTwoFactor(context, widget.services.accounts)) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOn)));
       }
     } catch (e) {
+      if (e is SyncFailure && e.code == 'totp_already_enabled') await _load();
       if (mounted) setState(() => _error = accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -170,11 +206,10 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
     });
     try {
       await widget.services.accounts.disableTwoFactor(code);
-      if (mounted) {
-        setState(() => _enabled = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOff)));
-      }
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOff)));
     } catch (e) {
+      if (e is SyncFailure && e.code == 'totp_required_by_server') await _load();
       if (mounted) setState(() => _error = accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -182,14 +217,19 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.services.engine, builder: _content);
+
+  Widget _content(BuildContext context, Widget? _) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final enabled = _enabled;
+    final details = widget.services.engine.details;
+    final enabled = details?.twoFactorOn;
+    final required = details?.twoFactorRequired ?? false;
+    final due = twoFactorDueText(t, details);
     final Widget action;
-    if (_loading) {
+    if (enabled == null && _loading) {
       action = const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5));
-    } else if (enabled == null) {
+    } else if (enabled == null || (enabled && required)) {
       action = const SizedBox.shrink();
     } else if (enabled) {
       action = OutlinedButton(
@@ -237,9 +277,18 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    enabled == null && !_loading ? t.totpNeedsAccount : t.totpHelp,
+                    widget.services.vault.account == null ? t.totpNeedsAccount : t.totpHelp,
                     style: TextStyle(color: c.muted, fontSize: 13),
                   ),
+                  if (required && enabled == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        t.totpRequiredHere,
+                        key: const ValueKey('totpRequiredHere'),
+                        style: TextStyle(color: c.muted, fontSize: 13),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -247,6 +296,10 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
             action,
           ],
         ),
+        if (due != null) ...[
+          const SizedBox(height: 12),
+          NoticeBox(icon: Icons.schedule_rounded, color: c.brand, text: due),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(
@@ -262,18 +315,23 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
 
 /// Scan the QR code (or type the secret), then confirm with a code.
 class _EnrollDialog extends StatefulWidget {
-  const _EnrollDialog({required this.setup, required this.accounts});
+  const _EnrollDialog({required this.setup, required this.accounts, this.account, required this.required});
 
   final TotpSetup setup;
   final AccountService accounts;
+  final SyncAccount? account;
+  final bool required;
 
   @override
   State<_EnrollDialog> createState() => _EnrollDialogState();
 }
 
 class _EnrollDialogState extends State<_EnrollDialog> {
+  static const _alreadyOn = {'totp_not_enabled', 'totp_already_enabled'};
+
   final _code = TextEditingController();
   bool _busy = false;
+  bool _unanswered = false;
   String? _error;
 
   @override
@@ -290,10 +348,13 @@ class _EnrollDialogState extends State<_EnrollDialog> {
       _error = null;
     });
     try {
-      await widget.accounts.confirmTwoFactor(_code.text);
+      await widget.accounts.confirmTwoFactor(_code.text, widget.account);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() => _error = accountErrorText(t, e));
+      if (!mounted) return;
+      if (_unanswered && e is SyncFailure && _alreadyOn.contains(e.code)) return Navigator.pop(context, true);
+      _unanswered = _unanswered || (e is SyncFailure && e.unreachable);
+      setState(() => _error = accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -312,6 +373,10 @@ class _EnrollDialogState extends State<_EnrollDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.required) ...[
+                Text(t.totpSetupRequired, style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
+              ],
               Text(t.totpSetupScan),
               const SizedBox(height: 16),
               Center(

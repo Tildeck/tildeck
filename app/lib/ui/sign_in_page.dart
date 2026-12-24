@@ -5,6 +5,7 @@ import '../sync/account_service.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'password_pages.dart';
+import 'two_factor.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key, required this.services});
@@ -24,7 +25,9 @@ class _SignInPageState extends State<SignInPage> {
     super.dispose();
   }
 
-  void _opened() {
+  Future<void> _opened() async {
+    if (!mounted || widget.services.vault.status != VaultStatus.unlocked) return;
+    await offerRequiredTwoFactor(context, widget.services);
     if (mounted && widget.services.vault.status == VaultStatus.unlocked) Navigator.of(context).pop();
   }
 

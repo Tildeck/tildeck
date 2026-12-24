@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../vault/vault.dart' show UnreadableEntries;
 import 'account_page.dart';
 import 'choice_card.dart';
+import 'two_factor.dart';
 import 'vault_screen.dart';
 
 class OtherVaultView extends StatefulWidget {
@@ -35,7 +36,7 @@ class _OtherVaultViewState extends State<OtherVaultView> {
       _error = null;
     });
     try {
-      widget.onDone(await action(t));
+      widget.onDone(await _withRequiredTwoFactor(() => action(t)));
     } on SyncFailure catch (e) {
       final text = e.code == 'email_not_verified'
           ? t.problemEmailNotConfirmed(widget.other.account.email)
@@ -47,6 +48,17 @@ class _OtherVaultViewState extends State<OtherVaultView> {
       if (mounted) setState(() => _error = t.problemNotSaved);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<T> _withRequiredTwoFactor<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on SyncFailure catch (e) {
+      if (e.code != 'totp_setup_required' || !mounted) rethrow;
+      final other = widget.other;
+      if (!await setUpTwoFactor(context, other.service, account: other.account, required: true)) rethrow;
+      return action();
     }
   }
 

@@ -109,6 +109,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
     SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
+    SettingsCategory.account when widget.sync.engine.details?.twoFactorDue != null => context.colors.brand,
     SettingsCategory.about when UpdateScope.of(context)?.state == UpdateState.available => context.colors.brand,
     _ => null,
   };
