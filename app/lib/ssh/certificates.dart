@@ -51,7 +51,7 @@ CertificateInfo? readCertificate(String text) {
   }
   try {
     final r = _Reader(blob);
-    final type = utf8.decode(r.string());
+    final type = utf8.decode(r.string(), allowMalformed: true);
     if (!type.endsWith('-cert-v01@openssh.com')) return null;
     final keyType = type.substring(0, type.length - '-cert-v01@openssh.com'.length);
     r.string(); // nonce

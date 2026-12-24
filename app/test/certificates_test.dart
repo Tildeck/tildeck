@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/certificates.dart';
 import 'package:tildeck/ssh/keys.dart';
@@ -42,5 +44,7 @@ void main() {
     expect(readCertificate('not base64 at all!'), isNull);
     final cut = certificateFor(key).split(' ')[1].substring(0, 60);
     expect(readCertificate(cut), isNull, reason: 'cut short');
+    final damaged = base64.decode(certificateFor(key).split(' ')[1])..[6] = 0xff;
+    expect(readCertificate(base64.encode(damaged)), isNull, reason: 'a type that is not text');
   });
 }
