@@ -166,7 +166,7 @@ class ForwardManager extends ChangeNotifier {
     final heldByDroppedConnection = reconnection.attempt > 0 && problem == ForwardProblem.refusedByServer;
     reconnection.lost(
       heldByDroppedConnection ? ConnectProblem.disconnected : cause?.problem,
-      askedUser: cause?.askedUser ?? false,
+      duringSignIn: cause?.duringSignIn ?? false,
     );
     if (reconnection.waiting == null) _runs.remove(run.rule.id);
   }

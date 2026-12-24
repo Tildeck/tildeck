@@ -497,39 +497,33 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.connector.knownHosts.hold(addresses, target.addresses);
   }
 
-  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) async {
+  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
     _keepKnowing(target);
     SSHClient? latest;
-    var askedUser = false;
     Future<T> question<T>(T declined, Future<T> Function() ask) async {
       await widget.vault.whenUnlocked();
       bool ended() => !mounted || (latest?.isClosed ?? false);
       if (ended()) return declined;
-      askedUser = true;
       final answer = await ask();
       return ended() ? declined : answer;
     }
 
-    try {
-      return await widget.connector.connect(
-        target,
-        onClient: (client) {
-          latest = client;
-          onClient?.call(client);
-        },
-        promptHostKey: ({required target, required presented, required status, previous}) async =>
-            status == HostKeyStatus.changed && !widget.vault.isUnlocked
-            ? false
-            : question(
-                false,
-                () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
-              ),
-        askLogin: ({required target, required name, required instruction, required prompts}) =>
-            question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
-      );
-    } on ConnectException catch (e) {
-      throw askedUser ? ConnectException(e.problem, e.detail, e.via, true) : e;
-    }
+    return widget.connector.connect(
+      target,
+      onClient: (client) {
+        latest = client;
+        onClient?.call(client);
+      },
+      promptHostKey: ({required target, required presented, required status, previous}) async =>
+          status == HostKeyStatus.changed && !widget.vault.isUnlocked
+          ? false
+          : question(
+              false,
+              () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
+            ),
+      askLogin: ({required target, required name, required instruction, required prompts}) =>
+          question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
+    );
   }
 
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {

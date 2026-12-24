@@ -61,7 +61,7 @@ class ShellConnector extends SshConnector {
     onClient?.call(client);
     if (asksForCode) {
       await askLogin!(target: target, name: '', instruction: '', prompts: const []);
-      throw const ConnectException(ConnectProblem.disconnected);
+      throw const ConnectException(ConnectProblem.disconnected, null, null, true);
     }
     return client;
   }

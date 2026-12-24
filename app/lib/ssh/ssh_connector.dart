@@ -293,14 +293,14 @@ enum ConnectProblem {
 }
 
 class ConnectException implements Exception {
-  const ConnectException(this.problem, [this.detail, this.via, this.askedUser = false]);
+  const ConnectException(this.problem, [this.detail, this.via, this.duringSignIn = false]);
   final ConnectProblem problem;
   final String? detail;
 
   /// The jump host the failure happened at, when not the target itself.
   final String? via;
 
-  final bool askedUser;
+  final bool duringSignIn;
 
   @override
   String toString() => 'ConnectException($problem${detail == null ? '' : ': $detail'})';
@@ -462,7 +462,7 @@ class SshConnector {
     try {
       via = await connectJump(jump);
     } on ConnectException catch (e) {
-      throw ConnectException(e.problem, e.detail, e.via ?? jump.label);
+      throw ConnectException(e.problem, e.detail, e.via ?? jump.label, e.duringSignIn);
     }
     try {
       final opened = await open(via);
@@ -575,6 +575,7 @@ class SshConnector {
     final watch = HandshakeWatch(log, server, [for (final identity in identities) identity.label]);
     if (target.allowOldAlgorithms) log.add(server, LogStep.oldAlgorithmsAllowed);
     var hostKeyRejected = false;
+    var hostKeyAsked = false;
     var hostKeyAccepted = false;
     var passwordUsed = false;
     var timedOut = false;
@@ -651,6 +652,7 @@ class SshConnector {
           waitForServer();
           return hostKeyAccepted = true;
         }
+        hostKeyAsked = true;
         log.add(server, LogStep.hostKeyAsked);
         final previous = await knownHosts.lookup(target.host, target.port);
         final accepted = await waitForUser(
@@ -677,7 +679,8 @@ class SshConnector {
       return client;
     } catch (e) {
       client.close();
-      if (timedOut) throw const ConnectException(ConnectProblem.timeout);
+      final duringSignIn = hostKeyAsked || watch.triedToSignIn;
+      if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, duringSignIn);
       // A refused host key closes the transport, which surfaces as an
       // authentication abort; the refusal is the real reason.
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
@@ -685,12 +688,12 @@ class SshConnector {
         final reason = '${e.reason ?? e.message}';
         final algorithm = RegExp(r'No matching [a-z ]+').firstMatch(reason)?[0];
         throw algorithm == null
-            ? ConnectException(ConnectProblem.disconnected, reason)
+            ? ConnectException(ConnectProblem.disconnected, reason, null, duringSignIn)
             : ConnectException(ConnectProblem.noCommonAlgorithm, algorithm.trim());
       }
       if (e is SSHAuthError) throw const ConnectException(ConnectProblem.authFailed);
-      if (e is TimeoutException) throw const ConnectException(ConnectProblem.timeout);
-      throw ConnectException(ConnectProblem.disconnected, '$e');
+      if (e is TimeoutException) throw ConnectException(ConnectProblem.timeout, null, null, duringSignIn);
+      throw ConnectException(ConnectProblem.disconnected, '$e', null, duringSignIn);
     } finally {
       settled = true;
       serverWait?.cancel();
