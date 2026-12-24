@@ -101,9 +101,15 @@ class _LogViewPageState extends State<LogViewPage> {
     super.dispose();
   }
 
+  static const _mostInPhoneClipboard = 250000;
+
   Future<void> _copy() async {
     final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    if (!widget.platform.hasLocalFiles && _text!.text.length > _mostInPhoneClipboard) {
+      messenger.showSnackBar(SnackBar(content: Text(t.logTooLongToCopy)));
+      return;
+    }
     await Clipboard.setData(ClipboardData(text: _text!.text));
     messenger.showSnackBar(SnackBar(content: Text(t.copied)));
   }

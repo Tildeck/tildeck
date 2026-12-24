@@ -45,6 +45,13 @@ class _SavedCopies implements LocalFiles {
   }
 }
 
+class _RefusedCopies extends _SavedCopies {
+  _RefusedCopies(super.dir);
+
+  @override
+  Future<String?> keep(File downloaded, String name) async => throw PlatformException(code: 'save_file_failed');
+}
+
 void main() {
   final at = DateTime(2026, 10, 2, 9, 5);
   const web = '2026-10-02 09-05-00 ops@web.example.com.log';
@@ -223,5 +230,46 @@ void main() {
     await app.tap('hostLogs');
     await app.until(() => find.textContaining('Recording now').evaluate().isNotEmpty, 'the log in the list');
     expect(find.text('alpha'), findsWidgets);
+  });
+
+  testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {
+    final (logs, dir) = (await tester.runAsync(newLogs))!;
+    final app = await Shell.start(tester, logs: logs, device: const DeviceSettings(sessionLogs: true));
+    await app.tap('host-alpha');
+    await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
+    app.connector.last('alpha.test').send('before\r\n');
+    await app.until(() => dir.listSync().whereType<File>().any((f) => f.lengthSync() > 0), 'the log');
+
+    await app.settings.update(app.settings.value.copyWith(sessionLogs: false));
+    await app.settle();
+    app.connector.last('alpha.test').send('after\r\n');
+    await app.settle();
+    final log = (await tester.runAsync(logs.saved))!.single;
+    expect(log.recording, isFalse);
+    expect(log.file.readAsStringSync(), 'before\n');
+  });
+
+  testWidgets('a log too long for the clipboard of a phone is not called copied', (tester) async {
+    await show(tester, some: false, platform: const _Phone());
+    await tester.runAsync(() => saveLog(dir, 'ops@web.example.com', at, 'line of text\n' * 40000));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      localized(LogsPage(logs: logs, vault: vault, settings: settings, platform: const _Phone())),
+    );
+    await tester.until(() => shown().isNotEmpty, 'the log');
+    await tester.tap(byKey('log-$web'));
+    await tester.until(() => byKey('copyLog').evaluate().isNotEmpty, 'the text');
+    await tester.tap(byKey('copyLog'));
+    await tester.pump();
+    expect(find.text('Copied'), findsNothing);
+    expect(find.textContaining('too long'), findsWidgets);
+  });
+
+  testWidgets('a copy the phone refuses to save is reported', (tester) async {
+    await show(tester, platform: const _Phone(), files: _RefusedCopies((await tester.runAsync(newLogs))!.$2));
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveLogCopy'));
+    await tester.until(() => find.textContaining('The copy was not saved').evaluate().isNotEmpty, 'the problem');
   });
 }
