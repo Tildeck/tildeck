@@ -48,7 +48,7 @@ PaletteItem? quickConnectItem(AppLocalizations t, Vault vault, String query, Val
     icon: Icons.bolt_rounded,
     title: t.connectTo(target.label),
     kind: target.telnet ? 'Telnet' : 'SSH',
-    target: savedHostAt(vault, target) == null ? null : PaletteTarget.server,
+    target: savedHostAt(vault, target) == null ? PaletteTarget.command : PaletteTarget.server,
     run: () => connect(target),
   );
 }

@@ -447,6 +447,26 @@ void main() {
     expect(vault.hosts.map((h) => (h.name, h.host)), contains(('Half done', '10.0.0.7')));
   });
 
+  testWidgets('an unfinished host keeps what another device changed until it is opened again', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+    await tester.type('port', 'none');
+    await tester.openPart('part-session');
+    await tester.type('hostEnv', 'half');
+    await tester.pumpWidget(const SizedBox());
+    await editElsewhere(tester, vault, 'web', {'notes': 'rack 4', 'username': 'root'});
+    await tester.showHosts(vault);
+    await tester.openPart('part-session');
+    String shown(String key) => tester.widget<TextFormField>(byKey(key)).controller!.text;
+    expect((shown('port'), shown('hostEnv')), ('none', 'half'), reason: 'the unfinished draft is back');
+    await tester.type('port', '2200');
+    await tester.type('hostEnv', 'A=1');
+    await tester.tapKey('saveHost');
+    final now = vault.entry<HostEntry>('web')!;
+    expect((now.port, now.env['A'], now.notes, now.username), (2200, '1', 'rack 4', 'root'));
+  });
+
   testWidgets('an unfinished host does not outlive the vault it was typed in', (tester) async {
     final vault = await tester.vaultWith([]);
     await tester.showHosts(vault);

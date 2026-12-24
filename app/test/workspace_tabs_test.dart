@@ -461,6 +461,28 @@ void main() {
       expect([typed(shell)['beta'], typed(shell)['gamma']], ['ab', 'ab']);
     });
 
+    testWidgets('goes on in a pane that receives it when the one typed in is closed', (tester) async {
+      final shell = await start(tester, opening: ['alpha', 'beta', 'gamma', 'delta']);
+      for (final (tab, beside) in [('tabDrag-1', 'alpha'), ('tabDrag-1', 'beta'), ('tabDrag-1', 'gamma')]) {
+        await shell.tap('tab-0');
+        await drag(shell, tab, side(paneOf(tester, beside) ?? content(shell), Alignment.centerRight));
+      }
+      expect(panes(tester), hasLength(4));
+      await tester.tapAt(paneOf(tester, 'alpha')!.center);
+      await shell.settle();
+      await shell.tap('broadcast');
+      await shell.tap('paneReceives-1');
+      await shell.tap('paneClose-0');
+      await shell.tap('confirmClose');
+      await type(shell, 'a');
+      expect(
+        [
+          for (final name in ['beta', 'gamma', 'delta']) typed(shell)[name],
+        ],
+        ['', 'a', 'a'],
+      );
+    });
+
     testWidgets('the buttons of a pane act on each click', (tester) async {
       final shell = await start(tester, opening: ['alpha', 'beta', 'gamma']);
       for (var i = 0; i < 2; i++) {

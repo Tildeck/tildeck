@@ -12,6 +12,7 @@ import '../vault/host_folders.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/tags.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
 import 'draft_editing.dart';
@@ -38,9 +39,10 @@ int defaultPortOf(ConnectionProtocol protocol) => switch (protocol) {
 };
 
 class _UnfinishedHost {
-  const _UnfinishedHost(this.draft, {required this.port, required this.env});
+  const _UnfinishedHost(this.draft, {required this.madeOver, required this.port, required this.env});
 
   final HostEntry draft;
+  final HostEntry? madeOver;
   final String port;
   final String env;
 }
@@ -168,13 +170,15 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     final unfinished = _unfinished;
     final template = widget.template;
     final startsBlank = template == null || template.host.isEmpty;
-    final prefilled = unfinished?.draft ?? (startsBlank ? null : template);
+    final prefilled = unfinished == null
+        ? (startsBlank ? null : template)
+        : onLatest(vault, unfinished.draft, opened: unfinished.madeOver);
     fillFrom(widget.host ?? (startsBlank ? template : null));
     startEditing();
     if (prefilled != null) fillFrom(prefilled);
     if (unfinished != null) {
-      _port.text = unfinished.port;
-      _env.text = unfinished.env;
+      if (prefilled?.port == _notAPort) _port.text = unfinished.port;
+      if (sameData(prefilled?.env, unreadableEnv)) _env.text = unfinished.env;
       _unfinishedHosts[vault] = null;
     }
     for (final text in _texts) {
@@ -343,8 +347,10 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   Set<String> get filledInByTheApp => const {'os'};
 
   @override
-  void keepUnfinished(HostEntry draft) =>
-      _keepUntilClosed(vault, _UnfinishedHost(draft, port: _port.text, env: _env.text));
+  void keepUnfinished(HostEntry draft) => _keepUntilClosed(
+    vault,
+    _UnfinishedHost(draft, madeOver: vault.entry<HostEntry>(entryId), port: _port.text, env: _env.text),
+  );
 
   @override
   void showInvalidFields() {

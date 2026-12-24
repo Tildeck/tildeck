@@ -100,6 +100,7 @@ class ForwardManager extends ChangeNotifier {
 
   bool isOn(String id) => _runs.containsKey(id);
   int get running => _runs.length;
+  Iterable<String> get runningIds => _runs.keys;
   bool get working => _runs.values.any((run) => run.active != null);
   ActiveForward? active(String id) => _runs[id]?.active;
 

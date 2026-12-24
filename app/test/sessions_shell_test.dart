@@ -1038,8 +1038,9 @@ void main() {
     expect(find.descendant(of: row, matching: find.textContaining('Reconnecting in')), findsOneWidget);
     expect(find.descendant(of: row, matching: find.textContaining('Could not reach the server')), findsOneWidget);
     expect(knownHosts.held, isNotEmpty, reason: 'its host key stays known while the vault is locked');
-    await shell.tap('stopForward-db');
-    expect(shell.shows('connectionForward-db'), isFalse);
+    await tester.runAsync(() => shell.vault.delete('f1'));
+    await shell.settle();
+    expect(shell.shows('connectionForward-db'), isFalse, reason: 'a rule deleted on another device ends here too');
     expect(knownHosts.held, isEmpty);
   });
 

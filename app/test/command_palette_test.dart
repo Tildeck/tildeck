@@ -51,7 +51,7 @@ void main() {
   });
 
   test('a typed address comes after the saved servers that have it, and before everything else', () {
-    final typed = item('Connect to db.example.com');
+    final typed = item('Connect to db.example.com', target: PaletteTarget.command);
     final items = [
       item('dump', detail: 'ssh db.example.com pg_dump', target: PaletteTarget.snippet),
       item('Database', detail: 'postgres@db.example.com'),

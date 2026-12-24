@@ -275,7 +275,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
 
   void _saveBeforeClosing() {
     if (!hasUnsavedChanges) return;
-    draftIsValid ? saveDraft().ignore() : keepThroughLock(draft);
+    draftIsValid ? saveDraft().ignore() : keepThroughLock(_withLatest(_changes) as E);
   }
 
   Future<void> closePanel() async {
@@ -369,7 +369,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
         final entry = _withLatest(_changes);
         scheduleMicrotask(() => vault.put(entry).ignore());
       } else {
-        keepUnfinished(draft);
+        keepUnfinished(_withLatest(_changes) as E);
       }
     }
     super.dispose();
@@ -393,7 +393,7 @@ mixin KeepsUnfinishedInVault<W extends StatefulWidget, E extends VaultEntry> on 
   }
 
   @override
-  void keepUnfinished(E draft) => vault.keepUnfinished(_withLatest(_changes));
+  void keepUnfinished(E draft) => vault.keepUnfinished(draft);
 
   @override
   void keepThroughLock(E draft) => keepUnfinished(draft);

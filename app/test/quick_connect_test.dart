@@ -107,24 +107,25 @@ void main() {
     await tester.pumpWidget(
       localized(
         Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showCommandPalette(
-              context,
-              [
-                PaletteItem(
-                  icon: Icons.dns,
-                  title: 'db.prod',
-                  detail: 'old-db.example.com',
-                  kind: 'Connect',
-                  target: PaletteTarget.server,
-                  run: () => saved++,
+          builder: (context) =>
+              TextButton(
+                onPressed: () => showCommandPalette(
+                  context,
+                  [
+                    PaletteItem(
+                      icon: Icons.dns,
+                      title: 'db.prod',
+                      detail: 'old-db.example.com',
+                      kind: 'Connect',
+                      target: PaletteTarget.server,
+                      run: () => saved++,
+                    ),
+                  ],
+                  quick: (query) =>
+                      quickConnectItem(AppLocalizations.of(context), vault, query, (target) => chosen = target),
                 ),
-              ],
-              quick: (query) =>
-                  quickConnectItem(AppLocalizations.of(context), vault, query, (target) => chosen = target),
-            ),
-            child: const Text('open'),
-          ),
+                child: const Text('open'),
+              ),
         ),
       ),
     );

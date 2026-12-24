@@ -302,10 +302,23 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  void _vaultChanged() => setState(() {
-    if (!widget.vault.isUnlocked) _typeTogether(const {});
-    _readVault();
-  });
+  void _vaultChanged() {
+    setState(() {
+      if (!widget.vault.isUnlocked) _typeTogether(const {});
+      _readVault();
+    });
+    if (widget.vault.isUnlocked) _stopDeletedForwards();
+  }
+
+  void _stopDeletedForwards() {
+    final deleted = [
+      for (final id in _forwards.runningIds)
+        if (widget.vault.entry<PortForwardEntry>(id) == null) id,
+    ];
+    for (final id in deleted) {
+      _forwards.stop(id).ignore();
+    }
+  }
 
   void _settingsChanged() => setState(() {});
 
@@ -391,7 +404,10 @@ class _SessionsPageState extends State<SessionsPage> {
     final place = workspace.panes.indexOf(tab as TerminalTab);
     workspace.root = workspace.root.without(tab)!;
     final left = workspace.panes;
-    if (workspace.active == tab) workspace.active = left[min(place, left.length - 1)];
+    if (workspace.active == tab) {
+      final beside = left[min(place, left.length - 1)];
+      workspace.active = _broadcast.contains(beside) ? beside : left.where(_broadcast.contains).firstOrNull ?? beside;
+    }
     if (left.length == 1) _strip[_strip.indexOf(workspace)] = left.single;
   }
 
