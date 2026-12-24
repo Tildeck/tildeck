@@ -404,6 +404,18 @@ async def drop_email_change(session: AsyncSession, account: Account) -> None:
     await session.execute(delete(EmailToken).where(EmailToken.account_id == account.id, EmailToken.purpose == "email"))
 
 
+ACCOUNT_REFUSED = (403, "The account is disabled or is being deleted")
+
+
+def signed_in_errors(*codes: tuple[int, str]) -> dict:
+    """What signed_in_device and current_device can answer, with the operation's own refusals."""
+    return errors(
+        (401, "Not signed in"),
+        (403, "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"),
+        *codes,
+    )
+
+
 # --- Routes ------------------------------------------------------------------
 
 
@@ -537,7 +549,7 @@ async def _invite_for(session: AsyncSession, code: str, email: str) -> Invite:
     responses={202: {"model": SigninResult, "description": "The device waits for approval"}}
     | errors(
         (401, "Wrong credentials"),
-        (403, "Account disabled"),
+        ACCOUNT_REFUSED,
         (409, "This device was revoked"),
         (429, "Too many requests"),
     ),
@@ -660,7 +672,7 @@ async def _sign_in(
     responses={202: {"model": SigninResult, "description": "Restored; the device waits for approval"}}
     | errors(
         (401, "Wrong credentials"),
-        (403, "Account disabled"),
+        ACCOUNT_REFUSED,
         (409, "The account is not being deleted, or this device was revoked"),
         (429, "Too many requests"),
     ),
@@ -691,7 +703,9 @@ async def restore_account(
     "/devices/claim",
     response_model=SignedIn,
     operation_id="claimDevice",
-    responses=errors((401, "Wrong claim token"), (409, "Not approved yet"), (429, "Too many requests")),
+    responses=errors(
+        (401, "Wrong claim token"), ACCOUNT_REFUSED, (409, "Not approved yet"), (429, "Too many requests")
+    ),
 )
 async def claim(body: ClaimRequest, request: Request, session: AsyncSession = Depends(get_db)) -> SignedIn:
     """The pending device collects its approval with the claim token only it
@@ -733,7 +747,7 @@ async def claim(body: ClaimRequest, request: Request, session: AsyncSession = De
     return await _signed_in(session, account, device, token)
 
 
-@router.get("/account", response_model=AccountView, operation_id="getAccount", responses=errors((401, "Not signed in")))
+@router.get("/account", response_model=AccountView, operation_id="getAccount", responses=signed_in_errors())
 async def get_account(
     caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
 ) -> AccountView:
@@ -776,7 +790,7 @@ async def get_account(
     "/account/totp/start",
     response_model=TotpEnrollment,
     operation_id="startTotp",
-    responses=errors((401, "Not signed in"), (409, "Two-factor sign-in is already on")),
+    responses=signed_in_errors((409, "Two-factor sign-in is already on")),
 )
 async def start_totp(
     caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
@@ -797,7 +811,7 @@ async def start_totp(
     "/account/totp/confirm",
     status_code=204,
     operation_id="confirmTotp",
-    responses=errors(
+    responses=signed_in_errors(
         (401, "Not signed in or a wrong code"), (409, "No secret is being set up"), (429, "Too many requests")
     ),
 )
@@ -838,7 +852,7 @@ async def confirm_totp(
     "/account/totp/disable",
     status_code=204,
     operation_id="disableTotp",
-    responses=errors(
+    responses=signed_in_errors(
         (401, "Not signed in or a wrong code"),
         (409, "Two-factor sign-in is off, or this server requires it"),
         (429, "Too many requests"),
@@ -900,7 +914,7 @@ async def approve_device(request: Request, session: AsyncSession, account: Accou
     "/devices/{device_id}/approve",
     status_code=204,
     operation_id="approveDevice",
-    responses=errors((401, "Not signed in"), (404, "No such device"), (409, "Not pending")),
+    responses=signed_in_errors((404, "No such device"), (409, "Not pending")),
 )
 async def approve(
     device_id: str, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
@@ -914,7 +928,7 @@ async def approve(
     "/devices/{device_id}/revoke",
     status_code=204,
     operation_id="revokeDevice",
-    responses=errors((401, "Not signed in"), (404, "No such device")),
+    responses=signed_in_errors((404, "No such device")),
 )
 async def revoke(
     device_id: str,
@@ -958,7 +972,7 @@ async def revoke_device(
     "/account/verify-email/resend",
     status_code=204,
     operation_id="resendVerification",
-    responses=errors((401, "Not signed in"), (503, "Email is not configured")),
+    responses=signed_in_errors((503, "Email is not configured")),
 )
 async def resend_verification(
     request: Request, caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
@@ -995,7 +1009,7 @@ async def revoke_others(session: AsyncSession, account: Account, keep: str | Non
     "/account/password",
     status_code=204,
     operation_id="changePassword",
-    responses=errors((401, "Wrong current credentials"), (429, "Too many requests")),
+    responses=signed_in_errors((401, "Wrong current credentials"), (429, "Too many requests")),
 )
 async def change_password(
     body: PasswordChange,
@@ -1058,7 +1072,7 @@ async def _recovery_account(
     "/account/recovery/start",
     response_model=RecoveryWrap,
     operation_id="startRecovery",
-    responses=errors((401, "Wrong recovery key"), (429, "Too many requests")),
+    responses=errors((401, "Wrong recovery key"), (403, "The account is disabled"), (429, "Too many requests")),
 )
 async def recovery_start(
     body: RecoveryStart, request: Request, session: AsyncSession = Depends(get_db)
@@ -1074,7 +1088,12 @@ async def recovery_start(
     "/account/recovery/complete",
     response_model=SignedIn,
     operation_id="completeRecovery",
-    responses=errors((401, "Wrong recovery key"), (429, "Too many requests")),
+    responses=errors(
+        (401, "Wrong recovery key"),
+        (403, "The account is disabled"),
+        (409, "The device belongs to another account"),
+        (429, "Too many requests"),
+    ),
 )
 async def recovery_complete(
     body: RecoveryComplete, request: Request, session: AsyncSession = Depends(get_db)

@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import accounts, clock
 from app.db import get_db
 from app.models import Record
-from app.protocol import ApiError, ErrorCode, errors, require_protocol
-from app.routers.account import Caller, current_device, locked_account
+from app.protocol import ApiError, ErrorCode, require_protocol
+from app.routers.account import Caller, current_device, locked_account, signed_in_errors
 
 router = APIRouter(prefix="/api/sync", tags=["sync"], dependencies=[Depends(require_protocol)])
 
@@ -25,6 +25,12 @@ MAX_CHANGES = 500
 MAX_CIPHERTEXT = 1024 * 1024  # base64 characters of one record
 PULL_LIMIT = 1000
 PULL_BYTES = 8 * 1024 * 1024
+
+ACCOUNT_CANNOT_SYNC = (
+    403,
+    "The email address is not confirmed, or the account is disabled, is being deleted, or has to turn two-factor"
+    " sign-in on first",
+)
 
 UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 
@@ -140,7 +146,7 @@ def _verified(caller: Caller) -> None:
     "/records",
     response_model=PullResponse,
     operation_id="pullRecords",
-    responses=errors((401, "Not signed in"), (403, "Email address not confirmed")),
+    responses=signed_in_errors(ACCOUNT_CANNOT_SYNC),
 )
 async def pull(
     since: int = Query(default=0, ge=0),
@@ -159,7 +165,7 @@ async def pull(
     "/records",
     response_model=PushResponse,
     operation_id="pushRecords",
-    responses=errors((401, "Not signed in"), (403, "Email address not confirmed"), (422, "Invalid request")),
+    responses=signed_in_errors(ACCOUNT_CANNOT_SYNC, (422, "Invalid request")),
 )
 async def push(
     body: PushRequest, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)

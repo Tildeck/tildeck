@@ -1221,6 +1221,16 @@
             },
             "description": "Not signed in"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1315,7 +1325,7 @@
                 }
               }
             },
-            "description": "Not allowed now"
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1404,7 +1414,7 @@
                 }
               }
             },
-            "description": "Not allowed now"
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1491,7 +1501,7 @@
                 }
               }
             },
-            "description": "Not allowed now"
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "409": {
             "content": {
@@ -1601,6 +1611,16 @@
               }
             },
             "description": "Wrong current credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1769,7 +1789,7 @@
                 }
               }
             },
-            "description": "Not allowed now"
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -1851,6 +1871,26 @@
             },
             "description": "Wrong recovery key"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The device belongs to another account"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1930,6 +1970,16 @@
               }
             },
             "description": "Wrong recovery key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled"
           },
           "422": {
             "content": {
@@ -2135,7 +2185,7 @@
                 }
               }
             },
-            "description": "Account disabled"
+            "description": "The account is disabled or is being deleted"
           },
           "409": {
             "content": {
@@ -2245,7 +2295,7 @@
                 }
               }
             },
-            "description": "Account disabled"
+            "description": "The account is disabled or is being deleted"
           },
           "409": {
             "content": {
@@ -2346,6 +2396,16 @@
             },
             "description": "Not signed in or a wrong code"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2445,6 +2505,16 @@
             },
             "description": "Not signed in or a wrong code"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2541,6 +2611,16 @@
             },
             "description": "Not signed in"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2618,6 +2698,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -2698,6 +2788,16 @@
               }
             },
             "description": "Wrong claim token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled or is being deleted"
           },
           "409": {
             "content": {
@@ -2803,7 +2903,7 @@
                 }
               }
             },
-            "description": "Not allowed now"
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -2881,6 +2981,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "404": {
             "content": {
@@ -2979,6 +3089,16 @@
               }
             },
             "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "404": {
             "content": {
@@ -3158,7 +3278,7 @@
                 }
               }
             },
-            "description": "Email address not confirmed"
+            "description": "The email address is not confirmed, or the account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {
@@ -3252,7 +3372,7 @@
                 }
               }
             },
-            "description": "Email address not confirmed"
+            "description": "The email address is not confirmed, or the account is disabled, is being deleted, or has to turn two-factor sign-in on first"
           },
           "422": {
             "content": {

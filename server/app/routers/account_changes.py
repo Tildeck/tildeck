@@ -14,7 +14,7 @@ from app.accounts import Sealed
 from app.db import get_db
 from app.mailer import email_configured, notify
 from app.models import Account, EmailToken
-from app.protocol import ApiError, ErrorCode, errors, require_protocol
+from app.protocol import ApiError, ErrorCode, require_protocol
 from app.routers.account import (
     VERIFY_TTL,
     Caller,
@@ -27,6 +27,7 @@ from app.routers.account import (
     prove_owner,
     revoke_others,
     signed_in_device,
+    signed_in_errors,
 )
 
 router = APIRouter(prefix="/api", tags=["account"], dependencies=[Depends(require_protocol)])
@@ -66,7 +67,7 @@ class SignedOutDevices(BaseModel):
     "/account/recovery-key",
     status_code=204,
     operation_id="replaceRecoveryKey",
-    responses=errors((401, "Wrong current credentials"), (403, "Not allowed now"), (429, "Too many requests")),
+    responses=signed_in_errors((401, "Wrong current credentials"), (429, "Too many requests")),
 )
 async def replace_recovery_key(
     body: RecoveryKeyChange,
@@ -120,9 +121,8 @@ async def set_address(session: AsyncSession, account: Account, email: str, *, ac
     "/account/email",
     status_code=204,
     operation_id="changeEmail",
-    responses=errors(
+    responses=signed_in_errors(
         (401, "Wrong current credentials"),
-        (403, "Not allowed now"),
         (409, "The account has this address already"),
         (422, "Not an email address"),
         (429, "Too many requests"),
@@ -178,7 +178,7 @@ async def change_email(
     "/account/email",
     status_code=204,
     operation_id="cancelEmailChange",
-    responses=errors((401, "Not signed in"), (403, "Not allowed now")),
+    responses=signed_in_errors(),
 )
 async def cancel_email_change(
     caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
@@ -193,7 +193,7 @@ async def cancel_email_change(
     "/account/delete",
     response_model=DeletionResult,
     operation_id="deleteAccount",
-    responses=errors((401, "Wrong current credentials"), (403, "Not allowed now"), (429, "Too many requests")),
+    responses=signed_in_errors((401, "Wrong current credentials"), (429, "Too many requests")),
 )
 async def delete_account(
     body: OwnerProof,
@@ -212,7 +212,7 @@ async def delete_account(
     "/devices/revoke-others",
     response_model=SignedOutDevices,
     operation_id="revokeOtherDevices",
-    responses=errors((401, "Not signed in"), (403, "Not allowed now")),
+    responses=signed_in_errors(),
 )
 async def revoke_other_devices(
     request: Request, caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
