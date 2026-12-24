@@ -242,6 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final categories = SettingsCategory.values.where((c) => c != SettingsCategory.shortcuts);
     return Scaffold(
       appBar: AppBar(title: Text(t.settingsTitle)),
+      bottomNavigationBar: SaveBar(draft: _draft),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
@@ -371,12 +372,13 @@ class _SaveBarState extends State<SaveBar> {
   bool _busy = false;
 
   Future<void> _save() async {
-    final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
       await widget.draft.save();
-      messenger.showSnackBar(SnackBar(content: Text(t.settingsSaved)));
+      messenger.showSnackBar(
+        SnackBar(content: Builder(builder: (context) => Text(AppLocalizations.of(context).settingsSaved))),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

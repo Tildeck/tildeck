@@ -217,6 +217,28 @@ void main() {
     expect(find.byKey(const ValueKey('blockScreenshots')), findsNothing);
   });
 
+  testWidgets('on a phone the list of settings says that a change is not saved, and saves it', (tester) async {
+    final vault = await openVault(tester);
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, sync: services(vault), settings: DeviceSettingsStore(), mobileOptions: true)),
+    );
+    final bar = find.byKey(const ValueKey('saveBar'));
+    expect(bar, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('settings-general')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(bar, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('discardSettings')));
+    await tester.pumpAndSettle();
+    expect(bar, findsNothing);
+  });
+
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {
     final vault = await openVault(tester);
     await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));

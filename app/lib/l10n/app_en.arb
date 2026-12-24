@@ -826,7 +826,7 @@
   "removeFromList": "Remove from the list",
   "conflictFileTitle": "This file already exists",
   "conflictFolderTitle": "This folder already exists",
-  "conflictBody": "{name} is already on {place}.",
+  "conflictBody": "{name} is already in {place}.",
   "conflictMergeHelp": "Merging adds what is missing and asks about files in both.",
   "conflictExisting": "There now",
   "conflictIncoming": "Coming",
