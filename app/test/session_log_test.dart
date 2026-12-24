@@ -8,6 +8,8 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/session_log.dart';
 
+import 'log_support.dart';
+
 Future<bool> _trust({
   required ConnectionTarget target,
   required KnownHost presented,
@@ -45,6 +47,20 @@ void main() {
     final text = await log.file.readAsString();
     expect(text, startsWith('ared bc\nd\n'));
     expect(text, endsWith('still here'));
+  });
+
+  test('what a program copies to the clipboard is not in the log, however long it is', () async {
+    final (logs, _) = await newLogs();
+    final log = await logs.start('x', DateTime(2026));
+    log.add('before \x1b]52;c;');
+    for (var i = 0; i < 20; i++) {
+      log.add('c2VjcmV0' * 100);
+    }
+    log
+      ..add('\x1b')
+      ..add('\\after');
+    await log.close();
+    expect(await log.file.readAsString(), 'before after');
   });
 
   test('logs are off by default and kept in the settings', () {

@@ -20,8 +20,6 @@ Future<Directory> sessionLogsDirectory() async {
   return Directory('${(await getApplicationDocumentsDirectory()).path}${separator}Tildeck${separator}logs');
 }
 
-/// A session's output as plain text in a file: what was on the screen,
-/// without colors or cursor movement.
 class SessionLog {
   SessionLog._(this.file, this._sink) {
     _recording.add(file.path);
@@ -38,10 +36,10 @@ class SessionLog {
 
   static final _unfinishedEscape = RegExp(r'\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()*+])?$');
   static const _longestEscape = 4096;
+  static const _clipboard = '\x1b]52;';
 
   static String addressInName(String label) => label.replaceAll(RegExp(r'[^A-Za-z0-9._@-]+'), '_');
 
-  /// A new log in [dir], named by when it started and what it connects to.
   static Future<SessionLog> open(Directory dir, String label, DateTime at) async {
     await dir.create(recursive: true);
     String two(int n) => n.toString().padLeft(2, '0');
@@ -62,9 +60,16 @@ class SessionLog {
   void add(String output) {
     if (_closed) return;
     final text = _unfinished + output;
-    final cut = _unfinishedEscape.firstMatch(text)?.start ?? text.length;
-    final end = text.length - cut > _longestEscape ? text.length : cut;
+    var end = _unfinishedEscape.firstMatch(text)?.start ?? text.length;
     _unfinished = text.substring(end);
+    if (_unfinished.length > _longestEscape) {
+      if (_unfinished.startsWith(_clipboard)) {
+        _unfinished = _unfinished.endsWith('\x1b') ? '$_clipboard\x1b' : _clipboard;
+      } else {
+        end = text.length;
+        _unfinished = '';
+      }
+    }
     _sink.write(plainText(text.substring(0, end)));
   }
 
@@ -81,8 +86,6 @@ class SessionLog {
     }
   }
 
-  /// [output] without escape sequences or control characters; each line
-  /// ends with a line feed.
   static String plainText(String output) =>
       output.replaceAll(_escapes, '').replaceAll('\r\n', '\n').replaceAll('\r', '').replaceAll(_controls, '');
 }
