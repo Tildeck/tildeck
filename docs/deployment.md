@@ -167,7 +167,7 @@ This makes a backup in `~/tildeck/backups` and prints its name:
 ~/tildeck/backup.sh
 ```
 
-The script keeps a dump only after `pg_restore` has read all of it, so a file that is cut off or that PostgreSQL cannot read never counts as a backup. This proves that the file is complete and readable, not that a restore of it works.
+The script keeps a dump only after `pg_restore` has read all of it, so a file that is cut off or that PostgreSQL cannot read never counts as a backup. This proves that the file is complete and readable, not that a restore of it works. A file named `new.` and six more characters is left from a run that was cut off: delete it.
 
 Run the script every day, for example from cron, and copy the dumps and `.env` to another machine. A dump contains no readable vault, but it does contain email addresses, device names, and password hashes, so treat it as private.
 
@@ -177,52 +177,67 @@ This restores the newest dump in `~/tildeck/backups`. To restore another one, wr
 
 ```bash
 (
-  set -eu
+  set -euo pipefail
   cd ~/tildeck
-  file=$(ls -1 backups/tildeck-*.dump | tail -n 1)
-  test -s "$file"
-  exec 9< docker-compose.yml
-  flock -n 9 || { echo "Another restore is running. Nothing was changed."; exit 1; }
-  id=$(openssl rand -hex 8)
-  in_postgres() { docker compose exec -T -e ID="$id" postgres sh -c "$1"; }
-  put_in_place() {
-    docker compose stop server
-    docker compose exec -T -e NEXT="$1" -e ASIDE="$2" postgres sh -c '
-      psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
-        -v live="$POSTGRES_DB" -v next="$NEXT" -v aside="$ASIDE" -f -' <<'SQL'
+  trap '' HUP
+  {
+    file=$(ls -1 backups/tildeck-*.dump | tail -n 1)
+    test -s "$file"
+    exec 9< docker-compose.yml
+    flock -n 9 || { echo "Another restore is running. Nothing was changed."; exit 1; }
+    docker compose pull --policy missing server
+    id=$(openssl rand -hex 8)
+    in_postgres() { docker compose exec -T -e ID="$id" postgres sh -c "$1"; }
+    put_in_place() {
+      docker compose stop server
+      docker compose exec -T -e NEXT="$1" -e ASIDE="$2" postgres sh -c '
+        psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
+          -v live="$POSTGRES_DB" -v next="$NEXT" -v aside="$ASIDE" -f -' <<'SQL'
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (:'live', :'next');
 ALTER DATABASE :"live" RENAME TO :"aside";
 ALTER DATABASE :"next" RENAME TO :"live";
 SQL
-  }
-  go_back() {
-    echo "The restore failed. Going back to the data the server had."
-    databases=$(in_postgres 'psql -At -U "$POSTGRES_USER" -d postgres -c "SELECT datname FROM pg_database"')
-    if echo "$databases" | grep -qx "before_$id"; then
-      docker compose logs --no-log-prefix --tail 5 server
-      put_in_place "before_$id" "restore_$id"
-    fi
-    in_postgres 'dropdb -U "$POSTGRES_USER" "restore_$ID"' || echo "The database restore_$id is left over."
+    }
+    go_back() {
+      echo "The restore failed. Going back to the data the server had."
+      databases=$(in_postgres 'psql -At -U "$POSTGRES_USER" -d postgres -c "SELECT datname FROM pg_database"')
+      if echo "$databases" | grep -qx "before_$id"; then
+        docker compose logs --no-log-prefix --tail 5 server
+        put_in_place "before_$id" "restore_$id"
+      fi
+      in_postgres 'dropdb -U "$POSTGRES_USER" "restore_$ID"' || echo "The database restore_$id is left over."
+      docker compose up -d --wait
+      echo "Not restored. The server runs on the data it had."
+    }
+    in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$ID"'
+    trap go_back EXIT
+    in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$ID"' < "$file"
+    in_postgres 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "restore_$ID" -c "UPDATE accounts SET revision = revision + 1000000"'
+    put_in_place "restore_$id" "before_$id"
     docker compose up -d --wait
-    echo "Not restored. The server runs on the data it had."
-  }
-  in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$ID"'
-  trap go_back EXIT
-  in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$ID"' < "$file"
-  put_in_place "restore_$id" "before_$id"
-  docker compose up -d --wait
-  trap - EXIT
-  echo "Restored $file. The earlier data is in the database before_$id."
+    trap - EXIT
+    echo "Restored $file. The earlier data is in the database before_$id."
+  } 2>&1 | tee -ia restore.log
 )
 ```
 
-The last line says how it ended:
+It goes on when the connection to the host breaks, and `~/tildeck/restore.log` keeps the lines it prints. The last line says how it ended:
 
 - **Restored**: the server is healthy on the restored data. The data it replaced stays in the database server under the name in that line.
 - **Not restored**: a step failed, or the server did not become healthy on the restored data. The earlier data is back in place, and the server runs on it. The lines before it say what failed.
-- Neither: without a line that starts with "The restore failed", nothing was changed. After that line, the server could not go back by itself, and `docker compose logs server` says why. No data was deleted.
+- Neither: the lines before it say what failed. Without a line that starts with "The restore failed", nothing was changed, unless the block itself was cut off, for example with Ctrl-C or by a restart of the host. When something was changed or you are not sure, run step 3: it starts the server or shows why it cannot start. Then restore again. No data was deleted: what the server had is in its database, or in one whose name starts with `before_`.
 
-A restore does not reach the devices, and most of them say nothing about it. A device tells its user that the server has older data only when it sends a change to an entry, or the deletion of one, whose latest version the server lost. That change then waits, and **Upload this device's copy** sends the entries that wait, not the whole vault. New entries go through without a message. A device that has nothing to send shows no message, keeps what it has, and can miss what other devices change after the restore.
+The earlier data stays until you delete it, with accounts in it that were deleted since. To delete it, put its name in place of the one here:
+
+```bash
+(
+  set -eu
+  cd ~/tildeck
+  docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" before_0123456789abcdef'
+)
+```
+
+A restore does not reach the devices, and most of them say nothing about it. A device tells its user that the server has older data only when it sends a change to an entry, or the deletion of one, whose latest version the server lost. That change then waits, and **Upload this device's copy** sends the entries that wait, not the whole vault. New entries go through without a message. A device that has nothing to send shows no message and keeps what it has. It gets what other devices change after the restore, because the block above moves each account's change counter past every number a device has seen, but it can keep its own version of an entry that the server lost and another device then changed.
 
 To put a whole vault back, its owner chooses one device, the one with the newest data. In the app's sync settings there, choose **Sign out of sync**, sign in again, and then **Upload this device's copy** if it is offered. The device needs approval again, from another device or by email. Do this on one device only: another one could replace newer entries with its older ones.
 
@@ -266,7 +281,9 @@ Then leave the bundled database out. This creates `docker-compose.override.yml`,
   set -eu
   cd ~/tildeck
   if test -e docker-compose.override.yml; then echo "docker-compose.override.yml exists. Nothing was changed."; exit 0; fi
-  cat > docker-compose.override.yml <<'EOF'
+  new=$(mktemp docker-compose.override.XXXXXX)
+  trap 'rm -f "$new"' EXIT
+  cat > "$new" <<'EOF'
 services:
   server:
     depends_on: !reset []
@@ -274,7 +291,8 @@ services:
       - host.docker.internal:host-gateway
   postgres: !reset null
 EOF
-  docker compose config --services
+  docker compose -f docker-compose.yml -f "$new" config --services
+  ln "$new" docker-compose.override.yml
 )
 ```
 
@@ -296,7 +314,9 @@ A proxy that runs in Docker cannot reach `127.0.0.1` on the host. Connect the se
   set -eu
   cd ~/tildeck
   if test -e docker-compose.override.yml; then echo "docker-compose.override.yml exists. Nothing was changed."; exit 0; fi
-  cat > docker-compose.override.yml <<'EOF'
+  new=$(mktemp docker-compose.override.XXXXXX)
+  trap 'rm -f "$new"' EXIT
+  cat > "$new" <<'EOF'
 services:
   server:
     networks:
@@ -305,7 +325,8 @@ networks:
   proxy:
     external: true
 EOF
-  docker compose config --quiet
+  docker compose -f docker-compose.yml -f "$new" config --quiet
+  ln "$new" docker-compose.override.yml
 )
 ```
 
