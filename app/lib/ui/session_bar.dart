@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
@@ -30,44 +31,52 @@ class SessionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    return IconButtonTheme(
-      data: IconButtonThemeData(
-        style: IconButton.styleFrom(
-          foregroundColor: c.deskMuted,
-          minimumSize: const Size(40, sessionBarHeight),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+    final behind = ThemeData.estimateBrightnessForColor(c.desk);
+    return AnnotatedRegion(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarBrightness: behind,
+        statusBarIconBrightness: behind == Brightness.dark ? Brightness.light : Brightness.dark,
       ),
-      child: Material(
-        color: c.desk,
-        child: SafeArea(
-          bottom: false,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragEnd: (details) {
-              final speed = details.primaryVelocity ?? 0;
-              if (speed.abs() < 200) return;
-              onSwipe((speed < 0) == rtl ? -1 : 1);
-            },
-            child: SizedBox(
-              height: sessionBarHeight,
-              child: Row(
-                children: [
-                  IconButton(
-                    key: const ValueKey('sessionBack'),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    icon: const BackButtonIcon(),
-                    onPressed: onBack,
-                  ),
-                  Expanded(
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([tab.changes, for (final other in others) other.changes]),
-                      builder: (context, _) => _switcher(context, c),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            foregroundColor: c.deskMuted,
+            minimumSize: const Size(40, sessionBarHeight),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        child: Material(
+          color: c.desk,
+          child: SafeArea(
+            bottom: false,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragEnd: (details) {
+                final speed = details.primaryVelocity ?? 0;
+                if (speed.abs() < 200) return;
+                onSwipe((speed < 0) == rtl ? -1 : 1);
+              },
+              child: SizedBox(
+                height: sessionBarHeight,
+                child: Row(
+                  children: [
+                    IconButton(
+                      key: const ValueKey('sessionBack'),
+                      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                      icon: const BackButtonIcon(),
+                      onPressed: onBack,
                     ),
-                  ),
-                  ...actions,
-                ],
+                    Expanded(
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([tab.changes, for (final other in others) other.changes]),
+                        builder: (context, _) => _switcher(context, c),
+                      ),
+                    ),
+                    ...actions,
+                  ],
+                ),
               ),
             ),
           ),

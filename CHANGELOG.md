@@ -282,6 +282,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Texts and error messages that were cut or broken inside a word on narrow phones.
 - A key made for a hardware security key says so on import.
 - A server that drops the connection while it opens is always reported as a dropped connection.
+- On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 
 ### Security
 
