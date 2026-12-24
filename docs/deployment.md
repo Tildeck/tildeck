@@ -1,6 +1,6 @@
 # Running a Tildeck server
 
-This guide is for the person who runs the sync server. It covers a first start, the HTTPS reverse proxy, backups, restores, and upgrades. Every command block can be run in full, from top to bottom, also a second time: a block stops at the first step that fails and never overwrites a file it did not create.
+This guide is for the person who runs the sync server. It covers a first start, the HTTPS reverse proxy, backups, restores, and upgrades. Every command block can be run in full, from top to bottom: it stops at the first step that fails. A block that creates a file leaves one that exists as it is.
 
 You need a Linux host with Docker Engine and Docker Compose 2.24 or later, `curl`, `openssl`, a DNS name that points to the host, and a reverse proxy that serves HTTPS for that name. The Android app refuses unencrypted connections, and passwords must not cross a network in the clear.
 
@@ -53,7 +53,7 @@ This writes `.env` once, readable only by you, with a random database password a
 )
 ```
 
-Keep a copy of `.env` somewhere other than this host. Without `CONFIG_ENCRYPTION_KEY`, a restored database cannot read its settings, and administrators and users with two-factor sign-in cannot sign in.
+Keep a copy of `.env` somewhere other than this host. With another `CONFIG_ENCRYPTION_KEY`, the server does not start on a restored database.
 
 To use a PostgreSQL server you already run instead of the bundled one, do [that section](#use-a-postgresql-server-you-already-run) now. If your proxy is a container, do [that section](#a-reverse-proxy-in-a-container) too.
 
@@ -76,7 +76,7 @@ The server listens on `127.0.0.1:8080`. Give it a host name of its own: it does 
 
 - pass requests of up to 16 MiB, which is how large one upload of changes can be. nginx allows only 1 MiB by default.
 - set `X-Forwarded-For` to the client's address, in place of what the client sent. The limits on sign-in attempts are counted per client address, and the server takes the address from there.
-- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, and an answer to a sync carries about 8 MiB at most, so nothing needs a longer limit or WebSocket support.
+- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, so nothing needs a longer limit or WebSocket support. A device receives changes in answers of about 8 MiB at most. The answer to an upload is small, but it repeats the server's copy of each entry it refused: at most 500, of up to 1 MiB each.
 
 nginx, inside the `server` block that holds your certificate:
 
@@ -182,37 +182,35 @@ This restores the newest dump in `~/tildeck/backups`. To restore another one, wr
   trap '' HUP
   {
     file=$(ls -1 backups/tildeck-*.dump | tail -n 1)
-    test -s "$file"
     exec 9< docker-compose.yml
     flock -n 9 || { echo "Another restore is running. Nothing was changed."; exit 1; }
     docker compose pull --policy missing server
+    was=$(docker compose ps --status running --format '{{.Image}}' server | sed 's/.*://')
     id=$(openssl rand -hex 8)
-    in_postgres() { docker compose exec -T -e ID="$id" postgres sh -c "$1"; }
+    in_postgres() { docker compose exec -T postgres sh -c "export PGUSER=\"\$POSTGRES_USER\"; $1"; }
     put_in_place() {
-      docker compose stop server
-      docker compose exec -T -e NEXT="$1" -e ASIDE="$2" postgres sh -c '
-        psql -v ON_ERROR_STOP=1 -1 -q -o /dev/null -U "$POSTGRES_USER" -d postgres \
-          -v live="$POSTGRES_DB" -v next="$NEXT" -v aside="$ASIDE" -f -' <<'SQL'
+      stopped=yes; docker compose stop server
+      in_postgres "psql -v ON_ERROR_STOP=1 -1 -qo /dev/null -d postgres -v live=\"\$POSTGRES_DB\" -v next=$1 -v aside=$2 -f -" <<'SQL'
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (:'live', :'next');
 ALTER DATABASE :"live" RENAME TO :"aside";
 ALTER DATABASE :"next" RENAME TO :"live";
 SQL
     }
     go_back() {
-      echo "The restore failed. Going back to the data the server had."
-      databases=$(in_postgres 'psql -At -U "$POSTGRES_USER" -d postgres -c "SELECT datname FROM pg_database"')
+      echo "The restore failed."
+      databases=$(in_postgres 'psql -At -d postgres -c "SELECT datname FROM pg_database"')
       if echo "$databases" | grep -qx "before_$id"; then
         docker compose logs --no-log-prefix --tail 5 server
         put_in_place "before_$id" "restore_$id"
       fi
-      in_postgres 'dropdb -U "$POSTGRES_USER" "restore_$ID"' || echo "The database restore_$id is left over."
-      docker compose up -d --wait
-      echo "Not restored. The server runs on the data it had."
+      in_postgres "dropdb restore_$id" || echo "The database restore_$id is left over."
+      if test "${stopped:+$was}"; then TILDECK_VERSION=$was docker compose up -d --wait; fi
+      echo "Not restored. The data is what it was. Running: ${was:-no server}. In .env: $(grep ^TILDECK_VERSION= .env)"
     }
-    in_postgres 'createdb -U "$POSTGRES_USER" -T template0 "restore_$ID"'
+    in_postgres "createdb -T template0 restore_$id"
     trap go_back EXIT
-    in_postgres 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "restore_$ID"' < "$file"
-    in_postgres 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "restore_$ID" -c "UPDATE accounts SET revision = revision + 1000000"'
+    in_postgres "pg_restore --exit-on-error --no-owner -d restore_$id" < "$file"
+    in_postgres "psql -qd restore_$id -c 'UPDATE accounts SET revision = greatest(revision, (extract(epoch FROM now()) * 1e6)::bigint)'"
     put_in_place "restore_$id" "before_$id"
     docker compose up -d --wait
     trap - EXIT
@@ -224,8 +222,10 @@ SQL
 It goes on when the connection to the host breaks, and `~/tildeck/restore.log` keeps the lines it prints. The last line says how it ended:
 
 - **Restored**: the server is healthy on the restored data. The data it replaced stays in the database server under the name in that line.
-- **Not restored**: a step failed, or the server did not become healthy on the restored data. The earlier data is back in place, and the server runs on it. The lines before it say what failed.
+- **Not restored**: a step failed, or the server did not become healthy on the restored data. The server has the data it had before, and the release that ran before still runs, or runs again. If none ran, none runs now. The lines before it say what failed.
 - Neither: the lines before it say what failed. Without a line that starts with "The restore failed", nothing was changed, unless the block itself was cut off, for example with Ctrl-C or by a restart of the host. When something was changed or you are not sure, run step 3: it starts the server or shows why it cannot start. Then restore again. No data was deleted: what the server had is in its database, or in one whose name starts with `before_`.
+
+If you changed `TILDECK_VERSION` in `.env` for this restore and it did not end with "Restored", first set it back to the release that ran before: the next start uses the one named there.
 
 The earlier data stays until you delete it, with accounts in it that were deleted since. To delete it, put its name in place of the one here:
 
@@ -237,9 +237,14 @@ The earlier data stays until you delete it, with accounts in it that were delete
 )
 ```
 
-A restore does not reach the devices, and most of them say nothing about it. A device tells its user that the server has older data only when it sends a change to an entry, or the deletion of one, whose latest version the server lost. That change then waits, and **Upload this device's copy** sends the entries that wait, not the whole vault. New entries go through without a message. A device that has nothing to send shows no message and keeps what it has. It gets what other devices change after the restore, because the block above moves each account's change counter past every number a device has seen, but it can keep its own version of an entry that the server lost and another device then changed.
+A restore does not reach the devices, and most of them say nothing about it. A device tells its user that the server has older data only when it sends a change to an entry, or the deletion of one, whose latest version the server lost. That change then waits, and **Upload this device's copy** sends the entries that wait, not the whole vault. New entries go through without a message. A device that has nothing to send shows no message and keeps what it has. It gets what other devices change after the restore, because the block above sets each account's change counter to the current time in microseconds, which is past every number a device has seen, but it can keep its own version of an entry that the server lost and another device then changed.
 
-To put a whole vault back, its owner chooses one device, the one with the newest data. In the app's sync settings there, choose **Sign out of sync**, sign in again, and then **Upload this device's copy** if it is offered. The device needs approval again, from another device or by email. Do this on one device only: another one could replace newer entries with its older ones.
+To put a whole vault back, its owner chooses one device, the one with the newest data. A device that signs out and in again needs approval, from another signed-in device or by email. The account has the master password and the recovery key that it had when the dump was made. Which way to take depends on the approval:
+
+- When the account has another signed-in device, or the server sends email, choose **Sign out of sync** in the app's sync settings and sign in again.
+- Otherwise the owner needs the recovery key, and must not sign out without it. With the key at hand, choose **Sign out of sync**, lock the app, and choose **Forgot your master password?** on the unlock screen. This sets a new master password, needs no approval, and signs out every other device.
+
+Then choose **Upload this device's copy** if it is offered. Do this on one device only: another one could replace newer entries with its older ones.
 
 Accounts that were deleted after the dump was made exist again: delete them again in the panel.
 
@@ -305,6 +310,12 @@ The last line must print `server` only. In `.env`, set `DATABASE_URL` to your se
 
 Back up and restore that database with the tools you use for the others: `backup.sh` and the restore above are for the bundled one. Write your own backup command into `~/tildeck/backup.sh`, because the upgrade runs it and goes on only when it succeeds.
 
+After a restore, run this in the restored database before the server starts on it, for the devices that have seen more than the backup holds, as [Restore](#restore) explains:
+
+```sql
+UPDATE accounts SET revision = greatest(revision, (extract(epoch FROM now()) * 1e6)::bigint);
+```
+
 ## A reverse proxy in a container
 
 A proxy that runs in Docker cannot reach `127.0.0.1` on the host. Connect the server to the proxy's network instead, here one called `proxy`. If you already have a `docker-compose.override.yml`, merge these lines into it by hand:
@@ -338,7 +349,7 @@ The proxy then reaches the server at `http://tildeck-server:8080`.
 |---|---|
 | The server container restarts | `docker compose logs server` names the reason in its last lines |
 | `password authentication failed` | The password in `DATABASE_URL` is not the database's. The bundled database keeps the password it was first started with, whatever `.env` says later |
-| `stored settings cannot be decrypted` | `CONFIG_ENCRYPTION_KEY` is not the one this database was used with. Put the original back |
+| `stored values cannot be decrypted` | `CONFIG_ENCRYPTION_KEY` is not the one this database was used with. Put the original back |
 | `Can't locate revision identified by` | This release is older than the one that last updated the database. Go forward again, or go back as in [Upgrade](#upgrade) |
 | Everybody gets "too many attempts" at once | The server sees one address for all clients. Fix `X-Forwarded-For` or `TRUSTED_PROXIES` (step 4) |
 | Syncing a large vault fails with status 413 | The proxy's limit on request size is below 16 MiB |
