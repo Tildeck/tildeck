@@ -16,12 +16,20 @@ enum TransferState { queued, running, paused, interrupted, done, skipped, failed
 enum ConflictAnswer { replace, keepBoth, skip }
 
 class Conflict {
-  Conflict._({required this.name, required this.isFolder, required this.canReplace, this.incoming, this.existing});
+  Conflict._({
+    required this.name,
+    required this.isFolder,
+    required this.canReplace,
+    required this.isOneOfSeveral,
+    this.incoming,
+    this.existing,
+  });
 
   final String name;
   final bool isFolder;
 
   final bool canReplace;
+  final bool isOneOfSeveral;
   final RemoteEntry? incoming;
   final RemoteEntry? existing;
   final _answer = Completer<(ConflictAnswer, bool)>();
@@ -34,6 +42,9 @@ class Conflict {
 }
 
 class _Batch {
+  _Batch(this.size);
+
+  final int size;
   ConflictAnswer? _files;
   ConflictAnswer? _folders;
   Future<void> _asking = Future.value();
@@ -102,7 +113,7 @@ class Transfer {
   final RemoteEntry entry;
   final String fromLabel;
   final String toLabel;
-  var _batch = _Batch();
+  var _batch = _Batch(1);
 
   TransferState state = TransferState.queued;
   FileProblem? problem;
@@ -211,12 +222,13 @@ class TransferCenter extends ChangeNotifier {
   List<Transfer> get running => transfers.where((t) => t.state == TransferState.running).toList();
   Transfer? get waitingForAnswer => transfers.where((t) => t.question != null).firstOrNull;
   final _undeleted = <String>{};
-  Iterable<String> get unfinishedHere => [
+  Set<String> get unfinishedHere => {
     ..._undeleted,
+    for (final transfer in transfers) ...transfer.to.undeleted,
     for (final transfer in transfers)
       for (final draft in transfer._drafts)
         if (isDraft(draft.path)) ?transfer.to.addressHere(draft.path),
-  ];
+  };
   bool get hasEnded => transfers.any((t) => !t.canCancel);
 
   List<Transfer> copy(
@@ -227,7 +239,7 @@ class TransferCenter extends ChangeNotifier {
     String fromLabel = '',
     String toLabel = '',
   }) {
-    final batch = _Batch();
+    final batch = _Batch(entries.length);
     final started = [
       for (final entry in entries)
         Transfer(
@@ -450,6 +462,7 @@ class TransferCenter extends ChangeNotifier {
   }
 
   void _finish(Transfer t) {
+    _undeleted.addAll(t.to.undeleted);
     _letGo(t);
     if (!t._finished.isCompleted) t._finished.complete(t);
   }
@@ -506,7 +519,14 @@ class TransferCenter extends ChangeNotifier {
     if (existing != null) {
       final answer = await _ask(
         t,
-        Conflict._(name: name, isFolder: true, canReplace: existing.isDirectory, incoming: t.entry, existing: existing),
+        Conflict._(
+          name: name,
+          isFolder: true,
+          canReplace: existing.isDirectory,
+          isOneOfSeveral: t._batch.size > 1,
+          incoming: t.entry,
+          existing: existing,
+        ),
       );
       switch (answer) {
         case ConflictAnswer.skip:
@@ -692,6 +712,7 @@ class TransferCenter extends ChangeNotifier {
           name: name,
           isFolder: false,
           canReplace: !existing.isDirectory && !existing.isSpecial,
+          isOneOfSeveral: t._batch.size > 1 || t.files > 1,
           incoming: job.source,
           existing: existing,
         ),
@@ -735,6 +756,8 @@ class TransferCenter extends ChangeNotifier {
         ..offset = max(sure, 0);
     } else {
       job.offset = 0;
+      final holdsOurOwnPart = job.writing;
+      if (holdsOurOwnPart) job.existing = await to.info(job.target);
       draft = job.draft = await _unlessTaken(
         t,
         job,
@@ -755,7 +778,6 @@ class TransferCenter extends ChangeNotifier {
     _checkStopped(t);
     final result = await _unlessTaken(t, job, () => to.commit(job.draft!, job.offset, replace: job.replace));
     if (result == null) return _discard(t, job);
-    _undeleted.addAll(to.undeleted);
     job.done = true;
     if (!t.entry.isDirectory) t.result = result;
     _progress(t);

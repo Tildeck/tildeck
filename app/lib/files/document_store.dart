@@ -150,8 +150,9 @@ class DocumentStore extends FileStore {
     final uri = await _find(path);
     if (uri == null) return null;
     final document = await _call<Map<Object?, Object?>>('info', {'uri': uri});
-    if (document == null) _uris.remove(path);
-    return document == null ? null : _entry(path, document);
+    if (document != null) return _entry(path, document);
+    _uris.remove(path);
+    return path != '/' && _uris.containsKey(parentOf(path)) ? _now(path) : null;
   }
 
   Future<RemoteEntry?> _now(String path) async {
@@ -259,7 +260,7 @@ class DocumentStore extends FileStore {
       await _create(path, isFolder: false);
       _renames ??= (await _call<Map<Object?, Object?>>('info', {'uri': _uris[path]}))?['renames'] != false;
       if (_renames!) return Draft(path, target, replaces: replaces);
-      await removeFile(path);
+      await _removeOrList(path);
     }
     if (replaces != null) {
       final now = await _now(target);
@@ -277,7 +278,8 @@ class DocumentStore extends FileStore {
   @override
   Future<String> commit(Draft draft, int length, {bool replace = false}) async {
     if (draft.path == draft.target) return draft.target;
-    final existing = replace ? await _now(draft.target) : await info(draft.target);
+    final mayHaveMoved = replace || _uris.containsKey(draft.target);
+    final existing = mayHaveMoved ? await _now(draft.target) : await info(draft.target);
     if (existing == null) {
       await rename(draft.path, draft.target);
       return draft.target;
@@ -291,12 +293,16 @@ class DocumentStore extends FileStore {
       await rename(old, draft.target);
       rethrow;
     }
-    try {
-      await removeFile(old);
-    } catch (e) {
-      if (problemOf(e) != FileProblem.notFound) undeleted.add(_uris[old]!);
-    }
+    await _removeOrList(old);
     return draft.target;
+  }
+
+  Future<void> _removeOrList(String path) async {
+    try {
+      await removeFile(path);
+    } catch (e) {
+      if (problemOf(e) != FileProblem.notFound) undeleted.add(_uris[path]!);
+    }
   }
 
   @override

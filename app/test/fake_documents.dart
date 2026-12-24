@@ -18,6 +18,7 @@ class FakeDocuments {
   final open = <int, (String, int)>{};
   final modified = <String, int>{};
   final keeps = <String>{};
+  var keepsAll = false;
   var lost = false;
   var renames = true;
   var renamesLeft = 1 << 30;
@@ -78,7 +79,7 @@ class FakeDocuments {
         names[a['uri'] as String] = a['name'] as String;
         return a['uri'];
       case 'delete':
-        if (keeps.contains(a['uri'])) throw PlatformException(code: 'failed');
+        if (keepsAll || keeps.contains(a['uri'])) throw PlatformException(code: 'failed');
         if (!names.containsKey(a['uri'])) throw PlatformException(code: 'missing');
         forget(a['uri'] as String);
       case 'openRead' || 'openWrite':

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/document_store.dart';
+import 'package:tildeck/files/file_store.dart' show isDraft;
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 
@@ -109,6 +112,62 @@ void main() {
     expect(transfer.state, TransferState.done);
     expect(phone.filesIn('root')['big.bin'], 'x' * 600000);
     expect(center.unfinishedHere, [phone.keeps.single]);
+  });
+
+  test('a file that can only be written in place is asked about once, also after a failure and a new try', () async {
+    phone.renames = false;
+    server.readsWaitFor = Completer();
+    phone.add('root', 'big.bin', text: 'old');
+    final transfer = center
+        .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
+        .single;
+    while (transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    transfer.question!.answer(ConflictAnswer.replace);
+    while (transfer.halfWritten == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final cancelled = center.cancel(transfer);
+    server.readsWaitFor!.complete();
+    server.readsWaitFor = null;
+    await cancelled;
+    expect((transfer.state, transfer.canRetry), (TransferState.cancelled, true));
+    phone.contents[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = [1, 2, 3, 4, 5];
+    center.resume(transfer);
+    while (transfer.active && transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(transfer.question, isNull);
+    expect(transfer.state, TransferState.done);
+    expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+  });
+
+  test('a question cut off at the end is not asked again when the file is out of the way', () async {
+    final transfer = await replacingWhile((old) => phone.modified[old] = 2000);
+    expect(transfer.question, isNotNull);
+    server.drop();
+    while (transfer.state != TransferState.interrupted) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    phone.names[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = 'mine.bin';
+    server.online = true;
+    center.resume(transfer);
+    while (transfer.active && transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(transfer.question, isNull);
+    expect(phone.filesIn('root'), {'mine.bin': 'old', 'big.bin': 'x' * 600000});
+  });
+
+  test('a folder that lets nothing be renamed or deleted still takes files, and its trial file is listed', () async {
+    phone
+      ..renames = false
+      ..keepsAll = true;
+    expect((await download('/home/deploy/big.bin')).state, TransferState.done);
+    expect(phone.filesIn('root')['big.bin'], 'x' * 600000);
+    final trial = phone.names.entries.singleWhere((e) => isDraft(e.value)).key;
+    expect(center.unfinishedHere, [trial]);
   });
 
   test('a rename that fails at the end leaves the old file as it was', () async {
