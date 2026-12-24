@@ -1,12 +1,21 @@
 package com.tildeck.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 // A FragmentActivity: BiometricPrompt needs one.
 class MainActivity : FlutterFragmentActivity() {
+    private var background: MethodChannel? = null
+    private var askedForNotifications = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -26,5 +35,47 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         BiometricChannel(this, messenger)
+        background = MethodChannel(messenger, "tildeck/background").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "show" -> {
+                        try {
+                            ConnectionService.show(this@MainActivity, call.arguments<Map<String, String>>()!!)
+                            result.success(true)
+                        } catch (_: IllegalStateException) {
+                            result.success(false)
+                        }
+                    }
+                    "askForNotifications" -> {
+                        askForNotifications()
+                        result.success(true)
+                    }
+                    "hide" -> {
+                        ConnectionService.hide(this@MainActivity)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ConnectionService.ACTION_DISCONNECT) background?.invokeMethod("disconnectAll", null)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) ConnectionService.hide(this)
+        super.onDestroy()
+    }
+
+    private fun askForNotifications() {
+        if (askedForNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        askedForNotifications = true
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(permission), 0)
+        }
     }
 }

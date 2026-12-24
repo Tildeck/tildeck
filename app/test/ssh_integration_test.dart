@@ -140,6 +140,17 @@ void main() {
       expect(accept.statuses, [HostKeyStatus.changed]);
     });
 
+    test('the time a user takes to check the host key does not end the connection', () async {
+      final connector = SshConnector(knownHosts: MemoryKnownHosts(), timeout: const Duration(seconds: 3));
+      final client = await connector.connect(
+        ConnectionTarget(host: host!, port: port, username: user, password: password),
+        promptHostKey: ({required target, required presented, required status, previous}) =>
+            Future.delayed(const Duration(seconds: 4), () => true),
+      );
+      expect(client.isClosed, isFalse);
+      client.close();
+    });
+
     test('a closed port is unreachable', () async {
       final connector = SshConnector(knownHosts: MemoryKnownHosts(), timeout: const Duration(seconds: 5));
       final closed = ConnectionTarget(host: host!, port: 1, username: user, password: password);

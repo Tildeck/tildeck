@@ -141,6 +141,7 @@ class ForwardManager extends ChangeNotifier {
   final _problems = <String, ForwardProblem>{};
 
   ActiveForward? active(String id) => _active[id];
+  int get running => _active.length + _starting.length;
   bool isStarting(String id) => _starting.contains(id);
   ForwardProblem? problemOf(String id) => _problems[id];
 

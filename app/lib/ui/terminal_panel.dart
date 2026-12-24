@@ -123,12 +123,14 @@ class _TerminalPanelState extends State<TerminalPanel> {
         setState(() {});
       }
     });
+    session.reconnecting = true;
     setState(() {});
   }
 
   void _cancelReconnect() {
     _reconnectTimer?.cancel();
     setState(() => _reconnectIn = -1);
+    session.reconnecting = false;
   }
 
   void _bell() {

@@ -317,7 +317,29 @@ class SshConnector {
   ) async {
     var hostKeyRejected = false;
     var passwordUsed = false;
-    final client = SSHClient(
+    var timedOut = false;
+    var settled = false;
+    Timer? serverWait;
+    late final SSHClient client;
+    void waitForServer() {
+      serverWait?.cancel();
+      if (settled) return;
+      serverWait = Timer(timeout, () {
+        timedOut = true;
+        client.close();
+      });
+    }
+
+    Future<T> waitForUser<T>(Future<T> Function() answer) async {
+      serverWait?.cancel();
+      try {
+        return await answer();
+      } finally {
+        waitForServer();
+      }
+    }
+
+    client = SSHClient(
       socket,
       username: target.username,
       identities: identities,
@@ -334,15 +356,15 @@ class SshConnector {
               onPasswordUsed: () => passwordUsed = true,
               ask: askLogin == null
                   ? null
-                  : (prompts) => askLogin!(
-                      target: target,
-                      name: request.name,
-                      instruction: request.instruction,
-                      prompts: prompts,
+                  : (prompts) => waitForUser(
+                      () => askLogin!(
+                        target: target,
+                        name: request.name,
+                        instruction: request.instruction,
+                        prompts: prompts,
+                      ),
                     ),
             ),
-      handshakeTimeout: timeout,
-      authTimeout: timeout,
       // Like ssh(1): a refused environment variable, agent forwarding, or pty
       // is skipped, and only a refused shell or command fails the session.
       pipelineChannelRequests: true,
@@ -352,7 +374,9 @@ class SshConnector {
         final status = await knownHosts.check(target.host, target.port, presented);
         if (status == HostKeyStatus.trusted) return true;
         final previous = await knownHosts.lookup(target.host, target.port);
-        final accepted = await promptHostKey(target: target, presented: presented, status: status, previous: previous);
+        final accepted = await waitForUser(
+          () => promptHostKey(target: target, presented: presented, status: status, previous: previous),
+        );
         if (!accepted) {
           hostKeyRejected = true;
           return false;
@@ -362,17 +386,22 @@ class SshConnector {
       },
     );
 
+    waitForServer();
     try {
       await client.authenticated;
       return client;
     } catch (e) {
       client.close();
+      if (timedOut) throw const ConnectException(ConnectProblem.timeout);
       // A refused host key closes the transport, which surfaces as an
       // authentication abort; the refusal is the real reason.
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
       if (e is SSHAuthError) throw const ConnectException(ConnectProblem.authFailed);
       if (e is TimeoutException) throw const ConnectException(ConnectProblem.timeout);
       throw ConnectException(ConnectProblem.disconnected, '$e');
+    } finally {
+      settled = true;
+      serverWait?.cancel();
     }
   }
 

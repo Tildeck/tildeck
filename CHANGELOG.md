@@ -6,6 +6,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
+- A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
+- Tildeck's own app icon on Windows and Android.
 - On a phone, the hosts page names its other pages (keys, identities, snippets, history, forwarding) instead of showing bare icons; on the desktop, the editor panel slides in.
 - The host and group editors in short parts under headings, with Save always in reach; keys, identities, snippets, and known hosts as cards, like the hosts.
 - A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice; on its card, in the list, and on its tab.
@@ -84,6 +87,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
 - Biometric unlock on Android asked for the fingerprint before the app was back in front, so the system closed the prompt unseen and only the master password was left; it now asks when the app is in front, and again after the system closes it.
 - A transfer cancelled just as it started, while its file was opening, kept going; it now stops.
 - Email addresses are checked without a pattern that crafted input could make slow.

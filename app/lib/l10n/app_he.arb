@@ -592,5 +592,8 @@
   "formSectionConnection": "חיבור",
   "formSectionSignIn": "כניסה",
   "formSectionTerminal": "טרמינל",
-  "formSectionDetails": "תגיות והערות"
+  "formSectionDetails": "תגיות והערות",
+  "backgroundChannel": "חיבורים פתוחים",
+  "backgroundConnections": "{count, plural, =1{חיבור אחד פתוח} other{{count} חיבורים פתוחים}}",
+  "disconnectAll": "ניתוק הכול"
 }

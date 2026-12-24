@@ -105,6 +105,15 @@ class TerminalSession extends ChangeNotifier {
   /// Which automatic reconnection this session is (0 for the first try).
   int reconnectAttempt = 0;
 
+  /// A dropped session waiting to reconnect on its own.
+  bool get reconnecting => _reconnecting;
+  bool _reconnecting = false;
+  set reconnecting(bool value) {
+    if (_reconnecting == value) return;
+    _reconnecting = value;
+    notifyListeners();
+  }
+
   SSHSession? _shell;
 
   /// The jump host [problem] happened at, when not the target itself.
