@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart' show SSHClient;
+import 'package:flutter/material.dart' show Size;
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/vault_crypto.dart';
+
+import 'fake_line.dart' show screenOf;
+import 'shell_harness.dart';
+import 'test_secrets.dart';
+
+final env = Platform.environment;
+final host = env['TILDECK_TEST_SSH_HOST'];
+final port = int.tryParse(env['TILDECK_TEST_SSH_PORT'] ?? '') ?? 2222;
+
+class Prompts {
+  Prompts([this.answer]);
+  final Future<bool>? answer;
+  final statuses = <HostKeyStatus>[];
+
+  Future<bool> call({
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async {
+    statuses.add(status);
+    return await (answer ?? Future.value(true));
+  }
+}
+
+class RecordingConnector extends SshConnector {
+  RecordingConnector({required super.knownHosts});
+  final clients = <SSHClient>[];
+
+  @override
+  Future<SSHClient> connect(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+  }) => super.connect(
+    target,
+    promptHostKey: promptHostKey,
+    askLogin: askLogin,
+    onClient: (client) {
+      clients.add(client);
+      onClient?.call(client);
+    },
+    onBanner: onBanner,
+  );
+}
+
+Future<void> until(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 20));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) fail('the condition was not met in time');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+HostEntry server() => HostEntry(
+  id: 'server',
+  name: 'Server',
+  host: host!,
+  port: port,
+  username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+  password: env['TILDECK_TEST_SSH_PASSWORD'],
+);
+
+const dropConnection = r'kill -9 $PPID';
+
+void main() {
+  final skip = host == null
+      ? (env['TILDECK_REQUIRE_SSH_TESTS'] == null ? 'no test SSH server in the environment' : null)
+      : null;
+
+  group('sessions', skip: skip, () {
+    late Directory dir;
+    late Vault vault;
+    late String secret;
+    late VaultKnownHosts knownHosts;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('tildeck-sessions');
+      secret = testSecret();
+      vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await vault.load();
+      await vault.create(secret);
+      knownHosts = VaultKnownHosts(vault);
+    });
+    tearDown(() async {
+      await vault.flush();
+      await dir.delete(recursive: true);
+    });
+
+    TerminalSession open(SshConnector connector, Prompts prompts, {String? startupCommand}) {
+      final session = TerminalSession(
+        ConnectionTarget(
+          host: host!,
+          port: port,
+          username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+          password: env['TILDECK_TEST_SSH_PASSWORD'],
+          startupCommand: startupCommand,
+        ),
+      )..vault = vault;
+      session.terminal.resize(100, 30);
+      unawaited(session.start(connector, prompts.call));
+      return session;
+    }
+
+    test('a server that goes away while the vault is locked gets its session back, without a question', () async {
+      final prompts = Prompts();
+      final session = open(SshConnector(knownHosts: knownHosts), prompts);
+      addTearDown(session.dispose);
+      await until(() => session.state == SessionState.connected);
+      session.run('echo kept-\$((40 + 2))');
+      await until(() => screenOf(session).contains('kept-42'));
+      expect(prompts.statuses, [HostKeyStatus.unknown]);
+
+      vault.lock();
+      session.run(dropConnection);
+      await until(() => session.reconnecting);
+      expect(session.problem, ConnectProblem.disconnected);
+      await until(() => session.state == SessionState.connected);
+      expect(screenOf(session), contains('kept-42'));
+      expect(prompts.statuses, hasLength(1));
+    });
+
+    test('while the vault is locked, a changed server key is refused', () async {
+      final prompts = Prompts();
+      final session = open(SshConnector(knownHosts: knownHosts), prompts);
+      addTearDown(session.dispose);
+      await until(() => session.state == SessionState.connected);
+      final trusted = vault.knownHosts.single;
+      await knownHosts.trust(
+        trusted.host,
+        trusted.port,
+        KnownHost(type: trusted.keyType, fingerprint: 'SHA256:${'A' * 43}'),
+      );
+      vault.lock();
+      await session.reconnect();
+      expect((session.state, session.problem), (SessionState.closed, ConnectProblem.hostKeyRejected));
+      expect(prompts.statuses, hasLength(1));
+    });
+
+    test('an unknown server waits for the unlock before it asks', () async {
+      final prompts = Prompts();
+      vault.lock();
+      final session = open(SshConnector(knownHosts: knownHosts), prompts);
+      addTearDown(session.dispose);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect((session.state, prompts.statuses.length, session.waitsForUser), (SessionState.connecting, 0, false));
+      await vault.unlock(secret);
+      await until(() => session.state == SessionState.connected);
+      expect(prompts.statuses, [HostKeyStatus.unknown]);
+      expect(vault.knownHosts, hasLength(1));
+    });
+
+    test('a session closed while it connects ends the connection and never runs its startup command', () async {
+      final answer = Completer<bool>();
+      final prompts = Prompts(answer.future);
+      final connector = RecordingConnector(knownHosts: knownHosts);
+      final session = open(connector, prompts, startupCommand: 'echo ran');
+      await until(() => prompts.statuses.isNotEmpty);
+      session.dispose();
+      expect(connector.clients.single.isClosed, isTrue);
+      answer.complete(true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(connector.clients, hasLength(1));
+      expect(screenOf(session).trim(), isEmpty);
+      expect(session.state, SessionState.closed);
+    });
+
+    test('files opened from a terminal keep the connection until they close too', () async {
+      final connector = RecordingConnector(knownHosts: knownHosts);
+      final session = open(connector, Prompts());
+      await until(() => session.state == SessionState.connected);
+      final files = Object();
+      session.share(files);
+      final sftp = await session.openSftp();
+      session.run('exit');
+      await until(() => session.state == SessionState.closed);
+      expect(session.problem, isNull);
+      expect(await sftp.absolute('.'), startsWith('/'));
+      session.dispose();
+      expect(await sftp.absolute('.'), startsWith('/'));
+      session.unshare(files);
+      expect(connector.clients.single.isClosed, isTrue);
+    });
+
+    test('a reconnection takes the credentials it is given', () async {
+      final session = open(SshConnector(knownHosts: knownHosts), Prompts());
+      addTearDown(session.dispose);
+      await until(() => session.state == SessionState.connected);
+      final right = session.target;
+      await session.reconnect(right.copyWith(password: testSecret()));
+      expect((session.state, session.problem), (SessionState.closed, ConnectProblem.authFailed));
+      expect(session.reconnecting, isFalse);
+      unawaited(session.reconnect(right));
+      await until(() => session.state == SessionState.connected);
+    });
+
+    testWidgets('a working forward asks to show notifications, once for all that opens', (tester) async {
+      backgroundConnectionsSupported = true;
+      addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+      const channel = MethodChannel('tildeck/background');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return true;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [server()],
+      );
+      final bindPort = (await tester.runAsync(() async {
+        final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final free = socket.port;
+        await socket.close();
+        await shell.vault.put(
+          PortForwardEntry(id: 'f1', name: 'db', hostId: 'server', bindPort: free, destHost: 'localhost', destPort: 1),
+        );
+        return free;
+      }))!;
+      await shell.tap('openForwards');
+      await shell.tap('forwardSwitch-db');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      expect(calls, isNot(contains('askForNotifications')));
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => find.textContaining(':$bindPort,').evaluate().isNotEmpty, 'the forward');
+      await shell.settle();
+      expect(calls.where((method) => method == 'askForNotifications'), hasLength(1));
+
+      await shell.back();
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      expect(calls.where((method) => method == 'askForNotifications'), hasLength(1));
+      tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.disconnect();
+      await shell.back();
+      await shell.tap('placeConnections');
+      await shell.tap('stopForward-db');
+      await shell.until(() => calls.last == 'hide', 'the notification to go');
+    });
+
+    testWidgets('files on a phone outlive the terminal and the lock, and come back after a drop', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [server()],
+      );
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      await shell.tap('openFiles');
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+
+      await shell.tap('openTerminal');
+      expect(tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session, session);
+      await shell.tap('openFiles');
+      expect(folder, findsOneWidget, reason: 'the same files, not another session');
+      expect(find.descendant(of: shell.key('sessionCount'), matching: find.text('2')), findsOneWidget);
+      await shell.lock();
+      expect(folder, findsNothing);
+      await shell.unlock();
+      expect(folder, findsOneWidget);
+
+      session.run(dropConnection);
+      await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
+      expect(folder, findsOneWidget);
+      await shell.tap('filesReconnect');
+      await shell.until(() => !shell.shows('filesReconnect') && folder.evaluate().isNotEmpty, 'the files again');
+      session.disconnect();
+      await shell.settle();
+    });
+  });
+}

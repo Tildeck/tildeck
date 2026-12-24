@@ -30,6 +30,7 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.confirmClose = true,
   });
 
   /// Null follows the device language.
@@ -47,6 +48,8 @@ class DeviceSettings {
   /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
 
+  final bool confirmClose;
+
   DeviceSettings copyWith({
     Locale? Function()? locale,
     ThemeMode? themeMode,
@@ -54,6 +57,7 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    bool? confirmClose,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -61,6 +65,7 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    confirmClose: confirmClose ?? this.confirmClose,
   );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +75,7 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'confirm_close': confirmClose,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -84,6 +90,7 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      confirmClose: json['confirm_close'] != false,
     );
   }
 
@@ -95,10 +102,12 @@ class DeviceSettings {
       other.palette == palette &&
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
-      other.sessionLogs == sessionLogs;
+      other.sessionLogs == sessionLogs &&
+      other.confirmClose == confirmClose;
 
   @override
-  int get hashCode => Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs);
+  int get hashCode =>
+      Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs, confirmClose);
 }
 
 /// This device's settings, loaded once and written on every change.

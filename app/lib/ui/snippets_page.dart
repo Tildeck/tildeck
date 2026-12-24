@@ -258,7 +258,7 @@ class _SnippetPicker extends StatelessWidget {
   Future<void> _onHosts(BuildContext context, SnippetEntry snippet) async {
     final hosts = await showDialog<List<HostEntry>>(
       context: context,
-      builder: (_) => _HostChooser(hosts: vault.hosts, snippet: snippet),
+      builder: (_) => _HostChooser(hosts: vault.hosts.where((host) => host.isSsh).toList(), snippet: snippet),
     );
     if (hosts != null && hosts.isNotEmpty && context.mounted) Navigator.pop(context, RunOnHosts(snippet, hosts));
   }

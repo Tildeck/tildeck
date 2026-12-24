@@ -296,7 +296,7 @@ void main() {
 
     test('a startup snippet runs when the shell opens, and a snippet runs line by line', () async {
       final session = TerminalSession(
-        target(pass: password).withStartupCommand('X=\$((40 + 2))\necho "startup-\$X"\n\n'),
+        target(pass: password).copyWith(startupCommand: 'X=\$((40 + 2))\necho "startup-\$X"\n\n'),
       );
       addTearDown(session.dispose);
       session.terminal.resize(100, 30);

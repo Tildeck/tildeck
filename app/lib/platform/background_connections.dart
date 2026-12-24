@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 
+bool backgroundConnectionsSupported = Platform.isAndroid;
+
 class BackgroundConnections {
-  BackgroundConnections({bool? supported}) : _supported = supported ?? Platform.isAndroid;
+  BackgroundConnections({bool? supported}) : _supported = supported ?? backgroundConnectionsSupported;
 
   static const _channel = MethodChannel('tildeck/background');
 

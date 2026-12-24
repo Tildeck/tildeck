@@ -101,16 +101,20 @@ class ConnectionTarget {
     return username.isEmpty ? address : '$username@$address';
   }
 
-  /// The same target with another command to run once the shell opens.
-  ConnectionTarget withStartupCommand(String? command) => ConnectionTarget(
+  Iterable<(String, int)> get addresses sync* {
+    yield (host, port);
+    if (jump case final jump?) yield* jump.addresses;
+  }
+
+  ConnectionTarget copyWith({String? password, String? startupCommand}) => ConnectionTarget(
     host: host,
     port: port,
     username: username,
-    password: password,
+    password: password ?? this.password,
     privateKey: privateKey,
     passphrase: passphrase,
     certificate: certificate,
-    startupCommand: command,
+    startupCommand: startupCommand ?? this.startupCommand,
     environment: environment,
     hostId: hostId,
     jump: jump,
@@ -231,23 +235,33 @@ class SshConnector {
     return RegExp(r'pass(word|phrase|code)?').hasMatch(t);
   }
 
-  /// [onBanner] is told the target's sign-in banner, if it sends one.
   Future<SSHClient> connect(
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
-  }) => _throughJump(target, promptHostKey, (via) => _connect(target, promptHostKey, via, onBanner), (c) => c.done);
+  }) => _throughJump(
+    target,
+    (jump) => connect(jump, promptHostKey: promptHostKey, askLogin: askLogin, onClient: onClient),
+    (via) => _connect(target, promptHostKey, askLogin ?? this.askLogin, via, onClient, onBanner),
+    (c) => c.done,
+  );
 
-  /// A plain connection to the target's port, through its jump hosts or
-  /// proxy like an SSH one: for protocols other than SSH.
-  Future<SSHSocket> openSocket(ConnectionTarget target, {required HostKeyPrompt promptHostKey}) =>
-      _throughJump(target, promptHostKey, (via) => _socketFor(target, via), (s) => s.done);
+  Future<SSHSocket> openSocket(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    void Function(SSHClient client)? onClient,
+  }) => _throughJump(
+    target,
+    (jump) => connect(jump, promptHostKey: promptHostKey, onClient: onClient),
+    (via) => _socketFor(target, via),
+    (s) => s.done,
+  );
 
-  /// Opens [open] directly, or inside a connection to the target's jump
-  /// host, which then lives as long as what was opened ([doneOf]).
   Future<T> _throughJump<T>(
     ConnectionTarget target,
-    HostKeyPrompt promptHostKey,
+    Future<SSHClient> Function(ConnectionTarget jump) connectJump,
     Future<T> Function(SSHClient? via) open,
     Future<void> Function(T) doneOf,
   ) async {
@@ -255,7 +269,7 @@ class SshConnector {
     if (jump == null) return open(null);
     final SSHClient via;
     try {
-      via = await connect(jump, promptHostKey: promptHostKey);
+      via = await connectJump(jump);
     } on ConnectException catch (e) {
       throw ConnectException(e.problem, e.detail, e.via ?? jump.label);
     }
@@ -272,12 +286,14 @@ class SshConnector {
   Future<SSHClient> _connect(
     ConnectionTarget target,
     HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
     SSHClient? via,
+    void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
   ) async {
     final identities = _identities(target);
     final socket = await _socketFor(target, via);
-    return _handshake(target, promptHostKey, identities, socket, onBanner);
+    return _handshake(target, promptHostKey, askLogin, identities, socket, onClient, onBanner);
   }
 
   Future<SSHSocket> _socketFor(ConnectionTarget target, SSHClient? via) async {
@@ -311,8 +327,10 @@ class SshConnector {
   Future<SSHClient> _handshake(
     ConnectionTarget target,
     HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
     List<SSHIdentity>? identities,
     SSHSocket socket,
+    void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
   ) async {
     var hostKeyRejected = false;
@@ -358,7 +376,7 @@ class SshConnector {
               ask: askLogin == null
                   ? null
                   : (prompts) => waitForUser(
-                      () => askLogin!(
+                      () => askLogin(
                         target: target,
                         name: request.name,
                         instruction: request.instruction,
@@ -391,6 +409,7 @@ class SshConnector {
     );
 
     waitForServer();
+    onClient?.call(client);
     try {
       await client.authenticated;
       return client;

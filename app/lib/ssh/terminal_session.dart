@@ -10,18 +10,21 @@ import 'package:xterm/xterm.dart';
 import '../activity.dart';
 import '../local/local_shell.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_marks.dart';
+import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../vault/models.dart' show HostTint;
+import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
+import 'known_hosts.dart';
 import 'serial.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 
 enum SessionState { connecting, connected, closed }
 
-/// One open tab: an SSH shell wired to a terminal emulator. The terminal
-/// exists before the connection, so the tab can show progress and errors.
 class TerminalSession extends ChangeNotifier {
   /// [scrollback] is how many lines stay above the screen.
   /// [openSerial] opens a serial target's port.
@@ -31,7 +34,16 @@ class TerminalSession extends ChangeNotifier {
     line.onEnter = _entered;
   }
 
-  final ConnectionTarget target;
+  ConnectionTarget target;
+
+  Vault? vault;
+
+  String? runOnce;
+
+  bool autoReconnect = true;
+
+  String Function(SessionMark mark)? markText;
+
   final SerialOpener openSerial;
   late final Terminal terminal;
   late final _KeyboardTerminal _keyboard;
@@ -102,16 +114,46 @@ class TerminalSession extends ChangeNotifier {
   /// failure to connect.
   bool wasConnected = false;
 
-  /// Which automatic reconnection this session is (0 for the first try).
   int reconnectAttempt = 0;
 
-  bool get reconnecting => _reconnecting;
-  bool _reconnecting = false;
-  set reconnecting(bool value) {
-    if (_reconnecting == value) return;
-    _reconnecting = value;
+  int? reconnectIn;
+  Timer? _reconnectTimer;
+
+  bool get reconnecting => reconnectIn != null;
+
+  bool unread = false;
+
+  bool _shown = true;
+  set shown(bool value) {
+    _shown = value;
+    if (!value || !unread) return;
+    unread = false;
     notifyListeners();
   }
+
+  bool _asking = false;
+
+  bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
+
+  SshConnector? _connector;
+  late HostKeyPrompt _promptHostKey;
+
+  int _run = 0;
+
+  final _clients = <SSHClient>[];
+
+  final _guests = <Object>{};
+
+  void share(Object guest) => _guests.add(guest);
+
+  void unshare(Object guest) {
+    _guests.remove(guest);
+    if (_guests.isEmpty && state == SessionState.closed) _closeClients();
+  }
+
+  SSHClient? get client => _client;
+
+  bool get connectionOpen => _client != null && !_client!.isClosed;
 
   SSHSession? _shell;
 
@@ -140,29 +182,53 @@ class TerminalSession extends ChangeNotifier {
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
 
-  /// Connects and opens an interactive shell sized to the terminal.
-  Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    try {
-      final link = switch (target.protocol) {
-        ConnectionProtocol.ssh => await _openSsh(connector, promptHostKey),
-        ConnectionProtocol.telnet => await _openTelnet(connector, promptHostKey),
-        ConnectionProtocol.local => _openLocal(),
-        ConnectionProtocol.serial => _openSerial(),
-      };
-      if (state == SessionState.closed) return link.close();
-      _link = link;
+  Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) {
+    _connector = connector;
+    _promptHostKey = promptHostKey;
+    return state == SessionState.closed ? Future.value() : _connect(connector);
+  }
 
-      // Streams can split a multi-byte character; the decoders keep the
-      // partial bytes until the rest arrives.
+  Future<void> reconnect([ConnectionTarget? next]) async {
+    final connector = _connector;
+    if (connector == null) return;
+    if (next != null) target = next;
+    reconnectAttempt = 0;
+    _release();
+    _close(null);
+    await _connect(connector);
+  }
+
+  Future<void> _connect(SshConnector connector) async {
+    final run = ++_run;
+    connector.knownHosts.hold(this, target.addresses);
+    _reconnectTimer?.cancel();
+    reconnectIn = null;
+    problem = null;
+    problemVia = null;
+    state = SessionState.connecting;
+    notifyListeners();
+    try {
+      final link = await switch (target.protocol) {
+        ConnectionProtocol.ssh => _openSsh(run, connector),
+        ConnectionProtocol.telnet => _openTelnet(run, connector),
+        ConnectionProtocol.local => Future.sync(_openLocal),
+        ConnectionProtocol.serial => Future.sync(_openSerial),
+      };
+      if (run != _run) return link.close();
+      _link = link;
+      if (wasConnected) _mark(SessionMark.reconnected);
+
       _subscriptions.add(
         _decode(link.output).listen((data) {
           terminal.write(data);
           log?.add(data);
           _checkPrompt();
+          if (_shown || unread) return;
+          unread = true;
+          notifyListeners();
         }),
       );
       terminal.onOutput = (data) {
-        // Soft keyboard typing sends no key events: tell the idle lock.
         userActivity.ping();
         line.feed(data);
         if (autocomplete) notifyListeners();
@@ -170,48 +236,122 @@ class TerminalSession extends ChangeNotifier {
         link.write(_encode(input));
         if (_keyboard.typing) onTyped?.call(input);
       };
-      terminal.onResize = (width, height, pixelWidth, pixelHeight) =>
-          link.resize(width, height, pixelWidth, pixelHeight);
+      terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+        link.resize(width, height, pixelWidth, pixelHeight);
+        scheduleMicrotask(() {
+          if (run == _run) notifyListeners();
+        });
+      };
 
       state = SessionState.connected;
       wasConnected = true;
+      reconnectAttempt = 0;
       notifyListeners();
       final client = _client;
-      if (autocomplete && client != null) unawaited(_loadHistory(client));
-      if (onOsDetected != null && client != null) unawaited(_detectOs(client));
-      final startup = target.startupCommand;
-      if (startup != null && startup.trim().isNotEmpty) run(startup);
+      if (autocomplete && client != null) unawaited(_loadHistory(run, client));
+      if (onOsDetected != null && client != null) unawaited(_detectOs(run, client));
+      final command = runOnce ?? target.startupCommand;
+      runOnce = null;
+      if (command != null && command.trim().isNotEmpty) this.run(command);
 
       await link.done;
-      // A shell that ends without an exit status or signal did not exit:
-      // the connection dropped.
-      // A serial line ends on its own only when the device goes away.
+      if (run != _run) return;
       final shell = _shell;
       final dropped = shell != null
           ? shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
       _close(dropped ? ConnectProblem.disconnected : null);
     } on ConnectException catch (e) {
+      if (run != _run) return;
       problemVia = e.via;
       _close(e.problem);
     } catch (_) {
-      _close(ConnectProblem.disconnected);
+      if (run == _run) _close(ConnectProblem.disconnected);
     }
   }
 
-  Future<_Link> _openSsh(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    // The banner shows before the shell, as with OpenSSH.
+  Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
+    await vault?.whenUnlocked();
+    if (run != _run || state != SessionState.connecting) return declined;
+    _asking = true;
+    notifyListeners();
+    try {
+      final answer = await ask();
+      return run == _run ? answer : declined;
+    } finally {
+      if (run == _run) {
+        _asking = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> _askHostKey(
+    int run, {
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async {
+    if (status == HostKeyStatus.changed && !(vault?.isUnlocked ?? true)) return false;
+    return _question(
+      run,
+      false,
+      () => _promptHostKey(target: target, presented: presented, status: status, previous: previous),
+    );
+  }
+
+  void _opened(int run, SSHClient client) => run == _run ? _clients.add(client) : client.close();
+
+  void _mark(SessionMark mark) {
+    final text = markText?.call(mark);
+    if (text != null) terminal.write(markLine(mark, text, atLineStart: terminal.buffer.cursorX == 0));
+  }
+
+  void _maybeReconnect() {
+    final transient =
+        problem == ConnectProblem.disconnected ||
+        problem == ConnectProblem.unreachable ||
+        problem == ConnectProblem.timeout ||
+        problem == ConnectProblem.serialFailed;
+    final connector = _connector;
+    if (!autoReconnect || !wasConnected || !transient || connector == null) return;
+    if (reconnectAttempt >= reconnectDelays.length) return;
+    reconnectIn = reconnectDelays[reconnectAttempt++].inSeconds;
+    _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      reconnectIn = reconnectIn! - 1;
+      if (reconnectIn! > 0) return notifyListeners();
+      _release();
+      unawaited(_connect(connector));
+    });
+  }
+
+  void cancelReconnect() {
+    if (!reconnecting) return;
+    _reconnectTimer?.cancel();
+    reconnectIn = null;
+    notifyListeners();
+  }
+
+  Future<_Link> _openSsh(int run, SshConnector connector) async {
+    final askLogin = connector.askLogin;
     final client = await connector.connect(
       target,
-      promptHostKey: ({required target, required presented, required status, previous}) async =>
-          await promptHostKey(target: target, presented: presented, status: status, previous: previous) &&
-          state != SessionState.closed,
-      onBanner: (banner) => terminal.write(bannerText(banner)),
+      promptHostKey: ({required target, required presented, required status, previous}) =>
+          _askHostKey(run, target: target, presented: presented, status: status, previous: previous),
+      askLogin: askLogin == null
+          ? null
+          : ({required target, required name, required instruction, required prompts}) => _question(
+              run,
+              null,
+              () => askLogin(target: target, name: name, instruction: instruction, prompts: prompts),
+            ),
+      onClient: (client) => _opened(run, client),
+      onBanner: (banner) {
+        if (run == _run) terminal.write(bannerText(banner));
+      },
     );
-    if (state == SessionState.closed) {
-      client.close();
-      throw const ConnectException(ConnectProblem.disconnected);
-    }
+    if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
     _client = client;
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
@@ -264,8 +404,13 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
-  Future<_Link> _openTelnet(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    final socket = await connector.openSocket(target, promptHostKey: promptHostKey);
+  Future<_Link> _openTelnet(int run, SshConnector connector) async {
+    final socket = await connector.openSocket(
+      target,
+      promptHostKey: ({required target, required presented, required status, previous}) =>
+          _askHostKey(run, target: target, presented: presented, status: status, previous: previous),
+      onClient: (client) => _opened(run, client),
+    );
     final telnet = TelnetChannel(
       socket,
       terminalType: target.terminalType.toUpperCase(),
@@ -281,11 +426,9 @@ class TerminalSession extends ChangeNotifier {
     );
   }
 
-  /// An SFTP channel on this session's connection, for browsing files: no
-  /// second sign-in.
   Future<SftpClient> openSftp() async {
     final client = _client;
-    if (client == null || state != SessionState.connected) {
+    if (client == null || client.isClosed) {
       throw const FileProblemException(FileProblem.disconnected);
     }
     return client.sftp();
@@ -310,22 +453,22 @@ class TerminalSession extends ChangeNotifier {
     return code >= 0x40 && code <= 0x5f ? String.fromCharCode(code & 0x1f) : data;
   }
 
-  Future<void> _loadHistory(SSHClient client) async {
+  Future<void> _loadHistory(int run, SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
+      if (run != _run) return;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
       notifyListeners();
     } catch (_) {
       // A server that refuses exec channels, or no history: no suggestions.
-      history = const [];
     }
   }
 
-  Future<void> _detectOs(SSHClient client) async {
+  Future<void> _detectOs(int run, SSHClient client) async {
     try {
       final out = await client.run(osCommand, stderr: false).timeout(const Duration(seconds: 8));
       final found = parseOs(utf8.decode(out, allowMalformed: true));
-      if (found == null) return;
+      if (found == null || run != _run) return;
       os = found;
       onOsDetected?.call(found);
       notifyListeners();
@@ -393,31 +536,63 @@ class TerminalSession extends ChangeNotifier {
 
   void _close(ConnectProblem? why) {
     if (state == SessionState.closed) return;
-    unawaited(log?.close());
+    final wasOpen = state == SessionState.connected;
     problem = why;
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
+    ctrlLatched = false;
+    atPasswordPrompt = false;
+    _asking = false;
+    line.reset();
+    if (wasOpen) {
+      terminal.write(terminalModesReset);
+      if (why != null) _mark(SessionMark.dropped);
+    }
+    if (_guests.isEmpty) _closeClients();
+    _maybeReconnect();
     notifyListeners();
   }
 
-  /// Ends the session and releases the connection.
-  void disconnect() {
-    // Closed here on purpose: not a drop.
+  void _closeClients() {
+    for (final client in _clients) {
+      client.close();
+    }
+    _clients.clear();
+    _client = null;
+  }
+
+  void _release() {
+    _run++;
     _shell = null;
-    problem = null;
-    reconnecting = false;
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
+    _subscriptions.clear();
     _link?.close();
-    _client?.close();
+    _link = null;
+    _closeClients();
+  }
+
+  void disconnect() {
+    problem = null;
+    cancelReconnect();
+    _release();
     _close(null);
   }
 
   @override
   void dispose() {
-    disconnect();
+    if (_guests.isEmpty) {
+      disconnect();
+    } else {
+      cancelReconnect();
+      _run++;
+      _link?.close();
+      _close(null);
+    }
+    _connector?.knownHosts.release(this);
+    unawaited(log?.close());
     super.dispose();
   }
 }

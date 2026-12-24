@@ -1,0 +1,488 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:dartssh2/dartssh2.dart' show SSHClient;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/vault/models.dart';
+
+import 'golden_test.dart' show loadFonts;
+import 'shell_harness.dart';
+
+const phone = Size(360, 740);
+const desktop = Size(1280, 800);
+
+void main() {
+  setUpAll(loadFonts);
+
+  Future<void> open(Shell shell, String host) async {
+    await shell.tap(shell.shows('nav-hosts') ? 'nav-hosts' : 'placeHosts');
+    await shell.tap('host-$host');
+  }
+
+  Future<void> type(Shell shell, String text) async {
+    shell.tester.testTextInput.enterText(text);
+    await shell.settle();
+  }
+
+  List<String> tabNames(WidgetTester tester) => [
+    for (var i = 0; find.byKey(ValueKey('tab-$i')).evaluate().isNotEmpty; i++)
+      tester
+          .widgetList<Text>(find.descendant(of: find.byKey(ValueKey('tab-$i')), matching: find.byType(Text)))
+          .first
+          .data!,
+  ];
+
+  group('on a phone', () {
+    testWidgets('a session is full screen, and Back leads to where the user was without ending it', (tester) async {
+      final left = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        left.add(call.method);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final shell = await Shell.start(tester, size: phone);
+      await open(shell, 'alpha');
+      expect(shell.shows('placeHosts'), isFalse, reason: 'no bottom bar beside a terminal');
+      expect(shell.shows('sessionBack'), isTrue);
+
+      await shell.back();
+      expect(shell.shows('host-alpha'), isTrue);
+      await shell.tap('placeConnections');
+      await shell.tap('connection-0');
+      expect(find.byType(TerminalPanel), findsOneWidget);
+      await shell.back();
+      expect(shell.shows('connection-0'), isTrue, reason: 'back to the list it was opened from');
+      await shell.back();
+      expect(shell.shows('host-alpha'), isTrue);
+      expect(left, isNot(contains('SystemNavigator.pop')));
+
+      await shell.back();
+      expect(left, contains('SystemNavigator.pop'), reason: 'from the first screen the app is left');
+      expect(shell.connector.last('alpha.test').closed, isFalse);
+    });
+
+    testWidgets('open sessions are switched from the bar, by a swipe on it, and closed from the list', (tester) async {
+      final shell = await Shell.start(tester, size: phone);
+      for (final host in ['alpha', 'beta', 'gamma']) {
+        await open(shell, host);
+        if (host != 'gamma') await shell.tap('sessionBack');
+      }
+      Finder title(String name) => find.descendant(of: shell.key('sessionSwitcher'), matching: find.text(name));
+      expect(title('gamma'), findsOneWidget);
+      expect(find.descendant(of: shell.key('sessionCount'), matching: find.text('3')), findsOneWidget);
+
+      await shell.tap('sessionSwitcher');
+      await shell.tap('switch-0');
+      expect(title('alpha'), findsOneWidget);
+      await tester.fling(shell.key('sessionSwitcher'), const Offset(-120, 0), 800);
+      await shell.settle();
+      expect(title('beta'), findsOneWidget);
+      await tester.fling(shell.key('sessionSwitcher'), const Offset(120, 0), 800);
+      await shell.settle();
+      expect(title('alpha'), findsOneWidget);
+
+      await shell.tap('sessionBack');
+      await shell.tap('placeConnections');
+      await tester.tap(find.descendant(of: shell.key('connection-1'), matching: find.byIcon(Icons.close_rounded)));
+      await shell.settle();
+      await shell.tap('confirmClose');
+      expect(shell.connector.last('beta.test').closed, isTrue);
+      expect(shell.shows('connection-1'), isTrue);
+      expect(shell.shows('connection-2'), isFalse);
+    });
+
+    testWidgets('the vault entries are all in sight, and each opens', (tester) async {
+      final shell = await Shell.start(tester, size: phone);
+      for (final entry in [
+        'openKeys',
+        'openIdentities',
+        'openSnippets',
+        'openKnownHosts',
+        'openForwards',
+        'openHistory',
+      ]) {
+        final box = tester.getRect(shell.key(entry));
+        expect(box.left >= 0 && box.right <= phone.width && box.bottom <= phone.height, isTrue, reason: entry);
+      }
+      await shell.tap('openKnownHosts');
+      await shell.settle(30);
+      expect(shell.shows('openKeys'), isFalse);
+      await shell.back();
+      await shell.settle(30);
+      await shell.tap('placeSettings');
+      expect(shell.shows('settings-terminal'), isTrue);
+      await shell.back();
+      expect(shell.shows('openKeys'), isTrue);
+    });
+  });
+
+  testWidgets('no change of the layout, the tab, the split view, or the lock ever rebuilds a session', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      hosts: [
+        telnetHost('alpha'),
+        telnetHost('beta'),
+        const HostEntry(id: 'files', name: 'files', host: 'files.test', username: 'ops', password: 'offline'),
+      ],
+      connector: _NoSshConnector(),
+    );
+    await open(shell, 'alpha');
+    await open(shell, 'beta');
+    await shell.tap('nav-hosts');
+    await tester.tap(shell.key('host-files'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('hostFiles');
+    Set<State> states() => {
+      ...tester.stateList(find.byType(TerminalPanel, skipOffstage: false)),
+      ...tester.stateList(find.byType(FilesPage, skipOffstage: false)),
+    };
+    final before = states();
+    expect(before, hasLength(3));
+
+    await shell.tap('tab-0');
+    await shell.tap('splitView');
+    expect(find.byType(TerminalPanel), findsNWidgets(2));
+    expect(states(), before);
+    await shell.resize(phone);
+    expect(states(), before);
+    await shell.tap('sessionBack');
+    await shell.lock();
+    await shell.unlock();
+    await shell.resize(const Size(1000, 700));
+    await shell.tap('tab-2');
+    expect(find.byType(FilesPage), findsOneWidget);
+    await shell.tap('tab-0');
+    await shell.tap('splitView');
+    await shell.resize(desktop);
+    expect(states(), before);
+  });
+
+  testWidgets('a terminal out of sight keeps its size, and shows at the new one', (tester) async {
+    final shell = await Shell.start(tester, size: phone);
+    await open(shell, 'alpha');
+    final terminal = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.terminal;
+    final size = (terminal.viewWidth, terminal.viewHeight);
+    var resized = 0;
+    terminal.onResize = (_, _, _, _) => resized++;
+    await shell.tap('sessionBack');
+    await shell.lock();
+    await shell.unlock();
+    await shell.tap('placeConnections');
+    await shell.tap('connection-0');
+    expect((terminal.viewWidth, terminal.viewHeight, resized), (size.$1, size.$2, 0));
+    await shell.resize(const Size(740, 360));
+    expect(terminal.viewWidth, greaterThan(size.$1));
+  });
+
+  testWidgets('a split terminal is resized to its pane, and the line under it says so', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    await open(shell, 'beta');
+    final terminal = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.terminal;
+    final whole = terminal.viewWidth;
+    await shell.tap('splitView');
+    expect(terminal.viewWidth, lessThan(whole * 0.6));
+    expect(find.text('${terminal.viewWidth} × ${terminal.viewHeight}'), findsWidgets);
+  });
+
+  testWidgets('typing goes to the visible terminal after a switch, a dialog, a split, and the unlock', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    await open(shell, 'beta');
+    final alpha = shell.connector.last('alpha.test');
+    final beta = shell.connector.last('beta.test');
+    await type(shell, 'b1');
+    expect((alpha.typed, beta.typed), ('', 'b1'));
+
+    await shell.tap('tab-0');
+    await type(shell, 'a1');
+    expect((alpha.typed, beta.typed), ('a1', 'b1'));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.slash);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.slash);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.settle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await shell.settle();
+    await type(shell, 'a2');
+    expect(alpha.typed, 'a1a2');
+
+    await shell.tap('splitView');
+    await type(shell, 'a3');
+    expect(alpha.typed, 'a1a2a3');
+
+    await shell.lock();
+    await shell.unlock();
+    await type(shell, 'a4');
+    expect((alpha.typed, beta.typed), ('a1a2a3a4', 'b1'));
+  });
+
+  testWidgets('while the vault is locked the app takes none of its keys', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    shell.settings.update(shell.settings.value.copyWith(confirmClose: false)).ignore();
+    await shell.lock();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.settle();
+    expect(shell.connector.last('alpha.test').closed, isFalse);
+  });
+
+  testWidgets('tabs are moved by dragging, duplicated in place, renamed, and reached with Ctrl+Alt and a digit', (
+    tester,
+  ) async {
+    final shell = await Shell.start(tester);
+    for (final host in ['alpha', 'beta', 'gamma']) {
+      await open(shell, host);
+    }
+    expect(tabNames(tester), ['alpha', 'beta', 'gamma']);
+
+    Future<void> drag(int from, int to, {required bool after}) async {
+      final box = tester.getRect(shell.key('tab-$to'));
+      final gesture = await tester.startGesture(
+        tester.getCenter(shell.key('tab-$from')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(0, 24));
+      await tester.pump();
+      await gesture.moveTo(Offset(after ? box.right - 6 : box.left + 6, box.center.dy));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(shell.shows('tabDropLine'), isTrue);
+      await gesture.up();
+      await shell.settle();
+      expect(shell.shows('tabDropLine'), isFalse);
+    }
+
+    await drag(0, 2, after: true);
+    expect(tabNames(tester), ['beta', 'gamma', 'alpha']);
+    await drag(1, 0, after: false);
+    expect(tabNames(tester), ['gamma', 'beta', 'alpha']);
+    expect(shell.connector.opened.values.expand((c) => c).where((c) => c.closed), isEmpty);
+
+    await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('tabDuplicate');
+    expect(tabNames(tester), ['gamma', 'gamma', 'beta', 'alpha']);
+    expect(shell.connector.opened['gamma.test'], hasLength(2));
+
+    await tester.tap(shell.key('tab-2'));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(shell.key('tab-2'));
+    await shell.settle();
+    await tester.enterText(shell.key('tabName'), 'Lab');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await shell.settle();
+    expect(tabNames(tester)[2], 'Lab');
+
+    Future<void> goTo(LogicalKeyboardKey digit, {LogicalKeyboardKey alt = LogicalKeyboardKey.altLeft}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(alt);
+      await tester.sendKeyEvent(digit);
+      await tester.sendKeyUpEvent(alt);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await shell.settle();
+    }
+
+    Finder shown(String name) => find.descendant(of: shell.key('shownTab'), matching: find.text(name));
+    await goTo(LogicalKeyboardKey.digit1);
+    expect(shown('gamma'), findsOneWidget);
+    await goTo(LogicalKeyboardKey.digit9);
+    expect(shown('alpha'), findsOneWidget);
+    await goTo(LogicalKeyboardKey.digit3);
+    expect(shown('Lab'), findsOneWidget);
+    await goTo(LogicalKeyboardKey.digit1, alt: LogicalKeyboardKey.altRight);
+    expect(shown('Lab'), findsOneWidget, reason: 'AltGr types a character on many keyboards');
+
+    await shell.tap('newTab');
+    expect(shell.shows('host-alpha'), isTrue);
+    expect(tester.widget<TextField>(shell.key('hostSearch')).focusNode!.hasFocus, isTrue);
+  });
+
+  testWidgets('a tab is reconnected from its menu in the same terminal', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    shell.connector.last('alpha.test').send('first run\r\n');
+    await shell.settle();
+    await tester.longPress(shell.key('tab-0'));
+    await shell.settle();
+    await shell.tap('tabReconnect');
+    expect(shell.connector.opened['alpha.test'], hasLength(2));
+    expect(shell.connector.opened['alpha.test']!.first.closed, isTrue);
+    shell.connector.last('alpha.test').send('second run');
+    await shell.settle();
+    final screen = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.terminal.buffer.getText();
+    expect(screen, allOf(contains('first run'), contains('Connected again'), contains('second run')));
+  });
+
+  testWidgets('a background tab marks new output, and one that asks for a password waits for the user', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    await open(shell, 'beta');
+    shell.connector.last('alpha.test').send('done\r\n');
+    await shell.settle();
+    Finder mark(String key) => find.descendant(of: shell.key('tab-0'), matching: shell.key(key));
+    expect(mark('tabUnread'), findsOneWidget);
+    shell.connector.last('alpha.test').send('Password: ');
+    await shell.settle();
+    expect(mark('tabWaiting'), findsOneWidget);
+    shell.connector.last('alpha.test').send('\r\nwelcome\r\n');
+    await shell.settle();
+    expect(mark('tabUnread'), findsOneWidget);
+    await shell.tap('tab-0');
+    expect(shell.shows('tabUnread'), isFalse);
+  });
+
+  testWidgets('closing what is open asks once, and can stop asking', (tester) async {
+    final shell = await Shell.start(tester);
+    for (final host in ['alpha', 'beta', 'gamma']) {
+      await open(shell, host);
+    }
+    Future<void> closeOthers() async {
+      await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
+      await shell.settle();
+      await shell.tap('tabCloseOthers');
+    }
+
+    await closeOthers();
+    expect(find.text('Close 2 open connections?'), findsOneWidget);
+    await shell.tap('keepOpen');
+    expect(tabNames(tester), hasLength(3));
+
+    Future<AppExitResponse> quit(String? answer) async {
+      final response = tester.binding.handleRequestAppExit();
+      await shell.settle();
+      if (answer != null) await shell.tap(answer);
+      return response;
+    }
+
+    expect(await quit('keepOpen'), AppExitResponse.cancel);
+    expect(await quit('confirmClose'), AppExitResponse.exit);
+
+    await closeOthers();
+    await shell.tap('dontAskAgain');
+    await shell.tap('confirmClose');
+    expect(tabNames(tester), ['alpha']);
+    expect(shell.settings.value.confirmClose, isFalse);
+    expect(await quit(null), AppExitResponse.exit);
+    await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+    await shell.settle();
+    expect(shell.connector.last('alpha.test').closed, isTrue);
+    expect(shell.shows('tab-0'), isFalse);
+  });
+
+  testWidgets('a tab closed while it connects leaves no connection behind', (tester) async {
+    final shell = await Shell.start(tester);
+    shell.connector.gate = Completer();
+    await open(shell, 'alpha');
+    await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+    await shell.settle();
+    expect(find.byType(AlertDialog), findsNothing);
+    shell.connector.gate!.complete();
+    await shell.settle();
+    expect(shell.connector.last('alpha.test').closed, isTrue);
+  });
+
+  testWidgets('a snippet on several hosts is offered for SSH hosts only', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      hosts: [
+        telnetHost('alpha'),
+        const HostEntry(id: 'ssh', name: 'Secure one', host: 'ssh.test', username: 'ops', password: 'offline'),
+      ],
+    );
+    await tester.runAsync(
+      () => shell.vault.put(SnippetEntry(id: shell.vault.newId(), name: 'Uptime', command: 'uptime')),
+    );
+    await open(shell, 'alpha');
+    await shell.tap('openSnippetPicker');
+    await shell.tap('runOnHosts-Uptime');
+    final dialog = find.byType(AlertDialog);
+    expect(find.descendant(of: dialog, matching: find.text('Secure one')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('alpha')), findsNothing);
+  });
+
+  testWidgets('a forward is stopped from the connections while it still connects', (tester) async {
+    final gate = Completer<void>();
+    final shell = await Shell.start(
+      tester,
+      size: phone,
+      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      connector: _NoSshConnector(gate.future),
+    );
+    await tester.runAsync(
+      () => shell.vault.put(
+        const PortForwardEntry(id: 'f1', name: 'db', hostId: 'nas', bindPort: 5433, destHost: 'db', destPort: 5432),
+      ),
+    );
+    await shell.tap('openForwards');
+    await shell.tap('forwardSwitch-db');
+    await shell.back();
+    await shell.tap('placeConnections');
+    await shell.tap('stopForward-db');
+    expect(shell.shows('connectionForward-db'), isFalse);
+    gate.complete();
+    await shell.settle();
+    await shell.tap('placeHosts');
+    await shell.tap('openForwards');
+    expect(tester.widget<Switch>(shell.key('forwardSwitch-db')).value, isFalse);
+    expect(tester.widget<Text>(shell.key('forwardStatus-db')).data, contains('Off'), reason: 'no late failure');
+  });
+
+  testWidgets('files without a terminal keep the Android connection service running', (tester) async {
+    backgroundConnectionsSupported = true;
+    addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('tildeck/background');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final gate = Completer<void>();
+    final shell = await Shell.start(
+      tester,
+      size: phone,
+      hosts: [const HostEntry(id: 'nas', name: 'NAS', host: 'nas.test', username: 'ops', password: 'offline')],
+      connector: _NoSshConnector(gate.future),
+    );
+    await shell.tap('hostMenu-nas');
+    await shell.tap('hostFiles');
+    expect(calls.last.method, 'show');
+    expect((calls.last.arguments as Map)['text'], 'NAS');
+    gate.complete();
+    await shell.settle();
+    expect(calls.last.method, 'hide');
+    expect(shell.shows('filesReconnect'), isTrue);
+  });
+}
+
+class _NoSshConnector extends FakeConnector {
+  _NoSshConnector([this.after]);
+
+  final Future<void>? after;
+
+  @override
+  Future<SSHClient> connect(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+  }) async {
+    await after;
+    throw const ConnectException(ConnectProblem.unreachable);
+  }
+}
