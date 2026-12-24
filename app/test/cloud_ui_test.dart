@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +91,21 @@ void main() {
     await tester.tapAndWait('cloudSaveOnly');
     expect(vault.lastCloudRefresh(vault.cloudLinks.single.id), isNull);
     expect(find.textContaining('Not refreshed yet', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('an account that could not be saved keeps its form open and says so', (tester) async {
+    final vault = await open(tester, [group, linked()]);
+    await tester.tapAndWait('cloudSettings-link');
+    await tester.type('cloud-token', testSecret());
+    await tester.tapAndWait('cloudSave');
+    final full = (await tester.runAsync(
+      () async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create(),
+    ))!;
+    await tester.tapAndWait('cloudSaveOnly');
+    expect(byKey('saveFailure'), findsOneWidget);
+    await tester.runAsync(full.delete);
+    await tester.tapAndWait('cloudSaveOnly');
+    expect(byKey('cloudSave'), findsNothing);
   });
 
   testWidgets('AWS needs a region and a service, and a typed region counts', (tester) async {
