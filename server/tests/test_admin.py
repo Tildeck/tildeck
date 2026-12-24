@@ -332,6 +332,41 @@ async def test_settings_show_where_values_come_from_and_never_a_secret(panel, mo
     assert secret not in everything
 
 
+async def test_a_stored_secret_is_removed_with_the_other_changes_and_logged_without_its_value(panel, monkeypatch):
+    csrf, _ = await set_up(panel, monkeypatch)
+    secret = secrets.token_urlsafe(24)
+
+    async def save(**values):
+        return await panel.put("/api/admin/settings", json={"values": values}, headers=csrf)
+
+    async def password_row():
+        rows = (await panel.get("/api/admin/settings")).json()
+        return next(row for row in rows if row["key"] == "smtp_password")
+
+    assert (await save(smtp_password=secret)).status_code == 204
+
+    refused = await save(smtp_password="", smtp_port="not-a-port")
+    assert (refused.status_code, refused.json()["key"]) == (422, "smtp_port")
+    assert (await password_row())["origin"] == "database"
+
+    monkeypatch.setenv("SMTP_PASSWORD", secrets.token_urlsafe(24))
+    locked = await save(smtp_password="")
+    assert (locked.status_code, locked.json()) == (409, {"error": "setting_locked", "key": "smtp_password"})
+    monkeypatch.delenv("SMTP_PASSWORD")
+
+    assert (await save(smtp_password="", smtp_port="2525")).status_code == 204
+    row = await password_row()
+    assert (row["configured"], row["origin"], row["value"]) == (False, "default", None)
+
+    activity = await panel.get("/api/admin/activity")
+    logged = [e for e in activity.json()["entries"] if e["entity_id"] == "smtp_password"]
+    assert [(e["action"], e["old_value"], e["new_value"]) for e in logged] == [
+        ("setting_changed", "(secret)", None),
+        ("setting_changed", None, "(secret)"),
+    ]
+    assert secret not in activity.text
+
+
 async def test_an_invitation_registers_one_address_once_and_confirms_it(panel, client, monkeypatch):
     csrf, _ = await set_up(panel, monkeypatch)
     # Invitations need no email: this server has none configured.
