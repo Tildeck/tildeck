@@ -26,7 +26,17 @@ enum CloudTagSource { labels, region, size }
 
 enum CloudSubgroups { none, region, tag }
 
-enum CloudProblemKind { wrongKey, noPermission, limit, regionOff, expired, noConnection, slow, unexpected }
+enum CloudProblemKind {
+  wrongKey,
+  noPermission,
+  limit,
+  regionOff,
+  expired,
+  noConnection,
+  slow,
+  imagesUnread,
+  unexpected,
+}
 
 class CloudProblem {
   const CloudProblem(this.kind, {this.scope = '', this.code = ''});
@@ -84,6 +94,7 @@ class CloudLinkEntry extends VaultEntry {
     required this.provider,
     required this.groupId,
     required this.hostIdSeed,
+    this.formerSeeds = const [],
     this.credentials = const {},
     this.regions = const [],
     this.services = const {AwsService.ec2},
@@ -95,8 +106,6 @@ class CloudLinkEntry extends VaultEntry {
     this.onlyTagged = '',
     this.withStopped = true,
     this.refreshOnStart = false,
-    this.refreshedAt,
-    this.result,
   });
 
   static const recordType = 'cloud_link';
@@ -104,6 +113,7 @@ class CloudLinkEntry extends VaultEntry {
   final CloudProvider provider;
   final String groupId;
   final String hostIdSeed;
+  final List<String> formerSeeds;
   final Map<String, String> credentials;
   final List<String> regions;
   final Set<AwsService> services;
@@ -115,11 +125,8 @@ class CloudLinkEntry extends VaultEntry {
   final String onlyTagged;
   final bool withStopped;
   final bool refreshOnStart;
-  final DateTime? refreshedAt;
-  final CloudResult? result;
 
-  CloudLinkEntry refreshed(DateTime at, CloudResult result) =>
-      fromJson(id, {...dataJson(), 'refreshed_at': at.toUtc().toIso8601String(), 'result': result.toJson()})!;
+  List<String> get seeds => [hostIdSeed, ...formerSeeds];
 
   @override
   String get type => recordType;
@@ -129,6 +136,7 @@ class CloudLinkEntry extends VaultEntry {
     'provider': provider.name,
     'group_id': groupId,
     'host_id_seed': hostIdSeed,
+    'former_seeds': formerSeeds,
     'credentials': credentials,
     'regions': regions,
     'services': [for (final s in services) s.name],
@@ -140,8 +148,6 @@ class CloudLinkEntry extends VaultEntry {
     'only_tagged': onlyTagged,
     'with_stopped': withStopped,
     'refresh_on_start': refreshOnStart,
-    'refreshed_at': refreshedAt?.toUtc().toIso8601String(),
-    'result': result?.toJson(),
   };
 
   static CloudLinkEntry? fromJson(String id, Map<String, dynamic> d) {
@@ -155,6 +161,7 @@ class CloudLinkEntry extends VaultEntry {
       provider: provider,
       groupId: d['group_id'] as String? ?? '',
       hostIdSeed: d['host_id_seed'] as String? ?? id,
+      formerSeeds: [...?(d['former_seeds'] as List?)?.cast<String>()],
       credentials: {...?(d['credentials'] as Map?)?.cast<String, String>()},
       regions: [...?(d['regions'] as List?)?.cast<String>()],
       services: named(AwsService.values, 'services'),
@@ -166,8 +173,33 @@ class CloudLinkEntry extends VaultEntry {
       onlyTagged: d['only_tagged'] as String? ?? '',
       withStopped: d['with_stopped'] as bool? ?? true,
       refreshOnStart: d['refresh_on_start'] as bool? ?? false,
-      refreshedAt: DateTime.tryParse(d['refreshed_at'] as String? ?? ''),
-      result: d['result'] == null ? null : CloudResult.fromJson((d['result'] as Map).cast<String, dynamic>()),
+    );
+  }
+}
+
+class CloudRefreshEntry extends VaultEntry {
+  const CloudRefreshEntry({required super.id, required this.linkId, required this.at, required this.result});
+
+  static const recordType = 'cloud_refresh';
+
+  final String linkId;
+  final DateTime at;
+  final CloudResult result;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'link_id': linkId, 'at': at.toUtc().toIso8601String(), 'result': result.toJson()};
+
+  static CloudRefreshEntry? fromJson(String id, Map<String, dynamic> d) {
+    final at = DateTime.tryParse(d['at'] as String? ?? '');
+    if (at == null) return null;
+    return CloudRefreshEntry(
+      id: id,
+      linkId: d['link_id'] as String? ?? '',
+      at: at,
+      result: CloudResult.fromJson((d['result'] as Map? ?? const {}).cast<String, dynamic>()),
     );
   }
 }
@@ -179,11 +211,13 @@ class CloudOrigin {
     required this.linkId,
     required this.provider,
     required this.machine,
+    this.idSeed = '',
     this.scope = '',
     required this.name,
     required this.address,
     this.username = '',
     this.tags = const [],
+    this.ownTags = const [],
     this.subgroup = '',
     this.absence,
   });
@@ -191,25 +225,31 @@ class CloudOrigin {
   final String linkId;
   final CloudProvider provider;
   final String machine;
+  final String idSeed;
   final String scope;
   final String name;
   final String address;
   final String username;
   final List<String> tags;
+  final List<String> ownTags;
   final String subgroup;
   final CloudAbsence? absence;
 
   CloudOrigin withAbsence(CloudAbsence? absence) => fromJson({...toJson(), 'absence': absence?.name})!;
 
+  CloudOrigin withOwnTags(List<String> ownTags) => fromJson({...toJson(), 'own_tags': ownTags})!;
+
   Map<String, Object?> toJson() => {
     'link_id': linkId,
     'provider': provider.name,
     'machine': machine,
+    'id_seed': idSeed,
     'scope': scope,
     'name': name,
     'address': address,
     'username': username,
     'tags': tags,
+    'own_tags': ownTags,
     'subgroup': subgroup,
     'absence': absence?.name,
   };
@@ -221,11 +261,13 @@ class CloudOrigin {
       linkId: d['link_id'] as String,
       provider: provider,
       machine: d['machine'] as String,
+      idSeed: d['id_seed'] as String? ?? '',
       scope: d['scope'] as String? ?? '',
       name: d['name'] as String? ?? '',
       address: d['address'] as String? ?? '',
       username: d['username'] as String? ?? '',
       tags: [...?(d['tags'] as List?)?.cast<String>()],
+      ownTags: [...?(d['own_tags'] as List?)?.cast<String>()],
       subgroup: d['subgroup'] as String? ?? '',
       absence: CloudAbsence.values.asNameMap()[d['absence']],
     );

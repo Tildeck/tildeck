@@ -37,7 +37,7 @@ class CloudGroupLine extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final running = refresher.isRunning(link.id);
-    final result = link.result;
+    final result = vault.lastCloudRefresh(link.id)?.result;
     final absent = absentHosts(vault, link);
     final muted = TextStyle(color: c.muted, fontSize: 12.5, height: 1.4);
     return Container(
@@ -128,12 +128,12 @@ class CloudGroupLine extends StatelessWidget {
   }
 
   String _summary(BuildContext context, AppLocalizations t) {
-    final at = link.refreshedAt;
-    final result = link.result;
-    if (at == null || result == null) return t.cloudNeverRefreshed;
+    final last = vault.lastCloudRefresh(link.id);
+    if (last == null) return t.cloudNeverRefreshed;
+    final result = last.result;
     final locale = Localizations.localeOf(context).toString();
     return [
-      t.cloudRefreshedAt(DateFormat.yMMMd(locale).add_Hm().format(at.toLocal())),
+      t.cloudRefreshedAt(DateFormat.yMMMd(locale).add_Hm().format(last.at.toLocal())),
       if (result.added > 0) t.cloudAdded(result.added),
       if (result.updated > 0) t.cloudUpdated(result.updated),
       if (result.added == 0 && result.updated == 0 && result.problems.isEmpty) t.cloudNothingNew,

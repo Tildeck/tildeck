@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import '../cloud/aws.dart';
 import '../cloud/azure.dart';
 import '../cloud/cloud_machine.dart';
+import '../cloud/cloud_merge.dart';
 import '../cloud/cloud_refresher.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import '../vault/groups.dart';
 import '../vault/host_folders.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
@@ -97,6 +99,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   late final _refresher = CloudRefresher.of(vault);
   late final _newGroupId = vault.newId();
   late final _hostIdSeed = widget.link?.hostIdSeed ?? vault.newId();
+  late final _formerSeeds = widget.link?.formerSeeds ?? seedsLeftBehind(vault, widget.provider);
 
   var _regions = const <String>[];
   var _services = const {AwsService.ec2};
@@ -209,6 +212,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     provider: widget.provider,
     groupId: _chosenGroup?.id ?? _newGroupId,
     hostIdSeed: _hostIdSeed,
+    formerSeeds: _formerSeeds,
     credentials: {
       for (final MapEntry(key: credential, value: text) in _credentials.entries)
         credential.name: ?text.text.trim().isEmpty ? _keptSecret(credential) : text.text.trim(),
@@ -223,8 +227,6 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     onlyTagged: _onlyTagged.text.trim(),
     withStopped: _withStopped,
     refreshOnStart: _refreshOnStart,
-    refreshedAt: widget.link?.refreshedAt,
-    result: widget.link?.result,
   );
 
   bool get _isAws => widget.provider == CloudProvider.aws;
@@ -303,9 +305,10 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     final link = _saved!;
     final navigator = Navigator.of(context);
     setState(() => _unlinked = true);
-    await vault.delete(link.id);
+    final removed = linkWithItsRefresh(vault, link);
+    await vault.putAll(const [], deleting: [for (final entry in removed) entry.id]);
     if (!mounted) return;
-    showUndo(context, t.cloudUnlinked(link.provider.title), () => vault.put(link));
+    showUndo(context, t.cloudUnlinked(link.provider.title), () => vault.putAll(removed));
     navigator.pop();
   }
 

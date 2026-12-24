@@ -76,8 +76,12 @@ List<HostEntry> hostsInGroup(Vault vault, String path) => [
     if (_inside(path, h.group)) h,
 ];
 
-Iterable<CloudLinkEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) =>
-    vault.cloudLinks.where((link) => groups.any((g) => g.id == link.groupId));
+List<VaultEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) => [
+  for (final link in vault.cloudLinks)
+    if (groups.any((g) => g.id == link.groupId)) ...linkWithItsRefresh(vault, link),
+];
+
+List<VaultEntry> linkWithItsRefresh(Vault vault, CloudLinkEntry link) => [link, ?vault.lastCloudRefresh(link.id)];
 
 bool _inside(String path, String group) {
   final canonical = canonicalGroup(group);

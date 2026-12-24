@@ -30,6 +30,7 @@ sealed class VaultEntry {
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     CloudLinkEntry.recordType => CloudLinkEntry.fromJson(id, data),
+    CloudRefreshEntry.recordType => CloudRefreshEntry.fromJson(id, data),
     _ => null,
   };
 }

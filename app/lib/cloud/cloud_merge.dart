@@ -15,8 +15,8 @@ class CloudMerge {
   final CloudResult result;
 }
 
-String hostIdFor(CloudLinkEntry link, String machine) {
-  final b = hmacSha256(utf8.encode(link.hostIdSeed), machine).sublist(0, 16);
+String hostIdFor(String seed, String machine) {
+  final b = hmacSha256(utf8.encode(seed), machine).sublist(0, 16);
   b[6] = (b[6] & 0x0f) | 0x40;
   b[8] = (b[8] & 0x3f) | 0x80;
   final hex = [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
@@ -59,14 +59,15 @@ String cloudSubgroup(CloudLinkEntry link, CloudMachine machine) {
 bool _isLeftOut(CloudLinkEntry link, CloudMachine machine) =>
     (!link.withStopped && !machine.running) || !isTagged(machine, link.onlyTagged);
 
-CloudOrigin _originOf(CloudLinkEntry link, CloudMachine machine, String address) => CloudOrigin(
+CloudOrigin _originOf(CloudLinkEntry link, CloudMachine machine, String address, {CloudOrigin? before}) => CloudOrigin(
   linkId: link.id,
   provider: link.provider,
   machine: machine.id,
+  idSeed: before?.idSeed ?? link.hostIdSeed,
   scope: machine.scope,
   name: machine.name,
   address: address,
-  username: link.userFromGroup ? '' : machine.username,
+  username: link.userFromGroup ? '' : machine.username ?? before?.username ?? '',
   tags: cloudTags(link, machine),
   subgroup: cloudSubgroup(link, machine),
   absence: _isLeftOut(link, machine) ? CloudAbsence.leftOut : null,
@@ -81,6 +82,13 @@ List<HostEntry> absentHosts(Vault vault, CloudLinkEntry link) => [
   for (final host in hostsOfLink(vault, link))
     if (host.cloud!.absence != null) host,
 ];
+
+List<String> seedsLeftBehind(Vault vault, CloudProvider provider) => {
+  for (final host in vault.hosts)
+    if (host.cloud case final origin? when origin.provider == provider && _isUnlinked(vault, origin)) origin.idSeed,
+}.toList();
+
+bool _isUnlinked(Vault vault, CloudOrigin origin) => vault.entry<CloudLinkEntry>(origin.linkId) == null;
 
 CloudMerge? mergeMachines(
   Vault vault,
@@ -99,18 +107,20 @@ CloudMerge? mergeMachines(
   for (final machine in listing.machines) {
     listed.add(machine.id);
     final address = machine.addresses[link.address];
-    final id = hostIdFor(link, machine.id);
     final host = known[machine.id];
     if (host != null) {
       final before = host.cloud!;
-      final latest = _originOf(link, machine, address ?? before.address);
+      final latest = _originOf(link, machine, address ?? before.address, before: before);
       final merged = _updated(host, before, latest, base);
       if (_same(host, merged)) continue;
       changed.add(merged);
       if (!_same(host.copyWith(cloud: () => null), merged.copyWith(cloud: () => null))) updated++;
-    } else if (vault.entry<HostEntry>(id) != null || _isLeftOut(link, machine)) {
       continue;
-    } else if (vault.isDeleted(id) && !bringBackDeleted) {
+    }
+    final ids = [for (final seed in link.seeds) hostIdFor(seed, machine.id)];
+    final isKeptWithoutTheLink = ids.any((id) => vault.entry<HostEntry>(id) != null);
+    if (isKeptWithoutTheLink || _isLeftOut(link, machine)) continue;
+    if (ids.any(vault.isDeleted) && !bringBackDeleted) {
       deletedByUser++;
     } else if (address == null) {
       withoutAddress++;
@@ -118,7 +128,7 @@ CloudMerge? mergeMachines(
       final origin = _originOf(link, machine, address);
       changed.add(
         HostEntry(
-          id: id,
+          id: ids.first,
           name: origin.name,
           group: childPath(base, origin.subgroup),
           host: address,
@@ -132,8 +142,8 @@ CloudMerge? mergeMachines(
       added++;
     }
   }
-  final unread = {for (final p in listing.problems) p.scope};
-  for (final host in hostsOfLink(vault, link)) {
+  final unread = {for (final p in listing.problems) p.scope}.difference(listing.read);
+  for (final host in listing.read.isEmpty ? const <HostEntry>[] : hostsOfLink(vault, link)) {
     final origin = host.cloud!;
     if (listed.contains(origin.machine) || unread.contains(origin.scope)) continue;
     final absence = listing.read.contains(origin.scope) ? CloudAbsence.gone : CloudAbsence.leftOut;
@@ -152,26 +162,26 @@ CloudMerge? mergeMachines(
 }
 
 Map<String, HostEntry> _knownHosts(Vault vault, CloudLinkEntry link) {
-  final links = {for (final l in vault.cloudLinks) l.id};
-  bool ofUnlinkedAccount(CloudOrigin origin) => origin.provider == link.provider && !links.contains(origin.linkId);
+  bool wasLeftToThisLink(CloudOrigin origin) => link.formerSeeds.contains(origin.idSeed) && _isUnlinked(vault, origin);
   return {
     for (final host in vault.hosts)
-      if (host.cloud case final origin? when ofUnlinkedAccount(origin)) origin.machine: host,
+      if (host.cloud case final origin? when wasLeftToThisLink(origin)) origin.machine: host,
     for (final host in hostsOfLink(vault, link)) host.cloud!.machine: host,
   };
 }
 
 HostEntry _updated(HostEntry host, CloudOrigin before, CloudOrigin latest, String base) {
   final isWhereItWasPut = canonicalGroup(host.group) == childPath(base, before.subgroup);
-  final removedInCloud = before.tags.where((tag) => !latest.tags.contains(tag));
   final addedInCloud = latest.tags.where((tag) => !before.tags.contains(tag));
+  final ownTags = {...before.ownTags, ...addedInCloud}.where(host.tags.contains).toList();
+  final removedInCloud = before.tags.where((tag) => !latest.tags.contains(tag) && !ownTags.contains(tag));
   return host.copyWith(
     name: host.name == before.name ? latest.name : null,
     host: host.host == before.address ? latest.address : null,
     username: host.username == before.username ? latest.username : null,
     group: isWhereItWasPut ? childPath(base, latest.subgroup) : null,
     tags: addedInCloud.fold<List<String>>([...host.tags.where((tag) => !removedInCloud.contains(tag))], withTag),
-    cloud: () => latest,
+    cloud: () => latest.withOwnTags(ownTags),
   );
 }
 

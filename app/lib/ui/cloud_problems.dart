@@ -10,6 +10,7 @@ String cloudProblemText(AppLocalizations t, CloudProblem problem) {
     CloudProblemKind.expired => t.cloudProblemExpired,
     CloudProblemKind.noConnection => t.cloudProblemNoConnection,
     CloudProblemKind.slow => t.cloudProblemSlow,
+    CloudProblemKind.imagesUnread => t.cloudProblemImagesUnread,
     CloudProblemKind.unexpected => t.cloudProblemUnexpected,
   };
   const startLtr = '\u2066', end = '\u2069';

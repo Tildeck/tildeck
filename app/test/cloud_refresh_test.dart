@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/cloud/cloud_machine.dart';
 import 'package:tildeck/cloud/cloud_merge.dart';
 import 'package:tildeck/cloud/cloud_refresher.dart';
 import 'package:tildeck/vault/groups.dart';
@@ -25,12 +26,14 @@ void main() {
     String onlyTagged = '',
     bool withStopped = true,
     bool refreshOnStart = false,
+    List<String> formerSeeds = const [],
     List<String> regions = const [],
   }) => CloudLinkEntry(
     id: id,
     provider: provider,
     groupId: 'group',
     hostIdSeed: 'seed of $id',
+    formerSeeds: formerSeeds,
     credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': clouds.token},
     tags: tags,
     subgroups: subgroups,
@@ -50,8 +53,7 @@ void main() {
   });
 
   Future<CloudResult> refresh(CloudLinkEntry link, {bool bringBackDeleted = false}) async {
-    final last = vault.entry<CloudLinkEntry>(link.id);
-    await vault.put(last?.refreshedAt == null ? link : link.refreshed(last!.refreshedAt!, last.result!));
+    await vault.put(link);
     return (await refresher.refresh(link, bringBackDeleted: bringBackDeleted))!;
   }
 
@@ -69,8 +71,8 @@ void main() {
     expect((web.host, web.username, web.group), ('203.0.113.1', 'root', 'Clouds/Work/prod-eu'));
     expect(web.tags, ['env:prod/eu', 'web', 'fra1', 's-1vcpu-1gb']);
     expect(named('plain').group, 'Clouds/Work');
-    final saved = vault.cloudLinks.single;
-    expect((saved.refreshedAt, saved.result!.added), (clouds.now, 2));
+    final last = vault.lastCloudRefresh('link')!;
+    expect((last.at, last.result.added), (clouds.now, 2));
   });
 
   test('a refresh changes what came from the cloud, and keeps every edit of the user', () async {
@@ -105,6 +107,55 @@ void main() {
     expect(edited.group, 'Mine');
     expect(edited.tags, ['important', 'new'], reason: 'a cloud tag the user took off stays off');
     expect((await refresh(link())).updated, 0);
+  });
+
+  test('a tag the user had first stays when the cloud drops the same tag', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await refresh(link());
+    await vault.put(named('web').copyWith(tags: ['mine']));
+    for (final tags in [
+      ['mine', 'theirs'],
+      ['mine', 'theirs'],
+      <String>[],
+    ]) {
+      clouds.droplets[0] = droplet(1, 'web', publicIp: '203.0.113.1', tags: tags);
+      await refresh(link());
+    }
+    expect(named('web').tags, ['mine']);
+  });
+
+  test('names from the cloud lose what would change how they read', () async {
+    clouds.droplets.add(droplet(1, 'web-\u202Edorp\n', publicIp: '203.0.113.1', tags: ['env:\u2066a\tb', '\u200F']));
+    await refresh(link(subgroups: CloudSubgroups.tag));
+    final host = vault.hosts.single;
+    expect((host.name, host.tags.join(), host.group), ('web-dorp', 'env:a b', 'Clouds/Work/a b'));
+  });
+
+  test('an image that can no longer be read leaves the username as it is, and says why when it was refused', () async {
+    final aws = link(provider: CloudProvider.aws, regions: ['eu-west-1']);
+    clouds
+      ..images['ami-1'] = 'ubuntu-noble-24.04'
+      ..ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1', image: 'ami-1')];
+    await refresh(aws);
+    expect(named('web').username, 'ubuntu');
+    clouds.images.clear();
+    final gone = await refresh(aws);
+    expect((named('web').username, gone.updated, gone.problems.length), ('ubuntu', 0, 0));
+    clouds.forbidden.add('DescribeImages');
+    final refused = await refresh(aws);
+    expect((named('web').username, refused.updated), ('ubuntu', 0));
+    expect(refused.problems.single.kind, CloudProblemKind.imagesUnread);
+    clouds.ec2['eu-west-1']!.clear();
+    await refresh(aws);
+    expect(vault.hosts.single.cloud!.absence, CloudAbsence.gone, reason: 'the machines themselves were read');
+  });
+
+  test('a refresh that read nothing marks nothing', () async {
+    clouds.ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1')];
+    final aws = link(provider: CloudProvider.aws, regions: ['eu-west-1']);
+    await refresh(aws);
+    await refresher.apply(aws.id, const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]));
+    expect(absentHosts(vault, aws), isEmpty);
   });
 
   test('a machine that is gone is marked and never deleted, and is no longer marked when it is back', () async {
@@ -178,10 +229,10 @@ void main() {
   });
 
   test('two devices that refresh apart make the same hosts, and another account makes others', () {
-    expect(hostIdFor(link(), '1'), hostIdFor(link(), '1'));
-    expect(hostIdFor(link(), '1'), isNot(hostIdFor(link(id: 'other'), '1')));
+    expect(hostIdFor('seed', '1'), hostIdFor('seed', '1'));
+    expect(hostIdFor('seed', '1'), isNot(hostIdFor('other seed', '1')));
     final syncId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
-    expect(hostIdFor(link(), '1'), matches(syncId));
+    expect(hostIdFor('seed', '1'), matches(syncId));
   });
 
   test('an account that is linked again takes the hosts it left, and leaves those of another account alone', () async {
@@ -196,7 +247,8 @@ void main() {
     );
     await vault.put(sampleHost('other').copyWith(cloud: () => other));
     await vault.delete('link');
-    final result = await refresh(link(id: 'again'));
+    final again = link(id: 'again', formerSeeds: seedsLeftBehind(vault, CloudProvider.digitalOcean));
+    final result = await refresh(again);
     expect((result.added, vault.hosts.length), (0, 2));
     expect(named('web').cloud!.linkId, 'again');
     expect(vault.entry<HostEntry>('other')!.cloud!.absence, isNull);
@@ -229,24 +281,51 @@ void main() {
     await vault.putAll([
       link(id: 'auto', refreshOnStart: true),
       link(id: 'manual'),
-      link(id: 'recent', refreshOnStart: true).refreshed(clouds.now, const CloudResult()),
+      link(id: 'recent', refreshOnStart: true),
+      CloudRefreshEntry(id: 'last', linkId: 'recent', at: clouds.now, result: const CloudResult()),
     ]);
-    refresher.refreshOnStart();
+    await refresher.refreshOnStart();
     expect(
       [
-        for (final l in vault.cloudLinks)
-          if (refresher.isRunning(l.id)) l.id,
+        for (final id in ['auto', 'manual', 'recent']) vault.lastCloudRefresh(id)?.result.added,
       ],
-      ['auto'],
+      [1, null, 0],
     );
-    while (refresher.isRunning('auto')) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
-    await vault.flush();
-    expect(vault.hosts, hasLength(1));
-    refresher.refreshOnStart();
-    expect(refresher.isRunning('auto'), isFalse);
+    final asked = clouds.requests.length;
+    await refresher.refreshOnStart();
+    expect(clouds.requests, hasLength(asked));
   });
+
+  test(
+    'at the start the vault is synced first, and without it nothing refreshes; the button refreshes anyway',
+    () async {
+      clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+      await vault.put(link(refreshOnStart: true));
+      refresher.pullFirst = () async => false;
+      await refresher.refreshOnStart();
+      expect(clouds.requests, isEmpty);
+      expect((await refresher.refresh(link()))!.added, 1);
+
+      final other = CloudRefresher(
+        vault,
+        connect: clouds.connect,
+        clock: () => clouds.now.add(const Duration(days: 1)),
+      );
+      final newToken = clouds.token;
+      await vault.put(CloudLinkEntry.fromJson('link', {...link(refreshOnStart: true).dataJson(), 'credentials': {}})!);
+      other.pullFirst = () async {
+        await vault.put(
+          CloudLinkEntry.fromJson('link', {
+            ...link(refreshOnStart: true).dataJson(),
+            'credentials': {'token': newToken},
+          })!,
+        );
+        return true;
+      };
+      await other.refreshOnStart();
+      expect(vault.lastCloudRefresh('link')!.result.problems, isEmpty, reason: 'it used the link as it came');
+    },
+  );
 
   test('locking the vault, or cancelling, stops a refresh and changes nothing', () async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));

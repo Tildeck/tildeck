@@ -145,7 +145,7 @@ class _HostsPageState extends State<HostsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    CloudRefresher.of(vault).refreshOnStart();
+    CloudRefresher.of(vault).refreshOnStart().ignore();
     if (widget.desktop && unfinishedHost(vault) != null) {
       _panel = _Panel(host: vault.entry<HostEntry>(unfinishedHost(vault)!.id));
     }

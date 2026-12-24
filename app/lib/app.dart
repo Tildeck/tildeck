@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'cloud/cloud_refresher.dart';
 import 'l10n/app_localizations.dart';
 import 'platform/biometric.dart';
 import 'platform/window_security.dart';
@@ -116,6 +117,10 @@ class _TildeckAppState extends State<TildeckApp> {
   void initState() {
     super.initState();
     _engine; // Syncs from the first unlock on.
+    CloudRefresher.of(_vault).pullFirst = () async {
+      await _engine.sync();
+      return _engine.problem == null;
+    };
     if (_vault.status == VaultStatus.loading) _vault.load();
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);

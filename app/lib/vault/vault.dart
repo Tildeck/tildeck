@@ -463,6 +463,9 @@ class Vault extends ChangeNotifier {
   List<CloudLinkEntry> get cloudLinks =>
       _of<CloudLinkEntry>().toList()..sort((a, b) => a.provider.title.compareTo(b.provider.title));
 
+  CloudRefreshEntry? lastCloudRefresh(String linkId) =>
+      _of<CloudRefreshEntry>().where((refresh) => refresh.linkId == linkId).firstOrNull;
+
   bool isDeleted(String id) => _records[id]?.deleted ?? false;
 
   List<WorkspaceEntry> get workspaces =>
@@ -475,25 +478,37 @@ class Vault extends ChangeNotifier {
   /// Adds or replaces an entry as a change for the server.
   Future<void> put(VaultEntry entry) => putAll([entry]);
 
-  Future<void> putAll(Iterable<VaultEntry> entries, {Iterable<String> deleting = const []}) async {
-    entries.forEach(_stage);
+  Future<void> putAll(
+    Iterable<VaultEntry> entries, {
+    Iterable<String> deleting = const [],
+    Iterable<VaultEntry> refreshed = const [],
+  }) async {
+    for (final entry in entries) {
+      _stage(entry, editedAt: _now);
+    }
+    for (final entry in refreshed) {
+      _stage(entry, editedAt: _lastEditOf(entry.id));
+    }
     deleting.forEach(_stageDeletion);
     notifyListeners();
     await _save();
   }
 
-  void _stage(VaultEntry entry) {
+  String get _now => _clock().toUtc().toIso8601String();
+
+  static const _neverEdited = '1970-01-01T00:00:00.000Z';
+
+  String _lastEditOf(String id) => switch (_records[id]) {
+    null => _neverEdited,
+    StoredRecord(deleted: true) => _now,
+    final record => _decrypt(record)?['modified_at'] as String? ?? _neverEdited,
+  };
+
+  void _stage(VaultEntry entry, {required String editedAt}) {
     final key = _requireUnlocked();
     final version = _nextVersion(_records[entry.id]);
     final plain = Uint8List.fromList(
-      utf8.encode(
-        jsonEncode({
-          'v': 1,
-          'type': entry.type,
-          'modified_at': _clock().toUtc().toIso8601String(),
-          'data': entry.dataJson(),
-        }),
-      ),
+      utf8.encode(jsonEncode({'v': 1, 'type': entry.type, 'modified_at': editedAt, 'data': entry.dataJson()})),
     );
     final sealed = crypto.encryptRecord(key, _vaultId!, entry.id, version, plain);
     plain.fillRange(0, plain.length, 0);

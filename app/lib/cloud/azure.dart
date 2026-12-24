@@ -83,17 +83,18 @@ Future<String> _token(CloudClient client, Map<String, String> credentials) async
 
 Future<List<_Json>> _all(CloudClient client, String token, Uri first) async {
   final found = <_Json>[];
-  Uri? next = first;
-  for (var page = 0; next != null && page < mostPages; page++) {
+  var next = first;
+  for (var page = 1; ; page++) {
+    failWhenEndless(page);
     if (next.host != _management) throw const CloudFailure(CloudProblemKind.unexpected, code: 'nextLink');
     final answer = await client.send('GET', next, headers: {'authorization': 'Bearer $token'});
     if (!answer.ok) throw failureOf(answer.status, _errorCode(answer));
     final json = answer.json;
     found.addAll((json['value'] as List? ?? const []).cast<_Json>());
     final link = json['nextLink'] as String? ?? '';
-    next = link.isEmpty ? null : Uri.tryParse(link);
+    if (link.isEmpty) return found;
+    next = Uri.tryParse(link) ?? (throw const CloudFailure(CloudProblemKind.unexpected, code: 'nextLink'));
   }
-  return found;
 }
 
 String _errorCode(CloudAnswer answer) {

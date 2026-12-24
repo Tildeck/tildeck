@@ -12,9 +12,13 @@ import 'test_secrets.dart';
 
 extension on WidgetTester {
   Future<void> wait() async {
-    for (var i = 0; i < 60; i++) {
-      await runAsync(() => Future<void>.delayed(const Duration(milliseconds: 4)));
-      await pump(const Duration(milliseconds: 20));
+    const savesInARow = 4;
+    for (var save = 0; save < savesInARow; save++) {
+      for (var i = 0; i < 15; i++) {
+        await runAsync(() => Future<void>.delayed(const Duration(milliseconds: 4)));
+        await pump(const Duration(milliseconds: 20));
+      }
+      await saved();
     }
   }
 
@@ -45,15 +49,12 @@ void main() {
     await tester.tapAndWait('cloudProvider-$provider');
   }
 
-  CloudLinkEntry linked({CloudResult? result, bool withStopped = true}) => CloudLinkEntry(
+  CloudLinkEntry linked() => CloudLinkEntry(
     id: 'link',
     provider: CloudProvider.digitalOcean,
     groupId: 'group',
     hostIdSeed: 'seed',
     credentials: {'token': clouds.token},
-    withStopped: withStopped,
-    refreshedAt: result == null ? null : clouds.now,
-    result: result,
   );
 
   const group = GroupEntry(id: 'group', name: 'Cloud');
@@ -87,7 +88,7 @@ void main() {
     expect(find.textContaining('The provider refused the key'), findsOneWidget);
     expect(vault.cloudLinks, isEmpty);
     await tester.tapAndWait('cloudSaveOnly');
-    expect(vault.cloudLinks.single.refreshedAt, isNull);
+    expect(vault.lastCloudRefresh(vault.cloudLinks.single.id), isNull);
     expect(find.textContaining('Not refreshed yet', findRichText: true), findsOneWidget);
   });
 
@@ -226,10 +227,41 @@ void main() {
     expect(vault.cloudLinks, hasLength(1));
   });
 
+  testWidgets('an account that is linked again takes its hosts, and leaves what the user deleted or kept', (
+    tester,
+  ) async {
+    clouds.droplets.addAll([
+      for (final (i, name) in ['web', 'db', 'old', 'spare'].indexed) droplet(i + 1, name, publicIp: '203.0.113.$i'),
+    ]);
+    final vault = await open(tester, [group, linked()]);
+    HostEntry named(String name) => vault.hosts.singleWhere((h) => h.name == name);
+    await tester.tapAndWait('cloudRefresh-link');
+    await tester.runAsync(() => vault.delete(named('old').id));
+    await tester.tapAndWait('cloudSettings-link');
+    await tester.tapAndWait('cloudUnlink');
+    await openProvider(tester, 'digitalOcean');
+    await tester.type('cloud-token', clouds.token);
+    await tester.tapAndWait('cloudSave');
+    expect(vault.hosts.map((h) => h.name), ['db', 'spare', 'web']);
+    final again = vault.cloudLinks.single.id;
+    expect(vault.hosts.map((h) => h.cloud!.linkId).toSet(), {again});
+
+    await tester.runAsync(() async {
+      await vault.delete(named('web').id);
+      await vault.put(named('db').copyWith(cloud: () => null));
+      await CloudRefresher.of(vault).refresh(vault.cloudLinks.single);
+    });
+    expect(vault.hosts.map((h) => h.name), ['db', 'spare']);
+  });
+
   testWidgets('a problem of the last refresh is shown on the group', (tester) async {
     await open(tester, [
       group,
-      linked(
+      linked(),
+      CloudRefreshEntry(
+        id: 'last',
+        linkId: 'link',
+        at: clouds.now,
         result: const CloudResult(
           withoutAddress: 2,
           problems: [CloudProblem(CloudProblemKind.regionOff, scope: 'EC2 il-central-1', code: 'AuthFailure')],

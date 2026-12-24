@@ -67,7 +67,8 @@ bool looksLikeAwsRegion(String text) => RegExp(r'^[a-z]{2}(-[a-z]+)+-\d$').hasMa
 
 String awsScope(AwsService service, String region) => '${service.title} $region';
 
-typedef _AwsReader = Future<List<CloudMachine>> Function(CloudClient client, AwsKey key, String region);
+typedef _AwsReader = Future<_AwsMachines> Function(CloudClient client, AwsKey key, String region);
+typedef _AwsMachines = ({List<CloudMachine> machines, CloudFailure? withoutImages});
 
 Future<CloudListing> listAws(CloudClient client, CloudLinkEntry link) async {
   final key = AwsKey(
@@ -91,10 +92,16 @@ Future<CloudListing> listAws(CloudClient client, CloudLinkEntry link) async {
   final problems = <CloudProblem>[];
   Future<void> readScope(String scope, String region, _AwsReader reader) async {
     try {
-      machines.addAll(await reader(client, key, region));
+      final found = await reader(client, key, region);
+      machines.addAll(found.machines);
       read.add(scope);
+      if (found.withoutImages case final failure?) {
+        problems.add(CloudProblem(CloudProblemKind.imagesUnread, scope: scope, code: failure.code));
+      }
     } on CloudFailure catch (failure) {
       problems.add(failure.at(scope));
+    } on TypeError {
+      problems.add(CloudProblem(CloudProblemKind.unexpected, scope: scope));
     }
   }
 
@@ -138,6 +145,8 @@ CloudFailure _failure(int status, String code) => CloudFailure(switch (code) {
   _ => failureOf(status, code).kind,
 }, code: code.isEmpty ? 'HTTP $status' : code);
 
+const _signatureFailures = {CloudProblemKind.wrongKey, CloudProblemKind.expired};
+
 Future<CloudAnswer> _call(
   CloudClient client,
   AwsKey key, {
@@ -150,7 +159,8 @@ Future<CloudAnswer> _call(
   final suffix = region.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
   final url = Uri.https('$service.$region.$suffix', '/');
   const tries = 3;
-  for (var attempt = 1; ; attempt++) {
+  for (var attempt = 1; ;) {
+    final signedAt = client.now;
     final answer = await client.send(
       'POST',
       url,
@@ -159,7 +169,7 @@ Future<CloudAnswer> _call(
         key: key,
         region: region,
         service: service,
-        at: client.now(),
+        at: signedAt,
         method: 'POST',
         url: url,
         headers: headers,
@@ -168,8 +178,12 @@ Future<CloudAnswer> _call(
     );
     if (answer.ok) return answer;
     final failure = _failure(answer.status, errorCode(answer));
+    if (_signatureFailures.contains(failure.kind) &&
+        client.correctClock(signedAt: signedAt, serverTime: answer.sentAt)) {
+      continue;
+    }
     if (failure.kind != CloudProblemKind.limit || attempt == tries) throw failure;
-    await client.untilCancelled(Future<void>.delayed(client.waitAfterLimit * attempt));
+    await client.untilCancelled(Future<void>.delayed(client.waitAfterLimit * attempt++));
   }
 }
 
@@ -204,10 +218,11 @@ extension on XmlElement {
       child(name)?.childElements.where((e) => e.localName == 'item') ?? const [];
 }
 
-Future<List<CloudMachine>> _ec2(CloudClient client, AwsKey key, String region, {required bool withImages}) async {
+Future<_AwsMachines> _ec2(CloudClient client, AwsKey key, String region, {required bool withImages}) async {
   final instances = <XmlElement>[];
   var next = '';
-  for (var page = 0; page < mostPages; page++) {
+  for (var page = 1; ; page++) {
+    failWhenEndless(page);
     final answer = await _callEc2(client, key, region, {
       'Action': 'DescribeInstances',
       'MaxResults': '1000',
@@ -223,30 +238,32 @@ Future<List<CloudMachine>> _ec2(CloudClient client, AwsKey key, String region, {
     for (final i in instances)
       if (!const {'terminated', 'shutting-down'}.contains(i.child('instanceState')?.textOf('name'))) i,
   ];
-  final images = withImages
-      ? await _imageNames(client, key, region, {for (final i in existing) i.textOf('imageId')})
-      : const <String, String>{};
-  return [for (final i in existing) _ec2Machine(i, region, images)];
+  var images = const <String, String>{};
+  CloudFailure? withoutImages;
+  if (withImages) {
+    try {
+      images = await _imageNames(client, key, region, {for (final i in existing) i.textOf('imageId')});
+    } on CloudFailure catch (failure) {
+      withoutImages = failure;
+    }
+  }
+  return (machines: [for (final i in existing) _ec2Machine(i, region, images)], withoutImages: withoutImages);
 }
 
 Future<Map<String, String>> _imageNames(CloudClient client, AwsKey key, String region, Set<String> ids) async {
   const together = 100;
   final names = <String, String>{};
   final wanted = ids.where((id) => id.isNotEmpty).toList();
-  try {
-    for (var from = 0; from < wanted.length; from += together) {
-      final answer = await _callEc2(client, key, region, {
-        'Action': 'DescribeImages',
-        'IncludeDeprecated': 'true',
-        'Filter.1.Name': 'image-id',
-        for (final (n, id) in wanted.skip(from).take(together).indexed) 'Filter.1.Value.${n + 1}': id,
-      });
-      for (final image in answer.itemsOf('imagesSet')) {
-        names[image.textOf('imageId')] = image.textOf('name');
-      }
+  for (var from = 0; from < wanted.length; from += together) {
+    final answer = await _callEc2(client, key, region, {
+      'Action': 'DescribeImages',
+      'IncludeDeprecated': 'true',
+      'Filter.1.Name': 'image-id',
+      for (final (n, id) in wanted.skip(from).take(together).indexed) 'Filter.1.Value.${n + 1}': id,
+    });
+    for (final image in answer.itemsOf('imagesSet')) {
+      names[image.textOf('imageId')] = image.textOf('name');
     }
-  } on CloudFailure {
-    return names;
   }
   return names;
 }
@@ -256,7 +273,8 @@ CloudMachine _ec2Machine(XmlElement instance, String region, Map<String, String>
   final id = instance.textOf('instanceId');
   final name = labels.remove('Name')?.trim() ?? '';
   final platform = instance.textOf('platformDetails');
-  final byName = guessEc2Image(images[instance.textOf('imageId')] ?? '');
+  final imageName = images[instance.textOf('imageId')];
+  final byName = guessEc2Image(imageName ?? '');
   final image = byName.username.isEmpty && platform != 'Linux/UNIX' ? guessEc2Image(platform) : byName;
   final ipv6 = instance.textOf('ipv6Address').isNotEmpty
       ? instance.textOf('ipv6Address')
@@ -279,15 +297,16 @@ CloudMachine _ec2Machine(XmlElement instance, String region, Map<String, String>
       CloudAddress.dnsName: instance.textOf('dnsName'),
     }),
     labels: labelsOf(labels),
-    username: image.username,
+    username: image.username.isEmpty && imageName == null ? null : image.username,
     os: image.os,
   );
 }
 
-Future<List<CloudMachine>> _lightsail(CloudClient client, AwsKey key, String region) async {
+Future<_AwsMachines> _lightsail(CloudClient client, AwsKey key, String region) async {
   final machines = <CloudMachine>[];
   var next = '';
-  for (var page = 0; page < mostPages; page++) {
+  for (var page = 1; ; page++) {
+    failWhenEndless(page);
     final answer = await _call(
       client,
       key,
@@ -304,7 +323,7 @@ Future<List<CloudMachine>> _lightsail(CloudClient client, AwsKey key, String reg
     next = json['nextPageToken'] as String? ?? '';
     if (next.isEmpty) break;
   }
-  return machines;
+  return (machines: machines, withoutImages: null);
 }
 
 String _jsonErrorCode(CloudAnswer answer) {

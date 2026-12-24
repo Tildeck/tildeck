@@ -13,6 +13,7 @@ Future<CloudListing> listDigitalOcean(CloudClient client, CloudLinkEntry link) =
   perPage: 200,
   field: 'droplets',
   hasNext: (answer) => ((answer['links'] as Map?)?['pages'] as Map?)?['next'] != null,
+  total: (answer) => (answer['meta'] as Map?)?['total'],
   errorCode: (answer) => answer['id'] as String?,
   machine: _droplet,
 );
@@ -25,6 +26,7 @@ Future<CloudListing> listHetzner(CloudClient client, CloudLinkEntry link) => _li
   perPage: 50,
   field: 'servers',
   hasNext: (answer) => ((answer['meta'] as Map?)?['pagination'] as Map?)?['next_page'] != null,
+  total: (answer) => ((answer['meta'] as Map?)?['pagination'] as Map?)?['total_entries'],
   errorCode: (answer) => (answer['error'] as Map?)?['code'] as String?,
   machine: _hetznerServer,
 );
@@ -37,12 +39,15 @@ Future<CloudListing> _listed(
   required int perPage,
   required String field,
   required bool Function(_Json answer) hasNext,
+  required Object? Function(_Json answer) total,
   required String? Function(_Json answer) errorCode,
   required CloudMachine? Function(_Json found) machine,
 }) async {
-  final machines = <CloudMachine>[];
-  try {
-    for (var page = 1; page <= mostPages; page++) {
+  Future<({List<_Json> all, bool complete})> readPages() async {
+    final all = <Object?, _Json>{};
+    final totals = <Object?>{};
+    for (var page = 1; ; page++) {
+      failWhenEndless(page);
       final answer = await client.get(
         host,
         path,
@@ -51,15 +56,30 @@ Future<CloudListing> _listed(
       );
       if (!answer.ok) throw failureOf(answer.status, _codeIn(answer, errorCode));
       final json = answer.json;
+      totals.add(total(json));
       for (final found in (json[field] as List).cast<_Json>()) {
-        if (machine(found) case final machine?) machines.add(machine);
+        all[found['id']] = found;
       }
-      if (!hasNext(json)) break;
+      if (hasNext(json)) continue;
+      final stayedTheSame = totals.length == 1 && (totals.single ?? all.length) == all.length;
+      return (all: all.values.toList(), complete: page == 1 || stayedTheSame);
     }
+  }
+
+  try {
+    var found = await readPages();
+    const moreTries = 2;
+    for (var again = 0; !found.complete && again < moreTries; again++) {
+      found = await readPages();
+    }
+    return CloudListing(
+      machines: [for (final one in found.all) ?machine(one)],
+      read: {if (found.complete) ''},
+      problems: [if (!found.complete) const CloudProblem(CloudProblemKind.unexpected, code: 'total')],
+    );
   } on CloudFailure catch (failure) {
     return CloudListing(problems: [failure.at('')]);
   }
-  return CloudListing(machines: machines, read: const {''});
 }
 
 String _codeIn(CloudAnswer answer, String? Function(_Json answer) errorCode) {

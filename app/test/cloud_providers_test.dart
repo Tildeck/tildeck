@@ -145,8 +145,46 @@ void main() {
         ..images['ami-1'] = 'debian-12-amd64'
         ..forbidden.addAll(['lightsail.', 'DescribeImages']);
       final listing = await listAws(clouds.connect(), link(CloudProvider.aws));
-      expect(problems(listing), [(CloudProblemKind.noPermission, 'Lightsail eu-west-1')]);
-      expect(byName(listing)['web']!.username, isEmpty, reason: 'without the image there is no guess');
+      expect(
+        problems(listing),
+        unorderedEquals([
+          (CloudProblemKind.noPermission, 'Lightsail eu-west-1'),
+          (CloudProblemKind.imagesUnread, 'EC2 eu-west-1'),
+        ]),
+      );
+      expect(listing.read, {'EC2 eu-west-1'});
+      expect(byName(listing)['web']!.username, isNull, reason: 'without the image there is no guess');
+    });
+
+    test('an answer that makes no sense in one service leaves the other as it was read', () async {
+      clouds
+        ..ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web')]
+        ..lightsail['eu-west-1'] = [
+          {'arn': null, 'name': 'odd'},
+        ];
+      final listing = await listAws(clouds.connect(), link(CloudProvider.aws));
+      expect(problems(listing), [(CloudProblemKind.unexpected, 'Lightsail eu-west-1')]);
+      expect((listing.read.single, listing.machines.single.name), ('EC2 eu-west-1', 'web'));
+    });
+
+    test('a device whose clock is wrong signs with the time of AWS', () async {
+      for (final ahead in [const Duration(hours: 3), const Duration(hours: -3)]) {
+        clouds
+          ..deviceClockAhead = ahead
+          ..ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web')];
+        final listing = await listAws(clouds.connect(), link(CloudProvider.aws));
+        expect(problems(listing), isEmpty);
+        expect(listing.machines.single.name, 'web');
+      }
+    });
+
+    test('an account that never stops sending pages counts as unread', () async {
+      clouds
+        ..pageSize = 1
+        ..ec2['eu-west-1'] = [for (var i = 0; i < 201; i++) ec2Instance('i-$i')];
+      final listing = await listAws(clouds.connect(), link(CloudProvider.aws, services: {AwsService.ec2}));
+      expect(problems(listing), [(CloudProblemKind.unexpected, 'EC2 eu-west-1')]);
+      expect(listing.read, isEmpty);
     });
 
     test('a request that hit the rate limit is tried again, then reported', () async {
@@ -180,6 +218,31 @@ void main() {
     expect(machines['web']!.labels, [(key: 'web', value: ''), (key: 'env', value: 'prod')]);
     expect((machines['web']!.username, machines['web']!.region, machines['web']!.os), ('root', 'fra1', HostOs.ubuntu));
     expect(machines['db']!.running, isFalse);
+  });
+
+  test('a machine deleted between two pages hides no other one', () async {
+    clouds
+      ..pageSize = 2
+      ..droplets.addAll([for (var i = 1; i <= 5; i++) droplet(i, 'm$i')])
+      ..afterAnswer = () {
+        clouds
+          ..afterAnswer = null
+          ..droplets.removeAt(0);
+      };
+    final listing = await listDigitalOcean(clouds.connect(), link(CloudProvider.digitalOcean));
+    expect(byName(listing).keys, ['m2', 'm3', 'm4', 'm5']);
+    expect(listing.read, {''});
+  });
+
+  test('a list that keeps changing is used, but nothing is called gone because of it', () async {
+    var id = 10;
+    clouds
+      ..pageSize = 2
+      ..droplets.addAll([for (var i = 1; i <= 5; i++) droplet(i, 'm$i')])
+      ..afterAnswer = () => clouds.droplets.add(droplet(id++, 'm$id'));
+    final listing = await listDigitalOcean(clouds.connect(), link(CloudProvider.digitalOcean));
+    expect(listing.machines, isNotEmpty);
+    expect((listing.read.length, listing.problems.single.kind), (0, CloudProblemKind.unexpected));
   });
 
   test('Hetzner Cloud: the first address of the IPv6 network, the reverse DNS name, and labels', () async {

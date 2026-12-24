@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
 
 import 'package:http/http.dart' as http;
 
@@ -7,10 +8,11 @@ import '../vault/models.dart';
 import 'cloud_machine.dart';
 
 class CloudAnswer {
-  const CloudAnswer(this.status, this.body);
+  const CloudAnswer(this.status, this.body, {this.sentAt});
 
   final int status;
   final String body;
+  final DateTime? sentAt;
 
   bool get ok => status == 200;
 
@@ -33,12 +35,13 @@ class CloudClient {
     this.timeout = const Duration(seconds: 30),
     this.waitAfterLimit = const Duration(seconds: 2),
     DateTime Function()? clock,
-  }) : now = clock ?? DateTime.now;
+  }) : _deviceClock = clock ?? DateTime.now;
 
   final http.Client _http;
   final Duration timeout;
   final Duration waitAfterLimit;
-  final DateTime Function() now;
+  final DateTime Function() _deviceClock;
+  var _clockCorrection = Duration.zero;
   final _cancelled = Completer<void>();
 
   bool get isCancelled => _cancelled.isCompleted;
@@ -50,6 +53,15 @@ class CloudClient {
   }
 
   void close() => _http.close();
+
+  DateTime get now => _deviceClock().add(_clockCorrection);
+
+  bool correctClock({required DateTime signedAt, required DateTime? serverTime}) {
+    const tolerated = Duration(minutes: 1);
+    if (serverTime == null || serverTime.difference(signedAt).abs() <= tolerated) return false;
+    _clockCorrection = serverTime.difference(_deviceClock());
+    return true;
+  }
 
   Future<T> untilCancelled<T>(Future<T> work) {
     if (isCancelled) {
@@ -72,7 +84,13 @@ class CloudClient {
       return await untilCancelled(
         _http
             .send(request)
-            .then((answer) async => CloudAnswer(answer.statusCode, utf8.decode(await answer.stream.toBytes())))
+            .then(
+              (answer) async => CloudAnswer(
+                answer.statusCode,
+                utf8.decode(await answer.stream.toBytes()),
+                sentAt: _timeIn(answer.headers['date']),
+              ),
+            )
             .timeout(timeout),
       );
     } on TimeoutException {
@@ -88,6 +106,15 @@ class CloudClient {
   }
 }
 
+DateTime? _timeIn(String? header) {
+  if (header == null) return null;
+  try {
+    return HttpDate.parse(header);
+  } on HttpException {
+    return null;
+  }
+}
+
 CloudFailure failureOf(int status, String code) => CloudFailure(switch (status) {
   401 => CloudProblemKind.wrongKey,
   403 => CloudProblemKind.noPermission,
@@ -95,4 +122,7 @@ CloudFailure failureOf(int status, String code) => CloudFailure(switch (status) 
   _ => CloudProblemKind.unexpected,
 }, code: code.isEmpty ? 'HTTP $status' : code);
 
-const mostPages = 200;
+void failWhenEndless(int page) {
+  const mostPages = 200;
+  if (page > mostPages) throw const CloudFailure(CloudProblemKind.unexpected, code: '> $mostPages pages');
+}

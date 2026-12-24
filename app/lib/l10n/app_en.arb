@@ -1236,6 +1236,7 @@
   "importAnsibleVault": "This value is encrypted with Ansible Vault and was not read. Set it in the host.",
   "importAnsibleTemplate": "This value is an expression that only Ansible can work out. Set it in the host.",
   "importAnsibleConnection": "Ansible does not reach it over SSH, so it was left out.",
+  "importAnsibleRange": "This range is not valid, or brings the file over 5,000 hosts, so it was left out. Fix it, or split the inventory and import it in parts.",
   "importMoveTitle": "Moving from Termius",
   "importMoveBody": "Termius does not export hosts. Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here. Hosts you also have in an SSH configuration come from that file instead. Private keys can be chosen here too, one file at a time.",
   "importTemplate": "Save a CSV template",
@@ -1434,6 +1435,7 @@
   "cloudProblemExpired": "The key expired, or this device's clock is wrong. Enter a new key, or fix the clock.",
   "cloudProblemNoConnection": "The provider could not be reached. Check the internet connection and refresh again.",
   "cloudProblemSlow": "The provider did not answer in time. Refresh again.",
+  "cloudProblemImagesUnread": "The images could not be read, so usernames could not be worked out from them. Check that the key has every permission that the link settings show, and refresh again.",
   "cloudProblemUnexpected": "The provider sent an answer Tildeck does not understand. Refresh again later.",
   "cloudProblemsMore": "{count, plural, =1{1 more} other{{count} more}}",
   "@cloudProblemsMore": {

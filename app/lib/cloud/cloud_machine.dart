@@ -1,21 +1,32 @@
 import '../ssh/host_os.dart';
 import '../vault/models.dart';
+import '../vault/outside_text.dart';
 
 typedef CloudLabel = ({String key, String value});
 
 class CloudMachine {
-  const CloudMachine({
+  CloudMachine({
     required this.id,
-    required this.name,
+    required String name,
     this.scope = '',
-    this.region = '',
-    this.size = '',
+    String region = '',
+    String size = '',
     this.running = true,
-    this.addresses = const {},
-    this.labels = const [],
-    this.username = '',
+    Map<CloudAddress, String> addresses = const {},
+    List<CloudLabel> labels = const [],
+    String? username,
     this.os,
-  });
+  }) : name = _firstFilled(withoutControls(name), id),
+       region = withoutControls(region),
+       size = withoutControls(size),
+       addresses = addresses.map((kind, address) => MapEntry(kind, withoutControls(address))),
+       labels = [
+         for (final (:key, :value) in labels)
+           if (withoutControls(key) case final key when key.isNotEmpty) (key: key, value: withoutControls(value)),
+       ],
+       username = username == null ? null : withoutControls(username);
+
+  static String _firstFilled(String name, String id) => name.isEmpty ? id : name;
 
   final String id;
   final String name;
@@ -25,7 +36,7 @@ class CloudMachine {
   final bool running;
   final Map<CloudAddress, String> addresses;
   final List<CloudLabel> labels;
-  final String username;
+  final String? username;
   final HostOs? os;
 }
 

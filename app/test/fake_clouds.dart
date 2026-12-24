@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -21,6 +22,7 @@ class FakeClouds extends http.BaseClient {
   static const subscription = '33333333-2222-4333-8444-555555555555';
 
   final now = DateTime.utc(2026, 12, 24, 10);
+  var deviceClockAhead = Duration.zero;
 
   Map<String, String> get awsCredentials => {
     'access_key_id': awsKey.id,
@@ -50,11 +52,12 @@ class FakeClouds extends http.BaseClient {
   var pageSize = 1000;
   var limitedAnswers = 0;
   Completer<void>? answersWhen;
+  void Function()? afterAnswer;
 
   final requests = <http.Request>[];
 
   CloudClient connect({Duration timeout = const Duration(seconds: 5)}) =>
-      CloudClient(this, timeout: timeout, waitAfterLimit: Duration.zero, clock: () => now);
+      CloudClient(this, timeout: timeout, waitAfterLimit: Duration.zero, clock: () => now.add(deviceClockAhead));
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -62,7 +65,13 @@ class FakeClouds extends http.BaseClient {
     requests.add(sent);
     await answersWhen?.future;
     final (status, body) = _answer(sent);
-    return http.StreamedResponse(Stream.value(utf8.encode(body)), status, request: request);
+    afterAnswer?.call();
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(body)),
+      status,
+      request: request,
+      headers: {'date': HttpDate.format(now)},
+    );
   }
 
   (int, String) _answer(http.Request request) {
@@ -85,6 +94,7 @@ class FakeClouds extends http.BaseClient {
         'droplets',
         droplets,
         (page, more) => {
+          'meta': {'total': droplets.length},
           'links': {
             'pages': {if (more) 'next': 'https://api.digitalocean.com/v2/droplets?page=${page + 1}'},
           },
@@ -96,7 +106,7 @@ class FakeClouds extends http.BaseClient {
         servers,
         (page, more) => {
           'meta': {
-            'pagination': {'page': page, 'next_page': more ? page + 1 : null},
+            'pagination': {'page': page, 'next_page': more ? page + 1 : null, 'total_entries': servers.length},
           },
         },
       ),
