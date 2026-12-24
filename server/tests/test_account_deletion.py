@@ -80,9 +80,10 @@ async def test_signing_in_offers_a_restore_and_restores_nothing_alone(client, ma
 
     restored = await restore(client, keys, keys.device, token)
     assert restored.status_code == 200 and restored.json()["status"] == "active"
-    fresh = restored.json()["signed_in"]["device_token"]
-    assert (await client.get("/api/sync/records", headers=bearer(fresh))).status_code == 200
-    assert (await client.get("/api/sync/records", headers=bearer(phone_token))).status_code == 200
+    kept = restored.json()["signed_in"]["device_token"] == token
+    assert kept, "a device that never gets this answer is still signed in"
+    for held in (token, phone_token):
+        assert (await client.get("/api/sync/records", headers=bearer(held))).status_code == 200
     assert any("was restored" in m.subject for m in mail.sent)
 
 
