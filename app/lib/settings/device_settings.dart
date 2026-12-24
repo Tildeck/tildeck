@@ -30,6 +30,7 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.checkUpdates,
   });
 
   /// Null follows the device language.
@@ -47,6 +48,8 @@ class DeviceSettings {
   /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
 
+  final bool? checkUpdates;
+
   DeviceSettings copyWith({
     Locale? Function()? locale,
     ThemeMode? themeMode,
@@ -54,6 +57,7 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    bool? checkUpdates,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -61,6 +65,7 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    checkUpdates: checkUpdates ?? this.checkUpdates,
   );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +75,7 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'check_updates': ?checkUpdates,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -84,6 +90,7 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
     );
   }
 
@@ -95,10 +102,12 @@ class DeviceSettings {
       other.palette == palette &&
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
-      other.sessionLogs == sessionLogs;
+      other.sessionLogs == sessionLogs &&
+      other.checkUpdates == checkUpdates;
 
   @override
-  int get hashCode => Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs);
+  int get hashCode =>
+      Object.hash(locale, themeMode, palette, backgroundLock, blockScreenshots, sessionLogs, checkUpdates);
 }
 
 /// This device's settings, loaded once and written on every change.
