@@ -46,6 +46,8 @@ class ConnectionLog extends ChangeNotifier {
 
   List<LogEntry> get entries => List.unmodifiable(_entries);
 
+  bool get interactive => has(LogStep.hostKeyAsked) || has(LogStep.tryQuestions);
+
   bool has(LogStep step) => _entries.any((e) => e.step == step);
 
   void add(String server, LogStep step, [String detail = '']) =>

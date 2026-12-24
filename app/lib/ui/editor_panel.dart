@@ -56,11 +56,15 @@ mixin EditorPanel<W extends StatefulWidget> on State<W> {
 
   void showEditorFirst(String id, EditorBuilder editor) => _editor = _OpenEditor(id, editor);
 
-  void reopenUnfinished<E extends VaultEntry>(Vault vault, EditorBuilder Function(String id) editorOf) {
+  void reopenUnfinished<E extends VaultEntry>(
+    Vault vault,
+    EditorBuilder Function(String id) editorOf, {
+    Future<void> Function(String id, EditorBuilder editor)? open,
+  }) {
     final id = vault.unfinished<E>().firstOrNull?.draft.id;
     if (id == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) openEditor(id, editorOf(id));
+      if (mounted) (open ?? openEditor)(id, editorOf(id));
     });
   }
 

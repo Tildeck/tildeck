@@ -6,8 +6,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/port_forwarding.dart';
+import 'package:tildeck/ssh/shared_connection.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/vault/models.dart' show PortForwardEntry;
 
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
@@ -106,6 +110,50 @@ void main() {
               .having((e) => e.via, 'via', isNull),
         ),
       );
+    });
+
+    group('after signing in to a jump host', () {
+      Future<bool> triesUnreachableAgain({ConnectionLog? log, bool askUser = true}) async {
+        try {
+          await connector.connect(
+            inside(jump: direct(), targetPort: 1),
+            promptHostKey: trust,
+            log: log,
+            askUser: askUser,
+          );
+        } on ConnectException catch (e) {
+          expect((e.problem, e.via), (ConnectProblem.unreachable, null));
+          return e.repeatable;
+        }
+        fail('it connected');
+      }
+
+      test('a target that is not reachable is tried again only when nobody was asked and no question came', () async {
+        expect(await triesUnreachableAgain(), isFalse, reason: 'its new key was shown to the user');
+        expect(prompted, hasLength(1));
+        for (final askUser in [true, false]) {
+          expect(await triesUnreachableAgain(askUser: askUser), isTrue);
+        }
+        expect(prompted, hasLength(1));
+        final questions = ConnectionLog()..add(direct().label, LogStep.tryQuestions);
+        expect(await triesUnreachableAgain(log: questions), isFalse);
+      });
+
+      test('files or a rule whose connection is lost are tried again only when nobody was asked', () async {
+        const rule = PortForwardEntry(id: 'r', name: 'r', hostId: 'h', bindPort: 0, destHost: 'x', destPort: 1);
+        for (final asked in [true, false]) {
+          final client = await connector.connect(inside(jump: direct()), promptHostKey: trust);
+          expect(prompted, hasLength(2));
+          await client.close();
+          final lost = throwsA(
+            isA<ConnectException>()
+                .having((e) => e.problem, 'problem', ConnectProblem.disconnected)
+                .having((e) => e.repeatable, 'repeatable', !asked),
+          );
+          await expectLater(openSftpOn(client), lost);
+          await expectLater(startForward(rule, client), lost);
+        }
+      });
     });
   });
 }

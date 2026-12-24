@@ -66,8 +66,7 @@ Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) asyn
     };
     return ActiveForward(rule, client, forward);
   } catch (e) {
-    if (client.isClosed) throw const ConnectException(ConnectProblem.disconnected);
-    client.close();
+    if (client.isClosed) throw lostConnection(client);
     throw ForwardException(switch (e) {
       SocketException() => _bindProblem(e, rule.bindPort),
       SSHForwardError() => ForwardProblem.refusedByServer,
@@ -86,6 +85,7 @@ class _Run {
 
   bool keepTrying;
 
+  SSHClient? client;
   ActiveForward? active;
   late final Reconnection reconnection;
 }
@@ -102,6 +102,7 @@ class ForwardManager extends ChangeNotifier {
   int get running => _runs.length;
   Iterable<String> get runningIds => _runs.keys;
   bool get working => _runs.values.any((run) => run.active != null);
+  PortForwardEntry? runningRule(String id) => _runs[id]?.rule;
   ActiveForward? active(String id) => _runs[id]?.active;
 
   int? retryIn(String id) => _runs[id]?.reconnection.waiting;
@@ -131,8 +132,10 @@ class ForwardManager extends ChangeNotifier {
 
   Future<void> _open(_Run run, {required bool attended}) async {
     try {
-      final client = await run.connect(attended: attended);
+      final signedIn = run.client;
+      final client = signedIn == null || signedIn.isClosed ? await run.connect(attended: attended) : signedIn;
       if (!_current(run)) return client.close();
+      run.client = client;
       final active = await startForward(run.rule, client);
       if (!_current(run)) return await active.stop();
       run
@@ -168,9 +171,11 @@ class ForwardManager extends ChangeNotifier {
     final heldByDroppedConnection = reconnection.attempt > 0 && problem == ForwardProblem.refusedByServer;
     reconnection.lost(
       heldByDroppedConnection ? ConnectProblem.disconnected : cause?.problem,
-      duringSignIn: cause?.duringSignIn ?? false,
+      repeatable: cause?.repeatable ?? true,
     );
-    if (reconnection.waiting == null) _runs.remove(run.rule.id);
+    if (reconnection.waiting != null) return;
+    _runs.remove(run.rule.id);
+    run.client?.close();
   }
 
   Future<void> stop(String id) async {
@@ -179,6 +184,7 @@ class ForwardManager extends ChangeNotifier {
     run?.reconnection.stop();
     _changed();
     await run?.active?.stop();
+    run?.client?.close();
   }
 
   Future<void> restart(PortForwardEntry rule, {RuleConnect? connect}) async {

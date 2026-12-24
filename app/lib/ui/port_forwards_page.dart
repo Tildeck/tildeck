@@ -82,6 +82,7 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
       _vault,
       (id) =>
           ({onDone, guard}) => ForwardEditorPage(vault: _vault, id: id, onDone: onDone, guard: guard),
+      open: _openAndApply,
     );
   }
 
@@ -100,17 +101,22 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
     openEditor(id, editor);
   }
 
-  Future<void> _edit(PortForwardEntry rule) async {
-    final app = Navigator.of(context).context;
+  void _edit(PortForwardEntry rule) {
     final (id, editor) = forwardEditor(_vault, rule: rule);
+    _openAndApply(id, editor);
+  }
+
+  Future<void> _openAndApply(String id, EditorBuilder editor) async {
+    final app = Navigator.of(context).context;
     await openEditor(id, editor);
     await _vault.whenUnlocked();
+    final running = _manager.runningRule(id);
     final saved = _vault.entry<PortForwardEntry>(id);
-    if (saved == null || _worksTheSame(saved, rule)) return;
+    if (running == null || saved == null || _worksTheSame(saved, running)) return;
     final host = _hostOf(saved);
     if (host == null) return _manager.stop(id);
     if (!app.mounted) return;
-    await _manager.restart(saved, connect: saved.hostId == rule.hostId ? null : widget.connect(app, host));
+    await _manager.restart(saved, connect: saved.hostId == running.hostId ? null : widget.connect(app, host));
   }
 
   static bool _worksTheSame(PortForwardEntry a, PortForwardEntry b) =>
