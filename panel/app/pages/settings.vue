@@ -88,7 +88,7 @@ function origin(row: SettingRow): string {
 }
 
 function secretHint(row: SettingRow): string {
-  if (!row.secret || !row.configured) return ''
+  if (!row.secret || !row.configured || row.locked) return ''
   return removing(row) ? t('settings.secretRemoving') : t('settings.secretSet')
 }
 function showsHint(row: SettingRow): boolean {
