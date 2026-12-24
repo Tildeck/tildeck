@@ -276,6 +276,7 @@ void main() {
 
   test('a log that only grew while it was copied is done', () async {
     here.addFile('/me/app.log', 'a' * 3000);
+    server.pieceSize = 333;
     final gate = server.writesWaitFor = Completer();
     server.writesUntilGate = 1;
     final transfer = upload(['/me/app.log']).single;
@@ -288,4 +289,26 @@ void main() {
     expect(transfer.state, TransferState.done);
     expect(server.textOf('/home/deploy/app.log'), startsWith('a' * 3000));
   });
+
+  for (final (what, contents) in [
+    ('a larger file took its place', 'b' * 5000),
+    ('it was also changed in the middle', '${'a' * 1500}b${'a' * 2499}'),
+  ]) {
+    test('a file that grew while it was copied because $what is copied again', () async {
+      here
+        ..addFile('/me/app.db', 'a' * 3000)
+        ..pieceSize = 700;
+      final gate = server.writesWaitFor = Completer();
+      server.writesUntilGate = 1;
+      final transfer = upload(['/me/app.db']).single;
+      while (transfer.done < 700) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      here.addFile('/me/app.db', contents);
+      gate.complete();
+      await transfer.finished;
+      expect(transfer.state, TransferState.done);
+      expect(server.textOf('/home/deploy/app.db') == contents, isTrue);
+    });
+  }
 }
