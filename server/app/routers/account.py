@@ -817,12 +817,10 @@ async def confirm_totp(
     """Turns two-factor sign-in on with a code from the new secret."""
     await limit_attempts(session, request, caller.account.email)
     account = await locked_account(session, caller)
-    if account.totp_pending_encrypted is None:
-        raise ApiError(409, ErrorCode.totp_not_enabled)
-    # A secret pending while another is in use (left by an earlier version)
-    # never replaces it: turning it off comes first.
     if account.totp_secret_encrypted is not None:
         raise ApiError(409, ErrorCode.totp_already_enabled)
+    if account.totp_pending_encrypted is None:
+        raise ApiError(409, ErrorCode.totp_not_enabled)
     secret = crypto.decrypt(account.totp_pending_encrypted)
     step = admins.totp_step(secret, body.code, None)
     if step is None:

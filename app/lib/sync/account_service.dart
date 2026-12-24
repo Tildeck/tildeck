@@ -90,11 +90,9 @@ class PendingDevice {
 }
 
 class OtherVault {
-  OtherVault._(this._service, this.account, this._kdf, this._wrapPw, this._vaultId, this._vaultKey);
+  OtherVault._(this.service, this.account, this._kdf, this._wrapPw, this._vaultId, this._vaultKey);
 
-  AccountService get service => _service;
-
-  final AccountService _service;
+  final AccountService service;
   final SyncAccount account;
   final KdfParams _kdf;
   final Sealed _wrapPw;
@@ -112,12 +110,12 @@ class OtherVault {
   Future<({int added, int already})> _switch({required bool bringEntries}) async {
     final key = _vaultKey;
     if (key == null) throw StateError('abandoned');
-    final everything = await _service.engine.serverFor(account.server).pullAll(account.token);
+    final everything = await service.engine.serverFor(account.server).pullAll(account.token);
     if (_vaultKey == null) throw StateError('abandoned');
     _vaultKey = null;
     _switching = true;
     try {
-      return await _service.vault.switchTo(
+      return await service.vault.switchTo(
         vaultId: _vaultId,
         kdf: _kdf,
         wrapPw: _wrapPw,
@@ -143,7 +141,7 @@ class OtherVault {
     _vaultKey = null;
     key.dispose();
     try {
-      await _service.engine.serverFor(account.server).revoke(account.token, account.deviceId);
+      await service.engine.serverFor(account.server).revoke(account.token, account.deviceId);
     } on SyncFailure {
       return;
     }
@@ -238,7 +236,6 @@ class AccountService {
     var keep = false;
     try {
       if (wasOpen && !vault.isUnlocked) throw StateError('locked while signing in');
-      // A device signing in again keeps its id, so it needs no new approval.
       final held = mine?.server == address ? mine : null;
       var deviceId = mine?.deviceId ?? VaultCrypto.newId();
       Future<SigninOutcome> signin() => server.signin(
@@ -269,7 +266,6 @@ class AccountService {
       try {
         outcome = await ask();
       } on SyncFailure catch (e) {
-        // A removed device comes back as a new one, and waits for approval.
         if (e.code != 'device_revoked' || mine == null) rethrow;
         deviceId = VaultCrypto.newId();
         outcome = await ask();
@@ -283,6 +279,7 @@ class AccountService {
           keep = true;
           return PendingDevice._(this, server, address, email, deviceName, keys, outcome);
         case null:
+          await vault.updateAccount(vault.account!.withEraseAt(null));
           return null;
       }
     } on SyncFailure catch (e) {
@@ -318,13 +315,14 @@ class AccountService {
         final key = vault.crypto.unwrapVaultKey(keys.keyEncryptionKey, signedIn.wrapPw, signedIn.vaultId);
         throw DifferentVault(OtherVault._(this, account, signedIn.kdf, signedIn.wrapPw, signedIn.vaultId, key));
       }
-      // The master password changed on another device: the typed password
-      // opens the account's wrapped key, which replaces this device's.
-      if (!_sameSealed(signedIn.wrapPw, vault.wrapPw)) {
+      final passwordChangedElsewhere = !_sameSealed(signedIn.wrapPw, vault.wrapPw);
+      if (passwordChangedElsewhere) {
         vault.crypto.unwrapVaultKey(keys.keyEncryptionKey, signedIn.wrapPw, signedIn.vaultId).dispose();
-        await vault.replaceWrap(kdf: signedIn.kdf, wrapPw: signedIn.wrapPw);
       }
-      await vault.setAccount(account);
+      await vault.setAccount(
+        account,
+        newWrap: passwordChangedElsewhere ? (kdf: signedIn.kdf, wrapPw: signedIn.wrapPw) : null,
+      );
       if (signedIn.twoFactorSetupRequired) engine.noteTwoFactorRequired(account);
       return;
     }
@@ -342,11 +340,6 @@ class AccountService {
 
   static bool _sameSealed(Sealed a, Sealed b) => listEquals(a.nonce, b.nonce) && listEquals(a.ciphertext, b.ciphertext);
 
-  /// Changes the master password: a new salt and keys, and the same vault
-  /// key wrapped under them. With an account, the server checks the
-  /// current password first and, unless [signOutOtherDevices] is false,
-  /// signs out every other device; they sign in again with the new password.
-  /// Throws [WrongMasterPassword], [TotpRequired], or [SyncFailure].
   Future<void> changePassword({
     required String current,
     required String newPassword,
@@ -548,8 +541,6 @@ class AccountService {
     }
   }
 
-  /// A new secret for the authenticator app. Two-factor sign-in turns on
-  /// only with [confirmTwoFactor].
   Future<TotpSetup> startTwoFactor([SyncAccount? of]) {
     final account = of ?? vault.account!;
     return engine.serverFor(account.server).startTotp(account.token);

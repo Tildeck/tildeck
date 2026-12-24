@@ -968,7 +968,7 @@ class _SignedInViewState extends State<_SignedInView> {
       for (final d in details?.devices ?? const <api.DeviceView>[])
         if (d.status != api.DeviceViewStatusEnum.revoked) d,
     ];
-    final due = twoFactorDueText(t, details);
+    final due = twoFactorDueText(t, engine);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1100,7 +1100,7 @@ class _SignedInViewState extends State<_SignedInView> {
             ],
           ),
         ),
-        if (due != null && !ending && !blocked) ...[
+        if (due != null && !ending) ...[
           const SizedBox(height: 16),
           NoticeBox(key: const ValueKey('twoFactorDue'), icon: Icons.schedule_rounded, color: c.brand, text: due),
           const SizedBox(height: 10),

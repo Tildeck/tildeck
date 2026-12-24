@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
-import '../ssh/local_files.dart';
 import '../sync/sync_server.dart';
 import '../theme.dart';
 import 'account_page.dart';
@@ -11,11 +10,10 @@ import 'two_factor.dart';
 import 'vault_screen.dart';
 
 class DeleteAccountPage extends StatefulWidget {
-  const DeleteAccountPage({super.key, required this.services, required this.days, this.files = const DeviceFiles()});
+  const DeleteAccountPage({super.key, required this.services, required this.days});
 
   final SyncServices services;
   final int days;
-  final LocalFiles files;
 
   @override
   State<DeleteAccountPage> createState() => _DeleteAccountPageState();
@@ -60,19 +58,16 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         ),
       );
     } catch (e) {
-      if (e is SyncFailure && e.code == 'deletion_days_changed') await _readDays();
-      final unanswered = e is SyncFailure && e.unreachable;
-      if (mounted) setState(() => _error = unanswered ? t.deleteUnanswered : accountErrorText(t, e));
+      if (!mounted) return;
+      final failure = e is SyncFailure ? e : null;
+      if (failure?.deletionDays case final days?) {
+        _days = days;
+        _word.clear();
+      }
+      setState(() => _error = failure?.unreachable ?? false ? t.deleteUnanswered : accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _readDays() async {
-    final engine = widget.services.engine;
-    await engine.loadDetails().catchError((_) {}, test: (e) => e is SyncFailure);
-    _days = engine.details?.deletionDays ?? _days;
-    _word.clear();
   }
 
   @override
@@ -101,7 +96,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         const SizedBox(height: 10),
         Divider(color: c.line),
         const SizedBox(height: 18),
-        BackupPanel(vault: widget.services.vault, files: widget.files, saveOnly: true),
+        BackupPanel(vault: widget.services.vault, saveOnly: true),
         Divider(color: c.line),
         const SizedBox(height: 22),
         TextField(

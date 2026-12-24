@@ -315,6 +315,18 @@
       },
       "ErrorBody": {
         "properties": {
+          "deletion_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With deletion_days_changed: days a deleted account can be restored now",
+            "title": "Deletion Days"
+          },
           "erase_at": {
             "anyOf": [
               {

@@ -231,6 +231,25 @@ void main() {
       expect(server.account == null, isFalse);
     });
 
+    test('taken back elsewhere is not announced again without a connection', () async {
+      final (a, _) = await registered();
+      final b = await secondDevice();
+      await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
+      await b.engine.sync();
+      server
+        ..eraseAt = null
+        ..totpRequired = true;
+      expect(await signIn(a, restore: true), isNull);
+      expect(a.vault.account!.eraseAt, isNull);
+      await b.engine.sync();
+      expect(b.vault.account!.eraseAt, isNull);
+      server.offline = true;
+      for (final device in [a, b]) {
+        await device.engine.sync();
+        expect(device.engine.problem, SyncProblem.unreachable);
+      }
+    });
+
     test('taken back after signing out of sync does not sign the device in again', () async {
       final (a, _) = await registered();
       await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
@@ -463,5 +482,15 @@ void main() {
     );
     expect(details.twoFactorDue, isNull);
     expect(details.devices.single.name, 'Office PC');
+  });
+
+  test('account details that a change made stale are forgotten when they cannot be read again', () async {
+    final (a, _) = await registered();
+    await a.engine.loadDetails();
+    server.offline = true;
+    await expectLater(a.engine.loadDetails(), throwsA(isA<SyncFailure>()));
+    expect(a.engine.details, isNotNull);
+    await expectLater(a.engine.reloadDetails(), throwsA(isA<SyncFailure>()));
+    expect(a.engine.details, isNull);
   });
 }

@@ -11,13 +11,14 @@ import '../vault/vault_crypto.dart';
 /// stable error code (server/app/protocol.py); null when there was no
 /// answer or the answer was not a Tildeck error.
 class SyncFailure implements Exception {
-  const SyncFailure(this.status, this.code, {this.eraseAt});
+  const SyncFailure(this.status, this.code, {this.eraseAt, this.deletionDays});
 
   /// 0 when the server was not reached.
   final int status;
   final String? code;
 
   final DateTime? eraseAt;
+  final int? deletionDays;
 
   bool get unreachable => status == 0 || status >= 500;
 
@@ -136,16 +137,17 @@ class SyncServer {
       if (e.innerException != null) throw const SyncFailure(0, null);
       String? code;
       DateTime? eraseAt;
+      int? deletionDays;
       try {
         final body = jsonDecode(e.message ?? '');
         if (body is Map && body['error'] is String) code = body['error'] as String;
         if (body is Map) eraseAt = DateTime.tryParse('${body['erase_at']}');
+        if (body is Map) deletionDays = int.tryParse('${body['deletion_days']}');
       } on FormatException {
         code = null;
       }
-      throw SyncFailure(e.code, code, eraseAt: eraseAt);
+      throw SyncFailure(e.code, code, eraseAt: eraseAt, deletionDays: deletionDays);
     }
-    // Every call here that returns a value has a body on success.
     if (result == null && null is! T) throw const SyncFailure(0, null);
     return result as T;
   }

@@ -205,7 +205,7 @@ async def test_a_code_confirmed_twice_at_once_turns_it_on_once(client, mail, mon
 
     race = await in_order(LOCK_ACCOUNT, {"e": keys.email}, confirm(client, token, code), confirm(client, token, code))
 
-    assert [answer(a) for a in race.answers] == [(204, None), (409, "totp_not_enabled")], race
+    assert [answer(a) for a in race.answers] == [(204, None), (409, "totp_already_enabled")], race
     assert race.queued, race
     assert await entries("totp_enabled") == 1
     assert sum("Two-factor sign-in is on" in m.subject for m in mail.sent) == 1

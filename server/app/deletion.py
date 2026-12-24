@@ -18,7 +18,7 @@ def is_due(account: Account) -> bool:
 async def schedule(session: AsyncSession, mailer: Mailer, account: Account, *, shown_days: int) -> None:
     grace = await settings_store.get_days(session, "account_deletion_days")
     if grace.days < shown_days:
-        raise ApiError(409, ErrorCode.deletion_days_changed)
+        raise ApiError(409, ErrorCode.deletion_days_changed, deletion_days=grace.days)
     if not grace:
         await erase(session, mailer, account, actor=account.email, source="user", tell_owner=True)
         return

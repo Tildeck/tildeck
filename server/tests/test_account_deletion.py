@@ -207,6 +207,7 @@ async def test_without_a_grace_period_the_account_is_erased_at_once(client, mail
     token = await register(client, keys)
     promised = await delete(client, keys, token, deletion_days=7)
     assert answer(promised) == (409, "deletion_days_changed"), "the user was told of a week"
+    assert promised.json()["deletion_days"] == 0
     assert await rows("accounts") == 1
     assert (await client.get("/api/account", headers=bearer(token))).json()["deletion_days"] == 0
     res = await delete(client, keys, token)

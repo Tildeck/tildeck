@@ -62,6 +62,7 @@ class FakeSyncServer {
   String? pendingEmail;
 
   bool totpRequired = false;
+  bool totpPending = false;
   DateTime? totpDue;
 
   bool offline = false;
@@ -234,7 +235,9 @@ class FakeSyncServer {
     if (request.method == 'POST' && path == '/api/account/delete') {
       final refused = _owner(body);
       if (refused != null) return refused;
-      if (deletionDays < (body['deletion_days'] as int)) return _error(409, 'deletion_days_changed');
+      if (deletionDays < (body['deletion_days'] as int)) {
+        return _error(409, 'deletion_days_changed', deletionDays: deletionDays);
+      }
       if (deletionDays == 0) {
         account = null;
         devices.clear();
@@ -252,6 +255,7 @@ class FakeSyncServer {
     }
     if (request.method == 'POST' && path == '/api/account/totp/start') {
       if (totpEnabled) return _error(409, 'totp_already_enabled');
+      totpPending = true;
       return _json({
         'secret': totpSecret,
         'uri': 'otpauth://totp/Tildeck:user%40example.test?secret=$totpSecret&issuer=Tildeck',
@@ -260,10 +264,12 @@ class FakeSyncServer {
     }
     if (request.method == 'POST' && (path == '/api/account/totp/confirm' || path == '/api/account/totp/disable')) {
       final confirming = path.endsWith('confirm');
-      if (confirming == totpEnabled) return _error(409, 'totp_not_enabled');
+      if (confirming && totpEnabled) return _error(409, 'totp_already_enabled');
+      if (confirming ? !totpPending : !totpEnabled) return _error(409, 'totp_not_enabled');
       if (!confirming && totpRequired) return _error(409, 'totp_required_by_server');
       if (body['code'] != totpCode) return _error(401, 'invalid_totp');
       totpEnabled = confirming;
+      totpPending = false;
       return http.Response('', 204);
     }
     final action = RegExp(r'^/api/devices/([^/]+)/(approve|revoke)$').firstMatch(path);
@@ -405,8 +411,11 @@ class FakeSyncServer {
     return _json(_signedIn(device));
   }
 
-  http.Response _error(int status, String code) =>
-      http.Response(jsonEncode({'error': code}), status, headers: {'content-type': 'application/json'});
+  http.Response _error(int status, String code, {int? deletionDays}) => http.Response(
+    jsonEncode({'error': code, 'deletion_days': ?deletionDays}),
+    status,
+    headers: {'content-type': 'application/json'},
+  );
 
   http.Response _json(Object body) =>
       http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});

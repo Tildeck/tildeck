@@ -592,12 +592,15 @@ class Vault extends ChangeNotifier {
   /// here or on another device.
   Future<void> replaceWrap({required KdfParams kdf, required Sealed wrapPw}) async {
     _requireUnlocked();
-    _kdf = kdf;
-    _wrapPw = wrapPw;
-    // A new master password: biometric unlock is turned on again with it.
-    _wrapBio = _protectedBio = null;
+    _takeWrap((kdf: kdf, wrapPw: wrapPw));
     notifyListeners();
     await _save();
+  }
+
+  void _takeWrap(({KdfParams kdf, Sealed wrapPw}) wrap) {
+    _kdf = wrap.kdf;
+    _wrapPw = wrap.wrapPw;
+    _wrapBio = _protectedBio = null;
   }
 
   /// Whether this device can unlock the vault with biometrics.
@@ -860,8 +863,13 @@ class Vault extends ChangeNotifier {
     }
   }
 
-  Future<void> setAccount(SyncAccount? account, {bool newAccount = false}) async {
+  Future<void> setAccount(
+    SyncAccount? account, {
+    bool newAccount = false,
+    ({KdfParams kdf, Sealed wrapPw})? newWrap,
+  }) async {
     _requireUnlocked();
+    if (newWrap != null) _takeWrap(newWrap);
     if (account == null) {
       if (_account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
       _setAccount(null);

@@ -64,15 +64,20 @@ class ErrorBody(BaseModel):
     erase_at: datetime | None = Field(
         default=None, description="With account_deletion_scheduled: when the account's data is erased for good"
     )
+    deletion_days: int | None = Field(
+        default=None, description="With deletion_days_changed: days a deleted account can be restored now"
+    )
 
 
 class ApiError(Exception):
     """A refusal with a stable error code; rendered as {"error": code}."""
 
-    def __init__(self, status_code: int, code: ErrorCode, *, erase_at: datetime | None = None):
+    def __init__(
+        self, status_code: int, code: ErrorCode, *, erase_at: datetime | None = None, deletion_days: int | None = None
+    ):
         super().__init__(code.value)
         self.status_code = status_code
-        self.body = ErrorBody(error=code, erase_at=erase_at)
+        self.body = ErrorBody(error=code, erase_at=erase_at, deletion_days=deletion_days)
 
 
 def require_protocol(tildeck_protocol: int | None = Header(default=None, alias=PROTOCOL_HEADER)) -> None:

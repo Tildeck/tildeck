@@ -199,6 +199,16 @@ class SyncEngine extends ChangeNotifier {
     }
   }
 
+  Future<void> reloadDetails() async {
+    try {
+      await loadDetails();
+    } on SyncFailure {
+      _forgetDetails();
+      if (!_disposed) notifyListeners();
+      rethrow;
+    }
+  }
+
   Future<void> _keepDetailsFresh() async {
     final at = _detailsAt;
     if (at != null && DateTime.now().difference(at) < detailsLifetime) return;
@@ -286,7 +296,7 @@ class SyncEngine extends ChangeNotifier {
     try {
       await _exchange(account);
     } on StateError {
-      // The vault locked while syncing; the next unlock syncs again.
+      return;
     } on FileSystemException {
       problem = SyncProblem.notSaved;
     }
@@ -324,7 +334,12 @@ class SyncEngine extends ChangeNotifier {
         _ when e.unreachable => SyncProblem.unreachable,
         _ => SyncProblem.failed,
       };
-      if (problem == SyncProblem.signedOut && deletionAhead) await vault.updateAccount(current.withEraseAt(null));
+      final notBeingDeleted = switch (problem) {
+        SyncProblem.twoFactorRequired || SyncProblem.emailNotConfirmed => true,
+        SyncProblem.signedOut => deletionAhead,
+        _ => false,
+      };
+      if (notBeingDeleted && current.eraseAt != null) await vault.updateAccount(current.withEraseAt(null));
       await noteRefusal(account, e);
       if (problem == SyncProblem.twoFactorRequired || problem == SyncProblem.emailNotConfirmed) {
         await _keepDetailsFresh();

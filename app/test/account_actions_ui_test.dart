@@ -263,7 +263,9 @@ void main() {
     await tester.until(() => find.text(t.deleteAccountGrace(7)).evaluate().isNotEmpty, 'the days');
     await type(tester, 'ownerPassword', password);
     await type(tester, 'deleteWord', 'DELETE');
-    server.deletionDays = 0;
+    server
+      ..deletionDays = 0
+      ..losesAnswersOf.add('/api/account');
     await tap(tester, 'deleteAccount');
     await say(tester, t.errorDeletionDaysChanged);
     expect(server.account, isNotNull);
@@ -438,6 +440,29 @@ void main() {
     await tester.until(() => shown('openDeleteAccount'), 'the account');
     expect(shown('twoFactorDue'), isFalse);
     expect(keyed('setUpTwoFactor'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, 'placeSettings');
+    await tap(tester, 'settings-security');
+    await tester.until(() => shown('totpTurnOn'), 'the two-factor row');
+    expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+    await leave(tester, vault);
+  });
+
+  testApp('a two-factor setup that ended on the server is not taken for a finished one', (tester) async {
+    server.totpRequired = true;
+    final vault = await openAccount(tester, syncs: false);
+    await tap(tester, 'setUpTwoFactor');
+    await type(tester, 'totpCode', server.totpCode);
+    server.offline = true;
+    await tap(tester, 'totpConfirm');
+    await tester.until(() => shown('totpSetupError'), 'the missing connection');
+    server
+      ..offline = false
+      ..totpPending = false;
+    await tap(tester, 'totpConfirm');
+    await say(tester, t.errorTotpSetupOver);
+    expect(find.text(t.totpTurnedOn), findsNothing);
     await leave(tester, vault);
   });
 

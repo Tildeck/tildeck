@@ -47,7 +47,7 @@ Future<bool> setUpTwoFactor(
   if (on != true) return false;
   final engine = accounts.engine;
   if (account == null) {
-    engine.loadDetails().ignore();
+    engine.reloadDetails().ignore();
     engine.sync().ignore();
   }
   return true;
@@ -66,8 +66,9 @@ Future<void> offerRequiredTwoFactor(BuildContext context, SyncServices services)
   messenger.showSnackBar(SnackBar(content: Text(said)));
 }
 
-String? twoFactorDueText(AppLocalizations t, AccountDetails? details) {
-  final due = details?.twoFactorDue;
+String? twoFactorDueText(AppLocalizations t, SyncEngine engine) {
+  if (engine.problem == SyncProblem.twoFactorRequired) return null;
+  final due = engine.details?.twoFactorDue;
   final left = due?.difference(DateTime.now());
   if (due == null || left == null || left.isNegative) return null;
   return t.twoFactorDue(left.inDays, momentText(t, due));
@@ -146,8 +147,6 @@ class _CodeField extends StatelessWidget {
   }
 }
 
-/// Two-factor sign-in for the account: whether it is on, and turning it on
-/// (scan, then confirm a code) or off (with a current code).
 class TwoFactorSettings extends StatefulWidget {
   const TwoFactorSettings({super.key, required this.services});
 
@@ -168,9 +167,10 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool changed = false}) async {
+    final engine = widget.services.engine;
     try {
-      await widget.services.engine.loadDetails();
+      await (changed ? engine.reloadDetails() : engine.loadDetails());
     } catch (e) {
       if (mounted) setState(() => _error = accountErrorText(AppLocalizations.of(context), e));
     } finally {
@@ -210,7 +210,7 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
       } on SyncFailure catch (e) {
         if (e.code != 'totp_not_enabled') rethrow;
       }
-      await _load();
+      await _load(changed: true);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.totpTurnedOff)));
     } catch (e) {
       if (e is SyncFailure && e.code == 'totp_required_by_server') await _load();
@@ -229,7 +229,7 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
     final details = widget.services.engine.details;
     final enabled = details?.twoFactorOn;
     final required = details?.twoFactorRequired ?? false;
-    final due = twoFactorDueText(t, details);
+    final due = twoFactorDueText(t, widget.services.engine);
     final Widget action;
     if (enabled == null && _loading) {
       action = const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5));
@@ -317,7 +317,6 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
   }
 }
 
-/// Scan the QR code (or type the secret), then confirm with a code.
 class _EnrollDialog extends StatefulWidget {
   const _EnrollDialog({required this.setup, required this.accounts, this.account, required this.required});
 
@@ -331,8 +330,6 @@ class _EnrollDialog extends StatefulWidget {
 }
 
 class _EnrollDialogState extends State<_EnrollDialog> {
-  static const _alreadyOn = {'totp_not_enabled', 'totp_already_enabled'};
-
   final _code = TextEditingController();
   bool _busy = false;
   bool _unanswered = false;
@@ -356,13 +353,13 @@ class _EnrollDialogState extends State<_EnrollDialog> {
       if (mounted) Navigator.maybePop(context, true);
     } catch (e) {
       if (!mounted) return;
-      final alreadyOn = e is SyncFailure && _alreadyOn.contains(e.code);
-      if (_unanswered && alreadyOn) {
+      final code = e is SyncFailure ? e.code : null;
+      if (_unanswered && code == 'totp_already_enabled') {
         Navigator.maybePop(context, true);
         return;
       }
       _unanswered = _unanswered || (e is SyncFailure && e.unreachable);
-      setState(() => _error = alreadyOn ? t.errorTotpAlreadyOn : accountErrorText(t, e));
+      setState(() => _error = code == 'totp_not_enabled' ? t.errorTotpSetupOver : accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
