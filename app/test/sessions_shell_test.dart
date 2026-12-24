@@ -5,6 +5,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -15,8 +16,10 @@ import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/terminal/terminal_themes.dart';
 import 'package:tildeck/ui/file_dialogs.dart';
 import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/session_tab.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/updates.dart';
@@ -153,19 +156,19 @@ void main() {
       expect(shell.shows('connection-2'), isFalse);
     });
 
-    testWidgets('the vault entries are all in sight, and each opens', (tester) async {
-      final shell = await Shell.start(tester, size: phone);
-      for (final entry in [
-        'openKeys',
-        'openIdentities',
-        'openSnippets',
-        'openKnownHosts',
-        'openForwards',
-        'openHistory',
-      ]) {
-        final box = tester.getRect(shell.key(entry));
-        expect(box.left >= 0 && box.right <= phone.width && box.bottom <= phone.height, isTrue, reason: entry);
+    testWidgets('the hosts come first: the search stays, the other pages are one row, and each opens', (tester) async {
+      final shell = await Shell.start(tester, size: phone, hosts: [for (var i = 10; i < 40; i++) telnetHost('host$i')]);
+      for (final entry in ['openIdentities', 'openSnippets', 'openKnownHosts', 'openForwards', 'openHistory']) {
+        expect(tester.getRect(shell.key(entry)).top, tester.getRect(shell.key('openKeys')).top, reason: entry);
       }
+      expect(tester.getRect(shell.key('host-host10')).bottom, lessThan(phone.height * 0.55));
+      final search = tester.getRect(shell.key('hostSearch'));
+      await tester.drag(shell.key('host-host12'), const Offset(0, -900));
+      await shell.settle();
+      expect(shell.shows('host-host10'), isFalse, reason: 'the list was scrolled');
+      expect(tester.getRect(shell.key('hostSearch')), search);
+      await tester.dragFrom(tester.getCenter(find.byType(HostsPage)), const Offset(0, 2000));
+      await shell.settle();
       await shell.tap('openKnownHosts');
       await shell.settle(30);
       expect(shell.shows('openKeys'), isFalse);
@@ -176,6 +179,259 @@ void main() {
       await shell.back();
       expect(shell.shows('openKeys'), isTrue);
     });
+  });
+
+  group('nothing covers a terminal', () {
+    Rect rectOf(Shell shell, String key) => shell.tester.getRect(shell.key(key));
+    Rect terminal(Shell shell) => shell.tester.getRect(find.byType(TerminalView).last);
+
+    testWidgets('the offer to save a new host stands above it, and is answered or closed', (tester) async {
+      final shell = await Shell.start(tester, size: phone, keyBar: true);
+      Future<void> connectTo(String host) async {
+        await shell.tap('hostSearch');
+        await type(shell, 'telnet $host.test');
+        await shell.tap('quickTarget');
+        expect(find.text('Save'), findsOneWidget);
+        expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(terminal(shell).top));
+      }
+
+      await connectTo('new');
+      await shell.tap('key-esc');
+      expect(shell.connector.last('new.test').typed, '\x1b', reason: 'the key bar works meanwhile');
+      await shell.tap('dismissOffer');
+      expect(find.text('Save'), findsNothing);
+      await shell.back();
+
+      await connectTo('other');
+      await tester.pump(const Duration(minutes: 5));
+      await shell.tap('saveOffered');
+      expect(shell.vault.hosts.map((host) => host.name), contains('other.test'));
+      expect(find.text('Save'), findsNothing);
+    });
+
+    testWidgets('on a phone its tools are in the menu of the session', (tester) async {
+      final shell = await Shell.start(tester, size: phone, keyBar: true);
+      await open(shell, 'alpha');
+      expect(shell.shows('terminalMenu'), isFalse);
+      expect(shell.shows('terminalSearch'), isFalse);
+      shell.connector.last('alpha.test').send('one two one');
+      await shell.settle();
+      await shell.tap('sessionMenu');
+      await shell.tap('sessionFind');
+      expect(shell.shows('terminalSearchField'), isTrue);
+      await shell.back();
+      await open(shell, 'alpha');
+      await shell.tap('sessionMenu');
+      await shell.tap('sessionAppearance');
+      expect(shell.shows('textLarger'), isTrue);
+    });
+
+    testWidgets('on the desktop its buttons are in the line below it, in a split view too', (tester) async {
+      final shell = await Shell.start(tester, size: desktop);
+      await open(shell, 'alpha');
+      await open(shell, 'beta');
+      await shell.tap('splitView');
+      final views = [
+        for (final view in find.byType(TerminalView).evaluate()) tester.getRect(find.byWidget(view.widget)),
+      ];
+      expect(views, hasLength(2));
+      for (final name in ['terminalMenu', 'terminalSearch']) {
+        expect(shell.key(name), findsNWidgets(2));
+        for (var i = 0; i < 2; i++) {
+          final button = tester.getRect(shell.key(name).at(i));
+          expect(views.any((view) => view.overlaps(button)), isFalse, reason: name);
+        }
+      }
+      for (final name in ['paneHandle-0', 'paneHandle-1', 'paneRemove-0', 'paneRemove-1']) {
+        expect(views.any((view) => view.overlaps(rectOf(shell, name))), isFalse, reason: name);
+      }
+    });
+  });
+
+  testWidgets('on the desktop the look of the terminals changes beside them, and Back closes that first', (
+    tester,
+  ) async {
+    final shell = await Shell.start(tester, size: desktop);
+    await open(shell, 'alpha');
+    await shell.tap('terminalMenu');
+    await shell.tap('terminal-appearance');
+    expect(shell.shows('terminalSidePanel'), isTrue);
+    await shell.tap('theme-nord');
+    expect(shell.vault.preferences.terminalTheme, 'nord');
+    await shell.back();
+    expect(shell.shows('terminalSidePanel'), isFalse);
+    expect(find.byType(TerminalPanel), findsOneWidget);
+    await shell.back();
+    expect(shell.shows('hostSearch'), isTrue);
+  });
+
+  testWidgets('a host shows its own colours, and the look is then changed for it alone', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: desktop,
+      hosts: [
+        HostEntry.fromJson('alpha', {...telnetHost('alpha').dataJson(), 'terminal_theme': 'monokai'}),
+        telnetHost('beta'),
+      ],
+    );
+    String shown() {
+      final panel = tester.widget<TerminalPanel>(find.byType(TerminalPanel).last);
+      return terminalThemes.firstWhere((named) => named.theme == panel.theme).id;
+    }
+
+    await open(shell, 'beta');
+    expect(shown(), 'tildeck-dark');
+    await open(shell, 'alpha');
+    expect(shown(), 'monokai');
+    await shell.tap('terminalMenu');
+    await shell.tap('terminal-appearance');
+    expect(find.text('Only for alpha'), findsOneWidget);
+    await shell.tap('theme-nord');
+    expect(shown(), 'nord');
+    expect(shell.vault.entry<HostEntry>('alpha')!.terminalTheme, 'nord');
+    expect(shell.vault.preferences.terminalTheme, isNull);
+  });
+
+  testWidgets('a workspace brings back its tabs, their names, and the split view', (tester) async {
+    final shell = await Shell.start(tester, size: desktop);
+    for (final host in ['alpha', 'beta', 'beta']) {
+      await open(shell, host);
+    }
+    tester.widget<TerminalPanel>(find.byType(TerminalPanel).last).session.rename('logs');
+    await shell.settle();
+    await shell.tap('splitView');
+    expect(find.byKey(const ValueKey('pane-2')), findsOneWidget);
+    await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('tabSaveWorkspace');
+    await tester.enterText(shell.key('workspaceName'), 'Morning');
+    await shell.tap('saveWorkspaceConfirm');
+    final names = tabNames(tester);
+    final split = [
+      for (var i = 0; i < 3; i++)
+        if (shell.shows('pane-$i')) i,
+    ];
+    expect(split, hasLength(2));
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+      await shell.settle();
+      if (shell.shows('confirmClose')) await shell.tap('confirmClose');
+    }
+    expect(shell.shows('tab-0'), isFalse);
+    await tester.tap(find.text('Morning \u00b7 3'));
+    await shell.settle();
+    expect(tabNames(tester), names);
+    expect([
+      for (var i = 0; i < 3; i++)
+        if (shell.shows('pane-$i')) i,
+    ], split);
+  });
+
+  testWidgets('an ssh link fills the quick connect form, after the unlock, and connects to nothing', (tester) async {
+    final shell = await Shell.start(tester, size: phone);
+    Future<void> openLink(String link) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/navigation',
+        const JSONMethodCodec().encodeMethodCall(MethodCall('pushRouteInformation', {'location': link})),
+        (_) {},
+      );
+      await shell.settle();
+    }
+
+    await shell.lock();
+    await openLink('ssh://ops@new.test:2222');
+    expect(shell.shows('host'), isFalse);
+    await shell.unlock();
+    String field(String key) => tester
+        .widget<EditableText>(find.descendant(of: shell.key(key), matching: find.byType(EditableText)))
+        .controller
+        .text;
+    expect((field('host'), field('port'), field('username')), ('new.test', '2222', 'ops'));
+    expect(shell.connector.opened, isEmpty);
+    await shell.back();
+    expect(shell.shows('host-alpha'), isTrue);
+  });
+
+  testWidgets('no text is cut or broken inside a word on a narrow phone', (tester) async {
+    for (final locale in ['en', 'he']) {
+      final shell = await Shell.start(
+        tester,
+        size: phone,
+        locale: locale,
+        hosts: [const HostEntry(id: 'web', name: 'web', host: 'web.test', username: 'ops', password: 'offline')],
+      );
+      void expectWhole(String page) {
+        for (final text in find.byType(RichText).hitTestable().evaluate()) {
+          final paragraph = text.renderObject! as RenderParagraph;
+          final written = paragraph.text.toPlainText();
+          final longestWord = paragraph.getMinIntrinsicWidth(double.infinity);
+          expect(paragraph.didExceedMaxLines, isFalse, reason: '$locale $page: $written');
+          expect(paragraph.size.width + 0.5, greaterThanOrEqualTo(longestWord), reason: '$locale $page: $written');
+        }
+      }
+
+      expectWhole('hosts');
+      await shell.tap('openForwards');
+      expectWhole('forwards');
+      await shell.tap('addForward');
+      await shell.tap('saveForward');
+      expectWhole('rule');
+      await shell.back();
+      await shell.back();
+      await shell.tap('openIdentities');
+      await shell.tap('addIdentity');
+      expectWhole('identity');
+      await shell.back();
+      await shell.back();
+      await shell.tap('quickConnect');
+      expectWhole('quick connect');
+      await shell.back();
+      await shell.tap('placeSettings');
+      await shell.tap('settings-general');
+      expectWhole('general');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('empty pages lead on: to an import, and to the host a rule needs', (tester) async {
+    final shell = await Shell.start(tester, size: phone, hosts: []);
+    await shell.tap('importFirstHosts');
+    expect(shell.shows('importPickFile'), isTrue);
+    await shell.back();
+    await shell.tap('openForwards');
+    await shell.tap('forwardsAddHost');
+    expect(shell.shows('host'), isTrue);
+  });
+
+  testWidgets('all four arrows of the key bar are in sight on a narrow phone', (tester) async {
+    final shell = await Shell.start(tester, size: phone, keyBar: true);
+    await open(shell, 'alpha');
+    for (final arrow in ['up', 'down']) {
+      expect(tester.getRect(shell.key('key-$arrow')).right, lessThanOrEqualTo(phone.width - 42), reason: arrow);
+    }
+  });
+
+  testWidgets('on a phone a tap on a tag opens the host, as the rest of its card does', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: phone,
+      hosts: [
+        telnetHost('alpha').copyWith(tags: ['nginx']),
+      ],
+    );
+    await tester.tap(find.descendant(of: shell.key('host-alpha'), matching: find.text('nginx')));
+    await shell.settle();
+    expect(find.byType(TerminalPanel), findsOneWidget);
+  });
+
+  testWidgets('a new host is typed at once, also when the search had the keyboard', (tester) async {
+    final shell = await Shell.start(tester, size: desktop);
+    await shell.tap('hostSearch');
+    await shell.tap('addHost');
+    await type(shell, 'web.example.com');
+    expect(tester.widget<TextField>(shell.key('hostSearch')).controller!.text, isEmpty);
+    expect(find.descendant(of: shell.key('host'), matching: find.text('web.example.com')), findsOneWidget);
   });
 
   testWidgets('on a phone, Back ends the selection of hosts and stays where it is', (tester) async {

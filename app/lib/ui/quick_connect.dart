@@ -47,6 +47,7 @@ Future<void> showQuickConnect(
   BuildContext context,
   Vault vault, {
   required bool asDialog,
+  QuickTarget? address,
   required ValueChanged<ConnectionTarget> onConnect,
 }) {
   Widget page(BuildContext context) => Scaffold(
@@ -64,6 +65,7 @@ Future<void> showQuickConnect(
     ),
     body: ConnectForm(
       vault: vault,
+      address: address,
       onConnect: (target) {
         Navigator.pop(context);
         onConnect(target);

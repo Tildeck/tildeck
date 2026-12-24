@@ -126,7 +126,7 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  void Function()? focusTerminal;
+  ({void Function() focus, void Function() find, void Function() clear})? panel;
 
   void _ran(String command) {
     commands

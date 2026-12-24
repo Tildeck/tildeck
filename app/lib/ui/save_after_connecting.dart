@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 
@@ -56,33 +57,58 @@ ConnectionTarget signingInAs(ConnectionTarget target, ChosenSignIn chosen, {Stri
   return next;
 }
 
-void offerToSaveWhenConnected(BuildContext context, Vault vault, TerminalSession session) {
-  if (_unsaved[session.target] == null) return;
-  late final VoidCallback offer;
-  offer = () {
-    if (session.state != SessionState.connected) return;
-    session.removeListener(offer);
-    final unsaved = _unsaved[session.target];
-    _unsaved[session.target] = null;
-    if (unsaved == null || !context.mounted || vault.status != VaultStatus.unlocked) return;
-    final t = AppLocalizations.of(context);
-    final host = unsaved.host;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          key: const ValueKey('offerToSave'),
-          duration: const Duration(seconds: 12),
-          persist: false,
-          content: Text(host.password == null ? t.offerSaveHost(host.label) : t.offerSaveHostPassword(host.label)),
-          action: SnackBarAction(
-            label: t.save,
-            onPressed: () {
-              if (vault.status == VaultStatus.unlocked) unsaved.save(vault);
-            },
+class SaveOffer extends StatefulWidget {
+  const SaveOffer({super.key, required this.vault, required this.session});
+
+  final Vault vault;
+  final TerminalSession session;
+
+  @override
+  State<SaveOffer> createState() => _SaveOfferState();
+}
+
+class _SaveOfferState extends State<SaveOffer> {
+  void _answer({required bool save}) {
+    final target = widget.session.target;
+    if (save) _unsaved[target]?.save(widget.vault);
+    setState(() => _unsaved[target] = null);
+    widget.session.panel?.focus();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final host = _unsaved[widget.session.target]?.host;
+      if (host == null || widget.session.state != SessionState.connected) return const SizedBox.shrink();
+      final t = AppLocalizations.of(context);
+      final c = context.colors;
+      return Material(
+        key: const ValueKey('offerToSave'),
+        color: c.surface,
+        shape: Border(bottom: BorderSide(color: c.line)),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  host.password == null ? t.offerSaveHost(host.label) : t.offerSaveHostPassword(host.label),
+                  style: TextStyle(color: c.ink, fontSize: 13.5, height: 1.35),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(key: const ValueKey('saveOffered'), onPressed: () => _answer(save: true), child: Text(t.save)),
+              IconButton(
+                key: const ValueKey('dismissOffer'),
+                tooltip: t.close,
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: () => _answer(save: false),
+              ),
+            ],
           ),
         ),
       );
-  };
-  session.addListener(offer);
+    },
+  );
 }

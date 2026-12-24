@@ -77,6 +77,17 @@ void main() {
       return opened;
     }
 
+    testWidgets('shows the user and the port of the address while it is typed', (tester) async {
+      await show(tester, const []);
+      String shown(String key) => tester
+          .widget<EditableText>(find.descendant(of: byKey(key), matching: find.byType(EditableText)))
+          .controller
+          .text;
+      await tester.type('host', 'root@web.example.com:2222');
+      expect((shown('port'), shown('username')), ('2222', 'root'));
+      expect(shown('host'), 'root@web.example.com:2222');
+    });
+
     testWidgets('connects with an empty password, through a jump host', (tester) async {
       final opened = await show(tester, [sampleHost('jump')]);
       await tester.type('host', 'root@router.example.com');
@@ -186,17 +197,10 @@ void main() {
     await tester.pumpWidget(
       localized(
         Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => offerToSaveWhenConnected(context, vault, session),
-              child: const Text('open'),
-            ),
-          ),
+          body: SaveOffer(vault: vault, session: session),
         ),
       ),
     );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
     expect(byKey('offerToSave'), findsNothing, reason: 'not before it connects');
     session.state = SessionState.closed;
     session.notifyListeners();

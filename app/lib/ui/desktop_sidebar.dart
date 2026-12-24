@@ -4,12 +4,13 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../logo.dart';
 
-/// From this window width, the app lays out as a desktop app: a sidebar,
-/// with each section in place instead of one page over another. A wide
-/// tablet gets it too; a narrow window gets the phone layout.
 const desktopMinWidth = 900.0;
+const _tallerThanPhoneOnItsSide = 480.0;
 
-bool isDesktopLayout(BuildContext context) => MediaQuery.sizeOf(context).width >= desktopMinWidth;
+bool isDesktopLayout(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width >= desktopMinWidth && size.height >= _tallerThanPhoneOnItsSide;
+}
 
 /// Every section's bar in the desktop layout looks like one header: a
 /// large title on the page, actions at the end, no shade.

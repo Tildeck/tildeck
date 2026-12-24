@@ -5,6 +5,7 @@ import '../ssh/file_browser.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
+import 'files_page.dart' show FilesPageState;
 import 'host_avatar.dart';
 
 sealed class SessionTab {
@@ -83,6 +84,7 @@ final class FilesTab extends SessionTab {
   final String? hostName;
   final TerminalSession? origin;
   final Future<ConnectionTarget?> Function() terminalTarget;
+  final page = GlobalKey<FilesPageState>();
 
   final _changes = _Changes();
   var _followed = <FileBrowser>{};

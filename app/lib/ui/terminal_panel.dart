@@ -35,6 +35,7 @@ class TerminalPanel extends StatefulWidget {
     super.key,
     required this.session,
     required this.showKeyBar,
+    bool? showStatusLine,
     required this.onReconnect,
     TerminalTheme? theme,
     this.fontSize = defaultFontSize,
@@ -43,6 +44,7 @@ class TerminalPanel extends StatefulWidget {
     this.options = const TerminalOptions(),
     this.focusNode,
     this.isAppShortcut,
+    this.notice,
     this.paneControls,
     this.onSignInAgain,
     this.onEditHost,
@@ -51,11 +53,13 @@ class TerminalPanel extends StatefulWidget {
     this.onHistory,
     this.onAppearance,
     this.openLink = openLinkOutside,
-  }) : theme = theme ?? terminalThemes.first.theme;
+  }) : theme = theme ?? terminalThemes.first.theme,
+       showStatusLine = showStatusLine ?? !showKeyBar;
 
   final TerminalSession session;
 
   final bool showKeyBar;
+  final bool showStatusLine;
   final VoidCallback onReconnect;
   final TerminalTheme theme;
   final double fontSize;
@@ -66,6 +70,7 @@ class TerminalPanel extends StatefulWidget {
 
   final FocusNode? focusNode;
   final bool Function(KeyEvent event)? isAppShortcut;
+  final Widget? notice;
   final Widget? paneControls;
 
   final VoidCallback? onSignInAgain;
@@ -124,7 +129,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
-    session.focusTerminal = _terminalFocus.requestFocus;
+    session.panel = (focus: _terminalFocus.requestFocus, find: _openSearch, clear: _clear);
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -224,7 +229,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     session.controller.removeListener(_selectionChanged);
     if (session.terminal.onBell == _bell) session.terminal.onBell = null;
     if (session.terminal.onPrivateOSC == _programSequence) session.terminal.onPrivateOSC = null;
-    session.focusTerminal = null;
+    session.panel = null;
     _linkMark?.dispose();
     _search.dispose();
     _scroll.dispose();
@@ -393,6 +398,15 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         _keypad = false;
       });
     }
+    final volume = switch (event.logicalKey) {
+      LogicalKeyboardKey.audioVolumeUp => widget.options.volumeUp,
+      LogicalKeyboardKey.audioVolumeDown => widget.options.volumeDown,
+      _ => null,
+    };
+    if (volume != null) {
+      if (event is KeyDownEvent || (event is KeyRepeatEvent && volume.repeats)) _press(volume);
+      return KeyEventResult.handled;
+    }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (widget.isAppShortcut?.call(event) ?? false) return KeyEventResult.handled;
     final keyboard = HardwareKeyboard.instance;
@@ -558,6 +572,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
         const PopupMenuDivider(),
         _TextSizeEntry(session: session, defaultSize: widget.fontSize),
+        if (widget.onAppearance case final open?)
+          item('appearance', Icons.palette_outlined, t.terminalSettingsTitle, open),
       ],
     );
     if (run != null && mounted) run();
@@ -641,41 +657,24 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     );
   }
 
-  Widget _corner(AppLocalizations t) => Positioned(
-    top: 6,
-    right: 10,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        ?widget.paneControls,
-        if (!_searching && _touchedAt == null) ...[
-          if (session.state == SessionState.connected && !widget.showKeyBar)
-            IconButton.filledTonal(
-              key: const ValueKey('terminalSearch'),
-              tooltip: t.searchTerminal,
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              onPressed: _openSearch,
-              icon: const Icon(Icons.search_rounded),
-            ),
-          Builder(
-            builder: (button) => IconButton.filledTonal(
-              key: const ValueKey('terminalMenu'),
-              tooltip: t.settingsTerminal,
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              onPressed: () {
-                final box = button.findRenderObject()! as RenderBox;
-                _openMenu(box.localToGlobal(box.size.bottomRight(Offset.zero)));
-              },
-              icon: const Icon(Icons.tune_rounded),
-            ),
-          ),
-        ],
-      ],
+  List<Widget> _statusButtons(AppLocalizations t) => [
+    if (session.state == SessionState.connected)
+      _StatusButton(
+        key: const ValueKey('terminalSearch'),
+        name: t.searchTerminal,
+        icon: Icons.search_rounded,
+        onPressed: _openSearch,
+      ),
+    Builder(
+      builder: (button) => _StatusButton(
+        key: const ValueKey('terminalMenu'),
+        name: t.settingsTerminal,
+        icon: Icons.tune_rounded,
+        onPressed: () => _openMenu((button.findRenderObject()! as RenderBox).localToGlobal(Offset.zero)),
+      ),
     ),
-  );
+    ?widget.paneControls,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -716,6 +715,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                       ),
                     ),
                   ),
+                if (widget.notice case final notice?) Directionality(textDirection: appDirection, child: notice),
                 Expanded(
                   child: Stack(
                     children: [
@@ -729,7 +729,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                             ),
                           ),
                         ),
-                      if (widget.showKeyBar)
+                      if (!widget.showStatusLine)
                         if (session.silence case final silence?)
                           Positioned(
                             top: 8,
@@ -763,7 +763,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                             ),
                           ),
                         ),
-                      _corner(t),
                       if (session.state != SessionState.connected)
                         Positioned.fill(
                           left: 12,
@@ -824,7 +823,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     textDirection: appDirection,
                     child: TerminalKeypad(modifiers: session.modifiers, onKey: _press),
                   ),
-                if (!widget.showKeyBar) _StatusLine(session: session, appDirection: appDirection),
+                if (widget.showStatusLine)
+                  _StatusLine(
+                    session: session,
+                    appDirection: appDirection,
+                    height: widget.showKeyBar ? 40 : 28,
+                    buttons: _statusButtons(t),
+                  ),
               ],
             ),
           ),
@@ -1138,21 +1143,45 @@ class _StatusBannerState extends State<_StatusBanner> {
   }
 }
 
-/// A thin line under a desktop terminal: whom it is connected to and how,
-/// and its size.
+class _StatusButton extends StatelessWidget {
+  const _StatusButton({super.key, required this.name, required this.icon, required this.onPressed});
+
+  final String name;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: name,
+    child: InkWell(
+      canRequestFocus: false,
+      borderRadius: BorderRadius.circular(6),
+      onTap: onPressed,
+      child: SizedBox(
+        width: 30,
+        height: double.infinity,
+        child: Icon(icon, size: 17, color: context.colors.muted),
+      ),
+    ),
+  );
+}
+
 class _StatusLine extends StatefulWidget {
-  const _StatusLine({required this.session, required this.appDirection});
+  const _StatusLine({required this.session, required this.appDirection, required this.height, required this.buttons});
 
   final TerminalSession session;
 
   final TextDirection appDirection;
+  final double height;
+  final List<Widget> buttons;
 
   @override
   State<_StatusLine> createState() => _StatusLineState();
 }
 
 class _StatusLineState extends State<_StatusLine> {
-  // The size changes with the window: followed as the terminal changes.
+  static const _roomForSize = 320.0;
+
   late final Terminal _terminal = widget.session.terminal..addListener(_changed);
 
   void _changed() {
@@ -1174,14 +1203,14 @@ class _StatusLineState extends State<_StatusLine> {
     final style = TextStyle(fontSize: 11.5, color: c.muted, height: 1.2);
     return Container(
       key: const ValueKey('terminalStatusLine'),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: widget.height,
+      padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
         color: c.page,
         border: Border(top: BorderSide(color: c.line)),
       ),
-      child: Builder(
-        builder: (context) => Row(
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
           children: [
             Container(
               width: 7,
@@ -1228,11 +1257,14 @@ class _StatusLineState extends State<_StatusLine> {
               ),
               const SizedBox(width: 12),
             ],
-            Text(
-              '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
-              textDirection: TextDirection.ltr,
-              style: style,
-            ),
+            if (box.maxWidth >= _roomForSize)
+              Text(
+                '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
+                textDirection: TextDirection.ltr,
+                style: style,
+              ),
+            const SizedBox(width: 6),
+            ...widget.buttons,
           ],
         ),
       ),

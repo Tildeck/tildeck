@@ -90,7 +90,7 @@ class _CommandListState extends State<CommandList> {
 
   void _use(void Function(String command) how, String command) {
     how(command);
-    widget.session.focusTerminal?.call();
+    widget.session.panel?.focus();
     widget.onUsed?.call();
   }
 

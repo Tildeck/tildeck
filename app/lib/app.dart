@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'platform/window_security.dart';
 import 'server_check.dart';
 import 'settings/device_settings.dart';
 import 'ssh/known_hosts.dart';
+import 'ssh/quick_target.dart';
 import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
 import 'sync/sync_engine.dart';
@@ -87,6 +89,7 @@ class TildeckApp extends StatefulWidget {
 class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late UpdateChecker? _updates = widget.updates;
+  final _openedLink = ValueNotifier(QuickTarget.parse(PlatformDispatcher.instance.defaultRouteName));
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -170,6 +173,13 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   }
 
   @override
+  Future<bool> didPushRouteInformation(RouteInformation route) async {
+    final target = QuickTarget.parse('${route.uri}');
+    if (target != null) _openedLink.value = target;
+    return target != null;
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _engine.active = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) _checkForUpdate();
@@ -188,6 +198,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault.removeListener(_onVault);
     _engine.dispose();
     _unfinished?.dispose();
+    _openedLink.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }
@@ -238,6 +249,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
                 showKeyBar: widget.showKeyBar ?? Platform.isAndroid,
                 settings: _settings,
                 biometrics: _biometrics,
+                openedLink: _openedLink,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
                     locale: () => current.languageCode == 'he' ? const Locale('en') : const Locale('he'),

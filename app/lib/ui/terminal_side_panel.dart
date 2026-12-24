@@ -7,8 +7,9 @@ import '../vault/command_store.dart';
 import '../vault/vault.dart';
 import 'command_history.dart';
 import 'snippet_list.dart';
+import 'terminal_appearance.dart';
 
-enum SidePanelView { snippets, commands }
+enum SidePanelView { snippets, commands, appearance }
 
 class TerminalSidePanel extends StatelessWidget {
   const TerminalSidePanel({
@@ -20,6 +21,7 @@ class TerminalSidePanel extends StatelessWidget {
     required this.onView,
     required this.onSnippet,
     required this.onClose,
+    this.onKeyBar,
   });
 
   static const width = 340.0;
@@ -31,6 +33,7 @@ class TerminalSidePanel extends StatelessWidget {
   final ValueChanged<SidePanelView> onView;
   final ValueChanged<SnippetChoice> onSnippet;
   final VoidCallback onClose;
+  final VoidCallback? onKeyBar;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +60,7 @@ class TerminalSidePanel extends StatelessWidget {
                       segments: [
                         ButtonSegment(value: SidePanelView.snippets, label: Text(t.snippetsTitle)),
                         ButtonSegment(value: SidePanelView.commands, label: Text(t.commandsTitle)),
+                        ButtonSegment(value: SidePanelView.appearance, label: Text(t.appearanceShort)),
                       ],
                       selected: {view},
                       onSelectionChanged: (v) => onView(v.single),
@@ -75,11 +79,11 @@ class TerminalSidePanel extends StatelessWidget {
               child: ListenableBuilder(
                 listenable: session,
                 builder: (context, child) {
-                  final connected = session.state == SessionState.connected;
+                  final usable = session.state == SessionState.connected || view == SidePanelView.appearance;
                   return IgnorePointer(
-                    ignoring: !connected,
+                    ignoring: !usable,
                     child: AnimatedOpacity(
-                      opacity: connected ? 1 : 0.45,
+                      opacity: usable ? 1 : 0.45,
                       duration: const Duration(milliseconds: 150),
                       child: child,
                     ),
@@ -93,6 +97,7 @@ class TerminalSidePanel extends StatelessWidget {
                     session: session,
                     store: store,
                   ),
+                  SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
                 },
               ),
             ),

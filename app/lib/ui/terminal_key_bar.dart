@@ -81,10 +81,10 @@ class TerminalKeyBar extends StatelessWidget {
                     child: Row(
                       children: [
                         for (final (i, group) in groups.indexed) ...[
-                          if (i > 0) const SizedBox(width: 8),
+                          if (i > 0) const SizedBox(width: 6),
                           for (final key in group)
                             Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 1.5),
                               child: KeyButton(value: key, latch: _latchOf(key, modifiers), onTap: () => onKey(key)),
                             ),
                         ],
@@ -127,7 +127,7 @@ class _EndButton extends StatelessWidget {
     child: InkWell(
       canRequestFocus: false,
       onTap: onTap,
-      child: SizedBox(width: 46, height: 52, child: Icon(icon, size: 22, color: context.colors.muted)),
+      child: SizedBox(width: 42, height: 52, child: Icon(icon, size: 22, color: context.colors.muted)),
     ),
   );
 }
@@ -205,9 +205,9 @@ class _KeyButtonState extends State<KeyButton> {
           onTap: widget.onTap,
           onLongPress: key.repeats ? _start : null,
           child: Container(
-            constraints: BoxConstraints(minWidth: widget.compact ? 0 : 42),
+            constraints: BoxConstraints(minWidth: widget.compact ? 0 : 38),
             height: 40,
-            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 2 : 9),
+            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 2 : 7),
             child: action != null
                 ? Icon(keyActionIcon(action), size: 19, color: ink)
                 : FittedBox(

@@ -18,9 +18,10 @@ import 'proxy_editor.dart';
 enum _SignInWith { password, key, identity }
 
 class ConnectForm extends StatefulWidget {
-  const ConnectForm({super.key, required this.vault, required this.onConnect});
+  const ConnectForm({super.key, required this.vault, this.address, required this.onConnect});
 
   final Vault vault;
+  final QuickTarget? address;
   final void Function(ConnectionTarget target) onConnect;
 
   @override
@@ -38,6 +39,8 @@ class _ConnectFormState extends State<ConnectForm> {
   final _passphrase = TextEditingController();
   var _with = _SignInWith.password;
   var _telnet = false;
+  var _portFromAddress = false;
+  var _usernameFromAddress = false;
   String? _keyId;
   String? _identityId;
   String? _proxyId;
@@ -46,12 +49,18 @@ class _ConnectFormState extends State<ConnectForm> {
   var _openingKey = false;
 
   Vault get _vault => widget.vault;
+  int get _usualPort => _telnet ? 23 : 22;
 
   @override
   void initState() {
     super.initState();
     _keyId = _vault.keys.firstOrNull?.id;
     _identityId = _vault.identities.firstOrNull?.id;
+    if (widget.address case final address?) {
+      _host.text = address.host;
+      _port.text = '${address.portOrUsual}';
+      _username.text = address.username;
+    }
     _addressFocus.addListener(() {
       if (!_addressFocus.hasFocus) _spreadPastedAddress();
     });
@@ -66,9 +75,26 @@ class _ConnectFormState extends State<ConnectForm> {
     super.dispose();
   }
 
+  void _followAddress(String typed) {
+    final target = QuickTarget.parse(typed);
+    if (target?.port != null) {
+      _port.text = '${target!.port}';
+    } else if (_portFromAddress) {
+      _port.text = '$_usualPort';
+    }
+    if (target != null && target.username.isNotEmpty) {
+      _username.text = target.username;
+    } else if (_usernameFromAddress) {
+      _username.clear();
+    }
+    _portFromAddress = target?.port != null;
+    _usernameFromAddress = target?.username.isNotEmpty ?? false;
+  }
+
   void _spreadPastedAddress() {
     final pasted = QuickTarget.parse(_host.text);
     if (pasted == null) return;
+    _portFromAddress = _usernameFromAddress = false;
     setState(() {
       if (pasted.isCommand) _telnet = pasted.telnet;
       if (pasted.port != null || pasted.isCommand) _port.text = '${pasted.portOrUsual}';
@@ -156,7 +182,12 @@ class _ConnectFormState extends State<ConnectForm> {
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         validator: required,
-                        decoration: InputDecoration(labelText: t.addressLabel, hintText: t.quickAddressHint),
+                        onChanged: _followAddress,
+                        decoration: InputDecoration(
+                          labelText: t.addressLabel,
+                          hintText: t.quickAddressHint,
+                          hintTextDirection: TextDirection.ltr,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
