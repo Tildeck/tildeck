@@ -290,6 +290,23 @@ void main() {
     expect(server.textOf('/home/deploy/app.log'), startsWith('a' * 3000));
   });
 
+  test('a log that only grew is done also in a folder that can be written but not read', () async {
+    here.addFile('/me/app.log', 'a' * 3000);
+    final gate = server.writesWaitFor = Completer();
+    server
+      ..writesUntilGate = 1
+      ..writeOnly = true;
+    final transfer = upload(['/me/app.log']).single;
+    while (transfer.done < 1024) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    here.addFile('/me/app.log', '${'a' * 3000}more');
+    gate.complete();
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(server.textOf('/home/deploy/app.log'), startsWith('a' * 3000));
+  });
+
   for (final (what, contents) in [
     ('a larger file took its place', 'b' * 5000),
     ('it was also changed in the middle', '${'a' * 1500}b${'a' * 2499}'),

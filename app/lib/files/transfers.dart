@@ -699,11 +699,15 @@ class TransferCenter extends ChangeNotifier {
   }
 
   Future<bool> _startsWithCopy(Transfer t, _Job job, Draft draft) async {
-    final [source, copy] = await Future.wait([
-      _checksum(t.from.read(job.source.path), job.offset, t._stop),
-      _checksum(t.to.read(draft.path), job.offset, t._stop),
-    ]);
-    return source != null && source == copy;
+    final int? copy;
+    try {
+      copy = await _checksum(t.to.read(draft.path), job.offset, t._stop);
+    } catch (e) {
+      final folderIsWriteOnly = problemOf(e) == FileProblem.denied;
+      if (folderIsWriteOnly) return true;
+      rethrow;
+    }
+    return copy != null && copy == await _checksum(t.from.read(job.source.path), job.offset, t._stop);
   }
 
   static Future<int?> _checksum(Stream<Uint8List> data, int length, StopSignal stop) async {

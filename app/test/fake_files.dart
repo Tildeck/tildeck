@@ -23,6 +23,7 @@ mixin MemoryFiles on FileStore {
   final contents = <String, Uint8List>{};
   final refuses = <String, FileProblem>{};
   var online = true;
+  var writeOnly = false;
   var homeFolder = '/home/deploy';
   var pieceSize = 1024;
   Completer<void>? writesWaitFor;
@@ -152,6 +153,7 @@ mixin MemoryFiles on FileStore {
 
   @override
   Stream<Uint8List> read(String path, {int offset = 0}) async* {
+    if (writeOnly) throw const FileProblemException(FileProblem.denied);
     _check(path);
     _known(path);
     final bytes = contents[path]!;
