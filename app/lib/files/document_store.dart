@@ -36,6 +36,7 @@ class DocumentStore extends FileStore {
     path: path,
     isDirectory: document['folder'] == true,
     isLink: false,
+    address: document['uri']! as String,
     isSpecial: document['foreign'] == true,
     size: document['size'] as int?,
     modified: switch (document['modified']) {
@@ -143,6 +144,20 @@ class DocumentStore extends FileStore {
     return document == null ? null : _entry(path, document);
   }
 
+  Future<RemoteEntry?> _now(String path) async {
+    final document = await _call<Map<Object?, Object?>>('find', {
+      'folder': await _uri(parentOf(path)),
+      'name': path.substring(path.lastIndexOf('/') + 1),
+      'known': _uris[path],
+    });
+    if (document == null) {
+      _uris.remove(path);
+      return null;
+    }
+    _uris[path] = document['uri']! as String;
+    return _entry(path, document);
+  }
+
   @override
   Future<void> createFolder(String path, {int? permissions}) async {
     await _create(path, isFolder: true);
@@ -227,10 +242,16 @@ class DocumentStore extends FileStore {
     if (_renames ?? true) {
       await _create(path, isFolder: false);
       _renames ??= (await _call<Map<Object?, Object?>>('info', {'uri': _uris[path]}))?['renames'] != false;
-      if (_renames!) return Draft(path, target);
+      if (_renames!) return Draft(path, target, replaces: replaces);
       await removeFile(path);
     }
-    if (await _find(target) != null) return Draft(target, target, inPlace: true);
+    if (replaces != null) {
+      final now = await _now(target);
+      if (now != null) {
+        if (!now.isStill(replaces)) throw const FileProblemException(FileProblem.exists);
+        return Draft(target, target, inPlace: true);
+      }
+    }
     await _create(target, isFolder: false);
     return Draft(target, target);
   }
@@ -240,11 +261,12 @@ class DocumentStore extends FileStore {
   @override
   Future<String> commit(Draft draft, int length, {bool replace = false}) async {
     if (draft.path == draft.target) return draft.target;
-    if (await info(draft.target) == null) {
+    final existing = replace ? await _now(draft.target) : await info(draft.target);
+    if (existing == null) {
       await rename(draft.path, draft.target);
       return draft.target;
     }
-    if (!replace) throw const FileProblemException(FileProblem.exists);
+    if (!replace || !existing.isStill(draft.replaces)) throw const FileProblemException(FileProblem.exists);
     final old = _beside(draft.target);
     await rename(draft.target, old);
     try {
@@ -253,7 +275,11 @@ class DocumentStore extends FileStore {
       await rename(old, draft.target);
       rethrow;
     }
-    await removeFile(old);
+    try {
+      await removeFile(old);
+    } catch (e) {
+      if (problemOf(e) != FileProblem.notFound) undeleted.add(_uris[old]!);
+    }
     return draft.target;
   }
 
@@ -285,14 +311,8 @@ class PhoneDownloads extends DocumentStore {
   Future<String?> _find(String path) async {
     final known = _uris[path];
     if (known != null) return known;
-    final folder = path == '/' ? null : await _find(parentOf(path));
-    if (folder == null) return null;
-    final found = await DocumentStore._call<Map<Object?, Object?>>('find', {
-      'folder': folder,
-      'name': path.substring(path.lastIndexOf('/') + 1),
-    });
-    if (found != null) _uris[path] = found['uri']! as String;
-    return _uris[path];
+    if (path == '/' || await _find(parentOf(path)) == null) return null;
+    return (await _now(path))?.address;
   }
 
   @override

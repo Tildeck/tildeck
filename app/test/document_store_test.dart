@@ -55,6 +55,62 @@ void main() {
     return transfer.finished;
   }
 
+  Future<Transfer> replacingWhile(void Function(String old) arrives, {bool renames = true}) async {
+    phone.renames = renames;
+    final old = phone.add('root', 'big.bin', text: 'old');
+    final to = DocumentStore.folder('root');
+    final transfer = center.copy([server.entries['/home/deploy/big.bin']!], from: server, to: to, folder: '/').single;
+    while (transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (renames) {
+      server.whenRead = (_) => arrives(old);
+    } else {
+      arrives(old);
+    }
+    final first = transfer.question!..answer(ConflictAnswer.replace);
+    while (transfer.state == TransferState.running && (transfer.question ?? first) == first) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    return transfer;
+  }
+
+  for (final renames in [true, false]) {
+    final how = renames ? 'renamed' : 'only written';
+    test('a file moved away before it was replaced stays whole where files can be $how', () async {
+      final transfer = await replacingWhile((old) => phone.names[old] = 'mine.bin', renames: renames);
+      expect(transfer.state, TransferState.done);
+      expect(phone.filesIn('root'), {'mine.bin': 'old', 'big.bin': 'x' * 600000});
+    });
+
+    test('a file moved to another folder under its own name stays whole where files can be $how', () async {
+      final kept = phone.add('root', 'kept');
+      final transfer = await replacingWhile((old) => phone.parents[old] = kept, renames: renames);
+      expect(transfer.state, TransferState.done);
+      expect(phone.filesIn(kept), {'big.bin': 'old'});
+      expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
+    });
+
+    test('another file under the name since the answer is asked about where files can be $how', () async {
+      final transfer = await replacingWhile((old) {
+        phone.contents[old] = [...'theirs'.codeUnits];
+        phone.modified[old] = 2000;
+      }, renames: renames);
+      expect(phone.filesIn('root')['big.bin'], 'theirs');
+      expect(transfer.question!.existing!.size, 'theirs'.length);
+      transfer.question!.answer(ConflictAnswer.keepBoth);
+      await transfer.finished;
+      expect(phone.filesIn('root'), {'big.bin': 'theirs', 'big (2).bin': 'x' * 600000});
+    });
+  }
+
+  test('a replaced file that cannot be deleted does not cost the download, and stays listed for removal', () async {
+    final transfer = await replacingWhile(phone.keeps.add);
+    expect(transfer.state, TransferState.done);
+    expect(phone.filesIn('root')['big.bin'], 'x' * 600000);
+    expect(center.unfinishedHere, [phone.keeps.single]);
+  });
+
   test('a rename that fails at the end leaves the old file as it was', () async {
     phone.renamesLeft = 1;
     expect((await replacing('the old one')).state, TransferState.failed);

@@ -683,42 +683,52 @@ class _SessionsPageState extends State<SessionsPage> {
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
 
   OpenConnection _connectFiles(HostEntry host) {
-    ConnectionTarget? signedInTo;
+    ConnectionTarget? opened;
     return (opening, {required attended}) async {
-      final asksAnew = mounted && widget.vault.isUnlocked && (attended || signedInTo == null);
-      final target = asksAnew
+      final asksAnew = mounted && widget.vault.isUnlocked && (attended || opened == null);
+      final latest = asksAnew
           ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
-          : signedInTo;
-      if (target == null) throw const FileProblemException(FileProblem.disconnected);
+          : opened;
+      if (latest == null) throw const FileProblemException(FileProblem.disconnected);
+      final target = _onTheServerOf(opened ?? latest, latest);
       final client = await _connect(target, onClient: opening);
-      signedInTo = target;
+      opened = target;
       return client;
     };
   }
 
-  Future<SftpClient?> _sftpOf(TerminalSession session) async {
+  static ConnectionTarget _onTheServerOf(ConnectionTarget opened, ConnectionTarget latest) =>
+      latest.reachesSameServer(opened) ? latest : opened;
+
+  Future<SftpClient?> _sftpOf(TerminalSession session, ConnectionTarget opened) async {
     if (session.target.mosh) return null;
     await session.reconnected();
-    final client = session.client;
+    final client = session.target.reachesSameServer(opened) ? session.client : null;
     return client == null ? null : await openSftpOn(client);
   }
 
-  FileBrowser _browserOf(TerminalSession session) => filesOver(
-    (opening, {required attended}) => _connect(session.target, onClient: opening),
-    shared: () => _sftpOf(session),
-    autoReconnect: _reconnectsFiles,
-  );
+  FileBrowser _browserOf(TerminalSession session) {
+    final opened = session.target;
+    return filesOver(
+      (opening, {required attended}) => _connect(_onTheServerOf(opened, session.target), onClient: opening),
+      shared: () => _sftpOf(session, opened),
+      autoReconnect: _reconnectsFiles,
+    );
+  }
 
-  FilesTab _filesOf(TerminalSession session) => FilesTab(
-    _browserOf(session),
-    address: session.target.label,
-    hostName: session.hostName,
-    origin: session,
-    terminalTarget: () async => session.target,
-  );
+  FilesTab _filesOf(TerminalSession session) {
+    final opened = session.target;
+    return FilesTab(
+      _browserOf(session),
+      address: opened.label,
+      hostName: session.hostName,
+      origin: (session: session, target: opened),
+      terminalTarget: () async => _onTheServerOf(opened, session.target),
+    );
+  }
 
   void _openFilesOf(TerminalSession session) {
-    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.origin == session && tab.open).firstOrNull;
+    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.isOver(session) && tab.open).firstOrNull;
     shown == null ? _add(_filesOf(session)) : _select(shown);
   }
 
@@ -728,7 +738,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<void> _openTerminalOf(FilesTab files) async {
-    final origin = _terminals.where((tab) => tab.session == files.origin).firstOrNull;
+    final origin = _terminals.where((tab) => files.isOver(tab.session)).firstOrNull;
     if (origin != null) return _select(origin);
     final target = await files.terminalTarget();
     if (target != null && mounted) await _open(target, after: _tabs.contains(files) ? files : null);

@@ -40,7 +40,7 @@ class PhoneDownloads(private val resolver: ContentResolver) {
     fun create(folder: Uri, name: String, isFolder: Boolean): String {
         val path = pathOf(folder)
         if (isFolder) {
-            fileAt("$path/$name").mkdirs()
+            makeFolder("$path/$name")
             return place("$path/$name")
         }
         val values = ContentValues().apply {
@@ -50,6 +50,22 @@ class PhoneDownloads(private val resolver: ContentResolver) {
             put(MediaColumns.IS_PENDING, 1)
         }
         return (resolver.insert(collection, values) ?: throw IOException("Downloads took no new file")).toString()
+    }
+
+    private fun makeFolder(path: String) {
+        val folder = fileAt(path)
+        if (!folder.mkdirs() && !folder.exists()) makeFolderThroughAnItem(path)
+        if (!folder.isDirectory) throw IOException("Downloads took no new folder")
+    }
+
+    private fun makeFolderThroughAnItem(path: String) {
+        val values = ContentValues().apply {
+            put(MediaColumns.DISPLAY_NAME, "tildeck.part")
+            put(MediaColumns.RELATIVE_PATH, "$path/")
+            put(MediaColumns.MIME_TYPE, ANY_TYPE)
+            put(MediaColumns.IS_PENDING, 1)
+        }
+        resolver.insert(collection, values)?.let { resolver.delete(it, null, null) }
     }
 
     fun rename(item: Uri, name: String): String {

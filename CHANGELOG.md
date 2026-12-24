@@ -177,7 +177,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
-- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. Reconnecting by hand resumes it too; paused transfers stay paused.
+- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too; paused transfers stay paused.
 
 ### Fixed
 
@@ -235,7 +235,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Pipes, sockets and devices are left out of folder transfers and never opened, so they no longer hang the connection.
 - A full disk on a server is reported as such and ends a folder upload there; a file that changes while it is copied is copied again; and a file that could only be written in place says so when it is only partly replaced.
 - File names in an old character set are explained, and no longer stop the rest of their folder from being deleted.
-- On Android, downloading a folder of many files no longer slows down with each file, and replacing a file never loses the old one when the new one cannot take its name.
+- On Android, downloading a folder of many files no longer slows down with each file, and replacing a file never loses the old one when the new one cannot take its name, nor a file that was moved away or put there by another app meanwhile.
 - Partial files of transfers are removed when the app closes, and those of downloads at the next start.
 - Deleting a large folder is many times faster, shows how far it is and can be stopped; so can a large file on its way to another program.
 - Scripts can be opened in a chosen editor from the files page, and more kinds of files that run something are never opened straight away.

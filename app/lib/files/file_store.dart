@@ -26,15 +26,17 @@ class StopSignal {
 }
 
 class Draft {
-  const Draft(this.path, this.target, {this.inPlace = false, this.permissions});
+  const Draft(this.path, this.target, {this.inPlace = false, this.permissions, this.replaces});
 
   final String path;
   final String target;
   final bool inPlace;
 
   final int? permissions;
+  final RemoteEntry? replaces;
 
-  Draft goingTo(String other) => Draft(path, other, inPlace: inPlace, permissions: permissions);
+  Draft goingTo(String other, {RemoteEntry? replaces}) =>
+      Draft(path, other, inPlace: inPlace, permissions: permissions, replaces: replaces);
 }
 
 final _random = Random.secure();
@@ -78,6 +80,8 @@ abstract class FileStore {
   String nameKey(String name) => name;
 
   String? addressHere(String path) => null;
+
+  final undeleted = <String>{};
 
   Future<String> home();
   Future<List<RemoteEntry>> list(String folder);
