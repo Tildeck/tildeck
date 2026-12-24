@@ -124,6 +124,32 @@ void main() {
     expect(chosen!.login.username, 'admin');
   });
 
+  for (final (typed, kept) in [('deploy', 'deploy'), ('ops', '')]) {
+    testWidgets("saving a later try as $typed stores '$kept' as the host's own username", (tester) async {
+      final vault = await openVault(tester);
+      const host = HostEntry(id: 'h', name: 'web', host: 'web.test', username: '', group: 'Office');
+      await tester.runAsync(() => vault.putAll([const GroupEntry(id: 'g', name: 'Office', username: 'ops'), host]));
+      await tester.pumpWidget(app(const Scaffold()));
+      ChosenSignIn? chosen;
+      askSignIn(
+        tester.element(find.byType(Scaffold)),
+        vault,
+        ConnectionTarget(host: 'web.test', username: typed, hostId: 'h'),
+        refused: 'refused',
+      ).then((answer) => chosen = answer).ignore();
+      await tester.pumpAndSettle();
+      final password = testSecret();
+      await tester.enterText(find.byKey(const ValueKey('askPassword')), password);
+      await tester.tap(find.byKey(const ValueKey('saveSignIn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('signInConnect')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async => chosen!.login.onSignedIn!());
+      final saved = vault.entry<HostEntry>('h')!;
+      expect((saved.username, saved.password == password), (kept, true));
+    });
+  }
+
   testWidgets('identities are added in their page, and one in use is not deleted before its users are shown', (
     tester,
   ) async {

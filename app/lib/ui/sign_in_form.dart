@@ -104,7 +104,7 @@ class _SignInFormState extends State<_SignInForm> {
     if (_how == _How.password && current?.auth == HostAuth.password && current?.username == username) {
       return (entry: current!, signIn: {'password': _password.text});
     }
-    final unchanged = current == null && username == widget.target.username;
+    final unchanged = current == null && username == SignIn.of(_vault, host).username;
     return (
       entry: host,
       signIn: {
