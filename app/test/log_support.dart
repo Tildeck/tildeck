@@ -10,10 +10,19 @@ Future<(SessionLogs, Directory)> newLogs() async {
   return (SessionLogs(folder: () async => dir), dir);
 }
 
-Future<File> saveLog(Directory dir, String label, DateTime at, String text, {DateTime? until}) async {
+Future<File> saveLog(
+  Directory dir,
+  String label,
+  DateTime at,
+  String text, {
+  DateTime? until,
+  String? connection,
+}) async {
   final log = await SessionLog.open(dir, label, at);
+  if (connection != null) log.addConnection(connection);
   log.add(text);
   await log.close();
+  if (connection == null) await SessionLog.connectionsOf(log.file).delete();
   await log.file.setLastModified(until ?? at.add(const Duration(minutes: 5)));
   return log.file;
 }

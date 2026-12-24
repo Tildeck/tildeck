@@ -14,6 +14,7 @@ class SavedLog {
     required this.startedAt,
     required this.writtenAt,
     required this.size,
+    this.connections,
   });
 
   static final _name = RegExp(r'^(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d) ([A-Za-z0-9._@-]*)(?: \(\d+\))?\.log$');
@@ -30,7 +31,16 @@ class SavedLog {
       startedAt: DateTime(part(1), part(2), part(3), part(4), part(5), part(6)),
       writtenAt: modified,
       size: size,
+      connections: await _connectionsOf(file),
     );
+  }
+
+  static Future<Set<String>?> _connectionsOf(File file) async {
+    try {
+      return {...await SessionLog.connectionsOf(file).readAsLines()};
+    } on FileSystemException {
+      return null;
+    }
   }
 
   static String nameOf(File file) => file.path.substring(file.path.lastIndexOf(Platform.pathSeparator) + 1);
@@ -40,6 +50,7 @@ class SavedLog {
   final DateTime startedAt;
   final DateTime writtenAt;
   final int size;
+  final Set<String>? connections;
 
   String get name => nameOf(file);
   bool get recording => SessionLog.isRecording(file);
@@ -72,7 +83,12 @@ class SessionLogs {
     var left = 0;
     for (final log in logs) {
       try {
-        log.recording ? left++ : await log.file.delete();
+        if (log.recording) {
+          left++;
+          continue;
+        }
+        await log.file.delete();
+        await SessionLog.connectionsOf(log.file).delete();
       } on PathNotFoundException {
         continue;
       } on FileSystemException {
@@ -171,7 +187,9 @@ class LogOwners {
   final _found = <String, HostEntry?>{};
 
   HostEntry? hostOf(SavedLog log) => _found.putIfAbsent(log.name, () {
-    final during = (_connections[log.address] ?? const []).where((connection) => log.covers(connection.startedAt));
+    final during = (_connections[log.address] ?? const []).where(
+      (connection) => log.connections?.contains(connection.id) ?? log.covers(connection.startedAt),
+    );
     return during.map((connection) => _vault.entry<HostEntry>(connection.hostId)).nonNulls.firstOrNull ??
         _hosts[log.address]?.$1;
   });
@@ -179,9 +197,12 @@ class LogOwners {
   String addressOf(SavedLog log) => _connections[log.address]?.first.label ?? _hosts[log.address]?.$2 ?? log.address;
 
   SavedLog? logOf(ConnectionLogEntry connection, List<SavedLog> newestFirst) {
-    if (_wasElsewhere(connection) || _neverOpened(connection)) return null;
+    final own = newestFirst.where((log) => log.connections?.contains(connection.id) ?? false).firstOrNull;
+    if (own != null || _wasElsewhere(connection) || _neverOpened(connection)) return own;
     final address = SessionLog.addressInName(connection.label);
-    return newestFirst.where((log) => log.address == address && log.covers(connection.startedAt)).firstOrNull;
+    return newestFirst
+        .where((log) => log.connections == null && log.address == address && log.covers(connection.startedAt))
+        .firstOrNull;
   }
 
   bool _wasElsewhere(ConnectionLogEntry connection) {
