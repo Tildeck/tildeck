@@ -197,6 +197,70 @@ void main() {
     expect(phone.filesIn('root'), {'a.txt': 'theirs', 'a (2).txt': 'new'});
   });
 
+  test('two downloads of one name at once ask, and both are kept', () async {
+    server
+      ..addFile('/home/deploy/x/a.txt', 'from x')
+      ..addFile('/home/deploy/y/a.txt', 'from y');
+    final started = [await start('/home/deploy/x/a.txt'), await start('/home/deploy/y/a.txt')];
+    while (started.any((t) => t.active)) {
+      final question = center.waitingForAnswer?.question;
+      if (question?.answered == false) question!.answer(ConflictAnswer.keepBoth);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(phone.filesIn('root').keys.toSet(), {'a.txt', 'a (2).txt'});
+    expect(phone.filesIn('root').values.toSet(), {'from x', 'from y'});
+    expect(started.map((t) => t.result).toSet(), {'/a.txt', '/a (2).txt'});
+  });
+
+  for (final (answer, wasThere, asksAgain) in [
+    (ConflictAnswer.replace, true, true),
+    (ConflictAnswer.replace, false, true),
+    (ConflictAnswer.keepBoth, false, false),
+    (ConflictAnswer.skip, false, false),
+  ]) {
+    final what = wasThere ? 'changed' : 'appeared';
+    test('${answer.name} for all ${asksAgain ? 'does not answer' : 'answers'} for a file that $what since', () async {
+      server
+        ..addFile('/home/deploy/a.txt', 'new a')
+        ..addFile('/home/deploy/b.txt', 'b' * 2000)
+        ..readsWaitFor = Completer();
+      phone.addOwn('root', 'a.txt', text: 'old a');
+      var b = wasThere ? phone.addOwn('root', 'b.txt', text: 'old b') : null;
+      final place = (await platform.downloadPlace(settings))!;
+      final started = center.copy(
+        [server.entries['/home/deploy/a.txt']!, server.entries['/home/deploy/b.txt']!],
+        from: server,
+        to: place.store,
+        folder: place.folder,
+      );
+      while (center.waitingForAnswer == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      center.waitingForAnswer!.question!.answer(answer, forRest: true);
+      while (started.first.active || phone.pending.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      b ??= phone.addOwn('root', 'b.txt', text: '');
+      phone.contents[b] = [...'theirs'.codeUnits];
+      server.readsWaitFor!.complete();
+      while (started.last.active && started.last.question == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(phone.filesIn('root')['b.txt'], 'theirs');
+      expect(started.last.question != null, asksAgain);
+      started.last.question?.answer(ConflictAnswer.skip);
+      await started.last.finished;
+      expect(phone.filesIn('root'), {
+        ...switch (answer) {
+          ConflictAnswer.replace => {'a.txt': 'new a'},
+          ConflictAnswer.keepBoth => {'a.txt': 'old a', 'a (2).txt': 'new a', 'b (2).txt': 'b' * 2000},
+          ConflictAnswer.skip => {'a.txt': 'old a'},
+        },
+        'b.txt': 'theirs',
+      });
+    });
+  }
+
   test('an unfinished file that cannot be deleted is tried again at the next start', () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-downloads');
     addTearDown(() => dir.delete(recursive: true));

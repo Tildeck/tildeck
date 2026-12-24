@@ -367,6 +367,30 @@ void main() {
     expect((transfer.state, here.textOf('/me/big.log')), (TransferState.done, text * 400));
   });
 
+  for (final behind in [false, true]) {
+    testWidgets('a question opened from the list closes with the drop${behind ? ', also behind another dialog' : ''}', (
+      tester,
+    ) async {
+      await show(tester);
+      final transfer = await asking(tester);
+      server.mayReconnect = false;
+      await tester.tap(find.byKey(const ValueKey('answerTransfer-big.log')));
+      await tester.pump();
+      final dialog = find.byKey(const ValueKey('conflictDialog'));
+      expect(dialog, findsOneWidget);
+      if (behind) {
+        showDialog<void>(context: tester.element(dialog), builder: (_) => const Text('another question')).ignore();
+        await tester.pump();
+      }
+      server.drop();
+      await seconds(tester, 1);
+      expect(transfer.state, TransferState.interrupted);
+      expect(dialog, findsNothing);
+      expect(find.text('another question'), behind ? findsOneWidget : findsNothing);
+      expect(here.textOf('/me/big.log'), 'mine');
+    });
+  }
+
   testWidgets('the other files of a folder stop too when one asks and the connection drops', (tester) async {
     server
       ..addFile('/home/deploy/site/a.txt', text * 400)

@@ -61,6 +61,63 @@ void main() {
     expect(center.unfinishedHere, isEmpty);
     expect(File('${dir.path}/a.txt').readAsStringSync(), 'a');
   });
+
+  group('while a download runs', () {
+    late FakeServer server;
+    late TransferCenter center;
+    late Completer<void> mayFinish;
+    late File journal;
+
+    setUp(() {
+      server = FakeServer({'/home/deploy/a.txt': 'a', '/home/deploy/b.txt': 'b'})..addPipe('/home/deploy/pipe');
+      center = TransferCenter();
+      mayFinish = Completer();
+      journal = File('${dir.path}/state/unfinished.json');
+    });
+
+    Transfer copy(String name) => center
+        .copy([server.entries['/home/deploy/$name']!], from: server, to: _SlowStore(mayFinish.future), folder: dir.path)
+        .single;
+
+    const afterAWrite = Duration(milliseconds: 1300);
+
+    Future<void> watch(Future<File> Function() resolveFile) async {
+      final downloads = UnfinishedDownloads(center, resolveFile: resolveFile);
+      await downloads.start();
+      addTearDown(downloads.dispose);
+    }
+
+    test('a list that could not be written is written again', () async {
+      final inTheWay = File('${dir.path}/state')..writeAsStringSync('');
+      await watch(() async => journal);
+      final transfer = copy('a.txt');
+      await Future<void>.delayed(afterAWrite);
+      await inTheWay.delete();
+      await copy('pipe').finished;
+      await Future<void>.delayed(afterAWrite);
+      expect(jsonDecode(journal.readAsStringSync()), hasLength(1));
+      mayFinish.complete();
+      await transfer.finished;
+    });
+
+    test('a list that is slow to write does not replace a later one', () async {
+      final slow = Completer<void>();
+      var writes = 0;
+      await watch(() async {
+        if (++writes == 2) await slow.future;
+        return journal;
+      });
+      final transfers = [copy('a.txt')];
+      await Future<void>.delayed(afterAWrite);
+      transfers.add(copy('b.txt'));
+      await Future<void>.delayed(afterAWrite);
+      slow.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(jsonDecode(journal.readAsStringSync()), hasLength(2));
+      mayFinish.complete();
+      await Future.wait([for (final t in transfers) t.finished]);
+    });
+  });
 }
 
 class _SlowStore extends LocalStore {

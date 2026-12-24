@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/document_store.dart';
 import 'package:tildeck/files/file_store.dart' show isDraft;
 import 'package:tildeck/files/transfers.dart';
+import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/file_browser.dart';
+import 'package:tildeck/ui/file_texts.dart' show problemWithResult;
 
 import 'fake_documents.dart';
 import 'fake_files.dart';
@@ -114,25 +117,34 @@ void main() {
     expect(center.unfinishedHere, [phone.keeps.single]);
   });
 
+  Future<Transfer> writingInPlace() async {
+    phone.renames = false;
+    phone.add('root', 'big.bin', text: 'old');
+    server.readsWaitFor = Completer();
+    final transfer = center
+        .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
+        .single;
+    while (transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    transfer.question!.answer(ConflictAnswer.replace);
+    while (transfer.halfWritten == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    return transfer;
+  }
+
+  void readsGoOn() {
+    server.readsWaitFor!.complete();
+    server.readsWaitFor = null;
+  }
+
   test(
     'a file that can only be written in place is asked about again on a new try, since another app may have written it',
     () async {
-      phone.renames = false;
-      server.readsWaitFor = Completer();
-      phone.add('root', 'big.bin', text: 'old');
-      final transfer = center
-          .copy([server.entries['/home/deploy/big.bin']!], from: server, to: DocumentStore.folder('root'), folder: '/')
-          .single;
-      while (transfer.question == null) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      transfer.question!.answer(ConflictAnswer.replace);
-      while (transfer.halfWritten == null) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      final transfer = await writingInPlace();
       final cancelled = center.cancel(transfer);
-      server.readsWaitFor!.complete();
-      server.readsWaitFor = null;
+      readsGoOn();
       await cancelled;
       expect((transfer.state, transfer.canRetry), (TransferState.cancelled, true));
       phone.contents[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = [1, 2, 3, 4, 5];
@@ -147,6 +159,101 @@ void main() {
       expect(phone.filesIn('root'), {'big.bin': 'x' * 600000});
     },
   );
+
+  for (final how in ['paused', 'cut off by a drop']) {
+    test('a file written in place that another app saved while the download was $how is asked about', () async {
+      final transfer = await writingInPlace();
+      if (how == 'paused') {
+        center.pause(transfer);
+      } else {
+        server
+          ..mayReconnect = false
+          ..drop();
+      }
+      readsGoOn();
+      while (transfer.state == TransferState.running) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final uri = phone.names.entries.firstWhere((e) => e.value == 'big.bin').key;
+      phone.contents[uri] = [...'theirs'.codeUnits];
+      server.online = true;
+      center.resume(transfer);
+      while (transfer.active && transfer.question == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(phone.filesIn('root'), {'big.bin': 'theirs'});
+      expect(transfer.question!.existing!.size, 'theirs'.length);
+      transfer.question!.answer(ConflictAnswer.keepBoth);
+      expect((await transfer.finished).state, TransferState.done);
+      expect(phone.filesIn('root'), {'big.bin': 'theirs', 'big (2).bin': 'x' * 600000});
+    });
+  }
+
+  test('a file left partly replaced is still said to be so when the new try skips it', () async {
+    final transfer = await writingInPlace();
+    final cancelled = center.cancel(transfer);
+    readsGoOn();
+    await cancelled;
+    phone.contents[phone.names.entries.firstWhere((e) => e.value == 'big.bin').key] = [1, 2, 3, 4, 5];
+    center.resume(transfer);
+    while (transfer.active && transfer.question == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    transfer.question!.answer(ConflictAnswer.skip);
+    await transfer.finished;
+    expect((transfer.state, transfer.halfWritten), (TransferState.skipped, '/big.bin'));
+  });
+
+  for (final (there, expected) in [
+    (false, {'x_.txt', 'x_ (2).txt'}),
+    (true, {'x_.txt', 'x_ (2).txt', 'x_ (3).txt'}),
+  ]) {
+    test('two files that get one name on the phone are both kept${there ? ' beside the one there' : ''}', () async {
+      server
+        ..addFile('/home/deploy/x:.txt', 'first')
+        ..addFile('/home/deploy/x?.txt', 'second');
+      if (there) phone.add('root', 'x_.txt', text: 'old');
+      final started = center.copy(
+        [server.entries['/home/deploy/x:.txt']!, server.entries['/home/deploy/x?.txt']!],
+        from: server,
+        to: DocumentStore.folder('root'),
+        folder: '/',
+      );
+      while (started.any((t) => t.active)) {
+        final question = center.waitingForAnswer?.question;
+        if (question?.answered == false) question!.answer(ConflictAnswer.keepBoth);
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(started.map((t) => t.state), everyElement(TransferState.done));
+      final files = phone.filesIn('root');
+      expect(files.keys.toSet(), expected);
+      expect(files.values.toSet(), {'first', 'second', if (there) 'old'});
+    });
+  }
+
+  test('a finished download that cannot be opened or shared says why', () async {
+    final t = lookupAppLocalizations(const Locale('en'));
+    final transfer = await download('/home/deploy/big.bin');
+    final to = transfer.to as DocumentStore;
+    Future<String?> share() => problemWithResult(t, transfer, () => to.share(transfer.result!));
+
+    expect(await share(), t.noProgramOpens('big.bin'));
+    expect(await problemWithResult(t, transfer, () => throw StateError('')), t.fileErrorLocalDenied);
+    phone.lost = true;
+    expect(await share(), t.fileErrorFolderAccessLost);
+    phone.lost = false;
+    expect(
+      await problemWithResult(t, transfer, () {
+        phone.lost = true;
+        return to.share(transfer.result!);
+      }),
+      t.fileErrorFolderAccessLost,
+    );
+    phone
+      ..lost = false
+      ..forget(phone.contents.keys.single);
+    expect(await share(), t.transferResultGone('big.bin'));
+  });
 
   test('a question cut off at the end is not asked again when the file is out of the way', () async {
     final transfer = await replacingWhile((old) => phone.modified[old] = 2000);

@@ -461,6 +461,43 @@ void main() {
       expect(local.listSync().where((f) => f.path.endsWith('.part')), isEmpty);
     });
 
+    test('uploads of one name at once each keep their file', () async {
+      final paths = <String>[];
+      for (var i = 0; i < 10; i++) {
+        for (final from in ['a', 'b']) {
+          final file = File('${local.path}/$from/$i.txt')..createSync(recursive: true);
+          paths.add((file..writeAsStringSync('$from$i ')).path);
+        }
+      }
+      final to = await browse();
+      final chosen = await localChoice(paths);
+      final started = center.copy(chosen.entries, from: here, to: to.store, folder: to.path!);
+      (await question()).answer(ConflictAnswer.keepBoth, forRest: true);
+      await Future.wait([for (final t in started) t.finished]);
+      expect(started.map((t) => t.state), everyElement(TransferState.done));
+      expect(started.map((t) => t.result).toSet(), hasLength(20));
+      expect((await run('cat *.txt')).split(' ').toSet(), {
+        for (var i = 0; i < 10; i++) ...['a$i', 'b$i'],
+      });
+      expect(await run('ls -A | wc -l'), '20', reason: 'nothing temporary is left');
+    });
+
+    test('two uploads over one file that can only be written in place leave one of them, whole', () async {
+      await run('mkdir closed && printf old > closed/x.bin && chmod 555 closed');
+      final to = await browse('/closed');
+      final paths = <String>[];
+      for (final (from, size) in [('short', 1000000), ('long', 6000000)]) {
+        final file = File('${local.path}/$from/x.bin')..createSync(recursive: true);
+        paths.add((file..writeAsBytesSync(List.filled(size, from.codeUnitAt(0)))).path);
+      }
+      final chosen = await localChoice(paths);
+      final started = center.copy(chosen.entries, from: here, to: to.store, folder: to.path!);
+      (await question()).answer(ConflictAnswer.replace, forRest: true);
+      await Future.wait([for (final t in started) t.finished]);
+      expect(started.map((t) => t.state), everyElement(TransferState.done));
+      expect(await run('tr -s sl < closed/x.bin && wc -c < closed/x.bin'), anyOf('s1000000', 'l6000000'));
+    });
+
     test('a folder with hostile names downloads inside its target only', () async {
       await client.run(
         "mkdir -p ~/$folder/evil/sub && cd ~/$folder/evil && "
