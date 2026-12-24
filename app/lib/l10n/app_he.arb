@@ -516,6 +516,8 @@
   "searchSnippets": "חיפוש snippets",
   "snippetFolderHint": "Nginx",
   "snippetsDeleted": "{count, plural, =1{ה-snippet נמחק} other{{count} snippets נמחקו}}",
+  "snippetsMoved": "{count, plural, =1{snippet אחד הועבר אל ⁨{folder}⁩} other{{count} snippets הועברו אל ⁨{folder}⁩}}",
+  "snippetsMovedOut": "{count, plural, =1{snippet אחד הוצא מהתיקייה} other{{count} snippets הוצאו מהתיקיות}}",
   "snippetFolderDeleted": "התיקייה {name} נמחקה. ה-snippets שהיו בה נשארו.",
   "renameFolder": "שינוי שם התיקייה",
   "deleteFolder": "מחיקת התיקייה",

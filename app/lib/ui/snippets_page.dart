@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'editor_panel.dart';
 import 'item_card.dart';
@@ -93,6 +94,14 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
     if (folder == null) return;
     await moveSnippets(_vault, snippets, folder);
     if (mounted) clearSelection();
+  }
+
+  Future<void> _drop(List<SnippetEntry> snippets, String folder) async {
+    final t = AppLocalizations.of(context);
+    final show = undoOf(context);
+    clearSelection();
+    final takeBack = await moveSnippets(_vault, snippets, folder);
+    show(folder.isEmpty ? t.snippetsMovedOut(snippets.length) : t.snippetsMoved(snippets.length, folder), takeBack);
   }
 
   Future<void> _delete(List<SnippetEntry> snippets) async {
@@ -267,10 +276,10 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
       if (_dropFolder != folder) setState(() => _dropFolder = folder);
       return drag.data.snippets.any((snippet) => snippet.folder != folder);
     },
-    onAcceptWithDetails: (drag) {
-      moveSnippets(_vault, drag.data.snippets, folder);
-      clearSelection();
-    },
+    onAcceptWithDetails: (drag) => _drop([
+      for (final snippet in drag.data.snippets)
+        if (snippet.folder != folder) snippet,
+    ], folder),
     builder: (context, _, _) {
       final lit = _dragging && _dropFolder == folder;
       final c = context.colors;
@@ -300,6 +309,7 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
         final searching = _query.trim().isNotEmpty;
         return endsSelectionFirst(
           besideEditor(
+            closed: !_vault.isUnlocked,
             Scaffold(
               appBar: _bar(t),
               body: all.isEmpty && folders.isEmpty

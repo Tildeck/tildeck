@@ -1180,6 +1180,25 @@
       }
     }
   },
+  "snippetsMoved": "{count, plural, =1{1 snippet moved to {folder}} other{{count} snippets moved to {folder}}}",
+  "@snippetsMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "snippetsMovedOut": "{count, plural, =1{1 snippet taken out of its folder} other{{count} snippets taken out of their folders}}",
+  "@snippetsMovedOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
   "@snippetFolderDeleted": {
     "placeholders": {
