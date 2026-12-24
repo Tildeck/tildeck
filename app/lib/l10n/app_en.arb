@@ -682,7 +682,7 @@
   "problemUnreachable": "The server is not reachable right now. Tildeck keeps trying.",
   "accountActionsTitle": "Your account",
   "problemTwoFactorRequired": "This server requires two-factor sign-in. Turn it on to go on syncing. Your changes here are kept.",
-  "twoFactorDue": "This server will require two-factor sign-in. {days, plural, =0{Less than a day is left} =1{1 day is left} other{{days} days are left}}: without it, this device stops syncing on {date}.",
+  "twoFactorDue": "This server will require two-factor sign-in. {days, plural, =0{Less than a day is left} =1{1 day is left} other{{days} days are left}}. Without it, this device stops syncing on {date}.",
   "@twoFactorDue": {
     "placeholders": {
       "days": {

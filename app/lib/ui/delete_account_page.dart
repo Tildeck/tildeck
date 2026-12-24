@@ -45,7 +45,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     void done(DateTime? eraseAt) {
       final said = eraseAt == null ? t.accountDeleted : t.accountDeletionSet(momentText(t, eraseAt));
       messenger.showSnackBar(SnackBar(content: Text(said)));
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).maybePop();
     }
 
     setState(() {

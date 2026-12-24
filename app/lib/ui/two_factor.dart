@@ -349,10 +349,13 @@ class _EnrollDialogState extends State<_EnrollDialog> {
     });
     try {
       await widget.accounts.confirmTwoFactor(_code.text, widget.account);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.maybePop(context, true);
     } catch (e) {
       if (!mounted) return;
-      if (_unanswered && e is SyncFailure && _alreadyOn.contains(e.code)) return Navigator.pop(context, true);
+      if (_unanswered && e is SyncFailure && _alreadyOn.contains(e.code)) {
+        Navigator.maybePop(context, true);
+        return;
+      }
       _unanswered = _unanswered || (e is SyncFailure && e.unreachable);
       setState(() => _error = accountErrorText(t, e));
     } finally {

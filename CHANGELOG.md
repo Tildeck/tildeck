@@ -17,6 +17,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Erase this device's vault and start over, from the lock screen or Settings, Security, after typing a word; it says what is lost and what stays on the server.
 - Settings, About: the version, the project page, the licences, and a check for a newer release, by hand or once a day (nothing is sent but the request).
 - Sign out all other devices of the account at once, in Settings, Account and sync.
+- A new recovery key, in Settings, Account and sync: it is shown once, and the old one keeps working until you have saved the new one and replaced it.
+- Change the account's email address, when the server can send email: a link goes to the new address, and your devices use it once it is confirmed.
+- Delete the account, with a backup offered first. The vault stays on your devices, and until the date they show you can keep the account, from any of them, when signing in, or with the recovery key.
+- When a server requires two-factor sign-in, the app says so ahead of time with the days left, leads to turning it on, and goes on syncing without signing in again.
 - On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
 - Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
 - Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.

@@ -142,6 +142,53 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('locking while the new key is on its way still says which key works', (tester) async {
+    final vault = await openAccount(tester);
+    final before = server.account!['recovery_auth_key'];
+    await showNewKey(tester);
+    await tap(tester, 'recoverySaved');
+    server.duringAnswer = () async {
+      server.duringAnswer = null;
+      vault.lock();
+    };
+    await tap(tester, 'recoveryContinue');
+    await say(tester, t.recoveryKeyReplaced);
+    expect(server.account!['recovery_auth_key'] == before, isFalse);
+    await tester.until(() => shown('unlock') || shown('forgotPassword'), 'the lock screen');
+    await leave(tester, vault);
+  });
+
+  testApp('locking while the code is asked for sends nothing and says so', (tester) async {
+    final vault = await openAccount(tester);
+    final before = server.account!['recovery_auth_key'];
+    await showNewKey(tester);
+    server.totpEnabled = true;
+    await tap(tester, 'recoverySaved');
+    await tap(tester, 'recoveryContinue');
+    await tester.until(() => shown('totpCode'), 'the code question');
+    vault.lock();
+    await say(tester, t.recoveryKeyUnchanged);
+    expect(server.account!['recovery_auth_key'] == before, isTrue);
+    await leave(tester, vault);
+  });
+
+  testApp('locking while the account is being deleted keeps the lock screen and the date', (tester) async {
+    final vault = await openAccount(tester);
+    await tap(tester, 'openDeleteAccount');
+    await type(tester, 'ownerPassword', password);
+    await type(tester, 'deleteWord', 'DELETE');
+    server.duringAnswer = () async {
+      server.duringAnswer = null;
+      vault.lock();
+    };
+    await tap(tester, 'deleteAccount');
+    await tester.until(() => server.eraseAt != null && shown('forgotPassword'), 'the lock screen');
+    await tester.until(() => find.textContaining('will be deleted on').evaluate().isNotEmpty, 'the date');
+    await tester.pumpAndSettle();
+    expect(shown('forgotPassword'), isTrue);
+    await leave(tester, vault);
+  });
+
   testApp('the email address changes through a link, and can be cancelled', (tester) async {
     final vault = await openAccount(tester);
     Future<void> change() async {
@@ -207,10 +254,15 @@ void main() {
     server
       ..account = null
       ..tokens.clear();
-    await tester.runAsync(
+    await tester.untilDone(
       () => vault.updateAccount(vault.account!.withEraseAt(DateTime.now().subtract(const Duration(hours: 1)))),
+      'the date to be saved',
     );
-    await tap(tester, 'syncNow');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, 'openSync');
+    await tester.until(() => shown('disconnectAccount'), 'the erased account');
+    expect(find.text(t.signOutOfSync), findsNothing);
     await tap(tester, 'disconnectAccount');
     await tester.until(() => shown('syncAddress'), 'the sign-in form');
     expect(vault.account, isNull);

@@ -45,7 +45,7 @@ class _ChangeEmailPageState extends State<ChangeEmailPage> {
         (code) => widget.services.accounts.changeEmail(password: password, email: email, totpCode: code),
       );
       messenger.showSnackBar(SnackBar(content: Text(t.changeEmailSent(email))));
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
       final same = e is SyncFailure && e.code == 'email_taken';
       if (mounted) setState(() => _error = same ? t.errorSameEmail : accountErrorText(t, e));

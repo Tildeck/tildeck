@@ -109,6 +109,7 @@ void useFakeServerForEachTest() {
   tearDown(() async {
     for (final d in devices) {
       await d.engine.sync();
+      await d.vault.flush();
       d.engine.dispose();
     }
     devices.clear();

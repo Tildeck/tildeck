@@ -64,11 +64,11 @@ class _NewRecoveryKeyPageState extends State<NewRecoveryKeyPage> {
         (code) => widget.services.accounts.replaceRecoveryKey(password: password, recoveryKey: key, totpCode: code),
       );
       say(t.recoveryKeyReplaced);
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
       final unanswered = e is SyncFailure && e.unreachable;
       _unanswered = _unanswered || unanswered;
-      if (!mounted) return say(_leavingText(t));
+      if (_left) return say(_leavingText(t));
       setState(
         () => _error = unanswered
             ? t.recoveryKeyUnknown
@@ -78,6 +78,8 @@ class _NewRecoveryKeyPageState extends State<NewRecoveryKeyPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  bool get _left => !mounted || !(ModalRoute.of(context)?.isActive ?? false);
 
   String _leavingText(AppLocalizations t) => _unanswered ? t.recoveryKeyUnknownLeft : t.recoveryKeyUnchanged;
 

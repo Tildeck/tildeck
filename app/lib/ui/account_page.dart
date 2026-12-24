@@ -918,7 +918,10 @@ class _SignedInViewState extends State<_SignedInView> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(t.signOutOfSync),
-        content: Text(eraseAt == null ? t.signOutBody : t.signOutScheduledBody(momentText(t, eraseAt))),
+        content: SizedBox(
+          width: 420,
+          child: Text(eraseAt == null ? t.signOutBody : t.signOutScheduledBody(momentText(t, eraseAt))),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.cancel)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t.signOutOfSync)),
@@ -1138,15 +1141,16 @@ class _SignedInViewState extends State<_SignedInView> {
             },
           ),
         const SizedBox(height: 28),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
-            key: const ValueKey('signOutOfSync'),
-            style: TextButton.styleFrom(foregroundColor: c.danger),
-            onPressed: _signOut,
-            child: Text(t.signOutOfSync),
+        if (engine.problem != SyncProblem.accountErased)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey('signOutOfSync'),
+              style: TextButton.styleFrom(foregroundColor: c.danger),
+              onPressed: _signOut,
+              child: Text(t.signOutOfSync),
+            ),
           ),
-        ),
       ],
     );
   }
