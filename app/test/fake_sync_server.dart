@@ -34,6 +34,8 @@ class FakeSyncServer {
   /// Runs inside a push, before the server answers.
   Future<void> Function()? duringPush;
 
+  bool losesPushAnswers = false;
+
   int pushes = 0;
 
   /// Every request's path, in order.
@@ -285,6 +287,7 @@ class FakeSyncServer {
       };
       accepted.add({'id': id, 'version': change['version'] as int, 'revision': revision});
     }
+    if (losesPushAnswers) throw http.ClientException('connection lost');
     return _json({'accepted': accepted, 'conflicts': conflicts, 'revision': revision});
   }
 }

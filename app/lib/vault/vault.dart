@@ -24,6 +24,9 @@ class StoredRecord {
     this.dirty = false,
     this.synced = false,
     this.behind = false,
+    this.unedited = false,
+    this.maybeSent = false,
+    this.sentEarlier = const {},
   });
 
   final String id;
@@ -49,7 +52,13 @@ class StoredRecord {
 
   final bool behind;
 
-  StoredRecord copyWith({bool? dirty, bool? synced, bool? behind}) => StoredRecord(
+  final bool unedited;
+
+  final bool maybeSent;
+
+  final Set<String> sentEarlier;
+
+  StoredRecord copyWith({bool? dirty, bool? synced, bool? behind, bool? unedited, bool? maybeSent}) => StoredRecord(
     id: id,
     version: version,
     deleted: deleted,
@@ -57,7 +66,30 @@ class StoredRecord {
     dirty: dirty ?? this.dirty,
     synced: synced ?? this.synced,
     behind: behind ?? this.behind,
+    unedited: unedited ?? this.unedited,
+    maybeSent: maybeSent ?? this.maybeSent,
+    sentEarlier: sentEarlier,
   );
+
+  bool get holdsEdit => dirty && !unedited;
+
+  StoredRecord offered({required bool holdsEdit}) =>
+      copyWith(dirty: true, synced: false, behind: false, unedited: !holdsEdit);
+
+  StoredRecord inPlaceOf(StoredRecord? current) => StoredRecord(
+    id: id,
+    version: version,
+    deleted: deleted,
+    sealed: sealed,
+    dirty: true,
+    synced: current?.synced ?? false,
+    behind: current?.behind ?? false,
+    sentEarlier: current == null || !current.dirty
+        ? const {}
+        : {...current.sentEarlier, if (current.maybeSent) ?current.nonce},
+  );
+
+  String? get nonce => sealed == null ? null : base64.encode(sealed!.nonce);
 
   /// The same stored content: the same version and the same ciphertext.
   bool sameAs(StoredRecord other) =>
@@ -74,6 +106,8 @@ class StoredRecord {
     'dirty': dirty,
     'synced': synced,
     if (behind) 'behind': true,
+    if (dirty && unedited) 'unedited': true,
+    if (dirty && sentEarlier.isNotEmpty) 'sent_earlier': [...sentEarlier],
   };
 
   static StoredRecord fromJson(Map<String, dynamic> j, {bool dirtyByDefault = false}) => StoredRecord(
@@ -87,6 +121,8 @@ class StoredRecord {
     // A format 1 file (dirtyByDefault) was never synced.
     synced: j['synced'] as bool? ?? (!dirtyByDefault && (!(j['dirty'] as bool? ?? false) || (j['version'] as int) > 1)),
     behind: j['behind'] as bool? ?? false,
+    unedited: j['unedited'] as bool? ?? false,
+    sentEarlier: {...?(j['sent_earlier'] as List?)?.cast<String>()},
   );
 }
 
@@ -225,7 +261,10 @@ class Vault extends ChangeNotifier {
     final protectedBio = sealed(bio?['protected_key']);
     final records = [
       for (final r in j['records'] as List)
-        StoredRecord.fromJson(r as Map<String, dynamic>, dirtyByDefault: format == 1),
+        StoredRecord.fromJson(
+          r as Map<String, dynamic>,
+          dirtyByDefault: format == 1,
+        ).copyWith(maybeSent: account != null || lastAccount != null),
     ];
     _vaultId = vaultId;
     _kdf = kdf;
@@ -696,14 +735,7 @@ class Vault extends ChangeNotifier {
     );
     final sealed = crypto.encryptRecord(_vaultKey!, _vaultId!, entry.id, version, plain);
     plain.fillRange(0, plain.length, 0);
-    return StoredRecord(
-      id: entry.id,
-      version: version,
-      sealed: sealed,
-      dirty: true,
-      synced: _records[entry.id]?.synced ?? false,
-      behind: _records[entry.id]?.behind ?? false,
-    );
+    return StoredRecord(id: entry.id, version: version, sealed: sealed).inPlaceOf(_records[entry.id]);
   }
 
   Map<String, Object?> _newerFields(VaultEntry entry) {
@@ -724,7 +756,7 @@ class Vault extends ChangeNotifier {
   void _markDeleted(String id) {
     final current = _records[id];
     if (current == null || current.deleted) return;
-    _records[id] = _tombstone(id, _nextVersion(current)).copyWith(behind: current.behind);
+    _records[id] = _tombstone(id, _nextVersion(current)).inPlaceOf(current);
     _entries.remove(id);
   }
 
@@ -805,7 +837,7 @@ class Vault extends ChangeNotifier {
   StoredRecord _startedOver(StoredRecord record) {
     if (!_opens(record)) return record.copyWith(dirty: false, synced: false, behind: false);
     final first = record.version == 1 ? record : _reencrypt(record, 1);
-    return first.copyWith(dirty: true, synced: false, behind: false);
+    return first.offered(holdsEdit: record.holdsEdit);
   }
 
   bool _opens(StoredRecord record) => record.deleted || _decrypt(record) != null;
@@ -833,6 +865,12 @@ class Vault extends ChangeNotifier {
   List<StoredRecord> get dirtyRecords => [
     for (final r in _records.values)
       if (r.dirty) r,
+  ];
+
+  List<StoredRecord> sending(List<StoredRecord> records) => [
+    for (final record in records)
+      if (_records[record.id] case final current? when current.sameAs(record))
+        _records[record.id] = current.copyWith(maybeSent: true),
   ];
 
   void pullFromStart() => _cursor = 0;
@@ -865,9 +903,9 @@ class Vault extends ChangeNotifier {
     for (final sent in accepted) {
       final local = _records[sent.id];
       if (local == null) continue;
-      _records[sent.id] = local.dirty && local.sameAs(sent)
-          ? local.copyWith(dirty: false, synced: true, behind: false)
-          : local.copyWith(synced: true, behind: false);
+      _records[sent.id] = local.dirty && !local.sameAs(sent)
+          ? _changedSince(sent, local)
+          : local.copyWith(dirty: false, synced: true, behind: false);
     }
     for (final (id, current) in conflicts) {
       final local = _records[id];
@@ -895,17 +933,28 @@ class Vault extends ChangeNotifier {
   Future<void> uploadAgain() async {
     _requireUnlocked();
     for (final id in serverBehind) {
-      _records[id] = _records[id]!.copyWith(dirty: true, synced: false, behind: false);
+      final record = _records[id]!;
+      _records[id] = record.offered(holdsEdit: record.holdsEdit);
     }
     _cursor = 0;
     notifyListeners();
     await _save();
   }
 
+  StoredRecord _changedSince(StoredRecord accepted, StoredRecord local) =>
+      _reencrypt(local, accepted.version + 1).copyWith(synced: true);
+
+  bool _sentFromHere(StoredRecord remote, StoredRecord local) =>
+      local.dirty && local.sentEarlier.contains(remote.nonce) && _decrypt(remote) != null;
+
   void _merge(StoredRecord remote) {
     final local = _records[remote.id];
     if (local != null && local.sameAs(remote)) {
       _records[remote.id] = local.copyWith(dirty: false, synced: true, behind: false);
+      return;
+    }
+    if (local != null && _sentFromHere(remote, local)) {
+      _records[remote.id] = _changedSince(remote, local);
       return;
     }
     if (local != null && local.synced && _staysOver(local, remote)) {
@@ -929,7 +978,7 @@ class Vault extends ChangeNotifier {
       return;
     }
 
-    if (local != null && local.dirty && _localWins(local, remoteDoc)) {
+    if (local != null && local.dirty && _localWins(local, remote, remoteDoc)) {
       _records[remote.id] = _reencrypt(local, remote.version + 1);
       return;
     }
@@ -958,10 +1007,14 @@ class Vault extends ChangeNotifier {
     return !local.deleted && !remote.deleted && _editedAfter(_decrypt(remote), _decrypt(local));
   }
 
-  bool _localWins(StoredRecord local, Map<String, dynamic>? remoteDoc) {
-    if (remoteDoc == null) return !local.deleted;
-    return !local.deleted && _editedAfter(_decrypt(local), remoteDoc);
+  bool _localWins(StoredRecord local, StoredRecord remote, Map<String, dynamic>? remoteDoc) {
+    if (local.deleted) return false;
+    if (remote.deleted) return !(local.unedited && _isLater(remote, local));
+    return _editedAfter(_decrypt(local), remoteDoc);
   }
+
+  static bool _isLater(StoredRecord deletion, StoredRecord uneditedCopy) =>
+      uneditedCopy.version == 1 || deletion.version > uneditedCopy.version;
 
   static bool _editedAfter(Map<String, dynamic>? doc, Map<String, dynamic>? other) {
     final time = DateTime.tryParse(doc?['modified_at'] as String? ?? '');
