@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'item_card.dart';
@@ -52,15 +53,9 @@ class _SnippetsPageState extends State<SnippetsPage> {
   Future<void> _delete(List<SnippetEntry> snippets) async {
     final t = AppLocalizations.of(context);
     final show = undoOf(context);
-    for (final snippet in snippets) {
-      await _vault.delete(snippet.id);
-    }
+    final takeBack = await changeForNow(_vault, deleting: snippets);
     if (mounted) setState(() => _chosen = null);
-    show(t.snippetsDeleted(snippets.length), () async {
-      for (final snippet in snippets) {
-        await _vault.put(snippet);
-      }
-    });
+    show(t.snippetsDeleted(snippets.length), takeBack);
   }
 
   Future<void> _run(SnippetEntry snippet) async {

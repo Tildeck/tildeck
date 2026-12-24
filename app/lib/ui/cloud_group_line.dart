@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/host_folders.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'cloud_link_page.dart';
 import 'cloud_problems.dart';
@@ -181,8 +182,10 @@ class CloudGroupLine extends StatelessWidget {
     }
     final show = undoOf(context);
     final message = AppLocalizations.of(context).cloudHostsKept(decision.hosts.length);
-    await vault.putAll([for (final host in decision.hosts) host.copyWith(cloud: () => null)]);
-    show(message, () => vault.putAll(decision.hosts));
+    show(
+      message,
+      await changeForNow(vault, entries: [for (final host in decision.hosts) host.copyWith(cloud: () => null)]),
+    );
   }
 }
 

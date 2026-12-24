@@ -311,9 +311,9 @@ void main() {
     clouds.droplets.add(droplet(2, 'db', publicIp: '203.0.113.2'));
     await refresh(link(subgroups: CloudSubgroups.region));
     expect(vault.hosts.map((h) => h.group).toSet(), {'Servers/fra1'});
-    final removal = await deleteGroupKeepingHosts(vault, 'Servers');
+    final takeBack = await deleteGroupKeepingHosts(vault, 'Servers');
     expect((vault.cloudLinks.length, vault.hosts.length), (0, 2));
-    await removal.undo(vault);
+    await takeBack();
     expect(vault.cloudLinks, hasLength(1));
     await deleteGroupWithHosts(vault, 'Servers');
     expect([...vault.cloudLinks, ...vault.hosts], isEmpty);

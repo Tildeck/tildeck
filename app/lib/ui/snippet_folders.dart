@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'undo.dart';
 
@@ -36,17 +37,17 @@ Future<void> deleteSnippetFolder(BuildContext context, Vault vault, String folde
   final show = undoOf(context);
   final message = AppLocalizations.of(context).snippetFolderDeleted(folder);
   final entries = vault.snippetFolders.where((f) => f.name == folder).toList();
-  final inside = vault.snippets.where((s) => s.folder == folder).toList();
-  for (final entry in entries) {
-    await vault.delete(entry.id);
-  }
-  await moveSnippets(vault, inside, '');
-  show(message, () async {
-    for (final entry in entries) {
-      await vault.put(entry);
-    }
-    await moveSnippets(vault, [for (final s in inside) ?vault.entry<SnippetEntry>(s.id)], folder);
-  });
+  show(
+    message,
+    await changeForNow(
+      vault,
+      entries: [
+        for (final snippet in vault.snippets)
+          if (snippet.folder == folder) snippet.copyWith(folder: ''),
+      ],
+      deleting: entries,
+    ),
+  );
 }
 
 Future<String?> chooseSnippetFolder(BuildContext context, Vault vault) async {

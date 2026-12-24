@@ -1,4 +1,4 @@
-import 'models.dart';
+import 'take_back.dart';
 import 'vault.dart';
 
 Map<String, int> tagCounts(Vault vault) {
@@ -21,13 +21,10 @@ Future<void> renameTag(Vault vault, String from, String to) => vault.putAll([
       host.copyWith(tags: [for (final tag in host.tags) tag == from ? to : tag].fold<List<String>>([], withTag)),
 ]);
 
-Future<List<HostEntry>> deleteTag(Vault vault, String tag) async {
-  final before = [
+Future<TakeBack> deleteTag(Vault vault, String tag) => changeForNow(
+  vault,
+  entries: [
     for (final host in vault.hosts)
-      if (host.tags.contains(tag)) host,
-  ];
-  await vault.putAll([
-    for (final host in before) host.copyWith(tags: [...host.tags.where((t) => t != tag)]),
-  ]);
-  return before;
-}
+      if (host.tags.contains(tag)) host.copyWith(tags: [...host.tags.where((t) => t != tag)]),
+  ],
+);

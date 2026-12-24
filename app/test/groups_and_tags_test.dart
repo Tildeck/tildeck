@@ -4,6 +4,7 @@ import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/tags.dart';
+import 'package:tildeck/vault/take_back.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
@@ -41,12 +42,44 @@ void main() {
     final before = places(vault);
     final kept = await deleteGroupKeepingHosts(vault, 'Prod');
     expect(places(vault), {'web': 'Web', 'db': '', 'home': '', 'g2': 'Web'});
-    await kept.undo(vault);
+    await kept();
     expect(places(vault), before);
     final deleted = await deleteGroupWithHosts(vault, 'Prod');
     expect(places(vault), {'home': ''});
-    await deleted.undo(vault);
+    await deleted();
     expect(places(vault), before);
+  });
+
+  test('taking back the deletion of a tag or a group keeps what was changed elsewhere meanwhile', () async {
+    final vault = await newVault(tree());
+    Future<void> elsewhere(String id, Map<String, Object?> change) =>
+        vault.put(vault.entry<VaultEntry>(id)!.changedBy(change));
+
+    final tagged = vault.entry<HostEntry>('web')!.tags;
+    var takeBack = await deleteTag(vault, 'eu');
+    await elsewhere('web', {'notes': 'rack 4', 'host': 'new.example.com'});
+    await takeBack();
+    final web = vault.entry<HostEntry>('web')!;
+    expect(web.tags, tagged);
+    expect((web.notes, web.host), ('rack 4', 'new.example.com'));
+
+    takeBack = await deleteGroupKeepingHosts(vault, 'Prod');
+    await elsewhere('web', {'port': 2200});
+    await elsewhere('db', {'group': 'Home'});
+    await takeBack();
+    expect((vault.entry<HostEntry>('web')!.group, vault.entry<HostEntry>('web')!.port), ('Prod / Web', 2200));
+    expect(vault.entry<HostEntry>('db')!.group, 'Home', reason: 'moved elsewhere since');
+
+    takeBack = await deleteTag(vault, 'eu');
+    await vault.delete('web');
+    await takeBack();
+    expect(vault.entry<HostEntry>('web'), isNull, reason: 'deleted elsewhere since');
+
+    final db = vault.entry<HostEntry>('db')!;
+    takeBack = await changeForNow(vault, deleting: [db]);
+    await vault.put(db.changedBy({'notes': 'back already'}));
+    await takeBack();
+    expect(vault.entry<HostEntry>('db')!.notes, 'back already');
   });
 
   test('a subgroup whose name exists outside the deleted group keeps its settings and links under a number', () async {
@@ -74,7 +107,7 @@ void main() {
       sampleHost('out-lab', group: 'Lab'),
     ]);
     final before = places(vault);
-    final removal = await deleteGroupKeepingHosts(vault, 'Prod');
+    final takeBack = await deleteGroupKeepingHosts(vault, 'Prod');
     expect(places(vault), {
       'inner': 'Web (2)',
       'inner-cloud': 'Cloud (2)',
@@ -90,7 +123,7 @@ void main() {
     });
     expect(vault.groupNamed('Web (2)')?.port, 2222);
     expect(vault.cloudLinks.single.groupId, 'inner-cloud');
-    await removal.undo(vault);
+    await takeBack();
     expect(places(vault), before);
   });
 
@@ -117,7 +150,7 @@ void main() {
     };
     final signedInAs = signIns();
     expect(signedInAs.values.toSet(), {('live', 22)});
-    final removal = await deleteGroupKeepingHosts(vault, 'Live/Prod');
+    final takeBack = await deleteGroupKeepingHosts(vault, 'Live/Prod');
     expect(signIns(), signedInAs);
     expect(places(vault), {
       'live': 'Live',
@@ -132,7 +165,7 @@ void main() {
       'near': 'Live/App/US',
       'api': 'Live/Api (2)',
     });
-    await removal.undo(vault);
+    await takeBack();
     expect(places(vault), before);
   });
 

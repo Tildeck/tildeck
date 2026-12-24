@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/groups.dart';
+import '../vault/take_back.dart';
 import '../vault/host_folders.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -238,12 +239,12 @@ Future<bool> deleteGroupWithDialog(BuildContext context, Vault vault, String pat
   if (choice == null) return false;
   if (!context.mounted) return false;
   final show = undoOf(context);
-  final GroupRemoval removal;
+  final TakeBack takeBack;
   if (choice == _GroupHosts.delete) {
-    removal = await deleteGroupWithHosts(vault, path);
+    takeBack = await deleteGroupWithHosts(vault, path);
   } else {
-    removal = await deleteGroupKeepingHosts(vault, path);
+    takeBack = await deleteGroupKeepingHosts(vault, path);
   }
-  show(t.groupDeleted(leafOf(path)), () => removal.undo(vault));
+  show(t.groupDeleted(leafOf(path)), takeBack);
   return true;
 }

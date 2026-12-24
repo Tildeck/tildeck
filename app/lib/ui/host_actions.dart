@@ -6,6 +6,7 @@ import '../ssh/ssh_command.dart';
 import '../vault/host_folders.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
 import 'entry_users.dart';
@@ -88,8 +89,7 @@ Future<void> _change(
   if (hosts.isEmpty) return;
   final show = undoOf(context);
   final text = message(AppLocalizations.of(context), hosts.length);
-  await vault.putAll(hosts.map(edit));
-  show(text, () => vault.putAll(hosts));
+  show(text, await changeForNow(vault, entries: hosts.map(edit)));
 }
 
 Future<void> moveHosts(BuildContext context, Vault vault, List<HostEntry> hosts, String group) => _change(
@@ -246,7 +246,7 @@ Future<bool> deleteHosts(BuildContext context, Vault vault, List<HostEntry> host
   if (!await confirmDeletingUsed(context, vault, ids, name: name, consequence: t.deleteUsedConnection)) return false;
   if (!context.mounted) return false;
   final show = undoOf(context);
-  await vault.putAll(const [], deleting: ids);
-  show(hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), () => vault.putAll(hosts));
+  final takeBack = await changeForNow(vault, deleting: hosts);
+  show(hosts.length == 1 ? t.hostDeleted : t.hostsDeleted(hosts.length), takeBack);
   return true;
 }

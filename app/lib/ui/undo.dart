@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 
 typedef ShowUndo = void Function(String message, Future<void> Function() undo);
@@ -22,6 +23,5 @@ ShowUndo undoOf(BuildContext context) {
 
 Future<void> deleteWithUndo(BuildContext context, Vault vault, VaultEntry entry, String message) async {
   final show = undoOf(context);
-  await vault.delete(entry.id);
-  show(message, () => vault.put(entry));
+  show(message, await changeForNow(vault, deleting: [entry]));
 }

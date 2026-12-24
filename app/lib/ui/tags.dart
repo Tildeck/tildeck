@@ -175,9 +175,9 @@ class _TagsDialogState extends State<_TagsDialog> {
     final vault = widget.vault;
     final show = undoOf(context);
     final deleted = AppLocalizations.of(context).tagDeleted(tag);
-    final before = await deleteTag(vault, tag);
+    final takeBack = await deleteTag(vault, tag);
     if (mounted) _select({..._selected.where((x) => x != tag)});
-    show(deleted, () => vault.putAll(before));
+    show(deleted, takeBack);
   }
 
   @override

@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../vault/groups.dart';
 import '../vault/host_folders.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'cloud_problems.dart';
 import 'draft_editing.dart';
@@ -302,10 +303,9 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     final navigator = Navigator.of(context);
     final show = undoOf(context);
     setState(() => _unlinked = true);
-    final removed = linkWithItsRefresh(vault, link);
-    await vault.putAll(const [], deleting: [for (final entry in removed) entry.id]);
+    final takeBack = await changeForNow(vault, deleting: linkWithItsRefresh(vault, link));
     if (!mounted) return;
-    show(t.cloudUnlinked(link.provider.title), () => vault.putAll(removed));
+    show(t.cloudUnlinked(link.provider.title), takeBack);
     navigator.pop();
   }
 

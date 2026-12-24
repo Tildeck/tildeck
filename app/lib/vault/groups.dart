@@ -1,6 +1,7 @@
 import 'entry_merge.dart';
 import 'host_folders.dart';
 import 'models.dart';
+import 'take_back.dart';
 import 'vault.dart';
 
 Set<String> groupPaths(Vault vault) => {
@@ -25,16 +26,7 @@ Future<void> createGroup(Vault vault, String path) => vault.put(GroupEntry(id: v
 Future<void> moveGroup(Vault vault, String from, String to) =>
     vault.putAll(_rebased(vault, from, (inside) => canonicalGroup('$to/$inside')));
 
-class GroupRemoval {
-  const GroupRemoval({required this.changed, required this.deleted});
-
-  final List<VaultEntry> changed;
-  final List<VaultEntry> deleted;
-
-  Future<void> undo(Vault vault) => vault.putAll([...changed, ...deleted]);
-}
-
-Future<GroupRemoval> deleteGroupKeepingHosts(Vault vault, String path) async {
+Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
   final own = [
     for (final g in vault.groups)
       if (canonicalGroup(g.name) == path) g,
@@ -70,25 +62,15 @@ Future<GroupRemoval> deleteGroupKeepingHosts(Vault vault, String path) async {
     for (final g in raised.whereType<GroupEntry>())
       if (moved.every((e) => e.id != g.id)) vault.entry<GroupEntry>(g.id)!,
   ];
-  final removal = GroupRemoval(
-    changed: [for (final e in moved) vault.entry<VaultEntry>(e.id)!],
-    deleted: [...own, ...merged, ..._cloudLinksOf(vault, own)],
-  );
-  await vault.putAll(moved, deleting: [for (final e in removal.deleted) e.id]);
-  return removal;
+  return changeForNow(vault, entries: moved, deleting: [...own, ...merged, ..._cloudLinksOf(vault, own)]);
 }
 
-Future<GroupRemoval> deleteGroupWithHosts(Vault vault, String path) async {
+Future<TakeBack> deleteGroupWithHosts(Vault vault, String path) {
   final groups = [
     for (final g in vault.groups)
       if (_inside(path, g.name)) g,
   ];
-  final removal = GroupRemoval(
-    changed: const [],
-    deleted: [...hostsInGroup(vault, path), ...groups, ..._cloudLinksOf(vault, groups)],
-  );
-  await vault.putAll(const [], deleting: [for (final e in removal.deleted) e.id]);
-  return removal;
+  return changeForNow(vault, deleting: [...hostsInGroup(vault, path), ...groups, ..._cloudLinksOf(vault, groups)]);
 }
 
 List<HostEntry> hostsInGroup(Vault vault, String path) => [

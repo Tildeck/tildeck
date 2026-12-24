@@ -6,6 +6,7 @@ import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol;
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'quick_connect.dart' show quickHost;
@@ -20,9 +21,7 @@ class HistoryPage extends StatelessWidget {
   Future<void> _clear(BuildContext context) async {
     final show = undoOf(context);
     final said = AppLocalizations.of(context).historyCleared;
-    final before = vault.history;
-    await vault.putAll(const [], deleting: [for (final entry in before) entry.id]);
-    show(said, () => vault.putAll(before));
+    show(said, await changeForNow(vault, deleting: vault.history));
   }
 
   static QuickTarget? _addressOf(ConnectionLogEntry entry) => switch (entry.protocol) {

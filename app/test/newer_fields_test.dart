@@ -175,8 +175,8 @@ void main() {
 
   test('undoing a deletion brings back what a newer version wrote', () async {
     final vault = await vaultFromANewerVersion('a');
-    final removal = await deleteGroupWithHosts(vault, 'Prod');
-    await removal.undo(vault);
+    final takeBack = await deleteGroupWithHosts(vault, 'Prod');
+    await takeBack();
     expect(await storedIn(vault, password), contains(asWrittenByTheNewerVersion('web', 'Prod')));
   });
 }
