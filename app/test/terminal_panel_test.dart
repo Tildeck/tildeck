@@ -222,9 +222,10 @@ void main() {
       ('file://web/srv/my%20app', '/srv/my app'),
       ('file:///var/log;old', '/var/log;old'),
       ('file:///C:/Users/ops', 'C:/Users/ops'),
-      ('http://web/etc', 'C:/Users/ops'),
-      ('file://web/%zz', 'C:/Users/ops'),
-      ('file://web/a%0db', 'C:/Users/ops'),
+      ('http://web/etc', null),
+      ('file://web/srv/100% done', '/srv/100% done'),
+      ('file://web/srv/\u05d0\u05d1', '/srv/\u05d0\u05d1'),
+      ('file://web/a%0db', null),
       ('file://web/', '/'),
     ]) {
       shell.print('\x1b]7;$address\x07');
@@ -518,6 +519,49 @@ void main() {
       expect(shell.line, 'git status');
       await press(tester, LogicalKeyboardKey.enter);
       expect(shell.commands, ['git status']);
+    });
+
+    testWidgets('stay as they are while one is being chosen', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      shell.session
+        ..history = [...shell.session.history, 'git gc', 'git fetch']
+        ..rename('web');
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+    });
+
+    testWidgets('leave the keys to the shell while the cursor is scrolled out of sight', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell.print('${'\r\n' * 60}${shell.prompt}');
+      shell.session.history = ['git status'];
+      shell.session.terminal.textInput('git');
+      await tester.pumpAndSettle();
+      tester.widget<TerminalView>(find.byType(TerminalView)).scrollController!.jumpTo(0);
+      await tester.pumpAndSettle();
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(shell.sent, '\x1b[C');
+    });
+
+    testWidgets('do not show what is typed where nothing is echoed', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell
+        ..session.history = ['docker ps']
+        ..echoes = false
+        ..print('\r\nPIN of the card: ');
+      await tester.pumpAndSettle();
+      shell.session.terminal.textInput('docker');
+      await tester.pumpAndSettle();
+      expect(popup(), findsNothing);
+      shell.print('dock');
+      await tester.pumpAndSettle();
+      expect(popup(), findsOneWidget, reason: 'a slow echo is enough');
     });
 
     testWidgets('come from this session and from what was kept for the host, newest first', (tester) async {

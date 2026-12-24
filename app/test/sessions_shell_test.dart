@@ -354,6 +354,7 @@ void main() {
     await atPrompt('alpha.test');
     expect(panel().session.commands, isEmpty);
     panel().session.terminal.textInput('upt');
+    shell.connector.last('alpha.test').send('upt');
     await shell.settle();
     expect(find.descendant(of: shell.key('suggestion-0'), matching: find.text('uptime -p')), findsOneWidget);
 
