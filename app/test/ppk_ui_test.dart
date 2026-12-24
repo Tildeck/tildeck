@@ -65,8 +65,7 @@ void main() {
 
     await tester.enterText(find.byKey(const ValueKey('keyPassphrase')), 'wrong');
     await tester.tap(find.byKey(const ValueKey('saveKey')));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
-    await tester.pumpAndSettle();
+    await waitFor(tester, () => find.text('The passphrase does not open this PuTTY key.').evaluate().isNotEmpty);
     expect(find.text('The passphrase does not open this PuTTY key.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('keyPassphrase')), keyFilePassphrase);

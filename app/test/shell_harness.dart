@@ -19,6 +19,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
+import 'waits.dart';
 
 class FakeConnection implements SSHSocket {
   final _incoming = StreamController<Uint8List>();
@@ -146,6 +147,7 @@ class Shell {
   bool shows(String name) => key(name).evaluate().isNotEmpty;
 
   Future<void> settle([int rounds = 12]) async {
+    if (vault.status == VaultStatus.unlocked) await tester.untilSaved(vault);
     for (var i = 0; i < rounds; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pump(const Duration(milliseconds: 40));

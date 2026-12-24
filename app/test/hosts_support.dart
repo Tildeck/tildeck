@@ -12,6 +12,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final _vaults = <Vault>{};
 
@@ -84,12 +85,7 @@ extension HostsTester on WidgetTester {
   Future<void> saved() async {
     await pump(const Duration(milliseconds: 20));
     for (final vault in _vaults) {
-      var written = false;
-      vault.putAll(const []).whenComplete(() => written = true).ignore();
-      for (var i = 0; i < 1000 && !written; i++) {
-        await runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-        await pump(const Duration(milliseconds: 5));
-      }
+      await untilSaved(vault);
     }
     await pumpAndSettle();
   }

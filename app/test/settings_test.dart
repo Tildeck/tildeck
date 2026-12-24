@@ -21,6 +21,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final password = testSecret();
 
@@ -134,6 +135,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.value.openWith, hasLength(2), reason: 'nothing is stored before saving');
     await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
     await tester.pumpAndSettle();
     expect(store.value.downloadFolder, isNull);
     expect(store.value.openWith, {'txt': '/bin/edit'});
@@ -205,11 +207,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('autoLock-5')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('saveSettings')));
-    // Saving encrypts the preferences off the test clock.
-    for (var i = 0; i < 3000 && find.byKey(const ValueKey('saveBar')).evaluate().isNotEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump();
-    }
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
     await tester.pumpAndSettle();
     expect(store.value.themeMode, ThemeMode.dark);
     expect(vault.preferences.autoLockMinutes, 5);
@@ -318,10 +316,7 @@ void main() {
 
     Future<void> save() async {
       await tester.tap(byKey('saveSettings'));
-      for (var i = 0; i < 10; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump(const Duration(milliseconds: 20));
-      }
+      await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
