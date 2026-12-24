@@ -196,6 +196,17 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Text pasted into the terminal sends its line endings as Enter once, and cannot end the paste early.
 - Searching the terminal jumps to the right line at any text size, finds text that wraps, and follows new output.
 - Saving a file on a server writes it beside the old one and swaps them, so a dropped connection never leaves an empty or half-written file; its owner and permissions stay.
+- Editing or replacing a file through a link keeps the permissions of the file behind it, and notices when someone else changed that file; a copy of a private folder on another server stays private, and the set-user, set-group and sticky bits stay.
+- Text that is not saved yet in the file editor is there again after the vault locks and opens, typing in it keeps the vault from locking, and closing the app asks about it first.
+- Saving a text file keeps the line ends of every line that did not change, also when a file mixes them.
+- A transfer resumed while the network is still down keeps what arrived and says what is wrong; Disconnect all no longer connects again on its own.
+- Pipes, sockets and devices are left out of folder transfers and never opened, so they no longer hang the connection.
+- A full disk on a server is reported as such and ends a folder upload there; a file that changes while it is copied is copied again; and a file that could only be written in place says so when it is only partly replaced.
+- File names in an old character set are explained, and no longer stop the rest of their folder from being deleted.
+- On Android, downloading a folder of many files no longer slows down with each file, and replacing a file never loses the old one when the new one cannot take its name.
+- Partial files of transfers are removed when the app closes, and those of downloads at the next start.
+- Deleting a large folder is many times faster, shows how far it is and can be stopped; so can a large file on its way to another program.
+- Scripts can be opened in a chosen editor from the files page, and more kinds of files that run something are never opened straight away.
 - Two downloads of the same name at once no longer share a temporary file.
 - On Android, a download goes straight into the chosen folder, so leaving the app while the system asked where to save it no longer loses the file.
 - Files dropped on a files tab no longer also reach the terminals in other tabs.
