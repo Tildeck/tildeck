@@ -1269,17 +1269,42 @@ class _SessionsPageState extends State<SessionsPage> {
     };
   }
 
-  WorkspaceEntry? _entryOf(PaneNode<TerminalTab> root, {String id = '', String name = '', bool focusMode = false}) {
+  LocalShell? _shellSavedAs(String savedId) => localTerminalsSupported
+      ? _shells.where((shell) => WorkspaceEntry.idOfLocalShell(shell.id) == savedId).firstOrNull
+      : null;
+
+  List<(String, String?)> _shellsElsewhere(WorkspaceTab workspace) {
+    final saved = _savedOf(workspace);
+    if (saved == null) return const [];
+    final open = {for (final tab in workspace.panes) _savableId(tab)};
+    return [
+      for (final (i, id) in saved.hostIds.indexed)
+        if (WorkspaceEntry.localShellOf(id) != null && _shellSavedAs(id) == null && !open.contains(id))
+          (id, saved.tabNames.elementAtOrNull(i)),
+    ];
+  }
+
+  WorkspaceEntry? _entryOf(
+    PaneNode<TerminalTab> root, {
+    String id = '',
+    String name = '',
+    bool focusMode = false,
+    List<(String, String?)> elsewhere = const [],
+  }) {
     final kept = root.mapped((tab) => _savableId(tab) == null ? null : tab);
     if (kept == null) return null;
     final tabs = kept.panes;
+    final count = tabs.length + elsewhere.length;
+    final layout = [
+      for (var i = tabs.length; i < min(count, PaneNode.most); i++) i,
+    ].fold(kept.mapped(tabs.indexOf)!, (layout, i) => layout.withBeside(i - 1, PaneSide.end, i));
     return WorkspaceEntry(
       id: id,
       name: name,
-      hostIds: [for (final tab in tabs) _savableId(tab)!],
-      tabNames: [for (final tab in tabs) tab.session.title],
-      splitTabs: focusMode ? const [] : [for (var i = 0; i < tabs.length; i++) i],
-      layout: tabs.length <= PaneNode.most ? kept.mapped(tabs.indexOf) : null,
+      hostIds: [for (final tab in tabs) _savableId(tab)!, for (final (id, _) in elsewhere) id],
+      tabNames: [for (final tab in tabs) tab.session.title, for (final (_, name) in elsewhere) name],
+      splitTabs: focusMode ? const [] : [for (var i = 0; i < count; i++) i],
+      layout: tabs.length <= PaneNode.most ? layout : null,
       focusMode: focusMode,
     );
   }
@@ -1310,11 +1335,13 @@ class _SessionsPageState extends State<SessionsPage> {
           current: _savedOf(workspace) == null ? workspace.name ?? '' : '',
         );
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
+    final elsewhere = _shellsElsewhere(workspace);
     final entry = _entryOf(
       workspace.root,
       id: saved?.id ?? widget.vault.newId(),
       name: name,
       focusMode: workspace.focusMode,
+      elsewhere: elsewhere,
     );
     if (entry == null) return;
     setState(() {
@@ -1323,7 +1350,7 @@ class _SessionsPageState extends State<SessionsPage> {
         ..savedAs = _contentsOf(workspace)
         ..name = name;
     });
-    await _put(entry, of: workspace.panes.length);
+    await _put(entry, of: workspace.panes.length + elsewhere.length);
   }
 
   Future<void> _saveTabs() async {
@@ -1379,9 +1406,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   ConnectionTarget? _localTarget(String savedId) {
-    final kind = WorkspaceEntry.localShellOf(savedId);
-    if (kind == null || !localTerminalsSupported) return null;
-    final shell = _shells.where((shell) => shell.id == kind).firstOrNull ?? _shells.firstOrNull;
+    final shell = _shellSavedAs(savedId);
     return shell == null ? null : ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell));
   }
 

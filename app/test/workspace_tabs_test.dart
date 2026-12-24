@@ -400,6 +400,65 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    testWidgets('a local shell that is not on this computer is not opened as another, and saving keeps it', (
+      tester,
+    ) async {
+      final shell = await start(tester);
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      shell.vault
+          .put(
+            VaultEntry.fromJson('w', WorkspaceEntry.recordType, {
+                  'name': 'Mixed',
+                  'host_ids': ['local:wsl:Debian', 'alpha', 'beta'],
+                  'tab_names': ['build', null, null],
+                  'layout': {
+                    'axis': 'row',
+                    'panes': [0, 1, 2],
+                    'shares': [1, 1, 1],
+                  },
+                })
+                as WorkspaceEntry,
+          )
+          .ignore();
+      await shell.settle();
+      await shell.tap('workspace-w');
+      expect(find.byType(TerminalPanel), findsNWidgets(2));
+      expect(panes(tester), ['alpha', 'beta']);
+      expect(find.textContaining('1 terminal was not opened'), findsOneWidget);
+      expect(shell.shows('workspaceUnsaved'), isFalse);
+
+      await tester.drag(shell.key('divider-0'), const Offset(-100, 0));
+      await shell.settle();
+      await shell.tap('workspaceUnsaved');
+      expect(shell.shows('workspaceUnsaved'), isFalse);
+      final saved = shell.vault.entry<WorkspaceEntry>('w')!;
+      expect(saved.hostIds, ['alpha', 'beta', 'local:wsl:Debian']);
+      expect(saved.tabNames.last, 'build');
+      expect(saved.layout!.panes, [0, 1, 2]);
+      await menu(shell, 'tab-0', 'tabSaveAsNew');
+      expect((await saveAs(shell, 'Again')).hostIds, saved.hostIds);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('an open local shell is saved once, also after its program was taken out of the settings', (
+      tester,
+    ) async {
+      final shell = await start(tester);
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final device = shell.settings.value;
+      await shell.settings.update(device.copyWith(localShellProgram: () => '/bin/sh'));
+      shell.vault.put(const WorkspaceEntry(id: 'w', name: 'Mixed', hostIds: ['local:custom', 'alpha'])).ignore();
+      await shell.settle();
+      await shell.tap('workspace-w');
+      await shell.settings.update(device);
+      await shell.settle();
+      await menu(shell, 'tab-0', 'tabSaveAsNew');
+      expect((await saveAs(shell, 'Again')).hostIds, ['local:custom', 'alpha']);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('a connection to a host that is not saved is left out, and the message says so', (tester) async {
       final shell = await start(tester, opening: ['alpha']);
       await shell.tap('nav-hosts');

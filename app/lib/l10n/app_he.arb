@@ -1403,7 +1403,7 @@
   "workspaceNameHint": "בדיקות בוקר",
   "workspaceSaved": "{count, plural, =1{{name} נשמרה עם טרמינל אחד.} other{{name} נשמרה עם {count} טרמינלים.}}",
   "workspaceLeftOut": "{count, plural, =1{טרמינל אחד לא נכלל: צריך לשמור קודם את השרת שלו.} other{{count} לא נכללו: צריך לשמור קודם את השרתים שלהם.}}",
-  "workspaceMissing": "{count, plural, =1{טרמינל אחד לא נפתח: השרת שלו נמחק, או שאין במכשיר הזה טרמינל מקומי.} other{{count} טרמינלים לא נפתחו: השרתים שלהם נמחקו, או שאין במכשיר הזה טרמינל מקומי.}}",
+  "workspaceMissing": "{count, plural, =1{טרמינל אחד לא נפתח: השרת שלו נמחק, או שה-shell המקומי שלו לא קיים במכשיר הזה.} other{{count} טרמינלים לא נפתחו: השרתים שלהם נמחקו, או שה-shell המקומי שלהם לא קיים במכשיר הזה.}}",
   "paletteWorkspace": "סביבת עבודה",
   "transferQueued": "ממתין",
   "broadcastInput": "הקלדה בכמה טרמינלים בבת אחת",
