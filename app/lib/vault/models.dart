@@ -833,6 +833,7 @@ class PreferencesEntry extends VaultEntry {
     this.terminalTheme,
     this.fontSize,
     this.autocomplete,
+    this.detectSystem,
     this.autoLockMinutes,
     this.fontFamily,
     this.lineHeight,
@@ -869,6 +870,7 @@ class PreferencesEntry extends VaultEntry {
 
   /// Suggestions from the server's history and from snippets; null is on.
   final bool? autocomplete;
+  final bool? detectSystem;
 
   /// Minutes without activity before the vault locks; null is
   /// [defaultAutoLockMinutes].
@@ -924,6 +926,7 @@ class PreferencesEntry extends VaultEntry {
     String? terminalTheme,
     double? fontSize,
     bool? autocomplete,
+    bool? detectSystem,
     int? autoLockMinutes,
     String? fontFamily,
     double? lineHeight,
@@ -953,6 +956,7 @@ class PreferencesEntry extends VaultEntry {
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
     autocomplete: autocomplete ?? this.autocomplete,
+    detectSystem: detectSystem ?? this.detectSystem,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     fontFamily: fontFamily ?? this.fontFamily,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -988,6 +992,7 @@ class PreferencesEntry extends VaultEntry {
     'terminal_theme': terminalTheme,
     'font_size': fontSize,
     'autocomplete': autocomplete,
+    'detect_system': detectSystem,
     'auto_lock_minutes': autoLockMinutes,
     'font_family': fontFamily,
     'line_height': lineHeight,
@@ -1019,6 +1024,7 @@ class PreferencesEntry extends VaultEntry {
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
     autocomplete: d['autocomplete'] as bool?,
+    detectSystem: d['detect_system'] as bool?,
     // Only a listed choice: a synced value cannot make the lock wait for
     // hours, or never come.
     autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,

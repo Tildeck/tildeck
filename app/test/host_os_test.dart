@@ -22,13 +22,13 @@ void main() {
       expect(parseOs("ID='alpine'\nVERSION_ID=3.20.3\n"), HostOs.alpine);
       expect(parseOs('ID=opensuse-leap\nID_LIKE="suse opensuse"\n'), HostOs.opensuse);
       expect(parseOs('ID=rhel\n'), HostOs.redhat);
+      expect(parseOs('ID="amzn"\nID_LIKE="centos rhel fedora"\n'), HostOs.amazon);
       expect(parseOs('ID=raspbian\nID_LIKE=debian\n'), HostOs.debian);
     });
 
     test('falls back to the nearest system it is like, else plain Linux', () {
       expect(parseOs('ID=linuxmint\nID_LIKE="ubuntu debian"\n'), HostOs.mint);
       expect(parseOs('ID=neon\nID_LIKE="ubuntu debian"\n'), HostOs.ubuntu);
-      expect(parseOs('ID=amzn\nID_LIKE="centos rhel fedora"\n'), HostOs.centos);
       expect(parseOs('ID=somethingnew\n'), HostOs.linux);
     });
 

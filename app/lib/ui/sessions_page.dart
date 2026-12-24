@@ -595,7 +595,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..os = host?.os
       ..tint = host?.tint;
     if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
-    if (host != null && host.os == null && host.isSsh) {
+    if (host != null && host.os == null && host.isSsh && (widget.vault.preferences.detectSystem ?? true)) {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
         if (latest == null || latest.os != null) return;

@@ -47,7 +47,7 @@ final withOldAlgorithms = SSHAlgorithms(
     SSHCipherType.aes192cbc,
     SSHCipherType.aes128cbc,
   ],
-  mac: modernAlgorithms.mac,
+  mac: [...modernAlgorithms.mac, SSHMacType.hmacMd5],
 );
 
 enum ConnectionProtocol { ssh, telnet, local, serial }

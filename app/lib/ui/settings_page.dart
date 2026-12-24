@@ -971,6 +971,14 @@ class _TerminalSettings extends StatelessWidget {
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
+          key: const ValueKey('detectSystemSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.detectSystem ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(detectSystem: v)),
+          title: Text(t.detectSystemLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.detectSystemHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
           key: const ValueKey('saveCommandsSwitch'),
           contentPadding: EdgeInsets.zero,
           value: prefs.saveCommands ?? true,
