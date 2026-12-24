@@ -82,7 +82,10 @@ Future<String?> problemWithResult(AppLocalizations t, Transfer transfer, Future<
     if (await transfer.to.info(transfer.result!) == null) return t.transferResultGone(transfer.name);
     return await use() ? null : t.noProgramOpens(transfer.name);
   } catch (e) {
-    final problem = problemOf(e);
-    return problem == FileProblem.notFound ? t.transferResultGone(transfer.name) : fileProblemText(t, problem);
+    return switch (problemOf(e)) {
+      FileProblem.notFound => t.transferResultGone(transfer.name),
+      FileProblem.failed => t.fileErrorLocalDenied,
+      final problem => fileProblemText(t, problem),
+    };
   }
 }

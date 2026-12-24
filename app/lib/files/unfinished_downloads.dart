@@ -16,7 +16,8 @@ class UnfinishedDownloads {
   final Future<File> Function() resolveFile;
 
   var _kept = <String>{};
-  var _written = <String>{};
+  Set<String>? _written = {};
+  var _saving = Future<void>.value();
   Timer? _timer;
 
   static const _writeAfter = Duration(seconds: 1);
@@ -32,10 +33,10 @@ class UnfinishedDownloads {
     } on FileSystemException {
       _written = {};
     }
-    for (final address in _written) {
+    for (final address in {...?_written}) {
       if (!await _remove(address)) _kept = {..._kept, address};
     }
-    await _write();
+    await _save();
     _center.addListener(_later);
   }
 
@@ -54,12 +55,15 @@ class UnfinishedDownloads {
 
   void _later() => _timer ??= Timer(_writeAfter, () {
     _timer = null;
-    _write().ignore();
+    _save();
   });
+
+  Future<void> _save() => _saving = _saving.then((_) => _write()).onError((_, _) {});
 
   Future<void> _write() async {
     final now = {..._kept, ..._center.unfinishedHere};
     if (setEquals(now, _written)) return;
+    _written = null;
     final file = await resolveFile();
     await file.parent.create(recursive: true);
     await file.writeAsString(jsonEncode(now.toList()));

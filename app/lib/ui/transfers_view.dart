@@ -14,20 +14,16 @@ Future<void> _answer(BuildContext context, TransferCenter center, Transfer trans
   final question = transfer.question;
   if (question == null) return;
   final navigator = Navigator.of(context, rootNavigator: true);
-  var open = true;
-  void closeWithQuestion() {
-    if (open && transfer.question != question && !question.answered) {
-      open = false;
-      navigator.pop();
-    }
-  }
-
-  center.addListener(closeWithQuestion);
-  await showDialog<void>(
+  final dialog = DialogRoute<void>(
     context: context,
     builder: (_) => ConflictDialog(conflict: question, place: _place(context, transfer)),
   );
-  open = false;
+  void closeWithQuestion() {
+    if (dialog.isActive && transfer.question != question && !question.answered) navigator.removeRoute(dialog);
+  }
+
+  center.addListener(closeWithQuestion);
+  await navigator.push(dialog);
   center.removeListener(closeWithQuestion);
 }
 
@@ -256,10 +252,7 @@ class _Status extends StatelessWidget {
       TransferState.running || TransferState.paused || TransferState.interrupted || TransferState.done => true,
       _ => false,
     };
-    final halfWritten = switch (tr.state) {
-      TransferState.interrupted || TransferState.failed || TransferState.cancelled => tr.halfWritten,
-      _ => null,
-    };
+    final halfWritten = tr.active ? null : tr.halfWritten;
     final parts = [
       ?state,
       if (tr.files > 1 && tr.state != TransferState.cancelled) t.filesProgress(tr.filesDone, tr.files),

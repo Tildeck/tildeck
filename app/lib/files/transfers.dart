@@ -79,7 +79,7 @@ class _Job {
   RemoteEntry? existing;
   Draft? draft;
   int offset = 0;
-  bool writing = false;
+  String? halfWritten;
   bool repeated = false;
   bool done = false;
   bool skipped = false;
@@ -136,7 +136,7 @@ class Transfer {
 
   List<_Job>? _jobs;
 
-  String? get halfWritten => _jobs?.where((job) => job.writing && !job.done).firstOrNull?.target;
+  String? get halfWritten => _jobs?.map((job) => job.halfWritten).nonNulls.firstOrNull;
 
   Iterable<Draft> get _drafts => [
     for (final job in _jobs ?? const <_Job>[])
@@ -222,7 +222,7 @@ class TransferCenter extends ChangeNotifier {
   List<Transfer> get running => transfers.where((t) => t.state == TransferState.running).toList();
   Transfer? get waitingForAnswer => transfers.where((t) => t.question != null).firstOrNull;
   final _undeleted = <String>{};
-  final _commits = <(FileStore?, String), Future<void>>{};
+  final _taken = <(Object?, String), Future<void>>{};
   Set<String> get unfinishedHere => {
     ..._undeleted,
     for (final transfer in transfers) ...transfer.to.undeleted,
@@ -632,13 +632,13 @@ class TransferCenter extends ChangeNotifier {
     }
   }
 
-  Future<ConflictAnswer> _ask(Transfer t, Conflict conflict, {bool replaceAgain = true}) {
+  Future<ConflictAnswer> _ask(Transfer t, Conflict conflict, {bool changedMeanwhile = false}) {
     final stop = t._stop;
     return _unlessStopped(
       stop,
       t._batch.oneAtATime(() async {
         final known = t._batch.known(conflict);
-        if (known != null && (replaceAgain || known != ConflictAnswer.replace)) return known;
+        if (known != null && !(changedMeanwhile && known == ConflictAnswer.replace)) return known;
         if (stop.asked) throw const _Stopped();
         t.question = conflict;
         _tell();
@@ -694,24 +694,27 @@ class TransferCenter extends ChangeNotifier {
       } on FileProblemException catch (e) {
         if (e.problem != FileProblem.exists) rethrow;
       }
-      if (!await _settle(t, job, replaceAgain: false)) return null;
+      if (!await _settle(t, job, changedMeanwhile: true)) return null;
       job.draft = job.draft?.goingTo(job.target, replaces: job.existing);
     }
   }
 
-  Future<String> _commit(Transfer t, _Job job) {
-    final target = (t.to.isLocal ? null : t.to, job.target.toLowerCase());
-    final commit = (_commits[target] ?? Future.value()).then(
-      (_) => t.to.commit(job.draft!, job.offset, replace: job.replace),
-    );
-    final ended = _commits[target] = commit.then((_) {}, onError: (_) {});
-    ended.whenComplete(() {
-      if (_commits[target] == ended) _commits.remove(target);
-    }).ignore();
-    return commit;
+  Future<T> _alone<T>(Transfer t, Draft draft, Future<T> Function() work) async {
+    final place = (t.to.isLocal ? null : t.to.connection, draft.target.toLowerCase());
+    for (var other = _taken[place]; other != null; other = _taken[place]) {
+      await _unlessStopped(t._stop, other);
+    }
+    final ended = Completer<void>();
+    _taken[place] = ended.future;
+    try {
+      return await work();
+    } finally {
+      _taken.remove(place);
+      ended.complete();
+    }
   }
 
-  Future<bool> _settle(Transfer t, _Job job, {bool replaceAgain = true}) async {
+  Future<bool> _settle(Transfer t, _Job job, {bool changedMeanwhile = false}) async {
     final to = t.to;
     job
       ..replace = false
@@ -729,7 +732,7 @@ class TransferCenter extends ChangeNotifier {
           incoming: job.source,
           existing: existing,
         ),
-        replaceAgain: replaceAgain,
+        changedMeanwhile: changedMeanwhile,
       );
       switch (answer) {
         case ConflictAnswer.skip:
@@ -758,12 +761,12 @@ class TransferCenter extends ChangeNotifier {
     _checkStopped(t);
 
     var draft = job.draft;
-    if (draft != null) {
+    if (draft != null && !draft.inPlace) {
       final now = await from.info(job.source.path);
       if (now == null) throw const FileProblemException(FileProblem.notFound);
       _checkStopped(t);
       final same = now.size == job.source.size && now.modified == job.source.modified;
-      final arrived = same && !draft.inPlace ? (await to.info(draft.path))?.size ?? 0 : 0;
+      final arrived = same ? (await to.info(draft.path))?.size ?? 0 : 0;
       final sure = min(arrived, job.offset) - to.unsureTail;
       job
         ..source = now
@@ -778,6 +781,25 @@ class TransferCenter extends ChangeNotifier {
       if (draft == null) return;
     }
 
+    Future<String> commit() => to.commit(job.draft!, job.offset, replace: job.replace);
+    final String? result;
+    if (draft.inPlace) {
+      result = await _alone(t, draft, () async {
+        await _writeWhole(t, job, draft!);
+        return commit();
+      });
+    } else {
+      await _writeWhole(t, job, draft);
+      result = await _unlessTaken(t, job, () => _alone(t, job.draft!, commit));
+    }
+    if (result == null) return _discard(t, job);
+    job.done = true;
+    if (job.halfWritten == job.draft!.target) job.halfWritten = null;
+    if (!t.entry.isDirectory) t.result = result;
+    _progress(t);
+  }
+
+  Future<void> _writeWhole(Transfer t, _Job job, Draft draft) async {
     await _write(t, job, draft);
     while (!await _isWhole(t, job, draft)) {
       final again = job.repeated;
@@ -788,17 +810,12 @@ class TransferCenter extends ChangeNotifier {
       await _write(t, job, draft);
     }
     _checkStopped(t);
-    final result = await _unlessTaken(t, job, () => _commit(t, job));
-    if (result == null) return _discard(t, job);
-    job.done = true;
-    if (!t.entry.isDirectory) t.result = result;
-    _progress(t);
   }
 
   Future<void> _write(Transfer t, _Job job, Draft draft) async {
     _checkStopped(t);
     final start = job.offset;
-    job.writing = job.writing || draft.inPlace;
+    if (draft.inPlace) job.halfWritten = draft.target;
     await t.to.write(
       draft,
       t.from.read(job.source.path, offset: start),

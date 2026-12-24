@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/file_store.dart' show Draft;
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 
@@ -259,6 +260,38 @@ void main() {
     expect(server.textOf('/home/deploy/${behind.name}'), startsWith('old'));
   });
 
+  test('one of two uploads to one name waits for the other to take it, and can be cancelled meanwhile', () async {
+    final slow = _SlowToFinish()..addFile('/home/deploy/a.txt', 'old');
+    here
+      ..addFile('/me/x/a.txt', 'from x')
+      ..addFile('/me/y/a.txt', 'from y');
+    final started = center.copy(
+      [here.entries['/me/x/a.txt']!, here.entries['/me/y/a.txt']!],
+      from: here,
+      to: slow,
+      folder: '/home/deploy',
+    );
+    (await question()).answer(ConflictAnswer.replace, forRest: true);
+    while (slow.finishing.isEmpty || started.any((t) => t.done < 6)) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    String contents(Transfer t) => here.textOf(t.entry.path);
+    final first = started.singleWhere((t) => contents(t) == slow.textOf(slow.finishing.single.path));
+    final second = started.singleWhere((t) => t != first);
+    await center.cancel(second).timeout(const Duration(seconds: 1));
+    expect(second.state, TransferState.cancelled);
+    slow.mayFinish.complete();
+    expect((await first.finished).state, TransferState.done);
+    expect(slow.namesIn('/home/deploy'), ['a.txt']);
+    expect(slow.textOf('/home/deploy/a.txt'), contents(first));
+
+    final later = center.copy([second.entry], from: here, to: slow, folder: '/home/deploy').single;
+    (await question()).answer(ConflictAnswer.replace);
+    expect((await later.finished).state, TransferState.done);
+    expect(slow.textOf('/home/deploy/a.txt'), contents(second));
+  });
+
   test('a file that never stops changing is not passed off as a whole one', () async {
     here.addFile('/me/a.db', 'a' * 3000);
     var written = 0;
@@ -340,5 +373,17 @@ void main() {
       expect(transfer.state, TransferState.done);
       expect(server.textOf('/home/deploy/app.db') == contents, isTrue);
     });
+  }
+}
+
+class _SlowToFinish extends FakeServer {
+  final finishing = <Draft>[];
+  final mayFinish = Completer<void>();
+
+  @override
+  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+    finishing.add(draft);
+    await mayFinish.future;
+    return super.commit(draft, length, replace: replace);
   }
 }
