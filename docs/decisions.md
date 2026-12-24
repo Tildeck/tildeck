@@ -36,3 +36,11 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The service type is `specialUse` | `dataSync` is limited to six hours a day from Android 15, which would cut long sessions | Agent |
 | Swiping the app away closes its connections | The terminals live in the app's window; keeping connections nobody can see would surprise | Agent |
 | Notification permission is asked for after the first connection works | Asking earlier covered the server key question | Agent |
+
+## Checks (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| CI installs the Windows package on a real Windows machine, starts the app, keeps a picture of its window, and uninstalls it | The development computer cannot build the Windows app, and a package that builds can still fail to start | Agent |
+| Termius parity is built from an audit of 306 documented capabilities, in waves, most useful to a daily user first | One list to build from and to check against | Agent |
+| Mosh is written for Tildeck from the published paper, the RFC for its cipher, and permissively licensed implementations | No Dart implementation exists, and Mosh itself is GPL, which Tildeck's Apache licence cannot take code from | Agent |

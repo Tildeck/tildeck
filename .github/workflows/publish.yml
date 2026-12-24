@@ -201,5 +201,5 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --draft --title "Tildeck $VERSION" --notes-file "$notes"
           fi
-          gh release upload "$TAG" "$RUNNER_TEMP"/assets/* --clobber
+          gh release upload "$TAG" "$RUNNER_TEMP"/assets/tildeck-* --clobber
           gh release edit "$TAG" --draft=false
