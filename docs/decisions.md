@@ -56,4 +56,5 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Requiring two-factor sign-in gives signed-in devices a grace the operator sets | Turning it on must not cut everyone off at that moment | Agent |
 | The check for a newer server release is off by default and sends no version | GitHub sees the server's address, so the operator chooses | Agent |
 | An operator who lost the administrator sign-in resets it with a command on the server | Whoever can run it already controls the database, and there was no way back in | Agent |
+| Database updates from 0007 on cannot be undone by a command; going back means restoring the backup that the upgrade makes | Undoing one would drop dates and links and shorten the activity log, which is append-only | Agent |
 | Sign-in limits and the setup token stay in memory, so a deployment is one server container with one process | Simplest design that fits a personal or team server | Agent |
