@@ -195,6 +195,8 @@ class SyncAccount {
   );
 }
 
+typedef _Staged = ({StoredRecord record, VaultEntry entry});
+
 /// The local vault (docs/security-model.md, "The vault on a device"). It
 /// stores only the wrapped vault key and encrypted records; the vault key
 /// exists in memory only while the vault is unlocked.
@@ -748,10 +750,10 @@ class Vault extends ChangeNotifier {
   }) async {
     _requireUnlocked();
     for (final entry in entries) {
-      _stage(entry, editedAt: _now);
+      _show(_staged(entry, editedAt: _now));
     }
     for (final entry in refreshed) {
-      _stage(entry, editedAt: _lastEditOf(entry.id));
+      _show(_staged(entry, editedAt: _lastEditOf(entry.id)));
     }
     deleting.forEach(_markDeleted);
     notifyListeners();
@@ -759,22 +761,23 @@ class Vault extends ChangeNotifier {
   }
 
   Future<void> putAllOrNone(Iterable<VaultEntry> entries) async {
+    final vaultId = _vaultId;
     final ids = {for (final entry in entries) entry.id};
-    final before = {for (final id in ids) id: (record: _records[id], entry: _entries[id])};
-    final writing = putAll(entries);
-    final staged = {for (final id in ids) id: _records[id]};
-    try {
-      await writing;
-    } on FileSystemException {
-      for (final MapEntry(key: id, value: (:record, :entry)) in before.entries) {
-        if (!identical(_records[id], staged[id])) continue;
-        record == null ? _records.remove(id) : _records[id] = record;
-        _entries.remove(id);
-        if (entry != null && status == VaultStatus.unlocked) _entries[id] = entry;
+    while (true) {
+      _requireUnlocked();
+      final before = {for (final id in ids) id: _records[id]};
+      bool unchanged() => ids.every((id) => identical(_records[id], before[id]));
+      final staged = {for (final entry in entries) entry.id: _staged(entry, editedAt: _now)};
+      Future<void> write;
+      do {
+        write = _save(adding: staged.map((id, one) => MapEntry(id, one.record)));
+        await write;
+        if (_vaultId != vaultId) throw StateError('another vault');
+      } while (unchanged() && !identical(_writes, write));
+      if (unchanged()) {
+        staged.values.forEach(_show);
+        return notifyListeners();
       }
-      notifyListeners();
-      _save().ignore();
-      rethrow;
     }
   }
 
@@ -805,10 +808,14 @@ class Vault extends ChangeNotifier {
     final record => _decrypt(record)?['modified_at'] as String? ?? _neverEdited,
   };
 
-  void _stage(VaultEntry entry, {required String editedAt}) {
+  _Staged _staged(VaultEntry entry, {required String editedAt}) {
     final whole = _withStoredNewerFields(entry);
-    _records[entry.id] = _sealEntry(whole, _nextVersion(_records[entry.id]), editedAt: editedAt);
-    _entries[entry.id] = whole;
+    return (record: _sealEntry(whole, _nextVersion(_records[entry.id]), editedAt: editedAt), entry: whole);
+  }
+
+  void _show(_Staged staged) {
+    _records[staged.record.id] = staged.record;
+    if (status == VaultStatus.unlocked) _entries[staged.record.id] = staged.entry;
   }
 
   StoredRecord _sealEntry(VaultEntry entry, int version, {String? editedAt}) {
@@ -1190,7 +1197,7 @@ class Vault extends ChangeNotifier {
   Future<void> flush() => _writes.catchError((Object _) {});
 
   /// Writes are serialized, and each one replaces the file atomically.
-  Future<void> _save() {
+  Future<void> _save({Map<String, StoredRecord> adding = const {}}) {
     final snapshot = jsonEncode({
       'format': formatVersion,
       'vault_id': _vaultId,
@@ -1200,7 +1207,9 @@ class Vault extends ChangeNotifier {
       if (_sealedAccount != null) 'account': _sealedAccount!.toJson(),
       if (_sealedLastAccount != null) 'last_account': _sealedLastAccount!.toJson(),
       if (_wrapBio != null) 'biometric': {'wrap_bio': _wrapBio!.toJson(), 'protected_key': ?_protectedBio?.toJson()},
-      'records': [for (final r in _records.values) r.toJson()],
+      'records': [
+        for (final r in {..._records, ...adding}.values) r.toJson(),
+      ],
     });
     // A failed write (a full disk, a permission problem) fails this save for
     // its caller, but must not poison the queue for every later write.

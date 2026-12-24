@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -97,6 +98,20 @@ Future<Device> secondDevice(Device first, {String name = 'b'}) async {
 
 HostEntry host(String id, String name) => HostEntry(id: id, name: name, host: 'db.example.com', username: 'ops');
 
+class _FullDisk extends Fake implements File {
+  final _answered = Completer<void>();
+
+  Future<void> answer() async {
+    if (!_answered.isCompleted) _answered.complete();
+  }
+
+  @override
+  Future<File> writeAsString(String contents, {FileMode? mode, Encoding? encoding, bool? flush}) async {
+    await _answered.future;
+    throw const FileSystemException('disk full');
+  }
+}
+
 void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('tildeck-sync');
@@ -111,6 +126,27 @@ void main() {
     }
     devices.clear();
     await dir.delete(recursive: true);
+  });
+
+  test('an import that cannot be written while a sync runs leaves nothing here and sends nothing', () async {
+    final a = await firstDevice();
+    await a.vault.put(host(a.vault.newId(), 'Mine'));
+    await a.sync();
+    await a.sync();
+    final disk = _FullDisk();
+    final import = IOOverrides.runZoned(
+      () => a.vault.putAllOrNone([for (var i = 0; i < 600; i++) host('new-$i', 'New $i')]),
+      createFile: (_) => disk,
+    );
+    final failed = expectLater(import, throwsA(isA<FileSystemException>()));
+    server.duringPush = disk.answer;
+    await a.sync();
+    await disk.answer();
+    await failed;
+    await a.sync();
+    expect(server.records.length, 1);
+    expect(a.vault.hosts.single.name, 'Mine');
+    expect(a.vault.dirtyRecords, isEmpty);
   });
 
   test('two devices converge: additions, edits, and deletions reach each other', () async {

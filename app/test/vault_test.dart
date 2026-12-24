@@ -408,4 +408,71 @@ Future<void> main(List<String> args) async {
     await checked;
     expect(status, HostKeyStatus.changed);
   });
+
+  group('entries that are written all or none', () {
+    const web = HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops');
+    const db = HostEntry(id: 'db', name: 'Database', host: 'db.test', username: 'ops');
+    Iterable<String> names(Vault vault) => vault.hosts.map((host) => host.name);
+    Future<Vault> fromDisk() async {
+      final vault = await reopen();
+      await vault.unlock(password);
+      return vault;
+    }
+
+    test('are seen by nobody before they are on the disk', () async {
+      final vault = await newVault();
+      final writing = vault.putAllOrNone([web, db]);
+      expect(vault.hosts, isEmpty);
+      expect(vault.dirtyRecords, isEmpty);
+      var shown = 0;
+      vault.addListener(() => shown++);
+      await writing;
+      expect(names(vault), ['Database', 'Web']);
+      expect((vault.waitingChanges, shown), (2, 1));
+    });
+
+    test('stand beside what is changed while they are written', () async {
+      final vault = await newVault();
+      await vault.put(host);
+      final writing = vault.putAllOrNone([web, db]);
+      final other = vault.put(host.copyWith(name: 'Renamed'));
+      await other;
+      await writing;
+      expect(names(vault), ['Database', 'Renamed', 'Web']);
+      expect(names(await fromDisk()), ['Database', 'Renamed', 'Web']);
+    });
+
+    test('know the deletion that was sent while they were written', () async {
+      final vault = await newVault();
+      await vault.put(web);
+      await vault.delete('web');
+      final deletion = vault.dirtyRecords.single;
+      final writing = vault.putAllOrNone([web]);
+      vault.sending(vault.dirtyRecords);
+      await writing;
+      expect(vault.dirtyRecords.single.sentEarlier, contains(deletion.nonce));
+      expect(recordOf(readFile(), 'web')['sent_earlier'], [deletion.nonce]);
+    });
+
+    test('are there after a lock in the middle, also when closing saves something else', () async {
+      final vault = await newVault();
+      vault.beforeClosing.add(() => vault.put(host).ignore());
+      final writing = vault.putAllOrNone([web, db]);
+      vault.lock();
+      await writing;
+      expect(vault.hosts, isEmpty);
+      expect(await vault.unlock(password), isTrue);
+      expect(names(vault), ['Database', 'Production web', 'Web']);
+      expect(names(await fromDisk()), ['Database', 'Production web', 'Web']);
+    });
+
+    test('go with a vault that is erased in the middle', () async {
+      final vault = await newVault();
+      final writing = expectLater(vault.putAllOrNone([web, db]), throwsStateError);
+      await vault.erase();
+      await writing;
+      expect((vault.status, vaultFile.existsSync()), (VaultStatus.missing, false));
+      expect(vault.storedRecords, isEmpty);
+    });
+  });
 }

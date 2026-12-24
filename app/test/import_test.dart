@@ -445,7 +445,8 @@ void main() {
     await appears(tester, 'importEmpty');
     await tester.tapKey('importPickFile');
     expect(find.text('Already saved'), findsNothing);
-    await tester.tapKey('importHostsConfirm');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
     expect({for (final h in vault.hosts) h.name: h.isTelnet}, {'router': false, 'Console': true});
   });
 
@@ -466,7 +467,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(byKey('importPasswords')).value, isFalse);
     await tester.tapKey('importPasswords');
-    await tester.tapKey('importHostsConfirm');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
     expect(vault.hosts.single.password == password, isTrue);
   });
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/vault/import_file.dart';
 import 'package:tildeck/vault/imported_host.dart';
 
@@ -138,5 +139,105 @@ void main() {
     expect((byAlias['work']!.jumps.single, byAlias['home']!.jumps.single), ('bastion', 'bastion (2)'));
     expect(byAlias['home-admin']!.jumps.single, 'root@bastion (2):2222');
     expect(found.unusable, isEmpty);
+  });
+
+  test('of files dropped together only a host with the same connection settings is a repeat', () async {
+    ImportFound file({
+      List<String> jumps = const [],
+      String? jumpKeyFile,
+      ProxyConfig? proxy,
+      int? port,
+      bool telnet = false,
+      String gate = 'gate.test',
+    }) => ImportFound(
+      hosts: [
+        ImportedHost(
+          alias: 'db',
+          hostName: 'db.test',
+          user: 'ops',
+          port: port,
+          jumps: jumps,
+          jumpKeyFile: jumpKeyFile,
+          proxy: proxy,
+          telnet: telnet,
+        ),
+        ImportedHost(alias: 'gate', hostName: gate),
+      ],
+      unusable: [(name: 'db', issue: ImportIssue.passwordLeftOut)],
+    );
+    const proxy = ProxyConfig(kind: ProxyKind.socks5, host: 'proxy.test', port: 1080);
+    final others = {
+      'a jump host': file(jumps: ['north.test']),
+      'another jump host': file(jumps: ['south.test']),
+      'the key of a jump host': file(jumps: ['north.test'], jumpKeyFile: 'north.pem'),
+      'a proxy': file(proxy: proxy),
+      'a jump host of the file': file(jumps: ['gate']),
+      'a jump host with the same name at another address': file(jumps: ['gate'], gate: 'other.test'),
+      'another protocol on the same port': file(telnet: true, port: 22),
+    };
+    final found = ImportFound.all([file(), file(port: 22), ...others.values, ...others.values]);
+    final db = [
+      for (final host in found.hosts)
+        if (host.address == 'db.test') host,
+    ];
+    expect(
+      [for (final host in db) (host.alias, host.jumps.join(), host.proxy?.host, host.telnet)],
+      [
+        ('db', '', null, false),
+        ('db (2)', 'north.test', null, false),
+        ('db (3)', 'south.test', null, false),
+        ('db (4)', 'north.test', null, false),
+        ('db (5)', '', 'proxy.test', false),
+        ('db (6)', 'gate', null, false),
+        ('db (7)', 'gate (2)', null, false),
+        ('db (8)', '', null, true),
+      ],
+    );
+    expect(found.unusable.map((left) => left.name), db.map((host) => host.alias));
+  });
+
+  test('hosts that jump through each other are repeats in a second file too', () async {
+    Future<ImportFound> config() => read('config', ['Host a', '  ProxyJump b', 'Host b', '  ProxyJump a']);
+    final found = ImportFound.all([await config(), await config()]);
+    expect(found.hosts.map((host) => host.alias), ['a', 'b']);
+  });
+
+  test('sessions of two programs are repeats only when they connect in the same way', () async {
+    List<String> program(String name, String gate) => [
+      for (final MapEntry(key: session, value: settings) in {
+        'gate': ['"HostName"="$gate"'],
+        'db': [
+          '"HostName"="db.test"',
+          '"ProxyMethod"=dword:00000006',
+          '"ProxyHost"="gate"',
+          '"ProxyPort"=dword:00000016',
+        ],
+        'switch': ['"HostName"="switch.test"', '"PortNumber"=dword:00000017', '"Protocol"="telnet"'],
+        'far': [
+          '"HostName"="far.test"',
+          '"ProxyMethod"=dword:00000002',
+          '"ProxyHost"="proxy.$gate"',
+          '"ProxyPort"=dword:00000438',
+        ],
+      }.entries) ...['[HKEY_CURRENT_USER\\Software\\$name\\Sessions\\$session]', ...settings, ''],
+    ];
+    final found = await read('sessions.reg', [
+      'Windows Registry Editor Version 5.00',
+      '',
+      ...program(r'SimonTatham\PuTTY', 'north.test'),
+      ...program(r'9bis.com\KiTTY', 'south.test'),
+    ]);
+    expect(
+      [for (final host in found.hosts) (host.alias, host.jumps.firstOrNull ?? host.proxy?.host)],
+      [
+        ('gate', null),
+        ('db', 'gate'),
+        ('switch', null),
+        ('far', 'proxy.north.test'),
+        ('gate (2)', null),
+        ('db (2)', 'gate (2)'),
+        ('far (2)', 'proxy.south.test'),
+      ],
+    );
   });
 }
