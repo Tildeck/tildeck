@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../files/document_store.dart' show DocumentStore;
 import '../files/files_platform.dart';
 import '../files/sftp_store.dart';
 import '../files/file_store.dart' show randomHex;
@@ -67,6 +68,15 @@ class Attachments {
       _sayProblem(e);
     }
     return true;
+  }
+
+  Future<Shared?> fromAnotherApp() async {
+    try {
+      return await DocumentStore.takeShared();
+    } catch (e) {
+      _sayProblem(e);
+      return null;
+    }
   }
 
   Future<void> give(TerminalSession session, Shared shared) async {

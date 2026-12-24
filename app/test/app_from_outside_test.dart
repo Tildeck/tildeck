@@ -81,6 +81,16 @@ void main() {
       expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
     });
 
+    testWidgets('that can no longer be read says so', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _documents,
+        (_) => throw PlatformException(code: 'missing'),
+      );
+      await receive(shell, _documents, const MethodCall('shared'));
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
     testWidgets('says what to do when no terminal is open', (tester) async {
       final shell = await Shell.start(tester, size: const Size(360, 740));
       await share(shell, 'uptime');

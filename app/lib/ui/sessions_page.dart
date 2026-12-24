@@ -179,7 +179,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _takeShared() async {
     await widget.vault.whenUnlocked();
     if (!mounted) return;
-    final shared = await DocumentStore.takeShared();
+    final shared = await _attachments.fromAnotherApp();
     if (shared == null) return;
     TerminalTab? tab;
     do {
