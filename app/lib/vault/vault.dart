@@ -619,6 +619,14 @@ class Vault extends ChangeNotifier {
     return null;
   }
 
+  List<CloudLinkEntry> get cloudLinks =>
+      _of<CloudLinkEntry>().toList()..sort((a, b) => a.provider.title.compareTo(b.provider.title));
+
+  CloudRefreshEntry? lastCloudRefresh(String linkId) =>
+      _of<CloudRefreshEntry>().where((refresh) => refresh.linkId == linkId).firstOrNull;
+
+  bool isDeleted(String id) => _records[id]?.deleted ?? false;
+
   List<WorkspaceEntry> get workspaces =>
       _of<WorkspaceEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
@@ -639,24 +647,45 @@ class Vault extends ChangeNotifier {
   /// Adds or replaces an entry as a change for the server.
   Future<void> put(VaultEntry entry) => putAll([entry]);
 
-  Future<void> putAll(Iterable<VaultEntry> entries, {Iterable<String> deleting = const []}) async {
+  Future<void> putAll(
+    Iterable<VaultEntry> entries, {
+    Iterable<String> deleting = const [],
+    Iterable<VaultEntry> refreshed = const [],
+  }) async {
     _requireUnlocked();
     for (final entry in entries) {
-      _records[entry.id] = _sealEntry(entry, _nextVersion(_records[entry.id]));
-      _entries[entry.id] = entry;
+      _stage(entry, editedAt: _now);
+    }
+    for (final entry in refreshed) {
+      _stage(entry, editedAt: _lastEditOf(entry.id));
     }
     deleting.forEach(_markDeleted);
     notifyListeners();
     await _save();
   }
 
-  StoredRecord _sealEntry(VaultEntry entry, int version) {
+  String get _now => _clock().toUtc().toIso8601String();
+
+  static const _neverEdited = '1970-01-01T00:00:00.000Z';
+
+  String _lastEditOf(String id) => switch (_records[id]) {
+    null => _neverEdited,
+    StoredRecord(deleted: true) => _now,
+    final record => _decrypt(record)?['modified_at'] as String? ?? _neverEdited,
+  };
+
+  void _stage(VaultEntry entry, {required String editedAt}) {
+    _records[entry.id] = _sealEntry(entry, _nextVersion(_records[entry.id]), editedAt: editedAt);
+    _entries[entry.id] = entry;
+  }
+
+  StoredRecord _sealEntry(VaultEntry entry, int version, {String? editedAt}) {
     final plain = Uint8List.fromList(
       utf8.encode(
         jsonEncode({
           'v': entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
           'type': entry.type,
-          'modified_at': _clock().toUtc().toIso8601String(),
+          'modified_at': editedAt ?? _now,
           'data': {..._newerFields(entry), ...entry.dataJson()},
         }),
       ),

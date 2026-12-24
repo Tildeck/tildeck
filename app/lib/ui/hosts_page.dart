@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cloud/cloud_refresher.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
 import '../ssh/quick_target.dart';
@@ -12,6 +13,7 @@ import '../vault/host_folders.dart';
 import '../vault/host_list.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'cloud_group_line.dart';
 import 'connect_host.dart';
 import 'draft_editing.dart';
 import 'group_dialogs.dart';
@@ -130,6 +132,7 @@ class _HostsPageState extends State<HostsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    CloudRefresher.of(vault).refreshOnStart().ignore();
     if (widget.desktop && unfinishedHost(vault) != null) {
       _panel = _Panel(host: vault.entry<HostEntry>(unfinishedHost(vault)!.id));
     }
@@ -906,6 +909,8 @@ class _HostsPageState extends State<HostsPage> {
             ),
           for (final group in groups) ...[
             () => _dropsInto(group, _groupHeader(context, group, list)),
+            if (!_filtered && _hostsShown(group))
+              for (final link in cloudLinksOfGroup(vault, group)) () => CloudGroupLine(vault: vault, link: link),
             if (_hostsShown(group))
               for (var i = 0; i < list.hostsIn(group).length; i += columns)
                 () => _dropsInto(

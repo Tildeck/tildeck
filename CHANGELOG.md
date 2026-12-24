@@ -18,6 +18,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Settings, About: the version, the project page, the licences, and a check for a newer release, by hand or once a day (nothing is sent but the request).
 - Sign out all other devices of the account at once, in Settings, Account and sync.
 - On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
+- Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
+- Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
+- Find SSH servers on the local network and add them as hosts, on Windows and Android.
 - Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
 - CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
 - A known server can be added as a host.

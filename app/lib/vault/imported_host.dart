@@ -53,6 +53,10 @@ enum ImportIssue {
   includeMissing,
   hiddenServerNames,
   otherKeyTrusted,
+  ansibleVault,
+  ansibleTemplate,
+  ansibleConnection,
+  ansibleRange,
 }
 
 typedef Unusable = ({String name, ImportIssue issue});

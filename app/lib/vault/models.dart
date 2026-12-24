@@ -2,6 +2,8 @@ import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 
+part 'cloud_link.dart';
+
 /// What the vault stores. Each entry is one encrypted record; the record type
 /// is inside the ciphertext, so storage (and later the sync server) cannot
 /// tell hosts from keys.
@@ -42,6 +44,8 @@ sealed class VaultEntry {
     SnippetFolderEntry.recordType => SnippetFolderEntry.fromJson(id, data),
     CommandHistoryEntry.recordType => CommandHistoryEntry.fromJson(id, data),
     FavoriteFolderEntry.recordType => FavoriteFolderEntry.fromJson(id, data),
+    CloudLinkEntry.recordType => CloudLinkEntry.fromJson(id, data),
+    CloudRefreshEntry.recordType => CloudRefreshEntry.fromJson(id, data),
     _ => null,
   };
 }
@@ -119,6 +123,7 @@ class HostEntry extends VaultEntry {
     this.tint,
     this.createdAt,
     this.allowOldAlgorithms = false,
+    this.cloud,
   });
 
   static const recordType = 'host';
@@ -197,6 +202,8 @@ class HostEntry extends VaultEntry {
 
   final bool allowOldAlgorithms;
 
+  final CloudOrigin? cloud;
+
   ConnectionProtocol get opensWith => telnet != null && opensWithTelnet ? ConnectionProtocol.telnet : protocol;
 
   HostEntry get overTelnet => switch (telnet) {
@@ -227,6 +234,7 @@ class HostEntry extends VaultEntry {
     ConnectionProtocol? protocol,
     List<String>? tags,
     DateTime? createdAt,
+    CloudOrigin? Function()? cloud,
   }) => fromJson(id ?? this.id, {
     ...dataJson(),
     'name': ?name,
@@ -246,6 +254,7 @@ class HostEntry extends VaultEntry {
     'protocol': ?protocol?.name,
     'tags': ?tags,
     'created_at': ?createdAt?.toUtc().toIso8601String(),
+    if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
   });
 
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
@@ -289,6 +298,7 @@ class HostEntry extends VaultEntry {
     'tint': tint?.name,
     'created_at': createdAt?.toUtc().toIso8601String(),
     'allow_old_algorithms': allowOldAlgorithms,
+    'cloud': cloud?.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -323,6 +333,7 @@ class HostEntry extends VaultEntry {
     tint: HostTint.values.asNameMap()[d['tint']],
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
     allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
+    cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
   );
 
   String get label {
@@ -623,6 +634,8 @@ class GroupEntry extends VaultEntry {
       identityId != null;
 
   GroupEntry renamed(String name) => fromJson(id, {...dataJson(), 'name': name});
+
+  GroupEntry withUsername(String? username) => fromJson(id, {...dataJson(), 'username': username});
 
   @override
   String get type => recordType;

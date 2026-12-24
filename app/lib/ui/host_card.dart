@@ -214,6 +214,25 @@ class _HostCardState extends State<HostCard> {
         ),
         if (jumpChainOf(widget.vault, host) case [final nearest, ...])
           Text(t.viaHost(nearest.name), key: ValueKey('via-${host.id}'), overflow: TextOverflow.ellipsis, style: small),
+        if (host.cloud case CloudOrigin(
+          :final provider,
+          :final linkId,
+          :final absence?,
+        ) when widget.vault.entry<CloudLinkEntry>(linkId) != null)
+          Row(
+            key: ValueKey('absent-${host.id}'),
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 13, color: absence == CloudAbsence.gone ? c.danger : c.muted),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  absence == CloudAbsence.gone ? t.cloudGone(provider.title) : t.cloudLeftOutShort,
+                  overflow: TextOverflow.ellipsis,
+                  style: small,
+                ),
+              ),
+            ],
+          ),
         if (host.notes.isNotEmpty)
           Tooltip(
             message: host.notes,

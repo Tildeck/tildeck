@@ -1,0 +1,127 @@
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../vault/models.dart';
+import '../vault/vault.dart';
+import 'aws.dart';
+import 'azure.dart';
+import 'cloud_client.dart';
+import 'cloud_machine.dart';
+import 'cloud_merge.dart';
+import 'token_clouds.dart';
+
+class CloudRefresher extends ChangeNotifier {
+  CloudRefresher(this.vault, {CloudClient Function()? connect, DateTime Function()? clock})
+    : _connect = connect ?? (() => CloudClient(http.Client())),
+      _now = clock ?? DateTime.now {
+    vault.addListener(_stopWhenLocked);
+  }
+
+  static final _ofVault = Expando<CloudRefresher>();
+
+  static CloudRefresher of(Vault vault) => _ofVault[vault] ??= CloudRefresher(vault);
+
+  @visibleForTesting
+  static void use(CloudRefresher refresher) => _ofVault[refresher.vault] = refresher;
+
+  final Vault vault;
+  final CloudClient Function() _connect;
+  final DateTime Function() _now;
+  final _running = <String, CloudClient>{};
+  Future<bool> Function()? pullFirst;
+  bool _startedOnce = false;
+
+  static const _recently = Duration(minutes: 5);
+  static const _longestPull = Duration(seconds: 10);
+
+  bool isRunning(String linkId) => _running.containsKey(linkId);
+
+  void cancel(String linkId) => _running[linkId]?.cancel();
+
+  void _stopWhenLocked() {
+    if (vault.status == VaultStatus.unlocked) return;
+    for (final client in _running.values.toList()) {
+      client.cancel();
+    }
+  }
+
+  Future<void> refreshOnStart() async {
+    if (_startedOnce) return;
+    _startedOnce = true;
+    bool isDue(CloudLinkEntry link) {
+      final last = vault.lastCloudRefresh(link.id)?.at;
+      return link.refreshOnStart && (last == null || _now().difference(last).abs() >= _recently);
+    }
+
+    if (!vault.cloudLinks.any(isDue) || !await _pull()) return;
+    await Future.wait([for (final link in vault.cloudLinks.where(isDue)) _refresh(link.id)]);
+  }
+
+  Future<bool> _pull() async => await pullFirst?.call() ?? true;
+
+  Future<T> _whileRunning<T>(String linkId, Future<T> Function(CloudClient client) work) async {
+    if (isRunning(linkId)) throw StateError('already refreshing');
+    final client = _running[linkId] = _connect();
+    notifyListeners();
+    try {
+      return await work(client);
+    } finally {
+      client.close();
+      _running.remove(linkId);
+      notifyListeners();
+    }
+  }
+
+  Future<CloudListing> list(CloudLinkEntry link) => _whileRunning(link.id, (client) => _list(client, link));
+
+  Future<CloudListing> _list(CloudClient client, CloudLinkEntry link) async {
+    try {
+      return await switch (link.provider) {
+        CloudProvider.aws => listAws(client, link),
+        CloudProvider.digitalOcean => listDigitalOcean(client, link),
+        CloudProvider.azure => listAzure(client, link),
+        CloudProvider.hetzner => listHetzner(client, link),
+      };
+    } on TypeError {
+      return const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]);
+    }
+  }
+
+  Future<CloudResult?> refresh(CloudLinkEntry link, {bool bringBackDeleted = false}) => _refresh(
+    link.id,
+    bringBackDeleted: bringBackDeleted,
+    after: () => _pull().timeout(_longestPull, onTimeout: () => false),
+  );
+
+  Future<CloudResult?> _refresh(String linkId, {bool bringBackDeleted = false, Future<bool> Function()? after}) async {
+    if (isRunning(linkId)) return null;
+    try {
+      final listing = await _whileRunning(linkId, (client) async {
+        if (after != null) await client.untilCancelled(after());
+        final link = vault.entry<CloudLinkEntry>(linkId);
+        return link == null ? null : await _list(client, link);
+      });
+      return listing == null ? null : await apply(linkId, listing, bringBackDeleted: bringBackDeleted);
+    } on CloudCancelled {
+      return null;
+    }
+  }
+
+  Future<CloudResult?> apply(String linkId, CloudListing listing, {bool bringBackDeleted = false}) async {
+    if (vault.status != VaultStatus.unlocked) return null;
+    final link = vault.entry<CloudLinkEntry>(linkId);
+    if (link == null) return null;
+    final merge = mergeMachines(vault, link, listing, bringBackDeleted: bringBackDeleted, now: _now());
+    if (merge == null) return null;
+    final id = vault.lastCloudRefresh(linkId)?.id ?? hostIdFor(link.hostIdSeed, 'last refresh');
+    final refresh = CloudRefreshEntry(id: id, linkId: linkId, at: _now(), result: merge.result);
+    await vault.putAll([refresh], refreshed: merge.hosts);
+    return merge.result;
+  }
+
+  @override
+  void dispose() {
+    vault.removeListener(_stopWhenLocked);
+    super.dispose();
+  }
+}

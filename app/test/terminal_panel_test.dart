@@ -208,7 +208,7 @@ void main() {
     expect(shell.session.programTitle.value, 'vim: notes.txt');
     shell.print('\x1b]2;${'x' * 500}\u202egnp.exe\x07');
     await tester.pump();
-    expect(shell.session.programTitle.value, 'x' * 200);
+    expect(shell.session.programTitle.value, 'x' * 256);
     shell.print('\x1b]2;\x07');
     await tester.pump();
     expect(shell.session.programTitle.value, isNull);

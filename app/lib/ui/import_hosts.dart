@@ -3,26 +3,22 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/known_hosts_file.dart';
 import '../theme.dart';
+import '../vault/ansible_export.dart';
 import '../vault/host_csv.dart';
 import '../vault/host_import.dart';
 import '../vault/import_source.dart';
 import '../vault/imported_host.dart';
 import '../vault/vault.dart';
-import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'cloud_accounts.dart';
+import 'discovery_page.dart';
 import 'form_section.dart';
+import 'page_or_dialog.dart';
 
-Future<ImportResult?> showImportHosts(BuildContext context, Vault vault, {ImportSource source = const ImportSource()}) {
-  final desktop = isDesktopLayout(context);
-  final page = _ImportPage(vault: vault, source: source, asDialog: desktop);
-  if (!desktop) return Navigator.of(context).push(MaterialPageRoute<ImportResult>(builder: (_) => page));
-  return showDialog<ImportResult>(
-    context: context,
-    builder: (dialog) => Dialog(
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(width: 620, height: (MediaQuery.sizeOf(dialog).height * 0.85).clamp(320, 760), child: page),
-    ),
-  );
-}
+Future<ImportResult?> showImportHosts(
+  BuildContext context,
+  Vault vault, {
+  ImportSource source = const ImportSource(),
+}) => showPageOrDialog(context, ({required asDialog}) => _ImportPage(vault: vault, source: source, asDialog: asDialog));
 
 enum _From { computer, file, putty }
 
@@ -108,12 +104,21 @@ class _ImportPageState extends State<_ImportPage> {
     }
   }
 
-  Future<void> _saveCsv(String name, String text, String Function(String path) saved) async {
+  Future<void> _saveCsv(String name, String text, String Function(String path) saved) {
     const readAsUtf8InExcel = '\uFEFF';
+    return _saveFile(name, '$readAsUtf8InExcel$text', saved);
+  }
+
+  Future<void> _saveFile(String name, String text, String Function(String path) saved) async {
     final file = await widget.source.files.downloadTarget(name);
-    await file.writeAsString('$readAsUtf8InExcel$text', flush: true);
+    await file.writeAsString(text, flush: true);
     final kept = await widget.source.files.keep(file, name);
     if (mounted && kept != null) setState(() => _saved = saved(kept));
+  }
+
+  void _openInstead(Future<void> Function(BuildContext context, Vault vault) open) {
+    final navigator = Navigator.of(context)..pop();
+    open(navigator.context, widget.vault);
   }
 
   @override
@@ -167,6 +172,8 @@ class _ImportPageState extends State<_ImportPage> {
           _sourceButton('importComputer', Icons.computer_rounded, t.importThisComputer, _From.computer),
           if (widget.source.puttyOffered) _sourceButton('importPutty', Icons.dns_outlined, t.importPutty, _From.putty),
           _sourceButton('importPickFile', Icons.folder_open_outlined, t.importChooseFile, _From.file),
+          _elsewhereButton('importCloud', Icons.cloud_outlined, t.importCloud, showCloudAccounts),
+          _elsewhereButton('importNetwork', Icons.lan_outlined, t.importNetwork, showDiscovery),
         ],
       ),
       const SizedBox(height: 10),
@@ -210,6 +217,17 @@ class _ImportPageState extends State<_ImportPage> {
               : () => _saveCsv('tildeck-hosts.csv', hostsToCsv(widget.vault.hosts), t.hostsExported),
         ),
       ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: const ValueKey('exportHostsAnsible'),
+          icon: const Icon(Icons.upload_file_outlined, size: 18),
+          label: Text(t.exportHostsAnsible),
+          onPressed: _busy || !widget.vault.hosts.any((host) => host.isSsh)
+              ? null
+              : () => _saveFile('tildeck-hosts.ini', hostsToAnsibleInventory(widget.vault), t.hostsExported),
+        ),
+      ),
       if (_saved != null) Text(_saved!, key: const ValueKey('csvSaved'), style: muted),
     ];
   }
@@ -221,6 +239,18 @@ class _ImportPageState extends State<_ImportPage> {
     label: Text(label),
     selected: _from == from,
     onSelected: _busy ? null : (_) => _read(from),
+  );
+
+  Widget _elsewhereButton(
+    String key,
+    IconData icon,
+    String label,
+    Future<void> Function(BuildContext context, Vault vault) open,
+  ) => ActionChip(
+    key: ValueKey(key),
+    avatar: Icon(icon, size: 18, color: context.colors.brand),
+    label: Text(label),
+    onPressed: _busy ? null : () => _openInstead(open),
   );
 
   List<Widget> _foundItems(AppLocalizations t, TextStyle muted) {
@@ -417,6 +447,10 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.includeMissing => t.importIncludeMissing,
     ImportIssue.hiddenServerNames => t.importHiddenNames,
     ImportIssue.otherKeyTrusted => t.importOtherKeyTrusted,
+    ImportIssue.ansibleVault => t.importAnsibleVault,
+    ImportIssue.ansibleTemplate => t.importAnsibleTemplate,
+    ImportIssue.ansibleConnection => t.importAnsibleConnection,
+    ImportIssue.ansibleRange => t.importAnsibleRange,
   };
 }
 

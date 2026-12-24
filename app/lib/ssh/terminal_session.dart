@@ -14,6 +14,7 @@ import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
 import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../vault/models.dart' show HostTint;
+import '../vault/outside_text.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
@@ -96,11 +97,9 @@ class TerminalSession extends ChangeNotifier {
 
   final programTitle = ValueNotifier<String?>(null);
 
-  static const _maxTitle = 200;
-
   void _titled(String title) {
-    final plain = title.replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]'), '').trim();
-    programTitle.value = plain.isEmpty ? null : String.fromCharCodes(plain.runes.take(_maxTitle));
+    final plain = withoutControls(title);
+    programTitle.value = plain.isEmpty ? null : plain;
   }
 
   void followTyping(bool on) {

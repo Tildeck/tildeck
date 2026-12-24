@@ -111,7 +111,7 @@ class _Reader {
     ];
     String? first(String option) => matching.map((o) => o[option]?.first).nonNulls.firstOrNull;
     List<String> all(String option) => [for (final options in matching) ...?options[option]];
-    final jumps = first('proxyjump') ?? _jumpInCommand(first('proxycommand'));
+    final jumps = first('proxyjump') ?? jumpInCommand(first('proxycommand'));
     final command = first('proxycommand');
     if (jumps == null && command != null && command.toLowerCase() != 'none') {
       unusable.add((name: alias, issue: ImportIssue.proxyKind));
@@ -139,19 +139,19 @@ class _Reader {
     );
   }
 
-  static String? _jumpInCommand(String? command) {
-    final words = _words(command ?? '');
-    if (words.isEmpty || !RegExp(r'(^|[\\/])ssh(\.exe)?$').hasMatch(words.first)) return null;
-    final rest = words.skip(1).join(' ').replaceFirst('-W %h:%p', '').replaceFirst('-q', '').trim();
-    return rest.isEmpty || rest.contains(RegExp(r'\s')) || rest.startsWith('-') ? null : rest;
-  }
-
   ImportedForward? _forward(String alias, ForwardKind kind, String value) {
     final words = _words(value);
     final forward = parseTunnel(kind, words.firstOrNull ?? '', words.skip(1).firstOrNull ?? '');
     if (forward == null) unusable.add((name: '$alias: $value', issue: ImportIssue.tunnel));
     return forward;
   }
+}
+
+String? jumpInCommand(String? command) {
+  final words = _words(command ?? '');
+  if (words.isEmpty || !RegExp(r'(^|[\\/])ssh(\.exe)?$').hasMatch(words.first)) return null;
+  final rest = words.skip(1).join(' ').replaceFirst('-W %h:%p', '').replaceFirst('-q', '').trim();
+  return rest.isEmpty || rest.contains(RegExp(r'\s')) || rest.startsWith('-') ? null : rest;
 }
 
 List<String> _words(String value) => [for (final m in RegExp(r'"([^"]*)"|(\S+)').allMatches(value)) m[1] ?? m[2]!];

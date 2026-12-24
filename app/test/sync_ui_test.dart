@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
+import 'package:tildeck/cloud/cloud_refresher.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
@@ -16,6 +17,7 @@ import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_clouds.dart';
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
 
@@ -472,5 +474,44 @@ void main() {
     final details = tester.widget<Text>(find.byKey(const ValueKey('syncDetails'))).data!;
     expect(details, contains('Synced just now'));
     expect(details, contains('1 change here waits to be sent.'));
+  });
+
+  testWidgets('machines are read from a cloud only after the account is synced', (tester) async {
+    tall(tester);
+    final clouds = FakeClouds()..droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    final (mine, _) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
+    await tester.runAsync(
+      () => mine.putAll([
+        const GroupEntry(id: 'group', name: 'Cloud'),
+        CloudLinkEntry(
+          id: 'link',
+          provider: CloudProvider.digitalOcean,
+          groupId: 'group',
+          hostIdSeed: 'seed',
+          credentials: {'token': clouds.token},
+          refreshOnStart: true,
+        ),
+      ]),
+    );
+    CloudRefresher.use(CloudRefresher(mine, connect: clouds.connect));
+    server.refuse = 'something_new';
+    await tester.pumpWidget(app(mine));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
+    bool? synced;
+    Future<void> sync() async {
+      synced = null;
+      CloudRefresher.of(mine).pullFirst!().then((done) => synced = done).ignore();
+      await waitFor(tester, () => synced != null, 'the sync');
+    }
+
+    await sync();
+    expect(synced, isFalse);
+    expect(clouds.requests, isEmpty);
+    server.refuse = null;
+    await sync();
+    expect(synced, isTrue);
+
+    CloudRefresher.of(mine).refresh(mine.cloudLinks.single).ignore();
+    await waitFor(tester, () => mine.hosts.any((host) => host.name == 'web'), 'the machine');
   });
 }
