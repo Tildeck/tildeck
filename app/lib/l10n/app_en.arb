@@ -1139,12 +1139,109 @@
       }
     }
   },
-  "importHostsTitle": "Import hosts",
   "importExportTitle": "Import and export",
-  "importFromDefault": "From this computer's SSH configuration (~/.ssh/config).",
-  "importFromFile": "From the chosen file.",
-  "importNoConfig": "This device has no SSH configuration (~/.ssh/config). Choose a file to import from.",
-  "importNothingFound": "No named hosts in this file. Hosts with wildcards (Host *) are defaults, not hosts.",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
+  "importThisComputer": "This computer (~/.ssh)",
+  "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
+  "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
+  "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
+  "importPasswords": "Import the passwords too",
+  "importPasswordsHelp": "The source has passwords in plain text. In the vault they are encrypted. Delete the file afterwards.",
+  "importServerKeys": "{count, plural, =1{Trust 1 server from known_hosts} other{Trust {count} servers from known_hosts}}",
+  "@importServerKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importServerKeysHelp": "Connecting to them will not ask about their key, unless it changed.",
+  "importAction": "Import",
+  "importFinished": "Import finished",
+  "importAddedNothing": "Nothing was added.",
+  "importAddedHosts": "{count, plural, =1{1 host added} other{{count} hosts added}}",
+  "@importAddedHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedJumpHosts": "{count, plural, =1{1 jump host added, because a host connects through it} other{{count} jump hosts added, because hosts connect through them}}",
+  "@importAddedJumpHosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedKeys": "{count, plural, =1{1 key added} other{{count} keys added}}",
+  "@importAddedKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedForwards": "{count, plural, =1{1 port forwarding rule added} other{{count} port forwarding rules added}}",
+  "@importAddedForwards": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedProxies": "{count, plural, =1{1 proxy added} other{{count} proxies added}}",
+  "@importAddedProxies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importTrustedServers": "{count, plural, =1{1 server is now trusted} other{{count} servers are now trusted}}",
+  "@importTrustedServers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importSkippedSaved": "{count, plural, =1{1 was already saved and stayed as it is} other{{count} were already saved and stayed as they are}}",
+  "@importSkippedSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importUnusable": "{count, plural, =1{1 could not be used} other{{count} could not be used}}",
+  "@importUnusable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importKeyFileMissing": "The key file was not found. Add the key on the Keys page and choose it in the host.",
+  "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
+  "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
+  "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
+  "importTunnel": "This port forwarding could not be read.",
+  "importIncludeMissing": "The included file was not found.",
+  "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
+  "importOtherKeyTrusted": "The vault already trusts a different key for this server, and kept it.",
+  "importMoveTitle": "Moving from Termius",
+  "importMoveBody": "Termius does not export hosts. Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here. Hosts you also have in an SSH configuration come from that file instead. Private keys can be chosen here too, one file at a time.",
+  "importTemplate": "Save a CSV template",
+  "importTemplateSaved": "Template saved: {path}",
+  "@importTemplateSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "importChooseFile": "Choose a file",
   "importAlreadySaved": "Already saved",
   "importKeyFile": "key {file}",
@@ -1167,28 +1264,6 @@
   "@importCount": {
     "placeholders": {
       "count": {
-        "type": "int"
-      }
-    }
-  },
-  "importedHosts": "{hosts, plural, =1{Imported 1 host} other{Imported {hosts} hosts}}, {keys, plural, =0{no new keys} =1{1 new key} other{{keys} new keys}}",
-  "@importedHosts": {
-    "placeholders": {
-      "hosts": {
-        "type": "int"
-      },
-      "keys": {
-        "type": "int"
-      }
-    }
-  },
-  "importedHostsKeysSkipped": "{hosts, plural, =1{Imported 1 host} other{Imported {hosts} hosts}}. {skipped, plural, =1{1 key file} other{{skipped} key files}} could not be read or need a passphrase: add them on the Keys page.",
-  "@importedHostsKeysSkipped": {
-    "placeholders": {
-      "hosts": {
-        "type": "int"
-      },
-      "skipped": {
         "type": "int"
       }
     }
@@ -1285,9 +1360,9 @@
     }
   },
   "reconnectNow": "Reconnect now",
-  "importFromPutty": "From PuTTY's saved sessions.",
   "importPutty": "From PuTTY",
-  "exportHostsCsv": "Export as CSV",
+  "exportHostsCsv": "Export hosts as CSV",
+  "addAsHost": "Add as a host",
   "hostsExported": "Hosts exported, without passwords or keys: {path}",
   "@hostsExported": {
     "placeholders": {

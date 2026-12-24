@@ -1,14 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/ssh/putty_sessions.dart';
 import 'package:tildeck/ssh/ssh_connector.dart' show ConnectionProtocol;
 import 'package:tildeck/vault/host_csv.dart';
 import 'package:tildeck/vault/host_import.dart';
+import 'package:tildeck/vault/import_file.dart';
+import 'package:tildeck/vault/imported_host.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'hosts_support.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -19,7 +22,7 @@ void main() {
     ]);
   });
 
-  test("hosts from a CSV with other tools' headers; a row without a host is skipped", () {
+  test("hosts from a CSV with other tools' headers; a row without a host is named", () {
     const text =
         'Label,Groups,Tags,Hostname/IP,Protocol,Port,Username\n'
         'Web,Production,"nginx,eu",web.example.com,ssh,2222,deploy\n'
@@ -28,7 +31,8 @@ void main() {
         'Web,,,web2.example.com,,,\n';
     expect(looksLikeHostsCsv(text), isTrue);
     expect(looksLikeHostsCsv('Host web\n  HostName w\n'), isFalse);
-    final hosts = parseHostsCsv(text);
+    final found = parseHostsCsv(text);
+    final hosts = found.hosts;
     expect(hosts.map((h) => h.alias), ['Web', 'Switch', 'Web (2)']);
     final web = hosts.first;
     expect(
@@ -37,6 +41,7 @@ void main() {
     );
     expect(web.tags, ['nginx', 'eu']);
     expect(hosts[1].telnet, isTrue);
+    expect(found.unusable, [(name: 'Nothing', issue: ImportIssue.sessionKind)]);
   });
 
   test('exported hosts read back the same, without secrets', () async {
@@ -74,7 +79,15 @@ void main() {
     final other = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/o.json'));
     await other.load();
     await other.create(testSecret());
-    await importSshHosts(other, parseHostsCsv(csv), readFile: (_) async => null, defaultUser: 'local');
+    final found = parseHostsCsv(csv);
+    await importFound(
+      other,
+      found,
+      hosts: {for (final h in found.hosts) h.alias},
+      keys: {},
+      readKeyFile: (_) async => null,
+      defaultUser: 'local',
+    );
     final byName = {for (final h in other.hosts) h.name: h};
     final web = byName['Web, primary']!;
     expect((web.host, web.port, web.username, web.group), ('web.example.com', 2222, 'deploy', 'Production'));
@@ -85,33 +98,42 @@ void main() {
     );
   });
 
-  test("PuTTY's sessions from the registry: names decoded, user@host split, defaults left out", () {
-    const output = r'''
-HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Default%20Settings
-    HostName    REG_SZ
-    PortNumber    REG_DWORD    0x16
+  test('a spreadsheet saves with semicolons or tabs, a separator line, and its own encoding', () async {
+    for (final separator in [';', '\t']) {
+      final text =
+          'sep=$separator\r\n${['Name', 'Host', 'Tags'].join(separator)}\r\n${['Web', 'w', 'a|b'].join(separator)}\r\n';
+      final found = await readImportFile('hosts.csv', [0xef, 0xbb, 0xbf, ...utf8.encode(text)]);
+      expect(found.hosts.single.address, 'w');
+      expect(found.hosts.single.tags, ['a', 'b']);
+    }
+  });
 
-HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Web%20server
-    HostName    REG_SZ    deploy@web.example.com
-    PortNumber    REG_DWORD    0x8ae
-    Protocol    REG_SZ    ssh
-    UserName    REG_SZ
-    PublicKeyFile    REG_SZ    C:\Users\me\keys\web.ppk
+  test('passwords are kept only when asked, and never named in what could not be used', () async {
+    final password = testSecret();
+    final found = parseHostsCsv('host,password\nweb,$password\n,$password\n');
+    expect(found.hasPasswords, isTrue);
+    expect(found.unusable.single.name, '#3', reason: 'a row without a name or a host, by its number');
+    for (final keep in [false, true]) {
+      final vault = await newVault([]);
+      await importFound(
+        vault,
+        found,
+        hosts: {'web'},
+        keys: {},
+        passwords: keep,
+        readKeyFile: (_) async => null,
+        defaultUser: 'me',
+      );
+      expect(vault.hosts.single.password == password, keep);
+      expect(vault.hosts.single.password == null, !keep);
+    }
+  });
 
-HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Old%20switch
-    HostName    REG_SZ    10.0.0.2
-    PortNumber    REG_DWORD    0x17
-    Protocol    REG_SZ    telnet
-
-HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Console
-    HostName    REG_SZ    COM3
-    Protocol    REG_SZ    serial
-''';
-    final hosts = parsePuttyRegistry(output);
-    expect(hosts.map((h) => h.alias), ['Web server', 'Old switch'], reason: 'no defaults, no serial line');
-    final web = hosts.first;
-    expect((web.address, web.user, web.port, web.telnet), ('web.example.com', 'deploy', 2222, false));
-    expect(web.identityFiles, [r'C:\Users\me\keys\web.ppk']);
-    expect((hosts[1].port, hosts[1].telnet), (23, true));
+  test('the template reads back as hosts', () {
+    final hosts = parseHostsCsv(hostsCsvTemplate).hosts;
+    expect(hosts.map((h) => (h.alias, h.group, h.telnet)), [
+      ('Web server', 'Production/Web', false),
+      ('Core switch', 'Network', true),
+    ]);
   });
 }

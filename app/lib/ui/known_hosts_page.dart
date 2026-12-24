@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'host_editor_page.dart';
 import 'item_card.dart';
 
 /// The servers whose keys this vault trusts, with their fingerprints.
@@ -31,6 +33,29 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
       ),
     );
   }
+
+  bool _isSaved(KnownHostEntry entry) => widget.vault.hosts.any(
+    (h) =>
+        h.isSsh &&
+        h.host.toLowerCase() == entry.host.toLowerCase() &&
+        withInheritedAddress(widget.vault, h).port == entry.port,
+  );
+
+  Future<void> _addAsHost(KnownHostEntry entry) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => HostEditorPage(
+        vault: widget.vault,
+        template: HostEntry(
+          id: widget.vault.newId(),
+          name: entry.host,
+          host: entry.host,
+          port: entry.port,
+          ownPort: entry.port != 22,
+          username: '',
+        ),
+      ),
+    ),
+  );
 
   static String _address(KnownHostEntry e) => e.port == 22 ? e.host : '${e.host}:${e.port}';
 
@@ -86,13 +111,27 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
                         textAlign: ltrStart,
                         style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
                       ),
-                      trailing: IconButton(
-                        key: ValueKey('forget-${_address(e)}'),
-                        tooltip: t.forgetKnownHost,
-                        iconSize: 19,
-                        color: c.muted,
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _remove(e),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!_isSaved(e))
+                            IconButton(
+                              key: ValueKey('addAsHost-${_address(e)}'),
+                              tooltip: t.addAsHost,
+                              iconSize: 19,
+                              color: c.muted,
+                              icon: const Icon(Icons.add_to_queue_rounded),
+                              onPressed: () => _addAsHost(e),
+                            ),
+                          IconButton(
+                            key: ValueKey('forget-${_address(e)}'),
+                            tooltip: t.forgetKnownHost,
+                            iconSize: 19,
+                            color: c.muted,
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _remove(e),
+                          ),
+                        ],
                       ),
                     ),
                 ],

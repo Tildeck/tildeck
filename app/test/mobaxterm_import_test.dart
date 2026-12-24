@@ -1,6 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/mobaxterm_sessions.dart';
 import 'package:tildeck/vault/host_csv.dart';
+import 'package:tildeck/vault/import_file.dart';
+import 'package:tildeck/vault/imported_host.dart';
 
 final sessions = [
   r'[Bookmarks]',
@@ -21,6 +27,8 @@ final sessions = [
   r'web01=#109#0%lab-web.local%22%root%%-1%-1#MobaFont%10#0# #-1',
 ].join('\n');
 
+Uint8List zipOf(String name, String text) => ZipEncoder().encodeBytes(Archive()..add(ArchiveFile.string(name, text)));
+
 void main() {
   test("MobaXterm's sessions are recognized, and not taken for a CSV", () {
     expect(looksLikeMobaXterm(sessions), isTrue);
@@ -30,8 +38,9 @@ void main() {
     expect(looksLikeHostsCsv(sessions), isFalse);
   });
 
-  test('SSH and Telnet sessions come with their folders; other kinds are left out', () {
-    final hosts = parseMobaXterm(sessions);
+  test('SSH and Telnet sessions come with their folders; other kinds are named as left out', () {
+    final found = parseMobaXterm(sessions);
+    final hosts = found.hosts;
     expect(
       [for (final h in hosts) (h.alias, h.address, h.port, h.user, h.group, h.telnet)],
       [
@@ -42,6 +51,18 @@ void main() {
       ],
       reason: 'no RDP; the same name twice gets a number',
     );
+    expect(found.unusable, [(name: 'Desktop', issue: ImportIssue.sessionKind)]);
     expect(hosts.every((h) => h.identityFiles.isEmpty), isTrue, reason: "MobaXterm's key paths are its own");
+  });
+
+  test('a MobaXterm backup is read from its zip or as plain text; one with a password is refused', () async {
+    final backup = zipOf('MobaXterm.ini', sessions);
+    expect((await readImportFile('my.mobaconf', backup)).hosts, hasLength(4));
+    expect((await readImportFile('my.mobaconf', utf8.encode(sessions))).hosts, hasLength(4));
+    final locked = Uint8List.fromList(backup)..[6] |= 1;
+    final refused = await readImportFile('my.mobaconf', locked);
+    expect((refused.passwordProtected, refused.hosts.isEmpty), (true, true));
+    final other = await readImportFile('photos.zip', zipOf('photo.jpg', 'x'));
+    expect((other.passwordProtected, other.hosts.isEmpty), (false, true));
   });
 }

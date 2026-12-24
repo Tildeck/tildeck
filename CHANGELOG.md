@@ -6,6 +6,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
+- CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
+- A known server can be added as a host.
 - Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; and drag hosts onto a group on the desktop.
 - Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.
 - Groups of their own: create an empty one, rename or move one with everything in it, and delete one, choosing what happens to its hosts; groups and tags are suggested while typing.
@@ -91,6 +94,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- An import ends by naming what it added, what was already saved, and what could not be used and why; jump hosts that were not saved are created, with every hop of ProxyJump.
 - The host editor starts with the address and needs only that; the password is always there, and the rest is in folded parts. On the desktop edits are saved as you type, with an undo; on the phone, leaving with changes asks first; and locking the vault saves a valid draft.
 - The PostgreSQL 18 image digest in `docker-compose.yml` is refreshed; it still runs PostgreSQL 18.6.
 - Development and test secrets are generated, never fixed: `scripts/local.sh up` creates the development `.env` with random secrets the first time (readable only by you), and refuses to start with placeholder values; each verification run generates its own test database password and key. An existing development `.env` that still holds `change-me` must be replaced: `scripts/local.sh up` then prints one command that deletes the development data (`nuke` asks first), keeps the old `.env` as `.env.old` only after the delete succeeded, and starts again with new secrets. `scripts/local.sh nuke` now exits with an error when it is cancelled.
@@ -98,6 +102,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- PuTTY sessions with names in an older code page no longer stop the import.
+- A server whose RSA or ECDSA key is trusted is asked for that key first, instead of warning that its key changed.
 - A host's own username, password, or key wins over its group's identity.
 - A connection stops with a message when its jump host, proxy, or key was deleted, instead of connecting without it, and deleting one names what uses it first.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
