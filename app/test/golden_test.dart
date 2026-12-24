@@ -1178,6 +1178,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await shell.settle();
       await shell.tap('showShortcuts');
+      await shell.settle(30);
       await look('settings_shortcuts');
     });
 
