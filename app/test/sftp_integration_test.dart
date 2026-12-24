@@ -198,7 +198,7 @@ void main() {
         'mkdir -p site/css dest && printf hi > site/index.html && printf "b{}" > site/css/a.css && chmod 700 site/index.html',
       );
       final source = FileBrowser(() => openSftpOn(client));
-      final other = filesOver((_) => signIn());
+      final other = filesOver((_, {required attended}) => signIn());
       await source.start();
       await source.goTo(folder);
       await other.start();
@@ -248,38 +248,79 @@ void main() {
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
-    test('a download cut off by a dropped connection resumes on a new one', () async {
-      await run('head -c 90000000 /dev/urandom > huge.bin');
-      final signedIn = <SSHClient>[];
-      final browser = filesOver((_) async {
-        final next = await signIn();
-        signedIn.add(next);
-        return next;
-      });
-      addTearDown(browser.dispose);
-      await browser.start();
-      await browser.goTo(folder);
-      final going = center.copy([browser.entries.single], from: browser.store, to: here, folder: local.path).single;
-      await until(() => going.done > 2 << 20);
-      signedIn.single.close();
-      expect((await going.finished).state, TransferState.interrupted);
-      expect(browser.dropped, isTrue);
-      final arrived = going.done;
-      expect(arrived, greaterThan(2 << 20));
-      expect(local.listSync().single.path, endsWith('.part'), reason: 'kept for resuming');
+    test(
+      'a download cut off by a dropped connection goes on by itself on a new one',
+      () async {
+        await run('head -c 90000000 /dev/urandom > huge.bin');
+        final signedIn = <SSHClient>[];
+        final browser = filesOver((_, {required attended}) async {
+          final next = await signIn();
+          signedIn.add(next);
+          return next;
+        });
+        addTearDown(browser.dispose);
+        await browser.start();
+        await browser.goTo(folder);
+        final going = center.copy([browser.entries.single], from: browser.store, to: here, folder: local.path).single;
+        await until(() => going.done > 2 << 20);
+        signedIn.single.close();
+        await until(() => going.state == TransferState.interrupted);
+        expect(browser.dropped, isTrue);
+        final arrived = going.done;
+        expect(arrived, greaterThan(2 << 20));
+        expect(local.listSync().single.path, endsWith('.part'), reason: 'kept for resuming');
 
-      final folderBefore = browser.path;
-      await browser.reconnect();
-      expect((browser.dropped, browser.path, browser.entries.length), (false, folderBefore, 1));
-      center.resume(going);
-      expect((await going.finished).state, TransferState.done);
-      expect(signedIn, hasLength(2));
-      expect(
-        (await Process.run('md5sum', ['${local.path}/huge.bin'])).stdout.toString().split(' ').first,
-        await run('md5sum < huge.bin | cut -d" " -f1'),
-      );
-      expect(local.listSync(), hasLength(1));
-    }, timeout: const Timeout(Duration(minutes: 2)));
+        final folderBefore = browser.path;
+        expect((await going.finished).state, TransferState.done);
+        expect((browser.dropped, browser.path, browser.entries.length), (false, folderBefore, 1));
+        expect(signedIn, hasLength(2));
+        expect(
+          (await Process.run('md5sum', ['${local.path}/huge.bin'])).stdout.toString().split(' ').first,
+          await run('md5sum < huge.bin | cut -d" " -f1'),
+        );
+        expect(local.listSync(), hasLength(1));
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'a folder of small files and a large file on one connection both go on after a few seconds without a network',
+      () async {
+        await run(
+          'mkdir -p many/deep && for i in \$(seq 600); do printf "%s" "\$i" > many/\$i; echo "\$i" > many/deep/\$i; done; '
+          'head -c 300000000 /dev/urandom > huge.bin',
+        );
+        final signedIn = <SSHClient>[];
+        var tries = 0, away = false;
+        final browser = filesOver((_, {required attended}) async {
+          tries++;
+          if (away) throw const ConnectException(ConnectProblem.unreachable);
+          final next = await signIn();
+          signedIn.add(next);
+          return next;
+        });
+        addTearDown(browser.dispose);
+        await browser.start();
+        await browser.goTo(folder);
+        final both = center.copy(browser.entries, from: browser.store, to: here, folder: local.path);
+        final many = both.firstWhere((t) => t.entry.isDirectory), huge = both.firstWhere((t) => t != many);
+        await until(() => many.filesDone > 0 && huge.done > 2 << 20);
+        away = true;
+        signedIn.single.close();
+        await until(() => both.every((t) => t.reconnecting));
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect(tries, 1, reason: 'neither of them skips the wait');
+        await until(() => tries == 2);
+        away = false;
+        await Future.wait([for (final t in both) t.finished]);
+        expect({for (final t in both) t.state}, {TransferState.done});
+        expect((tries, signedIn.length), (3, 2));
+        const sums = 'find . -type f -exec md5sum {} + | sort';
+        final arrived = await Process.run('sh', ['-c', sums], workingDirectory: local.path);
+        expect(arrived.stdout.toString().trim(), await run(sums));
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
     test('two downloads of the same name at once do not share a file', () async {
       await run(
@@ -529,7 +570,7 @@ void main() {
       () async {
         var signIns = 0;
         var reachable = true;
-        final browser = filesOver((_) async {
+        final browser = filesOver((_, {required attended}) async {
           if (!reachable) throw const ConnectException(ConnectProblem.unreachable);
           signIns++;
           return signIn();
@@ -550,7 +591,7 @@ void main() {
         reachable = false;
         final arrived = going.done;
         center.resume(going);
-        await going.finished;
+        await until(() => going.reconnecting && going.state == TransferState.interrupted);
         expect((going.state, going.connectProblem), (TransferState.interrupted, ConnectProblem.unreachable));
         expect((going.done, going.leftover), (arrived, null));
 
@@ -652,7 +693,7 @@ void main() {
     test('an open file is still saved after the connection dropped', () async {
       await run('printf one > app.conf');
       final signedIn = <SSHClient>[];
-      final browser = filesOver((_) async {
+      final browser = filesOver((_, {required attended}) async {
         final next = await signIn();
         signedIn.add(next);
         return next;

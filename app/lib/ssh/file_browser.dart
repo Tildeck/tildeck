@@ -53,15 +53,19 @@ class EditedFile extends FileVersion {
 typedef FilesSide = ({FolderBrowser browser, String title});
 
 class FileBrowser extends FolderBrowser {
-  FileBrowser(Future<SftpClient> Function() open, {VoidCallback? onClose}) : store = SftpStore(open, onClose: onClose) {
+  FileBrowser(Future<SftpClient> Function() open, {VoidCallback? onClose, bool Function()? autoReconnect})
+    : store = SftpStore(open, onClose: onClose, autoReconnect: autoReconnect) {
     store.hold();
-    store.onDropped.add(_dropped);
+    store.onConnection.add(_connectionChanged);
   }
 
   @override
   final SftpStore store;
 
   bool dropped = false;
+
+  @override
+  bool get loading => super.loading || store.opening;
 
   final sides = <FilesSide>[];
 
@@ -99,9 +103,10 @@ class FileBrowser extends FolderBrowser {
     for (final side in sides) {
       if (side.browser case final FileBrowser server when server != this) server.disconnect();
     }
-    if (!store.connected && !store.opening) return;
+    if (!store.connected && !store.opening && !store.reconnecting) return;
     store.disconnect();
-    _dropped();
+    dropped = true;
+    changed();
   }
 
   void openedChanged() => changed();
@@ -111,13 +116,25 @@ class FileBrowser extends FolderBrowser {
     changed();
   }
 
-  void _dropped() {
-    dropped = true;
+  void _connectionChanged(FileStore _) {
+    if (store.connected) {
+      final wasDropped = dropped;
+      dropped = false;
+      if (wasDropped && !loading) unawaited(_openAgain());
+    } else if (store.wasConnected) {
+      dropped = true;
+      if (!super.loading) connectProblem = store.reconnection.failure;
+    }
     changed();
   }
 
-  Future<void> reconnect() async {
+  Future<void> reconnect() {
     store.disconnect();
+    store.reconnection.attempt = 0;
+    return _openAgain();
+  }
+
+  Future<void> _openAgain() async {
     await refresh();
     if (connectProblem == null && problem == FileProblem.notFound && path != null) await start();
   }
@@ -251,7 +268,7 @@ class FileBrowser extends FolderBrowser {
     for (final copy in opened.toList()) {
       copy.close();
     }
-    store.onDropped.remove(_dropped);
+    store.onConnection.remove(_connectionChanged);
     store.release();
     super.dispose();
   }

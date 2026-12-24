@@ -138,6 +138,11 @@ final class FilesTab extends SessionTab {
   }
 
   @override
+  int? get reconnectIn => state != SessionState.closed
+      ? null
+      : browser.shownServers.map((server) => server.store.reconnection.waiting).nonNulls.firstOrNull;
+
+  @override
   bool get failed => state == SessionState.closed;
 
   @override

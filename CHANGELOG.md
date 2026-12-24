@@ -60,7 +60,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - When a copied file or folder has a name that is taken, Tildeck asks: replace, keep both or skip, once or for all the rest; folders merge.
 - Files: a dropped connection says so and reconnects to the same folder; a first connection that fails can be tried again.
 - Files on this computer: drives and network paths, a typed path, hidden files, rename, delete and new folder; files dropped from Windows Explorer land in the folder they are dropped on.
-- On Android, whole folders upload, and files and folders download into a folder chosen once; a finished download can be opened or shared.
+- On Android, whole folders upload, and files and folders download to the phone's Downloads, or into a folder chosen in Settings, Files or with Download to (on Android 9 and older, chosen at the first download); a finished download can be opened or shared.
 - Files: pictures and text open without saving them; the text editor has line numbers, syntax colours and search, and takes Latin-1 files and files up to 10 MB.
 - On the desktop, a server's file opens in its own program or a chosen one, remembered for its type, and each save goes back to the server.
 - Files: filter by typing, sort both ways and by type, select all, keys for everything on the desktop, recent and favorite folders for each server, free space, and owner and permissions in the list.
@@ -177,6 +177,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
+- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. Reconnecting by hand resumes it too; paused transfers stay paused.
 
 ### Fixed
 
@@ -293,6 +294,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Texts and error messages that were cut or broken inside a word on narrow phones.
 - A key made for a hardware security key says so on import.
 - A server that drops the connection while it opens is always reported as a dropped connection.
+- On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 
 ### Security
 

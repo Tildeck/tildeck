@@ -8,10 +8,18 @@ import 'file_texts.dart';
 Future<void> _again(FolderBrowser browser) =>
     browser is FileBrowser && !browser.store.connected ? browser.reconnect() : browser.refresh();
 
+String? _textOf(AppLocalizations t, FolderBrowser browser) => switch (browser) {
+  FileBrowser(:final store) when store.reconnection.waiting != null => reconnectionText(t, store.reconnection),
+  FileBrowser(dropped: true) => browserProblemText(t, browser) ?? t.fileErrorDisconnected,
+  _ => browserProblemText(t, browser),
+};
+
 class BrowserProblemBar extends StatelessWidget {
   const BrowserProblemBar({super.key, required this.browser});
 
   final FolderBrowser browser;
+
+  static const _buttonsBesideText = 560.0;
 
   @override
   Widget build(BuildContext context) {
@@ -19,30 +27,53 @@ class BrowserProblemBar extends StatelessWidget {
     final c = context.colors;
     final browser = this.browser;
     final dropped = browser is FileBrowser && browser.dropped;
-    final text = browserProblemText(t, browser) ?? (dropped ? t.fileErrorDisconnected : null);
+    final text = _textOf(t, browser);
     if (text == null || (dropped && browser.loading)) return const SizedBox.shrink();
+    final waiting = browser is FileBrowser && browser.store.reconnection.waiting != null;
     final offers = dropped || browser.connectProblem != null || browser.problem == FileProblem.disconnected;
+    final message = Text(
+      text,
+      key: const ValueKey('filesProblem'),
+      style: TextStyle(color: c.danger),
+    );
+    final buttons = [
+      if (browser is FileBrowser && waiting)
+        TextButton(
+          key: const ValueKey('filesCancelReconnect'),
+          onPressed: browser.store.cancelReconnect,
+          child: Text(t.cancel),
+        ),
+      if (offers)
+        TextButton.icon(
+          key: const ValueKey('filesReconnect'),
+          onPressed: () => _again(browser),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(waiting ? t.reconnectNow : t.reconnect),
+        ),
+    ];
     return Container(
       width: double.infinity,
       color: c.danger.withValues(alpha: 0.1),
       padding: EdgeInsetsDirectional.fromSTEB(16, offers ? 4 : 10, 8, offers ? 4 : 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              key: const ValueKey('filesProblem'),
-              style: TextStyle(color: c.danger),
-            ),
-          ),
-          if (offers)
-            TextButton.icon(
-              key: const ValueKey('filesReconnect'),
-              onPressed: () => _again(browser),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(t.reconnect),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) => waiting && box.maxWidth < _buttonsBesideText
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(padding: const EdgeInsetsDirectional.only(top: 6, end: 8), child: message),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: buttons,
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: message),
+                  ...buttons,
+                ],
+              ),
       ),
     );
   }
@@ -57,7 +88,7 @@ class BrowserNotOpen extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final problem = browserProblemText(t, browser);
+    final problem = _textOf(t, browser);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

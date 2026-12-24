@@ -14,7 +14,6 @@ import '../mosh/start.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
-import '../terminal/terminal_options.dart' show reconnectDelays, steadyConnection;
 import '../vault/models.dart' show HostTint;
 import '../vault/outside_text.dart';
 import '../vault/vault.dart';
@@ -25,6 +24,7 @@ import 'command_recorder.dart';
 import 'connection_log.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
+import 'reconnection.dart';
 import 'serial.dart';
 import 'shared_connection.dart';
 import 'ssh_connector.dart';
@@ -154,11 +154,18 @@ class TerminalSession extends ChangeNotifier {
 
   bool failedToConnect = false;
 
-  int reconnectAttempt = 0;
+  late final Reconnection reconnection = Reconnection(
+    allowed: () => autoReconnect && wasConnected,
+    again: () {
+      _release();
+      unawaited(_connect(_connector!));
+    },
+    changed: notifyListeners,
+    now: now,
+  );
 
-  int? reconnectIn;
-  Timer? _reconnectTimer;
-  DateTime? _connectedAt;
+  int get reconnectAttempt => reconnection.attempt;
+  int? get reconnectIn => reconnection.waiting;
 
   bool get reconnecting => reconnectIn != null;
 
@@ -231,7 +238,7 @@ class TerminalSession extends ChangeNotifier {
   Future<void> reconnect([ConnectionTarget? next]) async {
     final connector = _connector;
     if (connector == null) return;
-    reconnectAttempt = 0;
+    reconnection.attempt = 0;
     final portFreed = target.protocol == ConnectionProtocol.serial ? _link?.done : null;
     if (next != null) target = next;
     _release();
@@ -244,8 +251,7 @@ class TerminalSession extends ChangeNotifier {
   Future<void> _connect(SshConnector connector) async {
     final run = ++_run;
     connector.knownHosts.hold(this, target.addresses);
-    _reconnectTimer?.cancel();
-    reconnectIn = null;
+    reconnection.stop();
     problem = null;
     problemVia = null;
     failedToConnect = false;
@@ -301,7 +307,7 @@ class TerminalSession extends ChangeNotifier {
 
       state = SessionState.connected;
       wasConnected = true;
-      _connectedAt = now();
+      reconnection.connected();
       notifyListeners();
       final client = _client;
       if (client != null) {
@@ -386,28 +392,24 @@ class TerminalSession extends ChangeNotifier {
     if (text != null) terminal.write(markLine(mark, text, atLineStart: terminal.buffer.cursorX == 0));
   }
 
-  void _maybeReconnect() {
-    final transient =
-        problem == ConnectProblem.disconnected ||
-        problem == ConnectProblem.unreachable ||
-        problem == ConnectProblem.timeout ||
-        problem == ConnectProblem.serialFailed;
-    final connector = _connector;
-    if (!autoReconnect || !wasConnected || !transient || connector == null) return;
-    if (reconnectAttempt >= reconnectDelays.length) return;
-    reconnectIn = reconnectDelays[reconnectAttempt++].inSeconds;
-    _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      reconnectIn = reconnectIn! - 1;
-      if (reconnectIn! > 0) return notifyListeners();
-      _release();
-      unawaited(_connect(connector));
-    });
+  bool get _aboutToReconnect => (state == SessionState.connecting && wasConnected) || reconnectIn == 1;
+
+  Future<void> reconnected() {
+    if (!_aboutToReconnect) return Future.value();
+    final ended = Completer<void>();
+    void look() {
+      if (_aboutToReconnect) return;
+      removeListener(look);
+      ended.complete();
+    }
+
+    addListener(look);
+    return ended.future;
   }
 
   void cancelReconnect() {
     if (!reconnecting) return;
-    _reconnectTimer?.cancel();
-    reconnectIn = null;
+    reconnection.stop();
     notifyListeners();
   }
 
@@ -645,8 +647,6 @@ class TerminalSession extends ChangeNotifier {
   void _close(ConnectProblem? why) {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
-    if (_connectedAt case final since? when now().difference(since) >= steadyConnection) reconnectAttempt = 0;
-    _connectedAt = null;
     problem = why;
     failedToConnect = !wasOpen && why != null;
     state = SessionState.closed;
@@ -667,7 +667,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    _maybeReconnect();
+    reconnection.lost(why);
     notifyListeners();
   }
 

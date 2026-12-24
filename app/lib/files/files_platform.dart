@@ -48,6 +48,10 @@ class FilesPlatform {
       if (!choose && known != null && await DocumentStore.canUse(known)) {
         return (store: DocumentStore.folder(known), folder: '/', label: saved.downloadFolderName ?? '');
       }
+      if (!choose && known == null) {
+        final downloads = await PhoneDownloads.open();
+        if (downloads != null) return (store: downloads, folder: '/', label: PhoneDownloads.label);
+      }
       final folder = await chooseDownloadFolder();
       if (folder == null) return null;
       await settings.update(
@@ -62,6 +66,8 @@ class FilesPlatform {
     final folder = await localDownloads(saved);
     return (store: LocalStore.instance, folder: folder, label: folder);
   }
+
+  Future<bool> asksForDownloadFolder() async => isAndroid && !await PhoneDownloads.available;
 
   Future<({String address, String name})?> chooseDownloadFolder({String? from}) async {
     if (isAndroid) {

@@ -4,6 +4,7 @@ import 'dart:math' show max, min;
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart';
 
+import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
@@ -135,8 +136,9 @@ class Transfer {
 
   String? _made;
   StopSignal _stop = StopSignal();
-  TransferState _stopAs = TransferState.cancelled;
+  TransferState? _stopAs;
   bool _holding = false;
+  bool _goesOn = true;
   final _speed = <(int, int)>[];
   static final _clock = Stopwatch()..start();
   var _finished = Completer<Transfer>();
@@ -151,6 +153,12 @@ class Transfer {
   bool get canResume => state == TransferState.paused || state == TransferState.interrupted;
   bool get canRetry => state == TransferState.failed || (state == TransferState.cancelled && halfWritten != null);
   bool get canCancel => active || state == TransferState.interrupted;
+
+  bool get reconnecting =>
+      state == TransferState.interrupted && _goesOn && servers.any((server) => server.store.reconnecting);
+
+  Reconnection? get reconnection =>
+      reconnecting ? servers.firstWhere((server) => server.store.reconnecting).store.reconnection : null;
 
   double? get progress => total == null || total == 0 ? null : (done / total!).clamp(0, 1);
 
@@ -237,6 +245,8 @@ class TransferCenter extends ChangeNotifier {
         ).._batch = batch,
     ];
     transfers.insertAll(0, started);
+    from.onConnection.add(_connectionChanged);
+    to.onConnection.add(_connectionChanged);
     for (final transfer in started) {
       _hold(transfer);
     }
@@ -261,7 +271,9 @@ class TransferCenter extends ChangeNotifier {
 
   void _next() {
     while (_running < maxRunning) {
-      final next = transfers.reversed.where((t) => t.state == TransferState.queued).firstOrNull;
+      final next = transfers.reversed
+          .where((t) => t.state == TransferState.queued && !t.servers.any((s) => s.store.reconnection?.waiting != null))
+          .firstOrNull;
       if (next == null) return;
       _running++;
       next
@@ -269,6 +281,7 @@ class TransferCenter extends ChangeNotifier {
         ..problem = null
         ..connectProblem = null
         .._speed.clear()
+        .._stopAs = null
         .._stop = StopSignal();
       unawaited(_run(next));
     }
@@ -285,13 +298,65 @@ class TransferCenter extends ChangeNotifier {
     t._stop.ask();
   }
 
+  void _connectionChanged(FileStore store) {
+    if (store.cutOff) _stopOn(store);
+    _goOn();
+    _next();
+    _tell();
+  }
+
+  void _stopOn(FileStore store) {
+    final waits = store.reconnection?.waiting != null;
+    for (final t in transfers.where((t) => t.from == store || t.to == store).toList()) {
+      final stops = switch (t.state) {
+        TransferState.running => t._stopAs == null && t.question == null,
+        TransferState.queued => !waits,
+        _ => false,
+      };
+      if (stops) _interrupt(t);
+    }
+  }
+
+  void _interrupt(Transfer t) {
+    t.problem = FileProblem.disconnected;
+    if (t.state == TransferState.running) {
+      t._stopAs = TransferState.interrupted;
+      t._stop.ask();
+    } else {
+      _end(t, TransferState.interrupted);
+    }
+  }
+
+  void _goOn() {
+    for (final t in transfers.where((t) => t.state == TransferState.interrupted && t._goesOn).toList()) {
+      if (t.servers.every((server) => server.store.connected)) {
+        _resume(t);
+      } else {
+        final failure = t.servers.map((server) => server.store.reconnection?.failure).nonNulls.firstOrNull;
+        t.connectProblem = failure ?? t.connectProblem;
+        if (!t.reconnecting) _finish(t);
+      }
+    }
+  }
+
   void resume(Transfer t) {
     if (!t.canResume && !t.canRetry) return;
+    for (final server in t.servers) {
+      server.store.reconnection
+        ?..stop()
+        ..attempt = 0;
+    }
+    _resume(t);
+  }
+
+  void _resume(Transfer t) {
     if (t._finished.isCompleted) t._finished = Completer();
     for (final job in t._jobs ?? const <_Job>[]) {
       job.problem = null;
     }
-    t.state = TransferState.queued;
+    t
+      ..state = TransferState.queued
+      .._goesOn = true;
     _hold(t);
     _next();
     _tell();
@@ -305,20 +370,15 @@ class TransferCenter extends ChangeNotifier {
       await t.finished;
       return;
     }
+    t._goesOn = false;
     await _discardDrafts(t);
     _end(t, TransferState.cancelled);
   }
 
   void disconnectAll() {
-    for (final t in active) {
-      if (t.state == TransferState.running) {
-        t._stopAs = TransferState.interrupted;
-        t.problem = FileProblem.disconnected;
-        t._stop.ask();
-      } else {
-        t.problem = FileProblem.disconnected;
-        _end(t, TransferState.interrupted);
-      }
+    for (final t in transfers.where((t) => t.active || t.reconnecting).toList()) {
+      t._goesOn = false;
+      _interrupt(t);
     }
   }
 
@@ -359,12 +419,12 @@ class TransferCenter extends ChangeNotifier {
         }
       }
     } on _Stopped {
-      ending = t._stopAs;
+      ending = t._stopAs!;
     } catch (e) {
       t
         ..problem = problemOf(e)
         ..connectProblem = e is ConnectException ? e.problem : null;
-      ending = t.problem == FileProblem.disconnected ? TransferState.interrupted : TransferState.failed;
+      ending = t._stopAs ?? (t.problem == FileProblem.disconnected ? TransferState.interrupted : TransferState.failed);
     }
     if (ending == TransferState.failed || ending == TransferState.cancelled) await _discardDrafts(t);
     _running--;
@@ -381,10 +441,15 @@ class TransferCenter extends ChangeNotifier {
       return;
     }
     if (state != TransferState.interrupted && state != TransferState.failed) t.problem = null;
-    _letGo(t);
+    if (!t.reconnecting) _finish(t);
     t.to.changed(t.folder);
-    if (!t._finished.isCompleted) t._finished.complete(t);
+    _goOn();
     _tell();
+  }
+
+  void _finish(Transfer t) {
+    _letGo(t);
+    if (!t._finished.isCompleted) t._finished.complete(t);
   }
 
   Future<void> _discardDrafts(Transfer t) async {
@@ -667,6 +732,7 @@ class TransferCenter extends ChangeNotifier {
   }
 
   Future<void> _write(Transfer t, _Job job, Draft draft) async {
+    _checkStopped(t);
     final start = job.offset;
     job.writing = job.writing || draft.inPlace;
     await t.to.write(

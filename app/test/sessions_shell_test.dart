@@ -12,11 +12,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/terminal_themes.dart';
+import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/file_dialogs.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -124,6 +126,25 @@ void main() {
       await shell.back();
       expect(left, contains('SystemNavigator.pop'), reason: 'from the first screen the app is left');
       expect(shell.connector.last('alpha.test').closed, isFalse);
+    });
+
+    testWidgets('the status bar stays readable over a session, whatever setting of the device changes', (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 24);
+      final shell = await Shell.start(tester, size: phone);
+      await open(shell, 'alpha');
+      Brightness? icons() => SystemChrome.latestStyle?.statusBarIconBrightness;
+      Future<void> change(DeviceSettings Function(DeviceSettings) to) async {
+        await tester.runAsync(() => shell.settings.update(to(shell.settings.value)));
+        await shell.settle();
+      }
+
+      expect(icons(), Brightness.light);
+      await change((now) => now.copyWith(downloadFolder: () => 'content://tree/folder'));
+      expect(icons(), Brightness.light, reason: 'the bar under it is dark');
+      await change((now) => now.copyWith(palette: ThemePalette.daylight));
+      expect(icons(), Brightness.dark, reason: 'this theme has a light bar');
+      await change((now) => now.copyWith(themeMode: ThemeMode.dark));
+      expect(icons(), Brightness.light);
     });
 
     testWidgets('open sessions are switched from the bar, by a swipe on it, and closed from the list', (tester) async {

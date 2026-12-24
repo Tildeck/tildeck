@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../local/local_names.dart';
+import '../ssh/reconnection.dart';
 import 'entry.dart';
 
 class StopSignal {
@@ -60,6 +61,11 @@ abstract class FileStore {
 
   bool get connected => true;
 
+  final onConnection = <void Function(FileStore store)>{};
+  Reconnection? get reconnection => null;
+  bool get reconnecting => false;
+  bool get cutOff => false;
+
   Object get connection => this;
 
   String join(String folder, String name);
@@ -103,6 +109,7 @@ abstract class FileStore {
 }
 
 Future<void> pump(Stream<Uint8List> data, Future<void> Function(Uint8List chunk) write, StopSignal stop) {
+  if (stop.asked) return Future.value();
   final done = Completer<void>();
   var writing = Future<void>.value();
   late final StreamSubscription<Uint8List> reading;

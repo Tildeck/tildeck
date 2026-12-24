@@ -44,7 +44,7 @@ void main() {
               settings: DeviceSettingsStore(),
               platform: FakeFilesPlatform(phone: size == phoneSize, downloads: here),
               center: TransferCenter(),
-              places: ServerPlaces(vault: vault, connect: (_, _) => throw UnimplementedError()),
+              places: ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError()),
               localBrowser: size == phoneSize ? null : FakeLocalBrowser(here),
             ),
           ),

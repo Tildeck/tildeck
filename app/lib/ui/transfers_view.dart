@@ -148,6 +148,7 @@ class _TransferRow extends StatelessWidget {
             },
             size: 18,
             color: switch (tr.state) {
+              TransferState.interrupted when tr.reconnecting => c.muted,
               TransferState.failed || TransferState.interrupted => c.danger,
               TransferState.done => c.success,
               _ => c.muted,
@@ -233,6 +234,7 @@ class _Status extends StatelessWidget {
       TransferState.running when tr.question != null => (t.transferAsks, c.brand),
       TransferState.running => (null, null),
       TransferState.paused => (t.transferPaused, null),
+      TransferState.interrupted when tr.reconnection != null => (reconnectionText(t, tr.reconnection!), c.brand),
       TransferState.interrupted => (
         switch (tr.connectProblem) {
           final problem? => connectProblemText(t, problem),
@@ -398,9 +400,14 @@ class TransferStrip extends StatelessWidget {
       listenable: center,
       builder: (context, _) {
         final active = center.active;
-        final cut = center.transfers.where((tr) => tr.state == TransferState.interrupted).length;
+        final reconnection = center.transfers.map((tr) => tr.reconnection).nonNulls.firstOrNull;
+        final cut = center.transfers.where((tr) => tr.state == TransferState.interrupted && !tr.reconnecting).length;
         final failed = center.transfers.where((tr) => tr.state == TransferState.failed).length;
-        if (active.isEmpty && cut == 0 && failed == 0 && !(always && center.transfers.isNotEmpty)) {
+        if (active.isEmpty &&
+            reconnection == null &&
+            cut == 0 &&
+            failed == 0 &&
+            !(always && center.transfers.isNotEmpty)) {
           return const SizedBox.shrink();
         }
         final total = active.fold<int>(0, (sum, tr) => sum + (tr.total ?? 0));
@@ -411,9 +418,11 @@ class TransferStrip extends StatelessWidget {
         final text = [
           if (asks) t.transferAsks else if (active.isNotEmpty) t.transfersRunning(active.length),
           if (speed > 0) t.transferSpeed(formatSize(speed, localeOf(context))),
+          if (reconnection != null) reconnectingShort(t, reconnection),
           if (cut > 0) t.transfersInterrupted(cut),
           if (failed > 0) t.transfersFailed(failed),
-          if (active.isEmpty && cut == 0 && failed == 0) t.transfersAllDone(center.transfers.length),
+          if (active.isEmpty && reconnection == null && cut == 0 && failed == 0)
+            t.transfersAllDone(center.transfers.length),
         ].join('  ·  ');
         return Material(
           color: c.surface,
