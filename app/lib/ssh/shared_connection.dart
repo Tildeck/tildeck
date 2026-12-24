@@ -1,13 +1,22 @@
 import 'package:dartssh2/dartssh2.dart';
 
+import 'ssh_connector.dart' show lostConnection;
+
 final _connectionOf = Expando<SSHClient>();
 final _holds = Expando<int>();
 final _whenFree = Expando<void Function()>();
 
 Future<SftpClient> openSftpOn(SSHClient client) async {
-  final sftp = await client.sftp();
-  _connectionOf[sftp] = client;
-  return sftp;
+  try {
+    final sftp = await client.sftp();
+    _connectionOf[sftp] = client;
+    return sftp;
+  } on SSHChannelOpenError {
+    rethrow;
+  } catch (_) {
+    if (client.isClosed) throw lostConnection(client);
+    rethrow;
+  }
 }
 
 SSHClient? connectionOf(SftpClient sftp) => _connectionOf[sftp];

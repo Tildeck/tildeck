@@ -42,11 +42,11 @@ class Reconnection {
     problem = null;
   }
 
-  void lost(ConnectProblem? why, {bool duringSignIn = false}) {
+  void lost(ConnectProblem? why, {bool repeatable = true}) {
     if (_since case final since? when now().difference(since) >= steadyConnection) attempt = 0;
     _since = null;
     problem = why;
-    if (!_passing.contains(why) || duringSignIn || !allowed()) return;
+    if (!_passing.contains(why) || !repeatable || !allowed()) return;
     waiting = reconnectDelays[min(attempt++, reconnectDelays.length - 1)].inSeconds;
     _waiting.add(this);
     var last = now();

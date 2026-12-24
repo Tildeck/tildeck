@@ -295,18 +295,23 @@ enum ConnectProblem {
 }
 
 class ConnectException implements Exception {
-  const ConnectException(this.problem, [this.detail, this.via, this.duringSignIn = false]);
+  const ConnectException(this.problem, [this.detail, this.via, this.repeatable = true]);
   final ConnectProblem problem;
   final String? detail;
 
   /// The jump host the failure happened at, when not the target itself.
   final String? via;
 
-  final bool duringSignIn;
+  final bool repeatable;
 
   @override
   String toString() => 'ConnectException($problem${detail == null ? '' : ': $detail'})';
 }
+
+final _signedInInteractively = Expando<bool>();
+
+ConnectException lostConnection(SSHClient client) =>
+    ConnectException(ConnectProblem.disconnected, null, null, _signedInInteractively[client] != true);
 
 /// Asks the user whether to trust a host key. Called only for an unknown or
 /// a changed key; a trusted key connects without asking.
@@ -388,10 +393,10 @@ class SshConnector {
     void Function(String banner)? onBanner,
     ConnectionLog? log,
     bool askUser = true,
-  }) {
+  }) async {
     final steps = log ?? ConnectionLog();
     final ask = askUser ? askLogin ?? this.askLogin : null;
-    return _throughJump(
+    final client = await _throughJump(
       target,
       (jump) => connect(
         jump,
@@ -405,6 +410,8 @@ class SshConnector {
       (via) => _connect(target, promptHostKey, ask, via, onClient, onBanner, steps),
       (c) => c.done,
     );
+    _signedInInteractively[client] = steps.interactive;
+    return client;
   }
 
   Future<bool> acceptsKey(
@@ -464,7 +471,7 @@ class SshConnector {
     try {
       via = await connectJump(jump);
     } on ConnectException catch (e) {
-      throw ConnectException(e.problem, e.detail, e.via ?? jump.label, e.duringSignIn);
+      throw ConnectException(e.problem, e.detail, e.via ?? jump.label, e.repeatable);
     }
     try {
       final opened = await open(via);
@@ -499,7 +506,7 @@ class SshConnector {
       return await open();
     } on ConnectException catch (e) {
       log.fail(target.label, e.problem, e.detail);
-      rethrow;
+      throw ConnectException(e.problem, e.detail, e.via, e.repeatable && !log.interactive);
     }
   }
 
@@ -577,7 +584,6 @@ class SshConnector {
     final watch = HandshakeWatch(log, server, [for (final identity in identities) identity.label]);
     if (target.allowOldAlgorithms) log.add(server, LogStep.oldAlgorithmsAllowed);
     var hostKeyRejected = false;
-    var hostKeyAsked = false;
     var hostKeyAccepted = false;
     var passwordUsed = false;
     var timedOut = false;
@@ -654,7 +660,6 @@ class SshConnector {
           waitForServer();
           return hostKeyAccepted = true;
         }
-        hostKeyAsked = true;
         log.add(server, LogStep.hostKeyAsked);
         final previous = await knownHosts.lookup(target.host, target.port);
         final accepted = await waitForUser(
@@ -681,8 +686,8 @@ class SshConnector {
       return client;
     } catch (e) {
       client.close();
-      final duringSignIn = hostKeyAsked || watch.triedToSignIn;
-      if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, duringSignIn);
+      final repeatable = !watch.triedToSignIn;
+      if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
       // A refused host key closes the transport, which surfaces as an
       // authentication abort; the refusal is the real reason.
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
@@ -690,12 +695,12 @@ class SshConnector {
         final reason = '${e.reason ?? e.message}';
         final algorithm = RegExp(r'No matching [a-z ]+').firstMatch(reason)?[0];
         throw algorithm == null
-            ? ConnectException(ConnectProblem.disconnected, reason, null, duringSignIn)
+            ? ConnectException(ConnectProblem.disconnected, reason, null, repeatable)
             : ConnectException(ConnectProblem.noCommonAlgorithm, algorithm.trim());
       }
       if (e is SSHAuthError) throw const ConnectException(ConnectProblem.authFailed);
-      if (e is TimeoutException) throw ConnectException(ConnectProblem.timeout, null, null, duringSignIn);
-      throw ConnectException(ConnectProblem.disconnected, '$e', null, duringSignIn);
+      if (e is TimeoutException) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
+      throw ConnectException(ConnectProblem.disconnected, '$e', null, repeatable);
     } finally {
       settled = true;
       serverWait?.cancel();

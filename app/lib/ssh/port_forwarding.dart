@@ -66,7 +66,7 @@ Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) asyn
     };
     return ActiveForward(rule, client, forward);
   } catch (e) {
-    if (client.isClosed) throw const ConnectException(ConnectProblem.disconnected);
+    if (client.isClosed) throw lostConnection(client);
     client.close();
     throw ForwardException(switch (e) {
       SocketException() => _bindProblem(e, rule.bindPort),
@@ -169,7 +169,7 @@ class ForwardManager extends ChangeNotifier {
     final heldByDroppedConnection = reconnection.attempt > 0 && problem == ForwardProblem.refusedByServer;
     reconnection.lost(
       heldByDroppedConnection ? ConnectProblem.disconnected : cause?.problem,
-      duringSignIn: cause?.duringSignIn ?? false,
+      repeatable: cause?.repeatable ?? true,
     );
     if (reconnection.waiting == null) _runs.remove(run.rule.id);
   }

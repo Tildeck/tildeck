@@ -408,13 +408,18 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       problemVia = e.via;
       if (e.problem.isMosh) connectionLog.fail(target.label, e.problem, e.detail);
-      _close(e.problem, duringSignIn: e.duringSignIn);
+      _close(e.problem, repeatable: e.repeatable);
     } catch (e) {
       if (run != _run) return;
-      if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
-      _close(ConnectProblem.disconnected);
+      final opening = state == SessionState.connecting;
+      if (opening) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
+      final repeatable = !opening || !(connectionLog.interactive || _isAnswer(e));
+      _close(ConnectProblem.disconnected, repeatable: repeatable);
     }
   }
+
+  bool _isAnswer(Object failure) =>
+      failure is SSHChannelOpenError || failure is SSHChannelRequestError || !(_client?.isClosed ?? true);
 
   void _wrote(String data) {
     log?.add(data);
@@ -747,7 +752,7 @@ class TerminalSession extends ChangeNotifier {
     return selection == null ? null : terminal.buffer.getText(selection);
   }
 
-  void _close(ConnectProblem? why, {bool duringSignIn = false}) {
+  void _close(ConnectProblem? why, {bool repeatable = true}) {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
     problem = why;
@@ -774,7 +779,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    reconnection.lost(why, duringSignIn: duringSignIn);
+    reconnection.lost(why, repeatable: repeatable);
     notifyListeners();
   }
 
