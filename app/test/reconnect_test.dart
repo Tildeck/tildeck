@@ -310,7 +310,7 @@ void main() {
       void move(SessionState state, {ConnectProblem? problem, int attempt = 0}) => session
         ..state = state
         ..problem = problem
-        ..reconnectAttempt = attempt
+        ..reconnection.attempt = attempt
         ..rename(null);
 
       move(SessionState.connected);
