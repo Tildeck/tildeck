@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' show max;
 import 'dart:ui';
 
@@ -116,7 +117,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     if (attached) _focusNode.removeListener(_onFocusChange);
     _focusNode = value;
     if (attached) _focusNode.addListener(_onFocusChange);
-    markNeedsPaint();
+    _onFocusChange();
   }
 
   TerminalCursorType _cursorType;
@@ -159,11 +160,36 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     _notifyEditableRect();
   }
 
+  static const _blinkPeriod = Duration(milliseconds: 600);
+
+  Timer? _blinking;
+
+  var _isBlinkedOff = false;
+
+  void _restartBlinking() {
+    _blinking?.cancel();
+    _blinking = null;
+    _isBlinkedOff = false;
+    if (!attached || !_terminal.cursorBlinks || !_focusNode.hasFocus) return;
+    _blinking = Timer.periodic(_blinkPeriod, (_) {
+      _isBlinkedOff = !_isBlinkedOff;
+      markNeedsPaint();
+    });
+  }
+
+  late var _hadFocus = _focusNode.hasFocus;
+
   void _onFocusChange() {
+    if (_hadFocus != _focusNode.hasFocus) {
+      _hadFocus = _focusNode.hasFocus;
+      _terminal.focusInput(_hadFocus);
+      _restartBlinking();
+    }
     markNeedsPaint();
   }
 
   void _onTerminalChange() {
+    _restartBlinking();
     markNeedsLayout();
     _notifyEditableRect();
   }
@@ -182,11 +208,14 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     _terminal.addListener(_onTerminalChange);
     _controller.addListener(_onControllerUpdate);
     _focusNode.addListener(_onFocusChange);
+    _hadFocus = _focusNode.hasFocus;
+    _restartBlinking();
   }
 
   @override
   void detach() {
     super.detach();
+    _restartBlinking();
     _offset.removeListener(_onScroll);
     _terminal.removeListener(_onTerminalChange);
     _controller.removeListener(_onControllerUpdate);
@@ -445,11 +474,11 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         _paintComposingText(canvas, offset + cursorOffset);
       }
 
-      if (_shouldShowCursor) {
+      if (_shouldShowCursor && !_isBlinkedOff) {
         _painter.paintCursor(
           canvas,
           offset + cursorOffset,
-          cursorType: _cursorType,
+          cursorType: _terminal.cursorShapeOfProgram ?? _cursorType,
           hasFocus: _focusNode.hasFocus,
         );
       }

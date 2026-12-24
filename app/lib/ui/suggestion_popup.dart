@@ -1,0 +1,207 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:xterm/xterm.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/autocomplete.dart';
+import '../theme.dart';
+import 'terminal_suggestions.dart';
+
+class SuggestionPopup extends StatelessWidget {
+  const SuggestionPopup({
+    super.key,
+    required this.view,
+    required this.terminal,
+    required this.scroll,
+    required this.padding,
+    required this.suggestions,
+    required this.marked,
+    required this.onSuggestion,
+  });
+
+  final GlobalKey<TerminalViewState> view;
+  final Terminal terminal;
+  final ScrollController scroll;
+  final double padding;
+  final List<Suggestion> suggestions;
+  final int marked;
+  final ValueChanged<Suggestion> onSuggestion;
+
+  static const rowHeight = 30.0;
+  static const _width = 420.0;
+  static const _hintHeight = 26.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final direction = Directionality.of(context);
+    return CustomSingleChildLayout(
+      delegate: _AtCursor(view, terminal, scroll, padding),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: [BoxShadow(color: c.shadow, blurRadius: 18, offset: const Offset(0, 6))],
+        ),
+        child: Material(
+          key: const ValueKey('suggestionPopup'),
+          color: c.surface,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: c.line),
+          ),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final showsHint = box.maxHeight >= rowHeight * 2 + _hintHeight;
+              final fits = max(1, (box.maxHeight - (showsHint ? _hintHeight : 0)) ~/ rowHeight);
+              final first = marked < fits ? 0 : marked - fits + 1;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, suggestion) in suggestions.indexed.skip(first).take(fits))
+                    _Row(
+                      key: ValueKey('suggestion-$i'),
+                      suggestion: suggestion,
+                      marked: i == marked,
+                      onTap: () => onSuggestion(suggestion),
+                    ),
+                  if (showsHint)
+                    Container(
+                      height: _hintHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      alignment: AlignmentDirectional.centerStart,
+                      color: c.raised,
+                      child: Text(
+                        marked < 0 ? t.suggestionKeys : t.suggestionKeysMarked,
+                        textDirection: direction,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: c.muted),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({super.key, required this.suggestion, required this.marked, required this.onTap});
+
+  final Suggestion suggestion;
+  final bool marked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      selected: marked,
+      child: InkWell(
+        canRequestFocus: false,
+        onTap: onTap,
+        child: Container(
+          height: SuggestionPopup.rowHeight,
+          color: marked ? c.brand.withValues(alpha: 0.18) : null,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Row(
+              children: [
+                Icon(suggestionIcon(suggestion.kind), size: 16, color: marked ? c.brand : c.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    firstLineOf(suggestion.label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, color: c.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CursorMoves implements Listenable {
+  _CursorMoves(this.terminal, this.scroll);
+
+  final Terminal terminal;
+  final ScrollController scroll;
+
+  @override
+  void addListener(VoidCallback listener) {
+    terminal.addListener(listener);
+    scroll.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    terminal.removeListener(listener);
+    scroll.removeListener(listener);
+  }
+}
+
+class _AtCursor extends SingleChildLayoutDelegate {
+  _AtCursor(this.view, this.terminal, this.scroll, this.padding) : super(relayout: _CursorMoves(terminal, scroll));
+
+  final GlobalKey<TerminalViewState> view;
+  final Terminal terminal;
+  final ScrollController scroll;
+  final double padding;
+
+  static const _gap = 4.0;
+  static const _edge = 6.0;
+  static const _outOfSight = Offset(-10000, -10000);
+
+  Rect? _cursor(Size size) {
+    final cell = view.currentState?.renderTerminal.cellSize;
+    if (cell == null || !scroll.hasClients || scroll.position.extentAfter >= cell.height) return null;
+    final buffer = terminal.buffer;
+    final aboveView = max(0, buffer.height * cell.height - (size.height - 2 * padding));
+    final at =
+        Offset(buffer.cursorX * cell.width + padding, buffer.absoluteCursorY * cell.height + padding - aboveView) &
+        cell;
+    return at.top < 0 || at.top > size.height ? null : at;
+  }
+
+  static ({bool below, double room}) _room(Rect cursor, Size size) {
+    final below = size.height - cursor.bottom - _gap - _edge;
+    final above = cursor.top - _gap - _edge;
+    return below >= above ? (below: true, room: below) : (below: false, room: above);
+  }
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final size = constraints.biggest;
+    final cursor = _cursor(size);
+    final room = cursor == null ? size.height : _room(cursor, size).room;
+    return BoxConstraints(
+      maxWidth: min(SuggestionPopup._width, max(0, size.width - 2 * _edge)),
+      maxHeight: max(SuggestionPopup.rowHeight, room),
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final cursor = _cursor(size);
+    if (cursor == null) return _outOfSight;
+    final left = cursor.left.clamp(_edge, max(_edge, size.width - childSize.width - _edge)).toDouble();
+    return Offset(left, _room(cursor, size).below ? cursor.bottom + _gap : cursor.top - _gap - childSize.height);
+  }
+
+  @override
+  bool shouldRelayout(_AtCursor old) => old.terminal != terminal || old.scroll != scroll;
+}

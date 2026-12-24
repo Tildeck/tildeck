@@ -58,6 +58,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The text size of one session: Ctrl with the wheel, a pinch, or the terminal's menu; Ctrl+0 goes back to the setting.
 - Clear the terminal and what is above it: Ctrl+Shift+K, the terminal's menu, or the key bar.
 - Programs on the server, such as tmux and vim, can copy to the clipboard (never read it); it can be turned off in Settings, Terminal.
+- Suggestions while typing on the desktop in a list at the cursor: Up and Down choose, Enter, Tab, or a click inserts without running, and Esc hides it. The phone keeps its bar.
+- Suggestions also come from the commands of this session and those kept for the host, so Telnet, serial, and local terminals have them too; from the files and folders of the server, over the same SSH connection; and from the options of common commands such as git, docker, and systemctl.
+- Suggestions can be paused for one session, from the terminal's menu or its look; and reading the server's history file has its own switch in Settings, Terminal.
+- More character sets for a host: Windows-1255 and ISO-8859-8 (Hebrew), Windows-1252, Windows-1251, CP850, and CP437.
+- Backspace as Ctrl+H for a host, for old devices that need it, and a default terminal type in Settings, Terminal.
+- More terminal fonts, included in the app: Fira Code, Source Code Pro, Ubuntu Mono, and DejaVu Sans Mono. A host or a group can have its own font and size.
+- Programs in the terminal can change the cursor's shape and blinking, hear when the terminal gains or loses focus, and ask for its colours, as vim and tmux do. Your own cursor comes back when the program ends.
 - At a password prompt, the saved passwords of identities are offered beside the session's own, also with suggestions off.
 - Pasting several lines asks first when each would run as it arrives; it can be turned off in Settings, Terminal.
 - Files: two sides on the desktop, each showing this computer, an open server or a saved one, with copying between any two; the sides swap, one can be shown alone, and their widths are remembered.
@@ -191,6 +198,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Fixed
 
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
+- Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - Undo in the host and group editors, and in the messages after deleting, moving, or tagging, takes back only what was done there, and no longer what another device changed meanwhile. The editors offer it only while there is something to take back.
 - A half typed environment variable in the host and group editors counts as not saved, and closing the editor asks about it.
 - When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.

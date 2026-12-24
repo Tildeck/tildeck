@@ -24,6 +24,17 @@ List<PasswordOffer> passwordOffers(TerminalSession session, List<IdentityEntry> 
   ];
 }
 
+IconData suggestionIcon(SuggestionKind kind) => switch (kind) {
+  SuggestionKind.command => Icons.history_rounded,
+  SuggestionKind.snippet => Icons.code_rounded,
+  SuggestionKind.file => Icons.insert_drive_file_outlined,
+  SuggestionKind.folder => Icons.folder_outlined,
+  SuggestionKind.option => Icons.tune_rounded,
+};
+
+String firstLineOf(String command) =>
+    command.contains('\n') ? '${command.split('\n').first.trimRight()} \u2026' : command;
+
 class SuggestionBar extends StatelessWidget {
   const SuggestionBar({
     super.key,
@@ -82,14 +93,14 @@ class SuggestionBar extends StatelessWidget {
                   key: ValueKey('suggestion-$i'),
                   side: BorderSide(color: i == marked ? c.brand : c.line, width: i == marked ? 2 : 1),
                   backgroundColor: i == marked ? c.brand.withValues(alpha: 0.16) : null,
-                  avatar: Icon(s.snippet == null ? Icons.history_rounded : Icons.code_rounded, size: 16),
+                  avatar: Icon(suggestionIcon(s.kind), size: 16),
                   label: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 320),
                         child: Text(
-                          s.command.contains('\n') ? '${s.command.split('\n').first.trimRight()} \u2026' : s.command,
+                          firstLineOf(s.label),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: TextDirection.ltr,

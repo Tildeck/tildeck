@@ -13,6 +13,7 @@ import 'form_section.dart';
 import 'identities_page.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
+import 'terminal_font_fields.dart';
 
 class GroupEditorPage extends StatefulWidget {
   const GroupEditorPage({super.key, required this.vault, required this.name, this.onDone, this.guard});
@@ -37,6 +38,8 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   String? _proxyId;
   String? _identityId;
   String? _terminalTheme;
+  String? _terminalFont;
+  double? _terminalFontSize;
   var _jumpHostIds = const <String>[];
 
   @override
@@ -83,6 +86,8 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _proxyId = entry?.proxyId;
     _identityId = entry?.identityId;
     _terminalTheme = entry?.terminalTheme;
+    _terminalFont = entry?.terminalFont;
+    _terminalFontSize = entry?.terminalFontSize;
     _jumpHostIds = entry?.jumpHostIds ?? const [];
   }
 
@@ -113,6 +118,8 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     proxyId: _proxyId,
     identityId: _identityId,
     terminalTheme: _terminalTheme,
+    terminalFont: _terminalFont,
+    terminalFontSize: _terminalFontSize,
   );
 
   @override
@@ -297,6 +304,15 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
       value: _terminalTheme,
       inherited: above.terminalTheme,
       onChanged: (v) => change(() => _terminalTheme = v),
+    ),
+    const SizedBox(height: 14),
+    TerminalFontFields(
+      font: _terminalFont,
+      size: _terminalFontSize,
+      inheritedFont: above.terminalFont,
+      inheritedSize: above.terminalFontSize,
+      onFont: (v) => change(() => _terminalFont = v),
+      onSize: (v) => change(() => _terminalFontSize = v),
     ),
     const SizedBox(height: 14),
     ChoiceField(

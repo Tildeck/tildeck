@@ -1,8 +1,4 @@
-/// Autocomplete for a shell: suggestions from the server's own history,
-/// read over a separate exec channel and never stored here, and from the
-/// user's snippets. The line being typed is followed only to filter the
-/// suggestions; it is kept in memory and forgotten at Enter.
-library;
+import 'dart:math';
 
 import '../vault/models.dart' show SnippetEntry;
 
@@ -13,6 +9,8 @@ const historyCommand =
 
 /// The most commands kept from the history.
 const maxHistory = 2000;
+
+const shortestTyped = 2;
 
 /// Commands from bash, zsh (extended `: 1700000000:0;command` lines), and
 /// fish (`- cmd: command` lines) history, newest last, without duplicates
@@ -38,43 +36,52 @@ List<String> parseHistory(String text) {
   return newestFirst.reversed.toList();
 }
 
+enum SuggestionKind { command, snippet, file, folder, option }
+
 class Suggestion {
-  const Suggestion(this.command, {this.snippet});
+  const Suggestion(this.command, {this.kind = SuggestionKind.command, this.snippet, this.wordLabel});
 
   final String command;
-
+  final SuggestionKind kind;
   final SnippetEntry? snippet;
+  final String? wordLabel;
+
+  String get label => wordLabel ?? command;
 }
 
 List<Suggestion> suggest(
   String typed,
-  List<String> history, {
+  List<String> commands, {
   Iterable<SnippetEntry> snippets = const [],
+  List<Suggestion> words = const [],
   int limit = 6,
 }) {
   final needle = typed.trimLeft();
-  if (needle.length < 2) return const [];
+  if (needle.length < shortestTyped) return const [];
   final lower = needle.toLowerCase();
   final out = <Suggestion>[];
-  final seen = <String>{needle};
-  void add(Suggestion s) {
+  final seen = <String>{typed, needle};
+  void add(Suggestion s, int limit) {
     if (out.length < limit && seen.add(s.command)) out.add(s);
   }
 
-  void addSnippets(bool Function(String text) matches) {
+  void addCommands(bool Function(String text) matches, int limit) {
     for (final s in snippets) {
-      if (matches(s.name.toLowerCase()) || matches(s.command.toLowerCase())) add(Suggestion(s.command, snippet: s));
+      if (!matches(s.name) && !matches(s.command)) continue;
+      add(Suggestion(s.command, kind: SuggestionKind.snippet, snippet: s), limit);
+    }
+    for (final c in commands.reversed) {
+      if (matches(c)) add(Suggestion(c), limit);
     }
   }
 
-  addSnippets((text) => text.startsWith(lower));
-  for (final c in history.reversed) {
-    if (c.startsWith(needle)) add(Suggestion(c));
+  bool starts(String text) => text.toLowerCase().startsWith(lower);
+  addCommands(starts, words.isEmpty ? limit : max(limit ~/ 2, limit - words.length));
+  for (final word in words) {
+    add(word, limit);
   }
-  addSnippets((text) => text.contains(lower));
-  for (final c in history.reversed) {
-    if (c.toLowerCase().contains(lower)) add(Suggestion(c));
-  }
+  addCommands(starts, limit);
+  addCommands((text) => text.toLowerCase().contains(lower), limit);
   return out;
 }
 

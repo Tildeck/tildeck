@@ -31,7 +31,6 @@ import '../terminal/pane_tree.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
-import '../terminal/terminal_themes.dart' show defaultFontSize;
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
@@ -58,12 +57,12 @@ import 'key_bar_editor.dart';
 import 'keys_page.dart';
 import 'keep_size.dart';
 import 'known_hosts_page.dart';
+import 'local_shells.dart' show localShellName;
 import 'login_prompt_dialog.dart';
 import 'pane_frame.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
-import 'local_shells.dart' show localShellName;
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
 import 'server_picker.dart';
@@ -247,6 +246,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _snippets = widget.vault.snippets;
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
+      tab.session.readServerHistory(_prefs.readsServerHistory);
     }
     for (final workspace in _workspaces) {
       if (_savedOf(workspace) case final saved?) workspace.name = saved.name;
@@ -811,6 +811,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..vault = widget.vault
       ..runOnce = runOnce
       ..autocomplete = _prefs.autocomplete ?? true
+      ..readsServerHistory = _prefs.readsServerHistory
       ..autoReconnect = options.autoReconnect
       ..markText = _markText
       ..hostName = host?.name
@@ -1647,6 +1648,13 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
   );
 
+  List<String> _savedCommandsOf(TerminalSession session) {
+    final host = widget.vault.entry<HostEntry>(session.target.hostId);
+    return host == null || !_commands.isOn
+        ? const []
+        : [for (final ran in _commands.commands(hostId: host.id)) ran.command];
+  }
+
   Widget _terminalPanel(TerminalTab tab) {
     final session = tab.session;
     final panel = Focus(
@@ -1667,10 +1675,11 @@ class _SessionsPageState extends State<SessionsPage> {
           _reconnect(tab);
         },
         theme: sessionTheme(widget.vault, session).theme,
-        fontSize: _prefs.fontSize ?? defaultFontSize,
+        fontSize: sessionFontSize(widget.vault, session),
         snippets: _snippets,
         identities: widget.vault.identities,
-        options: TerminalOptions.of(_prefs),
+        options: TerminalOptions.of(_prefs, font: sessionFont(widget.vault, session)),
+        savedCommands: () => _savedCommandsOf(session),
         isAppShortcut: _takesKey,
         shortcuts: _shortcuts,
         onSnippets: () => _runSnippet(session),

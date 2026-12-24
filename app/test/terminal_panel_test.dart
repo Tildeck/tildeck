@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
+import 'package:tildeck/terminal/terminal_themes.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -214,6 +215,52 @@ void main() {
     expect(shell.session.programTitle.value, isNull);
   });
 
+  testWidgets('the folder a shell reports is known until the session ends', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    for (final (address, folder) in [
+      ('file://web/srv/my%20app', '/srv/my app'),
+      ('file:///var/log;old', '/var/log;old'),
+      ('file:///C:/Users/ops', 'C:/Users/ops'),
+      ('http://web/etc', 'C:/Users/ops'),
+      ('file://web/%zz', 'C:/Users/ops'),
+      ('file://web/a%0db', 'C:/Users/ops'),
+      ('file://web/', '/'),
+    ]) {
+      shell.print('\x1b]7;$address\x07');
+      await tester.pump();
+      expect(shell.session.reportedFolder, folder, reason: address);
+    }
+    shell.session.disconnect();
+    expect(shell.session.reportedFolder, isNull);
+  });
+
+  testWidgets('a program that asks for the colours gets those of the theme', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    final TerminalTheme(:background, :foreground, :cursor) = terminalThemes.first.theme;
+    String told(int code, Color color) {
+      String pair(int shift) => ((color.toARGB32() >> shift) & 0xff).toRadixString(16).padLeft(2, '0') * 2;
+      return '\x1b]$code;rgb:${pair(16)}/${pair(8)}/${pair(0)}\x1b\\';
+    }
+
+    shell.print('\x1b]11;?\x07\x1b[6n');
+    await tester.pump();
+    expect(
+      shell.sent,
+      startsWith('${told(11, background)}\x1b['),
+      reason: 'answers come in the order of the questions',
+    );
+    shell.forget();
+    shell.print('\x1b]10;?;?;?\x1b\\');
+    await tester.pump();
+    expect(shell.sent, told(10, foreground) + told(11, background) + told(12, cursor));
+    shell.forget();
+    shell.print('\x1b]11;#ffffff\x07\x1b]4;1;?\x07');
+    await tester.pump();
+    expect(shell.sent, isEmpty);
+  });
+
   group('search', () {
     Future<void> find_(WidgetTester tester, String text) async {
       await press(tester, LogicalKeyboardKey.keyF, ctrl: true, shift: true);
@@ -408,6 +455,137 @@ void main() {
       await tester.pumpAndSettle();
       expect(shell.line, 'systemctl restart nginx');
       expect(shell.commands, isEmpty);
+    });
+
+    Finder popup() => byKey('suggestionPopup');
+
+    testWidgets('are listed at the cursor on the desktop, and in a bar on a phone', (tester) async {
+      final shell = await typing(tester, 'git');
+      expect(tester.getTopLeft(popup()).dy, greaterThan(cellAt(tester, 0, 0).dy));
+      expect(tester.getTopLeft(popup()).dy, lessThan(cellAt(tester, 0, 2).dy));
+
+      shell.print('${'\r\n' * 60}${shell.prompt}git');
+      await tester.pumpAndSettle();
+      final row = shell.session.terminal.buffer.absoluteCursorY;
+      expect(tester.getBottomLeft(popup()).dy, lessThan(cellAt(tester, 0, row).dy), reason: 'above the last line');
+
+      screenSize(tester, phoneSize);
+      await showPanel(tester, shell, phone: true);
+      expect(popup(), findsNothing);
+      expect(byKey('suggestion-0'), findsOneWidget);
+    });
+
+    testWidgets('the arrow keys choose and Enter inserts without running', (tester) async {
+      final shell = await typing(tester, 'git');
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(shell.sent, isEmpty);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+      expect(shell.commands, isEmpty);
+      expect(popup(), findsNothing);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git status']);
+    });
+
+    testWidgets('Enter runs what was typed while nothing is marked', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git']);
+    });
+
+    testWidgets('the arrow keys walk the history of the shell after it was opened', (tester) async {
+      final shell = await typing(tester, 'gi');
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(shell.sent, '\x1b[A');
+      shell.showLine('git pu');
+      await tester.pumpAndSettle();
+      expect(popup(), findsOneWidget);
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(shell.sent, '\x1b[B');
+    });
+
+    testWidgets('a click inserts and the typing goes on', (tester) async {
+      final shell = await typing(tester, 'git');
+      await tester.tap(byKey('suggestion-1'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git status']);
+    });
+
+    testWidgets('come from this session and from what was kept for the host, newest first', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell, savedCommands: () => ['uptime -p', 'uptime --since']);
+      shell.session.history = ['uptime --help'];
+      shell.session.terminal.textInput('uptime -V\r');
+      await tester.pumpAndSettle();
+      shell.session.terminal.textInput('upt');
+      await tester.pumpAndSettle();
+      final shown = [
+        for (var i = 0; byKey('suggestion-$i').evaluate().isNotEmpty; i++)
+          tester.widget<Text>(find.descendant(of: byKey('suggestion-$i'), matching: find.byType(Text))).data,
+      ];
+      expect(shown, ['uptime -V', 'uptime -p', 'uptime --since', 'uptime --help']);
+    });
+
+    testWidgets('never hold what was typed at a password prompt', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      final secret = testSecret();
+      for (final prompt in ['[sudo] password for ops: ', 'PIN of the card: ']) {
+        shell
+          ..echoes = false
+          ..print('\r\n$prompt');
+        await tester.pumpAndSettle();
+        shell.session.terminal.textInput(secret);
+        await tester.pumpAndSettle();
+        expect(popup(), findsNothing);
+        shell.session.terminal.textInput('\r');
+        shell
+          ..echoes = true
+          ..print('\r\nwelcome\r\n${shell.prompt}');
+        await tester.pumpAndSettle();
+        shell.session.terminal.textInput(secret.substring(0, 6));
+        await tester.pumpAndSettle();
+        expect(popup(), findsNothing);
+        shell.session.terminal.textInput('\r');
+        await tester.pumpAndSettle();
+      }
+      expect(shell.session.commands.any((command) => command.contains(secret)), isFalse);
+    });
+
+    testWidgets('are paused and resumed for the session from the menu', (tester) async {
+      final shell = await typing(tester, 'git');
+      Future<void> choose(String label) async {
+        await tester.tap(byKey('terminalMenu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('Pause suggestions');
+      expect(popup(), findsNothing);
+      shell.session.terminal.textInput(' s');
+      await tester.pumpAndSettle();
+      expect(popup(), findsNothing);
+      await choose('Resume suggestions');
+      expect(popup(), findsOneWidget);
+    });
+
+    testWidgets('complete the options of common commands', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell.session.terminal.textInput('git commit --am');
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(shell.line, 'git commit --amend');
     });
 
     testWidgets('follow the setting in an open session', (tester) async {

@@ -50,7 +50,7 @@ class TypingPredictor {
           _confirmedCursor = _cursor;
         }
       }
-      if (char == 0x7f && column > _start) {
+      if ((char == 0x7f || char == 0x08) && column > _start) {
         _guess(row, column - 1, _blank, stateNum, now);
       } else if (_oneCell(char) && column < server.viewWidth - 1 && _empty(row, column)) {
         _guess(row, column, char, stateNum, now);

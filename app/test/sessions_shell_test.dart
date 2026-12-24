@@ -318,6 +318,51 @@ void main() {
     expect(shell.vault.preferences.terminalTheme, isNull);
   });
 
+  testWidgets('a host shows its own font and size, and suggests the commands that were run on it', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: desktop,
+      hosts: [
+        HostEntry.fromJson('alpha', {
+          ...telnetHost('alpha').dataJson(),
+          'terminal_font': 'FiraCode',
+          'terminal_font_size': 19,
+        }),
+        telnetHost('beta'),
+      ],
+    );
+    TerminalPanel panel() => tester.widget<TerminalPanel>(find.byType(TerminalPanel).last);
+    (String, double) shown() => (panel().options.fontFamily, panel().fontSize);
+
+    Future<void> atPrompt(String host) async {
+      shell.connector.last(host).send(r'ops@web:~$ ');
+      await shell.settle();
+    }
+
+    await open(shell, 'beta');
+    expect(shown(), ('JetBrainsMono', 14.0));
+    await open(shell, 'alpha');
+    expect(shown(), ('FiraCode', 19.0));
+
+    await atPrompt('alpha.test');
+    panel().session.terminal.textInput('uptime -p');
+    shell.connector.last('alpha.test').send('uptime -p');
+    await shell.settle();
+    panel().session.terminal.textInput('\r');
+    await shell.settle();
+    await open(shell, 'alpha');
+    await atPrompt('alpha.test');
+    expect(panel().session.commands, isEmpty);
+    panel().session.terminal.textInput('upt');
+    await shell.settle();
+    expect(find.descendant(of: shell.key('suggestion-0'), matching: find.text('uptime -p')), findsOneWidget);
+
+    await shell.tap('terminalMenu');
+    await shell.tap('terminal-appearance');
+    await shell.tap('sessionSuggestions');
+    expect(panel().session.suggestionsPaused, isTrue);
+  });
+
   testWidgets('all open tabs are saved as one workspace, which lists them beside the one shown', (tester) async {
     final shell = await Shell.start(tester, size: desktop);
     for (final host in ['alpha', 'beta', 'beta']) {

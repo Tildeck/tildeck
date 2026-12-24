@@ -1,3 +1,4 @@
+import '../ssh/ssh_connector.dart' show defaultTerminalType;
 import 'models.dart';
 import 'vault.dart';
 
@@ -28,6 +29,8 @@ class GroupSettings {
   Inherited<List<String>>? jumpHostIds;
   Inherited<String>? proxyId;
   Inherited<String>? terminalTheme;
+  Inherited<String>? terminalFont;
+  Inherited<double>? terminalFontSize;
   final env = <String, String>{};
 
   void _apply(Vault vault, GroupEntry group) {
@@ -51,6 +54,8 @@ class GroupSettings {
     if (group.jumpHostId != null) jumpHostIds = given(group.jumpHostIds);
     proxyId = given(group.proxyId) ?? proxyId;
     terminalTheme = given(group.terminalTheme) ?? terminalTheme;
+    terminalFont = given(group.terminalFont) ?? terminalFont;
+    terminalFontSize = given(group.terminalFontSize) ?? terminalFontSize;
     env.addAll(group.env);
   }
 }
@@ -101,6 +106,17 @@ String? startupSnippetIdOf(Vault vault, HostEntry host) =>
 
 String? terminalThemeOf(Vault vault, HostEntry host) =>
     host.terminalTheme ?? GroupSettings.of(vault, host.group).terminalTheme?.value;
+
+String? terminalFontOf(Vault vault, HostEntry host) =>
+    host.terminalFont ?? GroupSettings.of(vault, host.group).terminalFont?.value;
+
+double? terminalFontSizeOf(Vault vault, HostEntry host) =>
+    host.terminalFontSize ?? GroupSettings.of(vault, host.group).terminalFontSize?.value;
+
+String usualTerminalType(Vault vault) => switch (vault.preferences.terminalType) {
+  null || '' => defaultTerminalType,
+  final chosen => chosen,
+};
 
 class JumpRoute {
   const JumpRoute(this.nearestFirst, {this.brokenAt});

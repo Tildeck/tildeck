@@ -266,7 +266,7 @@ void main() {
     });
 
     test('fast output does not hold the app up', () async {
-      final session = TerminalSession(target(pass: password))..autocomplete = false;
+      final session = TerminalSession(target(pass: password))..readsServerHistory = false;
       addTearDown(session.dispose);
       unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
       await _until(() => session.state == SessionState.connected);
@@ -313,6 +313,41 @@ void main() {
       await _until(() => session.atPasswordPrompt);
       session.fillPassword();
       await _until(() => session.terminal.buffer.getText().contains('got:$password'));
+    });
+
+    test('files are suggested from the folder the shell is in, over the same connection', () async {
+      final session = TerminalSession(target(pass: password));
+      addTearDown(session.dispose);
+      session.terminal.resize(100, 30);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      await _until(() => session.state == SessionState.connected);
+      session.run(
+        r'mkdir -p "/tmp/words/my files" && cd /tmp/words && touch "report \$1.txt" "my files/inner.txt" '
+        r'&& printf "PS1=\47here> \47\n" > rc && exec bash --noprofile --rcfile rc',
+      );
+      await _until(() => session.terminal.buffer.getText().trimRight().endsWith('here>'));
+
+      Future<List<String>> suggested(String typed) async {
+        session.terminal.textInput(typed);
+        var found = const <String>[];
+        await _until(() {
+          found = [for (final s in session.wordSuggestions(session.commandLine.text ?? '')) s.command];
+          return found.isNotEmpty;
+        });
+        return found;
+      }
+
+      expect(await suggested('cat rep'), [r'cat report\ \$1.txt']);
+      session.terminal.textInput('\x15');
+      expect(await suggested('cat my'), [r'cat my\ files/']);
+      session.complete(r'cat my\ files/');
+      expect(await suggested('in'), [r'cat my\ files/inner.txt']);
+      session.terminal.textInput('\x15');
+      expect(await suggested('cat /etc/pass'), contains('cat /etc/passwd'));
+      session.terminal.textInput('\x15');
+      session.run('cd "my files"');
+      await _until(() => session.terminal.buffer.getText().trimRight().endsWith('here>'));
+      expect(await suggested('cat ./in'), ['cat ./inner.txt']);
     });
 
     test('environment variables reach the shell, and a refused one does not stop it', () async {

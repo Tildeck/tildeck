@@ -26,6 +26,7 @@ import 'proxy_editor.dart';
 import 'saved_password_field.dart';
 import 'serial_fields.dart';
 import 'tags.dart';
+import 'terminal_font_fields.dart';
 
 const terminalTypes = ['xterm-256color', 'xterm', 'vt220', 'vt100', 'linux'];
 
@@ -120,7 +121,10 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _charset = TerminalCharset.utf8;
   HostOs? _os;
   HostTint? _tint;
+  var _backspaceIsCtrlH = false;
   String? _terminalTheme;
+  String? _terminalFont;
+  double? _terminalFontSize;
   var _protocol = ConnectionProtocol.ssh;
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
@@ -230,9 +234,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _allowOldAlgorithms = host.allowOldAlgorithms;
     _terminalType = host.terminalType;
     _charset = host.charset;
+    _backspaceIsCtrlH = host.backspaceIsCtrlH;
     _os = host.os;
     _tint = host.tint;
     _terminalTheme = host.terminalTheme;
+    _terminalFont = host.terminalFont;
+    _terminalFontSize = host.terminalFontSize;
     _protocol = host.protocol;
     _alsoTelnet = host.telnet != null;
     _opensWithTelnet = host.opensWithTelnet;
@@ -327,9 +334,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       notes: _notes.text.trim(),
       terminalType: _terminalType,
       charset: _charset,
+      backspaceIsCtrlH: _backspaceIsCtrlH,
       os: _os,
       tint: _tint,
       terminalTheme: _terminalTheme,
+      terminalFont: _terminalFont,
+      terminalFontSize: _terminalFontSize,
       createdAt: _createdAt,
     );
   }
@@ -767,12 +777,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       initialValue: _charset,
       isExpanded: true,
       decoration: InputDecoration(labelText: t.charsetLabel),
-      items: const [
-        DropdownMenuItem(value: TerminalCharset.utf8, child: Text('UTF-8')),
-        DropdownMenuItem(
-          value: TerminalCharset.latin1,
-          child: Text('ISO-8859-1 (Latin-1)', overflow: TextOverflow.ellipsis),
-        ),
+      items: [
+        for (final charset in TerminalCharset.values)
+          DropdownMenuItem(
+            value: charset,
+            child: Text(_charsetName(t, charset), overflow: TextOverflow.ellipsis),
+          ),
       ],
       onChanged: (v) => change(() => _charset = v ?? TerminalCharset.utf8),
     );
@@ -785,13 +795,22 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
         if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
         if (_ssh && _agentForwarding) t.agentForwarding,
         if (_ssh && _allowOldAlgorithms) t.allowOldAlgorithms,
-        if (!_serial) _terminalType ?? defaultTerminalType,
+        if (!_serial) _terminalType ?? usualTerminalType(vault),
       ].join(' · '),
       children: [
         TerminalThemeField(
           value: _terminalTheme,
           inherited: GroupSettings.of(vault, _group.text).terminalTheme,
           onChanged: (v) => change(() => _terminalTheme = v),
+        ),
+        const SizedBox(height: 14),
+        TerminalFontFields(
+          font: _terminalFont,
+          size: _terminalFontSize,
+          inheritedFont: GroupSettings.of(vault, _group.text).terminalFont,
+          inheritedSize: GroupSettings.of(vault, _group.text).terminalFontSize,
+          onFont: (v) => change(() => _terminalFont = v),
+          onSize: (v) => change(() => _terminalFontSize = v),
         ),
         const SizedBox(height: 14),
         if (_ssh) ...[
@@ -854,17 +873,38 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             isExpanded: true,
             decoration: InputDecoration(labelText: t.terminalTypeLabel),
             items: [
-              const DropdownMenuItem(value: null, child: Text(defaultTerminalType)),
-              for (final type in {...terminalTypes, ?_terminalType}.where((x) => x != defaultTerminalType))
-                DropdownMenuItem(value: type, child: Text(type)),
+              DropdownMenuItem(
+                value: null,
+                child: Text(t.valueOfSettings(usualTerminalType(vault)), overflow: TextOverflow.ellipsis),
+              ),
+              for (final type in {...terminalTypes, ?_terminalType}) DropdownMenuItem(value: type, child: Text(type)),
             ],
             onChanged: (v) => change(() => _terminalType = v),
           ),
           const SizedBox(height: 14),
         ],
         charset,
+        SwitchListTile(
+          key: const ValueKey('backspaceIsCtrlH'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(t.backspaceIsCtrlH),
+          subtitle: Text(t.backspaceIsCtrlHHelp, style: TextStyle(color: c.muted)),
+          value: _backspaceIsCtrlH,
+          onChanged: (v) => change(() => _backspaceIsCtrlH = v),
+        ),
       ],
     );
+  }
+
+  static String _charsetName(AppLocalizations t, TerminalCharset charset) {
+    final language = switch (charset) {
+      TerminalCharset.utf8 => null,
+      TerminalCharset.latin1 || TerminalCharset.windows1252 || TerminalCharset.cp850 => t.charsetWestern,
+      TerminalCharset.cp437 => 'DOS',
+      TerminalCharset.windows1255 || TerminalCharset.iso8859x8 => t.charsetHebrew,
+      TerminalCharset.windows1251 => t.charsetCyrillic,
+    };
+    return language == null ? charset.label : t.charsetFor(charset.label, language);
   }
 
   Widget _lookAndNotes(AppLocalizations t) => FormFold(

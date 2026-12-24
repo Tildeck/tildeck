@@ -122,6 +122,7 @@ Future<void> showPanel(
   double fontSize = 14,
   List<SnippetEntry> snippets = const [],
   List<IdentityEntry> identities = const [],
+  List<String> Function()? savedCommands,
   OpenLink openLink = openLinkOutside,
 }) async {
   await tester.pumpWidget(
@@ -144,6 +145,7 @@ Future<void> showPanel(
           fontSize: fontSize,
           snippets: snippets,
           identities: identities,
+          savedCommands: savedCommands,
           openLink: openLink,
         ),
       ),

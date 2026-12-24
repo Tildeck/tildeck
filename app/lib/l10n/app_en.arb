@@ -1475,7 +1475,14 @@
     }
   },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
+  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, files and folders, and the options of common commands.",
+  "serverHistoryLabel": "Read the server's command history",
+  "serverHistoryHelp": "For suggestions and the list of commands. It is read for each session and never stored. Turn it off for devices that drop the connection over it.",
+  "sessionSuggestions": "Suggestions in this session",
+  "pauseSuggestions": "Pause suggestions",
+  "resumeSuggestions": "Resume suggestions",
+  "suggestionKeys": "Up and Down to choose, Right for the first, Esc to hide",
+  "suggestionKeysMarked": "Enter or Tab to insert, Esc to hide",
   "detectSystemLabel": "Detect the system of a new host",
   "detectSystemHelp": "Runs one short command the first time a host connects, to show the right icon. Turn it off for devices that do not accept commands.",
   "splitView": "Split view",
@@ -2676,7 +2683,32 @@
   "flowHardware": "RTS/CTS (hardware)",
   "flowSoftware": "XON/XOFF (software)",
   "terminalTypeLabel": "Terminal type",
+  "terminalTypeHelp": "What programs on a server are told they run in. A host can have its own.",
+  "valueOfSettings": "{value} (as in the settings)",
+  "@valueOfSettings": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "charsetLabel": "Character set",
+  "charsetFor": "{charset} ({language})",
+  "@charsetFor": {
+    "placeholders": {
+      "charset": {
+        "type": "String"
+      },
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "charsetHebrew": "Hebrew",
+  "charsetWestern": "Western European",
+  "charsetCyrillic": "Cyrillic",
+  "backspaceIsCtrlH": "Backspace sends Ctrl+H",
+  "backspaceIsCtrlHHelp": "For old devices where Backspace prints ^? instead of deleting.",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
   "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host or a proxy, so its terminal cannot open with Mosh.",
   "moshCommandLabel": "Mosh server command",

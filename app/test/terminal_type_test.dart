@@ -10,7 +10,9 @@ import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
+import 'package:xterm/xterm.dart';
 
+import 'fake_line.dart' show FakeLines, offlineConnector, refuseHostKey;
 import 'test_secrets.dart';
 
 Future<bool> _trust({
@@ -76,6 +78,42 @@ void main() {
     final a = (await tester.runAsync(() => connectionTargetFor(context, vault, vault.entry<HostEntry>('a')!)))!;
     final b = (await tester.runAsync(() => connectionTargetFor(context, vault, vault.entry<HostEntry>('b')!)))!;
     expect((a.terminalType, b.terminalType, b.charset), ('vt220', 'xterm-256color', TerminalCharset.utf8));
+
+    Future<String> usual() async =>
+        (await tester.runAsync(() => connectionTargetFor(context, vault, vault.entry<HostEntry>('b')!)))!.terminalType;
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(terminalType: 'linux')));
+    expect(await usual(), 'linux', reason: 'the one of the settings');
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(terminalType: '')));
+    expect(await usual(), 'xterm-256color');
+  });
+
+  test('Backspace is sent as Ctrl+H where the host asks for it, and only what is typed', () async {
+    final lines = FakeLines();
+    TerminalSession open({required bool ctrlH}) => lines.session(
+      target: ConnectionTarget(
+        host: 'COM3',
+        port: 9600,
+        username: '',
+        protocol: ConnectionProtocol.serial,
+        backspaceIsCtrlH: ctrlH,
+      ),
+    );
+    final old = open(ctrlH: true), usual = open(ctrlH: false);
+    addTearDown(old.dispose);
+    addTearDown(usual.dispose);
+    for (final session in [old, usual]) {
+      unawaited(session.start(offlineConnector(), refuseHostKey));
+    }
+    await _until(() => old.state == SessionState.connected && usual.state == SessionState.connected);
+    usual.alsoTypedIn = [old];
+    old.terminal.keyInput(TerminalKey.backspace);
+    expect(lines.opened.first.typed, '\b');
+    usual.terminal.textInput('ab');
+    usual.terminal.keyInput(TerminalKey.backspace);
+    expect(lines.opened.first.typed, '\bab\b');
+    expect(lines.opened.last.typed, 'ab\x7f');
+    old.complete('uptime');
+    expect(lines.opened.first.typed, '\bab\b\buptime');
   });
 
   test('a Latin-1 session reads and writes Latin-1, and announces its terminal type', () async {

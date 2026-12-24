@@ -33,6 +33,12 @@ class CommandLine {
     return typed.line ?? _onScreen()?.text;
   }
 
+  bool get isEchoed {
+    final text = typed.line;
+    if (text == null) return _onScreen() != null;
+    return _aroundCursor()?.before.endsWith(text) ?? false;
+  }
+
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
   bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);

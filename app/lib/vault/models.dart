@@ -136,9 +136,12 @@ class HostEntry extends VaultEntry {
     this.notes = '',
     this.terminalType,
     this.charset = TerminalCharset.utf8,
+    this.backspaceIsCtrlH = false,
     this.os,
     this.tint,
     this.terminalTheme,
+    this.terminalFont,
+    this.terminalFontSize,
     this.createdAt,
     this.allowOldAlgorithms = false,
     this.cloud,
@@ -212,6 +215,7 @@ class HostEntry extends VaultEntry {
   /// The terminal type to announce (TERM); null is the default.
   final String? terminalType;
   final TerminalCharset charset;
+  final bool backspaceIsCtrlH;
 
   /// The system it runs, for its icon; null until detected or chosen.
   final HostOs? os;
@@ -219,6 +223,8 @@ class HostEntry extends VaultEntry {
   /// A colour the user gave it, to tell it apart at a glance.
   final HostTint? tint;
   final String? terminalTheme;
+  final String? terminalFont;
+  final double? terminalFontSize;
 
   final DateTime? createdAt;
 
@@ -321,9 +327,12 @@ class HostEntry extends VaultEntry {
     'notes': notes,
     'terminal_type': terminalType,
     'charset': charset.name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH,
     'os': os?.name,
     'tint': tint?.name,
     'terminal_theme': terminalTheme,
+    'terminal_font': terminalFont,
+    'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
     'allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
@@ -360,9 +369,12 @@ class HostEntry extends VaultEntry {
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
     charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
+    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool? ?? false,
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     terminalTheme: d['terminal_theme'] as String?,
+    terminalFont: d['terminal_font'] as String?,
+    terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
     allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
@@ -670,6 +682,8 @@ class GroupEntry extends VaultEntry {
     this.proxyId,
     this.identityId,
     this.terminalTheme,
+    this.terminalFont,
+    this.terminalFontSize,
   });
 
   static const recordType = 'group';
@@ -698,6 +712,8 @@ class GroupEntry extends VaultEntry {
   /// their own.
   final String? identityId;
   final String? terminalTheme;
+  final String? terminalFont;
+  final double? terminalFontSize;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -709,7 +725,9 @@ class GroupEntry extends VaultEntry {
       jumpHostId != null ||
       proxyId != null ||
       identityId != null ||
-      terminalTheme != null;
+      terminalTheme != null ||
+      terminalFont != null ||
+      terminalFontSize != null;
 
   bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
@@ -734,6 +752,8 @@ class GroupEntry extends VaultEntry {
     'proxy_id': proxyId,
     'identity_id': identityId,
     'terminal_theme': terminalTheme,
+    'terminal_font': terminalFont,
+    'terminal_font_size': terminalFontSize,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -750,6 +770,8 @@ class GroupEntry extends VaultEntry {
     proxyId: d['proxy_id'] as String?,
     identityId: d['identity_id'] as String?,
     terminalTheme: d['terminal_theme'] as String?,
+    terminalFont: d['terminal_font'] as String?,
+    terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
   );
 }
 
@@ -861,8 +883,10 @@ class PreferencesEntry extends VaultEntry {
   const PreferencesEntry({
     this.terminalTheme,
     this.fontSize,
+    this.terminalType,
     this.autocomplete,
     this.detectSystem,
+    this.serverHistory,
     this.autoLockMinutes,
     this.fontFamily,
     this.lineHeight,
@@ -896,10 +920,13 @@ class PreferencesEntry extends VaultEntry {
   /// A theme id from lib/terminal/terminal_themes.dart; null is the default.
   final String? terminalTheme;
   final double? fontSize;
+  final String? terminalType;
 
-  /// Suggestions from the server's history and from snippets; null is on.
   final bool? autocomplete;
   final bool? detectSystem;
+  final bool? serverHistory;
+
+  bool get readsServerHistory => serverHistory ?? autocomplete ?? true;
 
   /// Minutes without activity before the vault locks; null is
   /// [defaultAutoLockMinutes].
@@ -954,8 +981,10 @@ class PreferencesEntry extends VaultEntry {
   PreferencesEntry copyWith({
     String? terminalTheme,
     double? fontSize,
+    String? terminalType,
     bool? autocomplete,
     bool? detectSystem,
+    bool? serverHistory,
     int? autoLockMinutes,
     String? fontFamily,
     double? lineHeight,
@@ -984,8 +1013,10 @@ class PreferencesEntry extends VaultEntry {
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
+    terminalType: terminalType ?? this.terminalType,
     autocomplete: autocomplete ?? this.autocomplete,
     detectSystem: detectSystem ?? this.detectSystem,
+    serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     fontFamily: fontFamily ?? this.fontFamily,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -1020,8 +1051,10 @@ class PreferencesEntry extends VaultEntry {
   Map<String, Object?> dataJson() => {
     'terminal_theme': terminalTheme,
     'font_size': fontSize,
+    'terminal_type': terminalType,
     'autocomplete': autocomplete,
     'detect_system': detectSystem,
+    'server_history': serverHistory,
     'auto_lock_minutes': autoLockMinutes,
     'font_family': fontFamily,
     'line_height': lineHeight,
@@ -1052,8 +1085,10 @@ class PreferencesEntry extends VaultEntry {
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
+    terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
     detectSystem: d['detect_system'] as bool?,
+    serverHistory: d['server_history'] as bool?,
     // Only a listed choice: a synced value cannot make the lock wait for
     // hours, or never come.
     autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,6 +8,7 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/about_settings.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
@@ -66,14 +68,25 @@ void main() {
     );
   });
 
-  test('the fonts offered are the bundled one and the system ones', () {
+  test('the fonts offered are the bundled ones and those of the system', () {
+    const bundled = ['JetBrainsMono', 'FiraCode', 'SourceCodePro', 'UbuntuMono', 'DejaVuSansMono'];
     expect(terminalFonts(windows: true, android: false).map((f) => f.family), [
-      'JetBrainsMono',
+      ...bundled,
       'Cascadia Mono',
       'Consolas',
       'Courier New',
     ]);
-    expect(terminalFonts(windows: false, android: true).map((f) => f.family), ['JetBrainsMono', 'monospace']);
+    expect(terminalFonts(windows: false, android: true).map((f) => f.family), [...bundled, 'monospace']);
+  });
+
+  testWidgets('every bundled font is on the licences page', (tester) async {
+    registerBundledLicences();
+    final entries = (await tester.runAsync(() => LicenseRegistry.licenses.toList()))!;
+    for (final font in bundledFonts) {
+      final licence = entries.where((entry) => entry.packages.contains(font.label));
+      expect(licence, hasLength(1), reason: font.label);
+      expect(licence.single.paragraphs.length, greaterThan(5), reason: font.label);
+    }
   });
 
   testWidgets('a visual bell flashes the screen; with no bell nothing shows', (tester) async {
