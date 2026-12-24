@@ -202,6 +202,17 @@ class _SessionsPageState extends State<SessionsPage> {
   /// Tells the system what stays open, so it keeps the app running while
   /// another one is in front.
   void _reportConnections() {
+    if (_reporting) return;
+    _reporting = true;
+    scheduleMicrotask(() {
+      _reporting = false;
+      _reportConnectionsNow();
+    });
+  }
+
+  bool _reporting = false;
+
+  void _reportConnectionsNow() {
     if (!mounted) return;
     _background
         .update(

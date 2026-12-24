@@ -316,6 +316,7 @@ class SshConnector {
     void Function(String banner)? onBanner,
   ) async {
     var hostKeyRejected = false;
+    var hostKeyAccepted = false;
     var passwordUsed = false;
     var timedOut = false;
     var settled = false;
@@ -372,7 +373,7 @@ class SshConnector {
       onVerifyHostKey: (type, fingerprintBytes) async {
         final presented = KnownHost(type: type, fingerprint: utf8.decode(fingerprintBytes));
         final status = await knownHosts.check(target.host, target.port, presented);
-        if (status == HostKeyStatus.trusted) return true;
+        if (status == HostKeyStatus.trusted) return hostKeyAccepted = true;
         final previous = await knownHosts.lookup(target.host, target.port);
         final accepted = await waitForUser(
           () => promptHostKey(target: target, presented: presented, status: status, previous: previous),
@@ -382,7 +383,7 @@ class SshConnector {
           return false;
         }
         await knownHosts.trust(target.host, target.port, presented);
-        return true;
+        return hostKeyAccepted = true;
       },
     );
 
@@ -396,6 +397,9 @@ class SshConnector {
       // A refused host key closes the transport, which surfaces as an
       // authentication abort; the refusal is the real reason.
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
+      if (e is SSHAuthAbortError && !hostKeyAccepted) {
+        throw ConnectException(ConnectProblem.disconnected, e.message);
+      }
       if (e is SSHAuthError) throw const ConnectException(ConnectProblem.authFailed);
       if (e is TimeoutException) throw const ConnectException(ConnectProblem.timeout);
       throw ConnectException(ConnectProblem.disconnected, '$e');

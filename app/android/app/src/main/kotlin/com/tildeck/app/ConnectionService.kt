@@ -28,10 +28,12 @@ class ConnectionService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(intent), type)
+        startsPending--
+        if (!wanted) hide(this)
         return START_NOT_STICKY
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
+    override fun onTaskRemoved(rootIntent: Intent?) = hide(this)
 
     private fun notification(intent: Intent): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -67,15 +69,20 @@ class ConnectionService : Service() {
         const val ACTION_DISCONNECT = "com.tildeck.app.DISCONNECT_ALL"
         private const val CHANNEL_ID = "connections"
         private const val NOTIFICATION_ID = 1
+        private var wanted = false
+        private var startsPending = 0
 
         fun show(context: Context, texts: Map<String, String>) {
             val intent = Intent(context, ConnectionService::class.java)
             texts.forEach { (key, value) -> intent.putExtra(key, value) }
             ContextCompat.startForegroundService(context, intent)
+            startsPending++
+            wanted = true
         }
 
         fun hide(context: Context) {
-            context.stopService(Intent(context, ConnectionService::class.java))
+            wanted = false
+            if (startsPending == 0) context.stopService(Intent(context, ConnectionService::class.java))
         }
     }
 }
