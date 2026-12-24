@@ -114,6 +114,11 @@ class ConnectionTarget {
 
   ConnectionTarget withStartupCommand(String? command) => _copy(login: _login, startupCommand: command);
 
+  Iterable<(String, int)> get addresses sync* {
+    yield (host, port);
+    if (jump case final jump?) yield* jump.addresses;
+  }
+
   /// The server labelled [via] on the way here, or this one without it.
   ConnectionTarget? hop(String? via) => via == null || via == label ? this : jump?.hop(via);
 
@@ -304,6 +309,7 @@ class SshConnector {
       (c) => c.done,
       onBanner,
       steps,
+      askUser: askUser,
     );
   }
 
@@ -312,7 +318,14 @@ class SshConnector {
   Future<bool> acceptsKey(ConnectionTarget target, {required HostKeyPrompt promptHostKey}) async {
     final log = ConnectionLog();
     try {
-      final client = await connect(target, promptHostKey: promptHostKey, log: log, askUser: false);
+      final client = await _throughJump(
+        target,
+        promptHostKey,
+        (via) => _connect(target, promptHostKey, via, null, log, false),
+        (c) => c.done,
+        null,
+        log,
+      );
       client.close();
       return true;
     } on ConnectException catch (e) {
@@ -344,13 +357,14 @@ class SshConnector {
     Future<T> Function(SSHClient? via) open,
     Future<void> Function(T) doneOf,
     void Function(String banner)? onBanner,
-    ConnectionLog log,
-  ) async {
+    ConnectionLog log, {
+    bool askUser = true,
+  }) async {
     final jump = target.jump;
     if (jump == null) return open(null);
     final SSHClient via;
     try {
-      via = await connect(jump, promptHostKey: promptHostKey, onBanner: onBanner, log: log);
+      via = await connect(jump, promptHostKey: promptHostKey, onBanner: onBanner, log: log, askUser: askUser);
     } on ConnectException catch (e) {
       throw ConnectException(e.problem, e.detail, e.via ?? jump.label);
     }

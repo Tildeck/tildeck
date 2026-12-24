@@ -501,8 +501,31 @@
   "forwardStopped": "Off",
   "forwardHostMissing": "Host deleted",
   "forwardErrorConnect": "Could not connect to the host.",
-  "forwardErrorPort": "The port is taken or not allowed here.",
-  "forwardErrorRefused": "The server refused to listen on that port.",
+  "forwardErrorPort": "Port {port} is taken. Close what uses it, or choose another port.",
+  "@forwardErrorPort": {
+    "placeholders": { "port": { "type": "int" } }
+  },
+  "forwardErrorLowPort": "This device does not let apps listen on port {port}. Choose a port of 1024 or higher.",
+  "@forwardErrorLowPort": {
+    "placeholders": { "port": { "type": "int" } }
+  },
+  "forwardErrorAddress": "{address} is not an address of this device. Use 127.0.0.1, or 0.0.0.0 for every network.",
+  "@forwardErrorAddress": {
+    "placeholders": { "address": { "type": "String" } }
+  },
+  "forwardErrorRefused": "The server refused to listen on port {port}. It may be taken there, below 1024, or not allowed by the server's settings.",
+  "@forwardErrorRefused": {
+    "placeholders": { "port": { "type": "int" } }
+  },
+  "forwardConnecting": "Connecting",
+  "forwardNeedsSsh": "Port forwarding needs an SSH host",
+  "forwardOpenInBrowser": "Open in the browser",
+  "forwardAutoStart": "Start with the app",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardDeleted": "Deleted the rule {name}",
+  "@forwardDeleted": {
+    "placeholders": { "name": { "type": "String" } }
+  },
   "forwardErrorFailed": "The rule could not start.",
   "@forwardListening": {
     "placeholders": {

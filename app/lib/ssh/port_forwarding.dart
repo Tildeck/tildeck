@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
+import '../terminal/terminal_options.dart' show reconnectDelays;
 import '../vault/models.dart';
+import 'ssh_connector.dart';
 
 /// A rule that is running: its connection, and what it listens on.
 class ActiveForward {
@@ -43,12 +45,29 @@ class ActiveForward {
   }
 }
 
-/// Why a rule could not start. Each maps to a localized message.
-enum ForwardProblem { connectFailed, portInUse, refusedByServer, failed }
+enum ForwardProblem { connectFailed, portInUse, portNotAllowed, addressNotHere, refusedByServer, failed }
 
 class ForwardException implements Exception {
   const ForwardException(this.problem);
   final ForwardProblem problem;
+}
+
+/// The user closed a question the connection needed answered.
+class ForwardCancelled implements Exception {
+  const ForwardCancelled();
+}
+
+/// Dart's own code (-1) means that this app listens on the port already.
+const _inUse = {98, 10048, -1};
+const _notAllowed = {13, 10013};
+const _notHere = {99, 10049};
+
+ForwardProblem _bindProblem(SocketException error, int port) {
+  final code = error.osError?.errorCode;
+  if (_inUse.contains(code)) return ForwardProblem.portInUse;
+  if (_notAllowed.contains(code)) return port < 1024 ? ForwardProblem.portNotAllowed : ForwardProblem.portInUse;
+  final noSuchName = error.message.startsWith('Failed host lookup');
+  return _notHere.contains(code) || noSuchName ? ForwardProblem.addressNotHere : ForwardProblem.failed;
 }
 
 /// Starts [rule] over an authenticated [client]: local forwarding listens
@@ -94,9 +113,9 @@ Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) asyn
         active._dynamic = socks;
         active.boundPort = socks.port;
     }
-  } on SocketException {
+  } on SocketException catch (e) {
     client.close();
-    throw const ForwardException(ForwardProblem.portInUse);
+    throw ForwardException(_bindProblem(e, rule.bindPort));
   } on ForwardException {
     client.close();
     rethrow;
@@ -133,64 +152,140 @@ void _pipe(Socket socket, SSHForwardChannel channel, VoidCallback onClosed) {
   channel.done.then((_) => close(), onError: (_) => close());
 }
 
-/// The rules that run, by rule id, for the whole app: they keep running
+/// Opens a rule's connection. Unattended, it asks the user nothing.
+typedef RuleConnect = Future<SSHClient> Function({required bool attended});
+
+class _Run {
+  _Run(this.rule, this.connect, {required this.keepTrying});
+
+  final PortForwardEntry rule;
+  final RuleConnect connect;
+
+  /// Tries again after a failure to connect, not only after a drop.
+  bool keepTrying;
+
+  ActiveForward? active;
+  Timer? timer;
+  int? retryIn;
+  int attempt = 0;
+}
+
+/// The rules that are on, by rule id, for the whole app: they stay on
 /// while the vault is locked, like open sessions.
 class ForwardManager extends ChangeNotifier {
-  final _active = <String, ActiveForward>{};
-  final _starting = <String>{};
-  final _problems = <String, ForwardProblem>{};
+  final _runs = <String, _Run>{};
+  final _problems = <String, (ForwardProblem, ConnectException?)>{};
+  var _disposed = false;
 
-  ActiveForward? active(String id) => _active[id];
-  int get running => _active.length + _starting.length;
-  bool isStarting(String id) => _starting.contains(id);
-  ForwardProblem? problemOf(String id) => _problems[id];
+  bool isOn(String id) => _runs.containsKey(id);
+  int get running => _runs.length;
+  ActiveForward? active(String id) => _runs[id]?.active;
+  bool isStarting(String id) => _runs[id] != null && active(id) == null;
 
-  /// Starts [rule], connecting with [connect]. A failure is kept for the
-  /// rule and shown; the rule stays off.
-  Future<void> start(PortForwardEntry rule, Future<SSHClient> Function() connect) async {
-    if (_active.containsKey(rule.id) || !_starting.add(rule.id)) return;
+  /// Seconds until a dropped rule connects again; null when none waits.
+  int? retryIn(String id) => _runs[id]?.retryIn;
+  int attemptOf(String id) => _runs[id]?.attempt ?? 0;
+
+  ForwardProblem? problemOf(String id) => _problems[id]?.$1;
+  ConnectException? causeOf(String id) => _problems[id]?.$2;
+
+  /// Turns [rule] on. When it cannot start it goes off again and keeps the
+  /// reason; when it drops it connects again, with the waits a terminal has.
+  Future<void> start(PortForwardEntry rule, RuleConnect connect, {bool keepTrying = false}) async {
+    if (isOn(rule.id)) return;
+    final run = _runs[rule.id] = _Run(rule, connect, keepTrying: keepTrying);
     _problems.remove(rule.id);
-    notifyListeners();
-    try {
-      final SSHClient client;
-      try {
-        client = await connect();
-      } catch (_) {
-        throw const ForwardException(ForwardProblem.connectFailed);
-      }
-      final active = await startForward(rule, client);
-      _active[rule.id] = active;
-      // The connection dropping turns the rule off.
-      unawaited(client.done.then((_) => _ended(rule.id, active), onError: (_) => _ended(rule.id, active)));
-    } on ForwardException catch (e) {
-      _problems[rule.id] = e.problem;
-    } finally {
-      _starting.remove(rule.id);
-      notifyListeners();
-    }
+    _changed();
+    await _open(run, attended: true);
   }
 
-  void _ended(String id, ActiveForward active) {
-    if (_active[id] != active) return;
-    _active.remove(id);
-    active.stop();
-    notifyListeners();
+  bool _current(_Run run) => _runs[run.rule.id] == run;
+
+  Future<void> _open(_Run run, {required bool attended}) async {
+    try {
+      final client = await run.connect(attended: attended);
+      if (!_current(run)) return client.close();
+      final active = await startForward(run.rule, client);
+      if (!_current(run)) return await active.stop();
+      run
+        ..active = active
+        ..attempt = 0
+        ..keepTrying = true;
+      _problems.remove(run.rule.id);
+      unawaited(client.done.then((_) => _dropped(run), onError: (_) => _dropped(run)));
+    } on ForwardCancelled {
+      if (_current(run)) _runs.remove(run.rule.id);
+    } on ForwardException catch (e) {
+      _failed(run, e.problem);
+    } on ConnectException catch (e) {
+      _failed(run, ForwardProblem.connectFailed, e);
+    } catch (_) {
+      _failed(run, ForwardProblem.connectFailed);
+    }
+    _changed();
+  }
+
+  void _dropped(_Run run) {
+    if (!_current(run)) return;
+    run.active?.stop().ignore();
+    run.active = null;
+    _failed(run, ForwardProblem.connectFailed, const ConnectException(ConnectProblem.disconnected));
+    _changed();
+  }
+
+  static const _passing = {ConnectProblem.disconnected, ConnectProblem.unreachable, ConnectProblem.timeout};
+
+  void _failed(_Run run, ForwardProblem problem, [ConnectException? cause]) {
+    if (!_current(run)) return;
+    _problems[run.rule.id] = (problem, cause);
+    // The port may still be held by the connection that just dropped.
+    final passing = _passing.contains(cause?.problem) || run.attempt > 0 && problem == ForwardProblem.refusedByServer;
+    if (!run.keepTrying || !passing || run.attempt >= reconnectDelays.length) {
+      _runs.remove(run.rule.id);
+      return;
+    }
+    run.retryIn = reconnectDelays[run.attempt++].inSeconds;
+    run.timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      run.retryIn = run.retryIn! - 1;
+      if (run.retryIn! <= 0) {
+        timer.cancel();
+        run.retryIn = null;
+        _open(run, attended: false);
+      }
+      _changed();
+    });
   }
 
   Future<void> stop(String id) async {
-    final active = _active.remove(id);
-    notifyListeners();
-    await active?.stop();
+    final run = _runs.remove(id);
+    _problems.remove(id);
+    run?.timer?.cancel();
+    _changed();
+    await run?.active?.stop();
+  }
+
+  /// Turns an edited rule that is on off and on again; [connect] replaces
+  /// its connection when it goes through another host now.
+  Future<void> restart(PortForwardEntry rule, {RuleConnect? connect}) async {
+    final run = _runs[rule.id];
+    if (run == null) return;
+    await stop(rule.id);
+    await start(rule, connect ?? run.connect);
   }
 
   Future<void> stopAll() async {
-    for (final id in _active.keys.toList()) {
+    for (final id in _runs.keys.toList()) {
       await stop(id);
     }
   }
 
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     stopAll();
     super.dispose();
   }

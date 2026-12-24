@@ -25,6 +25,7 @@ import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
@@ -148,7 +149,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
-    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
+    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
     DeskSection.snippets => SnippetsPage(vault: widget.vault),
     DeskSection.history => HistoryPage(
       vault: widget.vault,
@@ -432,6 +433,7 @@ class _SessionsPageState extends State<SessionsPage> {
         mounted
         ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
         : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
   }
 
   /// An authenticated connection to a saved host, for a forwarding rule.
@@ -439,6 +441,39 @@ class _SessionsPageState extends State<SessionsPage> {
     final target = await connectionTargetFor(context, widget.vault, host);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return widget.connector.connect(target, promptHostKey: _promptHostKey);
+  }
+
+  /// A rule's connection to [host]: its sign-in is worked out once, so the
+  /// rule connects again on its own, also while the vault is locked.
+  RuleConnect _connectRule(BuildContext context, HostEntry host) {
+    ConnectionTarget? target;
+    return ({required attended}) async {
+      final signIn = target ??= context.mounted ? await connectionTargetFor(context, widget.vault, host) : null;
+      if (signIn == null) throw const ForwardCancelled();
+      widget.connector.knownHosts.hold(host.id, signIn.addresses);
+      return widget.connector.connect(
+        signIn,
+        promptHostKey: attended ? _promptHostKey : _declineHostKey,
+        askUser: attended,
+      );
+    };
+  }
+
+  static Future<bool> _declineHostKey({
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async => false;
+
+  /// The rules that start with the app, once the vault opens.
+  Future<void> _startForwards() async {
+    await widget.vault.whenUnlocked();
+    for (final rule in widget.vault.forwards.where((rule) => rule.autoStart)) {
+      final host = widget.vault.entry<HostEntry>(rule.hostId);
+      if (!mounted) return;
+      if (host != null && host.isSsh) await _forwards.start(rule, _connectRule(context, host), keepTrying: true);
+    }
   }
 
   Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
@@ -458,7 +493,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _openForwards() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectFor),
+        builder: (_) => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
       ),
     );
   }
