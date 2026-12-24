@@ -262,6 +262,96 @@ void main() {
     expect(recordOf(readFile(), 'future-1')['ct'], sealed.toJson()['ct'], reason: 'kept untouched');
   });
 
+  test('an edit here keeps the fields a newer version added', () async {
+    final vault = await newVault();
+    await vault.put(UnknownEntry(id: host.id, type: 'host', data: {...host.dataJson(), 'wake_on_lan': 'on'}));
+    vault.lock();
+    await vault.unlock(password);
+    await vault.put(HostEntry(id: host.id, name: 'Renamed', host: host.host, username: host.username));
+    final crypto = await VaultCrypto.load();
+    final record = vault.storedRecords.single;
+    final keys = (await vault.passwordKeys(password))!;
+    final vaultKey = crypto.unwrapVaultKey(keys.keyEncryptionKey, vault.wrapPw, vault.vaultId);
+    final doc =
+        jsonDecode(
+              utf8.decode(crypto.decryptRecord(vaultKey, vault.vaultId, record.id, record.version, record.sealed!)),
+            )
+            as Map<String, dynamic>;
+    final data = doc['data'] as Map<String, dynamic>;
+    expect(data['name'], 'Renamed');
+    expect(data['wake_on_lan'], 'on');
+    expect(data['password'], isNull, reason: 'a field this version knows is cleared when the user clears it');
+  });
+
+  test('a damaged vault file is reported, and moved aside to start again', () async {
+    vaultFile.writeAsStringSync('{"format": 2, "vault_id": ');
+    final vault = await reopen();
+    expect((vault.status, vault.problem), (VaultStatus.unreadable, VaultProblem.damaged));
+    final kept = await vault.setAside();
+    expect(File(kept).readAsStringSync(), '{"format": 2, "vault_id": ');
+    expect((vault.status, vault.problem), (VaultStatus.missing, null));
+    await vault.create(password);
+    expect(await (await reopen()).unlock(password), isTrue);
+  });
+
+  test('a vault file from a newer version is reported and never touched', () async {
+    await newVault();
+    writeFile(readFile()..['format'] = Vault.formatVersion + 1);
+    final before = vaultFile.readAsStringSync();
+    final vault = await reopen();
+    expect((vault.status, vault.problem), (VaultStatus.unreadable, VaultProblem.newerVersion));
+    await expectLater(vault.setAside(), throwsStateError);
+    expect(vaultFile.readAsStringSync(), before);
+  });
+
+  test('a vault another running copy has open is not opened, until that copy is gone', () async {
+    (await newVault()).dispose();
+    final script = File('${dir.path}/hold.dart')
+      ..writeAsStringSync('''
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  final file = await File(args.single).open(mode: FileMode.append);
+  await file.lock(FileLock.exclusive);
+  print('held');
+  await stdin.first;
+}
+''');
+    final dart = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/dart-sdk/bin/dart';
+    final other = await Process.start(dart, [script.path, '${vaultFile.path}.lock']);
+    final said = await other.stdout.transform(utf8.decoder).first;
+    expect(said.trim(), 'held');
+
+    final vault = await reopen();
+    expect((vault.status, vault.problem), (VaultStatus.unreadable, VaultProblem.openElsewhere));
+
+    other.stdin.writeln();
+    await other.exitCode;
+    await vault.load();
+    expect((vault.status, vault.problem), (VaultStatus.locked, null));
+  });
+
+  test('a write that was cut short leaves nothing behind', () async {
+    await newVault();
+    final leftover = File('${vaultFile.path}.12345.tmp')..writeAsStringSync('half');
+    await reopen();
+    expect(leftover.existsSync(), isFalse);
+    expect(vaultFile.existsSync(), isTrue);
+  });
+
+  test('erasing deletes the vault here, locked or not, and a new one can be made', () async {
+    for (final locked in [true, false]) {
+      final vault = await newVault();
+      await vault.put(host);
+      if (locked) vault.lock();
+      await vault.erase();
+      expect(vault.status, VaultStatus.missing);
+      expect(vault.hosts, isEmpty);
+      expect(vaultFile.existsSync(), isFalse);
+    }
+    final again = await newVault();
+    expect(again.hosts, isEmpty);
+  });
+
   test('host keys live in the vault; the old plain file is imported once', () async {
     final vault = await newVault();
     final known = VaultKnownHosts(vault);

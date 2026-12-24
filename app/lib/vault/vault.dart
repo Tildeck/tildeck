@@ -5,10 +5,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import 'entry_merge.dart';
 import 'models.dart';
 import 'vault_crypto.dart';
+import 'vault_lock_file.dart';
 
-enum VaultStatus { loading, missing, locked, unlocked }
+enum VaultStatus { loading, missing, locked, unlocked, unreadable }
+
+enum VaultProblem { damaged, newerVersion, openElsewhere }
 
 /// One record as stored: everything but the ciphertext is visible metadata.
 class StoredRecord {
@@ -143,6 +147,8 @@ class Vault extends ChangeNotifier {
 
   VaultStatus status = VaultStatus.loading;
 
+  VaultProblem? problem;
+
   File? _file;
   String? _vaultId;
   KdfParams? _kdf;
@@ -151,6 +157,8 @@ class Vault extends ChangeNotifier {
   int _cursor = 0;
   Sealed? _sealedAccount;
   SyncAccount? _account;
+
+  Sealed? _sealedLastAccount;
 
   /// Biometric unlock on this device: `wrap_bio`, and on Android `BK` as
   /// the Keystore encrypted it (its GCM nonce and ciphertext). Never synced.
@@ -167,61 +175,139 @@ class Vault extends ChangeNotifier {
 
   Future<void> _writes = Future.value();
 
+  final _lockFile = VaultLockFile();
+
   Future<File> get _vaultFile async => _file ??= await resolveFile();
 
   Future<void> load() async {
+    VaultProblem? found;
+    try {
+      final file = await _vaultFile;
+      if (!await _lockFile.take(file)) {
+        found = VaultProblem.openElsewhere;
+      } else {
+        await _removeUnfinishedWrites(file);
+        if (await file.exists()) {
+          found = _read(await file.readAsString());
+          status = VaultStatus.locked;
+        } else {
+          _forgetContents();
+          status = VaultStatus.missing;
+        }
+      }
+    } catch (_) {
+      found = VaultProblem.damaged;
+    }
+    problem = found;
+    if (found != null) status = VaultStatus.unreadable;
+    notifyListeners();
+  }
+
+  VaultProblem? _read(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    final format = j['format'];
+    if (format is int && format > formatVersion) return VaultProblem.newerVersion;
+    if (format != 1 && format != formatVersion) throw const FormatException('not a vault file');
+    Sealed? sealed(Object? value) => value == null ? null : Sealed.fromJson(value as Map<String, dynamic>);
+    final bio = j['biometric'] as Map<String, dynamic>?;
+    final vaultId = j['vault_id'] as String;
+    final kdf = KdfParams.fromJson(j['kdf'] as Map<String, dynamic>);
+    final wrapPw = sealed(j['wrap_pw'])!;
+    final cursor = j['cursor'] as int? ?? 0;
+    final account = sealed(j['account']), lastAccount = sealed(j['last_account']);
+    final wrapBio = bio == null ? null : sealed(bio['wrap_bio'])!;
+    final protectedBio = sealed(bio?['protected_key']);
+    final records = [
+      for (final r in j['records'] as List)
+        StoredRecord.fromJson(r as Map<String, dynamic>, dirtyByDefault: format == 1),
+    ];
+    _vaultId = vaultId;
+    _kdf = kdf;
+    _wrapPw = wrapPw;
+    _cursor = cursor;
+    _sealedAccount = account;
+    _sealedLastAccount = lastAccount;
+    _wrapBio = wrapBio;
+    _protectedBio = protectedBio;
+    _records
+      ..clear()
+      ..addEntries(records.map((r) => MapEntry(r.id, r)));
+    return null;
+  }
+
+  void _forgetContents() {
+    _vaultId = null;
+    _kdf = null;
+    _wrapPw = null;
+    _cursor = 0;
+    _sealedAccount = _sealedLastAccount = null;
+    _account = null;
+    _wrapBio = _protectedBio = null;
+    _records.clear();
+    _entries.clear();
+    damaged.clear();
+    serverBehind.clear();
+  }
+
+  Future<String> setAside() async {
+    if (status != VaultStatus.unreadable || problem != VaultProblem.damaged) throw StateError('the vault is readable');
     final file = await _vaultFile;
-    if (!await file.exists()) {
-      status = VaultStatus.missing;
-    } else {
-      final j = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      final format = j['format'];
-      if (format != 1 && format != formatVersion) throw const FormatException('unsupported vault format');
-      _vaultId = j['vault_id'] as String;
-      _kdf = KdfParams.fromJson(j['kdf'] as Map<String, dynamic>);
-      _wrapPw = Sealed.fromJson(j['wrap_pw'] as Map<String, dynamic>);
-      _cursor = j['cursor'] as int? ?? 0;
-      final account = j['account'] as Map<String, dynamic>?;
-      _sealedAccount = account == null ? null : Sealed.fromJson(account);
-      final bio = j['biometric'] as Map<String, dynamic>?;
-      _wrapBio = bio == null ? null : Sealed.fromJson(bio['wrap_bio'] as Map<String, dynamic>);
-      final protected = bio?['protected_key'] as Map<String, dynamic>?;
-      _protectedBio = protected == null ? null : Sealed.fromJson(protected);
-      _records
-        ..clear()
-        ..addEntries(
-          (j['records'] as List).map((r) {
-            final record = StoredRecord.fromJson(r as Map<String, dynamic>, dirtyByDefault: format == 1);
-            return MapEntry(record.id, record);
-          }),
-        );
-      status = VaultStatus.locked;
+    final stamp = _clock().toUtc().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '').substring(0, 14);
+    final kept = await file.rename('${file.path}.damaged-$stamp');
+    await load();
+    return kept.path;
+  }
+
+  Future<void> erase() async {
+    if (status != VaultStatus.locked && status != VaultStatus.unlocked) throw StateError('no vault to erase');
+    _vaultKey?.dispose();
+    _vaultKey = null;
+    _forgetContents();
+    status = VaultStatus.missing;
+    final deletion = _writes.catchError((Object _) {}).then((_) async {
+      final file = await _vaultFile;
+      if (await file.exists()) await file.delete();
+    });
+    _writes = deletion;
+    try {
+      await deletion;
+    } catch (_) {
+      await load();
+      rethrow;
     }
     notifyListeners();
   }
 
-  /// Creates a new, empty vault protected by [password], and unlocks it.
-  Future<void> create(String password) async {
+  Future<void> create(String password, {Iterable<VaultEntry> entries = const []}) async {
     assert(status == VaultStatus.missing);
     final crypto = _crypto ??= await _cryptoFuture;
     final kdf = crypto.newKdfParams();
     final vaultId = VaultCrypto.newId();
     final keys = await crypto.deriveKeys(password, kdf);
     final vaultKey = crypto.newVaultKey();
+    final Sealed wrapPw;
     try {
-      _wrapPw = crypto.wrapVaultKey(keys.keyEncryptionKey, vaultKey, vaultId);
+      wrapPw = crypto.wrapVaultKey(keys.keyEncryptionKey, vaultKey, vaultId);
     } finally {
       keys.dispose();
     }
+    _forgetContents();
     _vaultId = vaultId;
     _kdf = kdf;
-    _records.clear();
-    _entries.clear();
-    _cursor = 0;
-    _sealedAccount = null;
-    _account = null;
+    _wrapPw = wrapPw;
     _vaultKey = vaultKey;
-    await _save();
+    for (final entry in entries) {
+      _records[entry.id] = _sealEntry(entry, 1);
+      _entries[entry.id] = entry;
+    }
+    try {
+      await _save();
+    } catch (_) {
+      _vaultKey = null;
+      vaultKey.dispose();
+      _forgetContents();
+      rethrow;
+    }
     status = VaultStatus.unlocked;
     notifyListeners();
   }
@@ -240,18 +326,87 @@ class Vault extends ChangeNotifier {
   }) async {
     if (status != VaultStatus.missing) throw StateError('adopt over an existing vault');
     _crypto ??= await _cryptoFuture;
+    _forgetContents();
     _vaultId = vaultId;
     _kdf = kdf;
     _wrapPw = wrapPw;
-    _records.clear();
-    _entries.clear();
-    damaged.clear();
-    _cursor = 0;
     _vaultKey = vaultKey;
     _setAccount(account);
     await _save();
     status = VaultStatus.unlocked;
     notifyListeners();
+  }
+
+  Future<({int added, int already})> switchTo({
+    required String vaultId,
+    required KdfParams kdf,
+    required Sealed wrapPw,
+    required SecureKey vaultKey,
+    required SyncAccount account,
+    required Iterable<StoredRecord> records,
+    required int cursor,
+    required bool bringEntries,
+  }) async {
+    final oldKey = _requireUnlocked();
+    final mine = _entries.values.toList();
+    final restore = _snapshotContents();
+
+    _forgetContents();
+    _vaultId = vaultId;
+    _kdf = kdf;
+    _wrapPw = wrapPw;
+    _vaultKey = vaultKey;
+    _cursor = cursor;
+    try {
+      _setAccount(account);
+      for (final record in records) {
+        _records[record.id] = record.copyWith(dirty: false, synced: true);
+      }
+      _openRecords(vaultKey);
+      final merge = mergeEntries(
+        mine: bringEntries ? mine : const [],
+        theirs: _entries.values,
+        taken: _records.keys.toSet(),
+        newId: newId,
+      );
+      for (final entry in merge.add) {
+        _records[entry.id] = _sealEntry(entry, 1);
+        _entries[entry.id] = entry;
+      }
+      await _save();
+      oldKey.dispose();
+      notifyListeners();
+      return (added: merge.add.length, already: merge.already);
+    } catch (_) {
+      restore();
+      _vaultKey = oldKey;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  void Function() _snapshotContents() {
+    final (vaultId, kdf, wrapPw, cursor) = (_vaultId, _kdf, _wrapPw, _cursor);
+    final (sealedAccount, sealedLastAccount, account) = (_sealedAccount, _sealedLastAccount, _account);
+    final (wrapBio, protectedBio) = (_wrapBio, _protectedBio);
+    final (records, entries) = (Map.of(_records), Map.of(_entries));
+    final (damagedIds, behindIds) = (List.of(damaged), Set.of(serverBehind));
+    return () {
+      _forgetContents();
+      _vaultId = vaultId;
+      _kdf = kdf;
+      _wrapPw = wrapPw;
+      _cursor = cursor;
+      _sealedAccount = sealedAccount;
+      _sealedLastAccount = sealedLastAccount;
+      _account = account;
+      _wrapBio = wrapBio;
+      _protectedBio = protectedBio;
+      _records.addAll(records);
+      _entries.addAll(entries);
+      damaged.addAll(damagedIds);
+      serverBehind.addAll(behindIds);
+    };
   }
 
   /// False for a wrong password; nothing else distinguishes it.
@@ -274,35 +429,35 @@ class Vault extends ChangeNotifier {
   /// Decrypts every entry and this device's account with [vaultKey], and
   /// marks the vault unlocked.
   void _openWith(SecureKey vaultKey) {
-    _entries.clear();
-    damaged.clear();
-    for (final record in _records.values) {
-      if (record.deleted || record.sealed == null) continue;
-      final doc = _decrypt(record, vaultKey);
-      try {
-        if (doc == null) throw const FormatException('not decryptable');
-        final entry = _entryOf(record.id, doc);
-        if (entry != null) _entries[record.id] = entry;
-      } on FormatException {
-        damaged.add(record.id);
-      }
-    }
+    _openRecords(vaultKey);
     _account = null;
     if (_sealedAccount != null) {
       try {
         final plain = crypto.decryptLocal(vaultKey, _vaultId!, _sealedAccount!);
         _account = SyncAccount.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
         plain.fillRange(0, plain.length, 0);
-      } on DecryptionFailed {
+      } catch (_) {
         // A changed account section costs this device only its sign-in.
-        _sealedAccount = null;
-      } on FormatException {
         _sealedAccount = null;
       }
     }
     _vaultKey = vaultKey;
     status = VaultStatus.unlocked;
     notifyListeners();
+  }
+
+  void _openRecords(SecureKey vaultKey) {
+    _entries.clear();
+    damaged.clear();
+    for (final record in _records.values) {
+      if (record.deleted || record.sealed == null) continue;
+      final entry = _entryOf(record.id, _decrypt(record, vaultKey));
+      if (entry == null) {
+        damaged.add(record.id);
+      } else {
+        _entries[record.id] = entry;
+      }
+    }
   }
 
   /// Opens the vault after recovery: the vault key came from the recovery
@@ -432,10 +587,13 @@ class Vault extends ChangeNotifier {
   /// Records a connection and keeps the history within [historyLimit].
   Future<void> logConnection(ConnectionLogEntry entry) async {
     await put(entry);
-    final all = history;
-    for (final old in all.skip(historyLimit)) {
-      await delete(old.id);
+    final old = history.skip(historyLimit).toList();
+    if (old.isEmpty) return;
+    for (final e in old) {
+      _markDeleted(e.id);
     }
+    notifyListeners();
+    await _save();
   }
 
   /// The user's preferences; the defaults until something is chosen.
@@ -479,45 +637,73 @@ class Vault extends ChangeNotifier {
 
   List<SnippetEntry> get snippets =>
       _of<SnippetEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  T? entry<T extends VaultEntry>(String? id) => id == null ? null : _entries[id] as T?;
+
+  T? entry<T extends VaultEntry>(String? id) {
+    final found = _entries[id];
+    return found is T ? found : null;
+  }
 
   /// Adds or replaces an entry as a change for the server.
-  Future<void> put(VaultEntry entry) async {
-    final key = _requireUnlocked();
-    final version = _nextVersion(_records[entry.id]);
+  Future<void> put(VaultEntry entry) => putAll([entry]);
+
+  Future<void> putAll(Iterable<VaultEntry> entries) async {
+    _requireUnlocked();
+    for (final entry in entries) {
+      _records[entry.id] = _sealEntry(entry, _nextVersion(_records[entry.id]));
+      _entries[entry.id] = entry;
+    }
+    notifyListeners();
+    await _save();
+  }
+
+  StoredRecord _sealEntry(VaultEntry entry, int version) {
     final plain = Uint8List.fromList(
       utf8.encode(
         jsonEncode({
-          'v': 1,
+          'v': entry is UnknownEntry ? entry.schema : VaultEntry.currentSchema,
           'type': entry.type,
           'modified_at': _clock().toUtc().toIso8601String(),
-          'data': entry.dataJson(),
+          'data': {..._newerFields(entry), ...entry.dataJson()},
         }),
       ),
     );
-    final sealed = crypto.encryptRecord(key, _vaultId!, entry.id, version, plain);
+    final sealed = crypto.encryptRecord(_vaultKey!, _vaultId!, entry.id, version, plain);
     plain.fillRange(0, plain.length, 0);
-    _records[entry.id] = StoredRecord(
+    return StoredRecord(
       id: entry.id,
       version: version,
       sealed: sealed,
       dirty: true,
       synced: _records[entry.id]?.synced ?? false,
     );
-    _entries[entry.id] = entry;
-    notifyListeners();
-    await _save();
+  }
+
+  Map<String, Object?> _newerFields(VaultEntry entry) {
+    final stored = _records[entry.id], shown = _entries[entry.id];
+    if (stored == null || shown == null || shown.type != entry.type) return const {};
+    final data = _decrypt(stored)?['data'];
+    if (data is! Map<String, dynamic>) return const {};
+    final known = shown.dataJson().keys.toSet();
+    return {
+      for (final MapEntry(:key, :value) in data.entries)
+        if (!known.contains(key)) key: value,
+    };
   }
 
   /// Deletes an entry, keeping a tombstone for its record.
   Future<void> delete(String id) async {
     _requireUnlocked();
-    final current = _records[id];
-    if (current == null || current.deleted) return;
-    _records[id] = _tombstone(id, _nextVersion(current));
-    _entries.remove(id);
+    if (!_markDeleted(id)) return;
     notifyListeners();
     await _save();
+  }
+
+  bool _markDeleted(String id) {
+    final current = _records[id];
+    if (current == null || current.deleted) return false;
+    _records[id] = _tombstone(id, _nextVersion(current));
+    _entries.remove(id);
+    return true;
   }
 
   /// A clean record's change is its next version; a dirty one's stays at
@@ -541,27 +727,51 @@ class Vault extends ChangeNotifier {
   /// This device's sync account; known only while unlocked.
   SyncAccount? get account => _account;
 
+  bool get hasAccount => _sealedAccount != null;
+
+  int get waitingChanges => _records.values.where((r) => r.dirty).length;
+
   void _setAccount(SyncAccount? account) {
     _account = account;
-    if (account == null) {
-      _sealedAccount = null;
-      return;
-    }
-    final plain = Uint8List.fromList(utf8.encode(jsonEncode(account.toJson())));
-    _sealedAccount = crypto.encryptLocal(_vaultKey!, _vaultId!, plain);
-    plain.fillRange(0, plain.length, 0);
+    _sealedAccount = account == null ? null : _sealLocal(account.toJson());
   }
 
-  /// Signs this device in to [account], or out with null. Signing out
-  /// forgets the cursor and marks every record as changed, so whatever
-  /// account comes next receives the whole vault.
-  Future<void> setAccount(SyncAccount? account) async {
+  Sealed _sealLocal(Map<String, Object> json) {
+    final plain = Uint8List.fromList(utf8.encode(jsonEncode(json)));
+    final sealed = crypto.encryptLocal(_vaultKey!, _vaultId!, plain);
+    plain.fillRange(0, plain.length, 0);
+    return sealed;
+  }
+
+  static Map<String, Object> _placeOf(SyncAccount account) => {
+    'server': account.server,
+    'email': account.email.trim().toLowerCase(),
+  };
+
+  Map<String, Object?>? _lastAccount() {
+    final account = _account, sealed = _sealedLastAccount;
+    if (account != null) return _placeOf(account);
+    if (sealed == null) return null;
+    try {
+      final plain = crypto.decryptLocal(_vaultKey!, _vaultId!, sealed);
+      return jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setAccount(SyncAccount? account, {bool newAccount = false}) async {
     _requireUnlocked();
+    final last = _lastAccount();
+    final elsewhere = account != null && (newAccount || !mapEquals(last, _placeOf(account)));
+    if (account == null && _account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
+    if (account != null) _sealedLastAccount = null;
     _setAccount(account);
-    if (account == null) {
+    if (account == null || elsewhere) {
       _cursor = 0;
-      for (final id in _records.keys.toList()) {
-        _records[id] = _records[id]!.copyWith(dirty: true);
+      if (elsewhere) serverBehind.clear();
+      for (final MapEntry(key: id, value: record) in _records.entries.toList()) {
+        _records[id] = record.copyWith(dirty: true, synced: elsewhere ? false : null);
       }
     }
     notifyListeners();
@@ -596,6 +806,7 @@ class Vault extends ChangeNotifier {
   /// Applies one page of pulled records and moves the cursor past it.
   Future<void> applyPulled(Iterable<StoredRecord> remote, int cursor) async {
     _requireUnlocked();
+    if (remote.isEmpty && cursor == _cursor) return;
     for (final r in remote) {
       _merge(r);
     }
@@ -702,16 +913,12 @@ class Vault extends ChangeNotifier {
       _entries.remove(remote.id);
       return;
     }
-    try {
-      final entry = _entryOf(remote.id, remoteDoc);
-      if (entry == null) {
-        _entries.remove(remote.id);
-      } else {
-        _entries[remote.id] = entry;
-      }
-    } on FormatException {
+    final entry = _entryOf(remote.id, remoteDoc);
+    if (entry == null) {
       _entries.remove(remote.id);
       damaged.add(remote.id);
+    } else {
+      _entries[remote.id] = entry;
     }
   }
 
@@ -779,10 +986,10 @@ class Vault extends ChangeNotifier {
     }
   }
 
-  static VaultEntry? _entryOf(String id, Map<String, dynamic> doc) {
-    final type = doc['type'], data = doc['data'];
-    if (type is! String || data is! Map<String, dynamic>) throw const FormatException('not a vault entry');
-    return VaultEntry.fromJson(id, type, data);
+  static VaultEntry? _entryOf(String id, Map<String, dynamic>? doc) {
+    final type = doc?['type'], data = doc?['data'], schema = doc?['v'];
+    if (type is! String || data is! Map<String, dynamic>) return null;
+    return VaultEntry.fromJson(id, type, data, schema: schema is int ? schema : VaultEntry.currentSchema);
   }
 
   SecureKey _requireUnlocked() {
@@ -803,6 +1010,7 @@ class Vault extends ChangeNotifier {
       'wrap_pw': _wrapPw!.toJson(),
       'cursor': _cursor,
       if (_sealedAccount != null) 'account': _sealedAccount!.toJson(),
+      if (_sealedLastAccount != null) 'last_account': _sealedLastAccount!.toJson(),
       if (_wrapBio != null) 'biometric': {'wrap_bio': _wrapBio!.toJson(), 'protected_key': ?_protectedBio?.toJson()},
       'records': [for (final r in _records.values) r.toJson()],
     });
@@ -811,7 +1019,7 @@ class Vault extends ChangeNotifier {
     final write = _writes.catchError((Object _) {}).then((_) async {
       final file = await _vaultFile;
       await file.parent.create(recursive: true);
-      final tmp = File('${file.path}.tmp');
+      final tmp = File('${file.path}.$pid.tmp');
       await tmp.writeAsString(snapshot, flush: true);
       await tmp.rename(file.path);
     });
@@ -819,9 +1027,22 @@ class Vault extends ChangeNotifier {
     return write;
   }
 
+  static Future<void> _removeUnfinishedWrites(File file) async {
+    final name = file.uri.pathSegments.last;
+    try {
+      await for (final other in file.parent.list()) {
+        final otherName = other.uri.pathSegments.last;
+        if (other is File && otherName.startsWith('$name.') && otherName.endsWith('.tmp')) await other.delete();
+      }
+    } on FileSystemException {
+      return;
+    }
+  }
+
   @override
   void dispose() {
     lock();
+    _lockFile.release();
     super.dispose();
   }
 }

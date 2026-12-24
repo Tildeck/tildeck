@@ -13,9 +13,21 @@ sealed class VaultEntry {
   String get type;
   Map<String, Object?> dataJson();
 
-  /// Null for a type this version does not know: a record from a newer
-  /// version of the app. It stays in the vault untouched, and is not shown.
-  static VaultEntry? fromJson(String id, String type, Map<String, dynamic> data) => switch (type) {
+  static const currentSchema = 1;
+
+  static VaultEntry fromJson(String id, String type, Map<String, dynamic> data, {int schema = currentSchema}) {
+    if (schema <= currentSchema) {
+      try {
+        final known = _known(id, type, data);
+        if (known != null) return known;
+      } catch (_) {
+        return UnknownEntry(id: id, type: type, data: data);
+      }
+    }
+    return UnknownEntry(id: id, type: type, data: data, schema: schema);
+  }
+
+  static VaultEntry? _known(String id, String type, Map<String, dynamic> data) => switch (type) {
     HostEntry.recordType => HostEntry.fromJson(id, data),
     KeyEntry.recordType => KeyEntry.fromJson(id, data),
     KnownHostEntry.recordType => KnownHostEntry.fromJson(id, data),
@@ -29,6 +41,23 @@ sealed class VaultEntry {
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     _ => null,
   };
+}
+
+class UnknownEntry extends VaultEntry {
+  const UnknownEntry({
+    required super.id,
+    required this.type,
+    required this.data,
+    this.schema = VaultEntry.currentSchema,
+  });
+
+  @override
+  final String type;
+  final Map<String, dynamic> data;
+  final int schema;
+
+  @override
+  Map<String, Object?> dataJson() => data;
 }
 
 enum HostAuth { password, key }
@@ -629,9 +658,9 @@ class PreferencesEntry extends VaultEntry {
     copyOnSelect: d['copy_on_select'] as bool?,
     autoReconnect: d['auto_reconnect'] as bool?,
     highlight: d['highlight'] as bool?,
-    highlightErrors: (d['highlight_errors'] as List?)?.cast<String>(),
-    highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>(),
-    highlightSuccess: (d['highlight_success'] as List?)?.cast<String>(),
+    highlightErrors: (d['highlight_errors'] as List?)?.cast<String>().toList(),
+    highlightWarnings: (d['highlight_warnings'] as List?)?.cast<String>().toList(),
+    highlightSuccess: (d['highlight_success'] as List?)?.cast<String>().toList(),
   );
 }
 

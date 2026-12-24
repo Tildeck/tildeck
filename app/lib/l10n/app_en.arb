@@ -84,9 +84,53 @@
   "pwCommon": "This password is too common. Choose another one.",
   "pwMismatch": "The passwords do not match.",
   "createVaultButton": "Create vault",
+  "welcomeTitle": "Welcome to Tildeck",
+  "welcomeIntro": "Your servers, keys, and commands in one encrypted vault, on this device and wherever you sync it.",
+  "welcomeStart": "Start here",
+  "welcomeStartHelp": "A new vault on this device. You can connect it to sync later.",
+  "welcomeAccount": "I have an account",
+  "welcomeAccountHelp": "Sign in to your Tildeck server, and your vault comes here.",
+  "welcomeRestore": "Restore a backup",
+  "welcomeRestoreHelp": "Open a backup file you saved from Tildeck.",
+  "backAction": "Back",
+  "showPassword": "Show the password",
+  "hidePassword": "Hide the password",
+  "pwWeak": "Easy to guess. A few random words make a better password.",
+  "pwFair": "Good. A longer one is stronger.",
+  "pwStrong": "Strong",
+  "restoreIntro": "The vault is made on this device with everything in the backup, and opens with the same master password.",
+  "restoreChooseFile": "Choose the backup file",
+  "restoreButton": "Restore",
+  "firstStepsTitle": "Your vault is ready",
+  "firstStepsIntro": "A few things to set up now, or any time later.",
+  "firstStepsImport": "Import your hosts",
+  "firstStepsImportHelp": "From an SSH configuration, PuTTY, MobaXterm, or a CSV file.",
+  "firstStepsImportHelpFile": "From an SSH configuration, a MobaXterm export, or a CSV file.",
+  "firstStepsAddHost": "Add your first host",
+  "firstStepsAddHostHelp": "An address, a username, and a password or a key.",
+  "firstStepsDone": "Go to Tildeck",
+  "vaultNotCreated": "The vault could not be saved on this device. Check that there is free space and try again.",
+  "tryAgain": "Try again",
+  "vaultDamagedTitle": "The vault file cannot be read",
+  "vaultDamagedBody": "The file on this device is damaged or does not open. Try again first. If that does not help, keep it aside and start over: then restore a backup, or sign in to your account to get your vault back.",
+  "vaultDamagedStartOver": "Keep the file aside and start over",
+  "vaultSetAside": "The old file is kept at {path}",
+  "@vaultSetAside": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultNewerTitle": "Update Tildeck to open this vault",
+  "vaultNewerBody": "A newer version of Tildeck saved this vault. Nothing in it changed. Install the latest version, then open it again.",
+  "openReleases": "Open the download page",
+  "vaultOpenElsewhereTitle": "Tildeck is already open",
+  "vaultOpenElsewhereBody": "Another copy of Tildeck on this device has the vault open. Close it, then try again.",
   "unlockTitle": "Unlock Tildeck",
   "unlockButton": "Unlock",
   "wrongPassword": "Wrong master password.",
+  "unlockFailed": "The vault did not open because something went wrong on this device. Close other apps and try again.",
   "working": "One moment",
   "lockNow": "Lock",
   "damagedRecords": "Some saved items could not be read and were left untouched.",
@@ -140,10 +184,39 @@
   "errorRateLimited": "Too many attempts. Wait a few minutes and try again.",
   "errorAccountDisabled": "This account is disabled. Contact the server's administrator.",
   "errorDeviceRevoked": "This request was removed from the account. Sign in again to ask once more.",
-  "errorDifferentVault": "This account holds a different vault than the one on this device.",
+  "errorDifferentVault": "This account holds a different vault than the one on this device. Sign in to it from Settings, Account and sync, to choose what happens to this one.",
+  "otherVaultTitle": "This account already has a vault",
+  "otherVaultIntro": "The vault on this device is a different one. Choose what happens to what you saved here. Nothing changes until you choose.",
+  "otherVaultBring": "Add this device's entries to the account",
+  "otherVaultBringHelp": "What you saved here joins the account's vault and reaches your other devices. Identical entries are not added twice, and nothing in the account is replaced.",
+  "otherVaultReplace": "Use only the account's vault",
+  "otherVaultReplaceHelp": "What is saved only on this device is deleted from it.",
+  "otherVaultReplaceTitle": "Delete this device's vault?",
+  "otherVaultReplaceBody": "{hosts, plural, =0{Everything saved in this device's vault is deleted} =1{This device's vault is deleted, with 1 host and everything else in it} other{This device's vault is deleted, with {hosts} hosts and everything else in it}}, and the account's vault takes its place. To keep a copy, cancel and save a backup first, in Settings, Backup.",
+  "@otherVaultReplaceBody": {
+    "placeholders": {
+      "hosts": {
+        "type": "int"
+      }
+    }
+  },
+  "otherVaultReplaceConfirm": "Delete and replace",
+  "otherVaultPassword": "After that, this device opens with the account's master password.",
+  "otherVaultBrought": "{added, plural, =0{Nothing new to add} =1{1 entry added to the account} other{{added} entries added to the account}}, {already, plural, =0{none were there already} =1{1 was there already} other{{already} were there already}}",
+  "@otherVaultBrought": {
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "already": {
+        "type": "int"
+      }
+    }
+  },
+  "otherVaultReplaced": "This device now has the account's vault.",
   "errorSyncFailed": "The server refused the request. Try again later.",
   "recoveryTitle": "Your recovery key",
-  "recoveryIntro": "If you forget your master password, this key is the only way back into your vault. Write it down or print it, and keep it somewhere safe. Tildeck shows it only this once.",
+  "recoveryIntro": "If you forget your master password, this key is the only way back into your vault. Write it down or print it, and keep it somewhere safe. Tildeck shows it only now, and creates your account once you have saved it.",
   "recoverySaved": "I saved my recovery key somewhere safe",
   "continueButton": "Continue",
   "signedInAs": "Signed in as {email}",
@@ -173,6 +246,16 @@
     }
   },
   "notSyncedYet": "Not synced yet",
+  "syncedJustNow": "Synced just now",
+  "syncWaiting": "{count, plural, =1{1 change here waits to be sent.} other{{count} changes here wait to be sent.}}",
+  "@syncWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "problemNotSaved": "This device could not save what arrived. Check that there is free space. Tildeck keeps trying.",
   "problemEmailNotConfirmed": "Confirm your email address to start syncing: open the link sent to {email}.",
   "@problemEmailNotConfirmed": {
     "placeholders": {
@@ -207,6 +290,10 @@
     }
   },
   "removeDeviceBody": "It stops syncing at once. Its vault stays on it, locked with the master password.",
+  "signOutOtherDevices": "Sign out all other devices",
+  "signOutOtherDevicesTitle": "Sign out all other devices?",
+  "signOutOtherDevicesBody": "They stop syncing at once, and need approval to sign in again. Their vaults stay on them, locked with the master password.",
+  "otherDevicesSignedOut": "The other devices were signed out.",
   "signOutOfSync": "Sign out of sync",
   "signOutBody": "This device stops syncing and is removed from the account. The vault stays on this device.",
   "pendingTitle": "Approve this device",
@@ -227,7 +314,6 @@
     }
   },
   "pendingWaiting": "This screen continues by itself once the device is approved.",
-  "haveAccount": "I already have a sync account",
   "signInTitle": "Sign in to sync",
   "signInIntro": "Your vault comes from your server, encrypted, and opens here with your master password.",
   "inviteCodeLabel": "Invitation code",
@@ -242,6 +328,33 @@
   "changePasswordButton": "Change password",
   "passwordChanged": "Master password changed.",
   "forgotPassword": "Forgot your master password?",
+  "forgotLocalIntro": "This vault is not connected to a sync account, so only its master password opens it. There is no way to reset it.",
+  "forgotHaveKey": "I have a recovery key",
+  "forgotHaveKeyHelp": "If this vault was once connected to a sync account.",
+  "eraseVaultTitle": "Erase this device's vault",
+  "eraseVaultHelp": "Delete everything saved in it here, and start over.",
+  "eraseLocalBody": "Every host, password, key, snippet, and setting in this vault is deleted from this device for good. The only way to get them back is a backup file you saved.",
+  "eraseSyncedBody": "The vault is deleted from this device. Your account's copy stays on the server, and signing in again with the master password or the recovery key brings it back.",
+  "eraseUnsynced": "{count, plural, =1{1 change made here has not reached the server and will be lost.} other{{count} changes made here have not reached the server and will be lost.}}",
+  "@eraseUnsynced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eraseDeviceStays": "This device stays in the account's list of devices until you remove it there.",
+  "eraseConfirmWord": "ERASE",
+  "eraseConfirmLabel": "Type {word} to confirm",
+  "@eraseConfirmLabel": {
+    "placeholders": {
+      "word": {
+        "type": "String"
+      }
+    }
+  },
+  "eraseButton": "Erase the vault",
+  "eraseFailed": "The vault file could not be deleted. Close other copies of Tildeck and try again.",
   "recoverTitle": "Recover your vault",
   "recoverIntro": "Set a new master password with the recovery key you saved when you created your sync account. Your other devices will be signed out and sign in again with the new password.",
   "recoveryKeyLabel": "Recovery key",
@@ -864,6 +977,43 @@
   "paletteSection": "Section",
   "paletteAction": "Action",
   "settingsBackup": "Backup",
+  "settingsAbout": "About",
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutDevBuild": "Development build",
+  "aboutTagline": "A free, open source SSH client",
+  "aboutProject": "Project page",
+  "aboutProjectHelp": "Source code, releases, and reporting a problem.",
+  "aboutLicences": "Open source licences",
+  "aboutLicencesHelp": "The work of others that Tildeck is built on.",
+  "updatesTitle": "Updates",
+  "updatesCheck": "Check for updates",
+  "updatesAuto": "Check for updates once a day",
+  "updatesAutoHelp": "Asks GitHub for the latest release, and sends nothing else. On this device only.",
+  "updatesCurrent": "You have the latest version.",
+  "updatesAvailable": "Tildeck {version} is available.",
+  "@updatesAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesFailed": "Could not check for updates. Check the internet connection and try again.",
+  "linkNotOpened": "The page did not open. Its address is {url}",
+  "@linkNotOpened": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "backupIntro": "An encrypted copy of the vault in one file, for keeping or moving without a sync server. It opens only with the master password it was saved under. It holds hosts, keys, identities, snippets, and settings, not this device's sign-in.",
   "backupExport": "Save an encrypted backup",
   "backupExportHelp": "Saved to Downloads on the desktop, and where you choose on a phone.",

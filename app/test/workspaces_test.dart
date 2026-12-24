@@ -25,7 +25,7 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
 void main() {
   test('a workspace keeps its hosts in order', () {
     const w = WorkspaceEntry(id: 'w', name: 'Morning', hostIds: ['b', 'a']);
-    final back = VaultEntry.fromJson('w', w.type, w.dataJson())! as WorkspaceEntry;
+    final back = VaultEntry.fromJson('w', w.type, w.dataJson()) as WorkspaceEntry;
     expect(back.name, 'Morning');
     expect(back.hostIds, ['b', 'a']);
   });
