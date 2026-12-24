@@ -181,10 +181,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Fixed
 
 - Undo in the host and group editors takes back only what was typed there, and no longer what another device changed meanwhile.
-- When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved.
+- When a host, group, or cloud account cannot be saved on this device, such as with a full disk, its editor stays open with the changes and says so, instead of showing them as saved. What is typed after that, also the old value again, is what is saved, and discarding puts everything back.
 - On servers that cannot replace a file in one step, a save or an upload that fails puts the old file back instead of losing it.
 - A file that is replaced by a larger one while it is copied is copied again; one that only grew, such as a log, is still done.
-- An import counts a host as already saved only when the protocol also matches, and with the port and username that it takes from its group.
+- An import counts a host as already saved only when the protocol also matches, and with the port and username that it takes from its group. The CSV export writes that port and username too, so its file is recognised when it is imported again.
 - On Windows, a closed local terminal frees the memory it used.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it, and a startup command does not run any more.
 - A session that drops while the vault is locked reconnects to a server whose key is already trusted; an unknown server waits for the unlock, and a changed key is still refused. The history gets its end times after the unlock.
@@ -202,13 +202,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Moving to a new sync server from more than one device, or signing out and in, never replaces a newer edit with an older one, and a device's old copy does not bring back an entry that was already deleted on that server.
 - An entry deleted while an earlier edit of it is being uploaded stays deleted, also when the vault locks or the connection drops before the server answers.
 - When some of a device's entries cannot be read, joining an account's vault stops with a message that says how to bring the rest, instead of losing them.
-- Leaving the page while a joined vault is being saved no longer signs the device out or leaves the vault unusable.
+- Leaving the page while a joined vault is being saved no longer signs the device out or leaves the vault unusable, and neither does a recovery that could not be saved.
 - Restoring a backup, joining a vault, and undoing a deletion keep the details that a newer version of Tildeck saved.
 - Deleting a group but keeping its hosts keeps the settings and the cloud link of a subgroup whose name is already in use: it gets a number.
-- A sync server that was restored from a backup is noticed at every sign-in, and at an unlock while it is still behind, also when nothing was edited since, and uploading this device's copy keeps the newer edit of each entry.
+- A sync server that was restored from a backup is noticed at every sign-in, and at an unlock while it is still behind what this device last received, also when nothing was edited since, and uploading this device's copy keeps the newer edit of each entry. An entry that another device deleted after the restore can come back with that upload; delete it again then.
 - With the vault locked, a files tab or a transfer that connects again never shows a server whose key changed as a new server.
 - A program in the terminal can no longer keep the vault from locking.
-- Joining an account's vault keeps the details of a group whose name the account already uses, also when only its hosts use it: it is added beside it with a number, with its hosts. A host keeps the key it signs in with, also when the account has another key in its place.
+- Joining an account's vault keeps the details of a group whose name the account already uses, also when only its hosts use it: it is added beside it with a number, with its hosts. So is a group without details whose name has details in the account, so that its hosts go on connecting as before. A host keeps the key it signs in with, also when the account has another key in its place.
 - An SSH configuration to import is never followed to a network share, and its host patterns can no longer freeze the app; a damaged MobaXterm backup or certificate is reported.
 - Detecting a server's system on first connection never replaces an edit made on another device.
 - Connecting the same vault to a new server or a new account sends every entry, without a warning that the server was restored from a backup.
