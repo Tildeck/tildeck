@@ -44,7 +44,18 @@ void main() {
   });
 
   test('programs and scripts from a server are never opened straight away', () {
-    for (final name in ['setup.EXE', 'run.bat', 'x.ps1', 'link.lnk', 'install.sh', 'page.hta']) {
+    for (final name in [
+      'setup.EXE',
+      'run.bat',
+      'x.ps1',
+      'link.lnk',
+      'install.sh',
+      'page.hta',
+      'tool.py',
+      'x.pyz',
+      'a.rdp',
+      'b.docm',
+    ]) {
       expect(isRunnable(name), isTrue, reason: name);
     }
     expect(isRunnable('report.pdf'), isFalse);

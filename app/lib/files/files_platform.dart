@@ -130,7 +130,9 @@ Future<Chosen> localChoice(List<String> paths) async => (
 final _runnable = {
   ...('exe com bat cmd msi msp scr pif cpl lnk url reg hta jar jse js vbs vbe wsf wsh ws ps1 psm1 msc scf inf '
           'gadget application appref-ms sh run desktop command chm hlp iso img vhd vhdx xll search-ms library-ms '
-          'website diagcab settingcontent-ms')
+          'website diagcab settingcontent-ms bash zsh ksh csh fish py pyw pyz pyzw pyc pyo rb rbw pl php tcl lua ahk '
+          'jnlp msix msixbundle appx appxbundle appinstaller mst ps1xml psd1 cdxml theme themepack deskthemepack rdp '
+          'docm dotm xlsm xltm xlam pptm potm ppam ppsm sldm iqy slk wsc sct xbap mde ade accde')
       .split(' '),
 };
 
