@@ -150,6 +150,8 @@ Future<ConnectionTarget?> _targetFor(
     terminalType: asHop ? defaultTerminalType : host.terminalType ?? defaultTerminalType,
     charset: host.charset,
     allowOldAlgorithms: host.allowOldAlgorithms,
+    mosh: !asHop && host.mosh,
+    moshCommand: host.moshCommand,
   );
   if (!saved) {
     rememberUnsaved(

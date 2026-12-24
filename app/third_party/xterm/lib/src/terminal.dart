@@ -65,9 +65,9 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   /// The addresses programs linked their output to (OSC 8), each once. Cells
   /// refer to them by position; 0 is no link.
-  final _links = <String>[''];
+  final List<String> _links;
 
-  final _linkPositions = <String, int>{};
+  final Map<String, int> _linkPositions;
 
   static const _maxLinks = 0xffff;
 
@@ -124,7 +124,9 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     this.onPrivateOSC,
     this.reflowEnabled = true,
     this.wordSeparators,
-  });
+    Terminal? linksOf,
+  })  : _links = linksOf?._links ?? [''],
+        _linkPositions = linksOf?._linkPositions ?? {};
 
   late final _parser = EscapeParser(this);
 
@@ -405,8 +407,6 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     newWidth = max(newWidth, 1);
     newHeight = max(newHeight, 1);
 
-    onResize?.call(newWidth, newHeight, pixelWidth ?? 0, pixelHeight ?? 0);
-
     //we need to resize both buffers so that they are ready when we switch between them
     _altBuffer.resize(_viewWidth, _viewHeight, newWidth, newHeight);
     _mainBuffer.resize(_viewWidth, _viewHeight, newWidth, newHeight);
@@ -420,6 +420,8 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
     _altBuffer.resetVerticalMargins();
     _mainBuffer.resetVerticalMargins();
+
+    onResize?.call(newWidth, newHeight, pixelWidth ?? 0, pixelHeight ?? 0);
   }
 
   @override

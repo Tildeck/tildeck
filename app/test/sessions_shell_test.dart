@@ -246,6 +246,17 @@ void main() {
     expect(terminal.viewWidth, greaterThan(size.$1));
   });
 
+  testWidgets('a full-screen program can end while its terminal is out of sight', (tester) async {
+    final shell = await Shell.start(tester, size: phone);
+    await open(shell, 'alpha');
+    shell.connector.last('alpha.test').send('\x1b[?1049h');
+    await shell.settle();
+    await shell.tap('sessionBack');
+    shell.connector.last('alpha.test').send('\x1b[?1049l');
+    await shell.settle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a split terminal is resized to its pane, and the line under it says so', (tester) async {
     final shell = await Shell.start(tester);
     await open(shell, 'alpha');

@@ -303,6 +303,9 @@ class _SessionsPageState extends State<SessionsPage> {
     final sure = count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
     await _commands.save();
+    await Future.wait([
+      for (final tab in _terminals) tab.session.endMosh(),
+    ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
     return AppExitResponse.exit;
   }
 
@@ -581,7 +584,12 @@ class _SessionsPageState extends State<SessionsPage> {
     return timedMark(DateFormat.Hm().format(DateTime.now()), text, Directionality.of(context));
   }
 
-  Future<ConnectionTarget?> _freshTarget(TerminalSession session) async {
+  Future<ConnectionTarget?> _freshTarget(TerminalTab tab) async {
+    final target = await _savedTarget(tab.session);
+    return tab.withoutMosh ? target?.withoutMosh() : target;
+  }
+
+  Future<ConnectionTarget?> _savedTarget(TerminalSession session) async {
     final host = widget.vault.entry<HostEntry>(session.target.hostId);
     if (host == null) {
       return canSignInAgain(session) ? signInAgain(context, widget.vault, session) : session.target;
@@ -596,8 +604,8 @@ class _SessionsPageState extends State<SessionsPage> {
     switch (tab) {
       case FilesTab():
         tab.reconnect();
-      case TerminalTab(:final session):
-        await _reconnectTo(tab, _freshTarget(session));
+      case TerminalTab():
+        await _reconnectTo(tab, _freshTarget(tab));
     }
   }
 
@@ -613,7 +621,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _duplicate(TerminalTab tab) async {
     final session = tab.session;
-    final target = session.wasConnected ? session.target : await _freshTarget(session);
+    final target = session.wasConnected ? session.target : await _freshTarget(tab);
     if (target != null && mounted) await _open(target, after: _tabs.contains(tab) ? tab : null);
   }
 
@@ -1061,6 +1069,10 @@ class _SessionsPageState extends State<SessionsPage> {
         onReconnect: () => _reconnect(tab),
         onSignInAgain: () => _reconnectTo(tab, signInAgain(context, widget.vault, session)),
         onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
+        onPlainSsh: () {
+          tab.withoutMosh = true;
+          _reconnect(tab);
+        },
         theme: themeById(_prefs.terminalTheme).theme,
         fontSize: _prefs.fontSize ?? defaultFontSize,
         snippets: _snippets,

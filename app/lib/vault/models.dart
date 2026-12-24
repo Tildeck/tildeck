@@ -124,6 +124,8 @@ class HostEntry extends VaultEntry {
     this.createdAt,
     this.allowOldAlgorithms = false,
     this.cloud,
+    this.mosh = false,
+    this.moshCommand,
   });
 
   static const recordType = 'host';
@@ -256,6 +258,9 @@ class HostEntry extends VaultEntry {
     'created_at': ?createdAt?.toUtc().toIso8601String(),
     if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
   });
+  final bool mosh;
+
+  final String? moshCommand;
 
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
@@ -299,6 +304,8 @@ class HostEntry extends VaultEntry {
     'created_at': createdAt?.toUtc().toIso8601String(),
     'allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
+    'mosh': mosh,
+    'mosh_command': moshCommand,
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -334,6 +341,8 @@ class HostEntry extends VaultEntry {
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
     allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
+    mosh: d['mosh'] as bool? ?? false,
+    moshCommand: d['mosh_command'] as String?,
   );
 
   String get label {

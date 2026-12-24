@@ -27,6 +27,8 @@ String logStepText(AppLocalizations t, LogEntry entry) => switch (entry.step) {
   LogStep.refused => t.logRefused,
   LogStep.partlyAccepted => t.logPartlyAccepted,
   LogStep.signedIn => t.logSignedIn,
+  LogStep.moshStarting => t.logMoshStarting,
+  LogStep.moshWaiting => t.logMoshWaiting,
   LogStep.shellOpen => t.logShellOpen,
   LogStep.failed => connectProblemText(t, entry.problem!),
 };

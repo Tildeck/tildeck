@@ -21,6 +21,7 @@ import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import 'connection_log_view.dart';
+import 'mosh_silence.dart';
 import 'paste_dialog.dart';
 import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
@@ -45,6 +46,7 @@ class TerminalPanel extends StatefulWidget {
     this.paneControls,
     this.onSignInAgain,
     this.onEditHost,
+    this.onPlainSsh,
     this.onSnippets,
     this.onHistory,
     this.onAppearance,
@@ -68,6 +70,7 @@ class TerminalPanel extends StatefulWidget {
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
+  final VoidCallback? onPlainSsh;
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
   final VoidCallback? onAppearance;
@@ -276,7 +279,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
 
   void _clear() {
     session.controller.clearSelection();
-    session.terminal.clearAll();
+    session.clear();
     _toEnd();
   }
 
@@ -726,6 +729,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                             ),
                           ),
                         ),
+                      if (widget.showKeyBar)
+                        if (session.silence case final silence?)
+                          Positioned(
+                            top: 8,
+                            left: 12,
+                            child: _SilenceMark(text: lastContactText(t, silence), direction: appDirection),
+                          ),
                       if (_linkUnderPointer case final link?)
                         Positioned(
                           left: 8,
@@ -769,6 +779,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                                 onReconnect: widget.onReconnect,
                                 onSignInAgain: widget.onSignInAgain,
                                 onEditHost: widget.onEditHost,
+                                onPlainSsh: widget.onPlainSsh,
                               ),
                             ),
                           ),
@@ -813,12 +824,48 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     textDirection: appDirection,
                     child: TerminalKeypad(modifiers: session.modifiers, onKey: _press),
                   ),
-                if (!widget.showKeyBar) _StatusLine(session: session),
+                if (!widget.showKeyBar) _StatusLine(session: session, appDirection: appDirection),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _SilenceMark extends StatelessWidget {
+  const _SilenceMark({required this.text, required this.direction});
+
+  final String text;
+  final TextDirection direction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      key: const ValueKey('lastContact'),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          textDirection: direction,
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 16, color: c.danger),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              textDirection: direction,
+              style: TextStyle(color: c.ink, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -927,16 +974,27 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.noCommonAlgorithm => t.errConnNoCommonAlgorithm,
   ConnectProblem.localShellFailed => t.errLocalShell,
   ConnectProblem.serialFailed => t.errSerial,
+  ConnectProblem.moshIndirect => t.errMoshIndirect,
+  ConnectProblem.moshMissing => t.errMoshMissing,
+  ConnectProblem.moshFailed => t.errMoshFailed,
+  ConnectProblem.moshBlocked => t.errMoshBlocked,
 };
 
 class _StatusBanner extends StatefulWidget {
-  const _StatusBanner({required this.session, required this.onReconnect, this.onSignInAgain, this.onEditHost});
+  const _StatusBanner({
+    required this.session,
+    required this.onReconnect,
+    this.onSignInAgain,
+    this.onEditHost,
+    this.onPlainSsh,
+  });
 
   final TerminalSession session;
   final VoidCallback onReconnect;
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
+  final VoidCallback? onPlainSsh;
 
   @override
   State<_StatusBanner> createState() => _StatusBannerState();
@@ -1024,6 +1082,12 @@ class _StatusBannerState extends State<_StatusBanner> {
                   onPressed: widget.onSignInAgain,
                   child: Text(t.signInAnotherWay),
                 ),
+              if (!connecting && widget.onPlainSsh != null && (session.problem?.isMosh ?? false))
+                TextButton(
+                  key: const ValueKey('plainSsh'),
+                  onPressed: widget.onPlainSsh,
+                  child: Text(t.connectWithSsh),
+                ),
               if (reconnectIn != null)
                 TextButton(
                   key: const ValueKey('cancelReconnect'),
@@ -1077,9 +1141,11 @@ class _StatusBannerState extends State<_StatusBanner> {
 /// A thin line under a desktop terminal: whom it is connected to and how,
 /// and its size.
 class _StatusLine extends StatefulWidget {
-  const _StatusLine({required this.session});
+  const _StatusLine({required this.session, required this.appDirection});
 
   final TerminalSession session;
+
+  final TextDirection appDirection;
 
   @override
   State<_StatusLine> createState() => _StatusLineState();
@@ -1137,13 +1203,13 @@ class _StatusLineState extends State<_StatusLine> {
                   target.label,
                   if (!local) ...[
                     switch (target.protocol) {
-                      ConnectionProtocol.ssh => 'SSH',
+                      ConnectionProtocol.ssh => target.mosh ? 'Mosh' : 'SSH',
                       ConnectionProtocol.telnet => 'Telnet',
                       ConnectionProtocol.serial => 'Serial',
                       ConnectionProtocol.local => '',
                     },
-                    target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
-                    if (target.protocol != ConnectionProtocol.serial) target.terminalType,
+                    target.mosh || target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
+                    if (target.protocol != ConnectionProtocol.serial && !target.mosh) target.terminalType,
                   ],
                 ].join('    '),
                 textDirection: TextDirection.ltr,
@@ -1153,6 +1219,15 @@ class _StatusLineState extends State<_StatusLine> {
               ),
             ),
             const SizedBox(width: 12),
+            if (session.silence case final silence?) ...[
+              Text(
+                lastContactText(AppLocalizations.of(context), silence),
+                key: const ValueKey('lastContact'),
+                textDirection: widget.appDirection,
+                style: style.copyWith(color: c.danger, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 12),
+            ],
             Text(
               '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
               textDirection: TextDirection.ltr,

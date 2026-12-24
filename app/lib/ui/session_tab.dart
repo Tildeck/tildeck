@@ -29,6 +29,7 @@ final class TerminalTab extends SessionTab {
   TerminalTab(this.session);
 
   final TerminalSession session;
+  bool withoutMosh = false;
   final focus = FocusNode(debugLabel: 'terminal');
   final area = FocusNode(debugLabel: 'terminalArea', canRequestFocus: false, skipTraversal: true);
 

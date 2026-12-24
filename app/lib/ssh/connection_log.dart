@@ -24,6 +24,8 @@ enum LogStep {
   refused,
   partlyAccepted,
   signedIn,
+  moshStarting,
+  moshWaiting,
   shellOpen,
   failed,
 }

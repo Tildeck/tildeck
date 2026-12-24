@@ -15,5 +15,8 @@ Upstream has not published a release since 2024-02 and has not merged the fixes 
 7. `lib/src/ui/shortcut/shortcuts.dart`, `lib/src/core/input/`: Ctrl+A and Ctrl+V go to the program; copying and pasting are Ctrl+Shift+C, Ctrl+Shift+V, Ctrl+Insert, and Shift+Insert. Alt with letters, digits, and symbols, Ctrl with symbols, and arrows and function keys with modifiers send what xterm sends; arrows follow the cursor key mode.
 8. `lib/src/core/escape/`, `lib/src/terminal.dart`: pasted text has one carriage return for each line ending and cannot contain the end-of-paste sequence; OSC 8 links (`linkAt`); DCS and similar strings are skipped, not printed; a string that never ends is given up after 512 KiB; `clearAll`.
 9. `lib/src/ui/painter.dart`: the underline and bar cursors are drawn where the cursor is; struck-through and hidden text.
+10. `lib/src/terminal.dart`: call `onResize` after the buffers have the new size. Upstream calls it before, so a listener that draws on the terminal draws on lines that are then cut. Covered by `app/test/mosh_transport_test.dart`.
+11. `lib/src/terminal.dart`: a terminal can share the links of another (`linksOf`), so that cells copied from the screen of a Mosh server keep theirs. Covered by `app/test/mosh_transport_test.dart`.
+12. `lib/src/ui/infinite_scroll_view.dart`: the scroll view of the alternate screen adds nothing for screen readers. With it, a full-screen program that ended while a dialog or another tab covered the terminal broke Flutter's semantics tree. Covered by `app/test/sessions_shell_test.dart`.
 
 Patches 3 to 8 are covered by `app/test/emulator_test.dart`, and the parts the app uses by its terminal tests.

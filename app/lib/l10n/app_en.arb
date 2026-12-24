@@ -118,6 +118,8 @@
   "logRefused": "The server refused",
   "logPartlyAccepted": "Accepted, and the server asks for one more step",
   "logSignedIn": "Signed in",
+  "logMoshStarting": "Starting mosh-server",
+  "logMoshWaiting": "Waiting for Mosh to answer",
   "logShellOpen": "The terminal is open",
   "closeSession": "Close",
   "closeSessionsTitle": "{count, plural, =1{Close an open connection?} other{Close {count} open connections?}}",
@@ -158,6 +160,35 @@
   "errConnKeyPassphraseRequired": "This key is protected by a passphrase. Enter it and connect again.",
   "errConnKeyPassphraseWrong": "The key passphrase is wrong.",
   "errConnDisconnected": "The connection closed unexpectedly.",
+  "errMoshIndirect": "Mosh needs a direct connection, and this server is reached through a jump host or a proxy. Connect with SSH instead.",
+  "errMoshMissing": "mosh-server was not found on the server. Install the mosh package there (sudo apt install mosh on Debian and Ubuntu), or put its full path in the host's Mosh command. Until then, connect with SSH.",
+  "errMoshFailed": "mosh-server did not start on the server. Check the Mosh command in the host's settings, or connect with SSH.",
+  "errMoshBlocked": "Sign-in worked, but nothing came back over UDP. Open UDP ports 60000 to 61000 in the server's firewall, or connect with SSH.",
+  "connectWithSsh": "Connect with SSH",
+  "lastContactSeconds": "Last contact {seconds} s ago",
+  "@lastContactSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "lastContactMinutes": "Last contact {minutes} min ago",
+  "@lastContactMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "lastContactHours": "Last contact {hours} h ago",
+  "@lastContactHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "errConnNoCommonAlgorithm": "The server and Tildeck have no encryption method in common. If this is an old device, edit the host and turn on Allow old algorithms.",
   "hostKeyNewTitle": "Trust this server?",
   "hostKeyNewBody": "This is the first connection to {host}. Make sure the fingerprint matches the server's key before you trust it.",
@@ -2367,6 +2398,10 @@
   "baudRateInvalid": "A number such as 9600 or 115200",
   "terminalTypeLabel": "Terminal type",
   "charsetLabel": "Character set",
+  "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
+  "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host or a proxy, so its terminal cannot open with Mosh.",
+  "moshCommandLabel": "Mosh server command",
+  "moshCommandHelp": "Runs on the server to start mosh-server. To choose its UDP ports, add for example:\n-p 60000:60010",
   "commandsTitle": "Commands",
   "searchCommands": "Search commands",
   "commandsThisHost": "This host",

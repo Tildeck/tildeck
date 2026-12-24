@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../mosh/start.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart';
 import '../ssh/ssh_connector.dart';
@@ -19,6 +20,7 @@ import 'group_dialogs.dart';
 import 'host_look.dart';
 import 'identities_page.dart';
 import 'keys_page.dart';
+import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
 import 'tags.dart';
@@ -104,6 +106,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   final _telnetPassword = TextEditingController();
   final _notes = TextEditingController();
   final _env = TextEditingController();
+  final _moshCommand = TextEditingController();
   String? _keyId;
   String? _identityId;
   String? _startupSnippetId;
@@ -120,6 +123,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _protocol = ConnectionProtocol.ssh;
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
+  var _mosh = false;
   DateTime? _createdAt;
 
   List<TextEditingController> get _texts => [
@@ -134,6 +138,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _telnetPassword,
     _notes,
     _env,
+    _moshCommand,
   ];
 
   bool get _telnet => _protocol == ConnectionProtocol.telnet;
@@ -223,6 +228,8 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _protocol = host.protocol;
     _alsoTelnet = host.telnet != null;
     _opensWithTelnet = host.opensWithTelnet;
+    _mosh = host.mosh;
+    _moshCommand.text = host.moshCommand ?? defaultMoshCommand;
     _createdAt = entry == null || widget.host == null ? entry?.createdAt ?? DateTime.now() : entry.createdAt;
   }
 
@@ -293,6 +300,8 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             )
           : null,
       opensWithTelnet: ssh && _alsoTelnet && _opensWithTelnet,
+      mosh: ssh && _mosh,
+      moshCommand: ssh ? moshCommandOf(_moshCommand.text) : null,
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
       tags: _tags,
@@ -615,8 +624,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   String _protocolName(AppLocalizations t) => switch (_protocol) {
     ConnectionProtocol.telnet => 'Telnet',
     ConnectionProtocol.serial => t.serial,
-    _ when _alsoTelnet => 'SSH, Telnet',
-    _ => 'SSH',
+    _ => ['SSH', if (_mosh) 'Mosh', if (_alsoTelnet) 'Telnet'].join(', '),
   };
 
   Widget _protocols(AppLocalizations t) {
@@ -627,7 +635,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       icon: Icons.settings_ethernet_rounded,
       title: t.partProtocol,
       summary: _protocolName(t),
-      open: !_ssh || _alsoTelnet,
+      open: !_ssh || _alsoTelnet || _mosh,
       children: [
         SegmentedButton<ConnectionProtocol>(
           key: const ValueKey('hostProtocol'),
@@ -640,6 +648,13 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           selected: {_protocol},
           onSelectionChanged: (s) => change(() => _choosePort(s.first)),
         ),
+        if (_ssh)
+          MoshFields(
+            enabled: _mosh,
+            onEnabled: (v) => change(() => _mosh = v),
+            command: _moshCommand,
+            indirect: jumpChainOf(vault, draft).isNotEmpty || ProxyChoice.of(vault, draft).proxy != null,
+          ),
         if (_ssh)
           SwitchListTile(
             key: const ValueKey('alsoTelnet'),

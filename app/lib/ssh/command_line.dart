@@ -5,16 +5,18 @@ import 'autocomplete.dart';
 import 'password_prompt.dart';
 
 class CommandLine {
-  CommandLine(this.terminal, this.typed);
+  CommandLine(this.terminal, this.typed, {bool Function()? fullScreen})
+    : _fullScreen = fullScreen ?? (() => terminal.isUsingAltBuffer);
 
   final Terminal terminal;
   final LineTracker typed;
+  final bool Function() _fullScreen;
   String? _prompt;
   bool _typedInFullScreen = false;
 
   void feed(String input) {
     _forgetFullScreenTyping();
-    _typedInFullScreen = terminal.isUsingAltBuffer;
+    _typedInFullScreen = _fullScreen();
     if (typed.line == '') _prompt = _aroundCursor()?.before;
     typed.feed(input);
   }
@@ -26,7 +28,7 @@ class CommandLine {
   }
 
   String? get text {
-    if (terminal.isUsingAltBuffer) return null;
+    if (_fullScreen()) return null;
     _forgetFullScreenTyping();
     return typed.line ?? _onScreen()?.text;
   }
@@ -51,9 +53,9 @@ class CommandLine {
   }
 
   void _forgetFullScreenTyping() {
-    if (!_typedInFullScreen || terminal.isUsingAltBuffer) return;
+    if (!_typedInFullScreen || _fullScreen()) return;
     _typedInFullScreen = false;
-    typed.reset();
+    if (_onScreen() == null) typed.reset();
   }
 
   ({String text, bool cursorAtEnd})? _onScreen() {

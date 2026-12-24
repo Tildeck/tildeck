@@ -7,6 +7,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
+import '../mosh/start.dart' show DirectSocket;
 import 'certificates.dart';
 import 'connection_log.dart';
 import 'host_key_order.dart';
@@ -74,6 +75,8 @@ class ConnectionTarget {
     this.charset = TerminalCharset.utf8,
     this.allowOldAlgorithms = false,
     this.onSignedIn,
+    this.mosh = false,
+    this.moshCommand,
   });
 
   /// A local terminal: [host] and [username] are unused.
@@ -128,6 +131,9 @@ class ConnectionTarget {
 
   final void Function()? onSignedIn;
 
+  final bool mosh;
+  final String? moshCommand;
+
   String get label {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
     if (protocol == ConnectionProtocol.serial) return port == defaultBaudRate ? host : '$host $port';
@@ -137,6 +143,8 @@ class ConnectionTarget {
   }
 
   ConnectionTarget withStartupCommand(String? command) => _copy(login: _login, startupCommand: command);
+
+  ConnectionTarget withoutMosh() => _copy(login: _login, startupCommand: startupCommand, mosh: false);
 
   Iterable<(String, int)> get addresses sync* {
     yield (host, port);
@@ -162,29 +170,35 @@ class ConnectionTarget {
     onSignedIn: onSignedIn,
   );
 
-  ConnectionTarget _copy({required LoginDetails login, required String? startupCommand, ConnectionTarget? jump}) =>
-      ConnectionTarget(
-        host: host,
-        port: port,
-        username: login.username,
-        password: login.password,
-        privateKey: login.privateKey,
-        passphrase: login.passphrase,
-        certificate: login.certificate,
-        startupCommand: startupCommand,
-        environment: environment,
-        hostId: hostId,
-        jump: jump ?? this.jump,
-        agentKeys: agentKeys,
-        proxy: proxy,
-        protocol: protocol,
-        localShell: localShell,
-        localName: localName,
-        terminalType: terminalType,
-        charset: charset,
-        allowOldAlgorithms: allowOldAlgorithms,
-        onSignedIn: login.onSignedIn,
-      );
+  ConnectionTarget _copy({
+    required LoginDetails login,
+    required String? startupCommand,
+    ConnectionTarget? jump,
+    bool? mosh,
+  }) => ConnectionTarget(
+    host: host,
+    port: port,
+    username: login.username,
+    password: login.password,
+    privateKey: login.privateKey,
+    passphrase: login.passphrase,
+    certificate: login.certificate,
+    startupCommand: startupCommand,
+    environment: environment,
+    hostId: hostId,
+    jump: jump ?? this.jump,
+    agentKeys: agentKeys,
+    proxy: proxy,
+    protocol: protocol,
+    localShell: localShell,
+    localName: localName,
+    terminalType: terminalType,
+    charset: charset,
+    allowOldAlgorithms: allowOldAlgorithms,
+    onSignedIn: login.onSignedIn,
+    mosh: mosh ?? this.mosh,
+    moshCommand: moshCommand,
+  );
 }
 
 class LoginDetails {
@@ -222,6 +236,18 @@ enum ConnectProblem {
 
   /// A serial port could not open: missing, or in use.
   serialFailed,
+
+  moshIndirect,
+
+  moshMissing,
+  moshFailed,
+
+  moshBlocked;
+
+  bool get isMosh => switch (this) {
+    moshIndirect || moshMissing || moshFailed || moshBlocked => true,
+    _ => false,
+  };
 }
 
 class ConnectException implements Exception {
@@ -444,7 +470,7 @@ class SshConnector {
           ? await via.forwardLocal(target.host, target.port).timeout(timeout)
           : proxy != null
           ? await connectThroughProxy(proxy, target.host, target.port, timeout: timeout)
-          : await SSHSocket.connect(target.host, target.port, timeout: timeout);
+          : await DirectSocket.connect(target.host, target.port, timeout: timeout);
     } on ProxyException catch (e) {
       throw switch (e.problem) {
         ProxyProblem.unreachable => ConnectException(ConnectProblem.unreachable, e.detail, proxy!.label),
@@ -457,6 +483,8 @@ class SshConnector {
       throw const ConnectException(ConnectProblem.timeout);
     } on SocketException catch (e) {
       throw ConnectException(ConnectProblem.unreachable, e.message);
+    } on OSError catch (e) {
+      throw ConnectException(ConnectProblem.disconnected, e.message);
     } on SSHChannelOpenError catch (e) {
       // The jump host could not reach the target.
       throw ConnectException(ConnectProblem.unreachable, e.description);

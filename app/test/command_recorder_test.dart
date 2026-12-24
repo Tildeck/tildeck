@@ -65,6 +65,30 @@ void main() {
     expect(shell.commands, ['git']);
   });
 
+  test('a recalled command is kept when a program draws over its line at once', () {
+    shell
+      ..press('\x1b[A', answer: 'less notes.txt')
+      ..press('\r', answer: '\x1b[H\x1b[2JThe first line of the notes')
+      ..press('q', answer: '\r\n${Shell.prompt}');
+    expect(shell.commands, ['less notes.txt']);
+  });
+
+  test('a command whose echo comes with its output, on a screen drawn anew, is kept', () {
+    shell.show('\x1b[2J\x1b[24;1H${Shell.prompt}');
+    shell
+      ..type('df -h\r', echo: false)
+      ..show('\x1b[2J\x1b[21;1H${Shell.prompt}df -h\r\n/dev/sda1 40G\r\n\r\n${Shell.prompt}');
+    expect(shell.commands, ['df -h']);
+  });
+
+  test('what is typed after the colon of an editor or a pager is not a command', () {
+    shell
+      ..show('\x1b[2J\x1b[24;1H:')
+      ..type('q!\r')
+      ..show('\r\n${Shell.prompt}');
+    expect(shell.commands, isEmpty);
+  });
+
   test('a long command is read over the rows it wraps on', () {
     shell = Shell(width: 30)..show(Shell.prompt);
     final command = 'rsync -a /srv/data/ backup:/srv/data/ --delete';

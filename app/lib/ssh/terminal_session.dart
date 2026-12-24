@@ -9,6 +9,8 @@ import 'package:xterm/xterm.dart';
 
 import '../activity.dart';
 import '../local/local_shell.dart';
+import '../mosh/session.dart';
+import '../mosh/start.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -37,6 +39,7 @@ class TerminalSession extends ChangeNotifier {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
     _recorder = CommandRecorder(terminal, _ran);
+    commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
     terminal.onTitleChange = _titled;
   }
 
@@ -89,7 +92,7 @@ class TerminalSession extends ChangeNotifier {
 
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
-  late final commandLine = CommandLine(terminal, line);
+  late final CommandLine commandLine;
 
   final modifiers = StickyModifiers();
 
@@ -113,7 +116,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   final commands = <String>[];
-  late final CommandRecorder _recorder;
+  late CommandRecorder _recorder;
 
   void Function(String command)? onCommand;
 
@@ -176,7 +179,7 @@ class TerminalSession extends ChangeNotifier {
   final _clients = <SSHClient>[];
 
   SSHClient? get client => switch (_client) {
-    final client? when !client.isClosed => client,
+    final client? when !client.isClosed && !target.mosh => client,
     _ => null,
   };
 
@@ -189,22 +192,27 @@ class TerminalSession extends ChangeNotifier {
 
   SSHClient? _client;
   _Link? _link;
+  MoshSession? _mosh;
+
+  Duration? get silence => state == SessionState.connected ? _mosh?.silence : null;
 
   /// Where the output is saved, when the user turned logs on.
   SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
 
   /// The session's bytes as text, in the host's charset.
-  Stream<String> _decode(Stream<List<int>> bytes) => switch (target.charset) {
+  Stream<String> _decode(Stream<List<int>> bytes) => switch (_charset) {
     TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
     TerminalCharset.latin1 => bytes.map(latin1.decode),
   };
 
   /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
-  Uint8List _encode(String text) => switch (target.charset) {
+  Uint8List _encode(String text) => switch (_charset) {
     TerminalCharset.utf8 => utf8.encode(text),
     TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
   };
+
+  TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
 
   /// Files and the server's history come over SSH only.
   bool get isSsh => target.protocol == ConnectionProtocol.ssh;
@@ -238,6 +246,7 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
     try {
       final link = await switch (target.protocol) {
+        ConnectionProtocol.ssh when target.mosh => _openMosh(run, connector),
         ConnectionProtocol.ssh => _openSsh(run, connector),
         ConnectionProtocol.telnet => _openTelnet(run, connector),
         ConnectionProtocol.local => Future.sync(_openLocal),
@@ -246,16 +255,16 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return link.close();
       _link = link;
       if (wasConnected) _mark(SessionMark.reconnected);
+      if (_mosh case final mosh?) {
+        _recorder = CommandRecorder(mosh.server, _ran, fullScreen: _inFullScreen);
+        mosh.show();
+        _outputArrived();
+      }
 
       _subscriptions.add(
         _decode(link.output).listen((data) {
           terminal.write(data);
-          log?.add(data);
-          _recorder.written();
-          _outputArrived();
-          if (_shown || unread) return;
-          unread = true;
-          notifyListeners();
+          _wrote(data);
         }),
       );
       terminal.onOutput = (data) {
@@ -281,8 +290,17 @@ class TerminalSession extends ChangeNotifier {
       reconnectAttempt = 0;
       notifyListeners();
       final client = _client;
-      if (autocomplete && client != null) unawaited(_loadHistory(run, client));
-      if (onOsDetected != null && client != null) unawaited(_detectOs(run, client));
+      if (client != null) {
+        final asked = Future.wait([
+          if (autocomplete) _loadHistory(run, client),
+          if (onOsDetected != null) _detectOs(run, client),
+        ]);
+        unawaited(
+          asked.whenComplete(() {
+            if (_mosh != null && run == _run) _closeClients();
+          }),
+        );
+      }
       final command = runOnce ?? target.startupCommand;
       runOnce = null;
       if (command != null && command.trim().isNotEmpty) this.run(command);
@@ -297,12 +315,22 @@ class TerminalSession extends ChangeNotifier {
     } on ConnectException catch (e) {
       if (run != _run) return;
       problemVia = e.via;
+      if (e.problem.isMosh) connectionLog.fail(target.label, e.problem, e.detail);
       _close(e.problem);
     } catch (e) {
       if (run != _run) return;
       if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
       _close(ConnectProblem.disconnected);
     }
+  }
+
+  void _wrote(String data) {
+    log?.add(data);
+    _recorder.written();
+    _outputArrived();
+    if (_shown || unread) return;
+    unread = true;
+    notifyListeners();
   }
 
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
@@ -369,29 +397,68 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<_Link> _openSsh(int run, SshConnector connector) async {
-    final log = connectionLog;
+  Future<SSHClient> _signIn(int run, SshConnector connector) async {
     final client = await connector.connect(
       target,
       promptHostKey: _hostKeyPromptIn(run),
       askLogin: _loginPromptIn(run, connector),
       onClient: (client) => _opened(run, client),
       onBanner: (banner) => _showBanner(run, banner),
-      log: log,
+      log: connectionLog,
     );
     if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
-    _client = client;
+    return _client = client;
+  }
+
+  Future<_Link> _openSsh(int run, SshConnector connector) async {
+    final client = await _signIn(run, connector);
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
       environment: target.environment.isEmpty ? null : target.environment,
     );
-    log.add(target.label, LogStep.shellOpen);
+    connectionLog.add(target.label, LogStep.shellOpen);
     return _Link(
       output: shell.stdout.cast<List<int>>(),
       write: shell.write,
       resize: shell.resizeTerminal,
       done: shell.done,
       close: shell.close,
+    );
+  }
+
+  static const _moshAnswer = Duration(seconds: 10);
+
+  Future<_Link> _openMosh(int run, SshConnector connector) async {
+    if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
+    final log = connectionLog;
+    final client = await _signIn(run, connector);
+    final address = (client.socket as DirectSocket).address;
+    log.add(target.label, LogStep.moshStarting);
+    final MoshServer server;
+    try {
+      server = await startMoshServer(client, command: target.moshCommand, environment: target.environment);
+    } on MoshStartException catch (e) {
+      if (run == _run) terminal.write(bannerText(e.output));
+      throw ConnectException(switch (e.problem) {
+        MoshStartProblem.missing => ConnectProblem.moshMissing,
+        MoshStartProblem.failed => ConnectProblem.moshFailed,
+      });
+    }
+    if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
+    log.add(target.label, LogStep.moshWaiting, 'UDP ${server.port}');
+    final session = _mosh = MoshSession(terminal, address, server, onOutput: _wrote, onSilence: notifyListeners);
+    await Future.any([session.ready, session.done]).timeout(_moshAnswer, onTimeout: () {});
+    if (session.incompatible || !session.answered) {
+      throw ConnectException(session.incompatible ? ConnectProblem.moshFailed : ConnectProblem.moshBlocked);
+    }
+    log.add(target.label, LogStep.shellOpen);
+    session.resize(terminal.viewWidth, terminal.viewHeight);
+    return _Link(
+      output: const Stream.empty(),
+      write: session.write,
+      resize: (width, height, _, _) => session.resize(width, height),
+      done: session.done,
+      close: session.close,
     );
   }
 
@@ -560,13 +627,32 @@ class TerminalSession extends ChangeNotifier {
     programTitle.value = null;
     commandLine.reset();
     _recorder.reset();
+    final mosh = _mosh?..close();
+    _mosh = null;
     if (wasOpen) {
+      mosh?.leaveScreen();
       terminal.write(terminalModesReset);
       if (why != null) _mark(SessionMark.dropped);
     }
+    if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
     _maybeReconnect();
     notifyListeners();
+  }
+
+  bool _inFullScreen() => _mosh?.inFullScreen ?? terminal.isUsingAltBuffer;
+
+  void clear() {
+    final link = _link;
+    if (_mosh == null || link == null) return terminal.clearAll();
+    if (!atPasswordPrompt) link.write(Uint8List.fromList(const [0x0c]));
+  }
+
+  Future<void> endMosh() async {
+    final mosh = _mosh;
+    if (mosh == null) return;
+    disconnect();
+    await mosh.released;
   }
 
   void _closeClients() {
@@ -591,6 +677,7 @@ class TerminalSession extends ChangeNotifier {
     _subscriptions.clear();
     _link?.close();
     _link = null;
+    _mosh?.close();
     _closeClients();
   }
 
