@@ -337,7 +337,10 @@ void main() {
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
       expect(methods(), isNot(contains('askForNotifications')));
       await tester.tap(shell.key('trustHostKey'));
-      await shell.until(() => find.textContaining(':$bindPort,').evaluate().isNotEmpty, 'the forward');
+      await shell.until(
+        () => find.textContaining('Listening on 127.0.0.1:$bindPort').evaluate().isNotEmpty,
+        'the forward',
+      );
       await shell.settle();
       expect(methods().where((method) => method == 'askForNotifications'), hasLength(1));
 
