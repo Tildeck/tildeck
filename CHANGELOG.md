@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Mosh for a host's terminal: it goes on when the network changes, drops, or the device sleeps, says when the server was last heard, and shows typing at once on a slow network. Turned on per host, with the mosh-server command and its UDP ports; when Mosh cannot connect, the reason is explained and plain SSH is offered.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
 - Tildeck's own app icon on Windows and Android.
@@ -87,6 +88,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- The arrow keys work in programs that ask for their own form of them.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
