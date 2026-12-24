@@ -638,6 +638,29 @@ void main() {
       await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
     });
 
+    testWidgets('a file opens in an editor in a terminal on the same server', (tester) async {
+      final vault = await openVault(tester);
+      final ran = <(String, String)>[];
+      final places = ServerPlaces(
+        vault: vault,
+        connect: (_) => throw UnimplementedError(),
+        runInTerminal: (target, command) async => ran.add((target.host, command)),
+      );
+      server.addFile("/home/deploy/it's.conf", 'x');
+      await open(tester, size: deskSize, places: places);
+      await tap(tester, 'rowMenu-notes.txt');
+      expect(byKey('action-editTerminal'), findsNothing, reason: 'no terminal opens on this server');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      browser.terminalTarget = () async => const ConnectionTarget(host: 'db', username: 'ops');
+      await settings.update(settings.value.copyWith(terminalEditor: () => 'nano -l'));
+      await tester.pumpAndSettle();
+      await menu(tester, "rowMenu-it's.conf", 'editTerminal');
+      await tap(tester, 'rowMenu-logs');
+      expect(byKey('action-editTerminal'), findsNothing);
+      expect(ran, [('db', r"nano -l '/home/deploy/it'\''s.conf'")]);
+    });
+
     testWidgets('a folder kept as a favourite is one click away, and belongs to its server', (tester) async {
       final vault = await openVault(tester);
       final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());

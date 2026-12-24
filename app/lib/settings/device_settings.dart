@@ -38,6 +38,7 @@ class DeviceSettings {
     this.downloadFolder,
     this.downloadFolderName,
     this.openWith = const {},
+    this.terminalEditor,
     this.filesSplit = 0.5,
     this.filesOnePane = false,
     this.localShell,
@@ -67,6 +68,7 @@ class DeviceSettings {
   final String? downloadFolderName;
 
   final Map<String, String> openWith;
+  final String? terminalEditor;
 
   final double filesSplit;
   final bool filesOnePane;
@@ -88,6 +90,7 @@ class DeviceSettings {
     String? Function()? downloadFolder,
     String? Function()? downloadFolderName,
     Map<String, String>? openWith,
+    String? Function()? terminalEditor,
     double? filesSplit,
     bool? filesOnePane,
     String? Function()? localShell,
@@ -106,6 +109,7 @@ class DeviceSettings {
     downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
     downloadFolderName: downloadFolderName != null ? downloadFolderName() : this.downloadFolderName,
     openWith: openWith ?? this.openWith,
+    terminalEditor: terminalEditor != null ? terminalEditor() : this.terminalEditor,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
     localShell: localShell != null ? localShell() : this.localShell,
@@ -126,6 +130,7 @@ class DeviceSettings {
     'download_folder': downloadFolder,
     'download_folder_name': downloadFolderName,
     'open_with': openWith,
+    'terminal_editor': terminalEditor,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
     'local_shell': localShell,
@@ -155,6 +160,7 @@ class DeviceSettings {
           for (final MapEntry(:key, :value) in programs.entries)
             if (value is String) key: value,
       },
+      terminalEditor: json['terminal_editor'] is String ? json['terminal_editor'] as String : null,
       filesSplit: switch (json['files_split']) {
         final num share => share.toDouble().clamp(0.2, 0.8),
         _ => 0.5,
@@ -181,6 +187,7 @@ class DeviceSettings {
       other.downloadFolder == downloadFolder &&
       other.downloadFolderName == downloadFolderName &&
       mapEquals(other.openWith, openWith) &&
+      other.terminalEditor == terminalEditor &&
       other.filesSplit == filesSplit &&
       other.filesOnePane == filesOnePane &&
       other.localShell == localShell &&
@@ -201,6 +208,7 @@ class DeviceSettings {
     downloadFolder,
     downloadFolderName,
     Object.hashAllUnordered(openWith.keys),
+    terminalEditor,
     filesSplit,
     filesOnePane,
     localShell,

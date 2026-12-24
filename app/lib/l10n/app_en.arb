@@ -1495,6 +1495,12 @@
     }
   },
   "fillPassword": "Fill saved password",
+  "savedPasswords": "Saved passwords",
+  "passwordOfHost": "This host's password",
+  "noSavedPasswords": "No password is saved for this host. Save one in the host or in an identity.",
+  "typePasswordTitle": "Type the password here?",
+  "typePasswordBody": "Tildeck does not see a password prompt here. The password may show on the screen and stay in the server's command history.",
+  "typePassword": "Type it",
   "fillPasswordOf": "Password of {name}",
   "@fillPasswordOf": {
     "placeholders": {
@@ -1848,6 +1854,7 @@
     }
   },
   "editFile": "Edit",
+  "editInTerminal": "Edit in terminal",
   "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
   "fileErrorNotRegular": "This is a pipe, a socket or a device, not a file. It cannot be opened or copied.",
@@ -2045,6 +2052,8 @@
   "useDefault": "Use the default",
   "programsLabel": "Programs for server files",
   "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "terminalEditorLabel": "Editor in the terminal",
+  "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
   "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
@@ -2659,6 +2668,8 @@
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
+  "backgroundLimited": "Android limits Tildeck in the background",
+  "backgroundLimitedHelp": "Open sessions may drop while the screen is off. Open the app's page here, then Battery, and choose Unrestricted.",
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
@@ -2892,7 +2903,18 @@
     }
   },
   "dropPastePaths": "Drop to type the paths",
-  "dropNeedsSsh": "Files can be dropped on SSH and local terminals.",
+  "terminalTakesNoFiles": "This terminal cannot take files. SSH and local terminals can.",
+  "attachFiles": "Attach files",
+  "uploadedTo": "Uploaded to {path}",
+  "@uploadedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "shareWhichTerminal": "Send to which terminal?",
+  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",
@@ -2918,6 +2940,8 @@
   "formSectionSignIn": "Sign in",
   "formSectionTerminal": "Terminal",
   "backgroundChannel": "Open connections",
+  "waitingChannel": "Sessions waiting for you",
+  "waitingForAnswer": "Waiting for a password or an answer",
   "backgroundConnections": "{count, plural, =1{1 connection is open} other{{count} connections are open}}",
   "@backgroundConnections": {
     "placeholders": {

@@ -108,7 +108,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Type in several terminals at once: on the desktop in the panes of the workspace, each of which can be left out, and on a phone in the terminals you tick. Those that receive it have a red frame, a new terminal never joins by itself, and it ends when the vault locks. Snippets and commands you run go to the same terminals.
 - Run a snippet in all open terminals or in those you choose; its variables are asked for once.
 - Tabs, panes, and the list of sessions also show the title a program sets, and a tab waits for you when a program asks a yes or no question such as [y/N].
-- Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
+- Give files to an SSH terminal without leaving it: drop them on it, paste copied files or a copied picture, or use the attach key of the phone's key bar. They upload over the same connection, into the folder the shell reports or the home folder (a copied picture into a new private folder), a taken name asks, and their quoted paths then wait at the prompt.
+- Share files, pictures, or text from another Android app to an open terminal, also when the vault has to be unlocked first.
+- Drop or paste files on a local terminal: their paths are typed, quoted for PowerShell, the command prompt, or WSL, which gets the path as Linux sees it.
+- A password key in the phone's key bar types a saved password of the host, without Enter; where no password prompt is recognised, it asks first.
+- Edit in terminal, in the menu of a server's file: a terminal on the same server opens it in the server's own editor, or in the one set in Settings, Files.
 - Sessions, files, and forwarding rules reconnect on their own when the connection drops, for as long as it takes, at most every 30 seconds, counted down with a cancel; and at once when the app comes back to the front, the computer wakes, or the network returns. On by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
 - Files: copy files and folders from one server to another saved server, through this device, from an entry's menu.
@@ -171,6 +175,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A right click on a group opens its menu, and Settings, General can make a click select a host and a double click connect to it.
 - Import from WinSCP, KiTTY, and SuperPuTTY sessions, without their saved passwords, which those programs barely protect; and files can be dropped on the import page.
 - An import unlocks a key file that has a passphrase, asked for once on its page, and brings the key and the gateway of MobaXterm sessions and the ForwardAgent of an SSH configuration.
+- On Android, a notification when a session in the background waits for a password, and a tap on the notification of the open connections leads to the only one, or to their list.
+- Settings, Terminal says when Android limits Tildeck in the background, and opens the system page where that is changed.
 
 ### Changed
 
@@ -327,6 +333,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Texts and error messages that were cut or broken inside a word on narrow phones.
 - A key made for a hardware security key says so on import.
 - A server that drops the connection while it opens is always reported as a dropped connection.
+- Connecting or disconnecting a hardware keyboard on Android no longer closes the open sessions.
+- An ssh:// link that arrives while the vault locks is no longer lost.
 - On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 
 ### Security

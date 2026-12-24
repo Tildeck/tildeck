@@ -2,14 +2,19 @@ package com.tildeck.app
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,12 +31,14 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class DocumentsChannel(private val activity: ComponentActivity, messenger: BinaryMessenger) {
     private val resolver = activity.contentResolver
     private val downloads = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) PhoneDownloads(resolver) else null
     private val open = ConcurrentHashMap<Int, Closeable>()
     private val lastId = AtomicInteger()
+    private val received = AtomicReference<Intent?>()
     private var pending: MethodChannel.Result? = null
     private var keepAccess = false
 
@@ -44,13 +51,14 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             answer { tree?.let(::chosenFolder) }
         }
 
+    private val channel = MethodChannel(
+        messenger,
+        "tildeck/documents",
+        StandardMethodCodec.INSTANCE,
+        messenger.makeBackgroundTaskQueue(BinaryMessenger.TaskQueueOptions().setIsSerial(false)),
+    )
+
     init {
-        val channel = MethodChannel(
-            messenger,
-            "tildeck/documents",
-            StandardMethodCodec.INSTANCE,
-            messenger.makeBackgroundTaskQueue(BinaryMessenger.TaskQueueOptions().setIsSerial(false)),
-        )
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickFiles" -> pick(result) { filePicker.launch(arrayOf("*/*")) }
@@ -61,6 +69,11 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
                 else -> guarded(result) { handle(call) }
             }
         }
+    }
+
+    fun receive(shared: Intent) {
+        received.set(shared)
+        channel.invokeMethod("shared", null)
     }
 
     private fun pick(result: MethodChannel.Result, launch: () -> Unit) = activity.runOnUiThread {
@@ -137,8 +150,33 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             }
             "view" -> show(Intent(Intent.ACTION_VIEW).setDataAndType(uri(), typeOf(uri())))
             "share" -> share(uri())
+            "clipboard" -> clipboard()
+            "takeShared" -> received.getAndSet(null)?.let {
+                mapOf("files" to filesIn(it.clipData).map(::given), "text" to it.getStringExtra(Intent.EXTRA_TEXT))
+            }
             else -> throw UnsupportedOperationException(call.method)
         }
+    }
+
+    private fun clipboard(): Map<String, Any?>? {
+        val clip = activity.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
+        val files = filesIn(clip)
+        val hasText = (0 until clip.itemCount).any { !clip.getItemAt(it).text.isNullOrEmpty() }
+        if (files.isEmpty() || hasText) return null
+        val pictures = files.all { resolver.getType(it)?.startsWith("image/") == true }
+        return mapOf("files" to files.map(::given), "pictures" to pictures)
+    }
+
+    private fun filesIn(clip: ClipData?): List<Uri> = (0 until (clip?.itemCount ?: 0))
+        .mapNotNull { clip!!.getItemAt(it).uri }
+        .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+
+    private fun given(uri: Uri): Map<String, Any?> {
+        val found = describe(uri)
+        val name = found?.get("name") as String? ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolver.getType(uri))
+        val fullName = if ('.' in name || extension == null) name else "$name.$extension"
+        return (found ?: mapOf("uri" to uri.toString(), "folder" to false, "renames" to false)) + ("name" to fullName)
     }
 
     private fun inDownloads(uri: Uri): PhoneDownloads? = downloads?.takeIf { uri.authority == MediaStore.AUTHORITY }
@@ -167,8 +205,11 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
     }
 
     private fun describe(document: Uri): Map<String, Any?>? =
+        describe(document, COLUMNS) ?: describe(document, OPENABLE_COLUMNS)
+
+    private fun describe(document: Uri, columns: Array<String>): Map<String, Any?>? =
         try {
-            resolver.query(document, COLUMNS, null, null, null)?.use { row ->
+            resolver.query(document, columns, null, null, null)?.use { row ->
                 if (row.moveToFirst()) row(row, document) else null
             }
         } catch (_: IllegalArgumentException) {
@@ -204,14 +245,17 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
         return path != null && path.size > 1 && path[path.size - 2] == DocumentsContract.getDocumentId(folder)
     }
 
-    private fun row(row: android.database.Cursor, uri: Uri): Map<String, Any?> = mapOf(
-        "uri" to uri.toString(),
-        "name" to (row.getString(1) ?: "file"),
-        "folder" to (row.getString(2) == Document.MIME_TYPE_DIR),
-        "size" to if (row.isNull(3)) null else row.getLong(3),
-        "modified" to if (row.isNull(4)) null else row.getLong(4),
-        "renames" to (row.getInt(5) and Document.FLAG_SUPPORTS_RENAME != 0),
-    )
+    private fun row(row: Cursor, uri: Uri): Map<String, Any?> {
+        fun column(name: String) = row.getColumnIndex(name).takeIf { it >= 0 && !row.isNull(it) }
+        return mapOf(
+            "uri" to uri.toString(),
+            "name" to (column(Document.COLUMN_DISPLAY_NAME)?.let(row::getString) ?: "file"),
+            "folder" to (column(Document.COLUMN_MIME_TYPE)?.let(row::getString) == Document.MIME_TYPE_DIR),
+            "size" to column(Document.COLUMN_SIZE)?.let(row::getLong),
+            "modified" to column(Document.COLUMN_LAST_MODIFIED)?.let(row::getLong),
+            "renames" to ((column(Document.COLUMN_FLAGS)?.let(row::getInt) ?: 0) and Document.FLAG_SUPPORTS_RENAME != 0),
+        )
+    }
 
     private fun create(folder: Uri, name: String, isFolder: Boolean): String {
         val type = if (isFolder) Document.MIME_TYPE_DIR else "application/octet-stream"
@@ -282,5 +326,6 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             Document.COLUMN_LAST_MODIFIED,
             Document.COLUMN_FLAGS,
         )
+        val OPENABLE_COLUMNS = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
     }
 }

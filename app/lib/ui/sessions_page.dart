@@ -10,12 +10,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
-import '../files/files_platform.dart';
+import '../files/document_store.dart';
 import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
 import '../logo.dart';
 import '../platform/background_connections.dart';
+import '../platform/clipboard_files.dart' show clipboardFilesSupported;
 import '../settings/device_settings.dart';
 import '../settings/shortcuts.dart';
 import '../ssh/file_browser.dart';
@@ -39,12 +40,12 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'app_commands.dart';
+import 'attach_files.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
 import 'connect_host.dart';
 import 'connections_page.dart';
 import 'desktop_sidebar.dart';
-import 'drop_files.dart';
 import 'edit_failed_host.dart';
 import 'file_dialogs.dart';
 import 'file_texts.dart' show ltr;
@@ -70,6 +71,7 @@ import 'session_bar.dart';
 import 'session_dialogs.dart';
 import 'session_tab.dart';
 import 'settings_page.dart';
+import 'share_target.dart';
 import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'tab_strip.dart';
@@ -184,12 +186,16 @@ class _SessionsPageState extends State<SessionsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _lifecycle = AppLifecycleListener(onHide: () => _commands.save().ignore(), onExitRequested: _exitRequested);
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _commands.save().ignore(),
+      onExitRequested: _exitRequested,
+      onStateChange: (_) => _reportConnections(),
+    );
     widget.vault.addListener(_vaultChanged);
     widget.settings.addListener(_settingsChanged);
     _forwards.addListener(_forwardsChanged);
     TransferCenter.instance.addListener(_reportConnections);
-    _background.onDisconnectAll = _disconnectAll;
+    _background.listen(onDisconnectAll: _disconnectAll, onOpen: _openFromNotification);
     widget.connector
       ..askLogin = _askLogin
       ..keepAlive = _keepAlive;
@@ -197,6 +203,26 @@ class _SessionsPageState extends State<SessionsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
+    if (!sharingSupported) return;
+    DocumentStore.onShared = _takeShared;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeShared());
+  }
+
+  Future<void> _takeShared() async {
+    await widget.vault.whenUnlocked();
+    if (!mounted) return;
+    final shared = await _attachments.fromAnotherApp();
+    if (shared == null) return;
+    TerminalTab? tab;
+    do {
+      await widget.vault.whenUnlocked();
+      if (!mounted) return;
+      tab = await askShareTarget(context, shared, _terminals);
+    } while (tab == null && !widget.vault.isUnlocked);
+    if (tab == null || !mounted || !_tabs.contains(tab)) return;
+    _leavePages();
+    _select(tab);
+    await _attachments.give(tab.session, shared);
   }
 
   Future<void> _fillFromLink() async {
@@ -212,12 +238,14 @@ class _SessionsPageState extends State<SessionsPage> {
       address: address,
       onConnect: _open,
     );
+    if (mounted && !widget.vault.isUnlocked) widget.openedLink.value ??= address;
   }
 
   @override
   void dispose() {
+    if (sharingSupported) DocumentStore.onShared = null;
     _background
-      ..onDisconnectAll = null
+      ..stopListening()
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
     widget.settings.removeListener(_settingsChanged);
@@ -561,10 +589,36 @@ class _SessionsPageState extends State<SessionsPage> {
             forwards: _forwards.running,
           )
           .ignore();
+      _background.tellWaiting(AppLocalizations.of(context), {
+        for (final tab in _tabs)
+          if (tab.waitsForUser) tab: tab.title,
+      }, inFront: _inFront).ignore();
       if (_forwards.working || open.any((tab) => tab.state == SessionState.connected)) {
         _background.askForNotifications().ignore();
       }
     });
+  }
+
+  static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  void _leavePages() => Navigator.of(
+    context,
+  ).popUntil((route) => route.isFirst || route is PopupRoute || route.popDisposition == RoutePopDisposition.doNotPop);
+
+  void _openFromNotification({required bool waiting}) {
+    final open = _openTabs;
+    final others = _forwards.running + _transferringBesides(open).length;
+    final tab = waiting
+        ? _tabs.where((tab) => tab.waitsForUser).singleOrNull
+        : others == 0
+        ? open.singleOrNull
+        : null;
+    if (widget.vault.isUnlocked) _leavePages();
+    if (tab != null) return _select(tab);
+    if (!isDesktopLayout(context)) _showSection(DeskSection.connections);
   }
 
   void _disconnectAll() {
@@ -924,6 +978,12 @@ class _SessionsPageState extends State<SessionsPage> {
   late final _places = ServerPlaces(
     vault: widget.vault,
     connect: _connectFiles,
+    targetOf: (host) => _targetOf(
+      widget.vault.entry<HostEntry>(host.id) ?? host,
+      protocol: ConnectionProtocol.ssh,
+      startup: StartupSnippet.none,
+    ),
+    runInTerminal: (target, command) => _open(target, runOnce: command, after: _current),
     autoReconnect: _reconnectsFiles,
     open: () => [
       for (final session in {
@@ -1014,8 +1074,10 @@ class _SessionsPageState extends State<SessionsPage> {
       _keptOnItsServer(({required asks}) async => session.target, opened: opened),
       shared: () => _sftpOf(session, opened),
       autoReconnect: _reconnectsFiles,
-    );
+    )..terminalTarget = () async => _onTheServerOf(opened, session.target);
   }
+
+  late final _attachments = Attachments(this, filesOf: _browserOf);
 
   FilesTab _filesOf(TerminalSession session) {
     final opened = session.target;
@@ -1122,32 +1184,6 @@ class _SessionsPageState extends State<SessionsPage> {
     }
     final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
     if (panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
-  }
-
-  Future<void> _dropped(TerminalSession session, List<String> paths) async {
-    if (paths.isEmpty || session.state != SessionState.connected) return;
-    if (session.target.protocol == ConnectionProtocol.local) {
-      session.paste(droppedPathsInput(paths));
-      return;
-    }
-    if (!session.isSsh) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).dropNeedsSsh)));
-      return;
-    }
-    final tab = _filesOf(session);
-    await tab.browser.start();
-    if (!mounted) return tab.dispose();
-    _add(tab);
-    final folder = tab.browser.path;
-    if (folder == null) return;
-    final dropped = await localChoice(paths);
-    TransferCenter.instance.copy(
-      dropped.entries,
-      from: dropped.store,
-      to: tab.browser.store,
-      folder: folder,
-      toLabel: tab.address,
-    );
   }
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
@@ -1655,7 +1691,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _terminalPanel(TerminalTab tab) {
     final session = tab.session;
-    final panel = Focus(
+    final terminal = Focus(
       focusNode: tab.area,
       canRequestFocus: false,
       skipTraversal: true,
@@ -1683,7 +1719,14 @@ class _SessionsPageState extends State<SessionsPage> {
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
         onAppearance: () => _showAppearance(session),
+        onAttach: session.isSsh ? () => _attachments.choose(session) : null,
+        onPasteFiles: clipboardFilesSupported ? () => _attachments.paste(session) : null,
       ),
+    );
+    final panel = ConflictAsker(
+      center: TransferCenter.instance,
+      about: (transfer) => _attachments.belongsTo(session, transfer),
+      child: terminal,
     );
     if (!_dropSupported) return panel;
     final t = AppLocalizations.of(context);
@@ -1694,7 +1737,9 @@ class _SessionsPageState extends State<SessionsPage> {
       onDragExited: (_) => setState(() => _dragOver = null),
       onDragDone: (detail) {
         setState(() => _dragOver = null);
-        _dropped(session, [for (final file in detail.files) file.path]);
+        _select(tab);
+        tab.focus.requestFocus();
+        _attachments.drop(session, [for (final file in detail.files) file.path]);
       },
       child: Stack(
         children: [

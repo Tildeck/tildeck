@@ -361,6 +361,23 @@ void main() {
     expect({server.textOf('/home/deploy/photo.jpg'), server.textOf('/home/deploy/photo (2).jpg')}, {'first', 'second'});
   });
 
+  test('copied and shared files upload, two of one name too', () async {
+    phone
+      ..add('one', 'photo.jpg', text: 'first')
+      ..add('two', 'photo.jpg', text: 'second');
+    final (:files, :pictures) = (await DocumentStore.clipboard())!;
+    expect(pictures, isTrue);
+    final shared = (await DocumentStore.takeShared())!;
+    expect(shared.text, 'a caption');
+    for (final (:store, :entries) in [files, shared.files]) {
+      final texts = [
+        for (final entry in entries)
+          String.fromCharCodes(await store.read(entry.path).expand((bytes) => bytes).toList()),
+      ];
+      expect(texts, ['first', 'second']);
+    }
+  });
+
   test('a folder the app may no longer use says so', () async {
     phone.lost = true;
     final transfer = await download('/home/deploy/big.bin');

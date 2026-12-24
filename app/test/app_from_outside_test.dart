@@ -1,0 +1,176 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/document_store.dart';
+import 'package:tildeck/platform/background_connections.dart';
+
+import 'golden_test.dart' show loadFonts;
+import 'shell_harness.dart';
+
+const _documents = MethodChannel('tildeck/documents');
+const _background = MethodChannel('tildeck/background');
+
+void main() {
+  setUpAll(loadFonts);
+
+  Future<void> receive(Shell shell, MethodChannel channel, MethodCall call) async {
+    await shell.tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(call),
+      (_) {},
+    );
+    await shell.settle();
+  }
+
+  Future<void> open(Shell shell, String host) async {
+    await shell.tap('placeHosts');
+    await shell.tap('host-$host');
+  }
+
+  group('text shared from another app', () {
+    Map<String, Object?>? waiting;
+
+    setUp(() {
+      sharingSupported = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_documents, (
+        call,
+      ) async {
+        if (call.method != 'takeShared') return null;
+        final shared = waiting;
+        waiting = null;
+        return shared;
+      });
+    });
+    tearDown(() {
+      sharingSupported = Platform.isAndroid;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_documents, null);
+    });
+
+    Future<void> share(Shell shell, String text) {
+      waiting = {'files': const <Object?>[], 'text': text};
+      return receive(shell, _documents, const MethodCall('shared'));
+    }
+
+    testWidgets('goes to the terminal that is chosen, without Enter', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.back();
+      await open(shell, 'beta');
+      await share(shell, 'uptime');
+      expect(find.text('Send to which terminal?'), findsOneWidget);
+      expect(find.text('uptime'), findsOneWidget);
+      await shell.tap('shareTo-0');
+      expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
+      expect(shell.connector.last('beta.test').typed, isNot(contains('uptime')));
+    });
+
+    testWidgets('waits for the unlock, and is asked about again when the vault locked meanwhile', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.lock();
+      await share(shell, 'uptime');
+      expect(shell.shows('sharedWhat'), isFalse);
+      await shell.unlock();
+      expect(shell.shows('sharedWhat'), isTrue);
+      await shell.lock();
+      expect(shell.shows('sharedWhat'), isFalse);
+      await shell.unlock();
+      await shell.tap('shareTo-0');
+      expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
+    });
+
+    testWidgets('that can no longer be read says so', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _documents,
+        (_) => throw PlatformException(code: 'missing'),
+      );
+      await receive(shell, _documents, const MethodCall('shared'));
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('says what to do when no terminal is open', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await share(shell, 'uptime');
+      expect(find.textContaining('No open terminal can take this.'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a link that arrives as the vault locks is kept for the unlock', (tester) async {
+    final shell = await Shell.start(tester, size: const Size(360, 740));
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/navigation',
+      const JSONMethodCodec().encodeMethodCall(
+        const MethodCall('pushRouteInformation', {'location': 'telnet://new.test:2323'}),
+      ),
+      (_) {},
+    );
+    await shell.settle();
+    expect(shell.shows('host'), isTrue);
+    await shell.lock();
+    await shell.settle(30);
+    expect(shell.shows('host'), isFalse);
+    await shell.unlock();
+    expect(shell.shows('host'), isTrue);
+  });
+
+  group('the notification', () {
+    late List<MethodCall> calls;
+
+    setUp(() {
+      calls = [];
+      backgroundConnectionsSupported = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_background, (
+        call,
+      ) async {
+        calls.add(call);
+        return true;
+      });
+    });
+    tearDown(() {
+      backgroundConnectionsSupported = Platform.isAndroid;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_background, null);
+    });
+
+    testWidgets('opens the only session, and the connections when there are several', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.back();
+      expect(shell.shows('placeConnections'), isTrue);
+      await receive(shell, _background, const MethodCall('open', 'open'));
+      expect(shell.shows('placeConnections'), isFalse, reason: 'the session fills the screen');
+      await shell.back();
+      await open(shell, 'beta');
+      await receive(shell, _background, const MethodCall('open', 'open'));
+      expect(shell.shows('connection-0'), isTrue);
+      expect(shell.shows('connection-1'), isTrue);
+    });
+
+    testWidgets('of a session that waits for a password is raised in the background, and opens it', (tester) async {
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.back();
+      await open(shell, 'beta');
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await shell.settle();
+      expect([for (final call in calls) call.method], isNot(contains('waiting')));
+      shell.connector.last('alpha.test').send('Password: ');
+      await shell.settle();
+      expect(calls.last.method, 'waiting');
+      expect(calls.last.arguments, containsPair('text', 'alpha'));
+      for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await receive(shell, _background, const MethodCall('open', 'waiting'));
+      expect(calls.last.method, 'stopWaiting');
+      shell.tester.testTextInput.enterText('x');
+      await shell.settle();
+      expect(shell.connector.last('alpha.test').typed, contains('x'));
+    });
+  });
+}

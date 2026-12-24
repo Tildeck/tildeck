@@ -11,6 +11,7 @@ import '../files/folder_browser.dart';
 import '../files/line_ends.dart';
 import '../files/opened_copy.dart';
 import '../files/sftp_store.dart';
+import 'ssh_connector.dart' show ConnectionTarget;
 
 export '../files/entry.dart';
 export '../files/folder_browser.dart';
@@ -61,6 +62,8 @@ class FileBrowser extends FolderBrowser {
 
   @override
   final SftpStore store;
+
+  Future<ConnectionTarget?> Function()? terminalTarget;
 
   bool dropped = false;
 

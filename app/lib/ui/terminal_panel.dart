@@ -24,6 +24,7 @@ import '../theme.dart';
 import '../vault/models.dart';
 import 'connection_log_view.dart';
 import 'mosh_silence.dart';
+import 'password_picker.dart';
 import 'paste_dialog.dart';
 import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
@@ -56,6 +57,8 @@ class TerminalPanel extends StatefulWidget {
     this.onSnippets,
     this.onHistory,
     this.onAppearance,
+    this.onAttach,
+    this.onPasteFiles,
     this.openLink = openLinkOutside,
   }) : theme = theme ?? terminalThemes.first.theme,
        showStatusLine = showStatusLine ?? !showKeyBar;
@@ -84,6 +87,8 @@ class TerminalPanel extends StatefulWidget {
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
   final VoidCallback? onAppearance;
+  final VoidCallback? onAttach;
+  final Future<bool> Function()? onPasteFiles;
   final OpenLink openLink;
 
   @override
@@ -269,17 +274,23 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   Future<void> _paste() async {
+    if (widget.onPasteFiles case final pasteFiles? when session.state == SessionState.connected) {
+      if (await pasteFiles()) return _pasted();
+    }
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
     if (text == null || text.isEmpty || !mounted || session.state != SessionState.connected) return;
-    if (_touchedAt != null) {
-      session.controller.clearSelection();
-      setState(() => _touchedAt = null);
-    }
+    _pasted();
     final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
     session.paste(text);
     _toEnd();
+  }
+
+  void _pasted() {
+    if (!mounted || _touchedAt == null) return;
+    session.controller.clearSelection();
+    setState(() => _touchedAt = null);
   }
 
   void _toEnd() {
@@ -342,6 +353,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (widget.onHistory != null) KeyAction.history,
     if (widget.onAppearance != null) KeyAction.appearance,
     KeyAction.paste,
+    if (widget.onAttach != null) KeyAction.attach,
+    KeyAction.password,
     KeyAction.clear,
   };
 
@@ -355,6 +368,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         return widget.onAppearance?.call();
       case KeyAction.paste:
         _paste();
+        return;
+      case KeyAction.attach:
+        return widget.onAttach?.call();
+      case KeyAction.password:
+        choosePassword(context, session, widget.identities);
         return;
       case KeyAction.clear:
         return _clear();

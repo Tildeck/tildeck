@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/settings/shortcuts.dart';
@@ -176,6 +178,72 @@ void main() {
     await tester.runAsync(draft.save);
     expect((vault.preferences.fontSize, vault.preferences.scrollback), (20, 5000));
     draft.dispose();
+  });
+
+  testWidgets('the editor in the terminal is a text that is saved or put back with the page', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.files)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('terminalEditor'), 'nano -w ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('discardSettings'));
+    await tester.pumpAndSettle();
+    expect(find.text('nano -w '), findsNothing);
+    await tester.enterText(byKey('terminalEditor'), 'nano -w ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(store.value.terminalEditor, 'nano -w');
+    expect(DeviceSettings.fromJson(store.value.toJson()).terminalEditor, 'nano -w');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('terminalEditor'), ' ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(store.value.terminalEditor, isNull);
+  });
+
+  testWidgets('a phone that limits the app in the background says so, until it no longer does', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    backgroundConnectionsSupported = true;
+    addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+    var limited = true;
+    final asked = <String>[];
+    const channel = MethodChannel('tildeck/background');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      asked.add(call.method);
+      return call.method == 'limitedInBackground' ? limited : null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final row = find.byKey(const ValueKey('backgroundLimits'));
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    expect(asked.last, 'openAppSettings');
+    limited = false;
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
   });
 
   testWidgets('settings are saved together with one bar, or put back', (tester) async {

@@ -22,6 +22,7 @@ import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'about_settings.dart';
 import 'account_page.dart';
+import 'background_limits_row.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'choice_card.dart';
@@ -966,6 +967,7 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autoReconnectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        const BackgroundLimitsRow(),
         _Label(t.keepAliveLabel, t.keepAliveHelp),
         Wrap(
           spacing: 8,

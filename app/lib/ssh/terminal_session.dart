@@ -49,7 +49,7 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
-        other._pasteHere(text);
+        other.pasteHere(text);
       }
     };
   }
@@ -422,11 +422,12 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
-    await vault?.whenUnlocked();
     if (run != _run || state != SessionState.connecting) return declined;
     _asking = _askedUser = true;
     notifyListeners();
     try {
+      await vault?.whenUnlocked();
+      if (run != _run || state != SessionState.connecting) return declined;
       final answer = await ask();
       return run == _run ? answer : declined;
     } finally {
@@ -672,9 +673,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput(input));
   }
 
-  void _pasteHere(String text) {
+  void pasteHere(String text) {
     if (state == SessionState.connected) _keyboard.pasteHere(text);
   }
+
+  bool get takesPaste =>
+      state == SessionState.connected && !atPasswordPrompt && (!_inFullScreen() || terminal.bracketedPasteMode);
 
   bool get runsPastedLines =>
       !terminal.bracketedPasteMode ||
@@ -704,6 +708,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput('$username\r'));
     _atLoginPrompt = false;
     notifyListeners();
+  }
+
+  void typePassword(String password) {
+    if (state != SessionState.connected) return;
+    _keyboard.fromApp(() => terminal.textInput(password));
+    _recorder.skipLine();
   }
 
   /// Runs a snippet: each line is sent as typed and followed by Enter.

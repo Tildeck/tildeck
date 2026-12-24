@@ -38,6 +38,8 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "tildeck/link",
           &flutter::StandardMethodCodec::GetInstance());
+  clipboard_channel_ = std::make_unique<ClipboardChannel>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -55,6 +57,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   link_channel_ = nullptr;
   biometric_channel_ = nullptr;
+  clipboard_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

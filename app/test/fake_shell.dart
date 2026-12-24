@@ -17,9 +17,21 @@ import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
+class SshLikeSession extends TerminalSession {
+  SshLikeSession(super.target, {super.openSerial});
+
+  String? folder;
+
+  @override
+  bool get isSsh => true;
+
+  @override
+  String? get reportedFolder => folder;
+}
+
 class FakeShell {
-  FakeShell({String? password, String username = 'ops', this.prompt = r'ops@web:~$ '}) {
-    session = TerminalSession(
+  FakeShell({String? password, String username = 'ops', this.prompt = r'ops@web:~$ ', bool ssh = false}) {
+    session = (ssh ? SshLikeSession.new : TerminalSession.new)(
       ConnectionTarget(
         host: 'COM3',
         port: 9600,

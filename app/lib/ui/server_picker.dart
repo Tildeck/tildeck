@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/shared_connection.dart';
+import '../ssh/ssh_connector.dart' show ConnectionTarget;
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
@@ -52,17 +53,32 @@ FileBrowser filesOver(
 typedef OpenServer = ({String label, FileBrowser Function() files});
 
 class ServerPlaces {
-  const ServerPlaces({required this.vault, required this.connect, this.autoReconnect, this.open = _none});
+  const ServerPlaces({
+    required this.vault,
+    required this.connect,
+    this.autoReconnect,
+    this.open = _none,
+    this.targetOf,
+    this.runInTerminal,
+  });
 
   final Vault vault;
   final OpenConnection Function(HostEntry host) connect;
   final bool Function()? autoReconnect;
   final List<OpenServer> Function() open;
+  final Future<ConnectionTarget?> Function(HostEntry host)? targetOf;
+  final void Function(ConnectionTarget target, String command)? runInTerminal;
 
   static List<OpenServer> _none() => const [];
 
-  ({FileBrowser browser, String title}) filesOf(HostEntry host) =>
-      (browser: filesOver(connect(host), autoReconnect: autoReconnect), title: addressOf(host));
+  ({FileBrowser browser, String title}) filesOf(HostEntry host) => (
+    browser: filesOver(connect(host), autoReconnect: autoReconnect)
+      ..terminalTarget = switch (targetOf) {
+        final targetOf? => () => targetOf(host),
+        null => null,
+      },
+    title: addressOf(host),
+  );
 
   String addressOf(HostEntry host) => withInheritedAddress(vault, host).label;
 
