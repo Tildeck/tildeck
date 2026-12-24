@@ -74,6 +74,7 @@ flutter:
     # Shown with the other licences (lib/ui/about_settings.dart).
     - assets/fonts/OFL.txt
     - assets/fonts/jetbrains-mono/OFL.txt
+    - assets/fonts/nerd-symbols/LICENSE.txt
     # This build's version (lib/updates.dart).
     - pubspec.yaml
   fonts:
@@ -98,3 +99,9 @@ flutter:
           weight: 400
         - asset: assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf
           weight: 700
+    # Symbols Nerd Font Mono, MIT and the licenses of its icon sets
+    # (assets/fonts/nerd-symbols/LICENSE.txt): the icons that prompts such
+    # as Powerlevel10k and Starship draw, for every terminal font.
+    - family: SymbolsNerdFontMono
+      fonts:
+        - asset: assets/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf

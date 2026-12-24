@@ -96,6 +96,13 @@ void main() {
   });
 
   test('every scheme has a unique id, and an unknown id falls back to the default', () {
+    expect(
+      terminalThemes.map((t) => t.name),
+      containsAll(['Tokyo Night', 'Catppuccin Mocha', 'Kanagawa', 'Flexoki Dark']),
+    );
+    for (final named in terminalThemes) {
+      expect(named.light, named.theme.background.computeLuminance() > 0.5, reason: named.name);
+    }
     final ids = terminalThemes.map((t) => t.id).toSet();
     expect(ids, hasLength(terminalThemes.length));
     expect(themeById('no-such-theme').id, terminalThemes.first.id);

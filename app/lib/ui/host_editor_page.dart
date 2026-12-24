@@ -55,24 +55,22 @@ void _keepUntilClosed(Vault vault, _UnfinishedHost unfinished) {
   vault.beforeClosing.add(forget);
 }
 
-Future<void> showHostEditor(BuildContext context, Vault vault, HostEntry host) {
+Future<void> showHostEditor(BuildContext context, Vault vault, HostEntry host) =>
+    _showEditor(context, ({onDone}) => HostEditorPage(vault: vault, host: host, onDone: onDone));
+
+Future<void> showNewHostEditor(BuildContext context, Vault vault, {HostEntry? template}) =>
+    _showEditor(context, ({onDone}) => HostEditorPage(vault: vault, template: template, onDone: onDone));
+
+Future<void> _showEditor(BuildContext context, Widget Function({VoidCallback? onDone}) page) {
   if (!isDesktopLayout(context)) {
-    return Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => HostEditorPage(vault: vault, host: host),
-      ),
-    );
+    return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page()));
   }
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) => Dialog(
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 520,
-        height: 720,
-        child: HostEditorPage(vault: vault, host: host, onDone: () => Navigator.pop(context)),
-      ),
+      child: SizedBox(width: 520, height: 720, child: page(onDone: () => Navigator.pop(context))),
     ),
   );
 }
@@ -120,6 +118,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _charset = TerminalCharset.utf8;
   HostOs? _os;
   HostTint? _tint;
+  String? _terminalTheme;
   var _protocol = ConnectionProtocol.ssh;
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
@@ -187,6 +186,11 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     }
     _addressFocus.addListener(_spreadPastedAddress);
     if (prefilled != null) WidgetsBinding.instance.addPostFrameCallback((_) => draftChanged());
+    if (widget.host == null && _host.text.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _addressFocus.requestFocus();
+      });
+    }
   }
 
   @override
@@ -225,6 +229,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _charset = host.charset;
     _os = host.os;
     _tint = host.tint;
+    _terminalTheme = host.terminalTheme;
     _protocol = host.protocol;
     _alsoTelnet = host.telnet != null;
     _opensWithTelnet = host.opensWithTelnet;
@@ -319,6 +324,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       charset: _charset,
       os: _os,
       tint: _tint,
+      terminalTheme: _terminalTheme,
       createdAt: _createdAt,
     );
   }
@@ -426,7 +432,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           key: const ValueKey('host'),
           controller: _host,
           focusNode: _addressFocus,
-          autofocus: widget.host == null && widget.template == null,
           textDirection: TextDirection.ltr,
           keyboardType: TextInputType.url,
           autocorrect: false,
@@ -449,7 +454,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                     },
                   ),
                 )
-              : InputDecoration(labelText: t.addressLabel, hintText: t.hostHint),
+              : InputDecoration(labelText: t.addressLabel, hintText: t.hostHint, hintTextDirection: TextDirection.ltr),
         ),
       ),
       const SizedBox(width: 12),
@@ -785,6 +790,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
         if (!_serial) _terminalType ?? defaultTerminalType,
       ].join(' · '),
       children: [
+        TerminalThemeField(
+          value: _terminalTheme,
+          inherited: GroupSettings.of(vault, _group.text).terminalTheme,
+          onChanged: (v) => change(() => _terminalTheme = v),
+        ),
+        const SizedBox(height: 14),
         if (_ssh) ...[
           ChoiceField(
             fieldKey: const ValueKey('startupSnippet'),

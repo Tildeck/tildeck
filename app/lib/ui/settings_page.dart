@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_log.dart';
+import '../terminal/key_bar_layout.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -21,6 +22,7 @@ import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'choice_card.dart';
+import 'choice_field.dart';
 import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
@@ -480,22 +482,17 @@ class _GeneralSettings extends StatelessWidget {
           key: const ValueKey('themeChoice'),
           showSelectedIcon: false,
           segments: [
-            ButtonSegment(value: ThemeMode.system, label: Text(t.themeSystem), icon: const Icon(Icons.contrast)),
-            ButtonSegment(
-              value: ThemeMode.light,
-              label: Text(t.themeLight),
-              icon: const Icon(Icons.light_mode_outlined),
-            ),
-            ButtonSegment(value: ThemeMode.dark, label: Text(t.themeDark), icon: const Icon(Icons.dark_mode_outlined)),
+            ButtonSegment(value: ThemeMode.system, label: Text(t.themeSystem)),
+            ButtonSegment(value: ThemeMode.light, label: Text(t.themeLight)),
+            ButtonSegment(value: ThemeMode.dark, label: Text(t.themeDark)),
           ],
           selected: {device.themeMode},
           onSelectionChanged: (v) => draft.setDevice(device.copyWith(themeMode: v.single)),
         ),
         _Label(t.settingsLook, t.thisDeviceOnly),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
+        PairedCards(
+          width: 176,
+          children: (width) => [
             for (final (palette, name) in [
               (ThemePalette.tildeck, t.paletteTildeck),
               (ThemePalette.midnight, t.paletteMidnight),
@@ -503,6 +500,7 @@ class _GeneralSettings extends StatelessWidget {
             ])
               _PaletteChoice(
                 palette: palette,
+                width: width,
                 name: name,
                 selected: device.palette == palette,
                 onTap: () => draft.setDevice(device.copyWith(palette: palette)),
@@ -516,9 +514,16 @@ class _GeneralSettings extends StatelessWidget {
 
 /// One look to choose: a small picture of it, light beside dark.
 class _PaletteChoice extends StatelessWidget {
-  const _PaletteChoice({required this.palette, required this.name, required this.selected, required this.onTap});
+  const _PaletteChoice({
+    required this.palette,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+    required this.width,
+  });
 
   final ThemePalette palette;
+  final double width;
   final String name;
   final bool selected;
   final VoidCallback onTap;
@@ -582,7 +587,7 @@ class _PaletteChoice extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 176,
+          width: width,
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
@@ -809,6 +814,21 @@ class _TerminalSettings extends StatelessWidget {
             title: Text(t.gesturePagesLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(t.gesturePagesHelp, style: TextStyle(color: c.muted, fontSize: 13)),
           ),
+          _Label(t.volumeKeysLabel, t.volumeKeysHelp),
+          for (final (name, label, chosen, save) in [
+            ('volumeUpKey', t.volumeUpLabel, options.volumeUp, (String id) => prefs.copyWith(volumeUpKey: id)),
+            ('volumeDownKey', t.volumeDownLabel, options.volumeDown, (String id) => prefs.copyWith(volumeDownKey: id)),
+          ]) ...[
+            ChoiceField(
+              fieldKey: ValueKey(name),
+              label: label,
+              value: chosen?.id,
+              options: {for (final id in volumeKeyChoices) id: BarKey.parse(id)!.label},
+              emptyLabel: t.volumeKeyOff,
+              onChanged: (id) => draft.setPrefs(save(id ?? '')),
+            ),
+            const SizedBox(height: 14),
+          ],
           ListTile(
             key: const ValueKey('editKeyBar'),
             contentPadding: EdgeInsets.zero,
@@ -958,13 +978,13 @@ class _TerminalSettings extends StatelessWidget {
             ),
           ),
         _Label(t.terminalThemeLabel, t.syncedToAllDevices),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
+        PairedCards(
+          width: 156,
+          children: (width) => [
             for (final theme in terminalThemes)
               ThemeChip(
                 theme: theme,
+                width: width,
                 selected: theme.id == current.id,
                 onTap: () => draft.setPrefs(prefs.copyWith(terminalTheme: theme.id)),
               ),

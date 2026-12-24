@@ -27,6 +27,7 @@ class GroupSettings {
   Inherited<String>? startupSnippetId;
   Inherited<List<String>>? jumpHostIds;
   Inherited<String>? proxyId;
+  Inherited<String>? terminalTheme;
   final env = <String, String>{};
 
   void _apply(Vault vault, GroupEntry group) {
@@ -49,6 +50,7 @@ class GroupSettings {
     startupSnippetId = given(group.startupSnippetId) ?? startupSnippetId;
     if (group.jumpHostId != null) jumpHostIds = given(group.jumpHostIds);
     proxyId = given(group.proxyId) ?? proxyId;
+    terminalTheme = given(group.terminalTheme) ?? terminalTheme;
     env.addAll(group.env);
   }
 }
@@ -96,6 +98,9 @@ HostEntry withInheritedAddress(Vault vault, HostEntry host) =>
 
 String? startupSnippetIdOf(Vault vault, HostEntry host) =>
     host.noStartupSnippet ? null : host.startupSnippetId ?? GroupSettings.of(vault, host.group).startupSnippetId?.value;
+
+String? terminalThemeOf(Vault vault, HostEntry host) =>
+    host.terminalTheme ?? GroupSettings.of(vault, host.group).terminalTheme?.value;
 
 class JumpRoute {
   const JumpRoute(this.nearestFirst, {this.brokenAt});

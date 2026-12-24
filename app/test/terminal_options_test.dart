@@ -50,7 +50,11 @@ void main() {
       (chosen.fontFamily, chosen.lineHeight, chosen.cursor, chosen.bell, chosen.scrollback, chosen.copyOnSelect),
       ('Consolas', 1.4, TerminalCursorType.verticalBar, BellMode.none, 50000, true),
     );
-    expect(chosen.fontFallback, ['JetBrainsMono'], reason: 'a missing system font falls back to the bundled one');
+    expect(chosen.fontFallback, [
+      'JetBrainsMono',
+      'SymbolsNerdFontMono',
+    ], reason: 'a missing system font falls back to the bundled one, and prompt icons to their own');
+    expect(defaults.fontFallback, ['SymbolsNerdFontMono']);
 
     // From another device or version: out of range, unknown.
     final odd = TerminalOptions.of(

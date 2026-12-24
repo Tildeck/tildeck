@@ -12,6 +12,20 @@ import 'hosts_support.dart';
 import 'test_secrets.dart';
 
 void main() {
+  test('the colour scheme of a host is its own, or the nearest group\'s', () async {
+    final vault = await newVault(const [
+      GroupEntry(id: 'p', name: 'Production', terminalTheme: 'monokai'),
+      GroupEntry(id: 'd', name: 'Production/Databases', terminalTheme: 'nord'),
+    ]);
+    HostEntry host(String group, [String? theme]) =>
+        HostEntry(id: 'h', name: 'h', host: 'h.test', username: 'ops', group: group, terminalTheme: theme);
+    expect(terminalThemeOf(vault, host('Production')), 'monokai');
+    expect(terminalThemeOf(vault, host('Production/Databases')), 'nord');
+    expect(terminalThemeOf(vault, host('Production/Databases', 'dracula')), 'dracula');
+    expect(terminalThemeOf(vault, host('')), isNull);
+    expect(const GroupEntry(id: 'g', name: 'g', terminalTheme: 'nord').hasSettings, isTrue);
+  });
+
   HostEntry host(String id, {Map<String, Object?> also = const {}}) =>
       HostEntry.fromJson(id, {'name': id, 'host': '$id.example.com', 'username': '', ...also});
   HostEntry inOffice(String id, {Map<String, Object?> also = const {}}) => host(id, also: {'group': 'Office', ...also});

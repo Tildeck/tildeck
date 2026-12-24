@@ -104,6 +104,8 @@ class BarKey {
   }
 }
 
+const volumeKeyChoices = ['ctrl', 'alt', 'esc', 'tab', 'shift+tab', 'enter', 'up', 'down', 'pgup', 'pgdn', 'ctrl+c'];
+
 class KeyGroup {
   const KeyGroup({required this.id, required this.keys, this.name, this.shown = true});
 
@@ -132,7 +134,7 @@ class KeyBarLayout {
 
   static final standard = KeyBarLayout([
     const KeyGroup(id: 'basic', keys: ['esc', 'tab', 'ctrl', 'alt']),
-    const KeyGroup(id: 'arrows', keys: ['left', 'up', 'down', 'right']),
+    const KeyGroup(id: 'arrows', keys: ['up', 'down', 'left', 'right']),
     KeyGroup(id: 'tools', keys: [for (final a in KeyAction.values) 'action:${a.name}']),
     KeyGroup(id: 'symbols', keys: [for (final s in _symbols) 'text:$s']),
     const KeyGroup(id: 'control', keys: ['ctrl+c', 'ctrl+d', 'ctrl+z', 'ctrl+l', 'ctrl+r']),

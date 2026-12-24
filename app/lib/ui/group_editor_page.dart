@@ -36,6 +36,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   String? _snippetId;
   String? _proxyId;
   String? _identityId;
+  String? _terminalTheme;
   var _jumpHostIds = const <String>[];
 
   @override
@@ -81,6 +82,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _snippetId = entry?.startupSnippetId;
     _proxyId = entry?.proxyId;
     _identityId = entry?.identityId;
+    _terminalTheme = entry?.terminalTheme;
     _jumpHostIds = entry?.jumpHostIds ?? const [];
   }
 
@@ -110,6 +112,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     earlierJumpHostIds: _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
     proxyId: _proxyId,
     identityId: _identityId,
+    terminalTheme: _terminalTheme,
   );
 
   @override
@@ -288,6 +291,12 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
 
   List<Widget> _terminal(AppLocalizations t, GroupSettings above) => [
     FormSectionTitle(t.formSectionTerminal),
+    TerminalThemeField(
+      value: _terminalTheme,
+      inherited: above.terminalTheme,
+      onChanged: (v) => change(() => _terminalTheme = v),
+    ),
+    const SizedBox(height: 14),
     ChoiceField(
       fieldKey: const ValueKey('groupSnippet'),
       label: t.startupSnippetLabel,

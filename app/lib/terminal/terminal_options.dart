@@ -47,6 +47,8 @@ class TerminalOptions {
     this.gestureDoubleTapTab = true,
     this.gestureTwoFingers = true,
     this.keyBar,
+    this.volumeUp,
+    this.volumeDown,
   });
 
   factory TerminalOptions.of(PreferencesEntry prefs) {
@@ -78,6 +80,8 @@ class TerminalOptions {
       gestureDoubleTapTab: prefs.gestureDoubleTapTab ?? true,
       gestureTwoFingers: prefs.gestureTwoFingers ?? true,
       keyBar: KeyBarLayout.fromJson(prefs.keyBar),
+      volumeUp: BarKey.parse(prefs.volumeUpKey ?? ''),
+      volumeDown: BarKey.parse(prefs.volumeDownKey ?? ''),
     );
   }
 
@@ -101,9 +105,10 @@ class TerminalOptions {
   final bool gestureDoubleTapTab;
   final bool gestureTwoFingers;
   final KeyBarLayout? keyBar;
+  final BarKey? volumeUp;
+  final BarKey? volumeDown;
 
-  /// The bundled font behind a system one that is missing.
-  List<String> get fontFallback => fontFamily == 'JetBrainsMono' ? const [] : const ['JetBrainsMono'];
+  List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }
 
 /// The waits before each automatic reconnection: then it stops.

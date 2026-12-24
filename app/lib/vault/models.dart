@@ -121,6 +121,7 @@ class HostEntry extends VaultEntry {
     this.charset = TerminalCharset.utf8,
     this.os,
     this.tint,
+    this.terminalTheme,
     this.createdAt,
     this.allowOldAlgorithms = false,
     this.cloud,
@@ -199,6 +200,7 @@ class HostEntry extends VaultEntry {
 
   /// A colour the user gave it, to tell it apart at a glance.
   final HostTint? tint;
+  final String? terminalTheme;
 
   final DateTime? createdAt;
 
@@ -301,6 +303,7 @@ class HostEntry extends VaultEntry {
     'charset': charset.name,
     'os': os?.name,
     'tint': tint?.name,
+    'terminal_theme': terminalTheme,
     'created_at': createdAt?.toUtc().toIso8601String(),
     'allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
@@ -338,6 +341,7 @@ class HostEntry extends VaultEntry {
     charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
+    terminalTheme: d['terminal_theme'] as String?,
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
     allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
@@ -552,21 +556,39 @@ class CommandHistoryEntry extends VaultEntry {
 
 /// Saved hosts opened together, each in its tab, in this order.
 class WorkspaceEntry extends VaultEntry {
-  const WorkspaceEntry({required super.id, required this.name, required this.hostIds});
+  const WorkspaceEntry({
+    required super.id,
+    required this.name,
+    required this.hostIds,
+    this.tabNames = const [],
+    this.splitTabs = const [],
+  });
 
   static const recordType = 'workspace';
 
   final String name;
   final List<String> hostIds;
+  final List<String?> tabNames;
+  final List<int> splitTabs;
 
   @override
   String get type => recordType;
 
   @override
-  Map<String, Object?> dataJson() => {'name': name, 'host_ids': hostIds};
+  Map<String, Object?> dataJson() => {
+    'name': name,
+    'host_ids': hostIds,
+    'tab_names': tabNames,
+    'split_tabs': splitTabs,
+  };
 
-  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) =>
-      WorkspaceEntry(id: id, name: d['name'] as String, hostIds: [...?(d['host_ids'] as List?)?.cast<String>()]);
+  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) => WorkspaceEntry(
+    id: id,
+    name: d['name'] as String,
+    hostIds: [...?(d['host_ids'] as List?)?.cast<String>()],
+    tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
+    splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
+  );
 }
 
 class FavoriteFolderEntry extends VaultEntry {
@@ -603,6 +625,7 @@ class GroupEntry extends VaultEntry {
     this.earlierJumpHostIds = const [],
     this.proxyId,
     this.identityId,
+    this.terminalTheme,
   });
 
   static const recordType = 'group';
@@ -630,6 +653,7 @@ class GroupEntry extends VaultEntry {
   /// The [IdentityEntry] the group's hosts sign in as, unless they choose
   /// their own.
   final String? identityId;
+  final String? terminalTheme;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -640,7 +664,8 @@ class GroupEntry extends VaultEntry {
       env.isNotEmpty ||
       jumpHostId != null ||
       proxyId != null ||
-      identityId != null;
+      identityId != null ||
+      terminalTheme != null;
 
   GroupEntry renamed(String name) => fromJson(id, {...dataJson(), 'name': name});
 
@@ -662,6 +687,7 @@ class GroupEntry extends VaultEntry {
     'earlier_jump_host_ids': earlierJumpHostIds,
     'proxy_id': proxyId,
     'identity_id': identityId,
+    'terminal_theme': terminalTheme,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -677,6 +703,7 @@ class GroupEntry extends VaultEntry {
     earlierJumpHostIds: [...?(d['earlier_jump_host_ids'] as List?)?.cast<String>()],
     proxyId: d['proxy_id'] as String?,
     identityId: d['identity_id'] as String?,
+    terminalTheme: d['terminal_theme'] as String?,
   );
 }
 
@@ -809,6 +836,8 @@ class PreferencesEntry extends VaultEntry {
     this.gestureArrows,
     this.gestureDoubleTapTab,
     this.gestureTwoFingers,
+    this.volumeUpKey,
+    this.volumeDownKey,
     this.keyBar,
   }) : super(id: fixedId);
 
@@ -868,6 +897,8 @@ class PreferencesEntry extends VaultEntry {
   final bool? gestureArrows;
   final bool? gestureDoubleTapTab;
   final bool? gestureTwoFingers;
+  final String? volumeUpKey;
+  final String? volumeDownKey;
   final List<Object?>? keyBar;
 
   PreferencesEntry copyWith({
@@ -896,6 +927,8 @@ class PreferencesEntry extends VaultEntry {
     bool? gestureArrows,
     bool? gestureDoubleTapTab,
     bool? gestureTwoFingers,
+    String? volumeUpKey,
+    String? volumeDownKey,
     List<Object?>? keyBar,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
@@ -923,6 +956,8 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: gestureArrows ?? this.gestureArrows,
     gestureDoubleTapTab: gestureDoubleTapTab ?? this.gestureDoubleTapTab,
     gestureTwoFingers: gestureTwoFingers ?? this.gestureTwoFingers,
+    volumeUpKey: volumeUpKey ?? this.volumeUpKey,
+    volumeDownKey: volumeDownKey ?? this.volumeDownKey,
     keyBar: keyBar ?? this.keyBar,
   );
 
@@ -956,6 +991,8 @@ class PreferencesEntry extends VaultEntry {
     'gesture_arrows': gestureArrows,
     'gesture_double_tap_tab': gestureDoubleTapTab,
     'gesture_two_fingers': gestureTwoFingers,
+    'volume_up_key': volumeUpKey,
+    'volume_down_key': volumeDownKey,
     'key_bar': keyBar,
   };
 
@@ -987,6 +1024,8 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: d['gesture_arrows'] as bool?,
     gestureDoubleTapTab: d['gesture_double_tap_tab'] as bool?,
     gestureTwoFingers: d['gesture_two_fingers'] as bool?,
+    volumeUpKey: d['volume_up_key'] as String?,
+    volumeDownKey: d['volume_down_key'] as String?,
     keyBar: d['key_bar'] as List?,
   );
 }
@@ -1002,6 +1041,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.endedAt,
     this.device,
     this.failed = false,
+    this.protocol,
   });
 
   static const recordType = 'connection';
@@ -1019,6 +1059,7 @@ class ConnectionLogEntry extends VaultEntry {
 
   /// The connection did not open, or it ended with an error.
   final bool failed;
+  final ConnectionProtocol? protocol;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1028,6 +1069,7 @@ class ConnectionLogEntry extends VaultEntry {
     endedAt: at,
     device: device,
     failed: failed,
+    protocol: protocol,
   );
 
   @override
@@ -1041,6 +1083,7 @@ class ConnectionLogEntry extends VaultEntry {
     'ended_at': endedAt?.toUtc().toIso8601String(),
     'device': device,
     'failed': failed,
+    if (protocol != null) 'protocol': protocol!.name,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1051,6 +1094,7 @@ class ConnectionLogEntry extends VaultEntry {
     endedAt: d['ended_at'] == null ? null : DateTime.parse(d['ended_at'] as String),
     device: d['device'] as String?,
     failed: d['failed'] as bool? ?? false,
+    protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
   );
 }
 

@@ -15,6 +15,7 @@ void registerBundledLicences() {
     for (final (name, path) in [
       ('Heebo', 'assets/fonts/OFL.txt'),
       ('JetBrains Mono', 'assets/fonts/jetbrains-mono/OFL.txt'),
+      ('Symbols Nerd Font', 'assets/fonts/nerd-symbols/LICENSE.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }

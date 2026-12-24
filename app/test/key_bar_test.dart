@@ -6,6 +6,7 @@ import 'package:tildeck/terminal/key_bar_layout.dart';
 import 'package:tildeck/terminal/sticky_modifiers.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_shell.dart';
 
@@ -290,6 +291,24 @@ void main() {
       expect(shell.session.textSize.value, greaterThan(16));
       expect(shell.sent, isEmpty);
     });
+  });
+
+  testWidgets('the volume buttons type the keys chosen for them, and are left alone without one', (tester) async {
+    final shell = await phone(
+      tester,
+      options: TerminalOptions.of(const PreferencesEntry(volumeUpKey: 'ctrl', volumeDownKey: 'up')),
+    );
+    await tester.tap(find.byType(TerminalView));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.audioVolumeDown), isTrue);
+    expect(await tester.sendKeyRepeatEvent(LogicalKeyboardKey.audioVolumeDown), isTrue);
+    expect(await tester.sendKeyUpEvent(LogicalKeyboardKey.audioVolumeDown), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    shell.session.terminal.textInput('c');
+    expect(shell.sent, '\x1b[A\x1b[A\x03');
+
+    await showPanel(tester, shell, phone: true, options: TerminalOptions.of(const PreferencesEntry(volumeUpKey: '')));
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp), isFalse);
   });
 
   testWidgets('a held key is let go when the connection ends', (tester) async {

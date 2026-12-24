@@ -290,6 +290,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tester.scrollUntilVisible(byKey('volumeUpKey'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(byKey('volumeUpKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('volumeUpKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ctrl').last);
+    await tester.pumpAndSettle();
     await tapInList('gestureDoubleTapTab');
     await tapInList('editKeyBar');
     await tester.tap(byKey('keyGroupShown-arrows'));
@@ -323,6 +330,7 @@ void main() {
     }
 
     await save();
+    expect((vault.preferences.volumeUpKey, vault.preferences.volumeDownKey), ('ctrl', null));
     final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
     expect(vault.preferences.gestureDoubleTapTab, isFalse);
     expect(layout.groups.first.id, 'symbols');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
@@ -68,6 +69,31 @@ class ChoiceField extends StatelessWidget {
             child: Text(name, overflow: TextOverflow.ellipsis),
           ),
       ],
+      onChanged: onChanged,
+    );
+  }
+}
+
+class TerminalThemeField extends StatelessWidget {
+  const TerminalThemeField({super.key, required this.value, required this.inherited, required this.onChanged});
+
+  final String? value;
+  final Inherited<String>? inherited;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return ChoiceField(
+      fieldKey: const ValueKey('terminalTheme'),
+      label: t.terminalThemeLabel,
+      value: themeNamed(value)?.id,
+      options: {for (final theme in terminalThemes) theme.id: theme.name},
+      emptyLabel: t.themeOfSettings,
+      inherited: switch (inherited) {
+        final from? when themeNamed(from.value) != null => t.choiceFromGroup(themeById(from.value).name, from.group),
+        _ => null,
+      },
       onChanged: onChanged,
     );
   }
