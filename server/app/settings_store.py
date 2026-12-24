@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import audit, crypto
 from app.accounts import is_email
+from app.config import is_placeholder
 from app.models import Setting
 
 logger = logging.getLogger("tildeck.settings")
@@ -199,6 +200,9 @@ def invalid_environment() -> list[str]:
     for spec in REGISTRY.values():
         value = env_value(spec)
         if value is None:
+            continue
+        if spec.secret and is_placeholder(value):
+            invalid.append(f"{spec.env_var} (still a placeholder)")
             continue
         try:
             _validate(spec, value)

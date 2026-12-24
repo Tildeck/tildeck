@@ -88,6 +88,15 @@ def test_a_setting_with_a_value_it_does_not_accept_stops_the_start(monkeypatch):
     main.assert_startup_config()
 
 
+def test_a_placeholder_left_in_a_secret_setting_stops_the_start(monkeypatch):
+    main.assert_startup_config()
+    monkeypatch.setenv("SMTP_PASSWORD", "change-me")
+    with pytest.raises(RuntimeError, match=r"SMTP_PASSWORD \(still a placeholder\)"):
+        main.assert_startup_config()
+    monkeypatch.setenv("SMTP_PASSWORD", secrets.token_urlsafe(24))
+    main.assert_startup_config()
+
+
 def _request_from(host: str) -> Request:
     return Request({"type": "http", "client": (host, 4000), "headers": []})
 
