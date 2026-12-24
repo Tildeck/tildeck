@@ -4,8 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
-import 'package:tildeck/ssh/ssh_connector.dart';
-import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -300,18 +298,5 @@ void main() {
     expect(checkMasterPassword('1q2w3e4r5t6y', common), PasswordProblem.common);
     expect(checkMasterPassword('Q1W2E3R4T5Y6', common), PasswordProblem.common, reason: 'case does not matter');
     expect(checkMasterPassword(password, common), isNull);
-  });
-
-  test('Ctrl from the key bar turns the next letter into its control code', () {
-    final session = TerminalSession(const ConnectionTarget(host: 'h', username: 'u'));
-    expect(session.applyCtrl('c'), 'c');
-    session.toggleCtrl();
-    expect(session.applyCtrl('c'), '\x03');
-    expect(session.ctrlLatched, isFalse, reason: 'the latch applies to one character');
-    session.toggleCtrl();
-    expect(session.applyCtrl('D'), '\x04');
-    session.toggleCtrl();
-    expect(session.applyCtrl('1'), '1', reason: 'digits have no control code');
-    session.dispose();
   });
 }

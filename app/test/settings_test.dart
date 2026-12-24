@@ -9,6 +9,7 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/terminal/key_bar_layout.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
@@ -204,5 +205,74 @@ void main() {
     away();
     expect(vault.status, VaultStatus.locked, reason: 'immediately');
     back();
+  });
+
+  testWidgets('the key bar is arranged with the other settings, saved with their bar, and restored', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(byKey('settings-terminal'));
+    await tester.pumpAndSettle();
+    Future<void> tapInList(String key) async {
+      await tester.scrollUntilVisible(byKey(key), 200, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(byKey(key));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey(key));
+      await tester.pumpAndSettle();
+    }
+
+    await tapInList('gestureDoubleTapTab');
+    await tapInList('editKeyBar');
+    await tester.tap(byKey('keyGroupShown-arrows'));
+    await tester.pumpAndSettle();
+    final handle = find.descendant(of: byKey('keyGroup-symbols'), matching: find.byIcon(Icons.drag_indicator_rounded));
+    final drag = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    await tapInList('newKeyGroup');
+    await tester.enterText(byKey('keyGroupName'), 'tmux');
+    await tester.enterText(byKey('keyGroupText'), 'tmux ls');
+    await tester.tap(byKey('keyGroupAddText'));
+    await tester.tap(byKey('pad-f12'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyGroupDone'));
+    await tester.pumpAndSettle();
+    expect(vault.preferences.keyBar, isNull, reason: 'nothing is stored before saving');
+
+    Future<void> save() async {
+      await tester.tap(byKey('saveSettings'));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await save();
+    final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
+    expect(vault.preferences.gestureDoubleTapTab, isFalse);
+    expect(layout.groups.first.id, 'symbols');
+    expect(layout.shown.map((g) => g.id), isNot(contains('arrows')));
+    expect(layout.groups.last.name, 'tmux');
+    expect(layout.groups.last.keys, ['text:tmux ls', 'f12']);
+
+    await tester.tap(byKey('restoreKeyBar'));
+    await tester.pumpAndSettle();
+    expect(byKey('saveBar'), findsOneWidget);
+    await save();
+    expect(KeyBarLayout.fromJson(vault.preferences.keyBar).toJson(), KeyBarLayout.standard.toJson());
   });
 }

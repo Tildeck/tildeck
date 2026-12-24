@@ -398,12 +398,13 @@ final _lastValues = <String, Map<String, String>>{};
 
 /// The command of [snippet] to run, its variables asked for first; null
 /// when the user cancels.
-Future<String?> snippetCommandToRun(BuildContext context, SnippetEntry snippet) async {
+Future<String?> snippetCommandToRun(BuildContext context, SnippetEntry snippet, {String? action}) async {
   final names = variablesIn(snippet.command);
   if (names.isEmpty) return snippet.command;
   final values = await showDialog<Map<String, String>>(
     context: context,
-    builder: (_) => _VariablesDialog(snippet: snippet, names: names, initial: _lastValues[snippet.id] ?? const {}),
+    builder: (_) =>
+        _VariablesDialog(snippet: snippet, names: names, initial: _lastValues[snippet.id] ?? const {}, action: action),
   );
   if (values == null) return null;
   _lastValues[snippet.id] = values;
@@ -411,11 +412,12 @@ Future<String?> snippetCommandToRun(BuildContext context, SnippetEntry snippet) 
 }
 
 class _VariablesDialog extends StatefulWidget {
-  const _VariablesDialog({required this.snippet, required this.names, required this.initial});
+  const _VariablesDialog({required this.snippet, required this.names, required this.initial, this.action});
 
   final SnippetEntry snippet;
   final List<String> names;
   final Map<String, String> initial;
+  final String? action;
 
   @override
   State<_VariablesDialog> createState() => _VariablesDialogState();
@@ -472,7 +474,11 @@ class _VariablesDialogState extends State<_VariablesDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('runWithVariables'), onPressed: _run, child: Text(t.runSnippet)),
+        FilledButton(
+          key: const ValueKey('runWithVariables'),
+          onPressed: _run,
+          child: Text(widget.action ?? t.runSnippet),
+        ),
       ],
     );
   }

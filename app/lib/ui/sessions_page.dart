@@ -28,21 +28,23 @@ import 'account_page.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
 import 'desktop_sidebar.dart';
-import 'pane_grid.dart';
 import 'drop_files.dart';
 import 'files_page.dart';
 import 'history_page.dart';
 import 'host_avatar.dart';
+import 'host_key_dialog.dart';
+import 'hosts_page.dart';
 import 'identities_page.dart';
+import 'key_bar_editor.dart';
 import 'keys_page.dart';
 import 'known_hosts_page.dart';
 import 'login_prompt_dialog.dart';
-import 'host_key_dialog.dart';
+import 'pane_grid.dart';
 import 'port_forwards_page.dart';
 import 'server_picker.dart';
-import 'snippets_page.dart';
 import 'settings_page.dart';
-import 'hosts_page.dart';
+import 'snippets_page.dart';
+import 'terminal_appearance.dart';
 import 'terminal_panel.dart';
 
 /// The main screen: saved hosts, and open SSH sessions in tabs. Terminals
@@ -453,6 +455,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final session = TerminalSession(target, scrollback: TerminalOptions.of(widget.vault.preferences).scrollback)
       ..autocomplete = widget.vault.preferences.autocomplete ?? true
       ..reconnectAttempt = attempt
+      ..textSize.value = replacing == null ? null : _term(replacing)?.textSize.value
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
@@ -604,7 +607,7 @@ class _SessionsPageState extends State<SessionsPage> {
         ),
         child: Stack(
           children: [
-            Positioned.fill(child: _panel(i)),
+            Positioned.fill(child: _panel(i, inPane: true)),
             _dropHalves(tab),
             PositionedDirectional(
               top: 4,
@@ -643,7 +646,7 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Widget _panel(int i) {
+  Widget _panel(int i, {bool inPane = false}) {
     final tab = _tabs[i];
     if (tab is _FilesTab) {
       return FilesPage(
@@ -666,9 +669,13 @@ class _SessionsPageState extends State<SessionsPage> {
           onAutoReconnect: (attempt) => _open(session.target, replacing: i, attempt: attempt),
           theme: themeById(prefs.terminalTheme).theme,
           fontSize: prefs.fontSize ?? defaultFontSize,
-          onFontSize: (size) => widget.vault.put(prefs.copyWith(fontSize: size)),
-          snippets: {for (final x in widget.vault.snippets) x.name: x.command},
+          snippets: widget.vault.snippets,
+          identities: widget.vault.identities,
           options: TerminalOptions.of(prefs),
+          inPane: inPane,
+          onSnippets: () => _runSnippet(session),
+          onHistory: () => showCommandHistory(context, widget.vault, session),
+          onAppearance: () => showTerminalAppearance(context, widget.vault, session, onKeyBar: _editKeyBar),
         );
         if (!_dropSupported) return panel;
         final t = AppLocalizations.of(context);
@@ -705,6 +712,12 @@ class _SessionsPageState extends State<SessionsPage> {
         );
       },
     );
+  }
+
+  Future<void> _editKeyBar() async {
+    final draft = SettingsDraft(widget.vault, widget.settings);
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft)));
+    draft.dispose();
   }
 
   /// Files can be dragged in from the desktop's file manager.

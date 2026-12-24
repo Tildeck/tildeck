@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
@@ -18,7 +18,9 @@ import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'desktop_sidebar.dart';
+import 'key_bar_editor.dart';
 import 'password_pages.dart';
+import 'terminal_appearance.dart';
 import 'two_factor.dart';
 
 /// The groups of the settings area.
@@ -99,7 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.terminal => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => _TerminalSettings(draft: _draft),
+      content: () => _TerminalSettings(draft: _draft, touch: _mobileOptions),
     ),
     SettingsCategory.security => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
@@ -229,21 +231,7 @@ class SettingsDraft extends ChangeNotifier {
   bool get dirty => device != store.value || !_samePrefs(prefs, vault.preferences);
 
   static bool _samePrefs(PreferencesEntry a, PreferencesEntry b) =>
-      a.terminalTheme == b.terminalTheme &&
-      a.fontSize == b.fontSize &&
-      a.autocomplete == b.autocomplete &&
-      a.autoLockMinutes == b.autoLockMinutes &&
-      a.fontFamily == b.fontFamily &&
-      a.lineHeight == b.lineHeight &&
-      a.cursorStyle == b.cursorStyle &&
-      a.bell == b.bell &&
-      a.scrollback == b.scrollback &&
-      a.copyOnSelect == b.copyOnSelect &&
-      a.autoReconnect == b.autoReconnect &&
-      a.highlight == b.highlight &&
-      listEquals(a.highlightErrors, b.highlightErrors) &&
-      listEquals(a.highlightWarnings, b.highlightWarnings) &&
-      listEquals(a.highlightSuccess, b.highlightSuccess);
+      jsonEncode(a.dataJson()) == jsonEncode(b.dataJson());
 
   /// A change stored elsewhere (another device, through sync) shows here,
   /// unless something is being edited.
@@ -585,9 +573,10 @@ class _PaletteChoice extends StatelessWidget {
 }
 
 class _TerminalSettings extends StatelessWidget {
-  const _TerminalSettings({required this.draft});
+  const _TerminalSettings({required this.draft, required this.touch});
 
   final SettingsDraft draft;
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
@@ -718,6 +707,67 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.copyOnSelectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.copyOnSelectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        if (!touch)
+          SwitchListTile(
+            key: const ValueKey('rightClickPaste'),
+            contentPadding: EdgeInsets.zero,
+            value: options.rightClickPaste,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(rightClickPaste: v)),
+            title: Text(t.rightClickPasteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.rightClickPasteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+        SwitchListTile(
+          key: const ValueKey('confirmPaste'),
+          contentPadding: EdgeInsets.zero,
+          value: options.confirmMultilinePaste,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(confirmMultilinePaste: v)),
+          title: Text(t.confirmPasteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.confirmPasteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
+          key: const ValueKey('programClipboard'),
+          contentPadding: EdgeInsets.zero,
+          value: options.programClipboard,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(programClipboard: v)),
+          title: Text(t.programClipboardLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.programClipboardHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (touch) ...[
+          _Label(t.gesturesLabel),
+          SwitchListTile(
+            key: const ValueKey('gestureArrows'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureArrows,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureArrows: v)),
+            title: Text(t.gestureArrowsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureArrowsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          SwitchListTile(
+            key: const ValueKey('gestureDoubleTapTab'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureDoubleTapTab,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureDoubleTapTab: v)),
+            title: Text(t.gestureTabLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureTabHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          SwitchListTile(
+            key: const ValueKey('gestureTwoFingers'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureTwoFingers,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureTwoFingers: v)),
+            title: Text(t.gesturePagesLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gesturePagesHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          ListTile(
+            key: const ValueKey('editKeyBar'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(t.keyBarTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.keyBarHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyBarEditorPage(draft: draft))),
+          ),
+        ],
         if (!Platform.isAndroid && !Platform.isIOS) ...[
           SwitchListTile(
             key: const ValueKey('sessionLogs'),
@@ -815,7 +865,7 @@ class _TerminalSettings extends StatelessWidget {
           runSpacing: 10,
           children: [
             for (final theme in terminalThemes)
-              _ThemeChip(
+              ThemeChip(
                 theme: theme,
                 selected: theme.id == current.id,
                 onTap: () => draft.setPrefs(prefs.copyWith(terminalTheme: theme.id)),
@@ -956,58 +1006,6 @@ class TerminalPreview extends StatelessWidget {
               span(' ', theme.foreground),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeChip extends StatelessWidget {
-  const _ThemeChip({required this.theme, required this.selected, required this.onTap});
-
-  final NamedTheme theme;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = theme.theme;
-    return InkWell(
-      key: ValueKey('theme-${theme.id}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 156,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: s.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? c.brand : c.line, width: selected ? 3 : 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    theme.name,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(color: s.foreground, fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                ),
-                if (selected) Icon(Icons.check_circle, size: 16, color: s.cursor),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final color in [s.red, s.green, s.yellow, s.blue, s.magenta, s.cyan])
-                  Expanded(child: Container(height: 8, color: color)),
-              ],
-            ),
-          ],
         ),
       ),
     );

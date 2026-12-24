@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/autocomplete.dart';
+import 'package:tildeck/vault/models.dart';
 
 void main() {
   test('history comes from bash, zsh, and fish files, newest last, each command once', () {
@@ -20,9 +21,13 @@ void main() {
 
   test('suggestions: snippets first, then commands that start with the text, then ones that contain it', () {
     final history = ['git status', 'git log --oneline', 'tail -f /var/log/git.log', 'git status'];
-    final s = suggest('git', history, snippets: {'git-pull-all': 'git pull --all'});
+    const pull = SnippetEntry(id: 's', name: 'git-pull-all', command: 'git pull --all');
+    final s = suggest('git', history, snippets: [pull]);
     expect(s.map((x) => x.command), ['git pull --all', 'git status', 'git log --oneline', 'tail -f /var/log/git.log']);
-    expect(s.first.snippetName, 'git-pull-all');
+    expect(s.first.snippet, pull);
+    for (final part in ['pull', 'ALL']) {
+      expect(suggest(part, const [], snippets: [pull]).single.snippet, pull, reason: 'any part of a name or command');
+    }
     expect(suggest('g', history), isEmpty, reason: 'one character is too little');
     expect(suggest('git status', history).map((x) => x.command), isNot(contains('git status')));
   });
@@ -44,7 +49,7 @@ void main() {
 
   test('completing continues the typed text, or replaces it', () {
     expect(completionInput('git st', 'git status'), 'atus');
-    expect(completionInput('log', 'tail -f /var/log/app.log'), '\x15tail -f /var/log/app.log');
+    expect(completionInput('log', 'tail -f /var/log/app.log'), '\x7f\x7f\x7ftail -f /var/log/app.log');
   });
 
   test('password prompts are recognized, and other lines are not', () {

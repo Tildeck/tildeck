@@ -10,8 +10,10 @@ import 'package:xterm/xterm.dart';
 import '../activity.dart';
 import '../local/local_shell.dart';
 import '../terminal/session_log.dart';
+import '../terminal/sticky_modifiers.dart';
 import '../vault/models.dart' show HostTint;
 import 'autocomplete.dart';
+import 'command_line.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
 import 'serial.dart';
@@ -29,6 +31,7 @@ class TerminalSession extends ChangeNotifier {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
     line.onEnter = _entered;
+    terminal.onTitleChange = _titled;
   }
 
   final ConnectionTarget target;
@@ -73,6 +76,28 @@ class TerminalSession extends ChangeNotifier {
 
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
+  late final commandLine = CommandLine(terminal, line);
+
+  final modifiers = StickyModifiers();
+
+  final textSize = ValueNotifier<double?>(null);
+
+  final programTitle = ValueNotifier<String?>(null);
+
+  static const _maxTitle = 200;
+
+  void _titled(String title) {
+    final plain = title.replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]'), '').trim();
+    programTitle.value = plain.isEmpty ? null : String.fromCharCodes(plain.runes.take(_maxTitle));
+  }
+
+  void followTyping(bool on) {
+    if (autocomplete == on) return;
+    autocomplete = on;
+    final client = _client;
+    if (on && history.isEmpty && client != null && state == SessionState.connected) unawaited(_loadHistory(client));
+    notifyListeners();
+  }
 
   /// The commands run in this session, oldest first, each once; in memory
   /// only. What is typed at a password prompt is not one.
@@ -158,15 +183,17 @@ class TerminalSession extends ChangeNotifier {
         _decode(link.output).listen((data) {
           terminal.write(data);
           log?.add(data);
-          _checkPrompt();
+          _outputArrived();
         }),
       );
       terminal.onOutput = (data) {
         // Soft keyboard typing sends no key events: tell the idle lock.
         userActivity.ping();
-        line.feed(data);
-        if (autocomplete) notifyListeners();
-        final input = applyCtrl(data);
+        final input = _keyboard.typing ? modifiers.applyTo(data) : data;
+        if (_keyboard.receiving) {
+          commandLine.feed(input);
+          if (autocomplete || atPasswordPrompt) notifyListeners();
+        }
         link.write(_encode(input));
         if (_keyboard.typing) onTyped?.call(input);
       };
@@ -285,25 +312,6 @@ class TerminalSession extends ChangeNotifier {
     return client.sftp();
   }
 
-  /// Ctrl from the on-screen key bar: it applies to the next character typed
-  /// on the soft keyboard, which has no Ctrl key of its own.
-  bool ctrlLatched = false;
-
-  void toggleCtrl() {
-    ctrlLatched = !ctrlLatched;
-    notifyListeners();
-  }
-
-  @visibleForTesting
-  String applyCtrl(String data) {
-    if (!ctrlLatched || data.length != 1) return data;
-    ctrlLatched = false;
-    notifyListeners();
-    final code = data.toUpperCase().codeUnitAt(0);
-    // Ctrl+A to Ctrl+Z and Ctrl+[ \ ] ^ _ are the ASCII control codes 1 to 31.
-    return code >= 0x40 && code <= 0x5f ? String.fromCharCode(code & 0x1f) : data;
-  }
-
   Future<void> _loadHistory(SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
@@ -328,20 +336,24 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
-  void _checkPrompt() {
-    final buffer = terminal.buffer;
-    final y = buffer.absoluteCursorY;
-    final prompt = y < buffer.lines.length && isPasswordPrompt(buffer.lines[y].getText());
-    if (prompt != atPasswordPrompt) {
-      atPasswordPrompt = prompt;
-      notifyListeners();
-    }
+  void _outputArrived() {
+    final prompt = commandLine.awaitsPassword;
+    final changed = prompt != atPasswordPrompt;
+    atPasswordPrompt = prompt;
+    if (changed || (autocomplete && line.line == null)) notifyListeners();
   }
 
-  /// Completes the typed line with [command], without running it.
+  bool get offersPasswords => atPasswordPrompt && line.line == '';
+
   void complete(String command) {
     if (state != SessionState.connected) return;
-    _keyboard.fromApp(() => terminal.textInput(completionInput(line.line ?? '', command)));
+    final input = commandLine.inputFor(command) ?? command;
+    _keyboard.fromApp(() => terminal.textInput(input));
+  }
+
+  void eraseTyped() {
+    final input = commandLine.inputFor('');
+    if (state == SessionState.connected && input != null) _keyboard.fromApp(() => terminal.textInput(input));
   }
 
   /// Takes [data] as if typed here: what another session broadcast.
@@ -349,15 +361,14 @@ class TerminalSession extends ChangeNotifier {
     final link = _link;
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
-    line.feed(data);
+    commandLine.feed(data);
     link.write(_encode(data));
   }
 
-  /// Answers a password prompt with the password this session signed in
-  /// with.
-  void fillPassword() {
-    final password = target.password;
-    if (state != SessionState.connected || password == null || !atPasswordPrompt) return;
+  void fillPassword([String? saved]) {
+    final password = saved ?? target.password;
+    if (state != SessionState.connected || password == null) return;
+    if (!commandLine.awaitsPassword || !offersPasswords) return;
     _keyboard.fromApp(() => terminal.textInput('$password\r'));
     atPasswordPrompt = false;
     notifyListeners();
@@ -410,6 +421,9 @@ class TerminalSession extends ChangeNotifier {
   @override
   void dispose() {
     disconnect();
+    modifiers.dispose();
+    textSize.dispose();
+    programTitle.dispose();
     super.dispose();
   }
 }
@@ -439,6 +453,8 @@ class _KeyboardTerminal extends Terminal {
 
   bool _app = false;
   var _depth = 0;
+
+  bool get receiving => _depth > 0;
 
   /// Input is being given by the user right now.
   bool get typing => _depth > 0 && !_app;
