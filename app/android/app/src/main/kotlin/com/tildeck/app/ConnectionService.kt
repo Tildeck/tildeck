@@ -70,6 +70,7 @@ class ConnectionService : Service() {
         private const val CHANNEL_ID = "connections"
         private const val NOTIFICATION_ID = 1
         private var wanted = false
+        private var shown = emptyMap<String, String>()
         private var startsPending = 0
 
         fun show(context: Context, texts: Map<String, String>) {
@@ -78,6 +79,11 @@ class ConnectionService : Service() {
             ContextCompat.startForegroundService(context, intent)
             startsPending++
             wanted = true
+            shown = texts
+        }
+
+        fun showAgain(context: Context) {
+            if (wanted) show(context, shown)
         }
 
         fun hide(context: Context) {

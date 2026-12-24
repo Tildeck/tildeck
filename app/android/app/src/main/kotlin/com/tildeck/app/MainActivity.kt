@@ -64,6 +64,11 @@ class MainActivity : FlutterFragmentActivity() {
         if (intent.action == ConnectionService.ACTION_DISCONNECT) background?.invokeMethod("disconnectAll", null)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (Manifest.permission.POST_NOTIFICATIONS in permissions) ConnectionService.showAgain(this)
+    }
+
     override fun onDestroy() {
         ConnectionService.hide(this)
         super.onDestroy()
