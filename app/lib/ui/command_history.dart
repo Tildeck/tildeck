@@ -219,7 +219,7 @@ class _CommandListState extends State<CommandList> {
                                 visualDensity: VisualDensity.compact,
                                 color: c.brand,
                                 icon: const Icon(Icons.play_arrow_rounded),
-                                onPressed: () => _use(session.run, command),
+                                onPressed: () => _use(session.runTogether, command),
                               ),
                             ],
                           ),

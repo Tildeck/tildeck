@@ -45,7 +45,6 @@ class TerminalPanel extends StatefulWidget {
     this.focusNode,
     this.isAppShortcut,
     this.notice,
-    this.paneControls,
     this.onSignInAgain,
     this.onEditHost,
     this.onPlainSsh,
@@ -71,7 +70,6 @@ class TerminalPanel extends StatefulWidget {
   final FocusNode? focusNode;
   final bool Function(KeyEvent event)? isAppShortcut;
   final Widget? notice;
-  final Widget? paneControls;
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
@@ -675,7 +673,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         onPressed: () => _openMenu((button.findRenderObject()! as RenderBox).localToGlobal(Offset.zero)),
       ),
     ),
-    ?widget.paneControls,
   ];
 
   @override

@@ -1,6 +1,7 @@
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
+import '../terminal/pane_tree.dart';
 
 part 'cloud_link.dart';
 
@@ -569,7 +570,6 @@ class CommandHistoryEntry extends VaultEntry {
   );
 }
 
-/// Saved hosts opened together, each in its tab, in this order.
 class WorkspaceEntry extends VaultEntry {
   const WorkspaceEntry({
     required super.id,
@@ -577,14 +577,24 @@ class WorkspaceEntry extends VaultEntry {
     required this.hostIds,
     this.tabNames = const [],
     this.splitTabs = const [],
+    this.layout,
+    this.focusMode = false,
   });
 
   static const recordType = 'workspace';
+  static const _localShellMark = 'local:';
+
+  static String idOfLocalShell(String kind) => '$_localShellMark$kind';
+
+  static String? localShellOf(String hostId) =>
+      hostId.startsWith(_localShellMark) ? hostId.substring(_localShellMark.length) : null;
 
   final String name;
   final List<String> hostIds;
   final List<String?> tabNames;
   final List<int> splitTabs;
+  final PaneNode<int>? layout;
+  final bool focusMode;
 
   @override
   String get type => recordType;
@@ -595,15 +605,28 @@ class WorkspaceEntry extends VaultEntry {
     'host_ids': hostIds,
     'tab_names': tabNames,
     'split_tabs': splitTabs,
+    'layout': layout?.toJson((pane) => pane),
+    'focus_mode': focusMode,
   };
 
-  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) => WorkspaceEntry(
-    id: id,
-    name: d['name'] as String,
-    hostIds: [...?(d['host_ids'] as List?)?.cast<String>()],
-    tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
-    splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
-  );
+  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) {
+    final hostIds = [...?(d['host_ids'] as List?)?.cast<String>()];
+    final layout = PaneNode.fromJson(d['layout']);
+    final panes = layout?.panes ?? const [];
+    final fits =
+        panes.length <= PaneNode.most &&
+        panes.toSet().length == panes.length &&
+        panes.every((pane) => pane >= 0 && pane < hostIds.length);
+    return WorkspaceEntry(
+      id: id,
+      name: d['name'] as String,
+      hostIds: hostIds,
+      tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
+      splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
+      layout: fits ? layout : null,
+      focusMode: d['focus_mode'] == true,
+    );
+  }
 }
 
 class FavoriteFolderEntry extends VaultEntry {

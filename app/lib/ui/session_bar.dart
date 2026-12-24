@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import 'file_texts.dart' show ltr;
 import 'session_tab.dart';
 import 'status_bar_style.dart';
 
@@ -167,7 +168,11 @@ class SessionRow extends StatelessWidget {
           ],
         ),
         subtitle: Text(
-          [if (tab is FilesTab) t.filesTitle, tabStatus(t, tab)].join('  ·  '),
+          [
+            if (tab is FilesTab) t.filesTitle,
+            tabStatus(t, tab),
+            if (tab.program case final program?) ltr(program),
+          ].join('  ·  '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: tab.failed && tab.reconnectIn == null ? c.danger : c.muted, fontSize: 13),

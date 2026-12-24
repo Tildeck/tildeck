@@ -75,4 +75,18 @@ void main() {
       expect(isPasswordPrompt(line), isFalse, reason: line);
     }
   });
+
+  test('a question to answer with yes or no is recognized, and other lines are not', () {
+    for (final question in [
+      'Do you want to continue? [Y/n] ',
+      'Is this ok [y/N]: ',
+      'rm: proceed? (yes/no)',
+      'Are you sure you want to continue connecting (yes/no/[fingerprint])? ',
+    ]) {
+      expect(isYesNoQuestion(question), isTrue, reason: question);
+    }
+    for (final line in ['Do you want to continue? [Y/n] y', r'ops@web:~$ ', 'usage: tool [y/N] file', '[in/out] ']) {
+      expect(isYesNoQuestion(line), isFalse, reason: line);
+    }
+  });
 }

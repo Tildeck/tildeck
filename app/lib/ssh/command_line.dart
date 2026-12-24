@@ -43,6 +43,14 @@ class CommandLine {
     return text != null && (text.isEmpty || !line.before.trimRight().endsWith(text.trimRight()));
   }
 
+  bool get asksYesOrNo {
+    if (_fullScreen()) return false;
+    final line = _aroundCursor();
+    if (line == null || line.after.trim().isNotEmpty || !isYesNoQuestion(line.before)) return false;
+    final text = typed.line?.trimRight() ?? '';
+    return text.isEmpty || !line.before.trimRight().endsWith(text);
+  }
+
   String? inputFor(String command) {
     final known = typed.line;
     if (known != null) return completionInput(known, command);

@@ -1,115 +1,95 @@
+import 'dart:math' show max;
+
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
+import '../terminal/pane_tree.dart';
 import '../theme.dart';
 
-/// Rows of panes whose sizes the user sets: the line between two rows, or
-/// between two panes of a row, is dragged to move it, and double-clicked
-/// to make them even again. Sizes are kept while the same layout (the
-/// number of panes in each row) stays.
-class ResizableGrid extends StatefulWidget {
-  const ResizableGrid({super.key, required this.rows});
+class PaneTreeView<T extends Object> extends StatefulWidget {
+  const PaneTreeView({super.key, required this.root, required this.paneBuilder, required this.onResized});
 
-  final List<List<Widget>> rows;
+  final PaneNode<T> root;
+  final Widget Function(T pane) paneBuilder;
+  final VoidCallback onResized;
 
-  /// The smallest a pane and a row can be dragged to, where there is room;
-  /// a terminal narrower than that has nothing useful to show.
   static const minWidth = 240.0;
   static const minHeight = 140.0;
-
-  /// How wide the draggable line is.
   static const divider = 6.0;
 
   @override
-  State<ResizableGrid> createState() => _ResizableGridState();
+  State<PaneTreeView<T>> createState() => _PaneTreeViewState<T>();
 }
 
-class _ResizableGridState extends State<ResizableGrid> {
-  late List<double> _rows;
-  late List<List<double>> _columns;
-  String? _shape;
-
-  void _fit() {
-    final shape = [for (final r in widget.rows) r.length].join(',');
-    if (shape == _shape) return;
-    _shape = shape;
-    _rows = List.filled(widget.rows.length, 1 / widget.rows.length);
-    _columns = [for (final r in widget.rows) List.filled(r.length, 1 / r.length)];
-  }
-
-  /// Moves the line after [index] in [shares] by [delta] pixels of [total],
-  /// keeping both sides at least [least] pixels (or a sixth of the pair,
-  /// when there is no room for that).
-  void _move(List<double> shares, int index, double delta, double total, double least) {
+class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
+  void _move(PaneSplit<T> split, int index, double delta, double room) {
+    if (room <= 0) return;
+    final shares = split.shares;
     final pair = shares[index] + shares[index + 1];
-    var min = least / total;
+    var min = (split.axis == Axis.horizontal ? PaneTreeView.minWidth : PaneTreeView.minHeight) / room;
     if (2 * min > pair) min = pair / 6;
-    final first = (shares[index] + delta / total).clamp(min, pair - min);
+    final first = (shares[index] + delta / room).clamp(min, pair - min);
     setState(() {
       shares[index] = first;
       shares[index + 1] = pair - first;
     });
   }
 
-  void _even(List<double> shares) => setState(() => shares.fillRange(0, shares.length, 1 / shares.length));
+  void _even(PaneSplit<T> split) {
+    setState(() => split.shares.fillRange(0, split.shares.length, 1 / split.shares.length));
+    widget.onResized();
+  }
+
+  Widget _node(PaneNode<T> node, String path) => switch (node) {
+    PaneLeaf(:final pane) => ClipRect(child: widget.paneBuilder(pane)),
+    PaneSplit() => _split(node, path),
+  };
+
+  Widget _split(PaneSplit<T> split, String path) => LayoutBuilder(
+    builder: (context, box) {
+      final across = split.axis == Axis.horizontal;
+      final dividers = PaneTreeView.divider * (split.children.length - 1);
+      final room = max(0.0, (across ? box.maxWidth : box.maxHeight) - dividers);
+      return Flex(
+        direction: split.axis,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, child) in split.children.indexed) ...[
+            if (i > 0)
+              _Divider(
+                key: ValueKey('divider-$path${i - 1}'),
+                vertical: across,
+                onDrag: (delta) => _move(split, i - 1, delta, room),
+                onDropped: widget.onResized,
+                onReset: () => _even(split),
+              ),
+            SizedBox(
+              width: across ? room * split.shares[i] : null,
+              height: across ? null : room * split.shares[i],
+              child: _node(child, '$path$i.'),
+            ),
+          ],
+        ],
+      );
+    },
+  );
 
   @override
-  Widget build(BuildContext context) {
-    _fit();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final height = box.maxHeight - ResizableGrid.divider * (widget.rows.length - 1);
-        return Column(
-          children: [
-            for (var r = 0; r < widget.rows.length; r++) ...[
-              if (r > 0)
-                _Divider(
-                  key: ValueKey('rowDivider-${r - 1}'),
-                  vertical: false,
-                  onDrag: (d) => _move(_rows, r - 1, d, height, ResizableGrid.minHeight),
-                  onReset: () => _even(_rows),
-                ),
-              SizedBox(
-                height: height * _rows[r],
-                child: LayoutBuilder(
-                  builder: (context, rowBox) {
-                    final panes = widget.rows[r];
-                    final width = rowBox.maxWidth - ResizableGrid.divider * (panes.length - 1);
-                    return Row(
-                      children: [
-                        for (var p = 0; p < panes.length; p++) ...[
-                          if (p > 0)
-                            _Divider(
-                              key: ValueKey('columnDivider-$r-${p - 1}'),
-                              vertical: true,
-                              onDrag: (d) => _move(_columns[r], p - 1, d, width, ResizableGrid.minWidth),
-                              onReset: () => _even(_columns[r]),
-                            ),
-                          SizedBox(
-                            width: width * _columns[r][p],
-                            child: ClipRect(child: panes[p]),
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => _node(widget.root, '');
 }
 
-/// The line between two rows or two panes: dragged to move it, and
-/// double-clicked to make its side even.
 class _Divider extends StatelessWidget {
-  const _Divider({super.key, required this.vertical, required this.onDrag, required this.onReset});
+  const _Divider({
+    super.key,
+    required this.vertical,
+    required this.onDrag,
+    required this.onDropped,
+    required this.onReset,
+  });
 
   final bool vertical;
   final ValueChanged<double> onDrag;
+  final VoidCallback onDropped;
   final VoidCallback onReset;
 
   @override
@@ -122,11 +102,13 @@ class _Divider extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragUpdate: vertical ? (d) => onDrag(rtl ? -d.delta.dx : d.delta.dx) : null,
+        onHorizontalDragEnd: vertical ? (_) => onDropped() : null,
         onVerticalDragUpdate: vertical ? null : (d) => onDrag(d.delta.dy),
+        onVerticalDragEnd: vertical ? null : (_) => onDropped(),
         onDoubleTap: onReset,
         child: SizedBox(
-          width: vertical ? ResizableGrid.divider : double.infinity,
-          height: vertical ? double.infinity : ResizableGrid.divider,
+          width: vertical ? PaneTreeView.divider : double.infinity,
+          height: vertical ? double.infinity : PaneTreeView.divider,
           child: Center(
             child: Container(
               width: vertical ? 1 : double.infinity,

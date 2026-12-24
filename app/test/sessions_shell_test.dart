@@ -318,26 +318,19 @@ void main() {
     expect(shell.vault.preferences.terminalTheme, isNull);
   });
 
-  testWidgets('a workspace brings back its tabs, their names, and the split view', (tester) async {
+  testWidgets('all open tabs are saved as one workspace, which lists them beside the one shown', (tester) async {
     final shell = await Shell.start(tester, size: desktop);
     for (final host in ['alpha', 'beta', 'beta']) {
       await open(shell, host);
     }
     tester.widget<TerminalPanel>(find.byType(TerminalPanel).last).session.rename('logs');
     await shell.settle();
-    await shell.tap('splitView');
-    expect(find.byKey(const ValueKey('pane-2')), findsOneWidget);
     await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
     await shell.settle();
     await shell.tap('tabSaveWorkspace');
     await tester.enterText(shell.key('workspaceName'), 'Morning');
     await shell.tap('saveWorkspaceConfirm');
-    final names = tabNames(tester);
-    final split = [
-      for (var i = 0; i < 3; i++)
-        if (shell.shows('pane-$i')) i,
-    ];
-    expect(split, hasLength(2));
+    expect(tabNames(tester), ['alpha', 'beta', 'logs']);
 
     for (var i = 0; i < 3; i++) {
       await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
@@ -347,11 +340,15 @@ void main() {
     expect(shell.shows('tab-0'), isFalse);
     await tester.tap(find.text('Morning \u00b7 3'));
     await shell.settle();
-    expect(tabNames(tester), names);
-    expect([
-      for (var i = 0; i < 3; i++)
-        if (shell.shows('pane-$i')) i,
-    ], split);
+    expect(tabNames(tester), ['Morning']);
+    expect(find.byType(TerminalPanel), findsOneWidget);
+    expect(
+      [
+        for (var i = 0; i < 3; i++)
+          tester.widgetList<Text>(find.descendant(of: shell.key('paneRow-$i'), matching: find.byType(Text))).first.data,
+      ],
+      ['alpha', 'beta', 'logs'],
+    );
   });
 
   testWidgets('an ssh link fills the quick connect form, after the unlock, and connects to nothing', (tester) async {
@@ -503,7 +500,7 @@ void main() {
     await shell.lock();
     await shell.unlock();
     await shell.resize(const Size(1000, 700));
-    await shell.tap('tab-2');
+    await shell.tap('tab-1');
     expect(find.byType(FilesPage), findsOneWidget);
     await shell.tap('tab-0');
     await shell.tap('splitView');

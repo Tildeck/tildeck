@@ -24,7 +24,7 @@ import 'host_editor_page.dart';
 import 'import_hosts.dart';
 import 'quick_connect.dart';
 import 'tags.dart';
-import 'undo.dart';
+import 'workspace_chip.dart';
 
 export '../vault/host_list.dart' show hostMatches;
 export '../vault/host_settings.dart' show jumpCandidatesFor, jumpChainOf;
@@ -535,14 +535,7 @@ class _HostsPageState extends State<HostsPage> {
           runSpacing: 8,
           children: [
             for (final workspace in vault.workspaces)
-              InputChip(
-                key: ValueKey('workspace-${workspace.id}'),
-                avatar: Icon(Icons.dashboard_outlined, size: 18, color: c.brand),
-                label: Text(t.workspaceChip(workspace.name, workspace.hostIds.length)),
-                onPressed: () => widget.onOpenWorkspace?.call(workspace),
-                deleteButtonTooltipMessage: t.deleteWorkspace,
-                onDeleted: () => _deleteWorkspace(workspace),
-              ),
+              WorkspaceChip(vault: vault, workspace: workspace, onOpen: () => widget.onOpenWorkspace?.call(workspace)),
           ],
         ),
       ],
@@ -563,11 +556,6 @@ class _HostsPageState extends State<HostsPage> {
         ),
       ],
     ];
-  }
-
-  Future<void> _deleteWorkspace(WorkspaceEntry workspace) async {
-    final t = AppLocalizations.of(context);
-    await deleteWithUndo(context, vault, workspace, t.workspaceDeleted(workspace.name));
   }
 
   Widget _localTerminalButton(AppLocalizations t) => PopupMenuButton<LocalShell>(

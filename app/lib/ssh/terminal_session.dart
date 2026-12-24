@@ -139,6 +139,7 @@ class TerminalSession extends ChangeNotifier {
 
   /// The cursor's line asks for a password.
   bool atPasswordPrompt = false;
+  bool _atYesNoQuestion = false;
 
   void rename(String? name) {
     final trimmed = name?.trim();
@@ -181,7 +182,7 @@ class TerminalSession extends ChangeNotifier {
 
   bool _asking = false;
 
-  bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
+  bool get waitsForUser => _asking || (state == SessionState.connected && (atPasswordPrompt || _atYesNoQuestion));
 
   SshConnector? _connector;
   late HostKeyPrompt _promptHostKey;
@@ -572,8 +573,10 @@ class TerminalSession extends ChangeNotifier {
 
   void _outputArrived() {
     final prompt = commandLine.awaitsPassword;
-    final changed = prompt != atPasswordPrompt;
+    final question = commandLine.asksYesOrNo;
+    final changed = prompt != atPasswordPrompt || question != _atYesNoQuestion;
     atPasswordPrompt = prompt;
+    _atYesNoQuestion = question;
     if (changed || (autocomplete && line.line == null)) notifyListeners();
   }
 
@@ -634,6 +637,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
   }
 
+  void runTogether(String command) {
+    for (final session in [this, ...alsoTypedIn]) {
+      session.run(command);
+    }
+  }
+
   void paste(String text) {
     if (state == SessionState.connected) terminal.paste(text);
   }
@@ -653,6 +662,7 @@ class TerminalSession extends ChangeNotifier {
     terminal.onOutput = null;
     terminal.onResize = null;
     atPasswordPrompt = false;
+    _atYesNoQuestion = false;
     _asking = false;
     modifiers.release();
     programTitle.value = null;

@@ -83,8 +83,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice; on its card, in the list, and on its tab.
 - Desktop tabs drawn as in a browser, named after the saved host, and a status line under each terminal (state, address, protocol, character set, terminal type, size).
 - Choose the app's look in Settings, General: Tildeck, Midnight, or Daylight, each light and dark; and a more polished, consistent UI underneath (type scale, one button family, fields, menus, dialogs).
-- Split view: up to 16 terminals side by side in a grid, only those put there. A tab dragged onto a terminal goes beside it, on the side it is dropped, and a pane can be moved or taken out. New connections no longer join it.
-- Split view panes are sized by dragging the lines between them (a double click evens them), and swapped by dragging a pane's handle onto another.
+- Workspaces on the desktop: a tab that holds up to 16 terminals side by side, as many such tabs as you like. Drop a tab on any side of a terminal to split it there; a pane is moved the same way, taken out to its own tab, dragged back to the tabs, or closed.
+- One large terminal: a workspace can show one of its terminals large with the others in a list beside it, and go back to the split as it was.
+- Panes are sized by dragging the lines between them (a double click evens them), and keep their sizes while you look at another tab.
 - Import PuTTY keys (.ppk, formats 2 and 3, with or without a passphrase), pasted or from a file; PuTTY sessions bring their unprotected .ppk keys too.
 - Transfers queue: at most three run at once, the rest wait their turn and can be cancelled while waiting.
 - Keyword highlighting in the terminal: errors, warnings, and successes stand out in the output, with the words editable in Settings, Terminal.
@@ -95,8 +96,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
 - Commands: a terminal's recent commands, this session's and the server's history, to run again or save as a snippet.
 - Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
-- Workspaces: save the open tabs' hosts under a name, from a tab's menu, and open them all again from the hosts page or the command palette.
-- Type in every open terminal at once, from a button above the terminal; only what the user types or pastes is sent.
+- Workspaces can be saved with their layout, sizes, tab names, and local terminals, and opened again from the hosts page or the command palette. A dot shows that an open one changed; save it to the same name or as a new one, and rename or remove it. All open tabs can be saved as one, too.
+- Type in several terminals at once: on the desktop in the panes of the workspace, each of which can be left out, and on a phone in the terminals you tick. Those that receive it have a red frame, a new terminal never joins by itself, and it ends when the vault locks. Snippets and commands you run go to the same terminals.
+- Run a snippet in all open terminals or in those you choose; its variables are asked for once.
+- Tabs, panes, and the list of sessions also show the title a program sets, and a tab waits for you when a program asks a yes or no question such as [y/N].
 - Drop files on a terminal: on SSH they upload to the server's home folder, shown in a files tab; on a local terminal their paths are typed.
 - Sessions reconnect on their own when the connection drops: a few times, each after a longer wait, counted down with a cancel; on by default, in Settings, Terminal.
 - Import hosts from a CSV (a spreadsheet or another tool's export) or from PuTTY's saved sessions on Windows, and export the hosts as CSV, without passwords or keys.
@@ -148,7 +151,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Fifteen more terminal color schemes, among them Tokyo Night, Catppuccin, Rosé Pine, Kanagawa, Everforest, Ayu, Night Owl, Material, and Flexoki.
 - The icons of Nerd Font prompts, such as Powerlevel10k and Starship, show with every terminal font.
 - History: connect again to an address that was not saved, save it as a host, and clear the history, with an undo.
-- A saved workspace also keeps the names of its tabs, several tabs of one host, and its split view.
 - The volume buttons of an Android phone can type a key in the terminal, such as Ctrl or Tab. Off until chosen in Settings, Terminal.
 - On Android, an ssh:// link opens the quick connect form with its address filled in. It never connects by itself.
 

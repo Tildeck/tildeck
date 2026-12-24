@@ -14,7 +14,7 @@ import 'snippet_run.dart';
 import 'undo.dart';
 
 export 'snippet_editor.dart' show showSnippetEditor;
-export 'snippet_list.dart' show PasteHere, RunHere, RunOnHosts, SnippetChoice, showSnippetPicker;
+export 'snippet_list.dart' show PasteHere, RunHere, RunInTerminals, RunOnHosts, SnippetChoice, showSnippetPicker;
 export 'snippet_run.dart' show snippetCommandToRun;
 
 typedef RunSnippetOn = void Function(SnippetEntry snippet, List<HostEntry> hosts);

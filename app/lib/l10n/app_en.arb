@@ -1163,6 +1163,23 @@
   "moveToFolder": "Move to a folder",
   "noFolder": "No folder",
   "selectSeveral": "Select several",
+  "runInTerminals": "Run in open terminals",
+  "runInTerminalsTitle": "Run \"{name}\" in which terminals?",
+  "@runInTerminalsTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "runInTerminalsButton": "{count, plural, =1{Run in 1 terminal} other{Run in {count} terminals}}",
+  "@runInTerminalsButton": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "runOnHosts": "Run on several hosts",
   "runOnHostsTitle": "Run \"{name}\" on",
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
@@ -1450,7 +1467,7 @@
   "autocompleteLabel": "Suggestions while typing",
   "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
   "splitView": "Split view",
-  "unsplitView": "Single view",
+  "focusView": "One large terminal",
   "forwardsTitle": "Port forwarding",
   "addForward": "New rule",
   "editForward": "Edit rule",
@@ -2622,6 +2639,7 @@
       }
     }
   },
+  "renameWorkspace": "Rename workspace",
   "deleteWorkspace": "Remove workspace",
   "workspaceDeleted": "Workspace {name} removed",
   "@workspaceDeleted": {
@@ -2632,9 +2650,19 @@
     }
   },
   "saveWorkspace": "Save tabs as a workspace",
+  "saveAsNewWorkspace": "Save as a new workspace",
+  "saveWorkspaceTo": "Save to {name}",
+  "@saveWorkspaceTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceUnsaved": "Changed since it was saved. Click to save.",
   "workspaceNameLabel": "Workspace name",
   "workspaceNameHint": "Morning checks",
-  "workspaceSaved": "{count, plural, =1{Saved {name} with 1 host} other{Saved {name} with {count} hosts}}",
+  "workspaceSaved": "{count, plural, =1{Saved {name} with 1 terminal.} other{Saved {name} with {count} terminals.}}",
   "@workspaceSaved": {
     "placeholders": {
       "name": {
@@ -2645,10 +2673,36 @@
       }
     }
   },
+  "workspaceLeftOut": "{count, plural, =1{1 was left out: save its host first.} other{{count} were left out: save their hosts first.}}",
+  "@workspaceLeftOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workspaceMissing": "{count, plural, =1{1 terminal was not opened: its host was deleted, or this device has no local terminals.} other{{count} terminals were not opened: their hosts were deleted, or this device has no local terminals.}}",
+  "@workspaceMissing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "paletteWorkspace": "Workspace",
   "transferQueued": "Waiting",
-  "broadcastInput": "Type in every terminal at once",
-  "broadcastOn": "Typing goes to all {count} terminals",
+  "broadcastInput": "Type in several terminals at once",
+  "typeInTerminals": "{count, plural, =0{Type in them} =1{Type in them} other{Type in {count} terminals}}",
+  "@typeInTerminals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "includeInTyping": "Type here too",
+  "leaveOutOfTyping": "Stop typing here too",
+  "broadcastOn": "Typing goes to {count} terminals",
   "@broadcastOn": {
     "placeholders": {
       "count": {
@@ -2669,8 +2723,8 @@
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",
-  "movePane": "Drag to another place in the split view",
-  "removeFromSplit": "Take out of the split view",
+  "movePane": "Drag to another side, or up to the tabs",
+  "removeFromSplit": "Move to its own tab",
   "settingsLook": "Look",
   "paletteTildeck": "Tildeck",
   "paletteMidnight": "Midnight",
