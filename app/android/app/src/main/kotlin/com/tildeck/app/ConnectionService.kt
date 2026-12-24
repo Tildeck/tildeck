@@ -51,28 +51,21 @@ class ConnectionService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(openApp(0, null))
-            .addAction(0, intent.getStringExtra("disconnect"), openApp(1, ACTION_DISCONNECT))
+            .setContentIntent(open(this, 0, MainActivity.frontIntent(this).putExtra(MainActivity.EXTRA_OPEN, "open")))
+            .addAction(0, intent.getStringExtra("disconnect"), open(this, 1, disconnectIntent()))
             .build()
     }
 
-    private fun openApp(requestCode: Int, action: String?): PendingIntent = PendingIntent.getActivity(
-        this,
-        requestCode,
-        if (action == null) {
-            MainActivity.launchIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } else {
-            Intent(this, MainActivity::class.java)
-                .setAction(action)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        },
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun disconnectIntent() = Intent(this, MainActivity::class.java)
+        .setAction(ACTION_DISCONNECT)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     companion object {
         const val ACTION_DISCONNECT = "com.tildeck.app.DISCONNECT_ALL"
         private const val CHANNEL_ID = "connections"
         private const val NOTIFICATION_ID = 1
+        private const val WAITING_CHANNEL_ID = "waiting"
+        private const val WAITING_NOTIFICATION_ID = 2
         private var wanted = false
         private var shown = emptyMap<String, String>()
         private var startsPending = 0
@@ -92,7 +85,39 @@ class ConnectionService : Service() {
 
         fun hide(context: Context) {
             wanted = false
+            hideWaiting(context)
             if (startsPending == 0) context.stopService(Intent(context, ConnectionService::class.java))
         }
+
+        fun showWaiting(context: Context, texts: Map<String, String>) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(WAITING_CHANNEL_ID, texts["channel"], NotificationManager.IMPORTANCE_DEFAULT),
+                )
+            }
+            val front = MainActivity.frontIntent(context).putExtra(MainActivity.EXTRA_OPEN, "waiting")
+            manager.notify(
+                WAITING_NOTIFICATION_ID,
+                NotificationCompat.Builder(context, WAITING_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(texts["title"])
+                    .setContentText(texts["text"])
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setAutoCancel(true)
+                    .setContentIntent(open(context, 2, front))
+                    .build(),
+            )
+        }
+
+        fun hideWaiting(context: Context) =
+            context.getSystemService(NotificationManager::class.java).cancel(WAITING_NOTIFICATION_ID)
+
+        private fun open(context: Context, requestCode: Int, intent: Intent): PendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }
