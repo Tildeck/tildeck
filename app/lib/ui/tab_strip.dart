@@ -16,7 +16,7 @@ class TabStrip extends StatefulWidget {
     super.key,
     required this.tabs,
     required this.current,
-    this.unsaved = const {},
+    required this.unsaved,
     required this.onSaveChanges,
     required this.onSelect,
     required this.onClose,
