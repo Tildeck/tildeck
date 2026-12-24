@@ -160,20 +160,19 @@ class FileActions {
     final t = _t;
     if (done.length > 1) return say(t.filesSavedTo(done.length, done.first.toLabel));
     final one = done.single;
+    Future<void> use(Future<bool> Function() action) async {
+      if (await problemWithResult(t, one, action) case final problem? when _mounted) say(problem);
+    }
+
     say(
       t.fileSaved(platform.isAndroid ? '${one.toLabel}${one.result}' : one.result!),
       action: one.entry.isDirectory
           ? platform.hasLocalFiles
-                ? SnackBarAction(label: t.showInFolder, onPressed: () => platform.showLocal(one.result!))
+                ? SnackBarAction(label: t.showInFolder, onPressed: () => use(() => platform.showLocal(one.result!)))
                 : null
           : isRunnable(one.name)
           ? null
-          : SnackBarAction(
-              label: t.open,
-              onPressed: () async {
-                if (!await platform.openResult(one)) say(t.noProgramOpens(one.name));
-              },
-            ),
+          : SnackBarAction(label: t.open, onPressed: () => use(() => platform.openResult(one))),
     );
   }
 

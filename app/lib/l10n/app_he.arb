@@ -434,6 +434,7 @@
   "filesSavedTo": "{count} פריטים נשמרו ב-⁨{location}⁩",
   "showInFolder": "הצגה בתיקייה",
   "shareFile": "שיתוף",
+  "transferResultGone": "⁨{name}⁩ כבר לא נמצא בתיקייה שבה נשמר.",
   "noProgramOpens": "אי אפשר היה לפתוח את ⁨{name}⁩. אין כאן תוכנה שמתאימה לו.",
   "folderNameLabel": "שם התיקייה",
   "create": "יצירה",

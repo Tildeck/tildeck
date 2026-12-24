@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import '../files/folder_browser.dart';
 import '../l10n/app_localizations.dart';
 import '../files/entry.dart';
+import '../files/transfers.dart';
 import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectProblem;
 import '../terminal/terminal_options.dart' show reconnectDelays;
@@ -75,3 +76,9 @@ String localeOf(BuildContext context) => Localizations.localeOf(context).toLangu
 
 TextAlign startOf(BuildContext context) =>
     Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+
+Future<String?> problemWithResult(AppLocalizations t, Transfer transfer, Future<bool> Function() use) async {
+  final isThere = await transfer.to.info(transfer.result!).then((entry) => entry != null, onError: (_) => false);
+  if (!isThere) return t.transferResultGone(transfer.name);
+  return await use() ? null : t.noProgramOpens(transfer.name);
+}

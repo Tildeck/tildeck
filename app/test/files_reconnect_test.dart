@@ -74,6 +74,34 @@ void main() {
 
   String shown(String key) => find.byKey(ValueKey(key)).evaluate().map((e) => (e.widget as Text).data!).single;
 
+  testWidgets('a finished download that is no longer there says so instead of opening nothing', (tester) async {
+    windowOf(tester, const Size(1000, 740));
+    final platform = FakeFilesPlatform();
+    await tester.pumpWidget(
+      fakeApp(
+        Scaffold(
+          body: TransferList(center: center, platform: platform),
+        ),
+      ),
+    );
+    center.copy([server.entries['/home/deploy/big.log']!], from: server, to: here, folder: '/me');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    final open = find.byKey(const ValueKey('openTransfer-big.log'));
+    await tester.tap(open);
+    await tester.pump();
+    expect(platform.did, ['open /me/big.log']);
+    await here.removeFile('/me/big.log');
+    for (final button in [open, find.byKey(const ValueKey('showTransfer-big.log'))]) {
+      await tester.tap(button);
+      await tester.pump();
+      expect(find.text('big.log is no longer in the folder it was saved to.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(platform.did, ['open /me/big.log']);
+  });
+
   testWidgets('files and a download cut off by a drop go on by themselves, and a paused one stays paused', (
     tester,
   ) async {

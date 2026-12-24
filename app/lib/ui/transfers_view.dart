@@ -123,9 +123,10 @@ class _TransferRow extends StatelessWidget {
     final here = tr.result != null && tr.state == TransferState.done && tr.to.isLocal;
     final small = TextStyle(fontSize: 12, color: c.muted);
 
-    void say(bool worked) {
-      if (worked || !context.mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.noProgramOpens(tr.name))));
+    Future<void> use(Future<bool> Function() action) async {
+      final problem = await problemWithResult(t, tr, action);
+      if (problem == null || !context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
     }
 
     Widget button(String action, String tooltip, IconData icon, VoidCallback onPressed) => IconButton(
@@ -191,16 +192,16 @@ class _TransferRow extends StatelessWidget {
             button('resumeTransfer', t.transferResume, Icons.play_arrow_rounded, () => center.resume(tr)),
           if (tr.canRetry) button('retryTransfer', t.tryAgain, Icons.refresh_rounded, () => center.resume(tr)),
           if (here && (!tr.entry.isDirectory || platform.hasLocalFiles) && !isRunnable(tr.name))
-            button('openTransfer', t.open, Icons.open_in_new_rounded, () async => say(await platform.openResult(tr))),
+            button('openTransfer', t.open, Icons.open_in_new_rounded, () => use(() => platform.openResult(tr))),
           if (here && platform.hasLocalFiles)
             button(
               'showTransfer',
               t.showInFolder,
               Icons.folder_open_rounded,
-              () async => say(await platform.showLocal(tr.result!)),
+              () => use(() => platform.showLocal(tr.result!)),
             ),
           if (here && tr.to is DocumentStore && !tr.entry.isDirectory)
-            button('shareTransfer', t.shareFile, Icons.share_outlined, () async => say(await platform.shareResult(tr))),
+            button('shareTransfer', t.shareFile, Icons.share_outlined, () => use(() => platform.shareResult(tr))),
           if (tr.canCancel)
             button('cancelTransfer', t.cancel, Icons.close_rounded, () => center.cancel(tr))
           else

@@ -297,14 +297,15 @@ class _ConflictDialogState extends State<ConflictDialog> {
             version(t.conflictExisting, conflict.existing),
             version(t.conflictIncoming, conflict.incoming),
             const SizedBox(height: 8),
-            CheckboxListTile(
-              key: const ValueKey('conflictForRest'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _forRest,
-              onChanged: (v) => setState(() => _forRest = v!),
-              title: Text(t.conflictForRest),
-            ),
+            if (conflict.isOneOfSeveral)
+              CheckboxListTile(
+                key: const ValueKey('conflictForRest'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _forRest,
+                onChanged: (v) => setState(() => _forRest = v!),
+                title: Text(t.conflictForRest),
+              ),
           ],
         ),
       ),

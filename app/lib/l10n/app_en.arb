@@ -942,6 +942,14 @@
   "filesSavedTo": "{count} items saved to {location}",
   "showInFolder": "Show in folder",
   "shareFile": "Share",
+  "transferResultGone": "{name} is no longer in the folder it was saved to.",
+  "@transferResultGone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noProgramOpens": "{name} could not be opened. No program here takes it.",
   "@noProgramOpens": {
     "placeholders": {

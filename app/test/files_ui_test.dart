@@ -547,6 +547,20 @@ void main() {
       expect((server.textOf('/home/deploy/a.txt'), server.textOf('/home/deploy/b.txt')), ('new a', 'new b'));
     });
 
+    testWidgets('one file alone has no rest to answer for', (tester) async {
+      here.addFile('/me/a.txt', 'new a');
+      server.addFile('/home/deploy/a.txt', 'old a');
+      await open(tester, size: deskSize);
+      await click(tester, 'local-row-a.txt');
+      await tester.pump();
+      await tester.tap(byKey('localCopyOver'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(byKey('conflictDialog'), findsOneWidget);
+      expect(byKey('conflictForRest'), findsNothing);
+      await tap(tester, 'conflictSkip');
+    });
+
     testWidgets('a question left open waits in the list, where it can be answered', (tester) async {
       here.addFile('/me/notes.txt', 'mine');
       await open(tester, size: deskSize);
