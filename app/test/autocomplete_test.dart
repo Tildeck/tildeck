@@ -48,6 +48,15 @@ void main() {
     expect(line.line, isNull, reason: 'Tab completion changes the line unseen');
   });
 
+  test('a very long line is not followed, and does not hold the app up', () {
+    final time = Stopwatch()..start();
+    final line = LineTracker()..feed('a' * (400 * 1024));
+    expect(line.line, isNull);
+    expect(time.elapsed, lessThan(const Duration(seconds: 2)));
+    line.feed('\rls');
+    expect(line.line, 'ls');
+  });
+
   test('completing continues the typed text, or replaces it', () {
     expect(completionInput('git st', 'git status'), 'atus');
     expect(completionInput('log', 'tail -f /var/log/app.log'), '\x7f\x7f\x7ftail -f /var/log/app.log');

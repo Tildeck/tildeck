@@ -78,23 +78,21 @@ List<Suggestion> suggest(
   return out;
 }
 
-/// Follows what is being typed on the current shell line, from the bytes
-/// the terminal sends. Anything it cannot follow (arrow keys, history
-/// recall, completion) makes the line unknown until Enter, and an unknown
-/// line gets no suggestions.
 class LineTracker {
-  String _line = '';
+  static const maxLength = 1000;
+
+  final _runes = <int>[];
   bool _known = true;
   int _number = 0;
 
   int get number => _number;
 
   /// The line as typed, or null when it is not known.
-  String? get line => _known ? _line : null;
+  String? get line => _known ? String.fromCharCodes(_runes) : null;
 
   void reset() {
     _number++;
-    _line = '';
+    _runes.clear();
     _known = true;
   }
 
@@ -104,14 +102,12 @@ class LineTracker {
         case 0x0d || 0x0a: // Enter
           reset();
         case 0x7f || 0x08: // Backspace
-          if (_line.isNotEmpty) _line = String.fromCharCodes(_line.runes.toList()..removeLast());
+          if (_runes.isNotEmpty) _runes.removeLast();
         case 0x15 || 0x03: // Ctrl+U clears the line, Ctrl+C abandons it
           reset();
-        case 0x09 || 0x1b: // Tab completion and escape sequences change it unseen
-          _known = false;
         default:
-          if (rune >= 0x20) {
-            _line += String.fromCharCode(rune);
+          if (rune >= 0x20 && _runes.length < maxLength) {
+            _runes.add(rune);
           } else {
             _known = false;
           }
