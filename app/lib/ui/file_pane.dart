@@ -210,108 +210,107 @@ class _FilePaneState extends State<FilePane> {
   Widget _source(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    return MenuAnchor(
-      menuChildren: [
-        for (final source in widget.sources())
-          MenuItemButton(
-            key: ValueKey('source-${source.id}'),
-            leadingIcon: Icon(source.icon, size: 18),
-            onPressed: source.run,
-            child: Text(source.label),
-          ),
+    return PopupMenuButton<VoidCallback>(
+      key: ValueKey('${_key}Source'),
+      tooltip: t.changeSide,
+      position: PopupMenuPosition.under,
+      borderRadius: BorderRadius.circular(8),
+      onSelected: (run) => run(),
+      itemBuilder: (_) => [
+        for (final source in widget.sources()) _menuItem('source-${source.id}', source.icon, source.label, source.run),
       ],
-      builder: (context, menu, _) => Tooltip(
-        message: t.changeSide,
-        child: TextButton(
-          key: ValueKey('${_key}Source'),
-          style: TextButton.styleFrom(
-            foregroundColor: c.ink,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            minimumSize: const Size(0, 34),
-          ),
-          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(_local ? Icons.computer_outlined : Icons.dns_outlined, size: 18, color: c.brand),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  _local ? t.thisComputer : widget.side.title,
-                  textDirection: _local ? null : TextDirection.ltr,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_local ? Icons.computer_outlined : Icons.dns_outlined, size: 18, color: c.brand),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                _local ? t.thisComputer : widget.side.title,
+                textDirection: _local ? null : TextDirection.ltr,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
-              Icon(Icons.arrow_drop_down_rounded, size: 20, color: c.muted),
-            ],
-          ),
+            ),
+            Icon(Icons.arrow_drop_down_rounded, size: 20, color: c.muted),
+          ],
         ),
       ),
     );
   }
 
+  Widget _menuButton(
+    String id,
+    String tooltip,
+    IconData icon,
+    List<PopupMenuEntry<VoidCallback>> Function() items, {
+    bool enabled = true,
+  }) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('$_key$id'),
+    tooltip: tooltip,
+    enabled: enabled,
+    position: PopupMenuPosition.under,
+    iconSize: 19,
+    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+    icon: Icon(icon),
+    onSelected: (run) => run(),
+    itemBuilder: (_) => items(),
+  );
+
   Widget _view(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return MenuAnchor(
-      menuChildren: [
-        CheckboxMenuButton(
-          key: ValueKey('${_key}ShowHidden'),
-          value: _browser.showHidden,
-          onChanged: (_) => _browser.setShowHidden(!_browser.showHidden),
-          child: Text(t.showHiddenFiles),
+    return _menuButton(
+      'View',
+      t.viewOptions,
+      Icons.tune_rounded,
+      () => [
+        _menuItem(
+          '${_key}ShowHidden',
+          _browser.showHidden ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+          t.showHiddenFiles,
+          () => _browser.setShowHidden(!_browser.showHidden),
         ),
-        MenuItemButton(
-          key: ValueKey('${_key}SelectAll'),
-          leadingIcon: const Icon(Icons.select_all_rounded, size: 18),
-          onPressed: () => _selection.selectAll(_browser.entries),
-          child: Text(t.selectAll),
+        _menuItem(
+          '${_key}SelectAll',
+          Icons.select_all_rounded,
+          t.selectAll,
+          () => _selection.selectAll(_browser.entries),
         ),
-        const Divider(height: 9),
+        const PopupMenuDivider(),
         for (final (by, label) in sortLabels(t))
-          MenuItemButton(
-            key: ValueKey('${_key}Sort-${by.name}'),
-            closeOnActivate: false,
-            leadingIcon: Icon(
-              _browser.sortBy != by
-                  ? null
-                  : _browser.reversed
-                  ? Icons.arrow_upward_rounded
-                  : Icons.arrow_downward_rounded,
-              size: 18,
-            ),
-            onPressed: () => _browser.setSortBy(by),
-            child: Text(label),
+          _menuItem(
+            '${_key}Sort-${by.name}',
+            _browser.sortBy != by
+                ? null
+                : _browser.reversed
+                ? Icons.arrow_upward_rounded
+                : Icons.arrow_downward_rounded,
+            label,
+            () => _browser.setSortBy(by),
           ),
       ],
-      builder: (context, menu, _) =>
-          _button('View', t.viewOptions, Icons.tune_rounded, () => menu.isOpen ? menu.close() : menu.open()),
     );
   }
 
   Widget _upload(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return MenuAnchor(
-      menuChildren: [
-        MenuItemButton(
-          key: const ValueKey('filesUploadFiles'),
-          leadingIcon: const Icon(Icons.upload_file_outlined, size: 18),
-          onPressed: () => _do.upload(widget.side),
-          child: Text(t.uploadFiles),
-        ),
-        MenuItemButton(
-          key: const ValueKey('filesUploadFolder'),
-          leadingIcon: const Icon(Icons.drive_folder_upload_outlined, size: 18),
-          onPressed: () => _do.upload(widget.side, folder: true),
-          child: Text(t.uploadFolder),
+    return _menuButton(
+      'Upload',
+      t.upload,
+      Icons.upload_rounded,
+      () => [
+        _menuItem('filesUploadFiles', Icons.upload_file_outlined, t.uploadFiles, () => _do.upload(widget.side)),
+        _menuItem(
+          'filesUploadFolder',
+          Icons.drive_folder_upload_outlined,
+          t.uploadFolder,
+          () => _do.upload(widget.side, folder: true),
         ),
       ],
-      builder: (context, menu, _) => _button(
-        'Upload',
-        t.upload,
-        Icons.upload_rounded,
-        _browser.path == null ? null : () => menu.isOpen ? menu.close() : menu.open(),
-      ),
+      enabled: _browser.path != null,
     );
   }
 
@@ -630,43 +629,42 @@ class PlacesMenu extends StatelessWidget {
     final here = favorites == null ? null : actions.favorite(side);
     final recent = browser.recent.where((path) => path != browser.path).take(8).toList();
 
-    Widget heading(String text) => Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 4),
+    PopupMenuEntry<VoidCallback> heading(String text) => PopupMenuItem(
+      enabled: false,
+      height: 28,
       child: Text(
         text,
         style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700),
       ),
     );
-    Widget place(String id, IconData icon, String path, {String? label}) => MenuItemButton(
-      key: ValueKey('place-$id-$path'),
-      leadingIcon: Icon(icon, size: 18),
-      onPressed: () => browser.open(path),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Text(
-          label ?? path,
-          textDirection: label == null ? TextDirection.ltr : null,
-          overflow: TextOverflow.ellipsis,
-          style: label == null ? const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13) : null,
-        ),
-      ),
-    );
+    PopupMenuEntry<VoidCallback> place(String id, IconData icon, String path) =>
+        _menuItem('place-$id-$path', icon, path, () => browser.open(path), isPath: true);
 
-    return MenuAnchor(
-      menuChildren: [
+    return PopupMenuButton<VoidCallback>(
+      key: ValueKey(local ? 'localPlaces' : 'filesPlaces'),
+      tooltip: t.places,
+      position: PopupMenuPosition.under,
+      iconSize: 19,
+      constraints: const BoxConstraints(maxWidth: 380),
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      icon: Icon(
+        here != null
+            ? Icons.star_rounded
+            : favorites == null
+            ? Icons.bookmarks_outlined
+            : Icons.star_outline_rounded,
+        color: here == null ? null : c.brand,
+      ),
+      onSelected: (run) => run(),
+      itemBuilder: (_) => [
         if (favorites != null && browser.path != null)
-          MenuItemButton(
-            key: const ValueKey('toggleFavorite'),
-            leadingIcon: Icon(here == null ? Icons.star_outline_rounded : Icons.star_rounded, size: 18, color: c.brand),
-            onPressed: () => actions.toggleFavorite(side),
-            child: Text(here == null ? t.addFavorite : t.removeFavorite),
+          _menuItem(
+            'toggleFavorite',
+            here == null ? Icons.star_outline_rounded : Icons.star_rounded,
+            here == null ? t.addFavorite : t.removeFavorite,
+            () => actions.toggleFavorite(side),
           ),
-        MenuItemButton(
-          key: const ValueKey('placeHome'),
-          leadingIcon: const Icon(Icons.home_outlined, size: 18),
-          onPressed: browser.start,
-          child: Text(t.homeFolder),
-        ),
+        _menuItem('placeHome', Icons.home_outlined, t.homeFolder, browser.start),
         if (local)
           for (final drive in localDrives()) place('drive', Icons.storage_rounded, drive),
         if (favorites != null && favorites.isNotEmpty) ...[
@@ -678,19 +676,34 @@ class PlacesMenu extends StatelessWidget {
           for (final path in recent) place('recent', Icons.history_rounded, path),
         ],
       ],
-      builder: (context, menu, _) => IconButton(
-        key: ValueKey(local ? 'localPlaces' : 'filesPlaces'),
-        tooltip: t.places,
-        visualDensity: VisualDensity.compact,
-        iconSize: 19,
-        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-        isSelected: here != null,
-        selectedIcon: Icon(Icons.star_rounded, color: c.brand),
-        icon: Icon(favorites == null ? Icons.bookmarks_outlined : Icons.star_outline_rounded),
-      ),
     );
   }
 }
+
+PopupMenuItem<VoidCallback> _menuItem(
+  String key,
+  IconData? icon,
+  String label,
+  VoidCallback run, {
+  bool isPath = false,
+}) => PopupMenuItem(
+  key: ValueKey(key),
+  value: run,
+  child: Row(
+    children: [
+      Icon(icon, size: 18),
+      const SizedBox(width: 12),
+      Flexible(
+        child: Text(
+          label,
+          textDirection: isPath ? TextDirection.ltr : null,
+          overflow: TextOverflow.ellipsis,
+          style: isPath ? const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13) : null,
+        ),
+      ),
+    ],
+  ),
+);
 
 class OpenedCopies extends StatelessWidget {
   const OpenedCopies({super.key, required this.browser});

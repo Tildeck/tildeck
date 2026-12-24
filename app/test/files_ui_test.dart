@@ -68,6 +68,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Back closes an open menu of the files and stays with them', (tester) async {
+    final left = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      left.add(call.method);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await open(tester, size: deskSize);
+    for (final (menu, entry) in [('filesView', 'filesSort-name'), ('localPlaces', 'placeHome')]) {
+      await tester.tap(byKey(menu));
+      await tester.pumpAndSettle();
+      expect(byKey(entry), findsOneWidget, reason: menu);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(byKey(entry), findsNothing, reason: menu);
+      expect(left, isNot(contains('SystemNavigator.pop')), reason: menu);
+    }
+  });
+
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(byKey(key));
     await tester.pumpAndSettle();

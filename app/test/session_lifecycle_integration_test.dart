@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
-import 'package:flutter/material.dart' show Size;
+import 'package:flutter/material.dart' show Size, ValueKey;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/platform/background_connections.dart';
@@ -295,6 +295,43 @@ void main() {
       await shell.tap('sessionMenu');
       await shell.tap('tabClose');
       await shell.until(() => calls.last.method == 'hide', 'the notification to go');
+    });
+
+    testWidgets('on a phone Back ends a selection or a filter of files, and only then leaves them', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [server()],
+      );
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      await shell.tap('openFiles');
+      await shell.until(() => find.text('/config').evaluate().isNotEmpty, 'the files');
+      await shell.settle();
+      await shell.tap('filesView');
+      await shell.tap('filesShowHidden');
+
+      final first = find.byWidgetPredicate(
+        (widget) => widget.key is ValueKey && '${(widget.key! as ValueKey).value}'.startsWith('entry-'),
+      );
+      await tester.longPress(first.first);
+      await shell.settle();
+      expect(shell.shows('selectionCount'), isTrue);
+      await shell.back();
+      expect(shell.shows('selectionCount'), isFalse);
+      expect(shell.shows('filesView'), isTrue, reason: 'still in the files');
+
+      await shell.tap('filesStartFilter');
+      expect(shell.shows('filesFilter'), isTrue);
+      await shell.back();
+      expect(shell.shows('filesFilter'), isFalse);
+      expect(shell.shows('filesView'), isTrue);
+
+      await shell.back();
+      expect(shell.shows('host-server'), isTrue);
     });
 
     testWidgets('a host key trusted after Disconnect all is not kept', (tester) async {

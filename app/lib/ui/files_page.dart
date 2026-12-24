@@ -46,10 +46,10 @@ class FilesPage extends StatefulWidget {
   final LocalBrowser? localBrowser;
 
   @override
-  State<FilesPage> createState() => _FilesPageState();
+  State<FilesPage> createState() => FilesPageState();
 }
 
-class _FilesPageState extends State<FilesPage> {
+class FilesPageState extends State<FilesPage> {
   FileBrowser get _main => widget.browser;
   List<FilesSide> get _sides => _main.sides;
   FilesSide get _mainSide => (browser: _main, title: widget.title);
@@ -349,7 +349,7 @@ class _FilesPageState extends State<FilesPage> {
     return AppBar(
       backgroundColor: c.desk,
       foregroundColor: c.deskInk,
-      titleSpacing: Navigator.canPop(context) ? 0 : 16,
+      titleSpacing: (ModalRoute.canPopOf(context) ?? false) ? 0 : 16,
       title: _filtering
           ? TextField(
               key: const ValueKey('filesFilter'),
@@ -444,6 +444,8 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _refresh() => _main.dropped ? _main.reconnect() : _main.refresh();
 
+  bool get stepsBack => !isDesktopLayout(context) && (_filtering || _selection.of(_main.entries).isNotEmpty);
+
   Widget _phone(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
@@ -453,7 +455,7 @@ class _FilesPageState extends State<FilesPage> {
         final entries = _main.entries;
         final chosen = _selection.of(entries);
         return PopScope(
-          canPop: chosen.isEmpty && !_filtering,
+          canPop: !stepsBack,
           onPopInvokedWithResult: (popped, _) {
             if (popped) return;
             _selection.clear();
