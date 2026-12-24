@@ -585,6 +585,7 @@
   "errorInvalidEmail": "That email address does not look right.",
   "errorRateLimited": "Too many attempts. Wait a few minutes and try again.",
   "errorAccountDisabled": "This account is disabled. Contact the server's administrator.",
+  "errorDeletionDaysChanged": "The server now gives less time to keep a deleted account. Read the new time above, and type the word again if you still want to delete.",
   "errorDeviceRevoked": "This request was removed from the account. Sign in again to ask once more.",
   "errorDifferentVault": "This account holds a different vault than the one on this device. Sign in to it from Settings, Account and sync, to choose what happens to this one.",
   "otherVaultTitle": "This account already has a vault",
@@ -735,7 +736,7 @@
       }
     }
   },
-  "accountKept": "The deletion was cancelled. Your devices sync again.",
+  "accountKept": "The deletion was cancelled, and the account stays.",
   "devicesTitle": "Devices",
   "thisDevice": "This device",
   "devicePending": "Waiting for approval",

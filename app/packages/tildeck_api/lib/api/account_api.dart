@@ -467,17 +467,17 @@ class AccountApi {
   ///
   /// Parameters:
   ///
-  /// * [OwnerProof] ownerProof (required):
+  /// * [DeletionRequest] deletionRequest (required):
   ///
   /// * [int] tildeckProtocol:
   ///
   /// * [String] authorization:
-  Future<Response> deleteAccountWithHttpInfo(OwnerProof ownerProof, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+  Future<Response> deleteAccountWithHttpInfo(DeletionRequest deletionRequest, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
     // ignore: prefer_const_declarations
     final path = r'/api/account/delete';
 
     // ignore: prefer_final_locals
-    Object? postBody = ownerProof;
+    Object? postBody = deletionRequest;
 
     final queryParams = <QueryParam>[];
     final headerParams = <String, String>{};
@@ -511,13 +511,13 @@ class AccountApi {
   ///
   /// Parameters:
   ///
-  /// * [OwnerProof] ownerProof (required):
+  /// * [DeletionRequest] deletionRequest (required):
   ///
   /// * [int] tildeckProtocol:
   ///
   /// * [String] authorization:
-  Future<DeletionResult?> deleteAccount(OwnerProof ownerProof, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
-    final response = await deleteAccountWithHttpInfo(ownerProof, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+  Future<DeletionResult?> deleteAccount(DeletionRequest deletionRequest, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await deleteAccountWithHttpInfo(deletionRequest, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }

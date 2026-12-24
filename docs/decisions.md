@@ -126,3 +126,5 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Deleting stays possible while the server requires two-factor sign-in that is not set up. A new email address and a new recovery key are not offered then | Leaving a server must not need setting up something new on it | Agent |
 | A coming deletion or two-factor deadline shows in Settings and on the account page, not as a system notification | The app sends no notifications of this kind, and the pages are where it is handled | Agent |
 | A server that requires two-factor sign-in keeps working with an older app until the grace ends, and the app shows the days left | Nobody should be cut off by an operator's change | Agent |
+| A request to delete says how many days the user was shown, and the server refuses it when there are fewer now | An operator can change the days while the page is open, and an account erased at once cannot be brought back | Agent |
+| Only the server's own answer counts as a deleted account. A refusal after a lost answer does not | A device that another device signed out gets the same refusal, and the account may still be there | Agent |

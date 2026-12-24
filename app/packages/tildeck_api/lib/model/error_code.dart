@@ -25,6 +25,7 @@ enum ErrorCode {
   unauthorized._(r'unauthorized'),
   accountDeletionScheduled._(r'account_deletion_scheduled'),
   deletionNotScheduled._(r'deletion_not_scheduled'),
+  deletionDaysChanged._(r'deletion_days_changed'),
   devicePending._(r'device_pending'),
   deviceRevoked._(r'device_revoked'),
   deviceNotFound._(r'device_not_found'),
@@ -118,6 +119,7 @@ class ErrorCodeTypeTransformer {
         case r'unauthorized': return ErrorCode.unauthorized;
         case r'account_deletion_scheduled': return ErrorCode.accountDeletionScheduled;
         case r'deletion_not_scheduled': return ErrorCode.deletionNotScheduled;
+        case r'deletion_days_changed': return ErrorCode.deletionDaysChanged;
         case r'device_pending': return ErrorCode.devicePending;
         case r'device_revoked': return ErrorCode.deviceRevoked;
         case r'device_not_found': return ErrorCode.deviceNotFound;

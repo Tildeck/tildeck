@@ -69,13 +69,12 @@ class _NewRecoveryKeyPageState extends State<NewRecoveryKeyPage> {
       final unanswered = e is SyncFailure && e.unreachable;
       _unanswered = _unanswered || unanswered;
       if (_left) return say(_leavingText(t));
-      setState(
-        () => _error = unanswered
+      setState(() {
+        _busy = false;
+        _error = unanswered
             ? t.recoveryKeyUnknown
-            : '${accountErrorText(t, e)} ${_unanswered ? t.recoveryKeyUnknown : t.recoveryKeyUnchanged}',
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+            : '${accountErrorText(t, e)} ${_unanswered ? t.recoveryKeyUnknown : t.recoveryKeyUnchanged}';
+      });
     }
   }
 

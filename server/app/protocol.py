@@ -32,6 +32,7 @@ class ErrorCode(StrEnum):
     unauthorized = "unauthorized"
     account_deletion_scheduled = "account_deletion_scheduled"
     deletion_not_scheduled = "deletion_not_scheduled"
+    deletion_days_changed = "deletion_days_changed"
     device_pending = "device_pending"
     device_revoked = "device_revoked"
     device_not_found = "device_not_found"

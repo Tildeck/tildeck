@@ -62,7 +62,7 @@ async def test_account_changes_need_the_two_factor_code(client, mail, monkeypatc
     for path, body in (
         ("/api/account/recovery-key", {"recovery_auth_key": b64(32), "wrap_rk": sealed()}),
         ("/api/account/email", {"email": "new@example.test"}),
-        ("/api/account/delete", {}),
+        ("/api/account/delete", {"deletion_days": 7}),
     ):
         proof = {"auth_key": keys.auth_key, **body}
         assert answer(await client.post(path, json=proof, headers=bearer(token))) == (401, "totp_required"), path
@@ -155,7 +155,9 @@ async def test_an_account_with_the_longest_address_can_still_do_everything(clien
     approval = link_from(message_to(mail, long, "new device"), "approve")
     assert (await client.post(approval)).status_code == 200
     assert (await replace_key(client, keys, token, b64(32))).status_code == 204
-    deletion = await client.post("/api/account/delete", json={"auth_key": keys.auth_key}, headers=bearer(token))
+    deletion = await client.post(
+        "/api/account/delete", json={"auth_key": keys.auth_key, "deletion_days": 7}, headers=bearer(token)
+    )
     assert deletion.status_code == 200
 
 

@@ -77,6 +77,7 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'invalid_email' => t.errorInvalidEmail,
     'rate_limited' => t.errorRateLimited,
     'account_disabled' => t.errorAccountDisabled,
+    'deletion_days_changed' => t.errorDeletionDaysChanged,
     'device_revoked' => t.errorDeviceRevoked,
     'unsupported_protocol' => t.errorUnsupportedProtocol,
     _ => t.errorSyncFailed,
@@ -732,6 +733,7 @@ class _SignedInViewState extends State<_SignedInView> {
   bool _sent = false;
   bool _syncingNow = false;
   bool _signingIn = false;
+  bool _settingUpTwoFactor = false;
 
   SyncServices get s => widget.services;
 
@@ -867,6 +869,7 @@ class _SignedInViewState extends State<_SignedInView> {
   Future<void> _setUpTwoFactor({required bool required}) async {
     final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    setState(() => _settingUpTwoFactor = true);
     try {
       final on = await setUpTwoFactor(context, s.accounts, required: required);
       if (on) messenger.showSnackBar(SnackBar(content: Text(t.totpTurnedOn)));
@@ -874,6 +877,8 @@ class _SignedInViewState extends State<_SignedInView> {
       messenger.showSnackBar(SnackBar(content: Text(accountErrorText(t, e))));
       if (e.code == 'totp_already_enabled') s.engine.sync().ignore();
       await _loadDevices();
+    } finally {
+      if (mounted) setState(() => _settingUpTwoFactor = false);
     }
   }
 
@@ -895,9 +900,7 @@ class _SignedInViewState extends State<_SignedInView> {
     try {
       final pending = await signingIn;
       if (pending == null) await s.engine.sync();
-      if (said != null && s.engine.problem != SyncProblem.signedOut) {
-        messenger.showSnackBar(SnackBar(content: Text(said)));
-      }
+      if (said != null) messenger.showSnackBar(SnackBar(content: Text(said)));
       if (pending == null) {
         await _loadDevices();
       } else if (mounted) {
@@ -1042,7 +1045,7 @@ class _SignedInViewState extends State<_SignedInView> {
                   else if (blocked)
                     FilledButton(
                       key: const ValueKey('setUpTwoFactor'),
-                      onPressed: () => _setUpTwoFactor(required: true),
+                      onPressed: _settingUpTwoFactor ? null : () => _setUpTwoFactor(required: true),
                       child: Text(t.totpSetupTitle),
                     )
                   else
@@ -1097,7 +1100,7 @@ class _SignedInViewState extends State<_SignedInView> {
             ],
           ),
         ),
-        if (due != null && !ending) ...[
+        if (due != null && !ending && !blocked) ...[
           const SizedBox(height: 16),
           NoticeBox(key: const ValueKey('twoFactorDue'), icon: Icons.schedule_rounded, color: c.brand, text: due),
           const SizedBox(height: 10),
@@ -1105,7 +1108,7 @@ class _SignedInViewState extends State<_SignedInView> {
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
               key: const ValueKey('setUpTwoFactor'),
-              onPressed: () => _setUpTwoFactor(required: false),
+              onPressed: _settingUpTwoFactor ? null : () => _setUpTwoFactor(required: false),
               child: Text(t.totpSetupTitle),
             ),
           ),

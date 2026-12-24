@@ -119,7 +119,11 @@ void main() {
     await tap(tester, 'totpCodeContinue');
     await say(tester, t.recoveryKeyReplaced);
     expect(server.account!['recovery_auth_key'] == before, isFalse);
+    await tester.pumpAndSettle();
     expect(shown('recoveryKey'), isFalse);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text(t.recoveryKeyUnchanged), findsNothing);
     await leave(tester, vault);
   });
 
@@ -253,6 +257,45 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('less time than the page said deletes nothing until it is read and confirmed again', (tester) async {
+    final vault = await openAccount(tester);
+    await tap(tester, 'openDeleteAccount');
+    await tester.until(() => find.text(t.deleteAccountGrace(7)).evaluate().isNotEmpty, 'the days');
+    await type(tester, 'ownerPassword', password);
+    await type(tester, 'deleteWord', 'DELETE');
+    server.deletionDays = 0;
+    await tap(tester, 'deleteAccount');
+    await say(tester, t.errorDeletionDaysChanged);
+    expect(server.account, isNotNull);
+    expect(find.text(t.deleteAccountAtOnce), findsOneWidget);
+    expect(enabled(tester, 'deleteAccount'), isFalse);
+    await type(tester, 'deleteWord', 'DELETE');
+    await tap(tester, 'deleteAccount');
+    await say(tester, t.accountDeleted);
+    expect(vault.account, isNull);
+    await leave(tester, vault);
+  });
+
+  testApp('a refusal after an unanswered deletion is not taken for a deleted account', (tester) async {
+    server.deletionDays = 0;
+    final vault = await openAccount(tester);
+    await tap(tester, 'openDeleteAccount');
+    await type(tester, 'ownerPassword', password);
+    await type(tester, 'deleteWord', 'DELETE');
+    server.offline = true;
+    await tap(tester, 'deleteAccount');
+    await say(tester, t.deleteUnanswered);
+    server
+      ..offline = false
+      ..expireToken(vault.account!.deviceId);
+    await tap(tester, 'deleteAccount');
+    await say(tester, t.errorSyncFailed);
+    expect(find.text(t.accountDeleted), findsNothing);
+    expect(vault.account, isNotNull);
+    expect(server.account, isNotNull);
+    await leave(tester, vault);
+  });
+
   testApp('after the deletion date a signed-out device can sign in again or leave, and the vault stays', (
     tester,
   ) async {
@@ -284,7 +327,7 @@ void main() {
   Future<Vault> openDeleted(WidgetTester tester) async {
     final vault = (await tester.runAsync(() async {
       final (a, _) = await registered();
-      await a.accounts.deleteAccount(password: password);
+      await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
       return a.handOver();
     }))!;
     await start(tester, vault);
@@ -321,14 +364,14 @@ void main() {
     await leave(tester, vault);
   });
 
-  testApp('a device signed out while the account was kept elsewhere is not told that it syncs again', (tester) async {
+  testApp('a device signed out while the account was kept elsewhere is told both', (tester) async {
     final vault = await openDeleted(tester);
     server
       ..eraseAt = null
       ..expireToken(vault.account!.deviceId);
     await keep(tester);
     await tester.until(() => shown('signInAgain'), 'the signed-out state');
-    expect(find.text(t.accountKept), findsNothing);
+    await say(tester, t.accountKept);
     await leave(tester, vault);
   });
 
@@ -347,7 +390,12 @@ void main() {
     await say(tester, t.problemTwoFactorRequired);
     await tester.until(() => shown('openDeleteAccount'), 'the account');
     expect(shown('openNewRecoveryKey') || shown('openChangeEmail') || shown('signInAgain'), isFalse);
+    final answer = Completer<void>();
+    server.duringAnswer = () => answer.future;
     await tap(tester, 'setUpTwoFactor');
+    expect(enabled(tester, 'setUpTwoFactor'), isFalse);
+    server.duringAnswer = null;
+    answer.complete();
     await tester.until(() => shown('totpQr'), 'the setup');
     expect(find.text(t.totpSetupRequired), findsOneWidget);
     server.losesAnswersOf.add('/api/account/totp/confirm');
@@ -380,6 +428,19 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('the time left is not shown once the server stopped the sync', (tester) async {
+    server
+      ..totpRequired = true
+      ..dueByServerClock = true
+      ..totpDue = DateTime.now().add(const Duration(hours: 2));
+    final vault = await openAccount(tester, syncs: false);
+    await say(tester, t.problemTwoFactorRequired);
+    await tester.until(() => shown('openDeleteAccount'), 'the account');
+    expect(shown('twoFactorDue'), isFalse);
+    expect(keyed('setUpTwoFactor'), findsOneWidget);
+    await leave(tester, vault);
+  });
+
   testApp('an older server shows none of the new actions', (tester) async {
     server.older = true;
     final vault = await openAccount(tester);
@@ -394,7 +455,7 @@ void main() {
   testApp('a new device signing in to an account being deleted is asked whether to keep it', (tester) async {
     final fresh = (await tester.runAsync(() async {
       final (a, _) = await registered();
-      await a.accounts.deleteAccount(password: password);
+      await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
       return (await Device('fresh').load()).handOver();
     }))!;
     server.totpEnabled = true;
@@ -428,7 +489,7 @@ void main() {
     final vault = (await tester.runAsync(() async {
       final (a, rk) = await registered();
       key = rk;
-      await a.accounts.deleteAccount(password: password);
+      await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);
       return a.handOver();
     }))!;
     vault.lock();

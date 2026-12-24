@@ -153,6 +153,41 @@
         "title": "Conflict",
         "type": "object"
       },
+      "DeletionRequest": {
+        "properties": {
+          "auth_key": {
+            "description": "The authentication key of the current master password",
+            "title": "Auth Key",
+            "type": "string"
+          },
+          "deletion_days": {
+            "description": "Days to restore the account that the user was shown; fewer now is refused",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Deletion Days",
+            "type": "integer"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed when two-factor sign-in is on",
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "auth_key",
+          "deletion_days"
+        ],
+        "title": "DeletionRequest",
+        "type": "object"
+      },
       "DeletionResult": {
         "properties": {
           "erase_at": {
@@ -318,6 +353,7 @@
           "unauthorized",
           "account_deletion_scheduled",
           "deletion_not_scheduled",
+          "deletion_days_changed",
           "device_pending",
           "device_revoked",
           "device_not_found",
@@ -410,33 +446,6 @@
           "wrap_pw"
         ],
         "title": "NewPassword",
-        "type": "object"
-      },
-      "OwnerProof": {
-        "properties": {
-          "auth_key": {
-            "description": "The authentication key of the current master password",
-            "title": "Auth Key",
-            "type": "string"
-          },
-          "totp_code": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Needed when two-factor sign-in is on",
-            "title": "Totp Code"
-          }
-        },
-        "required": [
-          "auth_key"
-        ],
-        "title": "OwnerProof",
         "type": "object"
       },
       "PasswordChange": {
@@ -1290,7 +1299,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OwnerProof"
+                "$ref": "#/components/schemas/DeletionRequest"
               }
             }
           },
@@ -1326,6 +1335,16 @@
               }
             },
             "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account can be restored for fewer days than the user was shown"
           },
           "422": {
             "content": {

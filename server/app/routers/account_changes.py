@@ -39,6 +39,12 @@ class OwnerProof(BaseModel):
     _key = field_validator("auth_key")(accounts.key32)
 
 
+class DeletionRequest(OwnerProof):
+    deletion_days: int = Field(
+        ge=0, le=100_000, description="Days to restore the account that the user was shown; fewer now is refused"
+    )
+
+
 class RecoveryKeyChange(OwnerProof):
     recovery_auth_key: str
     wrap_rk: Sealed
@@ -188,10 +194,14 @@ async def cancel_email_change(
     "/account/delete",
     response_model=DeletionResult,
     operation_id="deleteAccount",
-    responses=signed_in_errors((401, "Wrong current credentials"), (429, "Too many requests")),
+    responses=signed_in_errors(
+        (401, "Wrong current credentials"),
+        (409, "The account can be restored for fewer days than the user was shown"),
+        (429, "Too many requests"),
+    ),
 )
 async def delete_account(
-    body: OwnerProof,
+    body: DeletionRequest,
     request: Request,
     caller: Caller = Depends(signed_in_device),
     session: AsyncSession = Depends(get_db),
@@ -199,7 +209,7 @@ async def delete_account(
     """Locks the account at once: no device can sync, and signing in only
     offers to restore it. Its data is erased for good at erase_at."""
     account = await prove_owner(session, request, caller, body.auth_key, body.totp_code)
-    await deletion.schedule(session, request.app.state.mailer, account)
+    await deletion.schedule(session, request.app.state.mailer, account, shown_days=body.deletion_days)
     return DeletionResult(erase_at=account.erase_at)
 
 

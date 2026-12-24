@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import audit, clock, settings_store
 from app.mailer import Mailer, notify
 from app.models import Account, Invite
+from app.protocol import ApiError, ErrorCode
 
 
 def is_scheduled(account: Account) -> bool:
@@ -14,8 +15,10 @@ def is_due(account: Account) -> bool:
     return account.erase_at is not None and account.erase_at <= clock.now()
 
 
-async def schedule(session: AsyncSession, mailer: Mailer, account: Account) -> None:
+async def schedule(session: AsyncSession, mailer: Mailer, account: Account, *, shown_days: int) -> None:
     grace = await settings_store.get_days(session, "account_deletion_days")
+    if grace.days < shown_days:
+        raise ApiError(409, ErrorCode.deletion_days_changed)
     if not grace:
         await erase(session, mailer, account, actor=account.email, source="user", tell_owner=True)
         return

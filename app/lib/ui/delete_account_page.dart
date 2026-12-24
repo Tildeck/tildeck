@@ -25,8 +25,8 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
   late final _account = widget.services.vault.account!;
   final _password = TextEditingController();
   final _word = TextEditingController();
+  late int _days = widget.days;
   bool _busy = false;
-  bool _unanswered = false;
   String? _error;
 
   @override
@@ -53,19 +53,26 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
       _error = null;
     });
     try {
-      done(await withSecondFactor(context, (code) => accounts.deleteAccount(password: password, totpCode: code)));
+      done(
+        await withSecondFactor(
+          context,
+          (code) => accounts.deleteAccount(password: password, shownDays: _days, totpCode: code),
+        ),
+      );
     } catch (e) {
-      final failure = e is SyncFailure ? e : null;
-      if (_unanswered && widget.days == 0 && failure?.code == 'unauthorized') {
-        await accounts.forgetErasedAccount(_account);
-        return done(null);
-      }
-      final unanswered = failure?.unreachable ?? false;
-      _unanswered = _unanswered || unanswered;
+      if (e is SyncFailure && e.code == 'deletion_days_changed') await _readDays();
+      final unanswered = e is SyncFailure && e.unreachable;
       if (mounted) setState(() => _error = unanswered ? t.deleteUnanswered : accountErrorText(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _readDays() async {
+    final engine = widget.services.engine;
+    await engine.loadDetails().catchError((_) {}, test: (e) => e is SyncFailure);
+    _days = engine.details?.deletionDays ?? _days;
+    _word.clear();
   }
 
   @override
@@ -88,7 +95,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
       intro: t.deleteAccountIntro(_account.email),
       children: [
         fact(Icons.sync_disabled_rounded, t.deleteAccountStops),
-        fact(Icons.cloud_off_rounded, widget.days == 0 ? t.deleteAccountAtOnce : t.deleteAccountGrace(widget.days)),
+        fact(Icons.cloud_off_rounded, _days == 0 ? t.deleteAccountAtOnce : t.deleteAccountGrace(_days)),
         fact(Icons.lock_outline_rounded, t.deleteAccountVaultStays),
         fact(Icons.key_off_rounded, t.deleteAccountKeyEnds),
         const SizedBox(height: 10),

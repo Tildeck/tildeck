@@ -68,7 +68,9 @@ class FakeSyncServer {
   final losesAnswersOf = <String>{};
   Future<void> Function()? duringAnswer;
 
-  bool get _twoFactorBlocks => totpRequired && !totpEnabled && !(totpDue?.isAfter(DateTime.now()) ?? false);
+  bool dueByServerClock = false;
+  bool get _twoFactorBlocks =>
+      totpRequired && !totpEnabled && (dueByServerClock || !(totpDue?.isAfter(DateTime.now()) ?? false));
 
   void expireToken(String deviceId) => tokens.remove(devices[deviceId]!['token']);
 
@@ -232,6 +234,7 @@ class FakeSyncServer {
     if (request.method == 'POST' && path == '/api/account/delete') {
       final refused = _owner(body);
       if (refused != null) return refused;
+      if (deletionDays < (body['deletion_days'] as int)) return _error(409, 'deletion_days_changed');
       if (deletionDays == 0) {
         account = null;
         devices.clear();

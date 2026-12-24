@@ -274,6 +274,7 @@ class AccountService {
         deviceId = VaultCrypto.newId();
         outcome = await ask();
       }
+      if (mine != null && !mine.isSameSignIn(vault.account)) throw StateError('signed out while signing in');
       switch (outcome) {
         case SigninActive(:final signedIn):
           await _open(signedIn, keys, address, email, deviceId, deviceName);
@@ -440,35 +441,37 @@ class AccountService {
 
   Future<void> cancelEmailChange() => _asOwner(null, (server, account) => server.cancelEmailChange(account.token));
 
-  Future<DateTime?> deleteAccount({required String password, String? totpCode}) async {
+  Future<DateTime?> deleteAccount({required String password, required int shownDays, String? totpCode}) async {
     final account = vault.account!;
     final keys = await _provenKeys(password);
     DateTime? eraseAt;
     try {
       eraseAt = await _asOwner(
         totpCode,
-        (server, account) =>
-            server.deleteAccount(account.token, authKey: keys.authKey.extractBytes(), totpCode: totpCode),
+        (server, account) => server.deleteAccount(
+          account.token,
+          authKey: keys.authKey.extractBytes(),
+          shownDays: shownDays,
+          totpCode: totpCode,
+        ),
       );
     } on SyncFailure catch (e) {
       if (e.code != 'account_deletion_scheduled' || e.eraseAt == null) rethrow;
-      return e.eraseAt;
+      eraseAt = e.eraseAt;
     } finally {
       keys.dispose();
     }
-    if (eraseAt != null) {
-      await engine.noteErasure(account, eraseAt);
-    } else {
-      await forgetErasedAccount(account);
-    }
+    await _keepDeletion(account, eraseAt);
     return eraseAt;
   }
 
-  Future<void> forgetErasedAccount(SyncAccount account) async {
-    if (vault.isUnlocked) {
-      if (account.isSameSignIn(vault.account)) await vault.setAccount(null);
-    } else {
-      vault.whenUnlocked().then((_) => forgetErasedAccount(account)).ignore();
+  Future<void> _keepDeletion(SyncAccount account, DateTime? eraseAt) async {
+    if (!vault.isUnlocked) {
+      vault.whenUnlocked().then((_) => _keepDeletion(account, eraseAt)).ignore();
+    } else if (eraseAt != null) {
+      await engine.noteErasure(account, eraseAt);
+    } else if (account.isSameSignIn(vault.account)) {
+      await vault.setAccount(null);
     }
   }
 

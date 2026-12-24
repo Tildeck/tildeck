@@ -15,7 +15,8 @@ from tests.test_totp import turn_on
 
 
 def delete(client, keys: Keys, token: str, **extra):
-    return client.post("/api/account/delete", json={"auth_key": keys.auth_key, **extra}, headers=bearer(token))
+    body = {"auth_key": keys.auth_key, "deletion_days": 0, **extra}
+    return client.post("/api/account/delete", json=body, headers=bearer(token))
 
 
 def restore(client, keys: Keys, target: dict, token: str | None = None, **extra):
@@ -204,6 +205,9 @@ async def test_without_a_grace_period_the_account_is_erased_at_once(client, mail
     monkeypatch.setenv("ACCOUNT_DELETION_DAYS", "0")
     keys = Keys("user@example.test")
     token = await register(client, keys)
+    promised = await delete(client, keys, token, deletion_days=7)
+    assert answer(promised) == (409, "deletion_days_changed"), "the user was told of a week"
+    assert await rows("accounts") == 1
     assert (await client.get("/api/account", headers=bearer(token))).json()["deletion_days"] == 0
     res = await delete(client, keys, token)
     assert (res.status_code, res.json()) == (200, {"erase_at": None})

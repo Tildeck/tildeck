@@ -333,10 +333,15 @@ class SyncServer {
   Future<void> cancelEmailChange(String token) =>
       _call(() => _account.cancelEmailChange(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
 
-  Future<DateTime?> deleteAccount(String token, {required List<int> authKey, String? totpCode}) async {
+  Future<DateTime?> deleteAccount(
+    String token, {
+    required List<int> authKey,
+    required int shownDays,
+    String? totpCode,
+  }) async {
     final res = await _call(
       () => _account.deleteAccount(
-        api.OwnerProof(authKey: b64(authKey), totpCode: totpCode),
+        api.DeletionRequest(authKey: b64(authKey), deletionDays: shownDays, totpCode: totpCode),
         tildeckProtocol: kProtocolVersion,
         authorization: _bearer(token),
       ),
