@@ -164,6 +164,10 @@
     "intro": "איך השרת הזה פועל. ערך שהוגדר ב-environment של השרת גובר ואי אפשר לשנות אותו כאן. ערכים סודיים לא מוצגים אף פעם.",
     "saved": "כל השינויים נשמרו.",
     "secretSet": "יש ערך. אפשר להקליד ערך חדש במקומו.",
+    "secretRemoving": "הערך יוסר אחרי שמירת השינויים.",
+    "removeSecret": "הסרה",
+    "keepSecret": "להשאיר",
+    "willRemove": "יוסר",
     "lockedHelp": "מוגדר ב-environment של השרת. צריך לשנות אותו שם ולהפעיל את השרת מחדש.",
     "origin": {
       "env": "מה-environment",
@@ -271,6 +275,7 @@
     "empty": "עוד לא קרה כלום.",
     "more": "הצגת ישנים יותר",
     "settingChange": "{name}: {value}",
+    "settingRemoved": "{name}: הערך הוסר",
     "sources": {
       "user": "משתמש",
       "admin": "מנהל",

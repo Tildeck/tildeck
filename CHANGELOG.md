@@ -102,6 +102,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A mail server's user name without its password no longer counts as email that is set up.
 - The admin panel in Hebrew shows dates and sizes in the right order.
 - Emptying a setting in the admin panel returns it to its default.
+- A password stored in the admin panel's settings, such as the mail password, can be removed, not only replaced; the activity log shows the removal without the value. One set in the server's environment no longer says it can be replaced in the panel.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.
