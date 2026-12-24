@@ -177,7 +177,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Empty pages lead on: the hosts page to an import, and port forwarding to adding a host.
 - On a phone, an import starts with choosing a file.
 - The Hebrew texts use one word for each thing.
-- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. Reconnecting by hand resumes it too; paused transfers stay paused.
+- After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too; paused transfers stay paused.
 
 ### Fixed
 

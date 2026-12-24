@@ -82,7 +82,7 @@ final class FilesTab extends SessionTab {
   final FileBrowser browser;
   final String address;
   final String? hostName;
-  final TerminalSession? origin;
+  final ({TerminalSession session, ConnectionTarget target})? origin;
   final Future<ConnectionTarget?> Function() terminalTarget;
   final page = GlobalKey<FilesPageState>();
 
@@ -106,6 +106,9 @@ final class FilesTab extends SessionTab {
     _follow();
     _changes.notify();
   }
+
+  bool isOver(TerminalSession session) =>
+      origin?.session == session && session.target.reachesSameServer(origin!.target);
 
   void disconnect() => browser.disconnect();
 

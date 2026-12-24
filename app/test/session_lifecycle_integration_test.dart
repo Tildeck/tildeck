@@ -5,6 +5,7 @@ import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart' show Size, ValueKey;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/file_browser.dart';
@@ -12,11 +13,13 @@ import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/shared_connection.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_files.dart' show FakeLocalStore;
 import 'fake_line.dart' show screenOf;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
@@ -96,6 +99,42 @@ List<MethodCall> recordBackground(WidgetTester tester) {
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
   return calls;
+}
+
+class Relay {
+  Relay._(this._listening);
+
+  final ServerSocket _listening;
+  final _open = <Socket>{};
+  var accepted = 0;
+
+  int get ownPort => _listening.port;
+
+  static Future<Relay> start() async {
+    final relay = Relay._(await ServerSocket.bind(InternetAddress.loopbackIPv4, 0));
+    relay._listening.listen((near) async {
+      relay.accepted++;
+      final far = await Socket.connect(host!, port);
+      for (final (from, to) in [(near, far), (far, near)]) {
+        relay._open.add(from);
+        from.done.ignore();
+        from.listen(to.add, onDone: to.destroy, onError: (_) => to.destroy());
+      }
+    });
+    return relay;
+  }
+
+  void drop() {
+    for (final socket in _open) {
+      socket.destroy();
+    }
+    _open.clear();
+  }
+
+  Future<void> close() async {
+    await _listening.close();
+    drop();
+  }
 }
 
 const dropConnection = r'kill -9 $PPID';
@@ -413,6 +452,103 @@ void main() {
       expect(shell.shows('trustHostKey'), isFalse);
       await shell.tap('sessionMenu');
       await shell.tap('tabClose');
+    });
+
+    Future<(Relay, Relay)> relays(WidgetTester tester) async {
+      final both = (await tester.runAsync(() async => (await Relay.start(), await Relay.start())))!;
+      addTearDown(() => tester.runAsync(() => Future.wait([both.$1.close(), both.$2.close()])));
+      return both;
+    }
+
+    FileBrowser browserIn(WidgetTester tester) => tester.widget<FilesPage>(find.byType(FilesPage)).browser;
+
+    testWidgets('files of a terminal and their transfers stay with the server they opened, also when its host moves', (
+      tester,
+    ) async {
+      final (first, second) = await relays(tester);
+      final host = server().copyWith(host: '127.0.0.1', port: first.ownPort);
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [host],
+      );
+      await shell.tap('host-server');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      await shell.tap('openFiles');
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+      final browser = browserIn(tester);
+
+      final name = 'moved-${DateTime.now().microsecondsSinceEpoch}.log';
+      final text = 'a line of a long file\n' * 100;
+      final here = FakeLocalStore({'/me/$name': text})..readsWaitFor = Completer();
+      final transfer = TransferCenter.instance
+          .copy([here.entries['/me/$name']!], from: here, to: browser.store, folder: '/tmp')
+          .single;
+      addTearDown(() => TransferCenter.instance.cancelAll());
+      await shell.until(() => transfer.state == TransferState.running && transfer.halfWritten == null, 'the upload');
+
+      await tester.runAsync(() => shell.vault.put(host.copyWith(port: second.ownPort)));
+      await shell.tap('openTerminal');
+      await shell.tap('sessionMenu');
+      await shell.tap('tabReconnect');
+      await shell.until(() => shell.shows('trustHostKey'), 'the host key question of the other server');
+      await tester.tap(shell.key('trustHostKey'));
+      await shell.until(() => session.state == SessionState.connected, 'the terminal on the other server');
+      expect((session.target.port, first.accepted, second.accepted), (second.ownPort, 1, 1));
+
+      first.drop();
+      await shell.until(() => transfer.state == TransferState.interrupted, 'the drop');
+      here.readsWaitFor!.complete();
+      here.readsWaitFor = null;
+      await shell.until(() => transfer.state == TransferState.done, 'the upload to go on');
+      expect((first.accepted, second.accepted), (2, 1), reason: 'the files went back to the server they opened');
+
+      await shell.until(() => shell.shows('openFiles'), 'the terminal');
+      await shell.tap('openFiles');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files of the other server');
+      expect(browserIn(tester), isNot(browser));
+      expect((first.accepted, second.accepted), (2, 1), reason: 'they share the connection of the terminal');
+      var removed = false;
+      unawaited(browser.store.removeFile('/tmp/$name').then((_) => removed = true));
+      await shell.until(() => removed, 'the uploaded file to be removed');
+      session.disconnect();
+      browser.disconnect();
+      await shell.settle();
+    });
+
+    testWidgets('files of a host stay with the server they opened when its jump host changes', (tester) async {
+      final (first, second) = await relays(tester);
+      final gate = server().copyWith(id: 'gate', name: 'Gate', host: '127.0.0.1', port: first.ownPort);
+      final inside = server().copyWith(host: '127.0.0.1', port: 2222, jumpHostIds: ['gate']);
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        hosts: [gate, inside],
+      );
+      await shell.tap('hostMenu-server');
+      await shell.tap('hostFiles');
+      for (final hop in ['jump host', 'server']) {
+        await shell.until(() => shell.shows('trustHostKey'), 'the host key question of the $hop');
+        await tester.tap(shell.key('trustHostKey'));
+        await shell.settle();
+      }
+      final folder = find.text('/config');
+      await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
+
+      await tester.runAsync(() => shell.vault.put(gate.copyWith(port: second.ownPort)));
+      first.drop();
+      await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
+      await tester.tap(shell.key('filesReconnect'));
+      await shell.until(() => !shell.shows('filesReconnect') && folder.evaluate().isNotEmpty, 'the files again');
+      expect((first.accepted, second.accepted), (2, 0));
+      browserIn(tester).disconnect();
+      await shell.settle();
     });
   });
 }

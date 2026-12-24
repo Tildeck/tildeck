@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
@@ -154,6 +155,18 @@ class ConnectionTarget {
     yield (host, port);
     if (jump case final jump?) yield* jump.addresses;
   }
+
+  Iterable<Object> get _route sync* {
+    yield (host, port);
+    if (jump case final jump?) {
+      yield* jump._route;
+    } else if (proxy case final proxy?) {
+      yield (proxy.kind, proxy.host, proxy.port);
+    }
+  }
+
+  bool reachesSameServer(ConnectionTarget other) =>
+      username == other.username && listEquals([..._route], [...other._route]);
 
   ConnectionTarget? hop(String? via) => via == null || via == label ? this : jump?.hop(via);
 
