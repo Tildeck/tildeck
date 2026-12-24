@@ -1763,6 +1763,7 @@
     }
   },
   "editFile": "Edit",
+  "editInTerminal": "Edit in terminal",
   "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
   "fileErrorNotRegular": "This is a pipe, a socket or a device, not a file. It cannot be opened or copied.",
@@ -1914,6 +1915,8 @@
   "useDefault": "Use the default",
   "programsLabel": "Programs for server files",
   "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "terminalEditorLabel": "Editor in the terminal",
+  "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
   "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",

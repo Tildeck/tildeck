@@ -673,6 +673,12 @@ class _SessionsPageState extends State<SessionsPage> {
   late final _places = ServerPlaces(
     vault: widget.vault,
     connect: _connectFiles,
+    targetOf: (host) => _targetOf(
+      widget.vault.entry<HostEntry>(host.id) ?? host,
+      protocol: ConnectionProtocol.ssh,
+      startup: StartupSnippet.none,
+    ),
+    runInTerminal: (target, command) => _open(target, runOnce: command, after: _current),
     autoReconnect: _reconnectsFiles,
     open: () => [
       for (final session in {
@@ -763,7 +769,7 @@ class _SessionsPageState extends State<SessionsPage> {
       _keptOnItsServer(({required asks}) async => session.target, opened: opened),
       shared: () => _sftpOf(session, opened),
       autoReconnect: _reconnectsFiles,
-    );
+    )..terminalTarget = () async => _onTheServerOf(opened, session.target);
   }
 
   FilesTab _filesOf(TerminalSession session) {

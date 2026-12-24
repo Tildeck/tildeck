@@ -19,6 +19,20 @@ class FileSettings extends StatefulWidget {
 
 class _FileSettingsState extends State<FileSettings> {
   late final Future<bool> _asks = widget.platform.asksForDownloadFolder();
+  late final _editor = TextEditingController(text: widget.device.terminalEditor);
+
+  @override
+  void didUpdateWidget(FileSettings old) {
+    super.didUpdateWidget(old);
+    final editor = widget.device.terminalEditor ?? '';
+    if (editor != _editor.text.trim()) _editor.text = editor;
+  }
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
 
   Future<void> _choose() async {
     final FileSettings(:device, :onChanged, :platform) = widget;
@@ -93,6 +107,21 @@ class _FileSettingsState extends State<FileSettings> {
               ),
             ],
           ),
+        ),
+        label(t.terminalEditorLabel, t.terminalEditorHelp),
+        TextField(
+          key: const ValueKey('terminalEditor'),
+          controller: _editor,
+          autocorrect: false,
+          enableSuggestions: false,
+          textDirection: TextDirection.ltr,
+          textAlign: startOf(context),
+          style: const TextStyle(fontFamily: 'JetBrainsMono'),
+          decoration: const InputDecoration(hintText: r'$EDITOR', hintTextDirection: TextDirection.ltr),
+          onChanged: (typed) {
+            final editor = typed.trim();
+            onChanged(device.copyWith(terminalEditor: () => editor.isEmpty ? null : editor));
+          },
         ),
         if (platform.opensPrograms) ...[
           label(t.programsLabel, programs.isEmpty ? t.programsNone : t.programsHelp),
