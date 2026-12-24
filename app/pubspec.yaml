@@ -38,6 +38,8 @@ dependencies:
   sodium: ^4.0.4
   tildeck_api:
     path: packages/tildeck_api
+  # Opens web pages in the browser (lib/platform/open_link.dart).
+  url_launcher: ^6.3.3
   # A patched copy of xterm 4.0.0: see third_party/xterm/PATCHES.md.
   xterm:
     path: third_party/xterm

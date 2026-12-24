@@ -48,6 +48,7 @@ class ConnectionTarget {
     this.terminalType = defaultTerminalType,
     this.charset = TerminalCharset.utf8,
     this.allowOldAlgorithms = false,
+    this.onSignedIn,
   });
 
   /// A local terminal: [host] and [username] are unused.
@@ -100,6 +101,9 @@ class ConnectionTarget {
   final TerminalCharset charset;
   final bool allowOldAlgorithms;
 
+  /// Told once the server accepted this sign-in.
+  final void Function()? onSignedIn;
+
   String get label {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
     if (protocol == ConnectionProtocol.serial) return port == defaultBaudRate ? host : '$host $port';
@@ -110,7 +114,16 @@ class ConnectionTarget {
 
   ConnectionTarget withStartupCommand(String? command) => _copy(login: _login, startupCommand: command);
 
-  ConnectionTarget signingInWith(LoginDetails login) => _copy(login: login, startupCommand: startupCommand);
+  /// The server labelled [via] on the way here, or this one without it.
+  ConnectionTarget? hop(String? via) => via == null || via == label ? this : jump?.hop(via);
+
+  ConnectionTarget signingInWith(LoginDetails login, {String? via}) => via == null || via == label
+      ? _copy(login: login, startupCommand: startupCommand)
+      : _copy(
+          login: _login,
+          startupCommand: startupCommand,
+          jump: jump?.signingInWith(login, via: via),
+        );
 
   LoginDetails get _login => LoginDetails(
     username: username,
@@ -118,39 +131,50 @@ class ConnectionTarget {
     privateKey: privateKey,
     passphrase: passphrase,
     certificate: certificate,
+    onSignedIn: onSignedIn,
   );
 
-  ConnectionTarget _copy({required LoginDetails login, required String? startupCommand}) => ConnectionTarget(
-    host: host,
-    port: port,
-    username: login.username,
-    password: login.password,
-    privateKey: login.privateKey,
-    passphrase: login.passphrase,
-    certificate: login.certificate,
-    startupCommand: startupCommand,
-    environment: environment,
-    hostId: hostId,
-    jump: jump,
-    agentKeys: agentKeys,
-    proxy: proxy,
-    protocol: protocol,
-    localShell: localShell,
-    localName: localName,
-    terminalType: terminalType,
-    charset: charset,
-    allowOldAlgorithms: allowOldAlgorithms,
-  );
+  ConnectionTarget _copy({required LoginDetails login, required String? startupCommand, ConnectionTarget? jump}) =>
+      ConnectionTarget(
+        host: host,
+        port: port,
+        username: login.username,
+        password: login.password,
+        privateKey: login.privateKey,
+        passphrase: login.passphrase,
+        certificate: login.certificate,
+        startupCommand: startupCommand,
+        environment: environment,
+        hostId: hostId,
+        jump: jump ?? this.jump,
+        agentKeys: agentKeys,
+        proxy: proxy,
+        protocol: protocol,
+        localShell: localShell,
+        localName: localName,
+        terminalType: terminalType,
+        charset: charset,
+        allowOldAlgorithms: allowOldAlgorithms,
+        onSignedIn: login.onSignedIn,
+      );
 }
 
 class LoginDetails {
-  const LoginDetails({required this.username, this.password, this.privateKey, this.passphrase, this.certificate});
+  const LoginDetails({
+    required this.username,
+    this.password,
+    this.privateKey,
+    this.passphrase,
+    this.certificate,
+    this.onSignedIn,
+  });
 
   final String username;
   final String? password;
   final String? privateKey;
   final String? passphrase;
   final String? certificate;
+  final void Function()? onSignedIn;
 }
 
 /// Why a connection failed. Each one maps to a localized message.
@@ -304,7 +328,14 @@ class SshConnector {
     ConnectionLog? log,
   }) {
     final steps = log ?? ConnectionLog();
-    return _throughJump(target, promptHostKey, (via) => _socketFor(target, via, steps), (s) => s.done, onBanner, steps);
+    return _throughJump(
+      target,
+      promptHostKey,
+      (via) => _logged(target, steps, () => _socketFor(target, via, steps)),
+      (s) => s.done,
+      onBanner,
+      steps,
+    );
   }
 
   Future<T> _throughJump<T>(
@@ -340,12 +371,18 @@ class SshConnector {
     void Function(String banner)? onBanner,
     ConnectionLog log,
     bool askUser,
-  ) async {
-    try {
+  ) {
+    return _logged(target, log, () async {
       final identities = await _identities(target);
       final agentKeys = await _agentIdentities(target.agentKeys);
       final socket = await _socketFor(target, via, log);
-      return await _handshake(target, promptHostKey, identities, agentKeys, socket, onBanner, log, askUser);
+      return _handshake(target, promptHostKey, identities, agentKeys, socket, onBanner, log, askUser);
+    });
+  }
+
+  static Future<T> _logged<T>(ConnectionTarget target, ConnectionLog log, Future<T> Function() open) async {
+    try {
+      return await open();
     } on ConnectException catch (e) {
       log.fail(target.label, e.problem, e.detail);
       rethrow;
@@ -439,22 +476,26 @@ class SshConnector {
       // anything else they want (a one-time code), which the user answers.
       onUserInfoRequest: target.password == null && askLogin == null
           ? null
-          : (request) => answerLogin(
-              request,
-              password: target.password,
-              passwordUsed: passwordUsed,
-              onPasswordUsed: () => passwordUsed = true,
-              ask: askLogin == null
-                  ? null
-                  : (prompts) => waitForUser(
-                      () => askLogin(
-                        target: target,
-                        name: request.name,
-                        instruction: request.instruction,
-                        prompts: prompts,
+          : (request) {
+              final said = [request.name, request.instruction].where((s) => s.trim().isNotEmpty).join('\n');
+              if (request.prompts.isEmpty && said.isNotEmpty) onBanner?.call(said);
+              return answerLogin(
+                request,
+                password: target.password,
+                passwordUsed: passwordUsed,
+                onPasswordUsed: () => passwordUsed = true,
+                ask: askLogin == null
+                    ? null
+                    : (prompts) => waitForUser(
+                        () => askLogin(
+                          target: target,
+                          name: request.name,
+                          instruction: request.instruction,
+                          prompts: prompts,
+                        ),
                       ),
-                    ),
-            ),
+              );
+            },
       // Like ssh(1): a refused environment variable, agent forwarding, or pty
       // is skipped, and only a refused shell or command fails the session.
       pipelineChannelRequests: true,
@@ -487,6 +528,7 @@ class SshConnector {
     try {
       await client.authenticated;
       log.add(server, LogStep.signedIn);
+      target.onSignedIn?.call();
       return client;
     } catch (e) {
       client.close();

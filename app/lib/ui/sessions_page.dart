@@ -41,6 +41,8 @@ import 'login_prompt_dialog.dart';
 import 'host_key_dialog.dart';
 import 'port_forwards_page.dart';
 import 'server_picker.dart';
+import 'edit_failed_host.dart';
+import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'settings_page.dart';
 import 'hosts_page.dart';
@@ -420,6 +422,10 @@ class _SessionsPageState extends State<SessionsPage> {
     HardwareKeyboard.instance.addHandler(_onKey);
     _forwards.addListener(_reportConnections);
     _background.onDisconnectAll = _disconnectAll;
+    widget.connector.keepAlive = () {
+      final seconds = widget.vault.preferences.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds;
+      return seconds == 0 ? null : Duration(seconds: seconds);
+    };
     // Every connection opened from here (sessions, files, forwarding) shows
     // a server's sign-in questions to the user.
     widget.connector.askLogin = ({required target, required name, required instruction, required prompts}) async =>
@@ -504,6 +510,13 @@ class _SessionsPageState extends State<SessionsPage> {
       if (!mounted) return;
     }
     unawaited(session.start(widget.connector, _promptHostKey));
+  }
+
+  /// Connects the tab of [session] again, to [next] once it is known.
+  Future<void> _reopen(TerminalSession session, Future<ConnectionTarget?> next) async {
+    final target = await next;
+    final i = _tabs.indexWhere((tab) => tab is _TermTab && tab.session == session);
+    if (target != null && mounted && i >= 0) await _open(target, replacing: i);
   }
 
   /// Shows every terminal in a grid, or one again.
@@ -666,6 +679,10 @@ class _SessionsPageState extends State<SessionsPage> {
           showKeyBar: widget.showKeyBar,
           onReconnect: () => _open(session.target, replacing: i),
           onAutoReconnect: (attempt) => _open(session.target, replacing: i, attempt: attempt),
+          onSignInAgain: () => _reopen(session, signInAgain(context, widget.vault, session)),
+          onEditHost: failedHostOf(widget.vault, session) == null
+              ? null
+              : () => _reopen(session, editFailedHost(context, widget.vault, session)),
           theme: themeById(prefs.terminalTheme).theme,
           fontSize: prefs.fontSize ?? defaultFontSize,
           onFontSize: (size) => widget.vault.put(prefs.copyWith(fontSize: size)),

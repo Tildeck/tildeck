@@ -24,6 +24,7 @@ import 'import_hosts.dart';
 import 'key_passphrase_dialog.dart';
 import 'keys_page.dart';
 import 'proxy_editor.dart';
+import 'sign_in_form.dart';
 import 'snippets_page.dart';
 
 /// The home tab: saved hosts by group, and the ways to add one or connect
@@ -99,6 +100,7 @@ Future<ConnectionTarget?> connectionTargetFor(BuildContext context, Vault vault,
       jump: jump,
       proxy: target.proxy,
       allowOldAlgorithms: target.allowOldAlgorithms,
+      onSignedIn: target.onSignedIn,
     );
   }
   if (!context.mounted) return null;
@@ -130,15 +132,13 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     // Telnet signs in inside the terminal; a saved password is offered there.
     password = host.password;
   } else if (effective.auth == HostAuth.password) {
-    password = effective.password ?? await _askPassword(context, effective);
-    if (password == null) return null;
+    password = effective.password;
   } else {
     key = vault.entry<KeyEntry>(effective.keyId);
   }
-  if (!context.mounted) return null;
   final passphrase = key == null ? null : await keyPassphraseFor(context, vault, key);
-  if (key != null && passphrase == null) return null;
-  return ConnectionTarget(
+  if (!context.mounted || key != null && passphrase == null) return null;
+  final target = ConnectionTarget(
     host: effective.host,
     port: effective.port,
     username: effective.username,
@@ -162,30 +162,10 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     charset: host.charset,
     allowOldAlgorithms: host.allowOldAlgorithms,
   );
-}
-
-Future<String?> _askPassword(BuildContext context, HostEntry host) {
-  final t = AppLocalizations.of(context);
-  final controller = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(t.passwordFor(host.label)),
-      content: TextField(
-        key: const ValueKey('askPassword'),
-        controller: controller,
-        obscureText: true,
-        autofocus: true,
-        textDirection: TextDirection.ltr,
-        onSubmitted: (v) => Navigator.pop(context, v),
-        decoration: InputDecoration(labelText: t.passwordLabel),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: Text(t.connectButton)),
-      ],
-    ),
-  ).whenComplete(controller.dispose);
+  final nothingSaved = host.isSsh && (target.username.isEmpty || password == null && key == null);
+  if (!nothingSaved) return target;
+  final login = await askSignIn(context, vault, target);
+  return login == null ? null : target.signingInWith(login);
 }
 
 class HostsPage extends StatefulWidget {

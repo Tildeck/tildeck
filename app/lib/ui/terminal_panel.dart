@@ -12,6 +12,8 @@ import '../terminal/keyword_highlighter.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
+import 'connection_log_view.dart';
+import 'sign_in_form.dart' show canSignInAgain;
 
 /// The terminal of one session. Terminal content is always left to right,
 /// whatever the interface language.
@@ -27,6 +29,8 @@ class TerminalPanel extends StatefulWidget {
     this.snippets = const {},
     this.options = const TerminalOptions(),
     this.onAutoReconnect,
+    this.onSignInAgain,
+    this.onEditHost,
   }) : theme = theme ?? terminalThemes.first.theme;
 
   final TerminalSession session;
@@ -49,6 +53,9 @@ class TerminalPanel extends StatefulWidget {
 
   /// Reconnects on its own after a drop: the attempt number. Null never.
   final ValueChanged<int>? onAutoReconnect;
+
+  final VoidCallback? onSignInAgain;
+  final VoidCallback? onEditHost;
 
   @override
   State<TerminalPanel> createState() => _TerminalPanelState();
@@ -372,18 +379,24 @@ class _TerminalPanelState extends State<TerminalPanel> {
                           ),
                         ),
                       if (session.state != SessionState.connected)
-                        Positioned(
+                        Positioned.fill(
                           left: 12,
                           right: 12,
+                          top: 12,
                           bottom: 12,
-                          child: Directionality(
-                            textDirection: appDirection,
-                            child: _StatusBanner(
-                              session: session,
-                              onReconnect: widget.onReconnect,
-                              reconnectIn: _reconnectTimer?.isActive == true ? _reconnectIn : null,
-                              attempt: _nextAttempt,
-                              onCancel: _cancelReconnect,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Directionality(
+                              textDirection: appDirection,
+                              child: _StatusBanner(
+                                session: session,
+                                onReconnect: widget.onReconnect,
+                                reconnectIn: _reconnectTimer?.isActive == true ? _reconnectIn : null,
+                                attempt: _nextAttempt,
+                                onCancel: _cancelReconnect,
+                                onSignInAgain: widget.onSignInAgain,
+                                onEditHost: widget.onEditHost,
+                              ),
                             ),
                           ),
                         ),
@@ -550,13 +563,15 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.serialFailed => t.errSerial,
 };
 
-class _StatusBanner extends StatelessWidget {
+class _StatusBanner extends StatefulWidget {
   const _StatusBanner({
     required this.session,
     required this.onReconnect,
     this.reconnectIn,
     this.attempt = 1,
     this.onCancel,
+    this.onSignInAgain,
+    this.onEditHost,
   });
 
   final TerminalSession session;
@@ -566,11 +581,22 @@ class _StatusBanner extends StatelessWidget {
   final int? reconnectIn;
   final int attempt;
   final VoidCallback? onCancel;
+  final VoidCallback? onSignInAgain;
+  final VoidCallback? onEditHost;
+
+  @override
+  State<_StatusBanner> createState() => _StatusBannerState();
+}
+
+class _StatusBannerState extends State<_StatusBanner> {
+  var _details = false;
 
   @override
   Widget build(BuildContext context) {
+    final _StatusBanner(:session, :reconnectIn, :attempt, :onReconnect, :onCancel) = widget;
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final log = session.connectionLog;
     final connecting = session.state == SessionState.connecting;
     final message = connecting
         ? t.connectingTo(session.target.label)
@@ -607,7 +633,7 @@ class _StatusBanner extends StatelessWidget {
                   child: Text(
                     reconnectIn == null
                         ? shown
-                        : '$shown ${t.reconnectingIn(reconnectIn!, attempt, reconnectDelays.length)}',
+                        : '$shown ${t.reconnectingIn(reconnectIn, attempt, reconnectDelays.length)}',
                     key: const ValueKey('sessionStatus'),
                     style: TextStyle(color: c.ink),
                   ),
@@ -615,6 +641,34 @@ class _StatusBanner extends StatelessWidget {
               ],
             );
             final buttons = [
+              ListenableBuilder(
+                listenable: log,
+                builder: (context, _) => log.entries.isEmpty
+                    ? const SizedBox.shrink()
+                    : TextButton(
+                        key: const ValueKey('connectionDetails'),
+                        onPressed: () => setState(() => _details = !_details),
+                        child: Text(_details ? t.hideConnectionDetails : t.connectionDetails),
+                      ),
+              ),
+              if (_details)
+                TextButton(
+                  key: const ValueKey('copyConnectionLog'),
+                  onPressed: () => _copyLog(t),
+                  child: Text(t.copyConnectionLog),
+                ),
+              if (!connecting && !session.wasConnected && widget.onEditHost != null)
+                TextButton(
+                  key: const ValueKey('editFailedHost'),
+                  onPressed: widget.onEditHost,
+                  child: Text(t.editHost),
+                ),
+              if (!connecting && widget.onSignInAgain != null && canSignInAgain(session))
+                TextButton(
+                  key: const ValueKey('signInAgain'),
+                  onPressed: widget.onSignInAgain,
+                  child: Text(t.signInAnotherWay),
+                ),
               if (reconnectIn != null && onCancel != null)
                 TextButton(key: const ValueKey('cancelReconnect'), onPressed: onCancel, child: Text(t.cancel)),
               if (!connecting)
@@ -624,8 +678,7 @@ class _StatusBanner extends StatelessWidget {
                   child: Text(reconnectIn == null ? t.reconnect : t.reconnectNow),
                 ),
             ];
-            if (buttons.isEmpty) return status;
-            if (box.maxWidth >= 420) {
+            if (!_details && buttons.length <= 3 && box.maxWidth >= 420 + 60 * buttons.length) {
               return Row(
                 children: [
                   Expanded(child: status),
@@ -634,12 +687,18 @@ class _StatusBanner extends StatelessWidget {
               );
             }
             return Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 status,
+                if (_details) ...[
+                  const SizedBox(height: 10),
+                  Divider(height: 1, color: c.line),
+                  Flexible(child: ConnectionLogView(log: log)),
+                ],
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
-                  child: Wrap(children: buttons),
+                  child: Wrap(alignment: WrapAlignment.end, children: buttons),
                 ),
               ],
             );
@@ -647,6 +706,12 @@ class _StatusBanner extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _copyLog(AppLocalizations t) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: connectionLogText(t, widget.session.connectionLog)));
+    messenger.showSnackBar(SnackBar(content: Text(t.copied), duration: const Duration(seconds: 1)));
   }
 }
 

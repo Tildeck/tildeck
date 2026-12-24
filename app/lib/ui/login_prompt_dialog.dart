@@ -1,7 +1,9 @@
 import 'package:dartssh2/dartssh2.dart' show SSHUserInfoPrompt;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/open_link.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
 
@@ -68,7 +70,7 @@ class _LoginPromptDialogState extends State<_LoginPromptDialog> {
               Text(t.loginPromptIntro('${widget.target.username}@$address'), style: TextStyle(color: c.muted)),
               if (said.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Text(said, key: const ValueKey('loginPromptInstruction'), textDirection: TextDirection.ltr),
+                LinkedText(said, key: const ValueKey('loginPromptInstruction')),
               ],
               for (final (i, prompt) in widget.prompts.indexed) ...[
                 const SizedBox(height: 12),
@@ -92,6 +94,61 @@ class _LoginPromptDialogState extends State<_LoginPromptDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
         FilledButton(key: const ValueKey('loginPromptContinue'), onPressed: _done, child: Text(t.continueButton)),
       ],
+    );
+  }
+}
+
+final _webAddress = RegExp(r'https?://[^\s<>"]*[^\s<>".,;:!?)\]]');
+
+/// A server's text, left to right: selectable, its web addresses open.
+class LinkedText extends StatefulWidget {
+  const LinkedText(this.text, {super.key, this.open = openLinkOutside});
+
+  final String text;
+  final OpenLink open;
+
+  @override
+  State<LinkedText> createState() => _LinkedTextState();
+}
+
+class _LinkedTextState extends State<LinkedText> {
+  final _taps = <TapGestureRecognizer>[];
+  late final _parts = _split();
+
+  List<(String, TapGestureRecognizer?)> _split() {
+    final parts = <(String, TapGestureRecognizer?)>[];
+    var from = 0;
+    for (final match in _webAddress.allMatches(widget.text)) {
+      parts.add((widget.text.substring(from, match.start), null));
+      final link = Uri.tryParse(match[0]!);
+      final tap = link == null
+          ? null
+          : (TapGestureRecognizer()..onTap = () => showLink(context, link, open: widget.open));
+      if (tap != null) _taps.add(tap);
+      parts.add((match[0]!, tap));
+      from = match.end;
+    }
+    return parts..add((widget.text.substring(from), null));
+  }
+
+  @override
+  void dispose() {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = TextStyle(color: context.colors.brand, decoration: TextDecoration.underline);
+    return SelectableText.rich(
+      TextSpan(
+        children: [
+          for (final (text, tap) in _parts) TextSpan(text: text, recognizer: tap, style: tap == null ? null : link),
+        ],
+      ),
+      textDirection: TextDirection.ltr,
     );
   }
 }

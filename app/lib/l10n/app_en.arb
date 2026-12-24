@@ -40,6 +40,43 @@
   },
   "disconnected": "Disconnected",
   "reconnect": "Reconnect",
+  "connectionDetails": "Details",
+  "hideConnectionDetails": "Hide details",
+  "copyConnectionLog": "Copy log",
+  "signInAnotherWay": "Sign in another way",
+  "signInTo": "Sign in",
+  "saveSignInToHost": "Save for this host",
+  "saveSignInToIdentity": "Save in the identity {name}",
+  "@saveSignInToIdentity": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "saveSignInHelp": "Saved in the vault once the server accepts it.",
+  "logConnecting": "Connecting to",
+  "logThroughProxy": "Through the proxy",
+  "logThroughJump": "Through the host",
+  "logConnected": "Reached the server",
+  "logOldAlgorithmsAllowed": "Old algorithms are allowed for this host",
+  "logServerVersion": "Server software",
+  "logKeyExchange": "Key exchange",
+  "logHostKeyAlgorithm": "Host key type",
+  "logCipher": "Encryption",
+  "logIntegrity": "Integrity check",
+  "logHostKey": "Host key",
+  "logHostKeyKnown": "The host key is the one you trust",
+  "logHostKeyAsked": "Waiting for you to check the host key",
+  "logHostKeyTrusted": "You trusted the host key",
+  "logHostKeyRefused": "You did not trust the host key",
+  "logTryPassword": "Signing in with the password",
+  "logTryKey": "Signing in with a key",
+  "logTryQuestions": "Answering the server's questions",
+  "logRefused": "The server refused",
+  "logPartlyAccepted": "Accepted, and the server asks for one more step",
+  "logSignedIn": "Signed in",
+  "logShellOpen": "The terminal is open",
+  "linkNotOpened": "The page did not open. Its address is {url}",
+  "@linkNotOpened": {
+    "placeholders": { "url": { "type": "String" } }
+  },
   "closeSession": "Close",
   "copy": "Copy",
   "paste": "Paste",
@@ -961,6 +998,17 @@
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "keepAliveLabel": "Keep idle connections open",
+  "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
+  "keepAliveOff": "Off",
+  "keepAliveSeconds": "{count} seconds",
+  "@keepAliveSeconds": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "keepAliveMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@keepAliveMinutes": {
+    "placeholders": { "count": { "type": "int" } }
+  },
   "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
   "@reconnectingIn": {
     "placeholders": {

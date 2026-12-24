@@ -803,6 +803,27 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autoReconnectLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autoReconnectHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        _Label(t.keepAliveLabel, t.keepAliveHelp),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final seconds in PreferencesEntry.keepAliveChoices)
+              ChoiceChip(
+                key: ValueKey('keepAlive-$seconds'),
+                label: Text(
+                  seconds == 0
+                      ? t.keepAliveOff
+                      : seconds < 60
+                      ? t.keepAliveSeconds(seconds)
+                      : t.keepAliveMinutes(seconds ~/ 60),
+                ),
+                selected: (prefs.keepAliveSeconds ?? PreferencesEntry.defaultKeepAliveSeconds) == seconds,
+                onSelected: (_) => draft.setPrefs(prefs.copyWith(keepAliveSeconds: seconds)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         SwitchListTile(
           key: const ValueKey('autocompleteSwitch'),
           contentPadding: EdgeInsets.zero,

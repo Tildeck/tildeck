@@ -12,6 +12,7 @@ import '../local/local_shell.dart';
 import '../terminal/session_log.dart';
 import '../vault/models.dart' show HostTint;
 import 'autocomplete.dart';
+import 'connection_log.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
 import 'serial.dart';
@@ -119,6 +120,8 @@ class TerminalSession extends ChangeNotifier {
   /// The jump host [problem] happened at, when not the target itself.
   String? problemVia;
 
+  ConnectionLog connectionLog = ConnectionLog();
+
   SSHClient? _client;
   _Link? _link;
 
@@ -143,6 +146,7 @@ class TerminalSession extends ChangeNotifier {
 
   /// Connects and opens an interactive shell sized to the terminal.
   Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) async {
+    connectionLog = ConnectionLog();
     try {
       final link = switch (target.protocol) {
         ConnectionProtocol.ssh => await _openSsh(connector, promptHostKey),
@@ -194,7 +198,8 @@ class TerminalSession extends ChangeNotifier {
     } on ConnectException catch (e) {
       problemVia = e.via;
       _close(e.problem);
-    } catch (_) {
+    } catch (e) {
+      if (!wasConnected) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
       _close(ConnectProblem.disconnected);
     }
   }
@@ -204,13 +209,15 @@ class TerminalSession extends ChangeNotifier {
     final client = await connector.connect(
       target,
       promptHostKey: promptHostKey,
-      onBanner: (banner) => terminal.write(bannerText(banner)),
+      onBanner: _showBanner,
+      log: connectionLog,
     );
     _client = client;
     final shell = _shell = await client.shell(
       pty: SSHPtyConfig(type: target.terminalType, width: terminal.viewWidth, height: terminal.viewHeight),
       environment: target.environment.isEmpty ? null : target.environment,
     );
+    connectionLog.add(target.label, LogStep.shellOpen);
     return _Link(
       output: shell.stdout.cast<List<int>>(),
       write: shell.write,
@@ -219,6 +226,8 @@ class TerminalSession extends ChangeNotifier {
       close: shell.close,
     );
   }
+
+  void _showBanner(String banner) => terminal.write(bannerText(banner));
 
   _Link _openLocal() {
     final shell = target.localShell!;
@@ -259,7 +268,12 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<_Link> _openTelnet(SshConnector connector, HostKeyPrompt promptHostKey) async {
-    final socket = await connector.openSocket(target, promptHostKey: promptHostKey);
+    final socket = await connector.openSocket(
+      target,
+      promptHostKey: promptHostKey,
+      onBanner: _showBanner,
+      log: connectionLog,
+    );
     final telnet = TelnetChannel(
       socket,
       terminalType: target.terminalType.toUpperCase(),
