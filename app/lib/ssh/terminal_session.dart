@@ -29,6 +29,7 @@ import 'serial.dart';
 import 'shared_connection.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
+import 'watched_socket.dart';
 
 enum SessionState { connecting, connected, closed }
 
@@ -439,7 +440,7 @@ class TerminalSession extends ChangeNotifier {
     if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
     final log = connectionLog;
     final client = await _signIn(run, connector);
-    final address = (client.socket as DirectSocket).address;
+    final address = (client.socket as WatchedSocket).address!;
     log.add(target.label, LogStep.moshStarting);
     final MoshServer server;
     try {

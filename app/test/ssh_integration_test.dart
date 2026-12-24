@@ -247,6 +247,43 @@ void main() {
       expect(session.wasConnected, isTrue);
     });
 
+    test('a server that stops answering is noticed, and a quiet one is not', () async {
+      final relay = await _Relay.to(host!, port);
+      addTearDown(relay.close);
+      final session = TerminalSession(
+        ConnectionTarget(host: '127.0.0.1', port: relay.port, username: user, password: password),
+      )..autoReconnect = false;
+      addTearDown(session.dispose);
+      final connector = SshConnector(knownHosts: MemoryKnownHosts())
+        ..keepAlive = () => const Duration(milliseconds: 300);
+      unawaited(session.start(connector, PromptLog().call));
+      await _until(() => session.state == SessionState.connected);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(session.state, SessionState.connected);
+      relay.frozen = true;
+      await _until(() => session.state == SessionState.closed);
+      expect(session.problem, ConnectProblem.disconnected);
+    });
+
+    test('fast output does not hold the app up', () async {
+      final session = TerminalSession(target(pass: password))..autocomplete = false;
+      addTearDown(session.dispose);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+      await _until(() => session.state == SessionState.connected);
+      final time = Stopwatch()..start();
+      var longest = Duration.zero;
+      var last = time.elapsed;
+      final timer = Timer.periodic(const Duration(milliseconds: 5), (_) {
+        final now = time.elapsed;
+        if (now - last > longest) longest = now - last;
+        last = now;
+      });
+      addTearDown(timer.cancel);
+      session.run(r'yes | head -c 5M; echo end-$((40 + 2))');
+      await _until(() => session.terminal.buffer.getText().contains('end-42'));
+      expect(longest, lessThan(const Duration(seconds: 1)));
+    });
+
     test('suggestions come from the server history, and a password prompt is answered', () async {
       final setup = await SshConnector(
         knownHosts: MemoryKnownHosts(),
@@ -349,5 +386,34 @@ Future<void> _until(bool Function() condition, {Duration timeout = const Duratio
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) fail('condition not met within $timeout');
     await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+class _Relay {
+  _Relay._(this._server);
+
+  final ServerSocket _server;
+  final _sockets = <Socket>[];
+  bool frozen = false;
+
+  int get port => _server.port;
+
+  static Future<_Relay> to(String host, int port) async {
+    final relay = _Relay._(await ServerSocket.bind(InternetAddress.loopbackIPv4, 0));
+    relay._server.listen((client) async {
+      final server = await Socket.connect(host, port);
+      relay._sockets.addAll([client, server]);
+      for (final (from, to) in [(client, server), (server, client)]) {
+        from.listen((data) => relay.frozen ? null : to.add(data), onDone: to.destroy, onError: (_) => to.destroy());
+      }
+    });
+    return relay;
+  }
+
+  Future<void> close() async {
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+    await _server.close();
   }
 }

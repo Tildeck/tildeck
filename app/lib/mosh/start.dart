@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -67,31 +66,3 @@ MoshServer? readMoshConnect(String output) {
 
 String _withoutKey(String output) =>
     output.split('\n').where((line) => !line.contains('MOSH CONNECT')).join('\n').trim();
-
-class DirectSocket implements SSHSocket {
-  DirectSocket._(this._socket);
-
-  static Future<DirectSocket> connect(String host, int port, {Duration? timeout}) async =>
-      DirectSocket._(await Socket.connect(host, port, timeout: timeout));
-
-  final Socket _socket;
-  InternetAddress get address => _socket.remoteAddress;
-
-  @override
-  Stream<Uint8List> get stream => _socket;
-
-  @override
-  StreamSink<List<int>> get sink => _socket;
-
-  @override
-  Future<void> get done => _socket.done;
-
-  @override
-  Future<void> close() => _socket.close();
-
-  @override
-  void destroy() => _socket.destroy();
-
-  @override
-  Future<void> flush() => _socket.flush();
-}

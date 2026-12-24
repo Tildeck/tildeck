@@ -210,6 +210,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
 - Pasting a very long line into the terminal no longer freezes the app.
 - Saved session logs no longer contain leftovers of colour codes.
+- Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.
+- A server that stops answering is noticed after three missed keep-alive signals, and the session, its files, and its forwards reconnect.
 - The arrow keys work in programs that ask for their own form of them.
 - A server that hangs up before sign-in is reported as a dropped connection, not as a wrong password.
 - Checking a new server's key, or typing a one-time code, for more than 15 seconds no longer ends the connection.

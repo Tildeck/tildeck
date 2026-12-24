@@ -7,7 +7,6 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
-import '../mosh/start.dart' show DirectSocket;
 import 'certificates.dart';
 import 'connection_log.dart';
 import 'host_key_order.dart';
@@ -16,6 +15,7 @@ import 'known_hosts.dart';
 import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
+import 'watched_socket.dart';
 
 const modernAlgorithms = SSHAlgorithms(
   cipher: [
@@ -457,8 +457,8 @@ class SshConnector {
     }
   }
 
-  Future<SSHSocket> _socketFor(ConnectionTarget target, SSHClient? via, ConnectionLog log) async {
-    final SSHSocket socket;
+  Future<WatchedSocket> _socketFor(ConnectionTarget target, SSHClient? via, ConnectionLog log) async {
+    final WatchedSocket socket;
     final proxy = target.proxy;
     log.add(target.label, LogStep.connecting, '${target.host}:${target.port}');
     if (via != null) {
@@ -468,10 +468,10 @@ class SshConnector {
     }
     try {
       socket = via != null
-          ? await via.forwardLocal(target.host, target.port).timeout(timeout)
+          ? WatchedSocket(await via.forwardLocal(target.host, target.port).timeout(timeout))
           : proxy != null
-          ? await connectThroughProxy(proxy, target.host, target.port, timeout: timeout)
-          : await DirectSocket.connect(target.host, target.port, timeout: timeout);
+          ? WatchedSocket(await connectThroughProxy(proxy, target.host, target.port, timeout: timeout))
+          : await _direct(target);
     } on ProxyException catch (e) {
       throw switch (e.problem) {
         ProxyProblem.unreachable => ConnectException(ConnectProblem.unreachable, e.detail, proxy!.label),
@@ -494,6 +494,25 @@ class SshConnector {
     return socket;
   }
 
+  Future<WatchedSocket> _direct(ConnectionTarget target) async {
+    final socket = await Socket.connect(target.host, target.port, timeout: timeout);
+    return WatchedSocket(PlainSocket(socket), address: socket.remoteAddress);
+  }
+
+  static const _silentIntervals = 3;
+
+  static void _closeWhenSilent(SSHClient client, WatchedSocket socket, Duration interval) {
+    var silent = 0;
+    var answersPings = false;
+    final timer = Timer.periodic(interval, (_) {
+      silent = socket.takeHeard() || !answersPings ? 0 : silent + 1;
+      if (silent < _silentIntervals) return client.ping().then((_) => answersPings = true).ignore();
+      client.close();
+      socket.destroy();
+    });
+    client.done.whenComplete(timer.cancel).ignore();
+  }
+
   Future<SSHClient> _handshake(
     ConnectionTarget target,
     HostKeyPrompt promptHostKey,
@@ -501,7 +520,7 @@ class SshConnector {
     List<_Identity> identities,
     List<SSHKeyPair>? agentKeys,
     KnownHost? known,
-    SSHSocket socket,
+    WatchedSocket socket,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog log,
@@ -545,7 +564,7 @@ class SshConnector {
         cipher: algorithms.cipher,
         mac: algorithms.mac,
       ),
-      keepAliveInterval: keepAlive(),
+      keepAliveInterval: null,
       printDebug: watch.onDebug,
       onUserauthBanner: onBanner,
       onPasswordRequest: target.password == null ? null : () => target.password,
@@ -606,6 +625,7 @@ class SshConnector {
     onClient?.call(client);
     try {
       await client.authenticated;
+      if (keepAlive() case final interval?) _closeWhenSilent(client, socket, interval);
       log.add(server, LogStep.signedIn);
       target.onSignedIn?.call();
       return client;

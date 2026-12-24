@@ -13,6 +13,7 @@ import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ssh/watched_socket.dart';
 import 'package:tildeck/terminal/session_log.dart';
 import 'package:tildeck/terminal/session_marks.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -378,8 +379,8 @@ void main() {
       test('a server without the usual locale is asked with another', () async {
         final client = await SshConnector(knownHosts: MemoryKnownHosts()).connect(target(), promptHostKey: trust);
         addTearDown(client.close);
-        final server = await startMoshServer(client, command: 'LANG=C mosh-server new -s -c 256 -p 60100:60110');
-        expect(server.port, inInclusiveRange(60100, 60110));
+        final server = await startMoshServer(client, command: 'LANG=C mosh-server new -s -c 256 -p 61100:61110');
+        expect(server.port, inInclusiveRange(61100, 61110));
         expect(server.key, hasLength(16));
       });
     });
@@ -495,7 +496,7 @@ void main() {
         silences = 0;
         final client = await SshConnector(knownHosts: MemoryKnownHosts()).connect(target(), promptHostKey: trust);
         final server = await startMoshServer(client);
-        final address = (client.socket as DirectSocket).address;
+        final address = (client.socket as WatchedSocket).address!;
         client.close();
         relay = await Relay.open(address, server.port);
         relay
