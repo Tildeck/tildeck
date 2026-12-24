@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 
 /// A host key the user has trusted, identified by host and port.
 class KnownHost {
@@ -35,6 +36,10 @@ abstract class KnownHosts {
   /// Trust a key for a host, replacing whatever was trusted before.
   Future<void> trust(String host, int port, KnownHost key);
 
+  void hold(Object owner, Iterable<(String, int)> addresses) {}
+
+  void release(Object owner) {}
+
   Future<HostKeyStatus> check(String host, int port, KnownHost presented) async {
     final known = await lookup(host, port);
     if (known == null) return HostKeyStatus.unknown;
@@ -57,11 +62,40 @@ class MemoryKnownHosts extends KnownHosts {
   Future<void> trust(String host, int port, KnownHost key) async => _hosts[KnownHosts.keyFor(host, port)] = key;
 }
 
-/// Trusted keys as encrypted records in the vault, so they sync with it.
 class VaultKnownHosts extends KnownHosts {
-  VaultKnownHosts(this.vault);
+  VaultKnownHosts(this.vault) {
+    vault.addListener(_keepHeld);
+  }
 
   final Vault vault;
+  final _held = <Object, Set<(String, int)>>{};
+  final _kept = <String, KnownHost>{};
+
+  @override
+  void hold(Object owner, Iterable<(String, int)> addresses) {
+    _held[owner] = addresses.toSet();
+    _keepHeld();
+  }
+
+  @override
+  void release(Object owner) {
+    _held.remove(owner);
+    final needed = {
+      for (final addresses in _held.values)
+        for (final (host, port) in addresses) KnownHosts.keyFor(host, port),
+    };
+    _kept.removeWhere((key, _) => !needed.contains(key));
+  }
+
+  void _keepHeld() {
+    if (!vault.isUnlocked) return;
+    _kept.clear();
+    for (final (host, port) in _held.values.expand((addresses) => addresses)) {
+      if (_find(host, port) case final entry?) _kept[KnownHosts.keyFor(host, port)] = _keyOf(entry);
+    }
+  }
+
+  static KnownHost _keyOf(KnownHostEntry entry) => KnownHost(type: entry.keyType, fingerprint: entry.fingerprint);
 
   KnownHostEntry? _find(String host, int port) {
     final key = KnownHosts.keyFor(host, port);
@@ -73,8 +107,9 @@ class VaultKnownHosts extends KnownHosts {
 
   @override
   Future<KnownHost?> lookup(String host, int port) async {
-    final e = _find(host, port);
-    return e == null ? null : KnownHost(type: e.keyType, fingerprint: e.fingerprint);
+    if (!vault.isUnlocked) return _kept[KnownHosts.keyFor(host, port)];
+    final entry = _find(host, port);
+    return entry == null ? null : _keyOf(entry);
   }
 
   @override

@@ -26,7 +26,7 @@ class TerminalPanel extends StatefulWidget {
     this.onFontSize,
     this.snippets = const {},
     this.options = const TerminalOptions(),
-    this.onAutoReconnect,
+    this.focusNode,
   }) : theme = theme ?? terminalThemes.first.theme;
 
   final TerminalSession session;
@@ -47,8 +47,7 @@ class TerminalPanel extends StatefulWidget {
   /// Font, line height, cursor, bell, and copying on selection.
   final TerminalOptions options;
 
-  /// Reconnects on its own after a drop: the attempt number. Null never.
-  final ValueChanged<int>? onAutoReconnect;
+  final FocusNode? focusNode;
 
   @override
   State<TerminalPanel> createState() => _TerminalPanelState();
@@ -63,7 +62,8 @@ class _TerminalPanelState extends State<TerminalPanel> {
   final _scroll = ScrollController();
   final _searchField = TextEditingController();
   final _searchFocus = FocusNode();
-  final _terminalFocus = FocusNode();
+  FocusNode? _ownFocus;
+  FocusNode get _terminalFocus => widget.focusNode ?? (_ownFocus ??= FocusNode());
   bool _searching = false;
   List<_Hit> _hits = const [];
   int _current = -1;
@@ -82,56 +82,11 @@ class _TerminalPanelState extends State<TerminalPanel> {
     super.initState();
     session.terminal.onBell = _bell;
     session.controller.addListener(_selectionChanged);
-    session.addListener(_maybeReconnect);
     final keywords = widget.options.keywords;
     if (keywords != null) _keywords = KeywordHighlighter(session.terminal, session.controller, keywords)..scan();
-    // A session that dropped before this panel was built.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _maybeReconnect();
-    });
   }
 
   KeywordHighlighter? _keywords;
-  Timer? _reconnectTimer;
-  int _reconnectIn = 0;
-
-  /// The attempt a reconnection now would be: after a drop from a working
-  /// session, the first; after a failed attempt, the next.
-  int get _nextAttempt => session.wasConnected ? 1 : session.reconnectAttempt + 1;
-
-  /// A dropped connection (or a failed attempt to bring it back) tries
-  /// again after a wait, a few times, unless the user said no.
-  void _maybeReconnect() {
-    final retry = widget.onAutoReconnect;
-    if (retry == null || !widget.options.autoReconnect || _reconnectTimer != null) return;
-    if (session.state != SessionState.closed) return;
-    final again = session.wasConnected || session.reconnectAttempt > 0;
-    final problem = session.problem;
-    final transient =
-        problem == ConnectProblem.disconnected ||
-        problem == ConnectProblem.unreachable ||
-        problem == ConnectProblem.timeout;
-    final attempt = _nextAttempt;
-    if (!again || !transient || attempt > reconnectDelays.length) return;
-    _reconnectIn = reconnectDelays[attempt - 1].inSeconds;
-    _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return timer.cancel();
-      if (--_reconnectIn <= 0) {
-        timer.cancel();
-        retry(attempt);
-      } else {
-        setState(() {});
-      }
-    });
-    session.reconnecting = true;
-    setState(() {});
-  }
-
-  void _cancelReconnect() {
-    _reconnectTimer?.cancel();
-    setState(() => _reconnectIn = -1);
-    session.reconnecting = false;
-  }
 
   void _bell() {
     switch (widget.options.bell) {
@@ -164,9 +119,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
 
   @override
   void dispose() {
-    _reconnectTimer?.cancel();
     _keywords?.dispose();
-    session.removeListener(_maybeReconnect);
     _flashTimer?.cancel();
     _copyTimer?.cancel();
     session.controller.removeListener(_selectionChanged);
@@ -175,7 +128,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     _scroll.dispose();
     _searchField.dispose();
     _searchFocus.dispose();
-    _terminalFocus.dispose();
+    _ownFocus?.dispose();
     super.dispose();
   }
 
@@ -378,13 +331,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
                           bottom: 12,
                           child: Directionality(
                             textDirection: appDirection,
-                            child: _StatusBanner(
-                              session: session,
-                              onReconnect: widget.onReconnect,
-                              reconnectIn: _reconnectTimer?.isActive == true ? _reconnectIn : null,
-                              attempt: _nextAttempt,
-                              onCancel: _cancelReconnect,
-                            ),
+                            child: _StatusBanner(session: session, onReconnect: widget.onReconnect),
                           ),
                         ),
                     ],
@@ -550,27 +497,17 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
 };
 
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({
-    required this.session,
-    required this.onReconnect,
-    this.reconnectIn,
-    this.attempt = 1,
-    this.onCancel,
-  });
+  const _StatusBanner({required this.session, required this.onReconnect});
 
   final TerminalSession session;
   final VoidCallback onReconnect;
-
-  /// Seconds before the next automatic reconnection; null when none waits.
-  final int? reconnectIn;
-  final int attempt;
-  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final connecting = session.state == SessionState.connecting;
+    final reconnectIn = session.reconnectIn;
     final message = connecting
         ? t.connectingTo(session.target.label)
         : switch (session.problem) {
@@ -606,7 +543,7 @@ class _StatusBanner extends StatelessWidget {
                   child: Text(
                     reconnectIn == null
                         ? shown
-                        : '$shown ${t.reconnectingIn(reconnectIn!, attempt, reconnectDelays.length)}',
+                        : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt, reconnectDelays.length)}',
                     key: const ValueKey('sessionStatus'),
                     style: TextStyle(color: c.ink),
                   ),
@@ -614,8 +551,12 @@ class _StatusBanner extends StatelessWidget {
               ],
             );
             final buttons = [
-              if (reconnectIn != null && onCancel != null)
-                TextButton(key: const ValueKey('cancelReconnect'), onPressed: onCancel, child: Text(t.cancel)),
+              if (reconnectIn != null)
+                TextButton(
+                  key: const ValueKey('cancelReconnect'),
+                  onPressed: session.cancelReconnect,
+                  child: Text(t.cancel),
+                ),
               if (!connecting)
                 TextButton(
                   key: const ValueKey('reconnectNow'),

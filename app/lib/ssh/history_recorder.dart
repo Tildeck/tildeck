@@ -1,32 +1,58 @@
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'terminal_session.dart';
 
-/// Writes [session] to the vault's history once it connects or fails, and
-/// its end time when it closes. Nothing is written while the vault is
-/// locked.
 void recordHistory(Vault vault, TerminalSession session, {DateTime Function() now = DateTime.now}) {
-  ConnectionLogEntry? entry;
-  void onChange() {
-    if (vault.status != VaultStatus.unlocked) return;
-    if (entry == null && session.state != SessionState.connecting) {
-      var first = ConnectionLogEntry(
-        id: vault.newId(),
-        hostId: session.target.hostId,
-        label: session.target.label,
-        startedAt: now(),
-        device: vault.account?.deviceName,
-      );
-      if (session.state == SessionState.closed) first = first.ended(now(), failed: session.problem != null);
-      entry = first;
-      vault.logConnection(first);
-    } else if (entry != null && entry!.endedAt == null && session.state == SessionState.closed) {
-      final last = entry!.ended(now(), failed: session.problem != null);
-      entry = last;
-      vault.put(last);
-      session.removeListener(onChange);
+  final unsaved = <String, ConnectionLogEntry>{};
+
+  void save() {
+    if (!vault.isUnlocked || unsaved.isEmpty) return;
+    vault.removeListener(save);
+    final entries = unsaved.values.toList();
+    unsaved.clear();
+    for (final entry in entries) {
+      vault.logConnection(entry).ignore();
     }
   }
 
-  session.addListener(onChange);
+  void write(ConnectionLogEntry entry) {
+    if (unsaved.isEmpty) vault.addListener(save);
+    unsaved[entry.id] = entry;
+    save();
+  }
+
+  ConnectionLogEntry started() => ConnectionLogEntry(
+    id: vault.newId(),
+    hostId: session.target.hostId,
+    label: session.target.label,
+    startedAt: now(),
+    device: vault.account?.deviceName,
+  );
+
+  ConnectionLogEntry? open;
+  var last = SessionState.connecting;
+  var automatic = false;
+
+  void changed() {
+    final state = session.state;
+    if (state == last) return;
+    last = state;
+    switch (state) {
+      case SessionState.connecting:
+        automatic = session.reconnectAttempt > 0;
+      case SessionState.connected:
+        write(open = started());
+      case SessionState.closed:
+        final failed = session.problem != null;
+        if (open case final entry?) {
+          write(entry.ended(now(), failed: failed));
+        } else if (!automatic) {
+          write(started().ended(now(), failed: failed));
+        }
+        open = null;
+    }
+  }
+
+  session.addListener(changed);
 }

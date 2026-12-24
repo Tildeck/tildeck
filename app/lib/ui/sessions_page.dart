@@ -7,6 +7,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
@@ -14,10 +15,12 @@ import '../platform/background_connections.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
+import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/session_log.dart';
+import '../terminal/session_marks.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -446,62 +449,80 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  /// [attempt] counts automatic reconnections; one of those replaces its
-  /// tab without switching to it.
-  Future<void> _open(ConnectionTarget target, {int? replacing, int attempt = 0}) async {
+  Future<bool> _askHostKey({
+    required ConnectionTarget target,
+    required KnownHost presented,
+    required HostKeyStatus status,
+    KnownHost? previous,
+  }) async => mounted
+      ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
+      : false;
+
+  Future<void> _open(ConnectionTarget target, {String? runOnce}) async {
     final host = widget.vault.entry<HostEntry>(target.hostId);
     final session = TerminalSession(target, scrollback: TerminalOptions.of(widget.vault.preferences).scrollback)
+      ..vault = widget.vault
+      ..runOnce = runOnce
       ..autocomplete = widget.vault.preferences.autocomplete ?? true
-      ..reconnectAttempt = attempt
+      ..autoReconnect = TerminalOptions.of(widget.vault.preferences).autoReconnect
+      ..markText = _markText
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
-    // A host whose system is not known yet learns it from this connection.
     if (host != null && host.os == null && host.isSsh) {
       session.onOsDetected = (os) {
         final latest = widget.vault.entry<HostEntry>(host.id);
         if (latest == null || latest.os != null) return;
-        // Only the icon depends on it: a vault that cannot save now (locked
-        // meanwhile) leaves it to the next connection.
         widget.vault.put(HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name})).ignore();
       };
     }
+    final tab = _TermTab(session);
     setState(() {
-      if (replacing == null) {
-        _tabs.add(_TermTab(session));
-        _selected = _tabs.length - 1;
-      } else {
-        final old = _tabs[replacing];
-        _dispose(old);
-        _tabs[replacing] = _TermTab(session);
-        // A reconnected terminal keeps its place in the split view.
-        final place = _split.indexOf(old);
-        if (place >= 0) _split[place] = _tabs[replacing];
-        if (attempt == 0) _selected = replacing;
-      }
+      _tabs.add(tab);
+      _selected = _tabs.length - 1;
     });
     session.addListener(_reportConnections);
     _reportConnections();
-    // A local shell is not a server: it stays out of the synced history.
     if (target.protocol != ConnectionProtocol.local) recordHistory(widget.vault, session);
     if (widget.settings.value.sessionLogs) {
-      try {
-        session.log = await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
-      } catch (_) {
-        // A log that cannot be written does not stop the session.
-      }
-      if (!mounted) return;
+      final log = await _openLog(target);
+      if (!_tabs.contains(tab)) return unawaited(log?.close());
+      session.log = log;
     }
-    unawaited(
-      session.start(
-        widget.connector,
-        // The prompt arrives after network round trips; if the page is gone
-        // by then, the key is simply not trusted.
-        ({required target, required presented, required status, previous}) async => mounted
-            ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-            : false,
-      ),
-    );
+    unawaited(session.start(widget.connector, _askHostKey));
+  }
+
+  Future<SessionLog?> _openLog(ConnectionTarget target) async {
+    try {
+      return await SessionLog.open(await sessionLogsDirectory(), target.label, DateTime.now());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _markText(SessionMark mark) {
+    if (!mounted) return '';
+    final t = AppLocalizations.of(context);
+    final text = switch (mark) {
+      SessionMark.dropped => t.sessionDropped,
+      SessionMark.reconnected => t.sessionReconnected,
+    };
+    return timedMark(DateFormat.Hm().format(DateTime.now()), text, Directionality.of(context));
+  }
+
+  Future<void> _reconnect(TerminalSession session) async {
+    session.cancelReconnect();
+    final host = widget.vault.entry<HostEntry>(session.target.hostId);
+    ConnectionTarget? target = session.target;
+    if (host != null) {
+      target = await connectionTargetFor(context, widget.vault, host);
+    } else if (session.problem == ConnectProblem.authFailed) {
+      final password = await askPassword(context, target.label);
+      target = password == null ? null : target.copyWith(password: password);
+    }
+    if (target != null && _tabs.any((tab) => tab is _TermTab && tab.session == session)) {
+      await session.reconnect(target);
+    }
   }
 
   /// Shows every terminal in a grid, or one again.
@@ -662,8 +683,7 @@ class _SessionsPageState extends State<SessionsPage> {
         final panel = TerminalPanel(
           session: session,
           showKeyBar: widget.showKeyBar,
-          onReconnect: () => _open(session.target, replacing: i),
-          onAutoReconnect: (attempt) => _open(session.target, replacing: i, attempt: attempt),
+          onReconnect: () => _reconnect(session),
           theme: themeById(prefs.terminalTheme).theme,
           fontSize: prefs.fontSize ?? defaultFontSize,
           onFontSize: (size) => widget.vault.put(prefs.copyWith(fontSize: size)),
@@ -726,7 +746,7 @@ class _SessionsPageState extends State<SessionsPage> {
         for (final host in hosts) {
           if (!mounted) return;
           final target = await connectionTargetFor(context, widget.vault, host);
-          if (target != null) _open(target.withStartupCommand(command));
+          if (target != null) _open(target, runOnce: command);
         }
     }
   }

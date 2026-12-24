@@ -126,7 +126,7 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     // Telnet signs in inside the terminal; a saved password is offered there.
     password = host.password;
   } else if (effective.auth == HostAuth.password) {
-    password = effective.password ?? await _askPassword(context, effective);
+    password = effective.password ?? await askPassword(context, effective.label);
     if (password == null) return null;
   } else {
     key = vault.entry<KeyEntry>(effective.keyId);
@@ -156,13 +156,13 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
   );
 }
 
-Future<String?> _askPassword(BuildContext context, HostEntry host) {
+Future<String?> askPassword(BuildContext context, String label) {
   final t = AppLocalizations.of(context);
   final controller = TextEditingController();
   return showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(t.passwordFor(host.label)),
+      title: Text(t.passwordFor(label)),
       content: TextField(
         key: const ValueKey('askPassword'),
         controller: controller,
