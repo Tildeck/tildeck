@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show sqrt;
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
@@ -71,6 +71,7 @@ import 'terminal_appearance.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
+import 'update_dialog.dart';
 import 'vault_sections.dart';
 
 class SessionsPage extends StatefulWidget {
@@ -85,6 +86,7 @@ class SessionsPage extends StatefulWidget {
     required this.settings,
     this.biometrics,
     required this.openedLink,
+    required this.wantsUpdate,
     required this.logs,
   });
 
@@ -94,6 +96,7 @@ class SessionsPage extends StatefulWidget {
   final DeviceSettingsStore settings;
   final BiometricUnlock? biometrics;
   final ValueNotifier<QuickTarget?> openedLink;
+  final ValueNotifier<bool> wantsUpdate;
   final SessionLogs logs;
   final bool showKeyBar;
   final VoidCallback onToggleLocale;
@@ -169,6 +172,18 @@ class _SessionsPageState extends State<SessionsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
+    widget.wantsUpdate.addListener(_showUpdate);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
+  }
+
+  Future<void> _showUpdate() async {
+    if (!widget.wantsUpdate.value) return;
+    await widget.vault.whenUnlocked();
+    if (!mounted || !widget.wantsUpdate.value) return;
+    widget.wantsUpdate.value = false;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => _settingsPage(initial: SettingsCategory.about)));
   }
 
   Future<void> _fillFromLink() async {
@@ -193,6 +208,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..hide().ignore();
     widget.vault.removeListener(_vaultChanged);
     widget.openedLink.removeListener(_fillFromLink);
+    widget.wantsUpdate.removeListener(_showUpdate);
     _forwards.removeListener(_forwardsChanged);
     for (final tab in _tabs) {
       tab.changes.removeListener(_reportConnections);
@@ -328,21 +344,44 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<AppExitResponse> _exitRequested() async {
     final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
     final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
-    final unsaved = {
-      for (final tab in _tabs.whereType<FilesTab>())
-        for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
-    };
+    final unsaved = _unsavedFiles;
     final t = AppLocalizations.of(context);
     final sure = unsaved.isNotEmpty
         ? await _confirmDiscard(unsaved)
         : count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
+    await _windDown();
+    return AppExitResponse.exit;
+  }
+
+  Set<String> get _unsavedFiles => {
+    for (final tab in _tabs.whereType<FilesTab>())
+      for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
+  };
+
+  Future<void> _windDown() async {
     await _commands.save();
     await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([
       for (final tab in _terminals) tab.session.endMosh(),
     ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
-    return AppExitResponse.exit;
+  }
+
+  OpenWork _openWork() {
+    final open = _openTabs;
+    return (
+      connections: [
+        for (final tab in open) tab.title,
+        for (final connection in _transferringBesides(open)) connection.label,
+        if (_forwards.running > 0) AppLocalizations.of(context).updateForwards(_forwards.running),
+      ],
+      unsaved: _unsavedFiles.toList(),
+    );
+  }
+
+  Future<void> _closeApp() async {
+    await _windDown();
+    await ServicesBinding.instance.exitApplication(AppExitType.required);
   }
 
   Future<bool> _confirmDiscard(Set<String> names) async {
@@ -1528,13 +1567,15 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.settings => _settingsPage(),
   };
 
-  SettingsPage _settingsPage() => SettingsPage(
+  SettingsPage _settingsPage({SettingsCategory initial = SettingsCategory.general}) => SettingsPage(
     vault: widget.vault,
     settings: widget.settings,
     sync: widget.sync,
+    initial: initial,
     biometrics: widget.biometrics,
     commands: _commands,
     logs: widget.logs,
+    closing: (openWork: _openWork, close: _closeApp),
   );
 
   void _pushSection(DeskSection section) =>

@@ -2467,6 +2467,39 @@
     }
   },
   "updatesFailed": "Could not check for updates. Check the internet connection and try again.",
+  "updateNow": "Update now",
+  "updateTitle": "Update to Tildeck {version}",
+  "@updateTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReopens": "Tildeck closes, version {version} is installed, and Tildeck opens again.",
+  "@updateReopens": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateStarting": "Starting the installer",
+  "updateCloseTitle": "Close Tildeck and update?",
+  "updateCloses": "These connections are open and will close:",
+  "updateForwards": "{count, plural, =1{1 port forwarding rule} other{{count} port forwarding rules}}",
+  "@updateForwards": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "updateLosesEdits": "These files have changes that are not saved, and closing loses them:",
+  "updateCloseAction": "Close and update",
+  "updateDownloadFailed": "The update could not be downloaded, and nothing was installed. Check the internet connection and try again.",
+  "updateMismatch": "The downloaded file is not the one the project published. It was deleted, and nothing was installed. Try again, or get the update from the download page.",
+  "updateNotStarted": "Windows did not start the installer, and nothing was installed. Try again, or install the update from the download page.",
   "linkNotOpened": "The link did not open. Its address is {url}",
   "@linkNotOpened": {
     "placeholders": {

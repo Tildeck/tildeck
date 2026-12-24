@@ -155,6 +155,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Session logs on Android too, in the app's private storage and off until turned on. Phone backups leave them out, and erasing the device's vault deletes them.
 - A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
 - A search in History by name, address, or device, and a button on a connection's line that opens its session log.
+- On Windows, Update now: the installed app downloads the release's setup file, checks it against the checksum GitHub publishes, names the open connections and the files with unsaved changes, and then updates and opens again. A file that does not match is deleted. The portable app and Android open the releases page as before.
 
 ### Changed
 

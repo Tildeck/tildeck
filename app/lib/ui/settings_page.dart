@@ -33,6 +33,7 @@ import 'logs_page.dart';
 import 'password_pages.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
+import 'update_dialog.dart';
 
 /// The groups of the settings area.
 enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
@@ -54,11 +55,13 @@ class SettingsPage extends StatefulWidget {
     this.biometrics,
     this.commands,
     this.logs,
+    this.closing,
   });
 
   final Vault vault;
   final CommandStore? commands;
   final SessionLogs? logs;
+  final AppClosing? closing;
   final DeviceSettingsStore settings;
   final SyncServices sync;
   final SettingsCategory initial;
@@ -158,7 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory.about => _SettingsForm(
       title: _title(AppLocalizations.of(context), c),
       draft: _draft,
-      content: () => AboutSettings(draft: _draft),
+      content: () => AboutSettings(draft: _draft, closing: widget.closing),
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),

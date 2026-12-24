@@ -44,3 +44,10 @@ Root: HKCU; Subkey: "Software\Tildeck"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\tildeck.exe"; Description: "{cm:LaunchProgram,Tildeck}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\tildeck.exe"; Flags: nowait; Check: StartedByTheUpdate
+
+[Code]
+function StartedByTheUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:TILDECKUPDATE|no}') = 'yes';
+end;

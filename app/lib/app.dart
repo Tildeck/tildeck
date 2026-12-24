@@ -28,6 +28,7 @@ import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
 import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
+import 'update_installer.dart';
 import 'updates.dart';
 import 'vault/biometric_unlock.dart';
 import 'vault/password_rules.dart';
@@ -36,6 +37,9 @@ import 'vault/vault_crypto.dart';
 
 Future<File> _supportFile(String name) async =>
     File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}$name');
+
+Future<Directory> _updateFolder() async =>
+    Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}tildeck-update');
 
 class TildeckApp extends StatefulWidget {
   const TildeckApp({
@@ -94,6 +98,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late UpdateChecker? _updates = widget.updates;
   final _openedLink = ValueNotifier(QuickTarget.parse(PlatformDispatcher.instance.defaultRouteName));
+  final _wantsUpdate = ValueNotifier(false);
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -155,7 +160,15 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     if (_updates == null && widget.vault == null) {
       final version = await UpdateChecker.versionOf(rootBundle);
       if (!mounted) return;
-      setState(() => _updates = UpdateChecker(version: version, resolveFile: () => _supportFile('updates.json')));
+      final installer = UpdateInstaller.installedHere ? UpdateInstaller(folder: _updateFolder) : null;
+      installer?.clear().ignore();
+      setState(
+        () => _updates = UpdateChecker(
+          version: version,
+          resolveFile: () => _supportFile('updates.json'),
+          installer: installer,
+        ),
+      );
     }
     await _checkForUpdate();
   }
@@ -173,7 +186,9 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
         content: Text(t.updatesAvailable(updates.available!)),
         duration: const Duration(seconds: 10),
         persist: false,
-        action: SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage)),
+        action: updates.setup == null
+            ? SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage))
+            : SnackBarAction(label: t.updateNow, onPressed: () => _wantsUpdate.value = true),
       ),
     );
   }
@@ -209,6 +224,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _engine.dispose();
     _unfinished?.dispose();
     _openedLink.dispose();
+    _wantsUpdate.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }
@@ -273,6 +289,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
                 settings: _settings,
                 biometrics: _biometrics,
                 openedLink: _openedLink,
+                wantsUpdate: _wantsUpdate,
                 logs: widget.logs,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
