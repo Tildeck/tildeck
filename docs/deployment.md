@@ -76,7 +76,7 @@ The server listens on `127.0.0.1:8080`. Give it a host name of its own: it does 
 
 - pass requests of up to 16 MiB, which is how large one upload of changes can be. nginx allows only 1 MiB by default.
 - set `X-Forwarded-For` to the client's address, in place of what the client sent. The limits on sign-in attempts are counted per client address, and the server takes the address from there.
-- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, so nothing needs a longer limit or WebSocket support. A device receives changes in answers of about 8 MiB at most. The answer to an upload is small, but it repeats the server's copy of each entry it refused: at most 500, of up to 1 MiB each.
+- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, so nothing needs a longer limit or WebSocket support. A device receives changes in answers of about 8 MiB at most. So does the answer to an upload, which repeats the server's copy of entries it refused: what does not fit is sent again.
 
 nginx, inside the `server` block that holds your certificate:
 
@@ -349,7 +349,7 @@ The proxy then reaches the server at `http://tildeck-server:8080`.
 |---|---|
 | The server container restarts | `docker compose logs server` names the reason in its last lines |
 | `password authentication failed` | The password in `DATABASE_URL` is not the database's. The bundled database keeps the password it was first started with, whatever `.env` says later |
-| `stored values cannot be decrypted` | `CONFIG_ENCRYPTION_KEY` is not the one this database was used with. Put the original back |
+| `stored values cannot be decrypted` | `CONFIG_ENCRYPTION_KEY` is not the one this database was used with. Put the original back. If it is lost for good, see [below](#the-encryption-key-is-lost) |
 | `Can't locate revision identified by` | This release is older than the one that last updated the database. Go forward again, or go back as in [Upgrade](#upgrade) |
 | Everybody gets "too many attempts" at once | The server sees one address for all clients. Fix `X-Forwarded-For` or `TRUSTED_PROXIES` (step 4) |
 | Syncing a large vault fails with status 413 | The proxy's limit on request size is below 16 MiB |
@@ -360,8 +360,29 @@ The proxy then reaches the server at `http://tildeck-server:8080`.
 (
   set -eu
   cd ~/tildeck
-  docker compose exec -T server python -m app.reset_administrators
+  docker compose run --rm -T server python -m app.reset_administrators
   docker compose restart server
+  docker compose up -d --wait
+  docker compose logs --no-log-prefix server | grep 'setup token' | tail -n 1
+)
+```
+
+### The encryption key is lost
+
+First look for `CONFIG_ENCRYPTION_KEY` in every copy of `.env`: with the original key, nothing below is needed. Without it, the settings stored in the panel and every two-factor secret cannot be read again. Vaults are not affected, because this key does not protect them.
+
+This removes what cannot be read. Accounts and vaults stay. **Two-factor sign-in is turned off for every user**, so tell them to turn it on again, and you enter the settings again in the panel. It makes a backup first and changes nothing when that fails. Before you run it, replace the value of `CONFIG_ENCRYPTION_KEY` in `.env` with the output of `openssl rand -hex 32`.
+
+```bash
+(
+  set -eu
+  cd ~/tildeck
+  ./backup.sh
+  docker compose stop server
+  docker compose run --rm -T server python -m app.reset_administrators
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "DELETE FROM settings" \
+    -c "UPDATE accounts SET totp_secret_encrypted = NULL, totp_pending_encrypted = NULL, totp_last_step = NULL"'
   docker compose up -d --wait
   docker compose logs --no-log-prefix server | grep 'setup token' | tail -n 1
 )

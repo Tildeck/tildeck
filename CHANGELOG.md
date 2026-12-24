@@ -95,7 +95,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Fixed
 
 - The sync server accepts database passwords with percent-encoded characters, and `?ssl=require`, in `DATABASE_URL`.
-- A device downloads a vault with large entries in answers of about 8 MiB instead of one huge one.
+- The server answers a device with about 8 MiB of entries at a time, also when it refuses an upload. One device could make the server run out of memory.
 - Many sign-ins at the same time no longer run the server's container out of memory.
 - An approval of a new device sent at the same moment no longer undoes signing out the other devices, changing the password, or using the recovery key.
 - The second of two registrations with the same address at the same moment is told that the address is taken instead of getting a server error.

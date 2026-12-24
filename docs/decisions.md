@@ -57,4 +57,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The check for a newer server release is off by default and sends no version | GitHub sees the server's address, so the operator chooses | Agent |
 | An operator who lost the administrator sign-in resets it with a command on the server | Whoever can run it already controls the database, and there was no way back in | Agent |
 | Database updates from 0007 on cannot be undone by a command; going back means restoring the backup that the upgrade makes | Undoing one would drop dates and links and shorten the activity log, which is append-only | Agent |
+| An answer to an upload carries about 8 MiB of refused entries, and the rest is sent again | One device could end the server by running it out of memory, and the app already repeats what was not answered | Agent |
+| Losing `CONFIG_ENCRYPTION_KEY` has a documented way back that turns off two-factor sign-in for every user | The key cannot be recovered, and otherwise the server never starts again | Agent |
 | Sign-in limits and the setup token stay in memory, so a deployment is one server container with one process | Simplest design that fits a personal or team server | Agent |
