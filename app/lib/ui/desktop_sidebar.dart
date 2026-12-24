@@ -230,6 +230,7 @@ class ShortcutsList extends StatelessWidget {
       ('Ctrl+Shift+C', t.shortcutCopy),
       ('Ctrl+Shift+V', t.shortcutPaste),
       ('Ctrl+Shift+F', t.shortcutFind),
+      ('Ctrl+Shift+S', t.shortcutSidePanel),
       ('Ctrl+ +  /  Ctrl+ -', t.shortcutFontSize),
       ('Ctrl+Shift+P', t.paletteTitle),
       ('Ctrl+/', t.keyboardShortcuts),

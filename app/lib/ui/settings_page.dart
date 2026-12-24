@@ -17,6 +17,7 @@ import '../vault/vault.dart';
 import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
+import 'command_history.dart' show confirmClearCommands;
 import 'desktop_sidebar.dart';
 import 'password_pages.dart';
 import 'two_factor.dart';
@@ -832,6 +833,24 @@ class _TerminalSettings extends StatelessWidget {
           title: Text(t.autocompleteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
+        SwitchListTile(
+          key: const ValueKey('saveCommandsSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.saveCommands ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(saveCommands: v)),
+          title: Text(t.saveCommandsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.saveCommandsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        if (draft.vault.commandHistories.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('clearCommands'),
+              icon: const Icon(Icons.delete_sweep_outlined),
+              label: Text(t.clearCommands),
+              onPressed: () => confirmClearCommands(context, draft.vault),
+            ),
+          ),
         _Label(t.terminalThemeLabel, t.syncedToAllDevices),
         Wrap(
           spacing: 10,

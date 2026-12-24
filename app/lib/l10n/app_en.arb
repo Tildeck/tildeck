@@ -372,6 +372,27 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "@snippetVariablesHelp": {
+    "placeholders": { "example": { "type": "String" } }
+  },
+  "snippetAddVariable": "Add a variable",
+  "searchSnippets": "Search snippets",
+  "snippetFolderHint": "Nginx",
+  "snippetsDeleted": "{count, plural, =1{Snippet deleted} other{{count} snippets deleted}}",
+  "@snippetsDeleted": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
+  "@snippetFolderDeleted": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "renameFolder": "Rename folder",
+  "deleteFolder": "Delete folder",
+  "moveToFolder": "Move to a folder",
+  "noFolder": "No folder",
+  "selectSeveral": "Select several",
+  "selectAll": "Select all",
   "runOnHosts": "Run on several hosts",
   "runOnHostsTitle": "Run \"{name}\" on",
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
@@ -780,6 +801,7 @@
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
   "shortcutFind": "Find in the terminal",
+  "shortcutSidePanel": "Snippets and commands beside the terminal",
   "shortcutFontSize": "Larger or smaller text",
   "closeOtherTabs": "Close the other tabs",
   "columnName": "Name",
@@ -1032,6 +1054,8 @@
   "@keepAliveMinutes": {
     "placeholders": { "count": { "type": "int" } }
   },
+  "saveCommandsLabel": "Remember commands",
+  "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
   "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
   "@reconnectingIn": {
     "placeholders": {
@@ -1107,13 +1131,6 @@
   "highlightErrors": "Errors",
   "highlightWarnings": "Warnings",
   "highlightSuccess": "Successes",
-  "@snippetCommandHelp": {
-    "placeholders": {
-      "example": {
-        "type": "String"
-      }
-    }
-  },
   "runSnippet": "Run",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
@@ -1125,6 +1142,13 @@
   "terminalTypeLabel": "Terminal type",
   "charsetLabel": "Character set",
   "commandsTitle": "Commands",
+  "searchCommands": "Search commands",
+  "commandsThisHost": "This host",
+  "commandsAllHosts": "All hosts",
+  "clearCommands": "Clear saved commands",
+  "clearCommandsTitle": "Clear saved commands?",
+  "clearCommandsBody": "The commands saved for every host are deleted from the vault, on all your devices. This cannot be undone.",
+  "commandsCleared": "Saved commands cleared",
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",

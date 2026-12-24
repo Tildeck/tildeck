@@ -359,6 +359,9 @@ class SnippetFolderEntry extends VaultEntry {
       SnippetFolderEntry(id: id, name: (d['name'] as String).trim());
 }
 
+/// A command and when it last ran, in seconds since 1970.
+typedef RanCommand = ({String command, int at});
+
 /// The commands run on one host from one device, oldest first, each once.
 class CommandHistoryEntry extends VaultEntry {
   const CommandHistoryEntry({required super.id, required this.hostId, required this.device, required this.commands});
@@ -369,19 +372,28 @@ class CommandHistoryEntry extends VaultEntry {
 
   /// Which installation wrote it, so two devices never write one record.
   final String device;
-  final List<String> commands;
+  final List<RanCommand> commands;
 
   @override
   String get type => recordType;
 
   @override
-  Map<String, Object?> dataJson() => {'host_id': hostId, 'device': device, 'commands': commands};
+  Map<String, Object?> dataJson() => {
+    'host_id': hostId,
+    'device': device,
+    'commands': [
+      for (final c in commands) {'command': c.command, 'at': c.at},
+    ],
+  };
 
   static CommandHistoryEntry fromJson(String id, Map<String, dynamic> d) => CommandHistoryEntry(
     id: id,
     hostId: d['host_id'] as String,
     device: d['device'] as String,
-    commands: [...(d['commands'] as List).cast<String>()],
+    commands: [
+      for (final c in (d['commands'] as List).cast<Map<String, dynamic>>())
+        (command: c['command'] as String, at: c['at'] as int),
+    ],
   );
 }
 

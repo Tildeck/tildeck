@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show sqrt;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:desktop_drop/desktop_drop.dart';
@@ -23,6 +24,7 @@ import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/command_store.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
@@ -48,6 +50,7 @@ import 'snippets_page.dart';
 import 'settings_page.dart';
 import 'hosts_page.dart';
 import 'terminal_panel.dart';
+import 'terminal_side_panel.dart';
 
 /// The main screen: saved hosts, and open SSH sessions in tabs. Terminals
 /// stay alive while another tab is shown.
@@ -150,7 +153,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
     DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
-    DeskSection.snippets => SnippetsPage(vault: widget.vault),
+    DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
     DeskSection.history => HistoryPage(
       vault: widget.vault,
       onReconnect: (host) async {
@@ -174,6 +177,7 @@ class _SessionsPageState extends State<SessionsPage> {
     desktop: desktop,
     connectHost: _connectFor,
     checkKey: _keyOpens,
+    onRunSnippet: _runOnHosts,
     searchFocus: _hostSearch,
     onFiles: _showFiles,
   );
@@ -203,6 +207,20 @@ class _SessionsPageState extends State<SessionsPage> {
   final _forwards = ForwardManager();
 
   final _background = BackgroundConnections();
+
+  late final _commands = CommandStore(widget.vault);
+  late final _saveCommands = AppLifecycleListener(
+    onHide: () => _commands.save().ignore(),
+    onExitRequested: () async {
+      await _commands.save();
+      return AppExitResponse.exit;
+    },
+  );
+
+  /// What stands beside the terminal on the desktop; null when nothing does.
+  SidePanelView? _side;
+
+  void _showSide(SidePanelView view) => setState(() => _side = _side == view ? null : view);
 
   /// Tells the system what stays open, so it keeps the app running while
   /// another one is in front.
@@ -261,6 +279,8 @@ class _SessionsPageState extends State<SessionsPage> {
     _forwards.removeListener(_reportConnections);
     _forwards.dispose();
     _hostSearch.dispose();
+    _saveCommands.dispose();
+    _commands.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
   }
@@ -305,6 +325,11 @@ class _SessionsPageState extends State<SessionsPage> {
     const SingleActivator(LogicalKeyboardKey.keyL, control: true, shift: true): widget.vault.lock,
     const SingleActivator(LogicalKeyboardKey.slash, control: true): () => showShortcuts(context),
     const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true): _openPalette,
+    const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): () {
+      if (_selected < 0 || _term(_selected) == null) return;
+      if (isDesktopLayout(context)) return setState(() => _side = _side == null ? SidePanelView.snippets : null);
+      _runSnippet(_term(_selected)!);
+    },
   };
 
   /// The saved hosts open in terminal tabs, in tab order, each once.
@@ -421,6 +446,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _saveCommands;
     _forwards.addListener(_reportConnections);
     _background.onDisconnectAll = _disconnectAll;
     widget.connector.keepAlive = () {
@@ -438,7 +464,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   /// An authenticated connection to a saved host, for a forwarding rule.
   Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
+    final target = await connectionTargetFor(context, widget.vault, host, forShell: false);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return widget.connector.connect(target, promptHostKey: _promptHostKey);
   }
@@ -448,7 +474,9 @@ class _SessionsPageState extends State<SessionsPage> {
   RuleConnect _connectRule(BuildContext context, HostEntry host) {
     ConnectionTarget? target;
     return ({required attended}) async {
-      final signIn = target ??= context.mounted ? await connectionTargetFor(context, widget.vault, host) : null;
+      final signIn = target ??= context.mounted
+          ? await connectionTargetFor(context, widget.vault, host, forShell: false)
+          : null;
       if (signIn == null) throw const ForwardCancelled();
       widget.connector.knownHosts.hold(host.id, signIn.addresses);
       return widget.connector.connect(
@@ -477,7 +505,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
-    final target = await connectionTargetFor(context, widget.vault, host);
+    final target = await connectionTargetFor(context, widget.vault, host, forShell: false);
     return target != null && await widget.connector.acceptsKey(target, promptHostKey: _promptHostKey);
   }
 
@@ -500,14 +528,16 @@ class _SessionsPageState extends State<SessionsPage> {
 
   /// [attempt] counts automatic reconnections; one of those replaces its
   /// tab without switching to it.
-  Future<void> _open(ConnectionTarget target, {int? replacing, int attempt = 0}) async {
+  Future<void> _open(ConnectionTarget target, {int? replacing, int attempt = 0, String? runOnce}) async {
     final host = widget.vault.entry<HostEntry>(target.hostId);
     final session = TerminalSession(target, scrollback: TerminalOptions.of(widget.vault.preferences).scrollback)
       ..autocomplete = widget.vault.preferences.autocomplete ?? true
       ..reconnectAttempt = attempt
+      ..runOnce = runOnce
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
+    if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
     // A host whose system is not known yet learns it from this connection.
     if (host != null && host.os == null && host.isSsh) {
       session.onOsDetected = (os) {
@@ -764,25 +794,51 @@ class _SessionsPageState extends State<SessionsPage> {
   /// Files can be dragged in from the desktop's file manager.
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
+  /// Runs a snippet once in a new session on each of [hosts]; on the desktop
+  /// they show side by side.
+  Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
+    // Asked once, the same values on every host.
+    final command = await snippetCommandToRun(context, snippet);
+    if (command == null || !mounted) return;
+    final before = _tabs.length;
+    for (final host in hosts) {
+      final target = await connectionTargetFor(context, widget.vault, host, forShell: false);
+      if (!mounted) return;
+      if (target != null) unawaited(_open(target, runOnce: command));
+    }
+    final opened = _tabs.skip(before).take(_maxPanes).toList();
+    if (opened.isEmpty) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (opened.length < 2 || !isDesktopLayout(context)) return;
+    setState(() {
+      _split
+        ..clear()
+        ..addAll(opened);
+      _grid = true;
+      _selected = _tabs.indexOf(opened.first);
+    });
+  }
+
   /// Runs a snippet here, or opens a session on each chosen host and runs
   /// it there.
   Future<void> _runSnippet(TerminalSession session) async {
     final choice = await showSnippetPicker(context, widget.vault);
-    if (choice == null || !mounted) return;
+    if (choice != null && mounted) await _useSnippet(session, choice);
+  }
+
+  Future<void> _useSnippet(TerminalSession session, SnippetChoice choice) async {
     switch (choice) {
       case RunHere(:final snippet):
         final command = await snippetCommandToRun(context, snippet);
         if (command != null) session.run(command);
+      case PasteHere(:final snippet):
+        final t = AppLocalizations.of(context);
+        final command = await snippetCommandToRun(context, snippet, action: t.paste);
+        if (command != null) session.paste(command.trimRight());
       case RunOnHosts(:final snippet, :final hosts):
-        // Asked once, the same values on every host.
-        final command = await snippetCommandToRun(context, snippet);
-        if (command == null) return;
-        for (final host in hosts) {
-          if (!mounted) return;
-          final target = await connectionTargetFor(context, widget.vault, host);
-          if (target != null) _open(target.withStartupCommand(command));
-        }
+        return _runOnHosts(snippet, hosts);
     }
+    session.focusTerminal?.call();
   }
 
   void _openFiles(TerminalSession session) {
@@ -925,7 +981,8 @@ class _SessionsPageState extends State<SessionsPage> {
                       OutlinedButton.icon(
                         style: barButton,
                         key: const ValueKey('openSnippetPicker'),
-                        onPressed: () => _runSnippet(session),
+                        onPressed: () =>
+                            isDesktopLayout(context) ? _showSide(SidePanelView.snippets) : _runSnippet(session),
                         icon: const Icon(Icons.code_rounded, size: 18),
                         label: Text(t.snippetsTitle),
                       ),
@@ -933,7 +990,9 @@ class _SessionsPageState extends State<SessionsPage> {
                       OutlinedButton.icon(
                         style: barButton,
                         key: const ValueKey('openCommands'),
-                        onPressed: () => showCommandHistory(context, widget.vault, session),
+                        onPressed: () => isDesktopLayout(context)
+                            ? _showSide(SidePanelView.commands)
+                            : showCommandHistory(context, widget.vault, session, store: _commands),
                         icon: const Icon(Icons.history_rounded, size: 18),
                         label: Text(t.commandsTitle),
                       ),
@@ -1013,9 +1072,25 @@ class _SessionsPageState extends State<SessionsPage> {
                   if (_tabs.isNotEmpty) _sessionBar(context, showHome: false),
                   Expanded(
                     // Each section keeps its own state while another shows.
-                    child: _content(
-                      context,
-                      KeyedSubtree(key: ValueKey(_section), child: deskSectionTheme(context, _sectionPage())),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _content(
+                            context,
+                            KeyedSubtree(key: ValueKey(_section), child: deskSectionTheme(context, _sectionPage())),
+                          ),
+                        ),
+                        if (_side case final view? when _selected >= 0 && _term(_selected) != null)
+                          TerminalSidePanel(
+                            vault: widget.vault,
+                            store: _commands,
+                            session: _term(_selected)!,
+                            view: view,
+                            onView: (v) => setState(() => _side = v),
+                            onSnippet: (choice) => _useSnippet(_term(_selected)!, choice),
+                            onClose: () => setState(() => _side = null),
+                          ),
+                      ],
                     ),
                   ),
                 ],

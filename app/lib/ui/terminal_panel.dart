@@ -88,6 +88,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
   void initState() {
     super.initState();
     session.terminal.onBell = _bell;
+    session.focusTerminal = _terminalFocus.requestFocus;
     session.controller.addListener(_selectionChanged);
     session.addListener(_maybeReconnect);
     final keywords = widget.options.keywords;
@@ -178,6 +179,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     _copyTimer?.cancel();
     session.controller.removeListener(_selectionChanged);
     if (session.terminal.onBell == _bell) session.terminal.onBell = null;
+    session.focusTerminal = null;
     _clearHighlights();
     _scroll.dispose();
     _searchField.dispose();

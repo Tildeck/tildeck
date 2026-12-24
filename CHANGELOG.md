@@ -6,6 +6,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- The commands you run on saved hosts are kept, encrypted, in the vault, and can be searched and run again on any host. What the server does not show, such as a typed password, is never kept. Settings > Terminal turns this off or clears them.
+- On the desktop, the snippets and the commands can stay open beside the terminal (Ctrl+Shift+S).
+- Run a snippet on several hosts from the Snippets page: search, whole groups, or all hosts. The choice is remembered with the snippet, and on the desktop the hosts open side by side.
+- Snippet folders can be created, renamed and deleted, and several snippets moved or deleted together; Undo brings deleted ones back.
+- Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
 - Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
@@ -89,6 +94,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- A startup snippet with variables asks for their values before the host connects, and the snippet editor explains variables.
 - Editing a port forwarding rule that is running applies at once, only SSH hosts are offered for a rule, and deleting one can be undone.
 - A key's passphrase that is not saved is asked for when connecting, once until the vault locks.
 - Deleting a key or an identity names the hosts, groups and identities that use it first, and can be undone.

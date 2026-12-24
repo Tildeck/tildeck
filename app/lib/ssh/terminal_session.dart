@@ -12,6 +12,7 @@ import '../local/local_shell.dart';
 import '../terminal/session_log.dart';
 import '../vault/models.dart' show HostTint;
 import 'autocomplete.dart';
+import 'command_recorder.dart';
 import 'connection_log.dart';
 import 'file_browser.dart';
 import 'host_os.dart';
@@ -29,7 +30,7 @@ class TerminalSession extends ChangeNotifier {
   TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort}) {
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
-    line.onEnter = _entered;
+    _recorder = CommandRecorder(terminal, _ran);
   }
 
   final ConnectionTarget target;
@@ -75,17 +76,26 @@ class TerminalSession extends ChangeNotifier {
   /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
 
-  /// The commands run in this session, oldest first, each once; in memory
-  /// only. What is typed at a password prompt is not one.
+  /// The commands run in this session, oldest first, each once.
   final commands = <String>[];
+  late final CommandRecorder _recorder;
 
-  void _entered(String typed) {
-    final command = typed.trim();
-    if (command.isEmpty || atPasswordPrompt) return;
+  /// Told each command the user ran here.
+  void Function(String command)? onCommand;
+
+  /// Run once when the shell opens, in place of the startup snippet.
+  String? runOnce;
+
+  /// Puts the keyboard back in the terminal; set by the panel that shows it.
+  void Function()? focusTerminal;
+
+  void _ran(String command) {
     commands
       ..remove(command)
       ..add(command);
     if (commands.length > 200) commands.removeAt(0);
+    onCommand?.call(command);
+    notifyListeners();
   }
 
   /// The cursor's line asks for a password.
@@ -162,6 +172,7 @@ class TerminalSession extends ChangeNotifier {
         _decode(link.output).listen((data) {
           terminal.write(data);
           log?.add(data);
+          _recorder.written();
           _checkPrompt();
         }),
       );
@@ -171,6 +182,7 @@ class TerminalSession extends ChangeNotifier {
         line.feed(data);
         if (autocomplete) notifyListeners();
         final input = applyCtrl(data);
+        _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
         link.write(_encode(input));
         if (_keyboard.typing) onTyped?.call(input);
       };
@@ -183,8 +195,9 @@ class TerminalSession extends ChangeNotifier {
       final client = _client;
       if (autocomplete && client != null) unawaited(_loadHistory(client));
       if (onOsDetected != null && client != null) unawaited(_detectOs(client));
-      final startup = target.startupCommand;
-      if (startup != null && startup.trim().isNotEmpty) run(startup);
+      final command = runOnce ?? target.startupCommand;
+      runOnce = null;
+      if (command != null && command.trim().isNotEmpty) run(command);
 
       await link.done;
       // A shell that ends without an exit status or signal did not exit:
@@ -364,6 +377,7 @@ class TerminalSession extends ChangeNotifier {
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
     line.feed(data);
+    _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
     link.write(_encode(data));
   }
 

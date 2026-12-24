@@ -81,7 +81,14 @@ String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kin
 IdentityEntry? identityFor(Vault vault, HostEntry host) =>
     vault.entry<IdentityEntry>(host.identityId ?? vault.effectiveGroup(host.group)?.identityId);
 
-Future<ConnectionTarget?> connectionTargetFor(BuildContext context, Vault vault, HostEntry host) async {
+/// [forShell] asks for the values of the startup snippet's variables; a
+/// connection for files or forwarding runs none.
+Future<ConnectionTarget?> connectionTargetFor(
+  BuildContext context,
+  Vault vault,
+  HostEntry host, {
+  bool forShell = true,
+}) async {
   // The farthest jump host is connected to first.
   ConnectionTarget? jump;
   for (final hop in jumpChainOf(vault, host).reversed) {
@@ -104,7 +111,15 @@ Future<ConnectionTarget?> connectionTargetFor(BuildContext context, Vault vault,
     );
   }
   if (!context.mounted) return null;
-  return _targetFor(context, vault, host, jump);
+  final target = await _targetFor(context, vault, host, jump);
+  if (target == null || !forShell || !host.isSsh) return target;
+  final startup = vault.entry<SnippetEntry>(
+    host.startupSnippetId ?? vault.effectiveGroup(host.group)?.startupSnippetId,
+  );
+  if (startup == null) return target;
+  if (!context.mounted) return null;
+  final command = await snippetCommandToRun(context, startup);
+  return command == null ? null : target.withStartupCommand(command);
 }
 
 Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntry host, ConnectionTarget? jump) async {
@@ -146,9 +161,6 @@ Future<ConnectionTarget?> _targetFor(BuildContext context, Vault vault, HostEntr
     privateKey: key?.privateKey,
     passphrase: passphrase,
     certificate: key?.certificate,
-    startupCommand: !host.isSsh
-        ? null
-        : vault.entry<SnippetEntry>(host.startupSnippetId ?? group?.startupSnippetId)?.command,
     environment: host.isSsh ? {...?group?.env, ...host.env} : const {},
     hostId: host.id,
     jump: jump,
@@ -177,6 +189,7 @@ class HostsPage extends StatefulWidget {
     this.localShells,
     this.connectHost,
     this.checkKey,
+    this.onRunSnippet,
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
@@ -204,6 +217,8 @@ class HostsPage extends StatefulWidget {
 
   /// Shows a host's files (as a tab on the desktop); null opens a page.
   final void Function(FileBrowser browser, String title)? onFiles;
+
+  final RunSnippetOn? onRunSnippet;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -893,9 +908,11 @@ class _HostsPageState extends State<HostsPage> {
                           t.snippetsTitle,
                           widget.desktop
                               ? null
-                              : () => Navigator.of(
-                                  context,
-                                ).push(MaterialPageRoute<void>(builder: (_) => SnippetsPage(vault: vault))),
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SnippetsPage(vault: vault, onRun: widget.onRunSnippet),
+                                  ),
+                                ),
                         ),
                         (
                           'openHistory',
