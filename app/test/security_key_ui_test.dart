@@ -162,6 +162,30 @@ void main() {
     expect(tester.widget<TextFormField>(shell.key('keyName')).controller!.text, 'Never');
   });
 
+  testWidgets('a server that asks for a signature while a key is created waits for its turn', (tester) async {
+    final shell = await start(tester);
+    final existing = await withKey(shell, [host('web')]);
+    keys.waitingForTouch = Completer();
+    await openCreator(shell, 'New');
+    await shell.tap('createOnSecurityKey');
+    connector
+        .sign(
+          ConnectionTarget(host: 'web.test', port: 22, username: 'deploy', privateKey: existing.toPem()),
+          forwarded: true,
+        )
+        .ignore();
+    await shell.settle();
+    expect(shell.key('securityKeyDialog'), findsOneWidget);
+    expect(keys.requests, ['create']);
+    expect(keys.cancelled, 0);
+    keys.waitingForTouch!.complete();
+    await shell.until(() => shell.vault.keys.length == 2, 'the key to be saved');
+    await shell.settle();
+    expect(find.textContaining('asks to sign with a key on your security key'), findsOneWidget);
+    await shell.tap('continueSecurityKey');
+    expect(keys.requests, ['create', 'sign']);
+  });
+
   testWidgets('a device that cannot use security keys does not offer them', (tester) async {
     final shell = await Shell.start(tester, hosts: const []);
     await shell.tap('nav-keys');

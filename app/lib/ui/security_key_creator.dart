@@ -49,10 +49,13 @@ class _CreateSecurityKeyState extends State<_CreateSecurityKey> {
     });
     final name = _name.text.trim();
     try {
-      final key = await askSecurityKeyToCreate(context, widget.keys, _kind, needsPin: _needsPin, name: name);
-      if (key == null || !widget.vault.isUnlocked) return;
-      final entry = await addKey(widget.vault, name: name, pem: key.toPem());
-      if (mounted) Navigator.pop(context, entry.id);
+      await widget.keys.prompts.run(() async {
+        if (!mounted) return;
+        final key = await askSecurityKeyToCreate(context, widget.keys, _kind, needsPin: _needsPin, name: name);
+        if (key == null || !widget.vault.isUnlocked) return;
+        final entry = await addKey(widget.vault, name: name, pem: key.toPem());
+        if (mounted) Navigator.pop(context, entry.id);
+      });
     } on FileSystemException {
       if (mounted) setState(() => _notSaved = true);
     } finally {

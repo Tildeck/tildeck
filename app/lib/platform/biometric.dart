@@ -19,6 +19,7 @@ enum BiometricFailure {
 
   /// Biometrics are not set up on this device, or not available now.
   unavailable,
+  unprotected,
   failed,
 }
 
@@ -91,6 +92,7 @@ Future<T> callBiometrics<T>(String method, [Map<String, Object?>? args]) async {
       'interrupted' => BiometricFailure.interrupted,
       'invalidated' || 'not_found' => BiometricFailure.invalidated,
       'unavailable' => BiometricFailure.unavailable,
+      'unprotected' => BiometricFailure.unprotected,
       _ => BiometricFailure.failed,
     };
     throw BiometricException(failure, e.message);

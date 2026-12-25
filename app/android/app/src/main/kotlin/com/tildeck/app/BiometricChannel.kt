@@ -2,6 +2,7 @@ package com.tildeck.app
 
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
@@ -13,6 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -137,8 +139,20 @@ class BiometricChannel(private val activity: FragmentActivity, messenger: Binary
         } catch (e: Exception) {
             return result.error("failed", e.toString(), null)
         }
+        if (!pair.private.isInSecureHardware) {
+            keyStore.deleteEntry(alias)
+            return result.error("unprotected", "The key is not in secure hardware", null)
+        }
         result.success(pair.public.encoded)
     }
+
+    private val PrivateKey.isInSecureHardware: Boolean
+        get() {
+            val info = KeyFactory.getInstance(algorithm, KEYSTORE).getKeySpec(this, KeyInfo::class.java)
+            @Suppress("DEPRECATION")
+            return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) info.isInsideSecureHardware
+            else info.securityLevel != KeyProperties.SECURITY_LEVEL_SOFTWARE && info.securityLevel != KeyProperties.SECURITY_LEVEL_UNKNOWN
+        }
 
     private fun deviceKeySignature(call: MethodCall): Signature? {
         val key = keyStore.getKey(deviceKeyAlias(call), null) as PrivateKey? ?: return null

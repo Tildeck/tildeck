@@ -6,6 +6,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.nfc.NfcAdapter
+import android.nfc.tech.IsoDep
 import android.os.Handler
 import android.os.Looper
 import com.yubico.yubikit.android.transport.nfc.NfcConfiguration
@@ -52,7 +53,10 @@ class SecurityKeyChannel(private val activity: Activity, messenger: BinaryMessen
     init {
         MethodChannel(messenger, "tildeck/security_key").setMethodCallHandler { call, result ->
             when (call.method) {
-                "nfc" -> result.success(nfcState())
+                "nfc" -> {
+                    running?.listenToNfc()
+                    result.success(nfcState())
+                }
                 "create" -> start(call, result, ::create)
                 "sign" -> start(call, result, ::sign)
                 "cancel" -> {
@@ -89,11 +93,18 @@ class SecurityKeyChannel(private val activity: Activity, messenger: BinaryMessen
         private val inSession = AtomicBoolean()
         private val heldToPhone = AtomicReference<NfcYubiKeyDevice>()
         private var answered = false
+        private var listensToNfc = false
 
         fun start() {
             usb.enable(UsbConfiguration().setDeviceFilter(MaybeSecurityKey(activity.getSystemService(UsbManager::class.java))), ::onUsb)
+            listenToNfc()
+        }
+
+        fun listenToNfc() {
+            if (listensToNfc) return
             try {
                 nfc?.enable(activity, NfcConfiguration().timeout(NFC_TIMEOUT_MILLISECONDS), ::onNfc)
+                listensToNfc = true
             } catch (_: NfcNotAvailable) {
             }
         }
@@ -126,7 +137,8 @@ class SecurityKeyChannel(private val activity: Activity, messenger: BinaryMessen
         }
 
         private fun onNfc(device: NfcYubiKeyDevice) {
-            if (!inSession.compareAndSet(false, true)) return
+            val speaksToSmartCards = IsoDep.get(device.tag) != null
+            if (!speaksToSmartCards || !inSession.compareAndSet(false, true)) return
             heldToPhone.set(device)
             device.requestConnection(SmartCardConnection::class.java) { opened ->
                 val connection = try {

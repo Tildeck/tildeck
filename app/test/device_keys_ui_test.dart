@@ -8,6 +8,8 @@ import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/device_keys.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/when_unlocked.dart';
 
 import 'fake_device_keys.dart';
 import 'shell_harness.dart';
@@ -95,6 +97,11 @@ void main() {
     chips.next = BiometricFailure.failed;
     await shell.tap('createDeviceKey');
     expect(find.text('The key was not created. Try again.'), findsOneWidget);
+    expect(shell.vault.keys, isEmpty);
+
+    chips.next = BiometricFailure.unprotected;
+    await shell.tap('createDeviceKey');
+    expect(find.textContaining('no secure hardware for keys'), findsOneWidget);
     expect(shell.vault.keys, isEmpty);
 
     await shell.tap('createDeviceKey');
@@ -228,8 +235,14 @@ void main() {
     expect(find.textContaining('1 key exists only on this device'), findsOneWidget);
     await tester.enterText(shell.key('eraseWord'), 'erase');
     await shell.settle();
+    chips.answers = false;
     await shell.tap('eraseVault');
-    await shell.until(() => chips.keys.isEmpty, 'the key to be destroyed');
+    expect(find.textContaining('This device cannot check the key right now'), findsOneWidget);
+    expect((shell.vault.isUnlocked, chips.keys.length), (true, 1), reason: 'neither goes without the other');
+    chips.answers = true;
+    await shell.tap('eraseVault');
+    await shell.until(() => shell.vault.status == VaultStatus.missing, 'the vault to be erased');
+    expect(chips.keys, isEmpty);
   });
 
   testWidgets('Windows names Windows Hello', (tester) async {

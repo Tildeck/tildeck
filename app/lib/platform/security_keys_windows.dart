@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../one_at_a_time.dart';
 import '../ssh/security_key_pair.dart';
 import 'security_keys.dart';
 
@@ -15,6 +16,9 @@ class WindowsSecurityKeys implements SecurityKeys {
 
   @override
   bool get systemAsks => true;
+
+  @override
+  final prompts = OneAtATime();
 
   @override
   Future<NfcState> nfc() async => NfcState.none;

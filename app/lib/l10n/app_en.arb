@@ -1737,6 +1737,7 @@
   "deviceKeyHelpAndroid": "The key is created in this device's secure hardware and cannot be copied, synced, or backed up. Every connection asks for your fingerprint or face. Adding a fingerprint or face, or removing the screen lock, destroys it. Keep another way into your servers.",
   "deviceKeyHelpWindows": "The key is created in this computer's security chip and cannot be copied, synced, or backed up. Every connection asks for Windows Hello: face, fingerprint, or PIN. Resetting a forgotten PIN destroys it. Keep another way into your servers.",
   "deviceKeyCreateFailed": "The key was not created. Try again.",
+  "deviceKeyNoHardware": "This device has no secure hardware for keys, so the key was not created.",
   "deviceKeyHere": "Stays on this device",
   "deviceKeyElsewhere": "Not on this device. Created on {device}.",
   "@deviceKeyElsewhere": {

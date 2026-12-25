@@ -55,9 +55,6 @@ class DeviceKeys {
   void _vaultChanged() {
     final before = (_status, _vaultId);
     final status = _status = vault.status;
-    if (status == VaultStatus.missing && (before.$1 == VaultStatus.locked || before.$1 == VaultStatus.unlocked)) {
-      unawaited(_changes.run(_destroyAll));
-    }
     if (status != VaultStatus.unlocked) return;
     _vaultId = vault.vaultId;
     if (before == (status, _vaultId)) return;
@@ -120,7 +117,7 @@ class DeviceKeys {
     final states = await Future.wait([
       for (final id in _recordOfChipKey.keys) _chips?.stateOf(id) ?? Future.value(ChipKeyState.missing),
     ]);
-    return states.where((state) => state == ChipKeyState.here).length;
+    return states.where((state) => state == ChipKeyState.here || state == ChipKeyState.unavailable).length;
   }
 
   ExternalSigner signer(KeyEntry key, BiometricPromptText Function(String server) promptFor) =>
@@ -153,6 +150,7 @@ class DeviceKeys {
         BiometricFailure.unavailable => ConnectProblem.keyUnavailable,
         BiometricFailure.cancelled ||
         BiometricFailure.interrupted ||
+        BiometricFailure.unprotected ||
         BiometricFailure.failed => ConnectProblem.keyNotConfirmed,
       });
     } finally {
@@ -180,27 +178,22 @@ class DeviceKeys {
         !vault.keys.any((key) => key.deviceKey?.id == chipId);
   }
 
-  Future<void> _destroyAll() async {
+  Future<void> destroyAll() => _changes.run(() async {
     await _settings.loaded;
     for (final chipId in _recordOfChipKey.keys.toList()) {
-      await _removeFromChip(chipId);
+      await _chips?.remove(chipId);
     }
-  }
+  });
 
   Future<void> _destroy(String chipId) async {
-    if (!await _removeFromChip(chipId)) return;
+    try {
+      await _chips?.remove(chipId);
+    } on BiometricException {
+      return;
+    }
     await _settings
         .updateOnceWritten((now) => now.copyWith(deviceKeys: {...now.deviceKeys}..remove(chipId)))
         .catchError((_) {});
-  }
-
-  Future<bool> _removeFromChip(String chipId) async {
-    try {
-      await _chips?.remove(chipId);
-      return true;
-    } on BiometricException {
-      return false;
-    }
   }
 
   Future<void> _remember(Map<String, String> recordOfChipKey) =>

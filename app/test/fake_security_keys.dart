@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:pinenacl/ed25519.dart' as nacl;
 import 'package:pointycastle/export.dart' as pc;
+import 'package:tildeck/one_at_a_time.dart';
 import 'package:tildeck/platform/security_keys.dart';
 import 'package:tildeck/ssh/security_key_pair.dart';
 import 'package:tildeck/ssh/ssh_connector.dart' show ConnectProblem;
@@ -49,6 +50,9 @@ class FakeSecurityKeys implements SecurityKeys {
 
   @override
   final bool systemAsks;
+
+  @override
+  final prompts = OneAtATime();
 
   final _credentials = <String, _Credential>{};
   final failures = <SecurityKeyException>[];

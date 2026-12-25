@@ -320,8 +320,8 @@ void main() {
     });
 
     test('a key whose record is only missing is left alone', () async {
+      await keys.destroyAll();
       await vault.erase();
-      await keys.idle();
       final survivor = await chips.create('survivor');
       expect(survivor, isNotEmpty);
       await settings.update(settings.value.copyWith(deviceKeys: {'survivor': 'record-not-pulled-yet'}));
@@ -350,8 +350,12 @@ void main() {
       () async {
         expect(await keys.countHere(), 1);
         vault.lock();
+        chips.answers = false;
+        await expectLater(keys.destroyAll(), throwsA(isA<BiometricException>()));
+        expect(await keys.countHere(), 1, reason: 'a key that cannot be asked about still counts');
+        chips.answers = true;
+        await keys.destroyAll();
         await vault.erase();
-        await keys.idle();
         expect((chips.keys.length, await keys.countHere()), (0, 0));
         await vault.create(password);
         await vault.put(key);

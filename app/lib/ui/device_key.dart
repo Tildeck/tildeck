@@ -123,7 +123,7 @@ class _CreateDeviceKeyState extends State<_CreateDeviceKey> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   var _working = false;
-  var _failed = false;
+  BiometricFailure? _failure;
 
   @override
   void dispose() {
@@ -135,13 +135,13 @@ class _CreateDeviceKeyState extends State<_CreateDeviceKey> {
     if (_working || !_form.currentState!.validate()) return;
     setState(() {
       _working = true;
-      _failed = false;
+      _failure = null;
     });
     try {
       final entry = await DeviceKeys.of(widget.vault).create(_name.text.trim());
       if (mounted) Navigator.pop(context, entry.id);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (e) {
+      if (mounted) setState(() => _failure = e is BiometricException ? e.failure : BiometricFailure.failed);
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -180,7 +180,11 @@ class _CreateDeviceKeyState extends State<_CreateDeviceKey> {
                     defaultTargetPlatform == TargetPlatform.windows ? t.deviceKeyHelpWindows : t.deviceKeyHelpAndroid,
                     style: TextStyle(color: c.muted, height: 1.4),
                   ),
-                  if (_failed) dialogProblem(context, t.deviceKeyCreateFailed),
+                  if (_failure case final failure?)
+                    dialogProblem(
+                      context,
+                      failure == BiometricFailure.unprotected ? t.deviceKeyNoHardware : t.deviceKeyCreateFailed,
+                    ),
                 ],
               ),
             ),

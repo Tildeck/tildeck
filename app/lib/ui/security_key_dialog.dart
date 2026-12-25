@@ -33,15 +33,18 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
 ) {
   final t = AppLocalizations.of(context);
   final server = ltr(request.server);
-  return _show(
-    context,
-    keys,
-    purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
-    asksFirst: request.forwarded,
-    needsPin: key.needsPin,
-    closed: request.closed,
-    use: (pin) => keys.sign(key, request.data, pin: pin),
-  );
+  return keys.prompts.run(() async {
+    if (!context.mounted) return null;
+    return _show(
+      context,
+      keys,
+      purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
+      asksFirst: request.forwarded,
+      needsPin: key.needsPin,
+      closed: request.closed,
+      use: (pin) => keys.sign(key, request.data, pin: pin),
+    );
+  });
 }
 
 Future<SecurityKeyPair?> askSecurityKeyToCreate(

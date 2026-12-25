@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../one_at_a_time.dart';
 import '../ssh/security_key_pair.dart';
 import 'security_keys_windows.dart';
 
@@ -46,6 +47,8 @@ class SecurityKeyOperation<T> {
 abstract interface class SecurityKeys {
   bool get systemAsks;
 
+  OneAtATime get prompts;
+
   Future<NfcState> nfc();
 
   SecurityKeyOperation<Uint8List> create({required SecurityKeyKind kind, required bool needsPin, Uint8List? pin});
@@ -65,6 +68,9 @@ class ChannelSecurityKeys implements SecurityKeys {
 
   @override
   bool get systemAsks => false;
+
+  @override
+  final prompts = OneAtATime();
 
   @override
   Future<NfcState> nfc() async {
