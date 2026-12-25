@@ -1,0 +1,126 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/arrival.dart';
+
+import 'golden_test.dart' show loadFonts;
+import 'shell_harness.dart';
+
+void main() {
+  setUpAll(loadFonts);
+
+  Future<Shell> start(WidgetTester tester, ThemePalette palette, {Size size = const Size(1280, 800)}) => Shell.start(
+    tester,
+    size: size,
+    device: DeviceSettings(palette: palette),
+  );
+
+  for (final (platform, height) in [(TargetPlatform.windows, 36.0), (TargetPlatform.android, 48.0)]) {
+    testWidgets('every button and field takes the same height on ${platform.name}', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.dark, palette: ThemePalette.midnight),
+          home: Scaffold(
+            body: Column(
+              children: [
+                FilledButton(onPressed: () {}, child: const Text('Save')),
+                FilledButton.icon(onPressed: () {}, icon: const Icon(Icons.add), label: const Text('Add')),
+                OutlinedButton(onPressed: () {}, child: const Text('Close')),
+                OutlinedButton.icon(onPressed: () {}, icon: const Icon(Icons.sort), label: const Text('Sort')),
+                TextButton(onPressed: () {}, child: const Text('Cancel')),
+                SegmentedButton(
+                  segments: const [
+                    ButtonSegment(value: 1, label: Text('SSH')),
+                    ButtonSegment(value: 2, label: Text('Telnet')),
+                  ],
+                  selected: const {1},
+                  onSelectionChanged: (_) {},
+                ),
+                const TextField(key: ValueKey('plain')),
+                const TextField(
+                  key: ValueKey('search'),
+                  decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final control in [
+        find.widgetWithText(FilledButton, 'Save'),
+        find.widgetWithText(FilledButton, 'Add'),
+        find.widgetWithText(OutlinedButton, 'Close'),
+        find.widgetWithText(OutlinedButton, 'Sort'),
+        find.widgetWithText(TextButton, 'Cancel'),
+        find.byType(SegmentedButton<int>),
+        find.byKey(const ValueKey('plain')),
+        find.byKey(const ValueKey('search')),
+      ]) {
+        expect(tester.getSize(control).height, moreOrLessEquals(height, epsilon: 0.5), reason: '$control');
+      }
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('a host with an open connection has a dot until the connection ends', (tester) async {
+    final shell = await start(tester, ThemePalette.midnight);
+    expect(shell.shows('connected-alpha'), isFalse);
+    await shell.tap('host-alpha');
+    await shell.tap('nav-hosts');
+    expect(shell.shows('connected-alpha'), isTrue);
+    expect(shell.shows('connected-beta'), isFalse);
+    shell.connector.last('alpha.test').hangUp();
+    await shell.settle();
+    expect(shell.shows('connected-alpha'), isFalse);
+  });
+
+  testWidgets('a host has no dot once its tab is closed', (tester) async {
+    final shell = await start(tester, ThemePalette.midnight);
+    await shell.tap('host-alpha');
+    await shell.tap('nav-hosts');
+    expect(shell.shows('connected-alpha'), isTrue);
+    await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+    await shell.settle();
+    if (shell.shows('confirmClose')) await shell.tap('confirmClose');
+    expect(shell.shows('tab-0'), isFalse);
+    expect(shell.shows('connected-alpha'), isFalse);
+  });
+
+  testWidgets('the default look has no dot', (tester) async {
+    final shell = await start(tester, ThemePalette.tildeck);
+    await shell.tap('host-alpha');
+    await shell.tap('nav-hosts');
+    expect(shell.shows('connected-alpha'), isFalse);
+  });
+
+  for (final (palette, named) in [(ThemePalette.midnight, true), (ThemePalette.tildeck, false)]) {
+    testWidgets('the editor in ${palette.name} says ${named ? 'which host it edits' : 'what it does'}', (tester) async {
+      final shell = await start(tester, palette);
+      await shell.tap('hostMenu-alpha');
+      await shell.tap('hostEdit');
+      Finder title(String text) => find.descendant(of: find.byType(AppBar), matching: find.text(text));
+      expect(title('alpha'), named ? findsOneWidget : findsNothing);
+      expect(title('Edit host'), named ? findsNothing : findsOneWidget);
+    });
+  }
+
+  for (final (palette, fades) in [(ThemePalette.midnight, true), (ThemePalette.tildeck, false)]) {
+    testWidgets('a section of ${palette.name} ${fades ? 'fades in' : 'is there at once'}', (tester) async {
+      final shell = await start(tester, palette);
+      double shown() => tester
+          .widget<FadeTransition>(
+            find.descendant(of: find.byType(Arrival), matching: find.byType(FadeTransition)).first,
+          )
+          .opacity
+          .value;
+      expect(shown(), 1);
+      await tester.tap(shell.key('nav-snippets'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(shown(), fades ? inExclusiveRange(0, 1) : 1);
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(shown(), 1);
+    });
+  }
+}
