@@ -29,6 +29,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/when_unlocked.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
+import 'android_keyboard.dart';
 import 'fake_files.dart';
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
@@ -46,7 +47,7 @@ void main() {
   }
 
   Future<void> type(Shell shell, String text) async {
-    shell.tester.testTextInput.enterText(text);
+    await typeWithKeyboard(shell.tester, text);
     await shell.settle();
   }
 
@@ -256,7 +257,8 @@ void main() {
       final shell = await Shell.start(tester, size: phone, keyBar: true);
       Future<void> connectTo(String host) async {
         await shell.tap('hostSearch');
-        await type(shell, 'telnet $host.test');
+        tester.testTextInput.enterText('telnet $host.test');
+        await shell.settle();
         await shell.tap('quickTarget');
         expect(find.text('Save'), findsOneWidget);
         expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(terminal(shell).top));
@@ -578,7 +580,8 @@ void main() {
     final shell = await Shell.start(tester, size: desktop);
     await shell.tap('hostSearch');
     await shell.tap('addHost');
-    await type(shell, 'web.example.com');
+    tester.testTextInput.enterText('web.example.com');
+    await shell.settle();
     expect(tester.widget<TextField>(shell.key('hostSearch')).controller!.text, isEmpty);
     expect(find.descendant(of: shell.key('host'), matching: find.text('web.example.com')), findsOneWidget);
   });

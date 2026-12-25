@@ -8,6 +8,7 @@ import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/ui/terminal_side_panel.dart';
 
+import 'android_keyboard.dart';
 import 'log_support.dart';
 import 'shell_harness.dart';
 
@@ -71,7 +72,7 @@ void main() {
 
     await tester.tap(find.byType(TerminalPanel));
     await shell.settle();
-    tester.testTextInput.enterText('ls');
+    await typeWithKeyboard(tester, 'ls');
     await shell.settle();
     expect(shell.connector.last('alpha.test').typed, 'ls');
     await tester.pumpWidget(const SizedBox());
