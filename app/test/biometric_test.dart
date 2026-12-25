@@ -229,6 +229,19 @@ void main() {
     expect((vault.biometricEnabled, vault.biometricTakesScreenLock), (false, false));
   });
 
+  test('a vault that locks while the system asks is left without a key', () async {
+    final vault = await open();
+    await vault.create(password);
+    final platform = FakeBiometrics(keepsKey: true, newKeysTakeScreenLock: true);
+    platform.inFront = () {
+      vault.lock();
+      return true;
+    };
+    await expectLater(BiometricUnlock(vault, platform).enable(password, text), throwsA(isA<StateError>()));
+    expect((vault.status, vault.biometricEnabled), (VaultStatus.locked, false));
+    expect(await file().readAsString(), isNot(contains('wrap_bio')));
+  });
+
   test('the platform channel says which key it asks about, and what a new one would accept', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     const channel = MethodChannel('tildeck/biometric');
