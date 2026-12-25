@@ -16,6 +16,7 @@ import '../vault/vault.dart';
 import 'cloud_accounts.dart';
 import 'discovery_page.dart';
 import 'file_drop.dart';
+import 'file_texts.dart';
 import 'form_section.dart';
 import 'item_card.dart' show roomForNavigationButtons;
 import 'key_passphrase_dialog.dart';
@@ -484,7 +485,6 @@ class _ProtectedBackupState extends State<_ProtectedBackup> {
             decoration: InputDecoration(
               labelText: t.passwordLabel,
               errorText: _wrong ? t.importBackupPasswordWrong : null,
-              errorMaxLines: 3,
             ),
           ),
           const SizedBox(height: 12),
@@ -587,7 +587,7 @@ class _UnusableItems extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(names.join(', '), style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(joinedNames(names), style: const TextStyle(fontWeight: FontWeight.w600)),
                 Text(_reason(t, issue), style: TextStyle(color: c.muted, height: 1.4)),
               ],
             ),
@@ -649,7 +649,7 @@ class _ReportPart extends StatelessWidget {
               if (names.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(names.join(', '), style: TextStyle(color: context.colors.muted, height: 1.4)),
+                  child: Text(joinedNames(names), style: TextStyle(color: context.colors.muted, height: 1.4)),
                 ),
             ],
           ),

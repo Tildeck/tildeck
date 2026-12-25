@@ -63,6 +63,8 @@ String formatSize(int bytes, String locale) {
 
 String ltr(String value) => '\u2066$value\u2069';
 
+String joinedNames(Iterable<String> names) => [for (final name in names) '\u2068$name\u2069'].join(', ');
+
 String formatDate(DateTime at, String locale) => DateFormat.yMMMd(locale).add_Hm().format(at);
 
 String formatTimeLeft(AppLocalizations t, Duration left) => switch (left) {

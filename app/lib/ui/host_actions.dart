@@ -10,6 +10,7 @@ import '../vault/take_back.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
 import 'entry_users.dart';
+import 'file_texts.dart';
 import 'group_dialogs.dart';
 import 'identities_page.dart';
 import 'tags.dart';
@@ -223,7 +224,7 @@ Future<void> offerIdentityToHostsLikeIt(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text([for (final host in hosts) '\u2068${host.name}\u2069'].join(', ')),
+                Text(joinedNames([for (final host in hosts) host.name])),
                 const SizedBox(height: 10),
                 Text(t.sameSignInBody(identity.name)),
               ],

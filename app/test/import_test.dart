@@ -666,10 +666,10 @@ void main() {
     await tester.tap(byKey('importHostsConfirm'));
     await appears(tester, 'importResult');
     expect(find.text('2 hosts added'), findsOneWidget);
-    expect(find.text('web-01, db'), findsOneWidget);
-    expect(find.text('other'), findsOneWidget, reason: 'the jump host it had to create');
-    expect(find.text('bastion'), findsOneWidget, reason: 'the one already saved');
-    expect(find.textContaining('~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
+    expect(find.text('\u2068web-01\u2069, \u2068db\u2069'), findsOneWidget);
+    expect(find.text('\u2068other\u2069'), findsOneWidget, reason: 'the jump host it had to create');
+    expect(find.text('\u2068bastion\u2069'), findsOneWidget, reason: 'the one already saved');
+    expect(find.textContaining('\u2068~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
     await tester.tapKey('importDone');
     expect(vault.hosts.map((h) => h.name).toSet(), {'Bastion', 'web-01', 'db', 'other'});
   });
@@ -780,7 +780,7 @@ void main() {
     await tester.tap(byKey('noKeyPassphrase'));
     await appears(tester, 'importResult');
     expect(vault.keys, isEmpty);
-    expect(find.text('work'), findsOneWidget, reason: 'named as left out');
+    expect(find.text('\u2068work\u2069'), findsOneWidget, reason: 'named as left out');
   });
 
   testWidgets('of files dropped together, one that cannot be used is named and the others are still offered', (
@@ -813,8 +813,8 @@ void main() {
     tester.widget<FileDrop>(find.byType(FileDrop)).onDropped(paths);
     await appears(tester, 'import-web');
     expect(byKey('import-web'), findsOneWidget);
-    expect(find.text('backup.zip'), findsOneWidget);
-    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text('\u2068backup.zip\u2069'), findsOneWidget);
+    expect(find.text('\u2068notes.txt\u2069'), findsOneWidget);
     expect(byKey('importKey-id_rsa'), findsOneWidget);
     expect(byKey('importKey-id_rsa (2)'), findsOneWidget);
   });
