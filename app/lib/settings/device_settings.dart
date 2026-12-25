@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/material.dart';
 
 import '../files/folder_view.dart';
+import '../one_at_a_time.dart';
 import '../theme.dart';
 import 'shortcuts.dart';
 
@@ -311,16 +312,26 @@ class DeviceSettingsStore extends ChangeNotifier {
     }
   }
 
+  final _writes = OneAtATime();
+  DeviceSettings? _notOnDisk;
+
   Future<void> update(DeviceSettings value) async {
-    if (value == _value) return;
-    _value = value;
-    notifyListeners();
+    if (value != _value) {
+      _notOnDisk = _value = value;
+      notifyListeners();
+    }
     final resolve = resolveFile;
-    if (resolve == null) return;
+    if (resolve != null && _notOnDisk != null) await _writes.run(() => _write(resolve));
+  }
+
+  Future<void> _write(Future<File> Function() resolve) async {
+    final value = _notOnDisk;
+    if (value == null) return;
     final file = await resolve();
     await file.parent.create(recursive: true);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(value.toJson()), flush: true);
     await temp.rename(file.path);
+    if (_notOnDisk == value) _notOnDisk = null;
   }
 }

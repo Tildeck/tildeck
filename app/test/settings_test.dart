@@ -102,6 +102,38 @@ void main() {
     expect(again.value, const DeviceSettings());
   });
 
+  test('two changes at once both arrive, and the last one is on disk', () async {
+    final file = File('${dir.path}/settings.json');
+    final store = DeviceSettingsStore(resolveFile: () async => file);
+    await Future.wait([
+      for (final by in SortBy.values)
+        for (final reversed in [false, true])
+          store.update(
+            store.value.copyWith(
+              filesView: FolderView(sortBy: by, reversed: reversed),
+            ),
+          ),
+    ]);
+    final again = DeviceSettingsStore(resolveFile: () async => file);
+    await again.load();
+    expect(again.value.filesView, const FolderView(sortBy: SortBy.kind, reversed: true));
+  });
+
+  test('a change that did not reach the disk is written when it is saved again', () async {
+    final file = File('${dir.path}/settings.json');
+    var full = true;
+    final store = DeviceSettingsStore(
+      resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+    );
+    final changed = store.value.copyWith(terminalEditor: () => 'vim');
+    await expectLater(store.update(changed), throwsA(isA<FileSystemException>()));
+    full = false;
+    await store.update(changed);
+    final again = DeviceSettingsStore(resolveFile: () async => file);
+    await again.load();
+    expect(again.value.terminalEditor, 'vim');
+  });
+
   test('the files settings survive a restart, and wrong ones fall back', () {
     const files = DeviceSettings(
       downloadFolder: r'D:\Down',
