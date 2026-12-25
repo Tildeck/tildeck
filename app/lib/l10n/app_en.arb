@@ -1816,7 +1816,16 @@
   "homeFolder": "Home folder",
   "open": "Open",
   "openDefaultProgram": "Open in its program",
-  "openWithProgram": "Open with another program",
+  "openWithTitle": "Open {name} with",
+  "@openWithTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "anotherProgram": "Another program…",
+  "openWithProgram": "Open with…",
   "cannotShowTitle": "Not shown here",
   "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
   "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
@@ -2075,11 +2084,14 @@
   "downloadFolderAsk": "Asked for at the first download",
   "choose": "Choose",
   "useDefault": "Use the default",
+  "textEditorLabel": "Editor for text files",
+  "textEditorHelp": "Text files on servers open in it. A type with a program of its own, below, keeps that one.",
+  "textEditorOwn": "Tildeck's own editor",
   "programsLabel": "Programs for server files",
-  "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "programsHelp": "Files of these types and names open in the program you chose.",
   "terminalEditorLabel": "Editor in the terminal",
   "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
-  "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
+  "programsNone": "None yet. Choose Open with in the menu of a file, and the program is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
   "settingsTheme": "Theme",

@@ -80,6 +80,9 @@ class FilesPageState extends State<FilesPage> {
         _sides.add((browser: widget.localBrowser ?? LocalBrowser(), title: ''));
       }
       _sides.add(_mainSide);
+      for (final side in _sides) {
+        side.browser.view = widget.settings.value.filesView;
+      }
     }
     _active = _sides.length - 1;
     _main.addListener(_follow);
@@ -123,6 +126,7 @@ class FilesPageState extends State<FilesPage> {
 
   void _put(int i, FilesSide side) {
     final old = _sides[i].browser;
+    if (side.browser.path == null) side.browser.view = widget.settings.value.filesView;
     setState(() => _sides[i] = side);
     if (old != _main) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -136,6 +140,7 @@ class FilesPageState extends State<FilesPage> {
     if (side == null) return;
     if (!mounted) return side.browser.dispose();
     if (i < _sides.length) return _put(i, side);
+    side.browser.view = widget.settings.value.filesView;
     setState(() => _sides.add(side));
     _main.openedChanged();
     await _onePane(false);
@@ -391,7 +396,7 @@ class FilesPageState extends State<FilesPage> {
           itemBuilder: (_) => [
             CheckedPopupMenuItem(
               key: const ValueKey('filesShowHidden'),
-              value: () => _main.setShowHidden(!_main.showHidden),
+              value: () => _do.showHidden(_main),
               checked: _main.showHidden,
               child: Text(t.showHiddenFiles),
             ),
@@ -399,7 +404,7 @@ class FilesPageState extends State<FilesPage> {
             for (final (by, label) in sortLabels(t))
               PopupMenuItem(
                 key: ValueKey('filesSort-${by.name}'),
-                value: () => _main.setSortBy(by),
+                value: () => _do.sortBy(_main, by),
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(

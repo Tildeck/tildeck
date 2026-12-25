@@ -287,6 +287,9 @@ class SftpStore extends FileStore {
   });
 
   @override
+  Future<String> realPath(String path) => _run((sftp) => sftp.absolute(path), at: path);
+
+  @override
   Future<void> createFolder(String path, {int? permissions}) => _run(
     (sftp) => _tellingFull(
       sftp,

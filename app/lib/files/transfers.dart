@@ -205,6 +205,67 @@ class Transfer {
   }
 }
 
+class _Found {
+  final folders = <(String, RemoteEntry)>[];
+  final files = <(String, RemoteEntry)>[];
+  int leftOut = 0;
+
+  void addAll(_Found other) {
+    folders.addAll(other.folders);
+    files.addAll(other.files);
+    leftOut += other.leftOut;
+  }
+}
+
+class _FolderWalk {
+  _FolderWalk(this._transfer);
+
+  final Transfer _transfer;
+  final _followed = <String>{};
+
+  FileStore get _from => _transfer.from;
+
+  Future<_Found> below(String folder, String relative) async {
+    if (_transfer._stop.asked) throw const _Stopped();
+    final found = _Found();
+    for (final entry in await _from.list(folder)) {
+      final path = relative.isEmpty ? entry.name : '$relative/${entry.name}';
+      final isBroken = entry.isLink && !entry.isDirectory && entry.size == null;
+      if (entry.isSpecial || isBroken) {
+        found.leftOut++;
+      } else if (!entry.isDirectory) {
+        found.files.add((path, entry));
+      } else if (!entry.isLink) {
+        found
+          ..folders.add((path, entry))
+          ..addAll(await below(entry.path, path));
+      } else if (await _behind(entry, path, folder) case final inside?) {
+        found
+          ..folders.add((path, entry))
+          ..addAll(inside);
+      } else {
+        found.leftOut++;
+      }
+    }
+    return found;
+  }
+
+  Future<_Found?> _behind(RemoteEntry link, String relative, String folder) async {
+    String whole(String path) => _from.nameKey(_from.join(path, ''));
+    try {
+      if (_followed.isEmpty) _followed.add(whole(await _from.realPath(_transfer.entry.path)));
+      final here = whole(await _from.realPath(folder));
+      final target = whole(await _from.realPath(link.path));
+      final unresolved = target == whole(link.path);
+      if (unresolved || here.startsWith(target) || !_followed.add(target)) return null;
+      return await below(link.path, relative);
+    } on FileProblemException catch (e) {
+      if (e.problem == FileProblem.disconnected) rethrow;
+      return null;
+    }
+  }
+}
+
 class TransferCenter extends ChangeNotifier {
   TransferCenter();
 
@@ -508,10 +569,9 @@ class TransferCenter extends ChangeNotifier {
       return t._jobs = [_Job(t.entry, target, mayExist: true)];
     }
 
-    final folders = <(String, RemoteEntry)>[];
-    final files = <(String, RemoteEntry)>[];
-    t.leftOut = 0;
-    await _walk(t, t.entry.path, '', folders, files);
+    final found = await _FolderWalk(t).below(t.entry.path, '');
+    final folders = found.folders, files = found.files;
+    t.leftOut = found.leftOut;
     _checkStopped(t);
 
     var exists = t._made != null;
@@ -587,27 +647,6 @@ class TransferCenter extends ChangeNotifier {
           mayExist: merged.contains(relative.contains('/') ? relative.substring(0, relative.lastIndexOf('/')) : ''),
         ),
     ];
-  }
-
-  Future<void> _walk(
-    Transfer t,
-    String folder,
-    String relative,
-    List<(String, RemoteEntry)> folders,
-    List<(String, RemoteEntry)> files,
-  ) async {
-    _checkStopped(t);
-    for (final entry in await t.from.list(folder)) {
-      final below = relative.isEmpty ? entry.name : '$relative/${entry.name}';
-      if (entry.isLink || entry.isSpecial) {
-        t.leftOut++;
-      } else if (entry.isDirectory) {
-        folders.add((below, entry));
-        await _walk(t, entry.path, below, folders, files);
-      } else {
-        files.add((below, entry));
-      }
-    }
   }
 
   static int? _permissionsFor(Transfer t, RemoteEntry source) => t.from.isLocal || t.to.isLocal

@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
-import 'sort_by.dart';
+import 'folder_view.dart';
 
-export 'sort_by.dart';
+export 'folder_view.dart';
 
 class Deletion {
   Deletion._();
@@ -45,9 +45,10 @@ abstract class FolderBrowser extends ChangeNotifier {
     _shown = null;
   }
 
-  bool showHidden = false;
-  SortBy sortBy = SortBy.name;
-  bool reversed = false;
+  FolderView view = const FolderView();
+  bool get showHidden => view.showHidden;
+  SortBy get sortBy => view.sortBy;
+  bool get reversed => view.reversed;
 
   String filter = '';
   bool loading = false;
@@ -135,18 +136,16 @@ abstract class FolderBrowser extends ChangeNotifier {
     });
   }
 
-  void setShowHidden(bool value) {
-    showHidden = value;
-    _shown = null;
-    changed();
-  }
-
-  void setSortBy(SortBy value) {
-    reversed = sortBy == value && !reversed;
-    sortBy = value;
+  void show(FolderView next) {
+    view = next;
     _show(_all);
     changed();
   }
+
+  void setShowHidden(bool value) => show(FolderView(showHidden: value, sortBy: sortBy, reversed: reversed));
+
+  void setSortBy(SortBy value) =>
+      show(FolderView(showHidden: showHidden, sortBy: value, reversed: sortBy == value && !reversed));
 
   void setFilter(String value) {
     if (value == filter) return;

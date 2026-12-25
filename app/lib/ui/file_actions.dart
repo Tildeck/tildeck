@@ -43,6 +43,18 @@ class FileActions {
 
   void _sayProblem(Object error) => say(fileProblemText(_t, problemOf(error)));
 
+  void showHidden(FolderBrowser browser) {
+    browser.setShowHidden(!browser.showHidden);
+    _keepView(browser);
+  }
+
+  void sortBy(FolderBrowser browser, SortBy by) {
+    browser.setSortBy(by);
+    _keepView(browser);
+  }
+
+  void _keepView(FolderBrowser browser) => settings.update(settings.value.copyWith(filesView: browser.view)).ignore();
+
   Future<void> newFolder(FolderBrowser browser) async {
     final t = _t;
     final name = await askForName(_context, title: t.newFolder, label: t.folderNameLabel, action: t.create);
@@ -182,6 +194,7 @@ class FileActions {
     final to = await places?.pick(_context, title: t.copyToServerTitle);
     if (to == null) return;
     if (!_page.mounted) return to.browser.dispose();
+    to.browser.view = settings.value.filesView;
     try {
       final folder = await Navigator.of(
         _page.context,
@@ -202,9 +215,8 @@ class FileActions {
       if (!await platform.openLocal(entry.path) && _mounted) say(_t.noProgramOpens(entry.name));
       return;
     }
-    if (settings.value.openWith[entry.extension] case final program? when platform.opensPrograms) {
-      return openInProgram(browser, entry, program: program);
-    }
+    final program = platform.opensPrograms ? _programFor(entry) : null;
+    if (program != null) return openInProgram(browser, entry, program: program);
     if (isImage(entry.name)) return _preview(side, entry);
     if (!isSurelyNotText(entry.name)) {
       final file = await browser.openText(entry);
@@ -213,6 +225,11 @@ class FileActions {
       browser.clearProblem();
     }
     if (_mounted) await _offerElsewhere(side, entry);
+  }
+
+  String? _programFor(RemoteEntry entry) {
+    final DeviceSettings(:openWith, :textEditor) = settings.value;
+    return openWith[fileKindOf(entry.name)] ?? (isImage(entry.name) || isSurelyNotText(entry.name) ? null : textEditor);
   }
 
   Future<void> edit(FileBrowser browser, RemoteEntry entry) async {
@@ -304,12 +321,13 @@ class FileActions {
   }
 
   Future<void> openWith(FileBrowser browser, RemoteEntry entry) async {
-    final program = await platform.chooseProgram();
+    final DeviceSettings(openWith: known, :textEditor) = settings.value;
+    final used = {...known.values, ?textEditor};
+    final chosen = used.isEmpty ? anotherProgram : await chooseUsedProgram(_context, entry.name, used);
+    final program = chosen == anotherProgram ? await platform.chooseProgram() : chosen;
     if (program == null) return;
-    if (entry.extension.isNotEmpty) {
-      final now = settings.value;
-      await settings.update(now.copyWith(openWith: {...now.openWith, entry.extension: program}));
-    }
+    final now = settings.value;
+    await settings.update(now.copyWith(openWith: {...now.openWith, fileKindOf(entry.name): program}));
     if (_mounted) await openInProgram(browser, entry, program: program);
   }
 

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/material.dart';
 
-import '../files/sort_by.dart';
+import '../files/folder_view.dart';
 import '../theme.dart';
 import 'shortcuts.dart';
 
@@ -43,9 +43,7 @@ class DeviceSettings {
     this.terminalEditor,
     this.filesSplit = 0.5,
     this.filesOnePane = false,
-    this.filesShowHidden = false,
-    this.filesSort = SortBy.name,
-    this.filesReversed = false,
+    this.filesView = const FolderView(),
     this.textEditor,
     this.forwardsAtStart,
     this.toldBackgroundLimits = false,
@@ -82,9 +80,7 @@ class DeviceSettings {
 
   final double filesSplit;
   final bool filesOnePane;
-  final bool filesShowHidden;
-  final SortBy filesSort;
-  final bool filesReversed;
+  final FolderView filesView;
   final String? textEditor;
 
   final Set<String>? forwardsAtStart;
@@ -111,9 +107,7 @@ class DeviceSettings {
     String? Function()? terminalEditor,
     double? filesSplit,
     bool? filesOnePane,
-    bool? filesShowHidden,
-    SortBy? filesSort,
-    bool? filesReversed,
+    FolderView? filesView,
     String? Function()? textEditor,
     Set<String>? forwardsAtStart,
     bool? toldBackgroundLimits,
@@ -137,15 +131,21 @@ class DeviceSettings {
     terminalEditor: terminalEditor != null ? terminalEditor() : this.terminalEditor,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
-    filesShowHidden: filesShowHidden ?? this.filesShowHidden,
-    filesSort: filesSort ?? this.filesSort,
-    filesReversed: filesReversed ?? this.filesReversed,
+    filesView: filesView ?? this.filesView,
     textEditor: textEditor != null ? textEditor() : this.textEditor,
     forwardsAtStart: forwardsAtStart ?? this.forwardsAtStart,
     toldBackgroundLimits: toldBackgroundLimits ?? this.toldBackgroundLimits,
     localShell: localShell != null ? localShell() : this.localShell,
     localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
     localShellArguments: localShellArguments ?? this.localShellArguments,
+  );
+
+  DeviceSettings withStateOf(DeviceSettings now) => copyWith(
+    filesSplit: now.filesSplit,
+    filesOnePane: now.filesOnePane,
+    filesView: now.filesView,
+    forwardsAtStart: now.forwardsAtStart,
+    toldBackgroundLimits: now.toldBackgroundLimits,
   );
 
   Map<String, Object?> toJson() => {
@@ -165,9 +165,9 @@ class DeviceSettings {
     'terminal_editor': terminalEditor,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
-    'files_show_hidden': filesShowHidden,
-    'files_sort': filesSort.name,
-    'files_reversed': filesReversed,
+    'files_show_hidden': filesView.showHidden,
+    'files_sort': filesView.sortBy.name,
+    'files_reversed': filesView.reversed,
     'text_editor': textEditor,
     'forwards_at_start': ?forwardsAtStart?.toList(),
     'told_background_limits': toldBackgroundLimits,
@@ -208,9 +208,11 @@ class DeviceSettings {
         _ => 0.5,
       },
       filesOnePane: json['files_one_pane'] == true,
-      filesShowHidden: json['files_show_hidden'] == true,
-      filesSort: named(SortBy.values, json['files_sort']) ?? SortBy.name,
-      filesReversed: json['files_reversed'] == true,
+      filesView: FolderView(
+        showHidden: json['files_show_hidden'] == true,
+        sortBy: named(SortBy.values, json['files_sort']) ?? SortBy.name,
+        reversed: json['files_reversed'] == true,
+      ),
       textEditor: json['text_editor'] is String ? json['text_editor'] as String : null,
       forwardsAtStart: switch (json['forwards_at_start']) {
         final List<dynamic> ids => ids.whereType<String>().toSet(),
@@ -242,9 +244,7 @@ class DeviceSettings {
       other.terminalEditor == terminalEditor &&
       other.filesSplit == filesSplit &&
       other.filesOnePane == filesOnePane &&
-      other.filesShowHidden == filesShowHidden &&
-      other.filesSort == filesSort &&
-      other.filesReversed == filesReversed &&
+      other.filesView == filesView &&
       other.textEditor == textEditor &&
       setEquals(other.forwardsAtStart, forwardsAtStart) &&
       other.toldBackgroundLimits == toldBackgroundLimits &&
@@ -273,9 +273,7 @@ class DeviceSettings {
     localShell,
     localShellProgram,
     localShellArguments,
-    filesShowHidden,
-    filesSort,
-    filesReversed,
+    filesView,
     textEditor,
     forwardsAtStart?.length,
     toldBackgroundLimits,

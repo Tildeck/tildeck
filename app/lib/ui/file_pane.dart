@@ -271,7 +271,7 @@ class _FilePaneState extends State<FilePane> {
           '${_key}ShowHidden',
           _browser.showHidden ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
           t.showHiddenFiles,
-          () => _browser.setShowHidden(!_browser.showHidden),
+          () => _do.showHidden(_browser),
         ),
         _menuItem(
           '${_key}SelectAll',
@@ -289,7 +289,7 @@ class _FilePaneState extends State<FilePane> {
                 ? Icons.arrow_upward_rounded
                 : Icons.arrow_downward_rounded,
             label,
-            () => _browser.setSortBy(by),
+            () => _do.sortBy(_browser, by),
           ),
       ],
     );
@@ -588,6 +588,7 @@ class _FilePaneState extends State<FilePane> {
                     browser: browser,
                     selection: _selection,
                     scroll: _scroll,
+                    onSort: (by) => _do.sortBy(browser, by),
                     onOpen: (entry) => _do.open(widget.side, entry),
                     onMenu: _menu,
                     focusNode: widget.focusNode,

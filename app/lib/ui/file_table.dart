@@ -129,6 +129,7 @@ class FileTable extends StatefulWidget {
     required this.browser,
     required this.selection,
     required this.scroll,
+    required this.onSort,
     required this.onOpen,
     required this.onMenu,
     required this.focusNode,
@@ -140,6 +141,7 @@ class FileTable extends StatefulWidget {
   final FolderBrowser browser;
   final FileSelection selection;
   final ScrollController scroll;
+  final ValueChanged<SortBy> onSort;
   final ValueChanged<RemoteEntry> onOpen;
   final void Function(Offset at, RemoteEntry entry) onMenu;
   final FocusNode focusNode;
@@ -207,7 +209,7 @@ class _FileTableState extends State<FileTable> {
         ? cell
         : InkWell(
             key: ValueKey('sort-${widget.browser.store.isLocal ? 'local' : 'remote'}-${by.name}'),
-            onTap: () => widget.browser.setSortBy(by),
+            onTap: () => widget.onSort(by),
             child: cell,
           );
     return width == null ? Expanded(child: child) : SizedBox(width: width, child: child);

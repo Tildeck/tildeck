@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/files/sort_by.dart';
+import 'package:tildeck/files/folder_view.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/server_check.dart';
@@ -84,9 +84,7 @@ void main() {
         themeMode: ThemeMode.dark,
         backgroundLock: BackgroundLock.never,
         blockScreenshots: true,
-        filesShowHidden: true,
-        filesSort: SortBy.modified,
-        filesReversed: true,
+        filesView: FolderView(showHidden: true, sortBy: SortBy.modified, reversed: true),
         textEditor: 'C:/Tools/Code.exe',
         forwardsAtStart: {'f1', 'f2'},
         toldBackgroundLimits: true,
@@ -146,6 +144,8 @@ void main() {
     expect(find.text('/down'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('resetDownloadFolder')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('removeProgram-sql')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('removeProgram-sql')));
     await tester.pumpAndSettle();
     expect(store.value.openWith, hasLength(2), reason: 'nothing is stored before saving');
@@ -159,6 +159,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('program-log')), findsOneWidget);
     expect(find.byKey(const ValueKey('saveBar')), findsNothing);
+  });
+
+  testWidgets('saving a setting keeps what the files remembered meanwhile', (tester) async {
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    final draft = SettingsDraft(vault, store)..setDevice(store.value.copyWith(terminalEditor: () => 'vim'));
+    addTearDown(draft.dispose);
+    await store.update(
+      store.value.copyWith(
+        openWith: {'log': '/bin/less'},
+        filesView: const FolderView(showHidden: true),
+        forwardsAtStart: {'f1'},
+      ),
+    );
+    await draft.save();
+    expect((store.value.terminalEditor, store.value.filesView.showHidden), ('vim', true));
+    expect(store.value.openWith, {'log': '/bin/less'});
+    expect(store.value.forwardsAtStart, {'f1'});
   });
 
   testWidgets('a phone can save session logs, for as long as chosen, once the settings are saved', (tester) async {

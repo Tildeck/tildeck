@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/file_store.dart';
 import 'package:tildeck/files/files_platform.dart';
+import 'package:tildeck/files/folder_view.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/files/unfinished_downloads.dart';
 import 'package:tildeck/settings/device_settings.dart';
@@ -385,7 +386,8 @@ void main() {
 
   testWidgets('a finished download says where it is, under the name it has there', (tester) async {
     windowOf(tester, phoneSize);
-    final browser = FakeServerBrowser(server)..showHidden = true;
+    await settings.update(settings.value.copyWith(filesView: const FolderView(showHidden: true)));
+    final browser = FakeServerBrowser(server);
     addTearDown(browser.dispose);
     await tester.pumpWidget(
       fakeApp(

@@ -717,5 +717,92 @@ void main() {
       await tester.pump();
       expect(byKey('openedCopy-notes.txt'), findsNothing);
     });
+
+    testWidgets('a file without an extension keeps its program, and a program used before is offered', (tester) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-open')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      server.addFile('/home/deploy/Dockerfile', 'FROM scratch');
+      await open(tester, size: deskSize);
+      platform
+        ..copies = copies
+        ..program = '/apps/code.exe';
+      await tap(tester, 'rowMenu-Dockerfile');
+      await tester.tap(byKey('action-openWith'));
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('Dockerfile in /apps/code.exe'));
+
+      platform.did.clear();
+      await click(tester, 'row-Dockerfile');
+      await tester.pump(const Duration(milliseconds: 50));
+      await click(tester, 'row-Dockerfile');
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('Dockerfile in /apps/code.exe'));
+
+      platform.did.clear();
+      await tap(tester, 'rowMenu-notes.txt');
+      await tap(tester, 'action-openWith');
+      expect(find.text('code'), findsOneWidget);
+      expect(byKey('anotherProgram'), findsOneWidget);
+      await tester.tap(byKey('usedProgram-/apps/code.exe'));
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('notes.txt in /apps/code.exe'));
+      expect(settings.value.openWith, {'/dockerfile': '/apps/code.exe', 'txt': '/apps/code.exe'});
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+    });
+
+    testWidgets('text files open in the editor chosen for them, unless their kind has its own program', (tester) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-open')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      server
+        ..addFile('/home/deploy/.bashrc', 'alias')
+        ..addFile('/home/deploy/run.log', 'log');
+      await settings.update(
+        const DeviceSettings(
+          textEditor: '/apps/code.exe',
+          openWith: {'log': '/apps/less.exe'},
+          filesView: FolderView(showHidden: true),
+        ),
+      );
+      await open(tester, size: deskSize);
+      platform.copies = copies;
+      for (final (name, program) in [('.bashrc', 'code'), ('run.log', 'less')]) {
+        platform.did.clear();
+        await click(tester, 'row-$name');
+        await tester.pump(const Duration(milliseconds: 50));
+        await click(tester, 'row-$name');
+        await waitFor(tester, () => platform.did.isNotEmpty);
+        expect(platform.did.single, endsWith('$name in /apps/$program.exe'));
+      }
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+    });
+
+    testWidgets('hidden files and the order stay as they were chosen, for the next files too', (tester) async {
+      server.addFile('/home/deploy/.env', 'x' * 9);
+      here.entries['/me/AppData'] = RemoteEntry(
+        name: 'AppData',
+        path: '/me/AppData',
+        isDirectory: true,
+        isLink: false,
+        markedHidden: true,
+      );
+      await open(tester, size: deskSize);
+      expect(byKey('row-.env'), findsNothing);
+      expect(byKey('local-row-AppData'), findsNothing);
+      await tap(tester, 'filesView');
+      await tap(tester, 'filesShowHidden');
+      await tap(tester, 'sort-remote-size');
+      expect(byKey('row-.env'), findsOneWidget);
+      expect(byKey('local-row-AppData'), findsNothing, reason: 'the other side keeps its own view');
+
+      await tester.pumpWidget(const SizedBox());
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+      await open(tester, size: deskSize);
+      expect(browser.view, const FolderView(showHidden: true, sortBy: SortBy.size));
+      expect(byKey('row-.env'), findsOneWidget);
+      expect(byKey('local-row-AppData'), findsOneWidget);
+    });
   });
 }

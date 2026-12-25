@@ -70,6 +70,7 @@ class RemoteEntry {
     required this.isLink,
     this.address,
     this.isSpecial = false,
+    this.markedHidden = false,
     this.size,
     this.modified,
     this.permissions,
@@ -86,6 +87,7 @@ class RemoteEntry {
   final String? address;
 
   final bool isSpecial;
+  final bool markedHidden;
   final int? size;
   final DateTime? modified;
   final int? permissions;
@@ -97,10 +99,19 @@ class RemoteEntry {
   bool isStill(RemoteEntry? before) =>
       before != null && address == before.address && size == before.size && modified == before.modified;
 
-  bool get isHidden => name.startsWith('.');
+  bool get isHidden => markedHidden || name.startsWith('.');
 
   String get extension => extensionOf(name);
 }
+
+const _wholeName = '/';
+
+String fileKindOf(String name) => switch (extensionOf(name)) {
+  '' => '$_wholeName${name.toLowerCase()}',
+  final extension => extension,
+};
+
+String fileKindLabel(String kind) => kind.startsWith(_wholeName) ? kind.substring(_wholeName.length) : '.$kind';
 
 String extensionOf(String name) {
   final dot = name.lastIndexOf('.');
