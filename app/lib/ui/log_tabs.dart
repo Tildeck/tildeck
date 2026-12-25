@@ -19,3 +19,19 @@ Future<void> openLogPage(BuildContext context, {required String title, required 
   final navigator = Navigator.of(context);
   return navigator.push(MaterialPageRoute<void>(builder: (_) => page(navigator.pop)));
 }
+
+class LogPages extends StatelessWidget {
+  const LogPages({super.key, this.navigator, required this.first});
+
+  final GlobalKey<NavigatorState>? navigator;
+  final Widget first;
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<NavigationNotification>(
+    onNotification: (_) => true,
+    child: Navigator(
+      key: navigator,
+      onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => first),
+    ),
+  );
+}

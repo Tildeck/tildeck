@@ -2126,13 +2126,8 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
   );
 
-  Widget _logPanel(LogTab tab) => deskSectionTheme(
-    context,
-    Navigator(
-      key: tab.navigator,
-      onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => tab.page(() => _close([tab]))),
-    ),
-  );
+  Widget _logPanel(LogTab tab) =>
+      deskSectionTheme(context, LogPages(navigator: tab.navigator, first: tab.page(() => _close([tab]))));
 
   Widget _filesPanel(FilesTab tab) => Theme(
     data: Theme.of(

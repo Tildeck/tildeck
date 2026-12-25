@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../vault/command_store.dart';
 import '../vault/vault.dart';
 import 'command_history.dart';
+import 'log_tabs.dart';
 import 'pane_grid.dart' show ResizeDivider;
 import 'snippet_list.dart';
 import 'terminal_appearance.dart';
@@ -180,7 +181,7 @@ class _LogsBeside extends StatelessWidget {
         data: Theme.of(
           context,
         ).copyWith(appBarTheme: Theme.of(context).appBarTheme.copyWith(toolbarHeight: 52, titleSpacing: 12)),
-        child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => logs)),
+        child: LogPages(first: logs),
       ),
     ),
   );

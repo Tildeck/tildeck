@@ -77,6 +77,34 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the back key of Android stays with the app while a log is open', (tester) async {
+    bool? appTakesBack;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.setFrameworkHandlesBack') appTakesBack = call.arguments as bool;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final shell = await start(tester);
+    await shell.tap('nav-history');
+    await shell.tap('openLogs');
+    await shell.until(() => shell.shows('log-$old'), 'the logs');
+    expect(appTakesBack, isTrue);
+    await shell.tap('log-$old');
+    await shell.back();
+    expect(appTakesBack, isTrue);
+
+    await shell.tap('nav-hosts');
+    await shell.tap('host-alpha');
+    await tester.tap(shell.key('tab-1'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('tabLogs');
+    await shell.until(() => shell.shows('log-$old'), 'the logs beside the terminal');
+    expect(appTakesBack, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a deleted log takes its tab with it', (tester) async {
     final shell = await start(tester);
     await shell.tap('host-alpha');
