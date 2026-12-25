@@ -80,6 +80,7 @@ Future<ImportResult> importFound(
   required String defaultUser,
   UnlockKey unlockKey = _noPassphrase,
 }) async {
+  final passphrases = KeyPassphrases.of(vault);
   final import = _Import(
     vault,
     found,
@@ -99,7 +100,7 @@ Future<ImportResult> importFound(
   if (serverKeys) import.addServerKeys();
   import.result.unusable.addAll(found.unusable);
   await vault.putAllOrNone(import.entries);
-  import.passphrasesNotSaved.forEach(KeyPassphrases.of(vault).remember);
+  import.passphrasesNotSaved.forEach(passphrases.remember);
   return import.result;
 }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/ssh_config.dart';
 import 'package:tildeck/ui/file_drop.dart';
 import 'package:tildeck/ui/import_hosts.dart';
+import 'package:tildeck/ui/key_editor.dart' show addKey;
 import 'package:tildeck/vault/host_import.dart';
 import 'package:tildeck/vault/import_source.dart';
 import 'package:tildeck/vault/imported_host.dart';
@@ -317,6 +319,41 @@ void main() {
       expect(KeyPassphrases.of(vault)[key] == passphrase, isTrue, reason: 'not asked again until the vault locks');
     }
   });
+
+  for (final (name, add) in <(String, Future<Object> Function(Vault vault, String pem, String passphrase))>[
+    (
+      'an import',
+      (vault, pem, passphrase) => importFound(
+        vault,
+        ImportFound(keys: [ImportedKey('work', pem)]),
+        hosts: {},
+        keys: {'work'},
+        readKeyFile: (_) async => null,
+        defaultUser: 'me',
+        unlockKey: (_, _) async => (passphrase: passphrase, save: false),
+      ),
+    ),
+    (
+      'adding a key',
+      (vault, pem, passphrase) => addKey(vault, name: 'work', pem: pem, passphrase: passphrase, savePassphrase: false),
+    ),
+  ]) {
+    test('a passphrase that is not saved is forgotten when the vault locks while $name is written', () async {
+      final password = testSecret(), passphrase = testSecret();
+      final vault = await newVault([], password: password);
+      final pem = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'k', passphrase: passphrase);
+      await IOOverrides.runZoned(
+        () => add(vault, pem, passphrase),
+        createFile: (path) {
+          if (path.endsWith('.tmp')) vault.lock();
+          return Zone.root.run(() => File(path));
+        },
+      );
+      expect(vault.status, VaultStatus.locked);
+      expect(await vault.unlock(password), isTrue);
+      expect(KeyPassphrases.of(vault)[vault.keys.single] == null, isTrue);
+    });
+  }
 
   test('a protected key that is left out is asked about once, also when a host uses it', () async {
     final home = await Directory.systemTemp.createTemp('tildeck-home');

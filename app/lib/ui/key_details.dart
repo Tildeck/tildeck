@@ -230,9 +230,10 @@ class _ChangePassphraseState extends State<_ChangePassphrase> {
     if (next != _repeat.text && next.isNotEmpty) return setState(() => _differ = true);
     setState(() => _working = true);
     final key = widget.keyEntry;
+    final typed = KeyPassphrases.of(widget.vault);
     final pem = await exportKey(key.privateKey, passphrase: widget.current, newPassphrase: next);
     final saved = key.passphrase != null || !privateKeyIsProtected(key.privateKey);
-    final typed = KeyPassphrases.of(widget.vault)..forget(key.id);
+    typed.forget(key.id);
     if (!saved && next.isNotEmpty) typed.remember(key.id, next);
     final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
     await widget.vault.put(
