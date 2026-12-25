@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'fake_shell.dart';
+import 'log_support.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -62,6 +65,67 @@ void main() {
     shell.session.terminal.textInput('\r');
     await tester.pumpAndSettle();
     expect(commands, ['ls']);
+  });
+
+  Future<Future<String> Function()> record(WidgetTester tester, FakeShell shell) async {
+    final log = (await tester.runAsync(() async => (await newLogs()).$1.start('web', DateTime(2026))))!;
+    shell.session.log = log;
+    return () async {
+      var closed = false;
+      unawaited(log.close().whenComplete(() => closed = true));
+      for (var i = 0; i < 200 && !closed; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(closed, isTrue);
+      return (await tester.runAsync(log.file.readAsString))!;
+    };
+  }
+
+  testWidgets('a password typed where the terminal echoes is not in the session log, nor when the shell repeats it', (
+    tester,
+  ) async {
+    screenSize(tester, phoneSize);
+    final shell = FakeShell(password: own);
+    final recorded = await record(tester, shell);
+    await showPanel(tester, shell, phone: true, identities: identities);
+    await openList(tester);
+    await tester.tap(find.text('Database root'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('confirmTypePassword'));
+    await tester.pumpAndSettle();
+    expect(shell.session.terminal.buffer.getText().contains(root), isTrue, reason: 'the screen does show it');
+    shell.print('\r\nbash: $root: command not found\r\n${shell.prompt}');
+    await tester.pumpAndSettle();
+    final text = await recorded();
+    expect(text.contains(root), isFalse);
+    expect(text, startsWith(shell.prompt));
+    expect(text, endsWith(': command not found\n${shell.prompt}'));
+  });
+
+  testWidgets('a password filled at a prompt that echoes is not in the session log', (tester) async {
+    final shell = FakeShell(password: own);
+    final recorded = await record(tester, shell);
+    await showPanel(tester, shell);
+    shell.print('\r\nPassword: ');
+    await tester.pumpAndSettle();
+    shell.session.fillPassword();
+    await tester.pumpAndSettle();
+    expect(shell.commands.single == own, isTrue);
+    final text = await recorded();
+    expect(text.contains(own), isFalse);
+    expect(text, contains('Password: '));
+  });
+
+  testWidgets('the session log does not remember a typed password after the session', (tester) async {
+    final shell = FakeShell(password: own);
+    final recorded = await record(tester, shell);
+    await showPanel(tester, shell);
+    shell.session
+      ..typePassword(own)
+      ..disconnect()
+      ..log!.add(own);
+    expect((await recorded()).contains(own), isTrue);
   });
 
   testWidgets('without a saved password it says how to save one', (tester) async {

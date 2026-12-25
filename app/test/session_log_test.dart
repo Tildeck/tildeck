@@ -9,6 +9,7 @@ import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/session_log.dart';
 
 import 'log_support.dart';
+import 'test_secrets.dart';
 
 Future<bool> _trust({
   required ConnectionTarget target,
@@ -61,6 +62,71 @@ void main() {
       ..add('\\after');
     await log.close();
     expect(await log.file.readAsString(), 'before after');
+  });
+
+  group('a password the app typed', () {
+    Future<String> logged(List<String> passwords, Iterable<String> output) async {
+      final (logs, _) = await newLogs();
+      final log = await logs.start('x', DateTime(2026));
+      passwords.forEach(log.hide);
+      output.forEach(log.add);
+      await log.close();
+      return log.file.readAsString();
+    }
+
+    final secret = testSecret();
+    final start = secret.substring(0, 9), next = secret[9], end = secret.substring(9);
+
+    test('is blanked, however its echo is cut into pieces and wrapped', () async {
+      for (final (name, echo) in [
+        ('at once', secret),
+        ('between two lines', '$start\r\n$end'),
+        ('by readline', '$start \r$end'),
+        ('by readline, which goes back over the space', '$start \b$end'),
+        ('by zsh, which writes the next character twice', '$start$next\r$end'),
+        ('by zsh, before the last character', '${secret.substring(0, 23)}${secret[23]}\r${secret[23]}'),
+        ('in colour', '\x1b[31m$start\x1b[0m\x1b[K\x1b[31m$end\x1b[0m'),
+      ]) {
+        final output = 'before\r\n\$ $echo\r\n${secret[23]}: $secret: command not found\r\nafter\r\n\$ ';
+        for (final pieces in [
+          [output],
+          output.split(''),
+          [output.substring(0, 18), output.substring(18)],
+        ]) {
+          expect(
+            await logged([secret], pieces) ==
+                'before\n\$ ********\n${secret[23]}: ********: command not found\nafter\n\$ ',
+            isTrue,
+            reason: 'wrapped $name, in ${pieces.length} pieces',
+          );
+        }
+      }
+    });
+
+    test('is blanked in full beside one that starts alike, and with characters a pattern would read', () async {
+      const alike = 'ops.(a+)[b]', longer = 'ops.(a+)[b]|c\$';
+      expect(await logged([alike, longer], '$longer $alike $longer\n'.split('')), '******** ******** ********\n');
+    });
+
+    test('does not hold back other text for long, or take it for the password', () async {
+      final text = '$start and then more\r\n${secret.toLowerCase()}!\r\n';
+      expect(await logged([secret], text.split('')) == text.replaceAll('\r', ''), isTrue);
+    });
+
+    test('is not written in part when its echo is never finished', () async {
+      expect((await logged([secret], ['\$ $start'])).trim(), '\$');
+    });
+
+    test('is not remembered once the log forgets the passwords or ends', () async {
+      final (logs, _) = await newLogs();
+      final log = await logs.start('x', DateTime(2026));
+      log
+        ..hide('typed-by-the-app')
+        ..forgetPasswords()
+        ..add('typed-by-the-app');
+      await log.close();
+      expect(await log.file.readAsString(), 'typed-by-the-app');
+    });
   });
 
   test('logs are off by default and kept in the settings', () {

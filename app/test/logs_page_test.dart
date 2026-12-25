@@ -9,12 +9,14 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/local_files.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/logs_page.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
 import 'log_support.dart';
 import 'shell_harness.dart';
+import 'test_secrets.dart';
 import 'waits.dart';
 
 class _Phone extends FilesPlatform {
@@ -230,6 +232,25 @@ void main() {
     await app.tap('hostLogs');
     await app.until(() => find.textContaining('Recording now').evaluate().isNotEmpty, 'the log in the list');
     expect(find.text('alpha'), findsWidgets);
+  });
+
+  testWidgets('a log keeps a password the app typed only until the vault locks', (tester) async {
+    final (logs, dir) = (await tester.runAsync(newLogs))!;
+    final app = await Shell.start(tester, logs: logs, device: const DeviceSettings(sessionLogs: true));
+    await app.tap('host-alpha');
+    await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
+    await app.settle();
+    final typed = testSecret();
+    String log() => dir.listSync().whereType<File>().single.readAsStringSync();
+    tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.typePassword(typed);
+    app.connector.last('alpha.test').send('$typed, once\r\n\$ ');
+    await app.until(() => log().contains(', once'), 'the log');
+    expect(log().contains(typed), isFalse);
+
+    await app.lock();
+    app.connector.last('alpha.test').send('$typed, twice\r\n\$ ');
+    await app.until(() => log().contains(', twice'), 'the log');
+    expect(log().contains(typed), isTrue);
   });
 
   testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {

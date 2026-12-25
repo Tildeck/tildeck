@@ -299,6 +299,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Android, characters typed with AltGr on a hardware keyboard, such as @ and {, reach the terminal.
 - Pasting a very long line into the terminal no longer freezes the app.
 - Saved session logs no longer contain leftovers of colour codes, or long texts that a program on the server copied to the clipboard.
+- A saved password that Tildeck types where the terminal shows it no longer ends up in the session log; asterisks stand in its place.
 - Turning off session logs also stops the logs of the sessions that are open.
 - Two sessions to one server that start in the same second no longer write into one session log, and a session that showed nothing leaves no empty log.
 - Fast output, such as a long log, no longer freezes the app: Ctrl+C, other tabs, and scrolling keep working.

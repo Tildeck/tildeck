@@ -35,6 +35,10 @@ class SessionLog {
   bool _closed = false;
   String _unfinished = '';
 
+  final _passwords = <String>{};
+  RegExp? _password;
+  String _startOfPassword = '';
+
   static final _recording = <String>{};
   static bool isRecording(File file) => _recording.contains(file.path);
 
@@ -68,6 +72,47 @@ class SessionLog {
     return SessionLog._(file);
   }
 
+  static RegExp _anyOf(Iterable<String> passwords) {
+    final longestFirst = passwords.toList()..sort((a, b) => b.length.compareTo(a.length));
+    return RegExp(longestFirst.map(_asEchoed).join('|'));
+  }
+
+  static String _asEchoed(String password) {
+    const control = r'[\x00-\x1f\x7f]';
+    const outputEndsHere = '( ?$control{0,3}\$)';
+    final characters = [for (final rune in password.runes) RegExp.escape(String.fromCharCode(rune))];
+    return [
+      characters.first,
+      for (final next in characters.skip(1)) '(?:$outputEndsHere|(?: ?$control{1,3}|$next\r)?$next)',
+      '(?:(\r?\$)|\r${characters.last}|)',
+    ].join();
+  }
+
+  void hide(String password) {
+    if (_closed || password.isEmpty) return;
+    _passwords.add(password);
+    _password = _anyOf(_passwords);
+  }
+
+  void forgetPasswords() {
+    _passwords.clear();
+    _password = null;
+    _startOfPassword = '';
+  }
+
+  String _withoutPasswords(String text) {
+    final password = _password;
+    if (password == null) return text;
+    final all = _startOfPassword + text;
+    _startOfPassword = '';
+    return all.replaceAllMapped(password, (found) {
+      final cutShort = [for (var i = 1; i <= found.groupCount; i++) found[i]].nonNulls.isNotEmpty;
+      if (!cutShort) return '********';
+      _startOfPassword = found[0]!;
+      return '';
+    });
+  }
+
   void addConnection(String entryId) => _connections.writeln(entryId);
 
   void add(String output) {
@@ -83,12 +128,13 @@ class SessionLog {
         _unfinished = '';
       }
     }
-    _sink.write(plainText(text.substring(0, end)));
+    _sink.write(_withoutControls(_withoutPasswords(_withoutEscapes(text.substring(0, end)))));
   }
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    forgetPasswords();
     try {
       await _sink.close();
       await _connections.close();
@@ -103,6 +149,10 @@ class SessionLog {
     }
   }
 
-  static String plainText(String output) =>
-      output.replaceAll(_escapes, '').replaceAll('\r\n', '\n').replaceAll('\r', '').replaceAll(_controls, '');
+  static String plainText(String output) => _withoutControls(_withoutEscapes(output));
+
+  static String _withoutEscapes(String output) => output.replaceAll(_escapes, '');
+
+  static String _withoutControls(String text) =>
+      text.replaceAll('\r\n', '\n').replaceAll('\r', '').replaceAll(_controls, '');
 }

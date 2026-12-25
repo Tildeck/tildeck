@@ -351,7 +351,7 @@ class TerminalSession extends ChangeNotifier {
         _charset.decode(link.output).listen((data) {
           terminal.write(data);
           _wrote(data);
-        }),
+        }, onDone: () => log?.forgetPasswords()),
       );
       terminal.onOutput = (data) {
         final input = _keyboard.typing ? modifiers.applyTo(data) : data;
@@ -706,7 +706,7 @@ class TerminalSession extends ChangeNotifier {
     final password = saved ?? target.password;
     if (state != SessionState.connected || password == null) return;
     if (!commandLine.awaitsPassword || !offersPasswords) return;
-    _keyboard.fromApp(() => terminal.textInput('$password\r'));
+    _typeSecretly(password, enter: true);
     atPasswordPrompt = false;
     notifyListeners();
   }
@@ -721,8 +721,13 @@ class TerminalSession extends ChangeNotifier {
 
   void typePassword(String password) {
     if (state != SessionState.connected) return;
-    _keyboard.fromApp(() => terminal.textInput(password));
+    _typeSecretly(password);
     _recorder.skipLine();
+  }
+
+  void _typeSecretly(String password, {bool enter = false}) {
+    log?.hide(password);
+    _keyboard.fromApp(() => terminal.textInput(enter ? '$password\r' : password));
   }
 
   /// Runs a snippet: each line is sent as typed and followed by Enter.
@@ -777,7 +782,10 @@ class TerminalSession extends ChangeNotifier {
       terminal.write(terminalModesReset);
       if (why != null) _mark(SessionMark.dropped);
     }
-    if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
+    if (mosh != null) {
+      _recorder = CommandRecorder(terminal, _ran);
+      log?.forgetPasswords();
+    }
     _closeClients();
     reconnection.lost(why, repeatable: repeatable);
     notifyListeners();
@@ -818,6 +826,7 @@ class TerminalSession extends ChangeNotifier {
       subscription.cancel();
     }
     _subscriptions.clear();
+    log?.forgetPasswords();
     _link?.close();
     _link = null;
     _mosh?.close();
