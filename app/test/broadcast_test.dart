@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/activity.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
@@ -45,6 +46,11 @@ Future<void> _until(bool Function() condition, [String what = '']) async {
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await CommandOptions.load();
+  });
+
   test('typing reaches the other session; replies to the program and app input do not', () async {
     final a = Device();
     final b = Device();
