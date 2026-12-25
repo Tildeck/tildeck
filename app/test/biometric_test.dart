@@ -46,7 +46,7 @@ class FakeBiometrics implements BiometricPlatform {
   bool Function() inFront = () => true;
 
   Uint8List _xor(Uint8List data, Uint8List key) =>
-      Uint8List.fromList([for (var i = 0; i < data.length; i++) data[i] ^ key[i % key.length]]);
+      Uint8List.fromList([for (var i = 0; i < data.length; i++) data[i] ^ key[i % key.length]]).asUnmodifiableView();
 
   void _check() {
     prompts++;
@@ -164,7 +164,7 @@ void main() {
     // A different system key (another Hello key with the same name, say).
     final other = FakeBiometrics(keepsKey: false);
     await other.enrollSigner(vault.vaultId, Uint8List(0));
-    expect(await BiometricUnlock(vault, other).unlock(text), isFalse);
+    await expectLater(BiometricUnlock(vault, other).unlock(text), throwsA(isA<BiometricException>()));
     expect(vault.status, VaultStatus.locked);
     expect(await vault.unlock(password), isTrue);
   });

@@ -82,23 +82,18 @@ Outcome FromStatus(KeyCredentialStatus status, const char* missing_code) {
   }
 }
 
-// The plain KeyCredentialManager calls open the Hello dialog without an
-// owner window, so it can come up behind the app. While a request is open,
-// this finds the dialog's window and brings it to the front; it stops when
-// the request ends, or after a while.
 class HelloToFront {
  public:
   HelloToFront() : done_(std::make_shared<std::atomic<bool>>(false)) {
-    // The app is in the foreground (the user just asked): let the dialog's
-    // process take it.
     AllowSetForegroundWindow(ASFW_ANY);
     std::thread([done = done_] {
-      for (int i = 0; i < 100 && !done->load(); ++i) {
+      HWND raised = nullptr;
+      while (!done->load()) {
         HWND dialog = FindWindowW(L"Credential Dialog Xaml Host", nullptr);
-        if (dialog != nullptr) {
+        if (dialog != nullptr && dialog != raised) {
           SetForegroundWindow(dialog);
           BringWindowToTop(dialog);
-          return;
+          raised = dialog;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
       }
@@ -131,7 +126,6 @@ Outcome Sign(const KeyCredential& credential,
   auto data = CryptographicBuffer::CreateFromByteArray(
       winrt::array_view<const uint8_t>(challenge.data(),
                                        challenge.data() + challenge.size()));
-  HelloToFront to_front;
   auto signed_result = credential.RequestSignAsync(data).get();
   if (signed_result.Status() != KeyCredentialStatus::Success) {
     return FromStatus(signed_result.Status(), missing_code);
@@ -167,6 +161,7 @@ Outcome Obtain(const std::string& vault_id,
   if (opened.Status() != KeyCredentialStatus::Success) {
     return FromStatus(opened.Status(), "not_found");
   }
+  HelloToFront to_front;
   return Sign(opened.Credential(), challenge, "not_found");
 }
 

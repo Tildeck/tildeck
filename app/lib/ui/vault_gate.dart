@@ -305,14 +305,15 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
       if (!ok && mounted && widget.vault.status == VaultStatus.locked && !widget.vault.biometricEnabled) {
         setState(() => _biometricProblem = t.biometricFailed);
       }
-    } on BiometricException catch (e) {
-      if (e.failure == BiometricFailure.interrupted) {
+    } catch (e) {
+      final failure = e is BiometricException ? e.failure : BiometricFailure.failed;
+      if (failure == BiometricFailure.interrupted) {
         // Not the user's answer: ask again when the app is back in front.
         _askWhenInFront = true;
       } else if (mounted) {
         setState(() {
           _biometric = widget.vault.biometricEnabled;
-          _biometricProblem = e.failure == BiometricFailure.invalidated ? t.biometricInvalidated : t.biometricFailed;
+          _biometricProblem = failure == BiometricFailure.invalidated ? t.biometricInvalidated : t.biometricFailed;
         });
       }
     } finally {
