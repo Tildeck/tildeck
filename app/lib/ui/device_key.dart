@@ -139,7 +139,7 @@ class _CreateDeviceKeyState extends State<_CreateDeviceKey> {
     });
     try {
       final entry = await DeviceKeys.of(widget.vault).create(_name.text.trim());
-      if (mounted) Navigator.pop(context, entry.id);
+      if (mounted) closeRouteOf(context, entry.id);
     } catch (e) {
       if (mounted) setState(() => _failure = e is BiometricException ? e.failure : BiometricFailure.failed);
     } finally {

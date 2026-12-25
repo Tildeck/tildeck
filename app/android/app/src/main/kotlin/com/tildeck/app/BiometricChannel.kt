@@ -184,9 +184,8 @@ class BiometricChannel(private val activity: FragmentActivity, messenger: Binary
     }
 
     private fun removeDeviceKey(call: MethodCall, result: MethodChannel.Result) {
-        val alias = deviceKeyAlias(call)
         try {
-            if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
+            keyStore.deleteEntry(deviceKeyAlias(call))
             result.success(null)
         } catch (e: Exception) {
             result.error("failed", e.toString(), null)
