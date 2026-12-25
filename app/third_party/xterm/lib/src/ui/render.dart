@@ -475,14 +475,14 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
     if (_terminal.buffer.absoluteCursorY >= effectFirstLine &&
         _terminal.buffer.absoluteCursorY <= effectLastLine) {
-      if (_isComposingText) {
-        _paintComposingText(canvas, offset + cursorOffset);
-      }
+      final cursor = _isComposingText
+          ? _paintComposingText(canvas, offset + cursorOffset)
+          : offset + cursorOffset;
 
       if (_shouldShowCursor && !_isBlinkedOff) {
         _painter.paintCursor(
           canvas,
-          offset + cursorOffset,
+          cursor,
           cursorType: _terminal.cursorShapeOfProgram ?? _cursorType,
           hasFocus: _focusNode.hasFocus,
         );
@@ -507,12 +507,10 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   }
 
   /// Paints the text that is currently being composed in IME to [canvas] at
-  /// [offset]. [offset] is usually the cursor position.
-  void _paintComposingText(Canvas canvas, Offset offset) {
-    final composingText = _composingText;
-    if (composingText == null) {
-      return;
-    }
+  /// [offset]. [offset] is usually the cursor position. Returns where the
+  /// text ends.
+  Offset _paintComposingText(Canvas canvas, Offset offset) {
+    final composingText = _composingText!;
 
     final style = _painter.textStyle.toTextStyle(
       color: _painter.resolveForegroundColor(_terminal.cursor.foreground),
@@ -535,6 +533,9 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     paragraph.layout(ParagraphConstraints(width: size.width));
 
     canvas.drawParagraph(paragraph, Offset(0, offset.dy));
+
+    final end = paragraph.getBoxesForRange(1, 1 + composingText.length).last;
+    return Offset(end.right, offset.dy + end.top);
   }
 
   void _paintSelection(

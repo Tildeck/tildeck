@@ -266,6 +266,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- On Android, letters reach the terminal as they are typed, also from keyboards that hold a word until it ends, such as many with predictive text. Before, Ctrl from the key bar and commands of one letter, such as `q`, did nothing there, and the cursor stood at the start of the word.
 - Biometric unlock works: turning on Windows Hello, and opening the vault with a fingerprint on Android, failed without a message. A failure now says so.
 - On Windows, the second Windows Hello window while turning it on also comes to the front.
 - Leaving the app just as it asks for the fingerprint no longer blocks the unlock screen, and biometric unlock that could not be saved as on or off is not shown as if it were.
