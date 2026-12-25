@@ -143,6 +143,49 @@ void main() {
     expect(copied, ['vacuum\nERROR: disk full\n']);
   });
 
+  testWidgets('a log can be bookmarked and commented, and found by both', (tester) async {
+    await show(tester);
+    expect(byKey('bookmarkedLogs'), findsNothing);
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('bookmarkLog'));
+    await tester.until(() => byKey('bookmarkedLogs').evaluate().isNotEmpty, 'the bookmark');
+
+    await tester.tap(byKey('log-$db'));
+    await tester.until(() => byKey('logText').evaluate().isNotEmpty, 'the log');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('logViewMenu'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('commentLog'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('logComment'), 'The night the disk filled up');
+    await tester.tap(byKey('saveLogComment'));
+    await tester.until(() => byKey('logNote').evaluate().isNotEmpty, 'the comment');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.until(
+      () => find.text('The night the disk filled up').evaluate().isNotEmpty,
+      'the comment in the list',
+    );
+
+    await tester.tap(byKey('bookmarkedLogs'));
+    await tester.pumpAndSettle();
+    expect(shown(), [web]);
+    await tester.tap(byKey('bookmarkedLogs'));
+    await tester.type('searchLogs', 'night filled');
+    expect(shown(), [db]);
+  });
+
+  testWidgets('a bookmark that cannot be saved is not shown', (tester) async {
+    await show(tester);
+    await tester.runAsync(() => File('${dir.path}/notes').writeAsString('in the way'));
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('bookmarkLog'));
+    await tester.until(() => find.textContaining('Not saved').evaluate().isNotEmpty, 'the message');
+    expect(byKey('logBookmarked'), findsNothing);
+  });
+
   testWidgets('one log, several, or all of them are deleted, after a question', (tester) async {
     await show(tester);
     await tester.tap(byKey('logMenu-$web'));

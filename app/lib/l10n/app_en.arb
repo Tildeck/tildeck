@@ -2038,6 +2038,8 @@
   "shortcutDuplicateTab": "Duplicate the tab",
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
+  "shortcutMoveTabBack": "Move the tab back",
+  "shortcutMoveTabForward": "Move the tab forward",
   "shortcutGoToTab": "Go to tab 1 to 8, or the last",
   "shortcutFiles": "Files of this server, or of another",
   "shortcutSplitBeside": "Split: a new terminal beside this one",
@@ -2047,6 +2049,8 @@
   "shortcutPaneAbove": "Go to the terminal above",
   "shortcutPaneBelow": "Go to the terminal below",
   "shortcutPaneLarge": "One large terminal, or back to the split",
+  "shortcutPaneGrow": "Larger terminal in the split",
+  "shortcutPaneShrink": "Smaller terminal in the split",
   "shortcutSaveWorkspace": "Save the workspace",
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
@@ -2906,7 +2910,7 @@
       }
     }
   },
-  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts.",
+  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts. Bookmarked logs are kept.",
   "openSessionLogs": "Open the session logs",
   "openLogsFolder": "Open the logs folder",
   "logsTitle": "Session logs",
@@ -2966,6 +2970,24 @@
   },
   "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
   "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logBookmark": "Bookmark",
+  "logBookmarkRemove": "Remove the bookmark",
+  "logBookmarked": "Bookmarked",
+  "logsBookmarkedOnly": "Bookmarked",
+  "logCommentAdd": "Add a comment",
+  "logCommentEdit": "Edit the comment",
+  "logCommentTitle": "Comment on the log",
+  "logCommentLabel": "Comment",
+  "logCommentHelp": "Saved on this device beside the log, as text.",
+  "logNoteNotSaved": "Not saved. The log may have been deleted, or the disk is full.",
+  "logOf": "Log: {name}",
+  "@logOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
   "@logCut": {
     "placeholders": {

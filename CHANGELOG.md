@@ -6,6 +6,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Session logs open as a tab on a computer or a tablet, and beside the terminal from its menu, so a log can be read while you work.
+- Session logs can be bookmarked and commented. A bookmarked log stays when old logs are deleted.
+- Moving a tab and resizing a terminal in a split can have keys of their own, and the command palette has everything the menu of a tab has.
 - Tabs say which command is running and which folder the shell is in, when the shell tells it.
 - A saved workspace opens its terminals in the folders they were in, with the command that was running typed again but not run.
 - Keyboard shortcuts: use the keys of Termius, or no keys at all, in one choice; and a command can have more than one key, such as Ctrl+V beside Ctrl+Shift+V to paste.

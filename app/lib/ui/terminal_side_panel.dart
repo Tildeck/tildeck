@@ -12,7 +12,7 @@ import 'terminal_appearance.dart';
 import 'terminal_colors.dart';
 import 'terminal_key_bar.dart' show TerminalKeypad;
 
-enum SidePanelView { snippets, commands, appearance, keypad }
+enum SidePanelView { snippets, commands, appearance, logs, keypad }
 
 class TerminalSidePanel extends StatelessWidget {
   const TerminalSidePanel({
@@ -30,6 +30,7 @@ class TerminalSidePanel extends StatelessWidget {
     this.over = false,
     this.hasKeypad = false,
     this.onKeyBar,
+    this.logs,
   });
 
   final Vault vault;
@@ -42,6 +43,7 @@ class TerminalSidePanel extends StatelessWidget {
   final VoidCallback? onKeyBar;
   final bool over;
   final bool hasKeypad;
+  final Widget? logs;
   final ValueChanged<double> onResize;
   final VoidCallback onResized;
   final VoidCallback onUsualWidth;
@@ -84,9 +86,10 @@ class TerminalSidePanel extends StatelessWidget {
         (SidePanelView.snippets, Icons.code_rounded, t.snippetsTitle),
         (SidePanelView.commands, Icons.history_rounded, t.commandsTitle),
         (SidePanelView.appearance, Icons.palette_outlined, t.appearanceShort),
+        if (logs != null) (SidePanelView.logs, Icons.article_outlined, t.logsTitle),
         if (hasKeypad) (SidePanelView.keypad, Icons.apps_rounded, t.keypadKeys),
       ])
-        hasKeypad
+        hasKeypad || logs != null
             ? ButtonSegment(value: view, icon: Icon(icon, size: 20), tooltip: name)
             : ButtonSegment(value: view, label: Text(name)),
     ],
@@ -124,7 +127,12 @@ class TerminalSidePanel extends StatelessWidget {
               child: ListenableBuilder(
                 listenable: session,
                 builder: (context, child) {
-                  final usable = session.state == SessionState.connected || view == SidePanelView.appearance;
+                  final usable =
+                      session.state == SessionState.connected ||
+                      switch (view) {
+                        SidePanelView.appearance || SidePanelView.logs => true,
+                        _ => false,
+                      };
                   return IgnorePointer(
                     ignoring: !usable,
                     child: AnimatedOpacity(
@@ -143,6 +151,7 @@ class TerminalSidePanel extends StatelessWidget {
                     store: store,
                   ),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
+                  SidePanelView.logs => _LogsBeside(key: ObjectKey(session), logs: logs!),
                   SidePanelView.keypad => TerminalKeypad(
                     modifiers: session.modifiers,
                     fills: true,
@@ -156,4 +165,23 @@ class TerminalSidePanel extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LogsBeside extends StatelessWidget {
+  const _LogsBeside({super.key, required this.logs});
+
+  final Widget logs;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(size: box.biggest),
+      child: Theme(
+        data: Theme.of(
+          context,
+        ).copyWith(appBarTheme: Theme.of(context).appBarTheme.copyWith(toolbarHeight: 52, titleSpacing: 12)),
+        child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => logs)),
+      ),
+    ),
+  );
 }

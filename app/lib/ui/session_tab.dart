@@ -243,11 +243,51 @@ final class FilesTab extends SessionTab {
   }
 }
 
+final class LogTab extends SessionTab {
+  LogTab(this.title, this.page);
+
+  @override
+  final String title;
+  final Widget Function(VoidCallback leave) page;
+  final navigator = GlobalKey<NavigatorState>();
+  final _closed = Completer<void>();
+  Future<void> get closed => _closed.future;
+
+  @override
+  final Listenable changes = const _Unchanging();
+
+  @override
+  bool get titleIsAddress => false;
+
+  @override
+  SessionState get state => SessionState.closed;
+
+  @override
+  bool get failed => false;
+
+  @override
+  Set<Object> get connections => const {};
+
+  @override
+  void dispose() => _closed.complete();
+}
+
+class _Unchanging extends Listenable {
+  const _Unchanging();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
 class _Changes extends ChangeNotifier {
   void notify() => notifyListeners();
 }
 
 String tabStatus(AppLocalizations t, StripTab tab) {
+  if (tab is LogTab) return t.logsTitle;
   if (tab.waitsForUser) return t.statusWaiting;
   if (tab.reconnectIn case final seconds?) return t.statusReconnecting(seconds);
   if (tab.unread) return t.statusUnread;
@@ -286,6 +326,7 @@ class TabMark extends StatelessWidget {
       ),
       TerminalTab() => _tile(c, Icons.terminal_rounded),
       FilesTab() => _tile(c, Icons.folder_rounded),
+      LogTab() => _tile(c, Icons.article_outlined),
       WorkspaceTab() => _tile(c, Icons.grid_view_rounded),
     };
     return SizedBox.square(
@@ -294,19 +335,20 @@ class TabMark extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           picture,
-          PositionedDirectional(
-            end: -dot * 0.3,
-            bottom: -dot * 0.3,
-            child: Container(
-              width: dot,
-              height: dot,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: tabStatusColor(c, tab),
-                border: Border.all(color: ring, width: 2),
+          if (tab is! LogTab)
+            PositionedDirectional(
+              end: -dot * 0.3,
+              bottom: -dot * 0.3,
+              child: Container(
+                width: dot,
+                height: dot,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tabStatusColor(c, tab),
+                  border: Border.all(color: ring, width: 2),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

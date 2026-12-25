@@ -12,6 +12,7 @@ import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'host_editor_page.dart' show showNewHostEditor;
+import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'logs_page.dart';
 import 'quick_connect.dart' show quickHost;
@@ -82,11 +83,11 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _openLog(SavedLog log, LogOwners owners) async {
     final address = owners.addressOf(log);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            LogViewPage(logs: widget.logs!, log: log, title: owners.hostOf(log)?.name ?? address, address: address),
-      ),
+    final title = owners.hostOf(log)?.name ?? address;
+    await openLogPage(
+      context,
+      title: AppLocalizations.of(context).logOf(title),
+      page: (leave) => LogViewPage(logs: widget.logs!, log: log, title: title, address: address, onDeleted: leave),
     );
     await _readLogs();
   }

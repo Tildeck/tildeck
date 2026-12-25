@@ -153,6 +153,8 @@ enum AppCommand {
 
   nextTab(CommandGroup.tabs, [KeyChord(LogicalKeyboardKey.tab, ctrl: true)]),
   previousTab(CommandGroup.tabs, [KeyChord.ctrlShift(LogicalKeyboardKey.tab)]),
+  moveTabBack(CommandGroup.tabs, []),
+  moveTabForward(CommandGroup.tabs, []),
   goToTab(CommandGroup.tabs, [KeyChord.ctrlAlt(LogicalKeyboardKey.digit1)]),
   closeTab(CommandGroup.tabs, [KeyChord.ctrlShift(LogicalKeyboardKey.keyW)]),
   duplicateTab(CommandGroup.tabs, []),
@@ -167,6 +169,8 @@ enum AppCommand {
   paneAbove(CommandGroup.split, [KeyChord.ctrlAlt(LogicalKeyboardKey.arrowUp)]),
   paneBelow(CommandGroup.split, [KeyChord.ctrlAlt(LogicalKeyboardKey.arrowDown)]),
   paneLarge(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyM)]),
+  paneGrow(CommandGroup.split, []),
+  paneShrink(CommandGroup.split, []),
   broadcast(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyB)]),
   saveWorkspace(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyG)]),
 

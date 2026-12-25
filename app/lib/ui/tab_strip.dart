@@ -151,7 +151,7 @@ class _TabStripState extends State<TabStrip> {
         key: ValueKey('tab-$i'),
         on: on,
         onTap: () => widget.onSelect(tab),
-        onRename: tab is FilesTab ? null : () => widget.onRename(tab),
+        onRename: tab is FilesTab || tab is LogTab ? null : () => widget.onRename(tab),
         onClose: () => widget.onClose(tab),
         onMenu: (at) => widget.onMenu(tab, at),
         child: Row(
