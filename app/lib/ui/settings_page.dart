@@ -41,6 +41,7 @@ import 'shortcut_settings.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
 import 'update_dialog.dart';
+import 'words_field.dart';
 
 /// The groups of the settings area.
 enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
@@ -985,21 +986,15 @@ class _TerminalSettings extends StatelessWidget {
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: TextFormField(
+              child: WordsField(
                 key: ValueKey(key),
-                initialValue: words.join(', '),
-                textDirection: TextDirection.ltr,
+                words: words,
                 decoration: InputDecoration(
                   labelText: label,
                   isDense: true,
                   prefixIcon: Icon(Icons.circle, size: 14, color: color),
                 ),
-                onChanged: (v) => draft.setPrefs(
-                  set([
-                    for (final w in v.split(','))
-                      if (w.trim().isNotEmpty) w.trim(),
-                  ]),
-                ),
+                onChanged: (words) => draft.setPrefs(set(words)),
               ),
             ),
         SwitchListTile(

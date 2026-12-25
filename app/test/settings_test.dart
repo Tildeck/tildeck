@@ -252,6 +252,37 @@ void main() {
     expect(store.value.terminalEditor, isNull);
   });
 
+  testWidgets('the words of a colour are put back with the page, also after a comma', (tester) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.terminal)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: byKey('highlightErrors'), matching: find.byType(TextField));
+    final scroll = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(byKey('highlightErrors'), 200, scrollable: scroll);
+    await tester.pumpAndSettle();
+    String shown() => tester.widget<TextField>(field).controller!.text;
+    final before = shown();
+    await tester.enterText(field, 'broken, ');
+    await tester.pumpAndSettle();
+    expect(shown(), 'broken, ', reason: 'the next word follows');
+    await tester.tap(byKey('discardSettings'));
+    await tester.pumpAndSettle();
+    expect(shown(), before);
+    await tester.enterText(field, 'broken, lost');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(vault.preferences.highlightErrors, ['broken', 'lost']);
+    expect(shown(), 'broken, lost');
+  });
+
   testWidgets('a phone that limits the app in the background says so, until it no longer does', (tester) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
