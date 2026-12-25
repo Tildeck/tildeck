@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/arrival.dart';
 import 'package:tildeck/ui/choice_field.dart';
 import 'package:tildeck/ui/host_avatar.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'golden_test.dart' show loadFonts;
@@ -97,7 +99,15 @@ void main() {
     await shell.tap('nav-hosts');
     await tester.enterText(shell.key('hostSearch'), '');
     await shell.settle();
-    expect(shell.shows('connected-${shell.vault.hosts.single.id}'), isTrue);
+    final dot = 'connected-${shell.vault.hosts.single.id}';
+    expect(shell.shows(dot), isTrue);
+    final session = tester.widget<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false)).session;
+    session.disconnect();
+    await shell.settle();
+    expect(shell.shows(dot), isFalse);
+    session.reconnect(session.target.signingInWith(const LoginDetails(username: 'ops'))).ignore();
+    await shell.settle();
+    expect(shell.shows(dot), isTrue);
   });
 
   testWidgets('a host has no dot once its tab is closed', (tester) async {
