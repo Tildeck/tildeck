@@ -114,7 +114,11 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       widget.settings ??
       DeviceSettingsStore(
         resolveFile: widget.vault == null ? () => _supportFile('settings.json') : null,
-        initial: DeviceSettings(locale: widget.initialLocale, themeMode: widget.initialThemeMode),
+        initial: DeviceSettings(
+          locale: widget.initialLocale,
+          themeMode: widget.initialThemeMode,
+          palette: ThemePalette.midnight,
+        ),
       );
   late final ServerChecker _checker = widget.checker ?? ServerChecker();
   late final Vault _vault =

@@ -257,4 +257,5 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Midnight separates its parts by shades of the background instead of lines, and on a computer its text, cards, and controls are smaller. The Tildeck and Daylight looks stay as they were | Direction A of the design proposal, for the look that is in its spirit | Shlomi for the direction, Agent for the details |
 | In Midnight a dot marks each host with a connected terminal, and the host editor shows the host's icon and name | They are part of direction A | Shlomi for the direction, Agent for the details |
 | The light side of Midnight keeps the thin line of a card | White cards on its light page have too little contrast without it | Agent |
+| A new installation starts with Midnight. An installation that has a settings file keeps its look, Tildeck when it never chose one | Shlomi chose direction A, and a look that nobody asked to change should not change by itself | Agent |
 | Tabs in the Windows title bar and new icons are not part of it | The tabs need code of their own in the Windows runner, and Material Symbols are not part of Flutter | Agent |
