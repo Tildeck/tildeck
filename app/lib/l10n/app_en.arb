@@ -1175,6 +1175,8 @@
       }
     }
   },
+  "snippetHostsTitle": "Hosts for this snippet",
+  "snippetHostsHelp": "Already chosen when you run it on several hosts.",
   "snippetAddVariable": "Add a variable",
   "searchSnippets": "Search snippets",
   "snippetFolderHint": "Nginx",

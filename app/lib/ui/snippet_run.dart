@@ -97,10 +97,40 @@ class _VariablesDialogState extends State<_VariablesDialog> {
   }
 }
 
+List<HostEntry> _runnable(Vault vault) => vault.hosts.where((h) => h.isSsh).toList();
+
+List<HostEntry> snippetHosts(Vault vault, List<String> targets) =>
+    _runnable(vault).where((h) => targets.contains(h.id)).toList();
+
+Future<List<String>?> editSnippetHosts(BuildContext context, Vault vault, List<String> targets) async {
+  final hosts = await showDialog<List<HostEntry>>(
+    context: context,
+    builder: (context) {
+      final t = AppLocalizations.of(context);
+      return _HostChooser(
+        hosts: _runnable(vault),
+        targets: targets,
+        title: t.snippetHostsTitle,
+        action: (_) => t.done,
+        canBeNone: true,
+      );
+    },
+  );
+  return hosts == null ? null : [for (final h in hosts) h.id];
+}
+
 Future<List<HostEntry>?> chooseSnippetHosts(BuildContext context, Vault vault, SnippetEntry snippet) async {
   final hosts = await showDialog<List<HostEntry>>(
     context: context,
-    builder: (_) => _HostChooser(hosts: vault.hosts.where((h) => h.isSsh).toList(), snippet: snippet),
+    builder: (context) {
+      final t = AppLocalizations.of(context);
+      return _HostChooser(
+        hosts: _runnable(vault),
+        targets: snippet.targets,
+        title: t.runOnHostsTitle(snippet.name),
+        action: t.runOnHostsButton,
+      );
+    },
   );
   if (hosts == null) return null;
   final latest = vault.entry<SnippetEntry>(snippet.id);
@@ -109,17 +139,26 @@ Future<List<HostEntry>?> chooseSnippetHosts(BuildContext context, Vault vault, S
 }
 
 class _HostChooser extends StatefulWidget {
-  const _HostChooser({required this.hosts, required this.snippet});
+  const _HostChooser({
+    required this.hosts,
+    required this.targets,
+    required this.title,
+    required this.action,
+    this.canBeNone = false,
+  });
 
   final List<HostEntry> hosts;
-  final SnippetEntry snippet;
+  final List<String> targets;
+  final String title;
+  final String Function(int count) action;
+  final bool canBeNone;
 
   @override
   State<_HostChooser> createState() => _HostChooserState();
 }
 
 class _HostChooserState extends State<_HostChooser> {
-  late final _chosen = widget.snippet.targets.toSet().intersection({for (final h in widget.hosts) h.id});
+  late final _chosen = widget.targets.toSet().intersection({for (final h in widget.hosts) h.id});
   var _query = '';
 
   Widget _group(String title, List<HostEntry> hosts, {required Key key, bool heading = true}) {
@@ -156,7 +195,7 @@ class _HostChooserState extends State<_HostChooser> {
       ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
     final named = groups.length > 1 || groups.any((g) => g.isNotEmpty);
     return AlertDialog(
-      title: Text(t.runOnHostsTitle(widget.snippet.name)),
+      title: Text(widget.title),
       content: SizedBox(
         width: 480,
         child: widget.hosts.isEmpty
@@ -220,13 +259,13 @@ class _HostChooserState extends State<_HostChooser> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
         FilledButton(
           key: const ValueKey('runOnChosen'),
-          onPressed: _chosen.isEmpty
+          onPressed: _chosen.isEmpty && !widget.canBeNone
               ? null
               : () => Navigator.pop(context, [
                   for (final h in widget.hosts)
                     if (_chosen.contains(h.id)) h,
                 ]),
-          child: Text(t.runOnHostsButton(_chosen.length)),
+          child: Text(widget.action(_chosen.length)),
         ),
       ],
     );

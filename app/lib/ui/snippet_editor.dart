@@ -8,7 +8,7 @@ import '../vault/vault.dart';
 import 'draft_editing.dart';
 import 'editor_panel.dart';
 import 'snippet_folders.dart';
-import 'snippet_run.dart' show snippetStyle;
+import 'snippet_run.dart' show editSnippetHosts, snippetHosts, snippetStyle;
 import 'suggestions.dart';
 
 Future<String?> showSnippetEditor(
@@ -121,6 +121,11 @@ class _SnippetEditorPageState extends State<SnippetEditorPage>
     (draftName.isEmpty ? _nameFocus : _commandFocus).requestFocus();
   }
 
+  Future<void> _chooseHosts() async {
+    final chosen = await editSnippetHosts(context, vault, _targets);
+    if (chosen != null && mounted) change(() => _targets = chosen);
+  }
+
   void _addVariable() {
     final text = _command.text;
     final at = _command.selection.isValid ? _command.selection : TextSelection.collapsed(offset: text.length);
@@ -188,7 +193,30 @@ class _SnippetEditorPageState extends State<SnippetEditorPage>
           ),
           const SizedBox(height: 14),
           _variables(t),
+          const SizedBox(height: 14),
+          _hosts(t),
         ],
+      ),
+    );
+  }
+
+  Widget _hosts(AppLocalizations t) {
+    final hosts = snippetHosts(vault, _targets);
+    return InkWell(
+      key: const ValueKey('snippetHosts'),
+      onTap: _chooseHosts,
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        isEmpty: hosts.isEmpty,
+        decoration: InputDecoration(
+          labelText: t.hostsTitle,
+          helperText: t.snippetHostsHelp,
+          helperMaxLines: 2,
+          suffixIcon: const Icon(Icons.unfold_more_rounded, size: 20),
+        ),
+        child: hosts.isEmpty
+            ? null
+            : Text(hosts.map((h) => h.name).join(', '), maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
     );
   }

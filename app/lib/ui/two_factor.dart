@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/secret_clipboard.dart';
 import '../sync/account_service.dart';
 import '../sync/sync_engine.dart';
 import '../sync/sync_server.dart';
@@ -412,7 +413,7 @@ class _EnrollDialogState extends State<_EnrollDialog> {
                   IconButton(
                     tooltip: t.copy,
                     icon: const Icon(Icons.copy_rounded, size: 18),
-                    onPressed: () => Clipboard.setData(ClipboardData(text: widget.setup.secret)),
+                    onPressed: () => copySecret(widget.setup.secret),
                   ),
                 ],
               ),

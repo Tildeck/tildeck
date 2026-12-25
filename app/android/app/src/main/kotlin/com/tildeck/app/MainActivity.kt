@@ -1,12 +1,15 @@
 package com.tildeck.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -69,6 +72,10 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     result.success(null)
                 }
+                "copySecret" -> {
+                    copySecret(call.arguments())
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -112,6 +119,12 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+    }
+
+    private fun copySecret(secret: String?) {
+        val clip = ClipData.newPlainText(null, secret)
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     override fun onNewIntent(intent: Intent) {
