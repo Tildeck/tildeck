@@ -24,9 +24,7 @@ class HostShortcuts(private val activity: Activity, messenger: BinaryMessenger) 
                     val shortcut = shortcut(call.argument("host")!!, call.argument("name")!!)
                     thread {
                         val asked = runCatching { ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null) }
-                        activity.runOnUiThread {
-                            asked.fold(result::success) { result.error("failed", it.message, null) }
-                        }
+                        asked.fold(result::success) { result.error("failed", it.message, null) }
                     }
                 }
                 "takeOpened" -> {
