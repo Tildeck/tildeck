@@ -167,6 +167,10 @@ class _FilePaneState extends State<FilePane> {
         widget.onSwitch!();
       case LogicalKeyboardKey.keyA when control && !keys.isShiftPressed:
         _selection.selectAll(entries);
+      case LogicalKeyboardKey.keyC when control && !keys.isShiftPressed && chosen.isNotEmpty:
+        _do.remember(widget.side, chosen);
+      case LogicalKeyboardKey.keyV when control && !keys.isShiftPressed && _browser.path != null && _do.copied != null:
+        _do.paste(widget.side);
       case LogicalKeyboardKey.keyF when control && !keys.isShiftPressed:
         _startFilter();
       case LogicalKeyboardKey.keyL when control && !keys.isShiftPressed:
@@ -503,7 +507,7 @@ class _FilePaneState extends State<FilePane> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _browser,
+    listenable: Listenable.merge([_browser, _do.center.copied]),
     builder: (context, _) {
       final t = AppLocalizations.of(context);
       final c = context.colors;
@@ -559,6 +563,13 @@ class _FilePaneState extends State<FilePane> {
                       ),
                       if (!_local) _upload(context),
                     ],
+                    if (_do.copied case final copied?)
+                      _button(
+                        'Paste',
+                        t.pasteFiles(copied.entries.length),
+                        Icons.content_paste_rounded,
+                        ready ? () => _do.paste(widget.side) : null,
+                      ),
                     _view(context),
                   ],
                 );
@@ -613,6 +624,65 @@ List<(SortBy, String)> sortLabels(AppLocalizations t) => [
   (SortBy.modified, t.sortByModified),
   (SortBy.kind, t.sortByKind),
 ];
+
+class PathBar extends StatelessWidget {
+  const PathBar({super.key, required this.side, required this.actions});
+
+  final FilesSide side;
+  final FileActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final browser = side.browser;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.page,
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 6),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('filesUp'),
+            tooltip: t.parentFolder,
+            onPressed: browser.atRoot ? null : browser.up,
+            icon: const Icon(Icons.arrow_upward_rounded),
+          ),
+          Expanded(
+            child: InkWell(
+              key: const ValueKey('filesGoTo'),
+              onTap: browser.path == null ? null : () => actions.goTo(browser),
+              borderRadius: BorderRadius.circular(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    side.title,
+                    textDirection: TextDirection.ltr,
+                    textAlign: startOf(context),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: c.muted, fontSize: 12),
+                  ),
+                  Text(
+                    browser.path ?? '',
+                    key: const ValueKey('filesPath'),
+                    textDirection: TextDirection.ltr,
+                    textAlign: startOf(context),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          PlacesMenu(side: side, actions: actions),
+        ],
+      ),
+    );
+  }
+}
 
 class PlacesMenu extends StatelessWidget {
   const PlacesMenu({super.key, required this.side, required this.actions});

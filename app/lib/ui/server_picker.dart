@@ -10,6 +10,8 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'file_dialogs.dart';
+import 'file_actions.dart';
+import 'file_pane.dart';
 import 'file_problem.dart';
 import 'file_texts.dart';
 import 'search_box.dart';
@@ -247,9 +249,10 @@ class _ServerPickerState extends State<_ServerPicker> {
 }
 
 class FolderChooser extends StatefulWidget {
-  const FolderChooser({super.key, required this.side});
+  const FolderChooser({super.key, required this.side, required this.actions});
 
   final FilesSide side;
+  final FileActions actions;
 
   @override
   State<FolderChooser> createState() => _FolderChooserState();
@@ -298,24 +301,7 @@ class _FolderChooserState extends State<FolderChooser> {
           body: SafeArea(
             child: Column(
               children: [
-                ListTile(
-                  leading: IconButton(
-                    key: const ValueKey('chooserUp'),
-                    tooltip: t.parentFolder,
-                    onPressed: _browser.atRoot ? null : _browser.up,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                  ),
-                  contentPadding: const EdgeInsetsDirectional.only(start: 4, end: 16),
-                  title: Text(
-                    _browser.path ?? '',
-                    textDirection: TextDirection.ltr,
-                    textAlign: startOf(context),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(widget.side.title, textDirection: TextDirection.ltr, textAlign: startOf(context)),
-                ),
-                Divider(height: 1, color: c.line),
+                PathBar(side: widget.side, actions: widget.actions),
                 if (_browser.path != null) BrowserProblemBar(browser: _browser),
                 if (_browser.loading) const LinearProgressIndicator(minHeight: 2),
                 Expanded(

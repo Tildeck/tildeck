@@ -6,10 +6,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/copied_files.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/file_actions.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/server_picker.dart';
 import 'package:tildeck/vault/models.dart';
@@ -636,6 +638,73 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(byKey('source-local'));
       await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
+    });
+
+    testWidgets('files copied on one server are pasted on another, for as long as their files are open', (
+      tester,
+    ) async {
+      final other = FakeServer({'/home/deploy/dump.sql': 'select', '/home/deploy/db/log.txt': 'log'});
+      final from = FakeServerBrowser(other);
+      await open(tester, size: deskSize);
+      expect(byKey('filesPaste'), findsNothing);
+      await tester.runAsync(from.start);
+      center.copied.value = CopiedFiles((browser: from, title: 'ops@db'), from.entries);
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPaste');
+      expect(server.textOf('/home/deploy/dump.sql'), 'select');
+      expect(server.textOf('/home/deploy/db/log.txt'), 'log');
+      expect(center.transfers.first.fromLabel, 'ops@db');
+
+      await click(tester, 'row-notes.txt');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(center.copied.value!.entries.single.name, 'notes.txt');
+      await tester.runAsync(() => browser.open('/home/deploy/db'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(server.namesIn('/home/deploy/db'), ['log.txt', 'notes.txt']);
+
+      center.copied.value = CopiedFiles((browser: from, title: 'ops@db'), from.entries);
+      await tester.pumpAndSettle();
+      from.dispose();
+      await tap(tester, 'filesPaste');
+      expect(byKey('filesPaste'), findsNothing);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('the folder to copy into can be typed or taken from the favourites', (tester) async {
+      final vault = await openVault(tester);
+      final other = FakeServer({'/srv/backups/old.sql': 'old', '/srv/deep/er/x': 'x'});
+      final target = FakeServerBrowser(other);
+      await tester.runAsync(
+        () => vault.put(const FavoriteFolderEntry(id: 'v1', server: 'my server', path: '/srv/deep/er')),
+      );
+      final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());
+      await open(tester, size: phoneSize, places: places);
+      final page = tester.state(find.byType(FilesPage));
+      final actions = FileActions(page, settings: settings, platform: platform, center: center, places: places);
+      final chosen = Navigator.of(page.context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => FolderChooser(side: (browser: target, title: 'my server'), actions: actions),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPlaces');
+      await tap(tester, 'place-favorite-/srv/deep/er');
+      expect(target.path, '/srv/deep/er');
+      await tap(tester, 'filesGoTo');
+      await tester.enterText(find.byType(TextField).last, '/srv/backups');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(target.path, '/srv/backups');
+      await tap(tester, 'chooseThisFolder');
+      expect(await chosen, '/srv/backups');
+      target.dispose();
     });
 
     testWidgets('a file opens in an editor in a terminal on the same server', (tester) async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../files/copied_files.dart';
 import '../files/files_platform.dart';
 import '../files/opened_copy.dart';
 import '../files/transfers.dart';
@@ -118,6 +119,24 @@ class FileActions {
     );
   }
 
+  void remember(FilesSide side, List<RemoteEntry> entries) {
+    if (entries.isEmpty) return;
+    center.copied.value = CopiedFiles(side, entries);
+    say(_t.filesCopied(entries.length));
+  }
+
+  CopiedFiles? get copied => switch (center.copied.value) {
+    final copied? when copied.stillOpen => copied,
+    _ => null,
+  };
+
+  void paste(FilesSide to) {
+    final from = copied;
+    if (from != null) return copy(from.from, from.entries, to);
+    center.copied.value = null;
+    say(_t.copiedFilesClosed);
+  }
+
   Future<void> uploadPaths(List<String> paths, FilesSide to, {String? folder}) async {
     final into = folder ?? to.browser.path;
     if (into == null || paths.isEmpty) return;
@@ -196,9 +215,11 @@ class FileActions {
     if (!_page.mounted) return to.browser.dispose();
     to.browser.view = settings.value.filesView;
     try {
-      final folder = await Navigator.of(
-        _page.context,
-      ).push<String>(MaterialPageRoute(builder: (_) => FolderChooser(side: to)));
+      final folder = await Navigator.of(_page.context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => FolderChooser(side: to, actions: this),
+        ),
+      );
       if (folder == null || entries.isEmpty) return;
       copy(from, entries, to, folder: folder);
       if (_mounted) say(t.copyingTo(to.title));
@@ -378,6 +399,7 @@ class FileActions {
           run: () async => platform.showLocal(one.path),
         ),
       null,
+      (id: 'copyFiles', label: t.copy, icon: Icons.copy_all_rounded, run: () => remember(side, entries)),
       if (other != null)
         (
           id: 'copyOver',

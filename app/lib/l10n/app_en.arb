@@ -2778,6 +2778,23 @@
       }
     }
   },
+  "filesCopied": "{count, plural, one{1 item copied. Paste it in another folder or on another server.} other{{count} items copied. Paste them in another folder or on another server.}}",
+  "@filesCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pasteFiles": "{count, plural, one{Paste 1 item here} other{Paste {count} items here}}",
+  "@pasteFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "copiedFilesClosed": "The files you copied are no longer open. Open their folder and copy them again.",
   "copyToServer": "Copy to another server",
   "copyToServerTitle": "Copy to which server?",
   "copyToServerNone": "No other saved SSH host to copy to.",

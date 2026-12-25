@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
+import 'copied_files.dart';
 import 'entry.dart';
 import 'file_store.dart';
 
@@ -276,6 +277,7 @@ class TransferCenter extends ChangeNotifier {
   static const _filesAtOnce = 8;
 
   final transfers = <Transfer>[];
+  final copied = ValueNotifier<CopiedFiles?>(null);
   int _running = 0;
   int _lastTold = 0;
 

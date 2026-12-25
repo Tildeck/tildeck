@@ -284,6 +284,8 @@ class FilesPageState extends State<FilesPage> {
         await _do.upload(_mainSide, folder: true);
       case 'new':
         await _do.newFolder(_main);
+      case 'paste':
+        _do.paste(_mainSide);
     }
   }
 
@@ -440,6 +442,8 @@ class FilesPageState extends State<FilesPage> {
             item('files', 'filesUploadFiles', Icons.upload_file_outlined, t.uploadFiles),
             item('folder', 'filesUploadFolder', Icons.drive_folder_upload_outlined, t.uploadFolder),
             item('new', 'filesNewFolder', Icons.create_new_folder_outlined, t.newFolder),
+            if (_do.copied case final copied?)
+              item('paste', 'filesPaste', Icons.content_paste_rounded, t.pasteFiles(copied.entries.length)),
           ],
         ),
         const SizedBox(width: 4),
@@ -473,7 +477,7 @@ class FilesPageState extends State<FilesPage> {
             body: SafeArea(
               child: Column(
                 children: [
-                  _PathBar(side: _mainSide, actions: _do),
+                  PathBar(side: _mainSide, actions: _do),
                   if (_main.path != null) BrowserProblemBar(browser: _main),
                   if (_main.loading) const LinearProgressIndicator(minHeight: 2),
                   DeletionBar(browser: _main),
@@ -595,65 +599,6 @@ class _SplitViewState extends State<_SplitView> {
           ],
         );
       },
-    );
-  }
-}
-
-class _PathBar extends StatelessWidget {
-  const _PathBar({required this.side, required this.actions});
-
-  final FilesSide side;
-  final FileActions actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final browser = side.browser;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.page,
-        border: Border(bottom: BorderSide(color: c.line)),
-      ),
-      padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 6),
-      child: Row(
-        children: [
-          IconButton(
-            key: const ValueKey('filesUp'),
-            tooltip: t.parentFolder,
-            onPressed: browser.atRoot ? null : browser.up,
-            icon: const Icon(Icons.arrow_upward_rounded),
-          ),
-          Expanded(
-            child: InkWell(
-              key: const ValueKey('filesGoTo'),
-              onTap: browser.path == null ? null : () => actions.goTo(browser),
-              borderRadius: BorderRadius.circular(8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    side.title,
-                    textDirection: TextDirection.ltr,
-                    textAlign: startOf(context),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: c.muted, fontSize: 12),
-                  ),
-                  Text(
-                    browser.path ?? '',
-                    key: const ValueKey('filesPath'),
-                    textDirection: TextDirection.ltr,
-                    textAlign: startOf(context),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          PlacesMenu(side: side, actions: actions),
-        ],
-      ),
     );
   }
 }
