@@ -239,8 +239,8 @@ void main() {
   testWidgets('a program that asks for the colours gets those of the theme', (tester) async {
     final shell = FakeShell();
     await showPanel(tester, shell);
-    final TerminalTheme(:background, :foreground, :cursor) = terminalThemes.first.theme;
-    String told(int code, Color color) {
+    final TerminalTheme(:background, :foreground, :cursor, :red, :brightWhite) = terminalThemes.first.theme;
+    String told(Object code, Color color) {
       String pair(int shift) => ((color.toARGB32() >> shift) & 0xff).toRadixString(16).padLeft(2, '0') * 2;
       return '\x1b]$code;rgb:${pair(16)}/${pair(8)}/${pair(0)}\x1b\\';
     }
@@ -257,9 +257,9 @@ void main() {
     await tester.pump();
     expect(shell.sent, told(10, foreground) + told(11, background) + told(12, cursor));
     shell.forget();
-    shell.print('\x1b]11;#ffffff\x07\x1b]4;1;?\x07');
+    shell.print('\x1b]4;1;?;15;?\x07\x1b]11;#102030\x07\x1b]11;?\x07');
     await tester.pump();
-    expect(shell.sent, isEmpty);
+    expect(shell.sent, told('4;1', red) + told('4;15', brightWhite) + told(11, const Color(0xff102030)));
   });
 
   group('search', () {

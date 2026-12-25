@@ -187,6 +187,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Each volume button can type any key, any text, or run an action such as Paste or Snippets, and so can shaking the phone, which does nothing until you choose.
 - Attach files and saved passwords are also in the terminal's menu, and with a hardware keyboard on Android in the menu of a long press.
 - Two more terminal fonts in the app, Meslo LG S and Cascadia Code, and on Windows any other installed font by its name. The font can also be changed from the look of an open session.
+- Programs that ask for it can tell keys such as Shift+Enter, Ctrl+Enter, and Ctrl+Shift+letters apart (the kitty keyboard protocol and modifyOtherKeys), as Claude Code, Neovim, fish, and tmux do.
+- Programs in the terminal can draw a whole frame at once without flicker, reverse the screen, change its colours, and draw double, curly, dotted, and dashed underlines in their own colour. A tab gets its earlier title back when a program such as vim ends.
 
 ### Changed
 
@@ -357,6 +359,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
 - With line wrapping turned off by a program (`tput rmam`), long lines are cut at the edge of the terminal instead of going on in the next row.
 - The prompt stays under the text when the terminal gets wider, such as when a phone is turned or a panel closes.
+- Bright white text in the terminal has the bright white of the colour scheme, not its white.
 
 ### Security
 

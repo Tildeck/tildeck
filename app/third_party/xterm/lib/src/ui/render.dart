@@ -448,6 +448,11 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   void _paint(PaintingContext context, Offset offset) {
     final canvas = context.canvas;
 
+    _painter.programColors = _terminal.colors;
+    _painter.underlineColors = _terminal.underlineColors;
+    _painter.reversed = _terminal.reverseDisplayMode;
+    _painter.paintScreenBackground(canvas, offset & size);
+
     final lines = _terminal.buffer.lines;
     final charHeight = _painter.cellSize.height;
 

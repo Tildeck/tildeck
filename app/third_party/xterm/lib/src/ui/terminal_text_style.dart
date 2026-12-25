@@ -57,6 +57,8 @@ class TerminalStyle {
     bool bold = false,
     bool italic = false,
     bool underline = false,
+    TextDecorationStyle? underlineStyle,
+    Color? underlineColor,
     bool strikethrough = false,
   }) {
     return TextStyle(
@@ -72,6 +74,10 @@ class TerminalStyle {
         if (underline) TextDecoration.underline,
         if (strikethrough) TextDecoration.lineThrough,
       ]),
+      decorationStyle: underlineStyle,
+      decorationColor: underlineColor,
+      decorationThickness:
+          underlineStyle == TextDecorationStyle.wavy ? 1.8 : null,
     );
   }
 

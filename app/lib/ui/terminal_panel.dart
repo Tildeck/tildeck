@@ -13,7 +13,6 @@ import '../settings/shortcuts.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
-import '../terminal/color_report.dart';
 import '../terminal/key_bar_layout.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -225,8 +224,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _programSequence(String code, List<String> arguments) {
-    final asksForColor = const {'10', '11', '12'}.contains(code) && arguments.firstOrNull == '?';
-    if (asksForColor) return _tellColors(int.parse(code), arguments.length);
+    if (arguments.lastOrNull == '?' && code != '52') return _tellColor(code, arguments);
     if (code != '52' || !widget.options.programClipboard || arguments.length < 2) return;
     final encoded = arguments[1];
     if (encoded.isEmpty || encoded == '?' || encoded.length > _maxProgramCopy * 4 ~/ 3 + 4) return;
@@ -241,11 +239,19 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     _tellCopied();
   }
 
-  void _tellColors(int first, int count) {
-    final colors = {10: widget.theme.foreground, 11: widget.theme.background, 12: widget.theme.cursor};
-    for (var code = first; code < first + count; code++) {
-      if (colors[code] case final color?) session.terminal.onOutput?.call(colorReport(code, color));
-    }
+  void _tellColor(String code, List<String> arguments) {
+    final theme = widget.theme;
+    final color = switch ((code, int.tryParse(arguments.first))) {
+      ('10', _) => theme.foreground,
+      ('11', _) => theme.background,
+      ('12', _) => theme.cursor,
+      ('4', final index?) => PaletteBuilder(theme).paletteColor(index),
+      _ => null,
+    };
+    if (color == null) return;
+    final asked = [code, ...arguments.take(arguments.length - 1)].join(';');
+    final spec = programColorSpec(color.toARGB32() & 0xffffff);
+    session.terminal.onOutput?.call('\x1b]$asked;$spec\x1b\\');
   }
 
   void _selectionChanged() {

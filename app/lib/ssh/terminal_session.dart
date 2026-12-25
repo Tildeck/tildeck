@@ -370,8 +370,9 @@ class TerminalSession extends ChangeNotifier {
         }
         link.write(_keyboard.receiving ? _keyboardBytes(input) : _charset.encode(input));
         if (!_keyboard.typing) return;
+        final key = input == data ? _keyboard.pressed : null;
         for (final other in alsoTypedIn) {
-          other._receive(input);
+          other._receive(key?.call(other.terminal) ?? input);
         }
       };
       terminal.onResize = (width, height, pixelWidth, pixelHeight) {
@@ -905,9 +906,25 @@ class _KeyboardTerminal extends Terminal {
     }
   }
 
+  String? Function(Terminal terminal)? pressed;
+
   @override
-  bool keyInput(TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) =>
-      _typed(() => super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl));
+  bool keyInput(
+    TerminalKey key, {
+    bool shift = false,
+    bool alt = false,
+    bool ctrl = false,
+    TerminalKeyAction action = TerminalKeyAction.press,
+  }) {
+    bool send() => super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    if (action == TerminalKeyAction.release) return send();
+    pressed = (terminal) => terminal.keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    try {
+      return _typed(send);
+    } finally {
+      pressed = null;
+    }
+  }
 
   @override
   bool charInput(int charCode, {bool alt = false, bool ctrl = false}) =>

@@ -1,5 +1,6 @@
 import 'dart:math' show max, min;
 
+import 'package:xterm/src/core/cell.dart';
 import 'package:xterm/src/core/color.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
 import 'package:xterm/src/core/escape/handler.dart';
@@ -209,6 +210,13 @@ class EscapeParser {
       (_, null) when _takesPrefix(_csi.finalByte) => _csiHandlers[_csi.finalByte],
       (null, Ascii.space) when _csi.finalByte == Ascii.q =>
         _csiHandleCursorShape,
+      (null || Ascii.questionMark, Ascii.dollarSign)
+          when _csi.finalByte == Ascii.p =>
+        _csiHandleModeQuery,
+      (_, null) when _csi.finalByte == Ascii.u => _csiHandleKeyboardFlags,
+      (Ascii.greaterThan || Ascii.questionMark, null)
+          when _csi.finalByte == Ascii.m =>
+        _csiHandleKeyModifiers,
       _ => null,
     };
 
@@ -316,10 +324,11 @@ class EscapeParser {
   }
 
   late final _csiHandlers = FastLookupTable<_CsiHandler>({
-    // 'a'.codeUnitAt(0): _csiHandleCursorHorizontalRelative,
+    'a'.codeUnitAt(0): _csiHandleCursorForward,
     'b'.codeUnitAt(0): _csiHandleRepeatPreviousCharacter,
     'c'.codeUnitAt(0): _csiHandleSendDeviceAttributes,
     'd'.codeUnitAt(0): _csiHandleLinePositionAbsolute,
+    'e'.codeUnitAt(0): _csiHandleCursorDown,
     'f'.codeUnitAt(0): _csiHandleCursorPosition,
     'g'.codeUnitAt(0): _csiHandelClearTabStop,
     'h'.codeUnitAt(0): _csiHandleMode,
@@ -338,6 +347,7 @@ class EscapeParser {
     'F'.codeUnitAt(0): _csiHandleCursorPrecedingLine,
     'G'.codeUnitAt(0): _csiHandleCursorHorizontalAbsolute,
     'H'.codeUnitAt(0): _csiHandleCursorPosition,
+    'I'.codeUnitAt(0): _csiHandleForwardTab,
     'J'.codeUnitAt(0): _csiHandleEraseDisplay,
     'K'.codeUnitAt(0): _csiHandleEraseLine,
     'L'.codeUnitAt(0): _csiHandleInsertLines,
@@ -346,19 +356,51 @@ class EscapeParser {
     'S'.codeUnitAt(0): _csiHandleScrollUp,
     'T'.codeUnitAt(0): _csiHandleScrollDown,
     'X'.codeUnitAt(0): _csiHandleEraseCharacters,
+    'Z'.codeUnitAt(0): _csiHandleBackwardTab,
     '@'.codeUnitAt(0): _csiHandleInsertBlankCharacters,
   });
 
-  /// `ESC [ Ps a` Cursor Horizontal Position Relative (HPR)
+  /// `ESC [ Ps I` Cursor Forward Tabulation (CHT)
+  void _csiHandleForwardTab() {
+    handler.moveByTabs(max(_csi.params.firstOrNull ?? 1, 1));
+  }
+
+  /// `ESC [ Ps Z` Cursor Backward Tabulation (CBT)
+  void _csiHandleBackwardTab() {
+    handler.moveByTabs(-max(_csi.params.firstOrNull ?? 1, 1));
+  }
+
+  /// `ESC [ ? Ps $ p` and `ESC [ Ps $ p` Request Mode (DECRQM)
+  void _csiHandleModeQuery() {
+    final mode = _csi.params.firstOrNull;
+    if (mode != null) {
+      handler.sendModeState(mode, isDec: _csi.prefix != null);
+    }
+  }
+
+  /// The kitty keyboard protocol
   ///
-  /// https://terminalguide.namepad.de/seq/csi_sa/
-  // void _csiHandleCursorHorizontalRelative() {
-  //   if (_csi.params.isEmpty) {
-  //     handler.cursorHorizontal(1);
-  //   } else {
-  //     handler.cursorHorizontal(_csi.params[0]);
-  //   }
-  // }
+  /// https://sw.kovidgoyal.net/kitty/keyboard-protocol/
+  void _csiHandleKeyboardFlags() {
+    final first = _csi.params.firstOrNull ?? 0;
+    switch (_csi.prefix) {
+      case Ascii.questionMark:
+        handler.sendKeyboardFlags();
+      case Ascii.greaterThan:
+        handler.pushKeyboardFlags(first);
+      case Ascii.lessThan:
+        handler.popKeyboardFlags(max(first, 1));
+      case Ascii.equal:
+        handler.setKeyboardFlags(first, _csi.params.elementAtOrNull(1) ?? 1);
+    }
+  }
+
+  /// `ESC [ > 4 ; Pv m` and `ESC [ ? 4 m`, xterm's modifyOtherKeys
+  void _csiHandleKeyModifiers() {
+    if (_csi.params.firstOrNull != 4) return;
+    if (_csi.prefix == Ascii.questionMark) return handler.sendModifyOtherKeys();
+    handler.setModifyOtherKeys(_csi.params.elementAtOrNull(1) ?? 0);
+  }
 
   /// `ESC [ Ps b` Repeat Previous Character (REP)
   ///
@@ -513,7 +555,7 @@ class EscapeParser {
           continue;
 
         case 21:
-          handler.unsetCursorBold();
+          handler.setCursorUnderline(UnderlineStyle.double);
           continue;
         case 22:
           handler.unsetCursorBold();
@@ -604,6 +646,9 @@ class EscapeParser {
         case 49:
           handler.resetBackground();
           continue;
+        case 59:
+          handler.resetUnderlineColor();
+          continue;
 
         case 90:
           handler.setForegroundColor16(NamedColor.brightBlack);
@@ -665,9 +710,12 @@ class EscapeParser {
   void _setDetailedStyle(List<int> detail) {
     switch (detail.first) {
       case 4:
-        detail[1] == 0
-            ? handler.unsetCursorUnderline()
-            : handler.setCursorUnderline();
+        final style = detail[1];
+        if (style == 0) return handler.unsetCursorUnderline();
+        handler.setCursorUnderline(
+          UnderlineStyle.values.elementAtOrNull(style - 1) ??
+              UnderlineStyle.single,
+        );
       case 38 || 48 || 58:
         final hasColorSpace = detail[1] == 2 && detail.length > 5;
         _setExtendedColor([
@@ -690,6 +738,10 @@ class EscapeParser {
         handler.setForegroundColor256(index);
       case [48, 5, final index, ...]:
         handler.setBackgroundColor256(index);
+      case [58, 2, final r, final g, final b, ...]:
+        handler.setUnderlineColor((r << 16) | (g << 8) | b | CellColor.rgb);
+      case [58, 5, final index, ...]:
+        handler.setUnderlineColor(index | CellColor.palette);
       default:
         handler.unsupportedStyle(color.first);
     }
@@ -767,9 +819,12 @@ class EscapeParser {
       // Disabled as these can a security risk.
       case 20: // Get Icon Title
       case 21: // Get Terminal Title
-      // Not implemented.
+        return;
       case 22: // Push Terminal Title
+        if (_csi.params.elementAtOrNull(1) != 1) handler.pushTitle();
+        return;
       case 23: // Pop Terminal Title
+        if (_csi.params.elementAtOrNull(1) != 1) handler.popTitle();
         return;
       // Unknown CSI.
       default:
@@ -1107,6 +1162,8 @@ class EscapeParser {
         return;
       case 2004:
         return handler.setBracketedPasteMode(enabled);
+      case 2026:
+        return handler.setSynchronizedOutput(enabled);
       default:
         return handler.setUnknownDecMode(mode, enabled);
     }

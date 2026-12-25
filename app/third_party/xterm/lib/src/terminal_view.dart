@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/src/core/buffer/cell_offset.dart';
 
+import 'package:xterm/src/core/input/enhanced_keys.dart';
 import 'package:xterm/src/core/input/keys.dart';
 import 'package:xterm/src/terminal.dart';
 import 'package:xterm/src/ui/controller.dart';
@@ -423,6 +424,8 @@ class TerminalViewState extends State<TerminalView> {
     setState(() => _composingText = text);
   }
 
+  final _pressedKeys = <PhysicalKeyboardKey>{};
+
   KeyEventResult _handleKeyEvent(FocusNode focusNode, KeyEvent event) {
     final resultOverride = widget.onKeyEvent?.call(focusNode, event);
     if (resultOverride != null && resultOverride != KeyEventResult.ignored) {
@@ -439,7 +442,8 @@ class TerminalViewState extends State<TerminalView> {
       return shortcutResult;
     }
 
-    if (event is KeyUpEvent) {
+    final released = event is KeyUpEvent;
+    if (released && !_pressedKeys.remove(event.physicalKey)) {
       return KeyEventResult.ignored;
     }
 
@@ -451,12 +455,21 @@ class TerminalViewState extends State<TerminalView> {
 
     if (_isAltGrCharacter(event)) return KeyEventResult.ignored;
 
+    if (!released) _pressedKeys.add(event.physicalKey);
+
     final handled = widget.terminal.keyInput(
       key,
       ctrl: HardwareKeyboard.instance.isControlPressed,
       alt: HardwareKeyboard.instance.isAltPressed,
       shift: HardwareKeyboard.instance.isShiftPressed,
+      action: switch (event) {
+        KeyUpEvent() => TerminalKeyAction.release,
+        KeyRepeatEvent() => TerminalKeyAction.repeat,
+        _ => TerminalKeyAction.press,
+      },
     );
+
+    if (released) return KeyEventResult.ignored;
 
     if (handled) {
       _scrollToBottom();
@@ -472,14 +485,20 @@ class TerminalViewState extends State<TerminalView> {
   bool _isAltGrCharacter(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     final character = event.character;
-    return defaultTargetPlatform == TargetPlatform.android &&
-        keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight) &&
-        !keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altLeft) &&
-        !keyboard.isControlPressed &&
-        character != null &&
-        character.runes.length == 1 &&
-        character.runes.first > 0x20 &&
-        character.toLowerCase() != event.logicalKey.keyLabel.toLowerCase();
+    if (character == null ||
+        character.runes.length != 1 ||
+        character.runes.first <= 0x20 ||
+        !keyboard.isLogicalKeyPressed(LogicalKeyboardKey.altRight)) {
+      return false;
+    }
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => !keyboard
+              .isLogicalKeyPressed(LogicalKeyboardKey.altLeft) &&
+          !keyboard.isControlPressed &&
+          character.toLowerCase() != event.logicalKey.keyLabel.toLowerCase(),
+      TargetPlatform.windows => keyboard.isControlPressed,
+      _ => false,
+    };
   }
 
   bool _isMetaCharacter(KeyEvent event) {

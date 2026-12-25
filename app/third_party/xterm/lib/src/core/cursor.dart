@@ -9,6 +9,13 @@ class CursorStyle {
 
   int link = 0;
 
+  int underlineColor = 0;
+
+  int get cellAttributes =>
+      attrs |
+      (isUnderline ? underlineColor << CellAttr.underlineColorShift : 0) |
+      (link << CellAttr.linkShift);
+
   CursorStyle({this.foreground = 0, this.background = 0, this.attrs = 0});
 
   static final empty = CursorStyle();
@@ -25,8 +32,9 @@ class CursorStyle {
     attrs |= CellAttr.italic;
   }
 
-  void setUnderline() {
-    attrs |= CellAttr.underline;
+  void setUnderline([UnderlineStyle style = UnderlineStyle.single]) {
+    unsetUnderline();
+    attrs |= CellAttr.underline | (style.index << CellAttr.underlineStyleShift);
   }
 
   void setBlink() {
@@ -58,7 +66,7 @@ class CursorStyle {
   }
 
   void unsetUnderline() {
-    attrs &= ~CellAttr.underline;
+    attrs &= ~(CellAttr.underline | CellAttr.underlineStyleMask);
   }
 
   void unsetBlink() {
@@ -127,6 +135,7 @@ class CursorStyle {
     foreground = 0;
     background = 0;
     attrs = 0;
+    underlineColor = 0;
   }
 }
 

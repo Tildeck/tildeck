@@ -405,6 +405,7 @@ void main() {
     int background(Terminal terminal, int x) => terminal.buffer.lines[0].getBackground(x);
     int rgb(int color) => color | CellColor.rgb;
     int palette(int index) => index | CellColor.palette;
+    const firstUnderlineColor = 1 << CellAttr.underlineColorShift;
 
     test('normal weight ends both bold and faint', () {
       final terminal = Terminal()..write('\x1b[1;2ma\x1b[22mb');
@@ -421,13 +422,13 @@ void main() {
 
     test('colons group the numbers of one style', () {
       for (final (sequence, expectedForeground, expectedBackground, expectedAttributes) in [
-        ('4:3', 0, 0, CellAttr.underline),
+        ('4:1', 0, 0, CellAttr.underline),
         ('4;4:0', 0, 0, 0),
         ('38:2::10:20:30', rgb(0x0a141e), 0, 0),
         ('38:2:10:20:30', rgb(0x0a141e), 0, 0),
         ('48:2:1:10:20:30;1', 0, rgb(0x0a141e), CellAttr.bold),
         ('38:5:208;48:5:17', palette(208), palette(17), 0),
-        ('4:3;58:2::1:2:3;3', 0, 0, CellAttr.underline | CellAttr.italic),
+        ('4;3;58:2::1:2:3', 0, 0, CellAttr.underline | CellAttr.italic | firstUnderlineColor),
         ('58:5:1', 0, 0, 0),
       ]) {
         final terminal = Terminal()..write('\x1b[${sequence}mx');
@@ -457,6 +458,45 @@ void main() {
           reason: sequence,
         );
       }
+    });
+
+    test('underlines have styles and colours of their own', () {
+      final terminal = Terminal()
+        ..write(
+          '\x1b[4:3;58:2::255:0:0ma\x1b[4:2;58;5;33mb\x1b[21mc\x1b[4:5;59md\x1b[24;58:5:33me\x1b[4:9mf\x1b[0;4mg',
+        );
+      (UnderlineStyle, int)? underline(int x) {
+        final flags = attributes(terminal, x);
+        if (flags & CellAttr.underline == 0) return null;
+        return (
+          UnderlineStyle.values[(flags & CellAttr.underlineStyleMask) >> CellAttr.underlineStyleShift],
+          terminal.underlineColors[(flags & CellAttr.underlineColorMask) >> CellAttr.underlineColorShift],
+        );
+      }
+
+      expect(
+        [for (var x = 0; x < 7; x++) underline(x)],
+        [
+          (UnderlineStyle.curly, rgb(0xff0000)),
+          (UnderlineStyle.double, palette(33)),
+          (UnderlineStyle.double, palette(33)),
+          (UnderlineStyle.dashed, 0),
+          null,
+          (UnderlineStyle.single, palette(33)),
+          (UnderlineStyle.single, 0),
+        ],
+      );
+      expect(attributes(terminal, 4), 0);
+    });
+
+    test('more underline colours than a cell can name fall back to the colour of the text', () {
+      final terminal = Terminal();
+      for (var i = 0; i < 40; i++) {
+        terminal.write('\x1b[4;58;5;${i}mx');
+      }
+      int colorOf(int x) => attributes(terminal, x) >> CellAttr.underlineColorShift;
+      expect((colorOf(30), colorOf(31), colorOf(39)), (31, 0, 0));
+      expect(terminal.linkAt(const CellOffset(39, 0)), isNull);
     });
 
     test('an empty first number is a reset', () {
@@ -553,6 +593,253 @@ void main() {
       expect(render(tester), paints..rect(style: PaintingStyle.stroke));
       await tester.pump(const Duration(milliseconds: 700));
       expect(render(tester), paints..rect(style: PaintingStyle.stroke));
+    });
+  });
+
+  group('keys that look alike', () {
+    void press(Terminal terminal, TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) =>
+        terminal.keyInput(key, shift: shift, alt: alt, ctrl: ctrl);
+
+    test('keep their usual form until a program asks, and again after it ends', () {
+      final (terminal, sent) = recorded();
+      press(terminal, TerminalKey.enter, shift: true);
+      terminal.write('\x1b[>1u\x1b[?u');
+      press(terminal, TerminalKey.enter, shift: true);
+      terminal.write('\x1b[<u\x1b[?u');
+      press(terminal, TerminalKey.enter, shift: true);
+      expect(sent, ['\r', '\x1b[?1u', '\x1b[13;2u', '\x1b[?0u', '\r']);
+    });
+
+    test('are told apart in the kitty protocol, and text stays text', () {
+      final (terminal, sent) = recorded();
+      terminal.write('\x1b[?1h\x1b[=5;1u');
+      for (final (key, shift, alt, ctrl, expected) in [
+        (TerminalKey.escape, false, false, false, '\x1b[27u'),
+        (TerminalKey.enter, false, false, false, '\r'),
+        (TerminalKey.enter, false, false, true, '\x1b[13;5u'),
+        (TerminalKey.tab, false, false, false, '\t'),
+        (TerminalKey.tab, true, false, false, '\x1b[9;2u'),
+        (TerminalKey.backspace, false, false, false, '\x7f'),
+        (TerminalKey.backspace, false, true, false, '\x1b[127;3u'),
+        (TerminalKey.keyC, false, false, true, '\x1b[99;5u'),
+        (TerminalKey.keyC, true, false, true, '\x1b[99;6u'),
+        (TerminalKey.keyB, false, true, false, '\x1b[98;3u'),
+        (TerminalKey.space, false, false, true, '\x1b[32;5u'),
+        (TerminalKey.arrowUp, false, false, false, '\x1b[A'),
+        (TerminalKey.arrowUp, false, false, true, '\x1b[1;5A'),
+        (TerminalKey.f1, false, false, false, '\x1b[P'),
+        (TerminalKey.f3, true, false, false, '\x1b[13;2~'),
+        (TerminalKey.pageDown, false, false, false, '\x1b[6~'),
+        (TerminalKey.keyC, false, false, false, null),
+        (TerminalKey.keyC, true, false, false, null),
+        (TerminalKey.numpad1, false, false, false, null),
+      ]) {
+        sent.clear();
+        press(terminal, key, shift: shift, alt: alt, ctrl: ctrl);
+        expect(sent, [?expected], reason: '$key $shift $alt $ctrl');
+      }
+    });
+
+    test('each screen has the flags of its own programs', () {
+      final (terminal, sent) = recorded();
+      terminal
+        ..write('\x1b[>1u\x1b[>3u\x1b[?u')
+        ..write('\x1b[?1049h\x1b[?u\x1b[>3u\x1b[?u')
+        ..write('\x1b[?1049l\x1b[?u\x1b[<9u\x1b[?u')
+        ..write('\x1b[?1049h\x1b[?u');
+      expect(sent, ['\x1b[?3u', '\x1b[?0u', '\x1b[?3u', '\x1b[?3u', '\x1b[?0u', '\x1b[?0u']);
+      terminal.write('\x1b[=1u\x1b[=2;2u\x1b[?u\x1b[=1;3u\x1b[?u');
+      expect(sent.sublist(6), ['\x1b[?3u', '\x1b[?2u']);
+    });
+
+    testWidgets('a program that asks hears repeats and releases', (tester) async {
+      final (terminal, sent) = recorded();
+      await pumpView(tester, terminal);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      expect(sent, ['\x1b[A']);
+      sent.clear();
+      terminal.write('\x1b[>3u');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(sent, ['\x1b[A', '\x1b[1;1:2A', '\x1b[1;1:3A', '\x1b[97;1:3u', '\r']);
+    });
+
+    testWidgets(
+      'AltGr types its character on Windows, also for a program that asked for all keys',
+      (tester) async {
+        final (terminal, sent) = recorded();
+        terminal.write('\x1b[>1u');
+        await pumpView(tester, terminal);
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altRight);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyQ, character: '@');
+        expect(sent, isEmpty, reason: 'the text of the keyboard follows by itself');
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyQ);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyQ, character: '');
+        expect(sent, ['\x1b[113;7u']);
+        for (final key in [LogicalKeyboardKey.keyQ, LogicalKeyboardKey.altRight, LogicalKeyboardKey.controlLeft]) {
+          await tester.sendKeyUpEvent(key);
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    test('with modifyOtherKeys only keys without a form of their own change', () {
+      final (terminal, sent) = recorded();
+      terminal.write('\x1b[>4;2m\x1b[?4m');
+      press(terminal, TerminalKey.enter, shift: true);
+      press(terminal, TerminalKey.enter);
+      press(terminal, TerminalKey.tab, ctrl: true);
+      press(terminal, TerminalKey.tab, shift: true);
+      press(terminal, TerminalKey.keyA, shift: true, ctrl: true);
+      press(terminal, TerminalKey.keyA, ctrl: true);
+      press(terminal, TerminalKey.keyA, alt: true);
+      press(terminal, TerminalKey.period, ctrl: true);
+      press(terminal, TerminalKey.arrowUp, ctrl: true);
+      terminal.write('\x1b[>4m');
+      press(terminal, TerminalKey.enter, shift: true);
+      expect(sent, [
+        '\x1b[>4;2m',
+        '\x1b[27;2;13~',
+        '\r',
+        '\x1b[27;5;9~',
+        '\x1b[Z',
+        '\x1b[27;6;65~',
+        '\x01',
+        '\x1ba',
+        '\x1b[27;5;46~',
+        '\x1b[1;5A',
+        '\r',
+      ]);
+    });
+
+    test('nothing of it stays after a dropped connection', () {
+      final (terminal, sent) = recorded();
+      terminal.write('\x1b[>1u\x1b[>3u\x1b[>4;2m\x1b[?1049h\x1b[>1u$terminalModesReset');
+      press(terminal, TerminalKey.enter, shift: true);
+      expect(sent, ['\r']);
+    });
+  });
+
+  group('synchronized output', () {
+    testWidgets('is shown when it is complete, or after a moment', (tester) async {
+      final terminal = Terminal();
+      var updates = 0;
+      terminal.addListener(() => updates++);
+      terminal.write('\x1b[?2026hhalf');
+      terminal.write(' a frame');
+      expect(updates, 0);
+      terminal.write('\x1b[?2026l');
+      expect(updates, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(updates, 1);
+
+      terminal.write('\x1b[?2026hand no end');
+      await tester.pump(const Duration(milliseconds: 149));
+      expect(updates, 1);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(updates, 2);
+    });
+
+    testWidgets('frames without a pause are shown too', (tester) async {
+      final terminal = Terminal();
+      var updates = 0;
+      terminal.addListener(() => updates++);
+      terminal.write('\x1b[?2026h');
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        terminal.write('x\x1b[?2026l\x1b[?2026hy');
+      }
+      expect(updates, 3);
+      terminal.write('\x1b[?2026l');
+    });
+  });
+
+  group('screens of programs', () {
+    test('typed text moves the rest of the line in insert mode', () {
+      final terminal = Terminal()
+        ..write('ac\r\x1b[C\x1b[4hb\u6f22\x1b[4l')
+        ..write('C');
+      expect(shown(terminal, 0, 0), 'ab\u6f22C');
+    });
+
+    test('the cursor moves by tabs, columns, and rows', () {
+      final terminal = Terminal();
+      (int, int) after(String sequence) {
+        terminal.write('\x1b[5;11H\x1b[$sequence');
+        return (terminal.buffer.cursorX, terminal.buffer.cursorY);
+      }
+
+      expect(after('I'), (16, 4));
+      expect(after('2I'), (24, 4));
+      expect(after('60000I'), (79, 4));
+      expect(after('Z'), (8, 4));
+      expect(after('2Z'), (0, 4));
+      expect(after('5a'), (15, 4));
+      expect(after('3e'), (10, 7));
+    });
+
+    test('a program gives back the title it found', () {
+      final titles = <String>[];
+      Terminal(onTitleChange: titles.add)
+        ..write('\x1b[22;0t\x1b]0;vim\x07\x1b[22;2t\x1b]2;help\x07\x1b[22;1t')
+        ..write('\x1b[23;1t\x1b[23;2t\x1b[23t\x1b[23t');
+      expect(titles, ['vim', 'help', 'vim', '']);
+    });
+
+    test('a program that asks for a mode is told its state', () {
+      final (terminal, sent) = recorded();
+      terminal.write('\x1b[?2026\$p\x1b[?7\$p\x1b[?1049h\x1b[?1049\$p\x1b[?2027\$p\x1b[4h\x1b[4\$p\x1b[20\$p');
+      expect(sent, [
+        '\x1b[?2026;2\$y',
+        '\x1b[?7;1\$y',
+        '\x1b[?1049;1\$y',
+        '\x1b[?2027;0\$y',
+        '\x1b[4;1\$y',
+        '\x1b[20;2\$y',
+      ]);
+    });
+
+    test('a program changes colours, asks for them, and gives them back', () {
+      final (terminal, sent) = recorded();
+      final asked = <String>[];
+      terminal
+        ..onPrivateOSC = ((code, arguments) => asked.add([code, ...arguments].join(';')))
+        ..write('\x1b]4;1;rgb:ff/80/00;300;#fff;2;#0f0;3;tomato\x07')
+        ..write('\x1b]11;#102030\x1b\\\x1b]10;?;?\x1b\\\x1b]4;1;?;7;?\x07');
+      expect(terminal.colors, {1: 0xff8000, 2: 0x00ff00, programBackground: 0x102030});
+      expect(sent, ['\x1b]11;rgb:1010/2020/3030\x1b\\', '\x1b]4;1;rgb:ffff/8080/0000\x1b\\']);
+      expect(asked, ['10;?', '4;7;?']);
+      terminal.write('\x1b]104;1\x07');
+      expect(terminal.colors, {2: 0x00ff00, programBackground: 0x102030});
+      terminal.write('\x1b]104\x07');
+      expect(terminal.colors, {programBackground: 0x102030});
+      terminal.write('\x1b]111\x07');
+      expect(terminal.colors, isEmpty);
+    });
+
+    testWidgets('reversed, or with a colour of the program, the screen is filled with it', (tester) async {
+      final terminal = Terminal();
+      await pumpView(tester, terminal);
+      final theme = tester.widget<TerminalView>(find.byType(TerminalView)).theme;
+      Future<void> behindText(Color? color) async {
+        await tester.pump();
+        final filled = paints..rect(rect: Offset.zero & render(tester).size, color: color);
+        expect(render(tester), color == null ? isNot(paints..rect(rect: Offset.zero & render(tester).size)) : filled);
+      }
+
+      await behindText(null);
+      terminal.write('\x1b[?5h');
+      await behindText(theme.foreground);
+      terminal.write('\x1b[?5l\x1b]11;#102030\x07');
+      await behindText(const Color(0xff102030));
+      terminal.write(terminalModesReset);
+      await behindText(null);
     });
   });
 

@@ -122,6 +122,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  testWidgets('a key reaches each session in the form that its own program asked for', (tester) async {
+    final (here, other) = await typedTogether(tester);
+    here.print('\x1b[>3u\x1b[?1h');
+    await tester.pump();
+    here.forget();
+    other.forget();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect((here.sent, other.sent), ('\x1b[99;5u\x1b[99;5:3u', '\x03'));
+  });
+
   testWidgets('an accepted suggestion runs the same command in every session', (tester) async {
     final (here, other) = await typedTogether(tester);
     here.session.history = ['rm -rf /srv/app/cache'];

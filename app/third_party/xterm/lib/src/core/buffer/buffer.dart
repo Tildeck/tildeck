@@ -130,6 +130,9 @@ class Buffer {
     }
 
     final line = currentLine;
+    if (terminal.insertMode && cellWidth > 0) {
+      line.insertCells(_cursorX, cellWidth, terminal.cursor);
+    }
     line.setCell(_cursorX, codePoint, cellWidth, terminal.cursor);
 
     if (_cursorX < viewWidth) {
