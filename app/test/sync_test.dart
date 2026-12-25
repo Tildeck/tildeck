@@ -8,6 +8,7 @@ import 'package:tildeck/sync/recovery_key.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/vault/backup.dart';
+import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -148,6 +149,27 @@ void main() {
     expect(server.records.length, 1);
     expect(a.vault.hosts.single.name, 'Mine');
     expect(a.vault.dirtyRecords, isEmpty);
+  });
+
+  test('folding a group on a device that was offline takes back no setting of another device', () async {
+    final a = await firstDevice();
+    await a.vault.putAll([host('web', 'Web').copyWith(group: 'Office'), const PreferencesEntry(autoLockMinutes: 60)]);
+    await a.sync();
+    final b = await secondDevice(a);
+    await b.sync();
+    a.clock.tick();
+    await a.vault.put(a.vault.preferences.copyWith(autoLockMinutes: 5));
+    await a.sync();
+    b.clock.tick(const Duration(hours: 1));
+    await foldGroup(b.vault, 'Office', folded: true);
+    await b.sync();
+    await a.sync();
+    expect(
+      [
+        for (final device in [a, b]) device.vault.preferences.autoLockMinutes,
+      ],
+      [5, 5],
+    );
   });
 
   group('a restore of an older copy keeps the newer one of another device', () {

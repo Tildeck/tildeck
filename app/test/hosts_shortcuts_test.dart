@@ -38,7 +38,7 @@ void main() {
 
     await tester.tapKey('folderToggle-Office/Web');
     expect(byKey('host-web'), findsOneWidget);
-    expect(vault.preferences.foldedGroups, isEmpty);
+    expect(foldedGroups(vault), isEmpty);
   });
 
   test('folding follows a group that is renamed, moved, or taken apart, also when that is undone', () async {
@@ -48,16 +48,16 @@ void main() {
     await foldGroup(vault, 'Home', folded: true);
 
     final undoMove = await moveGroup(vault, 'Office', 'Work/Office');
-    expect(vault.preferences.foldedGroups, ['Work/Office', 'Work/Office/Web', 'Home']);
+    expect(foldedGroups(vault), ['Work/Office', 'Work/Office/Web', 'Home']);
     await undoMove();
-    expect(vault.preferences.foldedGroups, ['Office', 'Office/Web', 'Home']);
+    expect(foldedGroups(vault), ['Office', 'Office/Web', 'Home']);
 
     await deleteGroupKeepingHosts(vault, 'Office');
-    expect(vault.preferences.foldedGroups, ['Web', 'Home']);
+    expect(foldedGroups(vault), ['Web', 'Home']);
 
     await vault.delete('home');
     await foldGroup(vault, 'Db', folded: true);
-    expect(vault.preferences.foldedGroups, ['Web', 'Db'], reason: 'groups that are gone are forgotten');
+    expect(foldedGroups(vault), ['Web', 'Db'], reason: 'groups that are gone are forgotten');
   });
 
   testWidgets('the last ten connections are shown, each once, with the servers that are not saved', (tester) async {

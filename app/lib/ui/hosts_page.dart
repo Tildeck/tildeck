@@ -104,7 +104,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final found => shellsFor(widget.settings?.value ?? const DeviceSettings(), found),
   };
 
-  Set<String> get _collapsed => {...?vault.preferences.foldedGroups};
+  Set<String> get _collapsed => foldedGroups(vault).toSet();
 
   String get _query => _search.text;
   bool get _filtered => _query.trim().isNotEmpty || _filterTags.isNotEmpty;

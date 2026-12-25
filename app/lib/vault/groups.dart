@@ -31,19 +31,19 @@ Future<TakeBack> moveGroup(Vault vault, String from, String to) => changeForNow(
   ],
 );
 
+List<String> foldedGroups(Vault vault) => vault.entry<FoldedGroupsEntry>(FoldedGroupsEntry.fixedId)?.groups ?? const [];
+
 Future<void> foldGroup(Vault vault, String path, {required bool folded}) {
   final known = {...groupPaths(vault), ''};
-  final others = (vault.preferences.foldedGroups ?? const []).where((group) => group != path && known.contains(group));
-  return vault.put(vault.preferences.copyWith(foldedGroups: [...others, if (folded) path]));
+  final others = foldedGroups(vault).where((group) => group != path && known.contains(group));
+  return vault.put(FoldedGroupsEntry([...others, if (folded) path]));
 }
 
-List<PreferencesEntry> _refolded(Vault vault, String from, String? Function(String group) place) {
-  final folded = vault.preferences.foldedGroups ?? const [];
+List<FoldedGroupsEntry> _refolded(Vault vault, String from, String? Function(String group) place) {
+  final folded = foldedGroups(vault);
   if (!folded.any((group) => _inside(from, group))) return const [];
   return [
-    vault.preferences.copyWith(
-      foldedGroups: [for (final group in folded) ?(_inside(from, group) ? place(group) : group)],
-    ),
+    FoldedGroupsEntry([for (final group in folded) ?(_inside(from, group) ? place(group) : group)]),
   ];
 }
 
