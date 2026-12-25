@@ -68,8 +68,7 @@ List<OpenServer> openServersOf(
         labelAtSite(session.target.label, session.target.site?.name): session,
   };
   return [
-    for (final MapEntry(key: label, value: session) in byLabel.entries)
-      (label: label, files: () => filesOf(session)),
+    for (final MapEntry(key: label, value: session) in byLabel.entries) (label: label, files: () => filesOf(session)),
   ];
 }
 

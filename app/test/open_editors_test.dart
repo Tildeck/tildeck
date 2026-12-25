@@ -69,7 +69,7 @@ void main() {
           places: ServerPlaces(
             vault: vault,
             connect: (_) => throw UnimplementedError(),
-            open: () => [(label: 'ops@db', address: 'ops@db', files: () => FakeServerBrowser(other))],
+            open: () => [(label: 'ops@db', files: () => FakeServerBrowser(other))],
           ),
           localBrowser: on == TargetPlatform.android ? null : FakeLocalBrowser(FakeLocalStore()),
         ),

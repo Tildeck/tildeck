@@ -296,7 +296,11 @@ void main() {
         ],
         ['agent-office', 'agent-office', null],
       );
-      final places = ServerPlaces(vault: vault, connect: (_) => (_, {required attended}) => throw UnimplementedError());
+      final places = ServerPlaces(
+        vault: vault,
+        connect: (_) =>
+            (_, {required attended}) => throw UnimplementedError(),
+      );
       expect(
         [
           for (final id in ['inside', 'plain']) places.filesOf(vault.entry<HostEntry>(id)!).title,

@@ -629,7 +629,7 @@ void main() {
         vault: vault,
         connect: (_) =>
             (_, {required attended}) => throw const ConnectException(ConnectProblem.unreachable),
-        open: () => [(label: 'ops@db', address: 'ops@db', files: () => FakeServerBrowser(other))],
+        open: () => [(label: 'ops@db', files: () => FakeServerBrowser(other))],
       );
       await open(tester, size: deskSize, places: places);
       await tap(tester, 'localSource');
