@@ -94,7 +94,7 @@ Changing the master password re-wraps the same vault key; records are never re-e
 - **What it holds.** Only that name, the app's own icon, and the host's record id, which is a random UUID; never the address, the username, the name in the vault, or anything else from the record. The name is outside the vault on purpose: anyone who sees the home screen can read it while the vault is locked, and Android and the home screen app store it and may include it in their own backups.
 - **What a tap does.** It opens Tildeck, which connects only while the vault is unlocked; a locked vault is unlocked first, in the usual way.
 - **Who can ask for a connection this way.** Only the shortcut. The home screen starts it through Android as Tildeck itself, into a part of the app that other apps, web pages, and links cannot open.
-- **What removes it.** Only the user can remove a shortcut from the home screen; uninstalling the app or clearing its data removes it too. Deleting the host or erasing the vault leaves the shortcut and its name in place; a tap then says that the host is not in the vault.
+- **What removes it.** Only the user can remove a shortcut from the home screen; uninstalling the app or clearing its data removes it too. Deleting the host or erasing the vault leaves the shortcut and its name in place; a tap then connects to nothing and, once a vault is open, says that the host is not in it.
 
 ## Records
 
