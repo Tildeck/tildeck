@@ -400,21 +400,26 @@ void main() {
       expect((await a.named('first\n')).note.comment, 'Look here');
     });
 
-    test('or a comment that could not be saved here at first is saved at the next sync', () async {
-      final (a, b) = await twoDevices();
-      final first = await a.record('first\n', after(1));
-      await a.sync();
-      await b.sync();
-      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
-      await b.sync();
-      final inTheWay = await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
-      await a.sync();
-      await inTheWay.delete();
-      await a.sync();
-      await a.record('second\n', after(10));
-      await a.sync();
-      expect((await a.named('first\n')).note.comment, 'Look here');
-    });
+    for (final syncsFirst in [true, false]) {
+      test(
+        'or a comment that could not be saved here is saved ${syncsFirst ? 'at the next sync' : 'before the next log'}',
+        () async {
+          final (a, b) = await twoDevices();
+          final first = await a.record('first\n', after(1));
+          await a.sync();
+          await b.sync();
+          await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+          await b.sync();
+          final inTheWay = await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
+          await a.sync();
+          await inTheWay.delete();
+          if (syncsFirst) await a.sync();
+          await a.record('second\n', after(10));
+          await a.sync();
+          expect((await a.named('first\n')).note.comment, 'Look here');
+        },
+      );
+    }
 
     test('that has not arrived yet is waited for also when a newer log took the place of the synced copy', () async {
       final (a, b) = await twoDevices(keepDays: () async => 30);
