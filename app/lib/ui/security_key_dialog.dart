@@ -9,6 +9,7 @@ import '../platform/security_keys.dart';
 import '../ssh/security_key_pair.dart';
 import '../ssh/signer.dart';
 import '../theme.dart';
+import 'asks_before_closing.dart' show closeRouteOf;
 import 'file_texts.dart' show ltr;
 import 'key_editor.dart' show dialogProblem;
 
@@ -33,18 +34,15 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
 ) {
   final t = AppLocalizations.of(context);
   final server = ltr(request.server);
-  return keys.prompts.run(() async {
-    if (!context.mounted) return null;
-    return _show(
-      context,
-      keys,
-      purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
-      asksFirst: request.forwarded,
-      needsPin: key.needsPin,
-      closed: request.closed,
-      use: (pin) => keys.sign(key, request.data, pin: pin),
-    );
-  });
+  return _show(
+    context,
+    keys,
+    purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
+    asksFirst: request.forwarded,
+    needsPin: key.needsPin,
+    closed: request.closed,
+    use: (pin) => keys.sign(key, request.data, pin: pin),
+  );
 }
 
 Future<SecurityKeyPair?> askSecurityKeyToCreate(
@@ -150,9 +148,7 @@ class _SecurityKeyDialogState<T> extends State<_SecurityKeyDialog<T>> {
   }
 
   void _leave([T? answer]) {
-    if (!mounted) return;
-    final route = ModalRoute.of(context);
-    if (route != null && route.isActive) Navigator.of(context).removeRoute(route, answer);
+    if (mounted) closeRouteOf(context, answer);
   }
 
   Future<void> _lookAtNfc() async {

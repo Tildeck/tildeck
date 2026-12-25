@@ -186,6 +186,38 @@ void main() {
     expect(keys.requests, ['create', 'sign']);
   });
 
+  testWidgets('a signature that waited behind a creation is not asked for over the lock screen', (tester) async {
+    final shell = await start(tester);
+    final existing = await withKey(shell, [host('web')]);
+    keys.waitingForTouch = Completer();
+    await openCreator(shell, 'New');
+    await shell.tap('createOnSecurityKey');
+    final target = ConnectionTarget(host: 'web.test', username: 'deploy', privateKey: existing.toPem());
+    connector.sign(target).ignore();
+    await shell.settle();
+    await shell.lock();
+    expect(shell.shows('securityKeyDialog'), isFalse);
+    expect(keys.requests, ['create']);
+  });
+
+  testWidgets('a key that is saved under another dialog closes its own', (tester) async {
+    final shell = await start(tester);
+    keys.waitingForTouch = Completer();
+    await openCreator(shell, 'New');
+    await shell.tap('createOnSecurityKey');
+    final above = showDialog<bool>(
+      context: tester.element(shell.key('securityKeyDialog')),
+      builder: (_) => const AlertDialog(title: Text('Trust this server?')),
+    );
+    await shell.settle();
+    keys.waitingForTouch!.complete();
+    await shell.until(() => shell.vault.keys.isNotEmpty, 'the key to be saved');
+    await shell.settle();
+    expect(find.text('Trust this server?'), findsOneWidget);
+    expect(shell.shows('createOnSecurityKey'), isFalse);
+    above.ignore();
+  });
+
   testWidgets('a device that cannot use security keys does not offer them', (tester) async {
     final shell = await Shell.start(tester, hosts: const []);
     await shell.tap('nav-keys');
