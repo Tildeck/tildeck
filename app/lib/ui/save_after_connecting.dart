@@ -49,6 +49,8 @@ final _savedAs = Expando<String>();
 
 String? hostIdOf(TerminalSession session) => session.target.hostId ?? _savedAs[session];
 
+void copySavedHost(TerminalSession from, TerminalSession to) => _savedAs[to] = _savedAs[from];
+
 void rememberUnsaved(ConnectionTarget target, UnsavedHost host) => _unsaved[target] = host;
 
 ConnectionTarget signingInAs(ConnectionTarget target, ChosenSignIn chosen, {String? via}) {

@@ -1219,7 +1219,9 @@ class _SessionsPageState extends State<SessionsPage> {
     final session = tab.session;
     final target = session.wasConnected ? session.target : await _freshTarget(tab);
     if (target == null || !mounted) return null;
-    return _open(target, after: _tabs.contains(tab) ? tab : null);
+    final copy = _open(target, after: _tabs.contains(tab) ? tab : null);
+    copySavedHost(session, copy.session);
+    return copy;
   }
 
   late final _foundShells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
