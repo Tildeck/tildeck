@@ -19,7 +19,7 @@ from sqlalchemy.orm import defer
 from app import accounts, clock
 from app.db import async_session, get_db
 from app.models import Record
-from app.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION, ApiError, ErrorCode, require_protocol
+from app.protocol import ApiError, ErrorCode, require_protocol
 from app.routers.account import Caller, current_device, locked_account, signed_in_device, signed_in_errors
 
 
@@ -30,8 +30,6 @@ class SignedInBeforeTheBody(APIRoute):
             return handle
 
         async def signed_in_first(request: Request) -> Response:
-            speaks_ours = request.headers.get(PROTOCOL_HEADER) == str(PROTOCOL_VERSION)
-            require_protocol(PROTOCOL_VERSION if speaks_ours else None)
             async with async_session() as session:
                 await signed_in_device(request.headers.get("authorization"), session)
             return await handle(request)

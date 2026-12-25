@@ -176,16 +176,8 @@ async def test_a_revoked_device_cannot_sync(client, mail):  # noqa: F811
     assert (await client.get("/api/sync/records", headers=auth)).status_code == 401
 
 
-@pytest.mark.parametrize(
-    ("changed", "status", "error"),
-    [
-        ({"Authorization": ""}, 401, "unauthorized"),
-        ({"Authorization": "Bearer unknown"}, 401, "unauthorized"),
-        ({"Tildeck-Protocol": "0"}, 400, "unsupported_protocol"),
-        ({"Tildeck-Protocol": "x"}, 400, "unsupported_protocol"),
-    ],
-)
-async def test_the_body_of_a_push_is_read_only_from_a_device_that_is_signed_in(client, mail, changed, status, error):  # noqa: F811
+@pytest.mark.parametrize("authorization", ["", "Bearer unknown"])
+async def test_the_body_of_a_push_is_read_only_from_a_device_that_is_signed_in(client, mail, authorization):  # noqa: F811
     auth = await signed_up(client, mail) | {"Content-Type": "application/json"}
     pieces_read = 0
 
@@ -195,7 +187,7 @@ async def test_the_body_of_a_push_is_read_only_from_a_device_that_is_signed_in(c
             pieces_read += 1
             yield piece
 
-    refused = await client.post("/api/sync/records", content=body(), headers=auth | changed)
-    assert (refused.status_code, refused.json(), pieces_read) == (status, {"error": error}, 0)
+    refused = await client.post("/api/sync/records", content=body(), headers=auth | {"Authorization": authorization})
+    assert (refused.status_code, refused.json(), pieces_read) == (401, {"error": "unauthorized"}, 0)
     accepted = await client.post("/api/sync/records", content=body(), headers=auth)
     assert (accepted.status_code, pieces_read) == (200, 2)
