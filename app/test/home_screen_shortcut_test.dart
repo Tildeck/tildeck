@@ -57,6 +57,21 @@ void main() {
     expect([for (final call in calls) call.method], ['available']);
   });
 
+  testWidgets('a shortcut that Android refuses to make says so', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'pin') throw PlatformException(code: 'error', message: 'java.lang.IllegalStateException');
+      return true;
+    });
+    await showMenuOfWeb(tester);
+    await tester.tapKey('hostHomeScreen');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('newName')), 'Shop');
+    await tester.pump();
+    await tester.tapKey('confirmName');
+    await tester.pumpAndSettle();
+    expect(find.text('The home screen of this device does not take shortcuts.'), findsOneWidget);
+  });
+
   testWidgets('a computer does not offer the home screen', (tester) async {
     hostShortcutsSupported = false;
     await showMenuOfWeb(tester);
