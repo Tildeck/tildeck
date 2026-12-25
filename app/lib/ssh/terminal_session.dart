@@ -844,6 +844,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void fillPassword([String? saved]) {
+    panel?.endWord();
     final password = saved ?? target.password;
     if (state != SessionState.connected || password == null) return;
     if (!commandLine.awaitsPassword || !offersPasswords) return;
@@ -853,6 +854,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void fillUsername() {
+    panel?.endWord();
     final username = offeredUsername;
     if (state != SessionState.connected || username == null) return;
     _keyboard.fromApp(() => terminal.textInput('$username\r'));

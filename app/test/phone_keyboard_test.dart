@@ -5,6 +5,7 @@ import 'package:xterm/xterm.dart';
 
 import 'android_keyboard.dart';
 import 'fake_shell.dart';
+import 'test_secrets.dart';
 
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey(key));
@@ -30,9 +31,10 @@ void main() {
   Future<(FakeShell, AndroidKeyboard)> phone(
     WidgetTester tester, {
     TerminalOptions options = const TerminalOptions(),
+    String? password,
   }) async {
     screenSize(tester, phoneSize);
-    final shell = FakeShell()..echoes = false;
+    final shell = FakeShell(password: password)..echoes = false;
     await showPanel(tester, shell, phone: true, options: options);
     await tester.tap(find.byType(TerminalView));
     await tester.pump(const Duration(seconds: 1));
@@ -285,6 +287,16 @@ void main() {
       keyboard.takeResets();
       expect(keyboard.text, erasable);
     }
+  });
+
+  testWidgets('a saved password is not typed after text that waited at its prompt', (tester) async {
+    final password = testSecret();
+    final (shell, keyboard) = await phone(tester, password: password);
+    shell.print('\r\n[sudo] password for ops: ');
+    await tester.pumpAndSettle();
+    await keyboard.compose('\ud55c');
+    shell.session.fillPassword();
+    expect(shell.sent == '\ud55c', isTrue);
   });
 
   testWidgets('waiting text of a lost connection is dropped', (tester) async {
