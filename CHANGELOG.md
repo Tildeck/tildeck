@@ -232,6 +232,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On servers that cannot replace a file in one step, a save or an upload that fails puts the old file back instead of losing it.
 - A file that is replaced by a larger one while it is copied is copied again; one that only grew, such as a log, is still done.
 - An import counts a host as already saved only when the protocol also matches, and with the port and username that it takes from its group. The CSV export writes that port and username too, so its file is recognised when it is imported again.
+- An import connects through a gateway with the key file that its configuration names, also when the gateway is already saved with another key, or when two files imported together name different key files for it.
 - On Windows, a closed local terminal frees the memory it used.
 - Disconnecting or closing a tab, or stopping a forward, while it is still connecting or waiting to reconnect now really ends it, and a startup command does not run any more.
 - A session that drops while the vault is locked reconnects to a server whose key is already trusted; an unknown server waits for the unlock, and a changed key is still refused. The history gets its end times after the unlock.
