@@ -149,6 +149,8 @@ void main() {
       int? port,
       bool telnet = false,
       String gate = 'gate.test',
+      List<String> keyFiles = const [],
+      List<String> gateKeyFiles = const [],
     }) => ImportFound(
       hosts: [
         ImportedHost(
@@ -160,8 +162,9 @@ void main() {
           jumpKeyFile: jumpKeyFile,
           proxy: proxy,
           telnet: telnet,
+          identityFiles: keyFiles,
         ),
-        ImportedHost(alias: 'gate', hostName: gate),
+        ImportedHost(alias: 'gate', hostName: gate, identityFiles: gateKeyFiles),
       ],
       unusable: [(name: 'db', issue: ImportIssue.passwordLeftOut)],
     );
@@ -174,6 +177,9 @@ void main() {
       'a jump host of the file': file(jumps: ['gate']),
       'a jump host with the same name at another address': file(jumps: ['gate'], gate: 'other.test'),
       'another protocol on the same port': file(telnet: true, port: 22),
+      'a key file': file(keyFiles: ['north.pem']),
+      'another key file': file(keyFiles: ['south.pem']),
+      'a jump host with the same address and its own key file': file(jumps: ['gate'], gateKeyFiles: ['north.pem']),
     };
     final found = ImportFound.all([file(), file(port: 22), ...others.values, ...others.values]);
     final db = [
@@ -191,6 +197,9 @@ void main() {
         ('db (6)', 'gate', null, false),
         ('db (7)', 'gate (2)', null, false),
         ('db (8)', '', null, true),
+        ('db (9)', '', null, false),
+        ('db (10)', '', null, false),
+        ('db (11)', 'gate (3)', null, false),
       ],
     );
     expect(found.unusable.map((left) => left.name), db.map((host) => host.alias));

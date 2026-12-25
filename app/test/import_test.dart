@@ -290,6 +290,77 @@ void main() {
     expect((hosts['web']!.jumpHostId, hosts['mail']!.jumpHostId), ('g', 'g'));
   });
 
+  group('a gateway that is saved with another key', () {
+    late Vault vault;
+    late Map<String, String> files;
+    setUp(() async {
+      vault = await newVault([
+        const KeyEntry(id: 'k', name: 'Old', privateKey: 'x', fingerprint: 'SHA256:old'),
+        const HostEntry(id: 'g', name: 'Gate', host: 'gate.test', username: 'jump', auth: HostAuth.key, keyId: 'k'),
+      ]);
+      files = {
+        for (final name in ['new', 'id_rsa']) name: await generateKey(KeyKind.ed25519, vault.crypto.sodium, name),
+      };
+    });
+    Future<ImportResult> import(String config, String chosen) async => importAll(
+      vault,
+      await readSshConfig(config, defaultKeyFile: 'id_rsa'),
+      only: {chosen},
+      readKeyFile: (path) async => files[path],
+    );
+    const gate = 'Host gate\n  HostName gate.test\n  User jump\n';
+
+    test('does not stand in for the one whose key file the configuration names', () async {
+      final first = await import('$gate  IdentityFile new\nHost web\n  ProxyJump gate\n', 'web');
+      final newGate = vault.entry<HostEntry>(byName(vault)['web']!.jumpHostId)!;
+      expect((newGate.host, vault.entry<KeyEntry>(newGate.keyId)?.name), ('gate.test', 'new'));
+      expect(
+        [first.jumpHosts, first.alreadySaved],
+        [
+          ['gate'],
+          isEmpty,
+        ],
+      );
+
+      final again = await import('$gate  IdentityFile new\nHost db\n  ProxyJump gate\n', 'db');
+      expect(
+        [again.jumpHosts, again.alreadySaved],
+        [
+          isEmpty,
+          ['gate'],
+        ],
+      );
+      expect(byName(vault)['db']!.jumpHostId, newGate.id);
+    });
+
+    for (final (reason, keyFile) in [('names no key file', ''), ('names one that is gone', '  IdentityFile gone\n')]) {
+      test('is used when the configuration $reason', () async {
+        final result = await import('$gate${keyFile}Host web\n  ProxyJump gate\n', 'web');
+        expect(result.jumpHosts, isEmpty);
+        expect(byName(vault)['web']!.jumpHostId, 'g');
+      });
+    }
+  });
+
+  test('of two configurations with the same gateway but other key files, each host keeps its own', () async {
+    final vault = await newVault([]);
+    final files = {
+      for (final name in ['north', 'south']) name: await generateKey(KeyKind.ed25519, vault.crypto.sodium, name),
+    };
+    await importAll(
+      vault,
+      ImportFound.all([
+        for (final name in files.keys)
+          await readSshConfig('Host gate\n  User jump\n  IdentityFile $name\nHost $name-web\n  ProxyJump gate\n'),
+      ]),
+      only: {'north-web', 'south-web'},
+      readKeyFile: (path) async => files[path],
+    );
+    String? keyOfGate(String name) =>
+        vault.entry<KeyEntry>(vault.entry<HostEntry>(byName(vault)[name]!.jumpHostId)!.keyId)?.name;
+    expect((keyOfGate('north-web'), keyOfGate('south-web')), ('north', 'south'));
+  });
+
   test('of two saved jump hosts at one address, the one with the key of the configuration is used', () async {
     final vault = await newVault([]);
     final keys = {

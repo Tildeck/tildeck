@@ -12,6 +12,7 @@ class ImportedHost {
     this.port,
     this.password,
     this.identityFiles = const [],
+    this.usesDefaultKey = false,
     this.jumps = const [],
     this.jumpKeyFile,
     this.proxy,
@@ -28,6 +29,7 @@ class ImportedHost {
   final int? port;
   final String? password;
   final List<String> identityFiles;
+  final bool usesDefaultKey;
   final List<String> jumps;
   final String? jumpKeyFile;
   final ProxyConfig? proxy;
@@ -39,6 +41,8 @@ class ImportedHost {
 
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);
+  bool get namesItsKey => identityFiles.isNotEmpty && !usesDefaultKey;
+  String get keyFiles => identityFiles.join('\n');
 
   static final _hopHost = RegExp(r'^(ssh://)?(.+@)?([^@:]+)(:\d+)?$');
 
@@ -59,6 +63,7 @@ class ImportedHost {
     port: port,
     password: password,
     identityFiles: identityFiles,
+    usesDefaultKey: usesDefaultKey,
     jumps: [
       for (final hop in jumps)
         names[hop] ??
@@ -132,7 +137,7 @@ class ImportFound {
           final jump = byAlias[hop] ?? byAlias[ImportedHost._hopHost.firstMatch(hop)?[3]];
           if (jump != null) nameAfterItsJumps(jump);
         }
-        names[host.alias] = taken.putIfAbsent((host.alias, host.renamed(names).connection), () {
+        names[host.alias] = taken.putIfAbsent((host.alias, host.renamed(names).connection, host.keyFiles), () {
           fresh.add(host);
           return hostNames.of(host.alias);
         });

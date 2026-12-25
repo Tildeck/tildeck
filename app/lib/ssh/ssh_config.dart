@@ -133,6 +133,7 @@ class _Reader {
       user: first('user'),
       port: int.tryParse(first('port') ?? ''),
       identityFiles: keyFiles.isEmpty ? [?defaultKeyFile] : [...keyFiles.where((path) => path.toLowerCase() != 'none')],
+      usesDefaultKey: keyFiles.isEmpty,
       agentForwarding: first('forwardagent')?.toLowerCase() == 'yes',
       jumps: jumps == null || jumps.toLowerCase() == 'none'
           ? const []

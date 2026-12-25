@@ -102,7 +102,7 @@ Future<ImportResult> importFound(
   await import.addHosts(chosen);
   if (serverKeys) import.addServerKeys();
   import.result.unusable.addAll(found.unusable);
-  await vault.putAllOrNone(import.entries);
+  await vault.addAllOrNone(import.entries);
   import.passphrasesNotSaved.forEach(passphrases.remember);
   return import.result;
 }
@@ -199,7 +199,8 @@ class _Import {
       result.hosts.add(host.alias);
     }
     for (final host in found.hosts) {
-      if (!_hostIds.containsKey(host.alias) && savedHostLike(vault, host, defaultUser) != null) {
+      final added = _hostIds.containsKey(host.alias) || result.jumpHosts.contains(host.alias);
+      if (!added && savedHostLike(vault, host, defaultUser) != null) {
         result.alreadySaved.add(host.alias);
       }
     }
@@ -266,6 +267,7 @@ class _Import {
       port: port ?? known?.port,
       password: known?.password,
       identityFiles: keyFile == null ? known?.identityFiles ?? const [] : [keyFile],
+      usesDefaultKey: keyFile == null && (known?.usesDefaultKey ?? false),
       jumps: known?.jumps ?? const [],
       jumpKeyFile: known?.jumpKeyFile,
       proxy: known?.proxy,
@@ -283,14 +285,14 @@ class _Import {
             .map((h) => withInheritedAddress(vault, h))
             .where((h) => (user == null || h.username == user) && (port == null || h.port == port)),
     ];
-    if (savedLike.length == 1 && keyFile == null) return savedLike.single.id;
+    if (savedLike.length == 1 && !jump.namesItsKey) return savedLike.single.id;
     final keyId = await _firstKeyIn(jump.identityFiles);
     if (chosenId != null && await _firstKeyIn(known!.identityFiles) == keyId) return chosenId;
     final saved =
         savedLike.where((h) => keyId == null || SignIn.of(vault, h).keyId == keyId).firstOrNull ??
-        (keyFile == null ? savedLike.firstOrNull : null);
+        (jump.namesItsKey ? null : savedLike.firstOrNull);
     if (saved != null) return saved.id;
-    final connection = (jump.connection, keyId ?? keyFile);
+    final connection = (jump.connection, keyId ?? jump.keyFiles);
     if (_jumpHostIds[connection] case final id?) return id;
     final id = _jumpHostIds[connection] = vault.newId();
     final alias = _jumpHostNames.of(sameAsKnown && keyFile == null ? name : hop);

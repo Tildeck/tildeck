@@ -422,7 +422,7 @@ Future<void> main(List<String> args) async {
 
     test('are seen by nobody before they are on the disk', () async {
       final vault = await newVault();
-      final writing = vault.putAllOrNone([web, db]);
+      final writing = vault.addAllOrNone([web, db]);
       expect(vault.hosts, isEmpty);
       expect(vault.dirtyRecords, isEmpty);
       var shown = 0;
@@ -435,7 +435,7 @@ Future<void> main(List<String> args) async {
     test('stand beside what is changed while they are written', () async {
       final vault = await newVault();
       await vault.put(host);
-      final writing = vault.putAllOrNone([web, db]);
+      final writing = vault.addAllOrNone([web, db]);
       final other = vault.put(host.copyWith(name: 'Renamed'));
       await other;
       await writing;
@@ -448,8 +448,8 @@ Future<void> main(List<String> args) async {
       var writes = 0;
       await IOOverrides.runZoned(
         () => Future.wait([
-          vault.putAllOrNone([web]),
-          vault.putAllOrNone([db]),
+          vault.addAllOrNone([web]),
+          vault.addAllOrNone([db]),
           vault.put(host),
         ]).timeout(const Duration(seconds: 10)),
         createFile: (path) {
@@ -465,8 +465,8 @@ Future<void> main(List<String> args) async {
     test('are written after an earlier import, though the vault is locked before their turn', () async {
       final vault = await newVault();
       final writing = Future.wait([
-        vault.putAllOrNone([web]),
-        vault.putAllOrNone([db]),
+        vault.addAllOrNone([web]),
+        vault.addAllOrNone([db]),
       ]).timeout(const Duration(seconds: 10));
       vault.lock();
       await writing;
@@ -478,7 +478,7 @@ Future<void> main(List<String> args) async {
       await vault.put(web);
       await vault.delete('web');
       final deletion = vault.dirtyRecords.single;
-      final writing = vault.putAllOrNone([web]);
+      final writing = vault.addAllOrNone([web]);
       vault.sending(vault.dirtyRecords);
       await writing;
       expect(vault.dirtyRecords.single.sentEarlier, contains(deletion.nonce));
@@ -488,7 +488,7 @@ Future<void> main(List<String> args) async {
     test('are there after a lock in the middle, also when closing saves something else', () async {
       final vault = await newVault();
       vault.beforeClosing.add(() => vault.put(host).ignore());
-      final writing = vault.putAllOrNone([web, db]);
+      final writing = vault.addAllOrNone([web, db]);
       vault.lock();
       await writing;
       expect(vault.hosts, isEmpty);
@@ -499,7 +499,7 @@ Future<void> main(List<String> args) async {
 
     test('go with a vault that is erased in the middle', () async {
       final vault = await newVault();
-      final writing = expectLater(vault.putAllOrNone([web, db]), throwsStateError);
+      final writing = expectLater(vault.addAllOrNone([web, db]), throwsStateError);
       await vault.erase();
       await writing;
       expect((vault.status, vaultFile.existsSync()), (VaultStatus.missing, false));

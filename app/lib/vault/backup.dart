@@ -95,12 +95,8 @@ VaultEntry? _open(VaultCrypto crypto, SecureKey key, String vaultId, StoredRecor
 /// Adds [entries] to the vault: those it does not have yet. What it has is
 /// kept as it is, never overwritten by an older copy.
 Future<({int added, int kept})> importBackup(Vault vault, List<VaultEntry> entries) async {
-  final fresh = [
-    for (final entry in entries)
-      if (vault.entry<VaultEntry>(entry.id) == null) entry,
-  ];
-  if (fresh.isNotEmpty) await vault.putAllOrNone(fresh);
-  return (added: fresh.length, kept: entries.length - fresh.length);
+  final added = await vault.addAllOrNone(entries);
+  return (added: added, kept: entries.length - added);
 }
 
 /// "tildeck-backup-2026-10-02.json"

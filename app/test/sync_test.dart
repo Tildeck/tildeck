@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/sync/recovery_key.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/vault/backup.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -135,7 +136,7 @@ void main() {
     await a.sync();
     final disk = _FullDisk();
     final import = IOOverrides.runZoned(
-      () => a.vault.putAllOrNone([for (var i = 0; i < 600; i++) host('new-$i', 'New $i')]),
+      () => a.vault.addAllOrNone([for (var i = 0; i < 600; i++) host('new-$i', 'New $i')]),
       createFile: (_) => disk,
     );
     final failed = expectLater(import, throwsA(isA<FileSystemException>()));
@@ -147,6 +148,56 @@ void main() {
     expect(server.records.length, 1);
     expect(a.vault.hosts.single.name, 'Mine');
     expect(a.vault.dirtyRecords, isEmpty);
+  });
+
+  group('a restore of an older copy keeps the newer one of another device', () {
+    late Device a, b;
+    final backup = [host('both', 'Older'), host('only-in-backup', 'Restored')];
+    setUp(() async {
+      a = await firstDevice();
+      await a.vault.put(host('both', 'Newer'));
+      await a.sync();
+      b = await secondDevice(a);
+      b.clock.tick();
+    });
+    Future<void> pull() => b.vault.applyPulled(a.vault.storedRecords.toList(), server.revision);
+    Future<void> newerIsEverywhere() async {
+      await b.sync();
+      await a.sync();
+      for (final device in [a, b]) {
+        expect({for (final h in device.vault.hosts) h.id: h.name}, {'both': 'Newer', 'only-in-backup': 'Restored'});
+      }
+    }
+
+    test('that arrives while the restore waits for its turn', () async {
+      final restore = importBackup(b.vault, backup);
+      await pull();
+      expect(await restore, (added: 1, kept: 1));
+      await newerIsEverywhere();
+    });
+
+    test('that arrives while the restore is written', () async {
+      Future<void>? pulled;
+      final result = await IOOverrides.runZoned(
+        () => importBackup(b.vault, backup),
+        createFile: (path) {
+          if (path.endsWith('.tmp')) pulled ??= Zone.root.run(pull);
+          return Zone.root.run(() => File(path));
+        },
+      );
+      expect(result, (added: 1, kept: 1));
+      expect(
+        [for (final r in b.readFile()['records'] as List) (r['id'], r['dirty'])],
+        [('both', false), ('only-in-backup', true)],
+      );
+      await pulled;
+      await newerIsEverywhere();
+    });
+
+    test('that arrives after the restore', () async {
+      expect(await importBackup(b.vault, backup), (added: 2, kept: 0));
+      await newerIsEverywhere();
+    });
   });
 
   test('two devices converge: additions, edits, and deletions reach each other', () async {
