@@ -212,7 +212,7 @@ class _Import {
         group: host.group,
         tags: host.tags,
         protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
-        agentForwarding: host.agentForwarding ? true : null,
+        agentForwarding: host.agentForwarding,
         createdAt: _added,
       ),
     );
@@ -254,6 +254,7 @@ class _Import {
       jumpKeyFile: known?.jumpKeyFile,
       proxy: known?.proxy,
       group: known?.group ?? '',
+      agentForwarding: known?.agentForwarding,
     );
     final sameAsKnown =
         known != null && known.portOrUsual == jump.portOrUsual && found.userOf(known) == found.userOf(jump);

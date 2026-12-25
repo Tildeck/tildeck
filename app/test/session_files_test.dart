@@ -25,18 +25,24 @@ void main() {
       'TunnelHostName=gate.example.com',
       'TunnelUserName=jump',
       r'TunnelPublicKeyFile=C:%5CKeys%5Cgate.ppk',
+      r'[Sessions\closed]',
+      'HostName=closed.example.com',
+      'AgentFwd=0',
+      r'[Sessions\plain]',
+      'HostName=plain.example.com',
       r'[Sessions\ftp]',
       'HostName=ftp.example.com',
       'FSProtocol=5',
     ]);
-    final host = found.hosts.single;
+    final host = found.hosts.first;
     expect(
       (host.alias, host.address, host.port, host.user, host.group),
       ('My server', 'web.example.com', 2222, 'deploy', 'Work'),
     );
     expect(host.identityFiles, [r'C:\Keys\my key.ppk']);
     expect((host.jumps.single, host.jumpKeyFile), ('jump@gate.example.com:22', r'C:\Keys\gate.ppk'));
-    expect((host.agentForwarding, host.password), (true, null));
+    expect([for (final host in found.hosts) host.agentForwarding], [true, false, null]);
+    expect(host.password, isNull);
     expect(found.unusable, [
       (name: 'My server', issue: ImportIssue.passwordLeftOut),
       (name: 'ftp', issue: ImportIssue.sessionKind),
