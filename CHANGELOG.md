@@ -274,6 +274,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On Windows, the second Windows Hello window while turning it on also comes to the front.
 - Leaving the app just as it asks for the fingerprint no longer blocks the unlock screen, and biometric unlock that could not be saved as on or off is not shown as if it were.
 - The clock and battery in Android's status bar can be seen on the light screens that create or restore a vault.
+- The message that the settings were saved makes room for the save bar when you change something else.
+- Two plus signs beside each other in a server's or a key's fingerprint are shown as two characters.
 - Settings that could not be written to the device say so and stay to be saved again. Before, the save bar disappeared as if they were saved.
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
