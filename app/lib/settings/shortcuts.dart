@@ -215,6 +215,7 @@ enum AppCommand {
 
   bool get goesToProgramWhenIdle => switch (this) {
     paneLeft || paneRight || paneAbove || paneBelow || pageUp || pageDown || toStart || toEnd => true,
+    localTerminal || serialConnection => true,
     _ => false,
   };
 

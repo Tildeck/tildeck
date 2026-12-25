@@ -51,6 +51,14 @@ void main() {
     expect(shell.vault.status, VaultStatus.locked);
   });
 
+  testWidgets('the keys of Termius for what this device has not reach the shell', (tester) async {
+    final shell = await Shell.start(tester, device: const DeviceSettings(shortcuts: AppShortcuts.termius));
+    await shell.tap('host-alpha');
+    await press(shell, [_ctrl], LogicalKeyboardKey.keyL);
+    expect(shell.connector.last('alpha.test').typed, contains('\x0c'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('keys in use are taken or left, removed, and brought back', (tester) async {
     final shell = await Shell.start(tester);
     await shell.tap('showShortcuts');
