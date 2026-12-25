@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
@@ -95,6 +96,21 @@ class _ReadLater extends Fake implements File {
     if (mode == FileMode.read) await _first();
     return _file.open(mode: mode);
   }
+}
+
+class _Unreadable extends Fake implements File {
+  _Unreadable(this._file);
+
+  final File _file;
+
+  @override
+  Future<FileStat> stat() => _file.stat();
+  @override
+  Future<bool> exists() => _file.exists();
+  @override
+  Future<Uint8List> readAsBytes() async => throw const FileSystemException('in use');
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async => throw const FileSystemException('in use');
 }
 
 void main() {
@@ -384,6 +400,45 @@ void main() {
       expect((await a.named('first\n')).note.comment, 'Look here');
     });
 
+    test('or a comment that could not be saved here at first is saved at the next sync', () async {
+      final (a, b) = await twoDevices();
+      final first = await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+      await b.sync();
+      final inTheWay = await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
+      await a.sync();
+      await inTheWay.delete();
+      await a.sync();
+      await a.record('second\n', after(10));
+      await a.sync();
+      expect((await a.named('first\n')).note.comment, 'Look here');
+    });
+
+    test('that has not arrived yet is waited for also when a newer log took the place of the synced copy', () async {
+      final (a, b) = await twoDevices(keepDays: () async => 30);
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
+      await b.sync();
+      a.vault.lock();
+      server.offline = true;
+      final later = DateTime.now().add(const Duration(days: 9));
+      await withClock(Clock.fixed(later), () async {
+        expect(await a.vault.unlock(password), isTrue);
+        await a.record('new\n', later);
+        await a.logs.deleteOld();
+        expect((await a.named('old\n')).isHere, isTrue);
+        server.offline = false;
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      final old = await a.named('old\n');
+      expect((old.isHere, old.note.bookmarked), (true, true));
+    });
+
     test('that has not arrived yet is waited for before old logs are deleted', () async {
       final (a, b) = await twoDevices(keepDays: () async => 30);
       await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
@@ -392,10 +447,12 @@ void main() {
       await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
       await b.sync();
       a.vault.lock();
+      server.offline = true;
       await withClock(Clock.fixed(DateTime.now().add(const Duration(days: 9))), () async {
         expect(await a.vault.unlock(password), isTrue);
         await a.logs.deleteOld();
         expect((await a.named('old\n')).isHere, isTrue);
+        server.offline = false;
         await a.sync();
         await a.logs.deleteOld();
       });
@@ -509,6 +566,39 @@ void main() {
     final log = (await a.logs.saved()).single;
     expect((log.readable, log.isHere), (true, false));
     expect(await a.texts(), ['text\n']);
+  });
+
+  for (final (what, isIt) in [
+    ('text', (String path) => path.endsWith('.log')),
+    ('key', (String path) => path.contains('key-')),
+  ]) {
+    test('a log whose $what file cannot be read now is read from its synced copy', () async {
+      final (a, _) = await twoDevices();
+      await a.record('text\n', after(1));
+      await a.sync();
+      a.vault.lock();
+      server.offline = true;
+      await IOOverrides.runZoned(
+        () async {
+          expect(await a.vault.unlock(password), isTrue);
+          expect((await a.logs.saved()).single.isHere, isFalse);
+          expect(await a.texts(), ['text\n']);
+        },
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.startsWith(a.home.path) && isIt(path) ? _Unreadable(file) : file;
+        },
+      );
+    });
+  }
+
+  test('logs go on syncing while the deletion of old ones is stuck', () async {
+    final (a, b) = await twoDevices(keepDays: () => Completer<int?>().future);
+    await a.sync();
+    await a.record('text\n', after(1));
+    await a.sync();
+    await b.sync();
+    expect(await b.texts(), ['text\n']);
   });
 
   group('the size of a synced log', () {

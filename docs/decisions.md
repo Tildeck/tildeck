@@ -294,8 +294,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Session logs are encrypted with the vault, recorded by default, and the last one of each saved host syncs | It is what Termius does, and a plain log on the disk undid part of what the vault protects | Shlomi for the feature, Agent for the details |
-| Recording is on for existing installations too. One that had already turned the logs on without a limit keeps them without one; all others delete them after 30 days, except bookmarked ones | The settings file cannot tell "turned off" from "never chosen", and deleting cannot be undone | Agent |
-| Plain logs are encrypted at the next unlock, and each plain file is deleted after its encrypted copy was read back and compared. Their age counts from that day | No log is lost, and none stays readable outside the vault | Agent |
+| Recording is on for existing installations too. One that had already turned the logs on keeps its choice, a number of days or no limit; all others delete them after 30 days, except bookmarked ones | The settings file cannot tell "turned off" from "never chosen", and deleting cannot be undone | Agent |
+| Plain logs are encrypted at the next unlock, and each plain file is deleted after its encrypted copy was read back and compared. Their age counts from that day | No log is lost, and none that belongs to the vault stays readable outside it | Agent |
 | The encrypted logs are no longer in the documents folder. A copy can be saved as text from the menu of a log | An encrypted file is of no use to other programs | Agent |
 | One log per host syncs, at most its last 256 KiB. A bookmarked log keeps a record of its own. Logs of servers that are not saved, of local terminals, and from before the update stay on their device | It keeps the vault small and the sync fast | Agent |
 | Deleting a host deletes its synced log unless it is bookmarked | A log should not stay behind a host that is gone, and a bookmark says that it matters | Agent |

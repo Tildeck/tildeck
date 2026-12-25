@@ -183,7 +183,7 @@ class SessionLogs extends ChangeNotifier {
     await _shareLastOfEachHost();
     if (!account.isSameSignIn(vault.account)) return;
     _caughtUp = account;
-    await deleteOld();
+    deleteOld().ignore();
   }
 
   Future<void> _shareLastOfEachHost() async {
@@ -205,10 +205,17 @@ class SessionLogs extends ChangeNotifier {
     final synced = vault.sessionLogs;
     if (listEquals(synced, _agreedWith)) return;
     await _openKey();
+    var allSaved = true;
     for (final id in {for (final log in synced) log.logId}) {
-      await _agreeWithSynced(id).then((_) {}, onError: (_) {});
+      try {
+        await _agreeWithSynced(id);
+      } on PathNotFoundException {
+        continue;
+      } catch (_) {
+        allSaved = false;
+      }
     }
-    _agreedWith = synced;
+    if (allSaved) _agreedWith = synced;
   }
 
   Future<void> _agreeWithSynced(String id) async {
@@ -514,10 +521,11 @@ class SessionLogs extends ChangeNotifier {
 
   Future<List<SavedLog>> saved() async {
     if (folder == null) return const [];
-    await _openKey();
+    await _openKey().onError<FileSystemException>((_, _) {});
     final here = [
       for (final id in await _savedIds())
-        if (await _savedLog(id) case final log? when log.readable || _synced.find(id) == null) log,
+        if (await _savedLog(id) case final log?)
+          if (_synced.find(id) == null || log.recording || log.readable && await _textOpens(id)) log,
     ];
     final idsHere = {for (final log in here) log.id};
     return [
@@ -525,6 +533,15 @@ class SessionLogs extends ChangeNotifier {
       for (final log in _synced.all)
         if (!idsHere.contains(log.logId)) SavedLog._synced(log, vaultId: vault.vaultId),
     ]..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  }
+
+  Future<bool> _textOpens(String id) async {
+    try {
+      await (await (await _textFileOf(id)).open()).close();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   Future<SavedLog?> _savedLog(String id) async {
@@ -617,7 +634,7 @@ class SessionLogs extends ChangeNotifier {
             final info = await _withLog(id, (_, _, info) => info);
             final keptFrom = info.convertedAt ?? info.endedAt ?? file.modified;
             final synced = _synced.find(id);
-            if (synced != null && _awaitsFirstSync) return;
+            if ((synced != null || info.synced) && _awaitsFirstSync) return;
             final note = synced?.note ?? info.note;
             if (note.bookmarked || !keptFrom.isBefore(oldest)) return;
             await _deleteFilesNow(id);
@@ -717,15 +734,19 @@ class SessionLogs extends ChangeNotifier {
     }
   }
 
-  Future<void> erase() => _erasing = _erase().then((_) {}, onError: (_) {});
-
-  Future<void> _erase() async {
+  Future<void> erase() async {
     if (folder == null) return;
+    final closed = _markErasing().then((_) => closeAll());
+    _erasing = closed.then((_) => _upkeep.run(_deleteEncryptedLogs)).then((_) {}, onError: (_) {});
+    final plainLogsGone = closed.then((_) => _upkeep.run(_deletePlainLogs)).then((_) {}, onError: (_) {});
+    await _erasing;
+    _changed();
+    await plainLogsGone;
+  }
+
+  Future<void> _markErasing() async {
     final marker = await _eraseMarker;
     await marker.create(recursive: true).then((_) {}, onError: (_) {});
-    await closeAll();
-    await _upkeep.run(_finishErasingAll);
-    _changed();
   }
 
   Future<File> get _eraseMarker => _fileOf('erasing');
@@ -783,16 +804,19 @@ class SessionLogs extends ChangeNotifier {
   }
 
   Future<void> _finishErasingPlainLogs() async {
-    final marker = await _erasePlainLogsMarker;
-    if (!await marker.exists()) return;
-    await _tryEach(await _plainLogsWithinReach(), (log) => log.delete());
-    await _deleteIfThere(marker);
+    if (await (await _erasePlainLogsMarker).exists()) await _deletePlainLogs();
+  }
+
+  Future<void> _deletePlainLogs() async {
+    if (!await (await _plainLogsOfFormerVault).exists()) {
+      await _tryEach(await _plainLogsWithinReach(), (log) => log.delete());
+    }
+    await _deleteIfThere(await _erasePlainLogsMarker);
   }
 
   Future<void> _deleteEncryptedLogs() async {
     final marker = await _eraseMarker, plainLogsMarker = await _erasePlainLogsMarker;
     final formerVaultMarker = await _plainLogsOfFormerVault;
-    if (!await formerVaultMarker.exists()) await plainLogsMarker.create();
     final kept = {marker.path, plainLogsMarker.path, formerVaultMarker.path};
     final names = await _namesIn(marker.parent);
     names.sort((a, b) => (b.startsWith('key-') ? 1 : 0) - (a.startsWith('key-') ? 1 : 0));
@@ -804,6 +828,7 @@ class SessionLogs extends ChangeNotifier {
     } finally {
       _forgetKey();
     }
+    if (await marker.exists() && !await formerVaultMarker.exists()) await plainLogsMarker.create();
     await _deleteIfThere(marker);
   }
 
