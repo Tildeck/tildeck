@@ -202,6 +202,18 @@ void main() {
     }
   });
 
+  test('a lock time of hours reads as one hour in an older version, whose own choice then wins', () {
+    PreferencesEntry from(Map<String, dynamic> stored) => PreferencesEntry.fromJson(PreferencesEntry.fixedId, stored);
+    for (final minutes in [240, 480, 720]) {
+      final stored = PreferencesEntry(autoLockMinutes: minutes).dataJson();
+      expect(stored['auto_lock_minutes'], 60);
+      expect(from(stored).autoLock, Duration(minutes: minutes));
+      expect(from({...stored, 'auto_lock_minutes': 5}).autoLock, const Duration(minutes: 5));
+      expect(from({...stored, 'auto_lock_longer_minutes': 100000}).autoLock, const Duration(hours: 1));
+    }
+    expect(const PreferencesEntry(autoLockMinutes: 30).dataJson()['auto_lock_longer_minutes'], isNull);
+  });
+
   testWidgets('a setting changed on another device shows here, and never replaces what is being edited', (
     tester,
   ) async {

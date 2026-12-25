@@ -52,7 +52,7 @@ class _Credential {
       _Credential('tenant_id'),
       _Credential('client_id'),
       _Credential('client_secret', secret: true),
-      _Credential('subscription_id'),
+      _Credential('subscription_id', optional: true),
     ],
   };
 }
@@ -75,7 +75,8 @@ const _azureActions = '''
 Microsoft.Compute/virtualMachines/read
 Microsoft.Compute/virtualMachines/instanceView/read
 Microsoft.Network/networkInterfaces/read
-Microsoft.Network/publicIPAddresses/read''';
+Microsoft.Network/publicIPAddresses/read
+Microsoft.Resources/subscriptions/read''';
 
 class CloudLinkPage extends StatefulWidget {
   const CloudLinkPage({super.key, required this.vault, required this.provider, this.link, this.asDialog = false});
@@ -516,6 +517,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
           : switch (credential.name) {
               'session_token' => t.cloudSessionTokenHelp,
               'client_secret' => t.cloudClientSecretHelp,
+              'subscription_id' => t.cloudSubscriptionIdHelp,
               _ => null,
             },
       helperMaxLines: 3,

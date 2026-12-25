@@ -1,4 +1,4 @@
-import '../ssh/ssh_connector.dart' show defaultTerminalType;
+import '../ssh/ssh_connector.dart' show TerminalCharset, defaultTerminalType;
 import 'models.dart';
 import 'vault.dart';
 
@@ -31,6 +31,16 @@ class GroupSettings {
   Inherited<String>? terminalTheme;
   Inherited<String>? terminalFont;
   Inherited<double>? terminalFontSize;
+  Inherited<String>? telnetUsername;
+  Inherited<String>? telnetPassword;
+  Inherited<int>? telnetPort;
+  Inherited<bool>? agentForwarding;
+  Inherited<bool>? allowOldAlgorithms;
+  Inherited<bool>? mosh;
+  Inherited<String>? moshCommand;
+  Inherited<String>? terminalType;
+  Inherited<TerminalCharset>? charset;
+  Inherited<bool>? backspaceIsCtrlH;
   final env = <String, String>{};
 
   void _apply(Vault vault, GroupEntry group) {
@@ -56,6 +66,16 @@ class GroupSettings {
     terminalTheme = given(group.terminalTheme) ?? terminalTheme;
     terminalFont = given(group.terminalFont) ?? terminalFont;
     terminalFontSize = given(group.terminalFontSize) ?? terminalFontSize;
+    telnetUsername = given(group.telnetUsername) ?? telnetUsername;
+    telnetPassword = given(group.telnetPassword) ?? telnetPassword;
+    telnetPort = given(group.telnetPort) ?? telnetPort;
+    agentForwarding = given(group.agentForwarding) ?? agentForwarding;
+    allowOldAlgorithms = given(group.allowOldAlgorithms) ?? allowOldAlgorithms;
+    mosh = given(group.mosh) ?? mosh;
+    moshCommand = given(group.moshCommand) ?? moshCommand;
+    terminalType = given(group.terminalType) ?? terminalType;
+    charset = given(group.charset) ?? charset;
+    backspaceIsCtrlH = given(group.backspaceIsCtrlH) ?? backspaceIsCtrlH;
     env.addAll(group.env);
   }
 }
@@ -64,6 +84,14 @@ class SignIn {
   const SignIn({this.username = '', this.password, this.keyId});
 
   factory SignIn.of(Vault vault, HostEntry host) {
+    if (host.isSerial) return const SignIn();
+    if (host.isTelnet) {
+      final group = GroupSettings.of(vault, host.group);
+      return SignIn(
+        username: host.username.trim().isEmpty ? group.telnetUsername?.value ?? '' : host.username,
+        password: host.password ?? group.telnetPassword?.value,
+      );
+    }
     final identity = vault.entry<IdentityEntry>(host.identityId);
     if (identity != null) {
       return SignIn(username: identity.username, password: identity.password, keyId: identity.keyId);
@@ -84,6 +112,7 @@ class SignIn {
 }
 
 IdentityEntry? identityUsedBy(Vault vault, HostEntry host) {
+  if (!host.isSsh) return null;
   final own = vault.entry<IdentityEntry>(host.identityId);
   if (own != null) return own;
   if (host.password != null || (host.auth == HostAuth.key && host.keyId != null)) return null;
@@ -94,12 +123,35 @@ IdentityEntry? identityUsedBy(Vault vault, HostEntry host) {
   return null;
 }
 
-int portOf(Vault vault, HostEntry host) => host.isSsh && host.port == 22 && !host.ownPort
-    ? GroupSettings.of(vault, host.group).port?.value ?? host.port
-    : host.port;
+int portOf(Vault vault, HostEntry host) {
+  if (host.isSerial || host.ownPort || host.port != (host.isTelnet ? 23 : 22)) return host.port;
+  final group = GroupSettings.of(vault, host.group);
+  return (host.isTelnet ? group.telnetPort : group.port)?.value ?? host.port;
+}
 
 HostEntry withInheritedAddress(Vault vault, HostEntry host) =>
-    host.isSsh ? host.copyWith(username: SignIn.of(vault, host).username, port: portOf(vault, host)) : host;
+    host.isSerial ? host : host.copyWith(username: SignIn.of(vault, host).username, port: portOf(vault, host));
+
+class SessionSettings {
+  SessionSettings.of(Vault vault, HostEntry host) : this._(vault, host, GroupSettings.of(vault, host.group));
+
+  SessionSettings._(Vault vault, HostEntry host, GroupSettings group)
+    : agentForwarding = host.isSsh && (host.agentForwarding ?? group.agentForwarding?.value ?? false),
+      allowOldAlgorithms = host.isSsh && (host.allowOldAlgorithms ?? group.allowOldAlgorithms?.value ?? false),
+      mosh = host.isSsh && (host.mosh ?? ((group.mosh?.value ?? false) && isReachedDirectly(vault, host))),
+      moshCommand = host.moshCommand ?? group.moshCommand?.value,
+      terminalType = host.terminalType ?? group.terminalType?.value ?? usualTerminalType(vault),
+      charset = host.charset ?? group.charset?.value ?? TerminalCharset.utf8,
+      backspaceIsCtrlH = host.backspaceIsCtrlH ?? group.backspaceIsCtrlH?.value ?? false;
+
+  final bool agentForwarding;
+  final bool allowOldAlgorithms;
+  final bool mosh;
+  final String? moshCommand;
+  final String terminalType;
+  final TerminalCharset charset;
+  final bool backspaceIsCtrlH;
+}
 
 String? startupSnippetIdOf(Vault vault, HostEntry host) =>
     host.noStartupSnippet ? null : host.startupSnippetId ?? GroupSettings.of(vault, host.group).startupSnippetId?.value;
@@ -149,6 +201,9 @@ class JumpRoute {
     return fromGroup.takeWhile((id) => id != host.id).toList();
   }
 }
+
+bool isReachedDirectly(Vault vault, HostEntry host) =>
+    jumpChainOf(vault, host).isEmpty && ProxyChoice.of(vault, host).proxy == null;
 
 List<HostEntry> jumpChainOf(Vault vault, HostEntry host) => JumpRoute.of(vault, host).nearestFirst;
 

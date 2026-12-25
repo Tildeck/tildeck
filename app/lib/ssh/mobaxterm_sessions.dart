@@ -1,5 +1,7 @@
 import '../vault/imported_host.dart';
 
+final _account = RegExp(r'^(?:\w+:)?([^=:]+@[^=]+)=.+$');
+
 final _session = RegExp(r'^([^=]+)=\s*#\d+#(\d+)%(.*)$');
 
 bool looksLikeMobaXterm(String text) =>
@@ -9,14 +11,23 @@ bool looksLikeMobaXterm(String text) =>
 ImportFound parseMobaXterm(String text) {
   const ssh = '0';
   const telnet = '1';
+  const ownPassword = 'mobauser@mobaserver';
   final hosts = <ImportedHost>[];
   final unusable = <Unusable>[];
   final names = UniqueNames();
+  final passwords = <String>{};
+  var section = '';
   var folder = '';
   for (final raw in text.split(RegExp(r'\r?\n'))) {
     final line = raw.trim();
     if (line.startsWith('[')) {
+      section = line;
       folder = '';
+      continue;
+    }
+    if (section == '[Passwords]') {
+      final account = _account.firstMatch(line)?[1];
+      if (account != null && account != ownPassword) passwords.add(account);
       continue;
     }
     if (line.startsWith('SubRep=')) {
@@ -55,6 +66,7 @@ ImportFound parseMobaXterm(String text) {
       ),
     );
   }
+  unusable.addAll([for (final account in passwords) (name: account, issue: ImportIssue.passwordLeftOut)]);
   return ImportFound(hosts: hosts, unusable: unusable);
 }
 

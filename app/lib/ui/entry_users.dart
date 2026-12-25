@@ -6,6 +6,7 @@ import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
+import 'file_texts.dart';
 import 'undo.dart';
 
 class EntryUsersList extends StatelessWidget {
@@ -35,7 +36,7 @@ class EntryUsersList extends StatelessWidget {
                       text: names.length == 1 ? '$title: ' : '$title (${names.length}): ',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    TextSpan(text: [for (final name in names) '\u2068$name\u2069'].join(', ')),
+                    TextSpan(text: joinedNames(names)),
                   ],
                 ),
               ),

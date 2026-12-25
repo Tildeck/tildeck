@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -69,6 +70,8 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   bool _firstSteps = false;
   bool _offerHosts = false;
   Timer? _idle;
+  Duration? _lockAfter;
+  DateTime? _lastTouch;
   DateTime? _hiddenAt;
 
   @override
@@ -102,7 +105,8 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         final hiddenAt = _hiddenAt;
         _hiddenAt = null;
-        if (open && after != null && hiddenAt != null && DateTime.now().difference(hiddenAt) >= after) {
+        if (open && after != null && hiddenAt != null && DateTime.now().difference(hiddenAt) >= after ||
+            _idledTooLong) {
           widget.vault.lock();
         }
       default:
@@ -127,9 +131,10 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
         _offerHosts = widget.vault.account == null && widget.vault.hosts.isEmpty;
         _firstSteps = _biometricAvailable || _offerHosts;
       }
-      _touch();
+      if (before != VaultStatus.unlocked || _lockAfter != _chosenLockAfter) _touch();
     } else if (status != VaultStatus.loading) {
       _idle?.cancel();
+      _lastTouch = null;
       _firstSteps = false;
       if (status == VaultStatus.missing) _content = null;
       _askForBiometric();
@@ -151,8 +156,22 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   void _touch() {
     _idle?.cancel();
     if (widget.vault.status != VaultStatus.unlocked) return;
-    _idle = Timer(widget.autoLock ?? widget.vault.preferences.autoLock, widget.vault.lock);
+    final after = _lockAfter = _chosenLockAfter;
+    if (_idledTooLong) return widget.vault.lock();
+    _lastTouch = clock.now();
+    const oneMinute = Duration(minutes: 1);
+    final step = after < oneMinute ? after : oneMinute;
+    _idle = Timer.periodic(step, (timer) {
+      if (step * timer.tick >= after || _idledTooLong) widget.vault.lock();
+    });
   }
+
+  bool get _idledTooLong => switch (_lastTouch) {
+    null => false,
+    final last => clock.now().difference(last) >= _chosenLockAfter,
+  };
+
+  Duration get _chosenLockAfter => widget.autoLock ?? widget.vault.preferences.autoLock;
 
   @override
   Widget build(BuildContext context) {

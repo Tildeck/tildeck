@@ -80,7 +80,7 @@ void main() {
       final before = await sessions();
       client.close();
       var after = before;
-      for (var i = 0; i < 50 && after >= before; i++) {
+      for (var i = 0; i < 50 && after > before - 2; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         after = await sessions();
       }

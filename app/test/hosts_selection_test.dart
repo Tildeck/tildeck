@@ -46,6 +46,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(selected(tester), isEmpty);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(selected(tester), {'b', 'c', 'd'});
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -54,6 +59,21 @@ void main() {
     expect(opened, isEmpty, reason: 'selecting never connects');
     await tester.tapKey('connectSelected');
     expect(together.map((host) => host.id), unorderedEquals(['a', 'b', 'c', 'd']));
+  });
+
+  testWidgets('Alt+Z brings back the last selection of several, also after a click on one host', (tester) async {
+    final vault = await tester.vaultWith([...hosts(), const PreferencesEntry(connectOnDoubleClick: true)]);
+    await tester.showHosts(vault);
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-a');
+    await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
+    await tester.tapKey('host-b');
+    expect(selected(tester), {'b'});
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(selected(tester), {'a', 'c'});
   });
 
   testWidgets('on the phone a long press starts selecting and taps add to it', (tester) async {

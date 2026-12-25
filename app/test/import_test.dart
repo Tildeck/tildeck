@@ -13,6 +13,7 @@ import 'package:tildeck/ui/file_drop.dart';
 import 'package:tildeck/ui/import_hosts.dart';
 import 'package:tildeck/ui/key_editor.dart' show addKey;
 import 'package:tildeck/vault/host_import.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/import_source.dart';
 import 'package:tildeck/vault/imported_host.dart';
 import 'package:tildeck/vault/key_passphrases.dart';
@@ -23,7 +24,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'generated_keys.dart';
 import 'hosts_support.dart';
 import 'known_hosts_file_test.dart' show hashed;
-import 'mobaxterm_import_test.dart' show zipOf;
+import 'mobaxterm_import_test.dart' show lockedZipOf, sessions, zipOf;
 import 'ssh_config_test.dart' show config;
 import 'test_secrets.dart';
 
@@ -69,7 +70,6 @@ void main() {
     keys: {for (final k in found.keys) k.name},
     passwords: passwords,
     readKeyFile: readKeyFile ?? (_) async => null,
-    defaultUser: 'local',
   );
 
   Map<String, HostEntry> byName(Vault vault) => {for (final h in vault.hosts) h.name: h};
@@ -131,7 +131,7 @@ void main() {
     expect(web.jumpHostIds, [hosts['bastion']!.id]);
     expect((hosts['bastion']!.host, hosts['bastion']!.port), ('bastion.example.com', 2222));
     expect(hosts['db']!.jumpHostIds, [hosts['bastion']!.id, hosts['other']!.id], reason: 'in the order of ssh');
-    expect(hosts['other']!.username, 'local', reason: "ssh's default: this computer's user");
+    expect(hosts['other']!.username, '', reason: 'nobody named one');
 
     final again = await importAll(
       vault,
@@ -159,7 +159,7 @@ void main() {
     ]);
     ImportedHost host(String address, {int? port, String? user, bool telnet = false, String group = ''}) =>
         ImportedHost(alias: address, hostName: address, port: port, user: user, telnet: telnet, group: group);
-    String? like(ImportedHost host) => savedHostLike(vault, host, 'local')?.id;
+    String? like(ImportedHost host) => savedHostLike(vault, host, username: host.user ?? '')?.id;
 
     expect(like(host('Web.example.com', port: 2200, user: 'office')), 'web');
     expect(
@@ -452,6 +452,33 @@ void main() {
     expect(found.knownHosts, isNotNull);
   });
 
+  test("only this computer's own configuration signs in as this computer's user", () async {
+    final home = await Directory.systemTemp.createTemp('tildeck-home');
+    addTearDown(() => home.delete(recursive: true));
+    File('${home.path}/.ssh/config')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('Host web\n  ProxyJump gate.test\n');
+    final files = FakeFiles(picked: fileOf('hosts.csv', 'name,host,group\nswitch,10.0.0.2,Office\n'));
+    final source = ImportSource(files: files, environment: {'HOME': home.path, 'USER': 'me'});
+    final vault = await newVault([const GroupEntry(id: 'g', name: 'Office', username: 'office')]);
+    await importAll(vault, (await source.readComputer())!);
+    await importAll(vault, (await source.pickFile())!);
+    expect(vault.hosts.map((h) => (h.name, h.username)).toSet(), {('web', 'me'), ('gate.test', 'me'), ('switch', '')});
+    expect(SignIn.of(vault, byName(vault)['switch']!).username, 'office');
+  });
+
+  test('a session without a username is saved already when its address is, whoever signs in there', () async {
+    final vault = await newVault([const HostEntry(id: 'h', name: 'web', host: 'web.test', username: 'deploy')]);
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [ImportedHost(alias: 'web', hostName: 'web.test')],
+      ),
+      only: const {},
+    );
+    expect(result.alreadySaved, ['web']);
+  });
+
   test('a host without a key file is linked to the first default key of this computer', () async {
     final home = await Directory.systemTemp.createTemp('tildeck-home');
     addTearDown(() => home.delete(recursive: true));
@@ -489,7 +516,6 @@ void main() {
         hosts: {'a', 'b'},
         keys: {},
         readKeyFile: (_) async => pem,
-        defaultUser: 'me',
         unlockKey: (name, _) async {
           asked.add(name);
           return (passphrase: passphrase, save: save);
@@ -512,7 +538,6 @@ void main() {
         hosts: {},
         keys: {'work'},
         readKeyFile: (_) async => null,
-        defaultUser: 'me',
         unlockKey: (_, _) async => (passphrase: passphrase, save: false),
       ),
     ),
@@ -555,7 +580,6 @@ void main() {
       hosts: {'web'},
       keys: {'id_rsa'},
       readKeyFile: source.readKeyFile,
-      defaultUser: 'me',
       unlockKey: (name, _) async {
         asked.add(name);
         return null;
@@ -642,10 +666,10 @@ void main() {
     await tester.tap(byKey('importHostsConfirm'));
     await appears(tester, 'importResult');
     expect(find.text('2 hosts added'), findsOneWidget);
-    expect(find.text('web-01, db'), findsOneWidget);
-    expect(find.text('other'), findsOneWidget, reason: 'the jump host it had to create');
-    expect(find.text('bastion'), findsOneWidget, reason: 'the one already saved');
-    expect(find.text('~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
+    expect(find.text('\u2068web-01\u2069, \u2068db\u2069'), findsOneWidget);
+    expect(find.text('\u2068other\u2069'), findsOneWidget, reason: 'the jump host it had to create');
+    expect(find.text('\u2068bastion\u2069'), findsOneWidget, reason: 'the one already saved');
+    expect(find.textContaining('\u2068~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
     await tester.tapKey('importDone');
     expect(vault.hosts.map((h) => h.name).toSet(), {'Bastion', 'web-01', 'db', 'other'});
   });
@@ -756,7 +780,7 @@ void main() {
     await tester.tap(byKey('noKeyPassphrase'));
     await appears(tester, 'importResult');
     expect(vault.keys, isEmpty);
-    expect(find.text('work'), findsOneWidget, reason: 'named as left out');
+    expect(find.text('\u2068work\u2069'), findsOneWidget, reason: 'named as left out');
   });
 
   testWidgets('of files dropped together, one that cannot be used is named and the others are still offered', (
@@ -789,10 +813,42 @@ void main() {
     tester.widget<FileDrop>(find.byType(FileDrop)).onDropped(paths);
     await appears(tester, 'import-web');
     expect(byKey('import-web'), findsOneWidget);
-    expect(find.text('backup.zip'), findsOneWidget);
-    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text('\u2068backup.zip\u2069'), findsOneWidget);
+    expect(find.text('\u2068notes.txt\u2069'), findsOneWidget);
     expect(byKey('importKey-id_rsa'), findsOneWidget);
     expect(byKey('importKey-id_rsa (2)'), findsOneWidget);
+  });
+
+  testWidgets('a protected MobaXterm backup opens with its password', (tester) async {
+    tester.window(const Size(360, 740));
+    final vault = await tester.vaultWith([]);
+    final password = testSecret();
+    final backup = lockedZipOf('MobaXterm.ini', sessions, password);
+    final source = ImportSource(
+      files: FakeFiles(picked: PickedFile('my.mobaconf', null, () => Stream.value(backup))),
+      environment: const {},
+    );
+    await open(tester, vault, source);
+    await appears(tester, 'importEmpty');
+    await tester.tap(byKey('importPickFile'));
+    await appears(tester, 'backupPassword');
+    await tester.type('backupPassword', testSecret());
+    await tester.ensureVisible(byKey('openBackup'));
+    await tester.pumpAndSettle();
+    await tester.tapKey('openBackup');
+    for (var i = 0; i < 500 && find.textContaining('did not open').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(find.textContaining('did not open'), findsOneWidget);
+    await tester.type('backupPassword', password);
+    await tester.ensureVisible(byKey('openBackup'));
+    await tester.pumpAndSettle();
+    await tester.tapKey('openBackup');
+    await appears(tester, 'import-web02');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
+    expect(vault.hosts.map((h) => h.name), containsAll(['Router', 'web01', 'web02']));
   });
 
   testWidgets('without a folder of its own the phone starts with choosing a file', (tester) async {

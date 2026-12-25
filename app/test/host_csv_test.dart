@@ -54,7 +54,7 @@ void main() {
     ]);
     final hosts = parseHostsCsv(hostsToCsv(vault)).hosts;
     expect(
-      {for (final h in hosts) h.alias: savedHostLike(vault, h, 'local')?.id},
+      {for (final h in hosts) h.alias: savedHostLike(vault, h, username: h.user ?? '')?.id},
       {for (final h in vault.hosts) h.name: h.id},
     );
     expect(
@@ -105,7 +105,6 @@ void main() {
       hosts: {for (final h in found.hosts) h.alias},
       keys: {},
       readKeyFile: (_) async => null,
-      defaultUser: 'local',
     );
     final byName = {for (final h in other.hosts) h.name: h};
     final web = byName['Web, primary']!;
@@ -134,15 +133,7 @@ void main() {
     expect(found.unusable.single.name, '#3', reason: 'a row without a name or a host, by its number');
     for (final keep in [false, true]) {
       final vault = await newVault([]);
-      await importFound(
-        vault,
-        found,
-        hosts: {'web'},
-        keys: {},
-        passwords: keep,
-        readKeyFile: (_) async => null,
-        defaultUser: 'me',
-      );
+      await importFound(vault, found, hosts: {'web'}, keys: {}, passwords: keep, readKeyFile: (_) async => null);
       expect(vault.hosts.single.password == password, keep);
       expect(vault.hosts.single.password == null, !keep);
     }

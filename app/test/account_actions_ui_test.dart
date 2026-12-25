@@ -433,6 +433,30 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('Settings marks the account while a device waits for approval', (tester) async {
+    final vault = await openAccount(tester);
+    server.devices['phone'] = {'id': 'phone', 'name': 'Phone', 'status': 'pending', 'token': testSecret()};
+    Future<void> goBack() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    bool marked() => tester.widget<Badge>(keyed('mark-account')).isLabelVisible;
+    await goBack();
+    await tap(tester, 'placeSettings');
+    expect(marked(), isFalse);
+    await tap(tester, 'settings-account');
+    await tester.until(() => shown('approve-phone'), 'the waiting device');
+    await goBack();
+    expect(marked(), isTrue);
+    await tap(tester, 'settings-account');
+    await tap(tester, 'approve-phone');
+    await tester.until(() => !shown('approve-phone'), 'the approval');
+    await goBack();
+    expect(marked(), isFalse);
+    await leave(tester, vault);
+  });
+
   testApp('the time left is not shown once the server stopped the sync', (tester) async {
     server
       ..totpRequired = true

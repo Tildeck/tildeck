@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
-import '../mosh/start.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart';
 import '../ssh/serial_settings.dart';
@@ -19,6 +18,7 @@ import 'draft_editing.dart';
 import 'editor_panel.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
+import 'host_actions.dart' show offerIdentityToHostsLikeIt;
 import 'host_look.dart';
 import 'identities_page.dart';
 import 'key_field.dart';
@@ -26,11 +26,12 @@ import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
 import 'serial_fields.dart';
+import 'session_fields.dart';
 import 'tags.dart';
 import 'terminal_font_fields.dart';
 import 'username_field.dart';
 
-const terminalTypes = ['xterm-256color', 'xterm', 'vt220', 'vt100', 'linux'];
+export 'session_fields.dart' show terminalTypes;
 
 int defaultPortOf(ConnectionProtocol protocol) => switch (protocol) {
   ConnectionProtocol.ssh || ConnectionProtocol.local => 22,
@@ -98,7 +99,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   final _telnetPassword = TextEditingController();
   final _notes = TextEditingController();
   final _env = TextEditingController();
-  final _moshCommand = TextEditingController();
   String? _keyId;
   String? _identityId;
   String? _startupSnippetId;
@@ -106,20 +106,21 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _jumpHostIds = const <String>[];
   var _direct = false;
   var _tags = const <String>[];
-  var _agentForwarding = false;
-  var _allowOldAlgorithms = false;
+  bool? _agentForwarding;
+  bool? _allowOldAlgorithms;
   String? _terminalType;
-  var _charset = TerminalCharset.utf8;
+  TerminalCharset? _charset;
   HostOs? _os;
   HostTint? _tint;
-  var _backspaceIsCtrlH = false;
+  bool? _backspaceIsCtrlH;
   String? _terminalTheme;
   String? _terminalFont;
   double? _terminalFontSize;
   var _protocol = ConnectionProtocol.ssh;
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
-  var _mosh = false;
+  bool? _mosh;
+  String? _moshCommand;
   var _serialLine = SerialSettings.usual;
   DateTime? _createdAt;
 
@@ -135,7 +136,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _telnetPassword,
     _notes,
     _env,
-    _moshCommand,
   ];
 
   bool get _telnet => _protocol == ConnectionProtocol.telnet;
@@ -208,10 +208,13 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _name.text = host.name == host.host ? '' : host.name;
     _group.text = host.group;
     _host.text = host.host;
-    _port.text = host.isSsh && host.port == 22 && !host.ownPort ? '' : '${host.port}';
+    _port.text = !host.isSerial && host.port == defaultPortOf(host.protocol) && !host.ownPort ? '' : '${host.port}';
     _username.text = host.username;
     _password.text = host.password ?? '';
-    _telnetPort.text = '${host.telnet?.port ?? 23}';
+    _telnetPort.text = switch (host.telnet) {
+      TelnetAccess(:final port, :final ownPort) when ownPort || port != 23 => '$port',
+      _ => '',
+    };
     _telnetUsername.text = host.telnet?.username ?? '';
     _telnetPassword.text = host.telnet?.password ?? '';
     _notes.text = host.notes;
@@ -238,7 +241,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _opensWithTelnet = host.opensWithTelnet;
     _mosh = host.mosh;
     _serialLine = host.serial;
-    _moshCommand.text = host.moshCommand ?? defaultMoshCommand;
+    _moshCommand = host.moshCommand;
     _createdAt = entry == null || widget.host == null ? entry?.createdAt ?? DateTime.now() : entry.createdAt;
   }
 
@@ -253,7 +256,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     if (_addressFocus.hasFocus || pasted == null) return;
     change(() {
       if (pasted.telnet) _protocol = ConnectionProtocol.telnet;
-      if (pasted.port != null || pasted.telnet) _port.text = '${pasted.portOrUsual}';
+      if (pasted.port != null || pasted.telnet) _port.text = '${pasted.port ?? ''}';
       if (pasted.username.isNotEmpty) _username.text = pasted.username;
       _host.text = pasted.host;
     });
@@ -269,11 +272,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   bool get _portIsValid {
     final port = _pastedAddress?.port ?? _typedPort;
     return port >= 1 && port <= (_serial ? maxBaudRate : 65535);
-  }
-
-  int? get _validTelnetPort {
-    final port = int.tryParse(_telnetPort.text.trim());
-    return port == null || port < 1 || port > 65535 ? null : port;
   }
 
   @override
@@ -303,21 +301,22 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       protocol: protocol,
       telnet: ssh && _alsoTelnet
           ? TelnetAccess(
-              port: _validTelnetPort ?? _notAPort,
+              port: portIn(_telnetPort) ?? 23,
+              ownPort: portIn(_telnetPort) != null,
               username: _telnetUsername.text.trim(),
               password: _telnetPassword.text.isEmpty ? null : _telnetPassword.text,
             )
           : null,
       opensWithTelnet: ssh && _alsoTelnet && _opensWithTelnet,
-      mosh: ssh && _mosh,
-      moshCommand: ssh ? moshCommandOf(_moshCommand.text) : null,
+      mosh: ssh ? _mosh : null,
+      moshCommand: ssh ? _moshCommand : null,
       serial: _serial ? _serialLine : SerialSettings.usual,
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
       tags: _tags,
       env: parseEnv(_env.text) ?? unreadableEnv,
       agentForwarding: _agentForwarding,
-      allowOldAlgorithms: ssh && _allowOldAlgorithms,
+      allowOldAlgorithms: ssh ? _allowOldAlgorithms : null,
       identityId: ssh ? _identityId : null,
       jumpHostId: _serial ? null : _jumpHostIds.lastOrNull,
       earlierJumpHostIds: _serial || _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
@@ -337,7 +336,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     );
   }
 
-  bool get _telnetIsValid => !_ssh || !_alsoTelnet || _validTelnetPort != null;
+  bool get _telnetIsValid => !_ssh || !_alsoTelnet || isPortOrEmpty(_telnetPort);
 
   @override
   bool get draftIsValid =>
@@ -370,7 +369,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
 
   void _choosePort(ConnectionProtocol protocol) {
     final followsProtocol = _port.text.trim().isEmpty || _port.text.trim() == '${defaultPortOf(_protocol)}';
-    if (followsProtocol) _port.text = protocol == ConnectionProtocol.ssh ? '' : '${defaultPortOf(protocol)}';
+    if (followsProtocol) _port.text = protocol == ConnectionProtocol.serial ? '${defaultPortOf(protocol)}' : '';
     _protocol = protocol;
   }
 
@@ -420,7 +419,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                         if (!_serial) ..._signIn(t, group),
                         const SizedBox(height: 8),
                         _groupAndTags(t),
-                        _protocols(t),
+                        _protocols(t, group),
                         if (_serial)
                           SerialLineFields(settings: _serialLine, onChanged: (v) => change(() => _serialLine = v)),
                         if (!_serial) _route(t, group),
@@ -438,6 +437,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       ),
     );
   }
+
+  Inherited<int>? _groupPort(GroupSettings group) => switch (_protocol) {
+    ConnectionProtocol.ssh => group.port,
+    ConnectionProtocol.telnet => group.telnetPort,
+    _ => null,
+  };
 
   Widget _address(AppLocalizations t, GroupSettings group) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,13 +480,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               : t.portInvalid,
           decoration: InputDecoration(
             labelText: _serial ? t.baudRateLabel : t.portLabel,
-            hintText: '${(_ssh ? group.port?.value : null) ?? defaultPortOf(_protocol)}',
+            hintText: '${_groupPort(group)?.value ?? defaultPortOf(_protocol)}',
             floatingLabelBehavior: FloatingLabelBehavior.always,
-            errorMaxLines: 3,
-            helperText: _ssh && _port.text.trim().isEmpty && group.port != null
-                ? t.portFromGroup(group.port!.group)
-                : null,
-            helperMaxLines: 3,
+            helperText: switch (_groupPort(group)) {
+              final from? when _port.text.trim().isEmpty => t.portFromGroup(from.group),
+              _ => null,
+            },
           ),
         ),
       ),
@@ -491,7 +495,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   List<Widget> _signIn(AppLocalizations t, GroupSettings group) {
     final c = context.colors;
     final identity = _ssh ? vault.entry<IdentityEntry>(_identityId) : null;
-    final inherits = _ssh ? group : GroupSettings.of(vault, '');
     return [
       const SizedBox(height: 14),
       if (identity == null) ...[
@@ -503,13 +506,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           onIdentity: (identity) => change(() => _identityId = identity.id),
           decoration: InputDecoration(
             labelText: _telnet ? t.usernameOptional : t.usernameLabel,
-            helperText: _username.text.trim().isNotEmpty || _telnet
+            helperText: _username.text.trim().isNotEmpty
                 ? null
-                : switch (inherits.username) {
-                    null => t.usernameAsked,
+                : switch (_telnet ? group.telnetUsername : group.username) {
+                    null => _telnet ? null : t.usernameAsked,
                     final from => inheritedHint(t, from, from.value),
                   },
-            helperMaxLines: 3,
           ),
         ),
         const SizedBox(height: 14),
@@ -517,16 +519,29 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           name: 'password',
           controller: _password,
           whenEmpty: _telnet
-              ? t.telnetPasswordHelp
+              ? _telnetPasswordHelp(t, group)
               : _keyId != null
               ? t.passwordNotNeededWithKey
-              : switch ((inherits.password, inherits.keyId)) {
+              : switch ((group.password, group.keyId)) {
                   (final from?, _) => t.passwordFromGroup(from.identity ?? from.group),
                   (_, final from?) => inheritedHint(t, from, vault.entry<KeyEntry>(from.value)?.name ?? t.deletedEntry),
                   _ => t.passwordAskedEachTime,
                 },
         ),
-        if (_ssh) ...[const SizedBox(height: 14), _keyField(t, inherits)],
+        if (_ssh) ...[
+          const SizedBox(height: 14),
+          _keyField(t, group),
+          if (_username.text.trim().isNotEmpty && (_password.text.isNotEmpty || _keyId != null))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('saveAsIdentity'),
+                icon: const Icon(Icons.badge_outlined, size: 18),
+                label: Text(t.saveAsIdentity),
+                onPressed: _saveAsIdentity,
+              ),
+            ),
+        ],
       ],
       if (_ssh) ...[
         const SizedBox(height: 14),
@@ -566,6 +581,28 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     ];
   }
 
+  Future<void> _saveAsIdentity() async {
+    final id = await showIdentityEditor(
+      context,
+      vault,
+      template: IdentityEntry(
+        id: vault.newId(),
+        name: '',
+        username: _username.text.trim(),
+        password: _password.text.isEmpty ? null : _password.text,
+        keyId: _keyId,
+      ),
+    );
+    if (id == null || !mounted) return;
+    change(() => _identityId = id);
+    await offerIdentityToHostsLikeIt(context, vault, id, except: entryId);
+  }
+
+  String _telnetPasswordHelp(AppLocalizations t, GroupSettings group) => switch (group.telnetPassword) {
+    null => t.telnetPasswordHelp,
+    final from => t.passwordFromGroup(from.group),
+  };
+
   Widget _keyField(AppLocalizations t, GroupSettings group) => KeyField(
     fieldKey: const ValueKey('keyChoice'),
     owner: 'host',
@@ -597,21 +634,24 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     ],
   );
 
-  String _protocolName(AppLocalizations t) => switch (_protocol) {
+  bool _opensWithMosh(GroupSettings group) =>
+      _mosh ?? ((group.mosh?.value ?? false) && isReachedDirectly(vault, draft));
+
+  String _protocolName(AppLocalizations t, GroupSettings group) => switch (_protocol) {
     ConnectionProtocol.telnet => 'Telnet',
     ConnectionProtocol.serial => t.serial,
-    _ => ['SSH', if (_mosh) 'Mosh', if (_alsoTelnet) 'Telnet'].join(', '),
+    _ => ['SSH', if (_opensWithMosh(group)) 'Mosh', if (_alsoTelnet) 'Telnet'].join(', '),
   };
 
-  Widget _protocols(AppLocalizations t) {
+  Widget _protocols(AppLocalizations t, GroupSettings group) {
     final c = context.colors;
     return FormFold(
       key: const ValueKey('part-protocol'),
       controller: _protocolPart,
       icon: Icons.settings_ethernet_rounded,
       title: t.partProtocol,
-      summary: _protocolName(t),
-      open: !_ssh || _alsoTelnet || _mosh,
+      summary: _protocolName(t, group),
+      open: !_ssh || _alsoTelnet || _mosh == true,
       children: [
         SegmentedButton<ConnectionProtocol>(
           key: const ValueKey('hostProtocol'),
@@ -626,10 +666,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
         ),
         if (_ssh)
           MoshFields(
-            enabled: _mosh,
-            onEnabled: (v) => change(() => _mosh = v),
+            value: _mosh,
+            inherited: group,
+            onChanged: (v) => change(() => _mosh = v),
             command: _moshCommand,
-            indirect: jumpChainOf(vault, draft).isNotEmpty || ProxyChoice.of(vault, draft).proxy != null,
+            onCommand: (v) => change(() => _moshCommand = v),
+            indirect: !isReachedDirectly(vault, draft),
           ),
         if (_ssh)
           SwitchListTile(
@@ -642,34 +684,17 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           ),
         if (_ssh && _alsoTelnet) ...[
           const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  key: const ValueKey('telnetUsername'),
-                  controller: _telnetUsername,
-                  textDirection: TextDirection.ltr,
-                  autocorrect: false,
-                  decoration: InputDecoration(labelText: t.usernameLabel),
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 96,
-                child: TextFormField(
-                  key: const ValueKey('telnetPort'),
-                  controller: _telnetPort,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: TextInputType.number,
-                  validator: (_) => _validTelnetPort == null ? t.portInvalid : null,
-                  decoration: InputDecoration(labelText: t.portLabel, errorMaxLines: 3),
-                ),
-              ),
-            ],
+          TelnetSignInFields(
+            username: _telnetUsername,
+            port: _telnetPort,
+            password: SavedPasswordField(
+              name: 'telnetPassword',
+              controller: _telnetPassword,
+              whenEmpty: _telnetPasswordHelp(t, group),
+            ),
+            inherited: group,
+            portIsValid: _telnetIsValid,
           ),
-          const SizedBox(height: 14),
-          SavedPasswordField(name: 'telnetPassword', controller: _telnetPassword, whenEmpty: t.telnetPasswordHelp),
           const SizedBox(height: 14),
           Text(t.connectsWith, style: TextStyle(color: c.muted, fontSize: 12.5)),
           const SizedBox(height: 6),
@@ -733,22 +758,8 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   }
 
   Widget _session(AppLocalizations t, GroupSettings group) {
-    final c = context.colors;
+    final session = SessionSettings.of(vault, draft);
     String? snippetName(String? id) => vault.entry<SnippetEntry>(id)?.name;
-    final charset = DropdownButtonFormField<TerminalCharset>(
-      key: const ValueKey('charset'),
-      initialValue: _charset,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: t.charsetLabel),
-      items: [
-        for (final charset in TerminalCharset.values)
-          DropdownMenuItem(
-            value: charset,
-            child: Text(_charsetName(t, charset), overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (v) => change(() => _charset = v ?? TerminalCharset.utf8),
-    );
     return FormFold(
       key: const ValueKey('part-session'),
       controller: _sessionPart,
@@ -756,22 +767,22 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       title: _ssh ? t.partSession : t.formSectionTerminal,
       summary: [
         if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
-        if (_ssh && _agentForwarding) t.agentForwarding,
-        if (_ssh && _allowOldAlgorithms) t.allowOldAlgorithms,
-        if (!_serial) _terminalType ?? usualTerminalType(vault),
+        if (session.agentForwarding) t.agentForwarding,
+        if (session.allowOldAlgorithms) t.allowOldAlgorithms,
+        if (!_serial) session.terminalType,
       ].join(' · '),
       children: [
         TerminalThemeField(
           value: _terminalTheme,
-          inherited: GroupSettings.of(vault, _group.text).terminalTheme,
+          inherited: group.terminalTheme,
           onChanged: (v) => change(() => _terminalTheme = v),
         ),
         const SizedBox(height: 14),
         TerminalFontFields(
           font: _terminalFont,
           size: _terminalFontSize,
-          inheritedFont: GroupSettings.of(vault, _group.text).terminalFont,
-          inheritedSize: GroupSettings.of(vault, _group.text).terminalFontSize,
+          inheritedFont: group.terminalFont,
+          inheritedSize: group.terminalFontSize,
           onFont: (v) => change(() => _terminalFont = v),
           onSize: (v) => change(() => _terminalFontSize = v),
         ),
@@ -806,68 +817,41 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               labelText: t.envLabel,
               hintText: 'LANG=en_US.UTF-8',
               helperText: group.env.isEmpty ? t.envHelp : t.envFromGroup(formatEnv(group.env).replaceAll('\n', ', ')),
-              helperMaxLines: 4,
-              errorMaxLines: 3,
               alignLabelWithHint: true,
             ),
           ),
-          SwitchListTile(
-            key: const ValueKey('agentForwarding'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(t.agentForwarding),
-            subtitle: Text(t.agentForwardingHelp, style: TextStyle(color: c.muted)),
+          InheritedSwitch(
+            fieldKey: const ValueKey('agentForwarding'),
+            title: t.agentForwarding,
+            help: t.agentForwardingHelp,
             value: _agentForwarding,
+            inherited: group.agentForwarding,
             onChanged: (v) => change(() => _agentForwarding = v),
           ),
-          SwitchListTile(
-            key: const ValueKey('allowOldAlgorithms'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(t.allowOldAlgorithms),
-            subtitle: Text(t.allowOldAlgorithmsHelp, style: TextStyle(color: _allowOldAlgorithms ? c.danger : c.muted)),
+          InheritedSwitch(
+            fieldKey: const ValueKey('allowOldAlgorithms'),
+            title: t.allowOldAlgorithms,
+            help: t.allowOldAlgorithmsHelp,
             value: _allowOldAlgorithms,
+            inherited: group.allowOldAlgorithms,
+            dangerous: true,
             onChanged: (v) => change(() => _allowOldAlgorithms = v),
           ),
           const SizedBox(height: 8),
         ],
-        if (!_serial) ...[
-          DropdownButtonFormField<String?>(
-            key: const ValueKey('terminalType'),
-            initialValue: _terminalType,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: t.terminalTypeLabel),
-            items: [
-              DropdownMenuItem(
-                value: null,
-                child: Text(t.valueOfSettings(usualTerminalType(vault)), overflow: TextOverflow.ellipsis),
-              ),
-              for (final type in {...terminalTypes, ?_terminalType}) DropdownMenuItem(value: type, child: Text(type)),
-            ],
-            onChanged: (v) => change(() => _terminalType = v),
-          ),
-          const SizedBox(height: 14),
-        ],
-        charset,
-        SwitchListTile(
-          key: const ValueKey('backspaceIsCtrlH'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(t.backspaceIsCtrlH),
-          subtitle: Text(t.backspaceIsCtrlHHelp, style: TextStyle(color: c.muted)),
-          value: _backspaceIsCtrlH,
-          onChanged: (v) => change(() => _backspaceIsCtrlH = v),
+        SessionTextFields(
+          vault: vault,
+          terminalType: _terminalType,
+          charset: _charset,
+          backspaceIsCtrlH: _backspaceIsCtrlH,
+          inherited: group,
+          asksType: !_serial,
+          onTerminalType: (v) => change(() => _terminalType = v),
+          onCharset: (v) => change(() => _charset = v),
+          onBackspace: (v) => change(() => _backspaceIsCtrlH = v),
         ),
       ],
     );
-  }
-
-  static String _charsetName(AppLocalizations t, TerminalCharset charset) {
-    final language = switch (charset) {
-      TerminalCharset.utf8 => null,
-      TerminalCharset.latin1 || TerminalCharset.windows1252 || TerminalCharset.cp850 => t.charsetWestern,
-      TerminalCharset.cp437 => 'DOS',
-      TerminalCharset.windows1255 || TerminalCharset.iso8859x8 => t.charsetHebrew,
-      TerminalCharset.windows1251 => t.charsetCyrillic,
-    };
-    return language == null ? charset.label : t.charsetFor(charset.label, language);
   }
 
   Widget _lookAndNotes(AppLocalizations t) => FormFold(

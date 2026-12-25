@@ -10,6 +10,7 @@ import 'entry_users.dart';
 import 'identity_editor.dart';
 import 'item_card.dart';
 import 'item_selection.dart';
+import 'search_box.dart';
 
 export 'identity_editor.dart' show showIdentityEditor;
 
@@ -25,8 +26,16 @@ class IdentitiesPage extends StatefulWidget {
 class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, EditorPanel {
   Vault get _vault => widget.vault;
 
+  var _query = '';
+
+  List<IdentityEntry> get _shown => [
+    for (final identity in _vault.identities)
+      if (matchesWords(_query, [identity.name, identity.username, _vault.entry<KeyEntry>(identity.keyId)?.name ?? '']))
+        identity,
+  ];
+
   @override
-  List<String> get shownIds => [for (final identity in _vault.identities) identity.id];
+  List<String> get shownIds => [for (final identity in _shown) identity.id];
 
   @override
   void initState() {
@@ -63,7 +72,7 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
       listenable: _vault,
       builder: (context, _) {
         forgetMissing((id) => _vault.entry<IdentityEntry>(id) != null);
-        final identities = _vault.identities;
+        final shown = _shown;
         return endsSelectionFirst(
           besideEditor(
             closed: !_vault.isUnlocked,
@@ -85,12 +94,18 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
                         const SizedBox(width: 12),
                       ],
                     ),
-              body: identities.isEmpty
+              body: _vault.identities.isEmpty
                   ? EmptyPage(text: t.noIdentitiesYet)
                   : ListView(
                       padding: listPadding(context),
                       children: [
-                        ItemGrid(children: [for (final identity in identities) _card(t, identity)]),
+                        ListSearch(
+                          fieldKey: const ValueKey('searchIdentities'),
+                          hint: t.searchIdentities,
+                          onChanged: (query) => setState(() => _query = query),
+                        ),
+                        if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: context.colors.muted)),
+                        ItemGrid(children: [for (final identity in shown) _card(t, identity)]),
                       ],
                     ),
             ),

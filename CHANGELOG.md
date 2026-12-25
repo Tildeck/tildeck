@@ -22,13 +22,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Delete the account, with a backup offered first. The vault stays on your devices, and until the date they show you can keep the account, from any of them, when signing in, or with the recovery key.
 - When a server requires two-factor sign-in, the app says so ahead of time with the days left, leads to turning it on, and goes on syncing without signing in again.
 - On Windows, starting Tildeck again brings its open window to the front, and the window opens where and how it was closed.
-- Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
+- Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines; for Azure from one subscription or from all that the app can read. Refresh with a button, or when the app opens and every half hour while it is open: your own edits stay, and machines that are gone are marked and removed only when you say so.
 - Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
 - Find SSH servers on the local network and add them as hosts, on Windows and Android. A new connection finds them too, and opens one at once without saving it.
-- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
+- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml) with its port forwarding rules, and MobaXterm backups, also ones with a password. Saved passwords and button bars that stay behind are named.
 - CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
 - A known server can be added as a host.
-- Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; and drag hosts onto a group on the desktop.
+- Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; Alt+Z brings back a selection that was lost; and drag hosts onto a group on the desktop.
 - Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.
 - Groups of their own: create an empty one, rename or move one with everything in it, and delete one, choosing what happens to its hosts; groups and tags are suggested while typing.
 - Tags: click one, or choose it from the Tags menu on a phone, to see only the hosts that have it, choose several, and rename or delete a tag on every host.
@@ -37,6 +37,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Several jump hosts in order for a host or a group.
 - Telnet beside SSH on one host, with its own port, username, and password, and a choice of which one opens.
 - Groups can set a port and a password, and the editors show what a host takes from its group; a host can refuse its group's jump host, proxy, or startup snippet.
+- Groups can also set a port, username, and password for Telnet, and Mosh, agent forwarding, old algorithms, the terminal type, the character set, and Backspace as Ctrl+H. A host can differ from its group in each.
+- Folded groups stay folded after a restart, on every device.
+- The hosts page shows the last ten connections, also SSH and Telnet connections to servers that are not saved, and several can be marked to open together.
 - Copy a host as an ssh command or as an ssh:// link.
 - The commands you run on saved hosts are kept, encrypted, in the vault, and can be searched and run again on any host. What the server does not show, such as a typed password, is never kept. Settings > Terminal turns this off or clears them.
 - On the desktop, the snippets and the commands can stay open beside the terminal (Ctrl+Shift+S).
@@ -44,6 +47,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippet folders can be created, renamed and deleted, and several snippets moved or deleted together; Undo brings deleted ones back.
 - Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
 - Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
+- Save a host's username with its password or key as an identity, from its editor, and use it at once for the other hosts that sign in the same way. The identities can be searched.
+- Settings marks Account and sync while a new device waits for approval.
+- Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
+- Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
@@ -100,6 +107,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
 - Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, with its data bits, parity, stop bits, and flow control, for routers, switches, and boards with a console. Quick connect opens one without saving it.
 - Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
+- Import servers from MTPuTTY (its exported list or mtputty.xml), with their folders and key files.
 - A server's sign-in banner shows at the top of the terminal, as text only.
 - Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
 - Commands: a terminal's recent commands, this session's and the server's history, to run again or save as a snippet.
@@ -219,6 +227,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
+- A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
+- The lock after inactivity counts the time the computer slept, locks as soon as the app is back when that time is over, and changes that arrive from another device no longer start the wait again.
+- Help and error texts under a field are no longer cut off after three lines, such as with large text on a phone.
+- Adding a certificate from a file that is not text says so instead of doing nothing.
+- The end of long lists no longer stays under Android's three navigation buttons.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.

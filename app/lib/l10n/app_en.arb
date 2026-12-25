@@ -343,6 +343,14 @@
       }
     }
   },
+  "switchFromGroup": "As in the group {group}.",
+  "@switchFromGroup": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
   "choiceDeleted": "It was deleted. Choose another one.",
   "deletedEntry": "Deleted",
   "envFromGroup": "One per line, as NAME=value. From the group: {names}",
@@ -482,6 +490,7 @@
   "noKeysYet": "No keys yet.",
   "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
   "searchKeys": "Search keys",
+  "searchIdentities": "Search identities",
   "dropToImportKey": "Drop to import the key",
   "keyDetailsTitle": "Key details",
   "keyTypeLabel": "Type",
@@ -1364,6 +1373,10 @@
   "groupSettingsIntro": "Hosts in this group use these settings wherever they leave a field empty. A host's own value always wins.",
   "groupPasswordHelp": "For hosts that have no password or key of their own.",
   "groupPortHelp": "For SSH hosts that name no port of their own.",
+  "groupMoshHelp": "Hosts of this group that connect through a jump host or a proxy keep using SSH.",
+  "groupAgentForwardingHelp": "Lets every server of this group sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on such a server can use them meanwhile: turn it on only for servers you trust.",
+  "groupTelnetHelp": "For hosts of this group that connect with Telnet. The sign-in above is never sent over Telnet, because it is not encrypted.",
+  "groupTelnetPasswordHelp": "For Telnet hosts that have no password of their own.",
   "noneOption": "None",
   "clearGroupSettings": "Remove the group settings",
   "tagsLabel": "Tags",
@@ -1718,6 +1731,17 @@
   "installKeyButton": "Install",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
+  "replaceKey": "Replace key",
+  "replaceKeyHelp": "The new key takes the place of this one everywhere it is used, so the servers must already know it. The old key and its certificate are deleted, and this cannot be undone.",
+  "replaceKeyButton": "Replace",
+  "keyReplaced": "⁨{name}⁩ was replaced.",
+  "@keyReplaced": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
@@ -1741,6 +1765,14 @@
   "certificateHelp": "An OpenSSH certificate for this key, the contents of its -cert.pub file, signed by an authority your servers trust. It is offered before the key itself.",
   "certificateLabel": "Certificate",
   "certificateUnreadable": "This is not an OpenSSH user certificate.",
+  "certificateFileUnreadable": "{name} could not be read as a certificate: it is not a text file.",
+  "@certificateFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "certificateOtherKey": "This certificate is for a different key.",
   "certificateValid": "Certificate for {principals}, valid until {date}",
   "certificateForever": "Certificate for {principals}, no end date",
@@ -2098,6 +2130,14 @@
       }
     }
   },
+  "hoursCount": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@hoursCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backgroundLockLabel": "Lock when the app goes to the background",
   "backgroundLockImmediately": "Immediately",
   "backgroundLockOneMinute": "After 1 minute",
@@ -2149,6 +2189,25 @@
   "identityNameHint": "For example: deploy at work",
   "identityLabel": "Identity",
   "identityHelp": "A saved username with its password or key, instead of the fields above.",
+  "saveAsIdentity": "Save as identity",
+  "sameSignInTitle": "{count, plural, =1{Another host signs in the same way} other{{count} other hosts sign in the same way}}",
+  "@sameSignInTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sameSignInBody": "Use the identity ⁨{identity}⁩ for them too? Changing it later changes all of them.",
+  "@sameSignInBody": {
+    "placeholders": {
+      "identity": {
+        "type": "String"
+      }
+    }
+  },
+  "sameSignInKeep": "Leave them",
+  "sameSignInUse": "Use for them too",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
   "useIdentity": "Use this identity, {username}",
@@ -2187,7 +2246,7 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, MTPuTTY, or SecureCRT (.xml).",
   "dropToImport": "Drop files to import them",
   "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
@@ -2199,7 +2258,10 @@
   "fileNotSaved": "The file could not be saved. Check that there is free space and try again.",
   "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
-  "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
+  "importPasswordProtected": "This MobaXterm backup is protected by a password. Choose it by itself, and its password is asked for.",
+  "importBackupPassword": "This MobaXterm backup is protected by a password. Type the one that was set when it was exported.",
+  "importOpenBackup": "Open the backup",
+  "importBackupPasswordWrong": "The backup did not open with this password. Check it, or export the backup again from MobaXterm without a password.",
   "importPasswords": "Import the passwords too",
   "importPasswordsHelp": "The source has passwords in plain text. In the vault they are encrypted. Delete the file afterwards.",
   "importServerKeys": "{count, plural, =1{Trust 1 server from known_hosts} other{Trust {count} servers from known_hosts}}",
@@ -2281,9 +2343,11 @@
   "importKeyFileMissing": "The key file was not found. Add the key on the Keys page and choose it in the host.",
   "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
-  "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
-  "importPasswordLeftOut": "The saved password is not imported, because this program stores it almost in the open. It is asked for when you connect.",
+  "importInPuttySession": "Its address is only in a PuTTY session. Import the PuTTY sessions too.",
+  "importProxyKind": "It connects through a proxy, a command, or another session that could not be used. Set how to reach it before connecting.",
+  "importPasswordLeftOut": "The saved password is not imported. It is asked for when you connect, and can be saved then.",
   "importTunnel": "This port forwarding could not be read.",
+  "importButtons": "The buttons of this bar are not imported. Save the commands you use as snippets.",
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
   "importOtherKeyTrusted": "The vault already trusts a different key for this server, and kept it.",
@@ -2347,7 +2411,8 @@
   "cloudClientId": "Application (client) ID",
   "cloudClientSecret": "Client secret",
   "cloudClientSecretHelp": "The secret's Value, not its Secret ID.",
-  "cloudSubscriptionId": "Subscription ID",
+  "cloudSubscriptionId": "Subscription ID (optional)",
+  "cloudSubscriptionIdHelp": "Leave empty for every subscription that the app can read.",
   "cloudSecretSaved": "Saved. Leave empty to keep it.",
   "cloudFieldMissing": "This is needed to read the machines.",
   "cloudIdInvalid": "This is not a full ID. Copy it from the Azure portal.",
@@ -2392,7 +2457,7 @@
   "cloudOnlyTagged": "Only machines with the tag",
   "cloudOnlyTaggedHelp": "Leave empty for all of them. With several, separated by commas, a machine needs every one.",
   "cloudWithStopped": "Include stopped machines",
-  "cloudRefreshOnStart": "Refresh when Tildeck opens",
+  "cloudRefreshOnStart": "Refresh when Tildeck opens, and every half hour",
   "cloudRefreshRules": "A refresh changes only what came from the cloud. What you edit in a host stays, and nothing is deleted without asking.",
   "cloudGroupSettingsNote": "The key, port, and jump host come from the group's settings.",
   "cloudLinkAction": "Link and read the machines",

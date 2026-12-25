@@ -21,7 +21,7 @@ class FakeClouds extends http.BaseClient {
   static const clientId = '22222222-2222-4333-8444-555555555555';
   static const subscription = '33333333-2222-4333-8444-555555555555';
 
-  final now = DateTime.utc(2026, 12, 24, 10);
+  var now = DateTime.utc(2026, 12, 24, 10);
   var deviceClockAhead = Duration.zero;
 
   Map<String, String> get awsCredentials => {
@@ -42,6 +42,7 @@ class FakeClouds extends http.BaseClient {
   final images = <String, String>{};
   final droplets = <Json>[];
   final servers = <Json>[];
+  final subscriptions = {subscription: 'Enabled'};
   final virtualMachines = <Json>[];
   final powerStates = <String, String>{};
   final interfaces = <Json>[];
@@ -200,7 +201,12 @@ class FakeClouds extends http.BaseClient {
 
   (int, String) _azure(http.Request request) {
     final kind = request.url.path.split('/').last;
+    bool isAskedFor(Json resource) => '${resource['id']}'.startsWith(request.url.path.split('/providers/').first);
     final all = switch (kind) {
+      'subscriptions' => [
+        for (final MapEntry(key: id, value: state) in subscriptions.entries)
+          <String, Object?>{'subscriptionId': id, 'displayName': 'Work', 'state': state},
+      ],
       'virtualMachines' when request.url.queryParameters['statusOnly'] == 'true' => [
         for (final MapEntry(key: id, value: state) in powerStates.entries)
           <String, Object?>{
@@ -215,9 +221,9 @@ class FakeClouds extends http.BaseClient {
             },
           },
       ],
-      'virtualMachines' => virtualMachines,
-      'networkInterfaces' => interfaces,
-      'publicIPAddresses' => publicAddresses,
+      'virtualMachines' => [...virtualMachines.where(isAskedFor)],
+      'networkInterfaces' => [...interfaces.where(isAskedFor)],
+      'publicIPAddresses' => [...publicAddresses.where(isAskedFor)],
       _ => throw StateError(kind),
     };
     final from = int.parse(request.url.queryParameters['skip'] ?? '0');

@@ -128,7 +128,10 @@ class SettingsPageState extends State<SettingsPage> {
 
   Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
     SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
-    SettingsCategory.account when widget.sync.engine.details?.twoFactorDue != null => context.colors.brand,
+    SettingsCategory.account
+        when widget.sync.engine.details?.twoFactorDue != null ||
+            (widget.sync.engine.details?.hasWaitingDevice ?? false) =>
+      context.colors.brand,
     SettingsCategory.about when UpdateScope.of(context)?.state == UpdateState.available => context.colors.brand,
     _ => null,
   };
@@ -185,7 +188,7 @@ class SettingsPageState extends State<SettingsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
             children: [BackupPanel(vault: widget.vault)],
           ),
         ),
@@ -368,8 +371,10 @@ class _SettingsForm extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: ListenableBuilder(
                   listenable: draft,
-                  builder: (context, _) =>
-                      ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 32), children: [content()]),
+                  builder: (context, _) => ListView(
+                    padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
+                    children: [content()],
+                  ),
                 ),
               ),
             ),
@@ -1105,7 +1110,7 @@ class _SecuritySettings extends StatelessWidget {
             for (final minutes in PreferencesEntry.autoLockChoices)
               ChoiceChip(
                 key: ValueKey('autoLock-$minutes'),
-                label: Text(t.minutesCount(minutes)),
+                label: Text(minutes >= 60 ? t.hoursCount(minutes ~/ 60) : t.minutesCount(minutes)),
                 selected: (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
                 onSelected: (_) => draft.setPrefs(prefs.copyWith(autoLockMinutes: minutes)),
               ),

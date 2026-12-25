@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,13 +9,19 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/vault_gate.dart';
 import 'package:tildeck/vault/password_rules.dart';
+import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
 
+Future<void> touch(WidgetTester tester) async {
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pump();
+}
+
 void main() {
-  testWidgets('typing into a terminal keeps the vault open; idling locks it', (tester) async {
+  Future<Vault> showOpenVault(WidgetTester tester) async {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-idle')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
@@ -42,9 +49,12 @@ void main() {
         ),
       ),
     );
-    // The gate starts its timer when the vault changes; a touch starts it here.
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pump();
+    await touch(tester);
+    return vault;
+  }
+
+  testWidgets('typing into a terminal keeps the vault open; idling locks it', (tester) async {
+    final vault = await showOpenVault(tester);
 
     // Soft keyboard typing reaches a terminal without key events or touches.
     for (var i = 0; i < 3; i++) {
@@ -56,5 +66,52 @@ void main() {
 
     await tester.pump(const Duration(minutes: 15, seconds: 1));
     expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('a change that arrives by itself is not activity', (tester) async {
+    final vault = await showOpenVault(tester);
+    await tester.pump(const Duration(minutes: 10));
+    await tester.runAsync(() => vault.put(const SnippetEntry(id: 's', name: 'Disk', command: 'df')));
+    await tester.pump(const Duration(minutes: 5, seconds: 1));
+    expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('with a lock time of eight hours the vault stays open that long', (tester) async {
+    final vault = await showOpenVault(tester);
+    await tester.runAsync(() => vault.put(const PreferencesEntry(autoLockMinutes: 480)));
+    await touch(tester);
+    await tester.pump(const Duration(hours: 7, minutes: 59));
+    expect(vault.status, VaultStatus.unlocked);
+    await tester.pump(const Duration(minutes: 2));
+    expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('after a sleep longer than the lock time the vault locks at once', (tester) async {
+    var slept = Duration.zero;
+    await withClock(Clock(() => DateTime.utc(2026, 7).add(slept)), () async {
+      final vault = await showOpenVault(tester);
+      await tester.runAsync(() => vault.put(const PreferencesEntry(autoLockMinutes: 480)));
+      await touch(tester);
+      slept = const Duration(hours: 9);
+      await tester.pump(const Duration(minutes: 1));
+      expect(vault.status, VaultStatus.locked);
+    });
+
+    slept = Duration.zero;
+    await withClock(Clock(() => DateTime.utc(2026, 7).add(slept)), () async {
+      final vault = await showOpenVault(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      slept = const Duration(hours: 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(vault.status, VaultStatus.locked, reason: 'nothing is shown to whoever comes back');
+    });
+
+    slept = Duration.zero;
+    await withClock(Clock(() => DateTime.utc(2026, 7).add(slept)), () async {
+      final vault = await showOpenVault(tester);
+      slept = const Duration(hours: 1);
+      await touch(tester);
+      expect(vault.status, VaultStatus.locked, reason: 'a touch after the time is over does not keep it open');
+    });
   });
 }

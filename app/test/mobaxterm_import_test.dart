@@ -8,6 +8,8 @@ import 'package:tildeck/vault/host_csv.dart';
 import 'package:tildeck/vault/import_file.dart';
 import 'package:tildeck/vault/imported_host.dart';
 
+import 'test_secrets.dart';
+
 final sessions = [
   r'[Bookmarks]',
   r'SubRep=',
@@ -28,6 +30,9 @@ final sessions = [
 ].join('\n');
 
 Uint8List zipOf(String name, String text) => ZipEncoder().encodeBytes(Archive()..add(ArchiveFile.string(name, text)));
+
+Uint8List lockedZipOf(String name, String text, String password) =>
+    ZipEncoder(password: password).encodeBytes(Archive()..add(ArchiveFile.string(name, text)));
 
 void main() {
   test("MobaXterm's sessions are recognized, and not taken for a CSV", () {
@@ -57,15 +62,29 @@ void main() {
     expect([...hosts[0].identityFiles, ...hosts[1].jumps, ...hosts[3].jumps], isEmpty);
   });
 
-  test('a MobaXterm backup is read from its zip or as plain text; one with a password is refused', () async {
+  test('a MobaXterm backup is read from its zip or as plain text; one with a password stays closed', () async {
     final backup = zipOf('MobaXterm.ini', sessions);
     expect((await readImportFile('my.mobaconf', backup)).hosts, hasLength(4));
     expect((await readImportFile('my.mobaconf', utf8.encode(sessions))).hosts, hasLength(4));
     final locked = Uint8List.fromList(backup)..[6] |= 1;
     final refused = await readImportFile('my.mobaconf', locked);
-    expect((refused.passwordProtected, refused.hosts.isEmpty), (true, true));
+    expect((refused.unlock == null, refused.hosts.isEmpty), (false, true));
     final other = await readImportFile('photos.zip', zipOf('photo.jpg', 'x'));
-    expect((other.passwordProtected, other.hosts.isEmpty), (false, true));
+    expect((other.unlock == null, other.hosts.isEmpty), (true, true));
+  });
+
+  test('a backup with a password opens with it, and with no other', () async {
+    final password = testSecret();
+    final locked = await readImportFile('my.mobaconf', lockedZipOf('MobaXterm.ini', sessions, password));
+    expect(await locked.unlock!(testSecret()), isNull);
+    expect((await locked.unlock!(password))!.hosts, hasLength(4));
+  });
+
+  test("the accounts whose password stays behind are named, but not MobaXterm's own", () {
+    final found = parseMobaXterm(
+      '$sessions\n[Passwords]\nmobauser@mobaserver=x\nssh22:deploy@web01.example.com=x\ndeploy@web01.example.com=x\n',
+    );
+    expect(found.unusable.skip(1), [(name: 'deploy@web01.example.com', issue: ImportIssue.passwordLeftOut)]);
   });
   test('a damaged backup, or one that unpacks to far too much, holds nothing to import', () async {
     final backup = zipOf('MobaXterm.ini', sessions);

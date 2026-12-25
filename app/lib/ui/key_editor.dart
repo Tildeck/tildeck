@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,8 +14,11 @@ import '../theme.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/new_key.dart';
+import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'asks_before_closing.dart';
+import 'entry_users.dart';
+import 'form_section.dart';
 
 export '../vault/new_key.dart' show newKeyEntry;
 
@@ -37,6 +41,7 @@ Future<KeyEntry> addKey(
   required FutureOr<String> pem,
   String passphrase = '',
   bool savePassphrase = true,
+  String? replacing,
 }) async {
   final passphrases = KeyPassphrases.of(vault);
   final entry = await newKeyEntry(
@@ -45,8 +50,16 @@ Future<KeyEntry> addKey(
     pem: await pem,
     passphrase: passphrase,
     savePassphrase: savePassphrase,
+    id: replacing,
   );
-  await vault.put(entry);
+  final before = vault.entry<KeyEntry>(entry.id);
+  try {
+    await vault.put(entry);
+  } on FileSystemException {
+    if (before != null) vault.put(before).ignore();
+    rethrow;
+  }
+  passphrases.forget(entry.id);
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
     passphrases.remember(entry.id, passphrase);
   }
@@ -70,9 +83,10 @@ Future<String?> showKeyEditor(
   Vault vault, {
   LocalFiles files = const DeviceFiles(),
   KeyFile? file,
+  KeyEntry? replacing,
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _ImportKey(vault: vault, files: files, file: file),
+  builder: (_) => _ImportKey(vault: vault, files: files, file: file, replacing: replacing),
 );
 
 Future<String?> showKeyGenerator(BuildContext context, Vault vault) => showDialog<String>(
@@ -250,11 +264,12 @@ class _SavePassphrase extends StatelessWidget {
 }
 
 class _ImportKey extends StatefulWidget {
-  const _ImportKey({required this.vault, required this.files, this.file});
+  const _ImportKey({required this.vault, required this.files, this.file, this.replacing});
 
   final Vault vault;
   final LocalFiles files;
   final KeyFile? file;
+  final KeyEntry? replacing;
 
   @override
   State<_ImportKey> createState() => _ImportKeyState();
@@ -262,7 +277,7 @@ class _ImportKey extends StatefulWidget {
 
 class _ImportKeyState extends State<_ImportKey> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.replacing?.name);
   final _pem = TextEditingController();
   final _passphrase = TextEditingController();
   late final _typedIn = [_name, _pem, _passphrase];
@@ -346,12 +361,15 @@ class _ImportKeyState extends State<_ImportKey> {
         pem: _pem.text,
         passphrase: _protected ? _passphrase.text : '',
         savePassphrase: _savePassphrase,
+        replacing: widget.replacing?.id,
       );
       if (mounted) Navigator.pop(context, entry.id);
     } on PrivateKeyException catch (e) {
       if (mounted) {
         setState(() => _problem = privateKeyProblemText(t, e.problem, putty: looksLikePpk(_pem.text)));
       }
+    } on FileSystemException {
+      if (mounted) setState(() => _problem = t.vaultNotCreated);
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -364,9 +382,11 @@ class _ImportKeyState extends State<_ImportKey> {
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
     return AsksBeforeClosing(
       typedIn: _typedIn,
-      hasTyped: () => !_working && _typedIn.any((text) => text.text.isNotEmpty),
+      hasTyped: () =>
+          !_working &&
+          (_typedIn.skip(1).any((text) => text.text.isNotEmpty) || _name.text != (widget.replacing?.name ?? '')),
       child: AlertDialog(
-        title: Text(t.importKey),
+        title: Text(widget.replacing == null ? t.importKey : t.replaceKey),
         content: SizedBox(
           width: 480,
           child: Form(
@@ -376,6 +396,14 @@ class _ImportKeyState extends State<_ImportKey> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.replacing case final replaced?) ...[
+                    Text(t.replaceKeyHelp, style: TextStyle(color: c.muted, height: 1.4)),
+                    if (EntryUsers.of(widget.vault, {replaced.id}) case final users when !users.isEmpty) ...[
+                      FormSectionTitle(t.usedByTitle),
+                      EntryUsersList(key: const ValueKey('usedBy'), users: users),
+                    ],
+                    const SizedBox(height: 8),
+                  ],
                   const SizedBox(height: 6),
                   TextFormField(
                     key: const ValueKey('keyName'),
@@ -447,7 +475,11 @@ class _ImportKeyState extends State<_ImportKey> {
         ),
         actions: [
           TextButton(onPressed: _working ? null : () => Navigator.maybePop(context), child: Text(t.cancel)),
-          FilledButton(key: const ValueKey('saveKey'), onPressed: _working ? null : _save, child: Text(t.save)),
+          FilledButton(
+            key: const ValueKey('saveKey'),
+            onPressed: _working ? null : _save,
+            child: Text(widget.replacing == null ? t.save : t.replaceKeyButton),
+          ),
         ],
       ),
     );

@@ -3,8 +3,6 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
-import '../ssh/quick_target.dart';
-import '../ssh/ssh_connector.dart' show ConnectionProtocol;
 import '../terminal/session_logs.dart';
 import '../theme.dart';
 import '../vault/models.dart';
@@ -12,9 +10,10 @@ import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'host_editor_page.dart' show showNewHostEditor;
+import 'item_card.dart' show roomForNavigationButtons;
 import 'log_view_page.dart';
 import 'logs_page.dart';
-import 'quick_connect.dart' show quickHost;
+import 'quick_connect.dart' show hostOfConnection;
 import 'search_box.dart';
 import 'undo.dart';
 
@@ -89,13 +88,6 @@ class _HistoryPageState extends State<HistoryPage> {
     show(said, await changeForNow(vault, deleting: vault.history));
   }
 
-  static QuickTarget? _addressOf(ConnectionLogEntry entry) => switch (entry.protocol) {
-    ConnectionProtocol.serial || ConnectionProtocol.local => null,
-    ConnectionProtocol.telnet => QuickTarget.parse('telnet://${entry.label}'),
-    ConnectionProtocol.ssh => QuickTarget.parse('ssh://${entry.label}') ?? QuickTarget.parse(entry.label),
-    null => QuickTarget.parse(entry.label),
-  };
-
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -146,7 +138,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 (i, entry),
           ];
           return ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.fromLTRB(0, 8, 0, 8 + roomForNavigationButtons(context)),
             itemCount: shown.isEmpty ? 2 : shown.length + 1,
             separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : Divider(height: 1, color: c.line),
             itemBuilder: (context, row) {
@@ -179,8 +171,7 @@ class _HistoryPageState extends State<HistoryPage> {
               final (i, entry) = shown[row - 1];
               final log = owners.logOf(entry, _saved);
               final saved = vault.entry<HostEntry>(entry.hostId);
-              final address = saved == null ? _addressOf(entry) : null;
-              final host = saved ?? (address == null ? null : quickHost(vault, address));
+              final host = hostOfConnection(vault, entry);
               final unsaved = host != null && vault.entry<HostEntry>(host.id) == null;
               final start = Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
               final when = DateFormat.yMMMd(locale).add_Hm().format(entry.startedAt.toLocal());
