@@ -226,6 +226,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Changed
 
 - Starting with the app is now chosen on each device for a port forwarding rule. A device that already uses Tildeck goes on starting the rules that start today, until you turn them off there; a new device starts none, and a new rule starts only where you turned it on.
+- On Android, a folder chosen with Download to is used for that download only. The download folder in Settings, Files stays as it was.
 - Port forwarding rules that start with the app start side by side, so one server that does not answer no longer holds up the others; the questions they ask come one at a time.
 - The host of a port forwarding rule is found by searching its name, address, group, or tags.
 - Copying a folder copies the files and folders that links inside it point to, instead of leaving them out. A link that leads back to a folder above it, one that is broken, and a second link to the same folder are left out and counted.
