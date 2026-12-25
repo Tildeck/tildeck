@@ -342,7 +342,7 @@ class FilesPageState extends State<FilesPage> {
             await action.run();
             _selection.clear();
           },
-          itemBuilder: (_) => actionItems(_do.about(_mainSide, chosen)),
+          itemBuilder: (_) => actionItems(context, _do.about(_mainSide, chosen)),
         ),
       ],
     );
@@ -698,7 +698,7 @@ class _EntryTile extends StatelessWidget {
         key: ValueKey('entryMenu-${entry.name}'),
         tooltip: t.moreActions,
         onSelected: (action) => action.run(),
-        itemBuilder: (_) => actionItems(actions()),
+        itemBuilder: (context) => actionItems(context, actions()),
       ),
     );
   }

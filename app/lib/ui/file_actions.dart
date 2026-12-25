@@ -11,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/shell_quote.dart';
+import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/when_unlocked.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -446,7 +447,7 @@ class FileActions {
   }
 }
 
-List<PopupMenuEntry<FileAction>> actionItems(List<FileAction?> actions) => [
+List<PopupMenuEntry<FileAction>> actionItems(BuildContext context, List<FileAction?> actions) => [
   for (final action in actions)
     if (action == null)
       const PopupMenuDivider()
@@ -457,7 +458,7 @@ List<PopupMenuEntry<FileAction>> actionItems(List<FileAction?> actions) => [
         height: 40,
         child: Row(
           children: [
-            Icon(action.icon, size: 18),
+            Icon(action.icon, size: 18, color: context.colors.muted),
             const SizedBox(width: 12),
             Flexible(child: Text(action.label)),
           ],

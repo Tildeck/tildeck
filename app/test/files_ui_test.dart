@@ -200,6 +200,17 @@ void main() {
       expect(server.namesIn('/home/deploy'), isEmpty);
     });
 
+    testWidgets('the icons of the menu for the selected files stand out from it', (tester) async {
+      await open(tester, size: phoneSize);
+      await tester.longPress(byKey('entry-notes.txt'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'selectionMore');
+      final icon = tester.widget<RichText>(
+        find.descendant(of: byKey('action-edit'), matching: find.byType(RichText)).first,
+      );
+      expect(icon.text.style!.color!.computeLuminance(), lessThan(0.2), reason: 'the menu is white');
+    });
+
     testWidgets('a running transfer is paused, resumed and cancelled from the list', (tester) async {
       server
         ..addFile('/home/deploy/backup.tar', 'x' * 5000)

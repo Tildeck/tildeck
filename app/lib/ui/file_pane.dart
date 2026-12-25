@@ -194,7 +194,7 @@ class _FilePaneState extends State<FilePane> {
     final action = await showMenu<FileAction>(
       context: context,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-      items: actionItems(_do.about(widget.side, _selection.of(_browser.entries), other: widget.other)),
+      items: actionItems(context, _do.about(widget.side, _selection.of(_browser.entries), other: widget.other)),
     );
     if (action != null && mounted) await action.run();
   }
