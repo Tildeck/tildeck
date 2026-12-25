@@ -6,6 +6,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- The sidebar can be collapsed to icons, with its button or Ctrl+Shift+Y.
+- The panel beside the terminal can be made wider or narrower by dragging its edge, and on a tablet it also holds the keypad.
 - On a phone, a bar at the bottom for Hosts, Connections, and Settings. Connections lists every open terminal, files tab, transfer, and running forward with its state, to open or close.
 - On a phone, a session fills the screen under one slim bar: back, the session's name, the snippets, and a menu. Tapping the name lists the open sessions, and a swipe on it goes to the next one.
 - Files on a phone stay open like a terminal, so you can go elsewhere and come back to the same folder and transfers.
@@ -185,6 +187,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- A narrow window on Windows, a tablet held upright, and an open foldable keep the tabs, the splits, and the sidebar. The panel beside the terminal lies over it when there is no room for both.
+- The panel beside the terminal and the line under it use the terminal's own colors.
 - Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.
 - A dropped connection comes back in the same terminal, with everything that was on the screen and a line that marks when it dropped and when it returned. Reconnect is also in the tab's menu, and stays possible after the automatic attempts end.
 - Reconnecting uses the host's credentials as they are saved now, and asks again for a password that is not saved.
@@ -219,6 +223,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- On a tablet, the terminal and the tabs are no longer under the system's bars.
+- Changes in Settings that were not saved yet are kept when another page is opened.
+- Scrolling with the wheel or a touchpad counts as activity, so the vault does not lock while a long output is read.
+- On Windows, the title bar follows the theme chosen in Tildeck, and the window cannot be made too small to use.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.

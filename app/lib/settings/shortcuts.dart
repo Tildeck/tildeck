@@ -148,6 +148,7 @@ enum AppCommand {
   serialConnection(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyU)]),
   settings(CommandGroup.general, [KeyChord(LogicalKeyboardKey.comma, ctrl: true)]),
   keyboardShortcuts(CommandGroup.general, []),
+  toggleSidebar(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyY)]),
   lock(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyL)]),
 
   nextTab(CommandGroup.tabs, [KeyChord(LogicalKeyboardKey.tab, ctrl: true)]),
@@ -213,7 +214,11 @@ enum AppCommand {
     _ => false,
   };
 
-  bool get needsSplitView => group == CommandGroup.split && this != broadcast && this != saveWorkspace;
+  bool get needsDesktopLayout => switch (this) {
+    toggleSidebar => true,
+    broadcast || saveWorkspace => false,
+    _ => group == CommandGroup.split,
+  };
 
   static const digits = [
     LogicalKeyboardKey.digit1,

@@ -58,8 +58,8 @@ void main() {
     expect(find.byKey(const ValueKey('openForwards')), findsNothing);
   });
 
-  testWidgets('a narrow window keeps the phone layout', (tester) async {
-    await show(tester, const Size(800, 900));
+  testWidgets('a phone upright keeps the phone layout', (tester) async {
+    await show(tester, const Size(590, 900));
     expect(find.byKey(const ValueKey('nav-hosts')), findsNothing);
     expect(find.byKey(const ValueKey('placeConnections')), findsOneWidget);
     expect(find.byKey(const ValueKey('openSnippets')), findsOneWidget);

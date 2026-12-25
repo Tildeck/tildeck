@@ -6,10 +6,13 @@ import '../theme.dart';
 import '../vault/command_store.dart';
 import '../vault/vault.dart';
 import 'command_history.dart';
+import 'pane_grid.dart' show ResizeDivider;
 import 'snippet_list.dart';
 import 'terminal_appearance.dart';
+import 'terminal_colors.dart';
+import 'terminal_key_bar.dart' show TerminalKeypad;
 
-enum SidePanelView { snippets, commands, appearance }
+enum SidePanelView { snippets, commands, appearance, keypad }
 
 class TerminalSidePanel extends StatelessWidget {
   const TerminalSidePanel({
@@ -21,10 +24,13 @@ class TerminalSidePanel extends StatelessWidget {
     required this.onView,
     required this.onSnippet,
     required this.onClose,
+    required this.onResize,
+    required this.onResized,
+    required this.onUsualWidth,
+    this.over = false,
+    this.hasKeypad = false,
     this.onKeyBar,
   });
-
-  static const width = 340.0;
 
   final Vault vault;
   final CommandStore store;
@@ -34,19 +40,69 @@ class TerminalSidePanel extends StatelessWidget {
   final ValueChanged<SnippetChoice> onSnippet;
   final VoidCallback onClose;
   final VoidCallback? onKeyBar;
+  final bool over;
+  final bool hasKeypad;
+  final ValueChanged<double> onResize;
+  final VoidCallback onResized;
+  final VoidCallback onUsualWidth;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: vault,
+    builder: (context, _) => InTerminalColors(
+      theme: sessionTheme(vault, session).theme,
+      child: Builder(
+        builder: (context) => Stack(
+          children: [
+            Positioned.fill(child: _panel(context)),
+            PositionedDirectional(
+              top: 0,
+              bottom: 0,
+              start: 0,
+              child: ResizeDivider(
+                key: const ValueKey('sidePanelEdge'),
+                vertical: true,
+                onDrag: onResize,
+                onDropped: onResized,
+                onReset: onUsualWidth,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _segments(AppLocalizations t) => SegmentedButton<SidePanelView>(
+    showSelectedIcon: false,
+    style: SegmentedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      textStyle: const TextStyle(fontFamily: 'Heebo', fontWeight: FontWeight.w600, fontSize: 13),
+    ),
+    segments: [
+      for (final (view, icon, name) in [
+        (SidePanelView.snippets, Icons.code_rounded, t.snippetsTitle),
+        (SidePanelView.commands, Icons.history_rounded, t.commandsTitle),
+        (SidePanelView.appearance, Icons.palette_outlined, t.appearanceShort),
+        if (hasKeypad) (SidePanelView.keypad, Icons.apps_rounded, t.keypadKeys),
+      ])
+        hasKeypad
+            ? ButtonSegment(value: view, icon: Icon(icon, size: 20), tooltip: name)
+            : ButtonSegment(value: view, label: Text(name)),
+    ],
+    selected: {view},
+    onSelectionChanged: (v) => onView(v.single),
+  );
+
+  Widget _panel(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    return Container(
+    return Material(
       key: const ValueKey('terminalSidePanel'),
-      width: width,
-      decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: c.line)),
-      ),
-      child: Material(
-        color: c.surface,
+      color: c.surface,
+      elevation: over ? 12 : 0,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: ResizeDivider.thickness),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -54,22 +110,7 @@ class TerminalSidePanel extends StatelessWidget {
               padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
               child: Row(
                 children: [
-                  Expanded(
-                    child: SegmentedButton<SidePanelView>(
-                      showSelectedIcon: false,
-                      style: SegmentedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13),
-                      ),
-                      segments: [
-                        ButtonSegment(value: SidePanelView.snippets, label: Text(t.snippetsTitle)),
-                        ButtonSegment(value: SidePanelView.commands, label: Text(t.commandsTitle)),
-                        ButtonSegment(value: SidePanelView.appearance, label: Text(t.appearanceShort)),
-                      ],
-                      selected: {view},
-                      onSelectionChanged: (v) => onView(v.single),
-                    ),
-                  ),
+                  Expanded(child: _segments(t)),
                   IconButton(
                     key: const ValueKey('closeSidePanel'),
                     tooltip: t.close,
@@ -102,6 +143,11 @@ class TerminalSidePanel extends StatelessWidget {
                     store: store,
                   ),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
+                  SidePanelView.keypad => TerminalKeypad(
+                    modifiers: session.modifiers,
+                    fills: true,
+                    onKey: (key) => session.panel?.press(key),
+                  ),
                 },
               ),
             ),

@@ -20,7 +20,7 @@ class ShortcutSettings extends StatelessWidget {
   static bool _worksHere(BuildContext context, AppCommand command) => switch (command) {
     AppCommand.localTerminal => localTerminalsSupported,
     AppCommand.serialConnection => serialSupported,
-    _ => !command.needsSplitView || isDesktopLayout(context),
+    _ => !command.needsDesktopLayout || isDesktopLayout(context),
   };
 
   Future<void> _ask(BuildContext context, AppCommand command, {List<KeyChord>? offered}) async {

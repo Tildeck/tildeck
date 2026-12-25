@@ -111,6 +111,8 @@ class SettingsPageState extends State<SettingsPage> {
   late final _draft = SettingsDraft(widget.vault, widget.settings);
   late SettingsCategory _category = widget.initial;
 
+  bool get hasUnsavedChanges => _draft.dirty;
+
   bool get _mobileOptions => widget.mobileOptions ?? Platform.isAndroid;
 
   @override
@@ -308,10 +310,11 @@ class SettingsDraft extends ChangeNotifier {
 
   void _stored() {
     if (!dirty) return reset();
-    final sessionLogs = store.value.sessionLogs;
-    if (sessionLogs == _deviceBefore.sessionLogs) return;
-    _deviceBefore = _deviceBefore.copyWith(sessionLogs: sessionLogs);
-    setDevice(device.copyWith(sessionLogs: sessionLogs));
+    final latest = store.value;
+    if (latest == _deviceBefore) return;
+    final edited = device.editedOnto(latest, since: _deviceBefore);
+    _deviceBefore = latest;
+    setDevice(edited);
   }
 
   void setDevice(DeviceSettings value) {

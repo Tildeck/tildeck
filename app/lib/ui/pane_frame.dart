@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -265,7 +267,7 @@ class PaneList extends StatelessWidget {
     final c = context.colors;
     return Container(
       key: const ValueKey('paneList'),
-      width: width,
+      width: min(width, MediaQuery.sizeOf(context).width * 0.25),
       decoration: BoxDecoration(
         color: tabBarColor(c),
         border: BorderDirectional(start: BorderSide(color: c.line)),

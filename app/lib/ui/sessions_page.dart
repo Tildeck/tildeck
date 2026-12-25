@@ -140,7 +140,8 @@ enum _TabAction {
 }
 
 class _SessionsPageState extends State<SessionsPage> {
-  static const _labelledActionsMinWidth = 1180.0;
+  static const _labelledActionsMinWidth = 948.0;
+  static const _narrowestTerminal = 400.0;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   final _strip = <StripTab>[];
@@ -152,6 +153,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Set<TerminalTab> _broadcast = const {};
   TerminalTab? _dragOver;
   SidePanelView? _side;
+  double? _draggedSideWidth;
 
   final _forwards = ForwardManager();
   var _disconnects = 0;
@@ -723,6 +725,22 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
+  bool get _sidebarCollapsed => !sidebarFits(context) || widget.settings.value.sidebarCollapsed;
+
+  void _toggleSidebar() => sidebarFits(context)
+      ? widget.settings
+            .update(widget.settings.value.copyWith(sidebarCollapsed: !widget.settings.value.sidebarCollapsed))
+            .ignore()
+      : showSidebarOver(context, (over) => _sidebar(over, collapsed: false, first: () => Navigator.pop(over)));
+
+  double get _contentWidth {
+    final media = MediaQuery.of(context);
+    final sidebar = _sidebarCollapsed ? DesktopSidebar.railWidth : DesktopSidebar.width;
+    return media.size.width - media.padding.horizontal - sidebar;
+  }
+
+  bool get _sidePanelFits => _contentWidth - DeviceSettings.narrowestSidePanel >= _narrowestTerminal;
+
   void _showSide(SidePanelView view) => setState(() => _side = _side == view ? null : view);
 
   bool _onKey(KeyEvent event) {
@@ -757,6 +775,7 @@ class _SessionsPageState extends State<SessionsPage> {
       AppCommand.serialConnection => serialSupported ? _openSerial : null,
       AppCommand.settings => () => _showSection(DeskSection.settings),
       AppCommand.keyboardShortcuts => () => _showSettings(SettingsCategory.shortcuts),
+      AppCommand.toggleSidebar => desktop ? _toggleSidebar : null,
       AppCommand.lock => widget.vault.lock,
       AppCommand.nextTab => _tabs.isEmpty ? null : () => _cycle(1),
       AppCommand.previousTab => _tabs.isEmpty ? null : () => _cycle(-1),
@@ -1841,6 +1860,7 @@ class _SessionsPageState extends State<SessionsPage> {
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
         onAppearance: () => _showAppearance(session),
+        onKeypad: isDesktopLayout(context) && _sidePanelFits ? () => _showSide(SidePanelView.keypad) : null,
         onAttach: session.isSsh ? () => _attachments.choose(session) : null,
         onPasteFiles: clipboardFilesSupported ? () => _attachments.paste(session) : null,
       ),
@@ -1972,7 +1992,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = _workspaceOf(tab);
     final typing = _broadcast.contains(tab);
     if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
-    final labelled = MediaQuery.sizeOf(context).width >= _labelledActionsMinWidth;
+    final labelled = _contentWidth >= _labelledActionsMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
       child: labelled
@@ -2049,64 +2069,138 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  DeskSection get _deskSection => _section == DeskSection.connections ? DeskSection.hosts : _section;
+
+  DesktopSidebar _sidebar(BuildContext context, {required bool collapsed, VoidCallback? first}) {
+    VoidCallback after(VoidCallback act) => () {
+      first?.call();
+      act();
+    };
+    return DesktopSidebar(
+      section: _deskSection,
+      sectionShown: _current == null,
+      onSection: (section) {
+        first?.call();
+        _showSection(section);
+      },
+      onLock: after(widget.vault.lock),
+      onToggleLocale: after(widget.onToggleLocale),
+      onToggleTheme: after(widget.onToggleTheme),
+      onShortcuts: after(() => _showSettings(SettingsCategory.shortcuts)),
+      onFind: after(_openPalette),
+      findKeys: _keysOf(AppCommand.commandPalette),
+      otherLanguageName: _otherLanguageName(context),
+      collapsed: collapsed,
+      onToggle: first ?? _toggleSidebar,
+      toggleKeys: _keysOf(AppCommand.toggleSidebar),
+    );
+  }
+
   Widget _desktop() {
     final c = context.colors;
-    final section = _section == DeskSection.connections ? DeskSection.hosts : _section;
+    final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
     return Scaffold(
       body: Row(
         children: [
-          DesktopSidebar(
-            section: section,
-            sectionShown: _current == null,
-            onSection: _showSection,
-            onLock: widget.vault.lock,
-            onToggleLocale: widget.onToggleLocale,
-            onToggleTheme: widget.onToggleTheme,
-            onShortcuts: () => _showSettings(SettingsCategory.shortcuts),
-            onFind: _openPalette,
-            findKeys: _keysOf(AppCommand.commandPalette),
-            otherLanguageName: _otherLanguageName(context),
-          ),
+          _sidebar(context, collapsed: _sidebarCollapsed),
           Expanded(
             child: ColoredBox(
-              color: c.page,
-              child: Column(
-                children: [
-                  if (_tabs.isNotEmpty) _desktopBar(),
-                  Expanded(
-                    key: const ValueKey('content'),
-                    child: Row(
+              color: _tabs.isEmpty ? c.page : tabBarColor(c),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: sidebarOnLeft,
+                removeRight: !sidebarOnLeft,
+                child: SafeArea(
+                  child: ColoredBox(
+                    color: c.page,
+                    child: Column(
                       children: [
+                        if (_tabs.isNotEmpty) _desktopBar(),
                         Expanded(
-                          child: _content(
-                            KeyedSubtree(
-                              key: ValueKey(section),
-                              child: deskSectionTheme(context, _sectionPage(section)),
-                            ),
-                          ),
+                          key: const ValueKey('content'),
+                          child: _besideSidePanel(_content(_sections(_deskSection))),
                         ),
-                        if ((_current, _side) case (TerminalTab(:final session), final view?))
-                          TerminalSidePanel(
-                            vault: widget.vault,
-                            store: _commands,
-                            session: session,
-                            view: view,
-                            onView: (view) => setState(() => _side = view),
-                            onSnippet: (choice) => _useSnippet(session, choice),
-                            onKeyBar: widget.showKeyBar ? _editKeyBar : null,
-                            onClose: () => setState(() => _side = null),
-                          ),
+                        if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                       ],
                     ),
                   ),
-                  if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
-                ],
+                ),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _sections(DeskSection section) {
+    Widget page(DeskSection section) => deskSectionTheme(context, _sectionPage(section));
+    final inSettings = section == DeskSection.settings;
+    return IndexedStack(
+      sizing: StackFit.expand,
+      index: inSettings ? 1 : 0,
+      children: [
+        inSettings ? const SizedBox.shrink() : KeyedSubtree(key: ValueKey(section), child: page(section)),
+        inSettings || _hasUnsavedSettings ? page(DeskSection.settings) : const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  bool get _hasUnsavedSettings => _settingsPage.currentState?.hasUnsavedChanges ?? false;
+
+  Widget _besideSidePanel(Widget content) => LayoutBuilder(
+    builder: (context, box) {
+      final (current, view) = (_current, _side);
+      final open = current is TerminalTab && view != null;
+      final beside = open && _sidePanelFits;
+      final room = beside ? box.maxWidth - _narrowestTerminal : box.maxWidth - DesktopSidebar.railWidth;
+      final width = min(_draggedSideWidth ?? widget.settings.value.sidePanelWidth, room);
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: beside ? width : 0),
+              child: content,
+            ),
+          ),
+          if (open)
+            PositionedDirectional(
+              top: 0,
+              bottom: 0,
+              end: 0,
+              width: width,
+              child: _sidePanel(current.session, view, width, over: !beside),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _sidePanel(TerminalSession session, SidePanelView view, double width, {required bool over}) =>
+      TerminalSidePanel(
+        vault: widget.vault,
+        store: _commands,
+        session: session,
+        view: view,
+        over: over,
+        hasKeypad: widget.showKeyBar,
+        onView: (view) => setState(() => _side = view),
+        onSnippet: (choice) => _useSnippet(session, choice),
+        onKeyBar: widget.showKeyBar ? _editKeyBar : null,
+        onClose: () => setState(() => _side = null),
+        onResize: (delta) => setState(
+          () => _draggedSideWidth = (width - delta).clamp(
+            DeviceSettings.narrowestSidePanel,
+            DeviceSettings.widestSidePanel,
+          ),
+        ),
+        onResized: () => _keepSideWidth(_draggedSideWidth),
+        onUsualWidth: () => _keepSideWidth(DeviceSettings.usualSidePanelWidth),
+      );
+
+  void _keepSideWidth(double? width) {
+    setState(() => _draggedSideWidth = null);
+    if (width != null) widget.settings.update(widget.settings.value.copyWith(sidePanelWidth: width)).ignore();
   }
 
   Widget _sectionPage(DeskSection section) => switch (section) {
@@ -2239,7 +2333,11 @@ class _SessionsPageState extends State<SessionsPage> {
     final place = _phonePlace;
     return IndexedStack(
       sizing: StackFit.expand,
-      index: place == DeskSection.hosts ? 0 : 1,
+      index: switch (place) {
+        DeskSection.connections => 1,
+        DeskSection.settings => 2,
+        _ => 0,
+      },
       children: [
         hosts,
         switch (place) {
@@ -2257,9 +2355,9 @@ class _SessionsPageState extends State<SessionsPage> {
               onOpenForwards: () => _pushSection(DeskSection.forwards),
             ),
           ),
-          DeskSection.settings => _sectionPage(DeskSection.settings),
           _ => const SizedBox.shrink(),
         },
+        if (place == DeskSection.settings || _hasUnsavedSettings) _sectionPage(DeskSection.settings),
       ],
     );
   }

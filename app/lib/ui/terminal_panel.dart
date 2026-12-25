@@ -30,6 +30,7 @@ import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
 import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
+import 'terminal_colors.dart';
 import 'terminal_key_bar.dart';
 import 'terminal_suggestions.dart';
 import 'touch_selection.dart';
@@ -57,6 +58,7 @@ class TerminalPanel extends StatefulWidget {
     this.onSnippets,
     this.onHistory,
     this.onAppearance,
+    this.onKeypad,
     this.onAttach,
     this.onPasteFiles,
     this.openLink = openLinkOutside,
@@ -87,6 +89,7 @@ class TerminalPanel extends StatefulWidget {
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
   final VoidCallback? onAppearance;
+  final VoidCallback? onKeypad;
   final VoidCallback? onAttach;
   final Future<bool> Function()? onPasteFiles;
   final OpenLink openLink;
@@ -139,7 +142,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
-    session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call());
+    session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call(), press: _press);
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -408,6 +411,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _toggleKeypad() {
+    if (widget.onKeypad case final open? when !_keypad) return open();
     if (_keypad) {
       setState(() => _keypad = false);
       _view.currentState?.requestKeyboard();
@@ -917,11 +921,14 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     child: TerminalKeypad(modifiers: session.modifiers, onKey: _press),
                   ),
                 if (widget.showStatusLine)
-                  _StatusLine(
-                    session: session,
-                    appDirection: appDirection,
-                    height: widget.showKeyBar ? 40 : 28,
-                    buttons: _statusButtons(t),
+                  InTerminalColors(
+                    theme: theme,
+                    child: _StatusLine(
+                      session: session,
+                      appDirection: appDirection,
+                      height: widget.showKeyBar ? 40 : 28,
+                      buttons: _statusButtons(t),
+                    ),
                   ),
               ],
             ),

@@ -12,6 +12,7 @@ import '../local/local_shell.dart';
 import '../mosh/session.dart';
 import '../mosh/start.dart';
 import '../settings/shortcuts.dart' show AppCommand;
+import '../terminal/key_bar_layout.dart' show BarKey;
 import '../terminal/reported_folder.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
@@ -206,7 +207,7 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  ({void Function() focus, void Function(AppCommand command) run})? panel;
+  ({void Function() focus, void Function(AppCommand command) run, void Function(BarKey key) press})? panel;
 
   void _ran(String command) {
     if (_showsPassword(command)) return;

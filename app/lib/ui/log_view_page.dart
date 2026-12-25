@@ -122,31 +122,27 @@ class _LogViewPageState extends State<LogViewPage> {
     final c = context.colors;
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Listener(
-        onPointerDown: (_) => userActivity.ping(),
-        onPointerSignal: (_) => userActivity.ping(),
-        child: CodeEditor(
-          key: const ValueKey('logText'),
-          controller: text,
-          findController: find,
-          toolbarController: _toolbar,
-          readOnly: true,
-          showCursorWhenReadOnly: false,
-          autofocus: isDesktop(context) && widget.find == null,
-          wordWrap: true,
-          chunkAnalyzer: const NonCodeChunkAnalyzer(),
-          padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
-          style: CodeEditorStyle(
-            fontFamily: 'JetBrainsMono',
-            fontSize: 13,
-            fontHeight: 1.45,
-            textColor: c.ink,
-            backgroundColor: c.surface,
-            selectionColor: c.brand.withValues(alpha: 0.28),
-            highlightColor: c.brandBright.withValues(alpha: 0.35),
-          ),
-          findBuilder: (context, controller, _) => EditorFindBar(controller: controller),
+      child: CodeEditor(
+        key: const ValueKey('logText'),
+        controller: text,
+        findController: find,
+        toolbarController: _toolbar,
+        readOnly: true,
+        showCursorWhenReadOnly: false,
+        autofocus: isDesktop(context) && widget.find == null,
+        wordWrap: true,
+        chunkAnalyzer: const NonCodeChunkAnalyzer(),
+        padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+        style: CodeEditorStyle(
+          fontFamily: 'JetBrainsMono',
+          fontSize: 13,
+          fontHeight: 1.45,
+          textColor: c.ink,
+          backgroundColor: c.surface,
+          selectionColor: c.brand.withValues(alpha: 0.28),
+          highlightColor: c.brandBright.withValues(alpha: 0.35),
         ),
+        findBuilder: (context, controller, _) => EditorFindBar(controller: controller),
       ),
     );
   }
