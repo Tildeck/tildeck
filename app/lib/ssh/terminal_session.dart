@@ -139,22 +139,25 @@ class TerminalSession extends ChangeNotifier {
 
   List<Suggestion> _pathSuggestions(ShellWord word) {
     final client = this.client;
-    final serverRunsCommands = _ranCommand || os != null;
-    if (client == null || state != SessionState.connected || !serverRunsCommands) return const [];
+    if (client == null || state != SessionState.connected || !_serverRunsCommands) return const [];
     if (!commandLine.isEchoed) {
       _awaitsEcho = true;
       return const [];
     }
     final paths = _paths ??= PathCompletion(
-      run: (command, input) async {
-        final lookup = await client.execute(command);
-        lookup.write(_charset.encode(input));
-        lookup.stdin.close().ignore();
-        return _charset.decode(lookup.stdout.cast()).join();
-      },
+      run: (command, input) => _execute(client, command, input),
       changed: notifyListeners,
     );
     return paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number);
+  }
+
+  bool get _serverRunsCommands => _ranCommand || os != null;
+
+  Future<String> _execute(SSHClient client, String command, String input) async {
+    final lookup = await client.execute(command);
+    lookup.write(_charset.encode(input));
+    lookup.stdin.close().ignore();
+    return _charset.decode(lookup.stdout.cast()).join();
   }
 
   final line = LineTracker();
@@ -168,14 +171,39 @@ class TerminalSession extends ChangeNotifier {
 
   void _titled(String title) {
     final plain = withoutControls(title);
+    _titledWhileRunning = true;
     programTitle.value = plain.isEmpty ? null : plain;
+  }
+
+  String? _running;
+  String? get runningCommand => _running;
+
+  bool _titledWhileRunning = false;
+  bool get titledWhileRunning => _titledWhileRunning;
+
+  void _started(String command) {
+    _running = command;
+    _titledWhileRunning = false;
+  }
+
+  void _finished() {
+    if (_running == null) return;
+    _running = null;
+    notifyListeners();
   }
 
   String? _reportedFolder;
 
   String? get reportedFolder => _reportedFolder;
 
+  Future<String?> findFolder() async {
+    final client = this.client;
+    if (reportedFolder != null || client == null || !_serverRunsCommands) return reportedFolder;
+    return PathCompletion.folderOfShell((command, input) => _execute(client, command, input));
+  }
+
   void _folderReported(String address) {
+    _finished();
     final folder = folderFromAddress(address);
     if (folder == _reportedFolder) return;
     _reportedFolder = folder;
@@ -206,6 +234,7 @@ class TerminalSession extends ChangeNotifier {
   void Function(String command)? onCommand;
 
   String? runOnce;
+  String? typeOnce;
 
   ({void Function() focus, void Function(AppCommand command) run, void Function(BarKey key) press})? panel;
 
@@ -215,6 +244,7 @@ class TerminalSession extends ChangeNotifier {
       ..remove(command)
       ..add(command);
     if (commands.length > 200) commands.removeAt(0);
+    _started(command);
     onCommand?.call(command);
     notifyListeners();
   }
@@ -405,8 +435,10 @@ class TerminalSession extends ChangeNotifier {
         );
       }
       final command = runOnce ?? target.startupCommand;
-      runOnce = null;
+      final waiting = typeOnce;
+      runOnce = typeOnce = null;
       if (command != null && command.trim().isNotEmpty) this.run(command);
+      if (waiting != null) _enterHere(waiting);
 
       await link.done;
       if (run != _run) return;
@@ -672,6 +704,7 @@ class TerminalSession extends ChangeNotifier {
     atPasswordPrompt = prompt;
     _atYesNoQuestion = question;
     _atLoginPrompt = login;
+    if (_running != null && commandLine.isAtPrompt) _finished();
     final echoed = _awaitsEcho && commandLine.echoes;
     if (changed || echoed || (autocomplete && line.line == null)) notifyListeners();
   }
@@ -784,6 +817,7 @@ class TerminalSession extends ChangeNotifier {
     _asking = false;
     modifiers.release();
     programTitle.value = null;
+    _finished();
     _reportedFolder = null;
     _paths?.close();
     _paths = null;

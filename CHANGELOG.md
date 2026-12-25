@@ -6,6 +6,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Tabs say which command is running and which folder the shell is in, when the shell tells it.
+- A saved workspace opens its terminals in the folders they were in, with the command that was running typed again but not run.
 - Keyboard shortcuts: use the keys of Termius, or no keys at all, in one choice; and a command can have more than one key, such as Ctrl+V beside Ctrl+Shift+V to paste.
 - A long press on a session in Connections, or in the list of open sessions, has all its actions: rename, duplicate, files, reconnect, and close.
 - SFTP as a connection of its own: the Files shortcut opens a list of servers, the command palette has the files of every host, and quick connect has an Open files button. History lists these connections too.

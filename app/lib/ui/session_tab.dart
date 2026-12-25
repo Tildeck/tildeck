@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -15,6 +17,7 @@ sealed class StripTab {
   String get title;
   bool get titleIsAddress;
   String? get program => null;
+  String? get folder => null;
   SessionState get state;
   bool get failed;
   int? get reconnectIn => null;
@@ -70,7 +73,9 @@ sealed class SessionTab extends StripTab {
 }
 
 final class TerminalTab extends SessionTab {
-  TerminalTab(this.session);
+  TerminalTab(this.session) {
+    session.addListener(_followCommand);
+  }
 
   final TerminalSession session;
   bool withoutMosh = false;
@@ -78,7 +83,21 @@ final class TerminalTab extends SessionTab {
   final area = FocusNode(debugLabel: 'terminalArea', canRequestFocus: false, skipTraversal: true);
 
   @override
-  late final Listenable changes = Listenable.merge([session, session.programTitle]);
+  late final Listenable changes = Listenable.merge([session, session.programTitle, _command]);
+
+  final _command = ValueNotifier<String?>(null);
+  Timer? _shownSoon;
+  String? _latest;
+  static const _longerThanAMoment = Duration(milliseconds: 400);
+
+  void _followCommand() {
+    final running = session.runningCommand;
+    if (running == _latest) return;
+    _latest = running;
+    _command.value = null;
+    _shownSoon?.cancel();
+    if (running != null) _shownSoon = Timer(_longerThanAMoment, () => _command.value = running);
+  }
 
   @override
   String get title => session.displayName;
@@ -87,10 +106,18 @@ final class TerminalTab extends SessionTab {
 
   @override
   String? get program {
-    final set = session.programTitle.value;
-    if (set == null || set == title) return null;
+    final title = session.programTitle.value, command = _command.value;
+    final shown = session.titledWhileRunning ? title ?? command : command ?? title;
+    final set = shown ?? _lastPartOf(folder);
+    if (set == null || set == this.title) return null;
     return set.length <= _longestProgram ? set : '${String.fromCharCodes(set.runes.take(_longestProgram))}\u2026';
   }
+
+  static String? _lastPartOf(String? folder) =>
+      folder?.split('/').where((part) => part.isNotEmpty).lastOrNull ?? folder;
+
+  @override
+  String? get folder => session.reportedFolder;
 
   @override
   bool get titleIsAddress => session.namedByAddress;
@@ -118,7 +145,9 @@ final class TerminalTab extends SessionTab {
 
   @override
   void dispose() {
+    _shownSoon?.cancel();
     session.dispose();
+    _command.dispose();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       focus.dispose();
       area.dispose();
@@ -345,6 +374,7 @@ class TabTooltip extends StatelessWidget {
     message: [
       tab.titleIsAddress ? ltr(tab.title) : tab.title,
       if (tab.program case final program?) ltr(program),
+      if (tab.folder case final folder?) ltr(folder),
     ].join('\n'),
     waitDuration: const Duration(milliseconds: 600),
     triggerMode: TooltipTriggerMode.manual,

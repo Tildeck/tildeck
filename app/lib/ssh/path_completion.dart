@@ -96,16 +96,29 @@ class PathCompletion {
     }
   }
 
+  static Future<String?> folderOfShell(Future<String> Function(String command, String input) run) async {
+    try {
+      final lines = (await run(
+        "sh -c '${_goToTheShell(whileItRuns: r'cd -P /proc/$1/cwd')}echo $_mark; pwd'",
+        '',
+      ).timeout(_patience)).split('\n');
+      final folder = lines.skipWhile((line) => line.trimRight() != _mark).elementAtOrNull(1) ?? '';
+      return folder.startsWith('/') && !_unsafeName.hasMatch(folder) ? folder : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String _command(_From from) =>
       "sh -c 'IFS= read -r folder; ${switch (from) {
         _From.root => '',
         _From.home => _goHome,
-        _From.shell => _goToTheShell,
+        _From.shell => _goToTheShell(whileItRuns: 'false'),
       }}$_list'";
 
   static const _list = 'echo $_mark; ls -1ApL "\$folder" 2>/dev/null | head -n 2000';
   static const _goHome = r'cd "$HOME" || exit; ';
-  static const _goToTheShell =
+  static String _goToTheShell({required String whileItRuns}) =>
       r'read -r _ _ _ up _ < /proc/$PPID/stat; shells=; '
       r'for parent in $PPID $up; do '
       r'for child in $(cat /proc/$parent/task/$parent/children); do '
@@ -113,6 +126,6 @@ class PathCompletion {
       r'[ -z "$shells" ] || break; done 2>/dev/null; '
       r'set -- $shells; '
       r'[ $# -eq 1 ] && read -r _ _ _ _ _ _ _ front _ < /proc/$1/stat && read -r name < /proc/$front/comm && '
-      r'case $front:$name in $1:*|*:sh|*:ash|*:bash|*:dash|*:fish|*:ksh|*:zsh) cd -P /proc/$front/cwd;; *) false;; esac '
-      '2>/dev/null || { echo $_mark; exit; }; ';
+      r'case $front:$name in $1:*|*:sh|*:ash|*:bash|*:dash|*:fish|*:ksh|*:zsh) cd -P /proc/$front/cwd;; *) '
+      '$whileItRuns;; esac 2>/dev/null || { echo $_mark; exit; }; ';
 }

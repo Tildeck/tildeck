@@ -26,6 +26,7 @@ import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart' show serialSupported;
 import '../ssh/shared_connection.dart';
+import '../ssh/shell_quote.dart' show goToFolder;
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/pane_tree.dart';
@@ -85,6 +86,9 @@ import 'transfers_view.dart';
 import 'update_dialog.dart';
 import 'vault_sections.dart';
 import 'workspace_chip.dart' show renameWorkspace;
+
+typedef _Place = ({String? folder, String? command});
+typedef _SavedTab = ({String id, String? name, _Place place});
 
 class SessionsPage extends StatefulWidget {
   const SessionsPage({
@@ -1475,14 +1479,31 @@ class _SessionsPageState extends State<SessionsPage> {
       ? _shells.where((shell) => WorkspaceEntry.idOfLocalShell(shell.id) == savedId).firstOrNull
       : null;
 
-  List<(String, String?)> _shellsElsewhere(WorkspaceTab workspace) {
+  Future<Map<TerminalTab, _Place>> _placesOf(Iterable<TerminalTab> tabs) async {
+    final savable = tabs.where((tab) => _savableId(tab) != null && _hasShell(tab.session.target)).toList();
+    return Map.fromIterables(savable, await Future.wait(savable.map(_placeNow)));
+  }
+
+  static bool _hasShell(ConnectionTarget target) =>
+      target.protocol == ConnectionProtocol.ssh || target.localShell != null;
+
+  Future<_Place> _placeNow(TerminalTab tab) async {
+    final command = _commands.isOn ? tab.session.runningCommand : null;
+    return (folder: await tab.session.findFolder(), command: command);
+  }
+
+  List<_SavedTab> _shellsElsewhere(WorkspaceTab workspace) {
     final saved = _savedOf(workspace);
     if (saved == null) return const [];
     final open = {for (final tab in workspace.panes) _savableId(tab)};
     return [
       for (final (i, id) in saved.hostIds.indexed)
         if (WorkspaceEntry.localShellOf(id) != null && _shellSavedAs(id) == null && !open.contains(id))
-          (id, saved.tabNames.elementAtOrNull(i)),
+          (
+            id: id,
+            name: saved.tabNames.elementAtOrNull(i),
+            place: (folder: saved.folders.elementAtOrNull(i), command: saved.commands.elementAtOrNull(i)),
+          ),
     ];
   }
 
@@ -1491,20 +1512,28 @@ class _SessionsPageState extends State<SessionsPage> {
     String id = '',
     String name = '',
     bool focusMode = false,
-    List<(String, String?)> elsewhere = const [],
+    List<_SavedTab> elsewhere = const [],
+    Map<TerminalTab, _Place> places = const {},
   }) {
     final kept = root.mapped((tab) => _savableId(tab) == null ? null : tab);
     if (kept == null) return null;
     final tabs = kept.panes;
-    final count = tabs.length + elsewhere.length;
+    final saved = <_SavedTab>[
+      for (final tab in tabs)
+        (id: _savableId(tab)!, name: tab.session.title, place: places[tab] ?? (folder: null, command: null)),
+      ...elsewhere,
+    ];
+    final count = saved.length;
     final layout = [
       for (var i = tabs.length; i < min(count, PaneNode.most); i++) i,
     ].fold(kept.mapped(tabs.indexOf)!, (layout, i) => layout.withBeside(i - 1, PaneSide.end, i));
     return WorkspaceEntry(
       id: id,
       name: name,
-      hostIds: [for (final tab in tabs) _savableId(tab)!, for (final (id, _) in elsewhere) id],
-      tabNames: [for (final tab in tabs) tab.session.title, for (final (_, name) in elsewhere) name],
+      hostIds: [for (final tab in saved) tab.id],
+      tabNames: [for (final tab in saved) tab.name],
+      folders: [for (final tab in saved) tab.place.folder],
+      commands: [for (final tab in saved) tab.place.command],
       splitTabs: focusMode ? const [] : [for (var i = 0; i < count; i++) i],
       layout: tabs.length <= PaneNode.most ? layout : null,
       focusMode: focusMode,
@@ -1537,6 +1566,8 @@ class _SessionsPageState extends State<SessionsPage> {
           current: _savedOf(workspace) == null ? workspace.name ?? '' : '',
         );
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
+    final places = await _placesOf(workspace.panes);
+    if (!mounted || !widget.vault.isUnlocked) return;
     final elsewhere = _shellsElsewhere(workspace);
     final entry = _entryOf(
       workspace.root,
@@ -1544,6 +1575,7 @@ class _SessionsPageState extends State<SessionsPage> {
       name: name,
       focusMode: workspace.focusMode,
       elsewhere: elsewhere,
+      places: places,
     );
     if (entry == null) return;
     setState(() {
@@ -1561,7 +1593,9 @@ class _SessionsPageState extends State<SessionsPage> {
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
     final tabs = _terminals.toList();
     if (tabs.isEmpty) return;
-    final entry = _entryOf(PaneNode.grid(tabs), id: widget.vault.newId(), name: name, focusMode: true);
+    final places = await _placesOf(tabs);
+    if (!mounted || !widget.vault.isUnlocked) return;
+    final entry = _entryOf(PaneNode.grid(tabs), id: widget.vault.newId(), name: name, focusMode: true, places: places);
     if (entry != null) await _put(entry, of: tabs.length);
   }
 
@@ -1596,7 +1630,11 @@ class _SessionsPageState extends State<SessionsPage> {
       final target = local ?? await _targetOf(host!);
       if (!mounted) return;
       if (target == null) continue;
-      opened[i] = _open(target)..session.rename(saved.tabNames.elementAtOrNull(i));
+      opened[i] = _openWhereItWas(
+        target,
+        folder: saved.folders.elementAtOrNull(i),
+        command: saved.commands.elementAtOrNull(i),
+      )..session.rename(saved.tabNames.elementAtOrNull(i));
     }
     if (missing > 0) _say(AppLocalizations.of(context).workspaceMissing(missing));
     opened.removeWhere((_, tab) => !_tabs.contains(tab));
@@ -1615,6 +1653,17 @@ class _SessionsPageState extends State<SessionsPage> {
         ..savedAs = _contentsOf(workspace);
     });
   }
+
+  TerminalTab _openWhereItWas(ConnectionTarget target, {String? folder, String? command}) {
+    if (!_hasShell(target)) return _open(target);
+    final startup = target.startupCommand?.trim() ?? '';
+    final goBack = folder == null ? null : goToFolder(folder, localShell: target.localShell?.kind);
+    final tab = _open(target, runOnce: goBack == null ? null : [goBack, if (startup.isNotEmpty) startup].join('\n'));
+    if (startup.isEmpty && command != null && !_controls.hasMatch(command)) tab.session.typeOnce = command;
+    return tab;
+  }
+
+  static final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
 
   ConnectionTarget? _localTarget(String savedId) {
     final shell = _shellSavedAs(savedId);
