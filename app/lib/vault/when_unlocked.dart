@@ -17,4 +17,35 @@ extension WhenUnlocked on Vault {
     addListener(changed);
     return opened.future;
   }
+
+  Future<T> whileUnlocked<T>(Future<T> Function(UnlockedSpan span) work, {required Future<void> until}) async {
+    final span = UnlockedSpan._();
+    until.then((_) => span._end()).ignore();
+    await Future.any([whenUnlocked(), span.over]);
+    void changed() {
+      if (!isUnlocked) span._end();
+    }
+
+    addListener(changed);
+    changed();
+    try {
+      return await work(span);
+    } finally {
+      removeListener(changed);
+    }
+  }
+}
+
+class UnlockedSpan {
+  UnlockedSpan._();
+
+  final _over = Completer<void>();
+
+  bool get isOver => _over.isCompleted;
+
+  Future<void> get over => _over.future;
+
+  void _end() {
+    if (!isOver) _over.complete();
+  }
 }

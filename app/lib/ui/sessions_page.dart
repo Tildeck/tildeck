@@ -979,19 +979,18 @@ class _SessionsPageState extends State<SessionsPage> {
       ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
       : null;
 
-  Future<Uint8List> _useSecurityKey(SecurityKeyPair key, SignRequest request) => _questions.run(() async {
-    var closed = false;
-    final closing = request.closed.then((_) => closed = true);
-    final keys = mounted ? SecurityKeysScope.of(context) : null;
-    final answer = await keys?.prompts.run(() async {
-      await Future.any([widget.vault.whenUnlocked(), closing]);
-      return closed || !mounted ? null : askSecurityKeyToSign(context, keys, key, request);
-    });
-    if (answer == null || closed || !widget.vault.isUnlocked) {
-      throw const SignerException(ConnectProblem.keyNotConfirmed);
-    }
-    return key.signature(authenticatorData: answer.authenticatorData, signature: answer.signature);
-  });
+  Future<Uint8List> _useSecurityKey(SecurityKeyPair key, SignRequest request) =>
+      widget.vault.whileUnlocked(until: request.closed, (span) async {
+        final keys = mounted ? SecurityKeysScope.of(context) : null;
+        final answer = await _questions.run(
+          () async => keys?.prompts.run(
+            () async =>
+                span.isOver || !mounted ? null : askSecurityKeyToSign(context, keys, key, request, ended: span.over),
+          ),
+        );
+        if (answer == null || span.isOver) throw const SignerException(ConnectProblem.keyNotConfirmed);
+        return key.signature(authenticatorData: answer.authenticatorData, signature: answer.signature);
+      });
 
   void _keepKnowing(ConnectionTarget target) {
     final addresses = '${target.addresses}';

@@ -123,26 +123,22 @@ class DeviceKeys {
   ExternalSigner signer(KeyEntry key, BiometricPromptText Function(String server) promptFor) =>
       _DeviceKeySigner(this, key, promptFor);
 
-  Future<Uint8List> _sign(KeyEntry key, SignRequest request, BiometricPromptText text) async {
+  Future<Uint8List> _sign(KeyEntry key, SignRequest request, BiometricPromptText text) =>
+      vault.whileUnlocked(until: request.closed, (span) => _signDuring(span, key, request, text));
+
+  Future<Uint8List> _signDuring(UnlockedSpan span, KeyEntry key, SignRequest request, BiometricPromptText text) async {
     final chips = _chips!;
-    var closed = false, prompting = false;
-    final closing = request.closed.then((_) => closed = true);
-    await Future.any([vault.whenUnlocked(), closing]);
-
-    bool wanted() => !closed && vault.isUnlocked;
-    void stopWhenUnwanted() {
-      if (prompting && !wanted()) chips.cancelPrompt().ignore();
-    }
-
-    vault.addListener(stopWhenUnwanted);
-    closing.then((_) => stopWhenUnwanted()).ignore();
+    var prompting = false;
+    span.over.then((_) {
+      if (prompting) chips.cancelPrompt().ignore();
+    }).ignore();
     try {
       final raw = await biometricPrompts.run(() async {
-        if (!wanted()) return null;
+        if (span.isOver) return null;
         prompting = true;
         return chips.sign(key.deviceKey!.id, request.data, text).whenComplete(() => prompting = false);
       });
-      if (raw == null || !wanted()) throw const SignerException(ConnectProblem.keyNotConfirmed);
+      if (raw == null || span.isOver) throw const SignerException(ConnectProblem.keyNotConfirmed);
       return sshSignature(key.keyType!, raw);
     } on BiometricException catch (e) {
       throw SignerException(switch (e.failure) {
@@ -153,8 +149,6 @@ class DeviceKeys {
         BiometricFailure.unprotected ||
         BiometricFailure.failed => ConnectProblem.keyNotConfirmed,
       });
-    } finally {
-      vault.removeListener(stopWhenUnwanted);
     }
   }
 
