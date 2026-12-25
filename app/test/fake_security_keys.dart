@@ -56,9 +56,10 @@ class FakeSecurityKeys implements SecurityKeys {
 
   final _credentials = <String, _Credential>{};
   final failures = <SecurityKeyException>[];
-  final requests = <String>[];
+  final events = <String>[];
+  Iterable<String> get requests => events.where((event) => event != 'cancelled');
   Completer<void>? waitingForTouch;
-  int cancelled = 0;
+  int get cancelled => events.length - requests.length;
   int signatures = 0;
 
   static Uint8List _hash(List<int> data) => pc.SHA256Digest().process(Uint8List.fromList(data));
@@ -110,7 +111,7 @@ class FakeSecurityKeys implements SecurityKeys {
     T Function(int flags) answer, {
     required bool needsPin,
   }) {
-    requests.add(name);
+    events.add(name);
     final stopped = Completer<Never>()..future.ignore();
     Future<T> run() async {
       await Future.any([waitingForTouch?.future ?? Future<void>.value(), stopped.future]);
@@ -128,7 +129,7 @@ class FakeSecurityKeys implements SecurityKeys {
     return SecurityKeyOperation(
       run(),
       cancel: () {
-        cancelled++;
+        events.add('cancelled');
         if (!stopped.isCompleted) {
           stopped.completeError(const SecurityKeyException(SecurityKeyFailure.cancelled));
         }
@@ -147,7 +148,7 @@ class FakeSecurityKeys implements SecurityKeys {
     final creation = create(kind: kind, needsPin: needsPin, pin: _pinBytes);
     waitingForTouch = touch;
     final created = SecurityKeyPair.created(await creation.answer, needsPin: needsPin, comment: comment);
-    requests.clear();
+    events.clear();
     if (needsTouch) return created;
     return SecurityKeyPair(
       kind: created.kind,

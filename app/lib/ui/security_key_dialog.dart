@@ -30,8 +30,9 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
   BuildContext context,
   SecurityKeys keys,
   SecurityKeyPair key,
-  SignRequest request,
-) {
+  SignRequest request, {
+  required Future<void> ended,
+}) {
   final t = AppLocalizations.of(context);
   final server = ltr(request.server);
   return _show(
@@ -40,7 +41,7 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
     purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
     asksFirst: request.forwarded,
     needsPin: key.needsPin,
-    closed: request.closed,
+    ended: ended,
     use: (pin) => keys.sign(key, request.data, pin: pin),
   );
 }
@@ -60,7 +61,7 @@ Future<SecurityKeyPair?> askSecurityKeyToCreate(
     final creation = keys.create(kind: kind, needsPin: needsPin, pin: pin);
     return SecurityKeyOperation(
       creation.answer.then((data) => _created(data, needsPin: needsPin, name: name)),
-      cancel: creation.cancel,
+      cancel: () => creation.stop().ignore(),
     );
   },
 );
@@ -83,19 +84,24 @@ Future<T?> _show<T>(
   required bool needsPin,
   required UseWithPin<T> use,
   bool asksFirst = false,
-  Future<void>? closed,
-}) => showDialog<T>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => _SecurityKeyDialog<T>(
-    keys: keys,
-    purpose: purpose,
-    asksFirst: asksFirst,
-    needsPin: needsPin,
-    closed: closed,
-    use: use,
-  ),
-);
+  Future<void>? ended,
+}) async {
+  SecurityKeyOperation<T>? latest;
+  final answer = await showDialog<T>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _SecurityKeyDialog<T>(
+      keys: keys,
+      purpose: purpose,
+      asksFirst: asksFirst,
+      needsPin: needsPin,
+      ended: ended,
+      use: (pin) => latest = use(pin),
+    ),
+  );
+  await latest?.stop();
+  return answer;
+}
 
 class _SecurityKeyDialog<T> extends StatefulWidget {
   const _SecurityKeyDialog({
@@ -103,7 +109,7 @@ class _SecurityKeyDialog<T> extends StatefulWidget {
     required this.purpose,
     required this.asksFirst,
     required this.needsPin,
-    required this.closed,
+    required this.ended,
     required this.use,
   });
 
@@ -111,7 +117,7 @@ class _SecurityKeyDialog<T> extends StatefulWidget {
   final String purpose;
   final bool asksFirst;
   final bool needsPin;
-  final Future<void>? closed;
+  final Future<void>? ended;
   final UseWithPin<T> use;
 
   @override
@@ -135,13 +141,13 @@ class _SecurityKeyDialogState<T> extends State<_SecurityKeyDialog<T>> {
     super.initState();
     _lifecycle;
     _lookAtNfc();
-    widget.closed?.then((_) => _leave()).ignore();
+    widget.ended?.then((_) => _leave()).ignore();
     if (!_asksPin && !widget.asksFirst) _start();
   }
 
   @override
   void dispose() {
-    _running?.cancel();
+    _running?.stop().ignore();
     _lifecycle.dispose();
     _pin.dispose();
     super.dispose();
