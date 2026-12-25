@@ -51,7 +51,7 @@ dependencies:
   # Opens web pages and links in the browser (lib/platform/open_link.dart).
   url_launcher: ^6.3.3
   # Reads SecureCRT's exported sessions.
-  xml: ^7.0.1
+  xml: ^7.2.0
   # A patched copy of xterm 4.0.0: see third_party/xterm/PATCHES.md.
   xterm:
     path: third_party/xterm
