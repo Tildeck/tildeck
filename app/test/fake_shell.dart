@@ -59,6 +59,8 @@ class FakeShell {
     if (!_done.isCompleted) _done.complete();
   }
 
+  void hangUp() => _close();
+
   void forget() => _sent.clear();
 
   void print(String text) => _output.add(utf8.encode(text));

@@ -16,6 +16,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 import 'package:xterm/xterm.dart';
 
+import 'android_keyboard.dart';
 import 'test_secrets.dart';
 
 final env = Platform.environment;
@@ -96,7 +97,7 @@ void main() {
 
       // Type without clicking the terminal first: after connecting, the
       // terminal must already have the keyboard.
-      tester.testTextInput.enterText('echo typed-into-terminal');
+      await typeWithKeyboard(tester, 'echo typed-into-terminal');
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
 

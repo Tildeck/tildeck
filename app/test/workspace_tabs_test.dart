@@ -13,6 +13,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'golden_test.dart' show loadFonts;
+import 'android_keyboard.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
 
@@ -96,7 +97,7 @@ void main() {
   Rect content(Shell shell) => shell.tester.getRect(shell.key('content'));
 
   Future<void> type(Shell shell, String text) async {
-    shell.tester.testTextInput.enterText(text);
+    await typeWithKeyboard(shell.tester, text);
     await shell.settle();
   }
 

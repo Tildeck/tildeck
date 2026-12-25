@@ -10,6 +10,7 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'android_keyboard.dart';
 import 'shell_harness.dart';
 
 const _ctrl = LogicalKeyboardKey.controlLeft;
@@ -37,7 +38,7 @@ void main() {
       [for (var i = 0; i < 9; i++) shell.key('pane-$i').evaluate().length].fold(0, (sum, count) => sum + count);
 
   Future<void> type(Shell shell, String text) async {
-    shell.tester.testTextInput.enterText(text);
+    await typeWithKeyboard(shell.tester, text);
     await shell.settle();
   }
 

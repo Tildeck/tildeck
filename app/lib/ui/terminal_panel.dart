@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -160,8 +161,10 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       press: _press,
       arrows: () => _arrows,
       draft: _input,
+      endWord: _endWord,
     );
     session.controller.addListener(_selectionChanged);
+    session.modifiers.addListener(_endWord);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -312,6 +315,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     _flashTimer?.cancel();
     _copyTimer?.cancel();
     session.controller.removeListener(_selectionChanged);
+    session.modifiers.removeListener(_endWord);
     if (session.terminal.onBell == _bell) session.terminal.onBell = null;
     if (session.terminal.onPrivateOSC == _programSequence) session.terminal.onPrivateOSC = null;
     session.panel = null;
@@ -431,7 +435,10 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     KeyAction.clear,
   };
 
+  void _endWord() => _view.currentState?.endComposing();
+
   void _press(BarKey key) {
+    _endWord();
     switch (key.action) {
       case KeyAction.snippets:
         return widget.onSnippets?.call();
@@ -486,6 +493,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   ArrowSlide get _arrows => (speed: widget.options.arrowSpeed.factor, onKey: _gestureKey);
 
   void _gestureKey(TerminalKey key) {
+    _endWord();
     final held = session.modifiers.take();
     _sendKey(key, ctrl: held.ctrl, alt: held.alt);
   }
@@ -829,6 +837,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
             mouseCursor: _linkUnderPointer == null ? SystemMouseCursors.text : SystemMouseCursors.click,
             padding: const EdgeInsets.all(_padding),
             autofocus: true,
+            deleteDetection: defaultTargetPlatform == TargetPlatform.android,
             shortcuts: const {},
             onKeyEvent: _keyPressed,
             onTapUp: (_, _) {

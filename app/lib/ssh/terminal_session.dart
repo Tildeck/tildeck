@@ -52,6 +52,7 @@ class TerminalSession extends ChangeNotifier {
     _readPasswords();
     terminal.onTitleChange = _titled;
     terminal.onFolderChange = _folderReported;
+    _keyboard.beforeAppInput = () => panel?.endWord();
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
@@ -293,6 +294,7 @@ class TerminalSession extends ChangeNotifier {
     void Function(BarKey key) press,
     ({double speed, void Function(TerminalKey key) onKey}) Function() arrows,
     CommandDraft draft,
+    void Function() endWord,
   })?
   panel;
 
@@ -800,6 +802,7 @@ class TerminalSession extends ChangeNotifier {
 
   void _replaceLine(String command, {required String whenUnknown}) {
     if (state != SessionState.connected) return;
+    panel?.endWord();
     final input = commandLine.inputFor(command) ?? whenUnknown;
     _enterHere(input);
     for (final other in alsoTypedIn) {
@@ -841,6 +844,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void fillPassword([String? saved]) {
+    panel?.endWord();
     final password = saved ?? target.password;
     if (state != SessionState.connected || password == null) return;
     if (!commandLine.awaitsPassword || !offersPasswords) return;
@@ -850,6 +854,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void fillUsername() {
+    panel?.endWord();
     final username = offeredUsername;
     if (state != SessionState.connected || username == null) return;
     _keyboard.fromApp(() => terminal.textInput('$username\r'));
@@ -912,6 +917,7 @@ class TerminalSession extends ChangeNotifier {
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
+    panel?.endWord();
     atPasswordPrompt = _atYesNoQuestion = _atLoginPrompt = false;
     _asking = false;
     modifiers.release();
@@ -1043,7 +1049,10 @@ class _KeyboardTerminal extends Terminal {
     }
   }
 
+  void Function()? beforeAppInput;
+
   void fromApp(void Function() input) {
+    beforeAppInput?.call();
     _app = true;
     try {
       input();

@@ -12,6 +12,7 @@ import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'android_keyboard.dart';
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
@@ -423,7 +424,7 @@ void main() {
       }
       await receive(shell, _background, const MethodCall('open', 'waiting'));
       expect(calls.last.method, 'stopWaiting');
-      shell.tester.testTextInput.enterText('x');
+      await typeWithKeyboard(shell.tester, 'x');
       await shell.settle();
       expect(shell.connector.last('alpha.test').typed, contains('x'));
     });
