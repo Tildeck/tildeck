@@ -171,7 +171,7 @@ class DeviceSettings {
     'theme': themeMode.name,
     'palette': palette.name,
     'background_lock': backgroundLock.name,
-    if (neverAutoLock) 'never_auto_lock_on': Platform.localHostname,
+    'never_auto_lock': neverAutoLock,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
     'session_log_days': ?sessionLogDays,
@@ -214,7 +214,7 @@ class DeviceSettings {
       themeMode: named(ThemeMode.values, json['theme']) ?? ThemeMode.system,
       palette: named(ThemePalette.values, json['palette']) ?? ThemePalette.tildeck,
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
-      neverAutoLock: json['never_auto_lock_on'] == Platform.localHostname,
+      neverAutoLock: json['never_auto_lock'] == true,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
       sessionLogDays: switch (json['session_log_days']) {
@@ -315,6 +315,16 @@ class DeviceSettings {
     forwardsAtStart?.length,
     toldBackgroundLimits,
   ]);
+}
+
+Future<File> settingsFileIn(Directory folder, {required Directory before}) async {
+  final file = File('${folder.path}${Platform.pathSeparator}settings.json');
+  final earlier = File('${before.path}${Platform.pathSeparator}settings.json');
+  if (!await file.exists() && await earlier.exists()) {
+    await folder.create(recursive: true);
+    await earlier.copy(file.path);
+  }
+  return file;
 }
 
 /// This device's settings, loaded once and written on every change.

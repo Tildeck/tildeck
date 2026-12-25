@@ -682,14 +682,19 @@ void main() {
     draft.dispose();
   });
 
-  test('never locking does not move to another computer with a copied settings file', () async {
-    final file = File('${dir.path}/settings.json');
-    await DeviceSettingsStore(resolveFile: () async => file).update(const DeviceSettings(neverAutoLock: true));
-    final there = (await file.readAsString()).replaceAll('"${Platform.localHostname}"', '"another-computer"');
-    await file.writeAsString(there);
-    final moved = DeviceSettingsStore(resolveFile: () async => file);
-    await moved.load();
-    expect(moved.value.neverAutoLock, isFalse);
+  test('the settings file moves once out of the folder that Windows can carry between computers', () async {
+    final roaming = await Directory('${dir.path}/roaming').create(), local = Directory('${dir.path}/local');
+    final before = File('${roaming.path}/settings.json');
+    await before.writeAsString('{"theme": "dark"}');
+    final store = DeviceSettingsStore(resolveFile: () => settingsFileIn(local, before: roaming));
+    await store.load();
+    expect(store.value.themeMode, ThemeMode.dark);
+    await store.update(store.value.copyWith(themeMode: ThemeMode.light, neverAutoLock: true));
+    expect(await before.readAsString(), '{"theme": "dark"}');
+
+    final again = DeviceSettingsStore(resolveFile: () => settingsFileIn(local, before: roaming));
+    await again.load();
+    expect((again.value.themeMode, again.value.neverAutoLock), (ThemeMode.light, true));
   });
 
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {

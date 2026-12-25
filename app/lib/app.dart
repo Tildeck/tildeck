@@ -44,6 +44,10 @@ import 'vault/when_unlocked.dart';
 Future<File> _supportFile(String name) async =>
     File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}$name');
 
+Future<File> _settingsFile() async => Platform.isWindows
+    ? settingsFileIn(await getApplicationCacheDirectory(), before: await getApplicationSupportDirectory())
+    : _supportFile('settings.json');
+
 Future<Directory> _updateFolder() async =>
     Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}tildeck-update');
 
@@ -113,7 +117,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
-        resolveFile: widget.vault == null ? () => _supportFile('settings.json') : null,
+        resolveFile: widget.vault == null ? _settingsFile : null,
         initial: DeviceSettings(locale: widget.initialLocale, themeMode: widget.initialThemeMode),
       );
   late final ServerChecker _checker = widget.checker ?? ServerChecker();
