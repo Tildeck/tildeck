@@ -361,7 +361,9 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   Future<void> save() async {
-    if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
+    final takeBackPrefs = _samePrefs(prefs, _prefsBefore)
+        ? null
+        : await changeForNow(vault, entries: [onLatest(vault, prefs, opened: _prefsBefore)]);
     final now = store.value;
     final programsKept = identical(device.openWith, _deviceBefore.openWith);
     final edited = device;
@@ -372,6 +374,7 @@ class SettingsDraft extends ChangeNotifier {
       if (store.value == wanted) await store.update(now).then((_) {}, onError: (_) {});
       _deviceBefore = store.value;
       setDevice(edited);
+      takeBackPrefs?.call().ignore();
       rethrow;
     }
     reset();

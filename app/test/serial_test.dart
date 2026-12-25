@@ -140,7 +140,7 @@ void main() {
       username: '',
       protocol: ConnectionProtocol.serial,
     );
-    expect(plain.dataJson().containsKey('serial'), isFalse);
+    expect(plain.dataJson()['serial'], isNull);
     expect(HostEntry.fromJson('h', plain.dataJson().cast()).serial, SerialSettings.usual);
     final set = HostEntry.fromJson('h', {...plain.dataJson(), 'serial': settings.toJson()});
     expect(set.serial, settings);

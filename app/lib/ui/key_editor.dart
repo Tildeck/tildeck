@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/new_key.dart';
+import '../vault/take_back.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'asks_before_closing.dart';
@@ -23,6 +24,10 @@ import 'form_section.dart';
 export '../vault/new_key.dart' show newKeyEntry;
 
 typedef KeyFile = ({String name, String? text});
+
+class KeyChangedElsewhere implements Exception {
+  const KeyChangedElsewhere();
+}
 
 const _largestKeyFile = 256 * 1024;
 
@@ -41,7 +46,7 @@ Future<KeyEntry> addKey(
   required FutureOr<String> pem,
   String passphrase = '',
   bool savePassphrase = true,
-  String? replacing,
+  KeyEntry? replacing,
 }) async {
   final passphrases = KeyPassphrases.of(vault);
   final entry = await newKeyEntry(
@@ -50,14 +55,13 @@ Future<KeyEntry> addKey(
     pem: await pem,
     passphrase: passphrase,
     savePassphrase: savePassphrase,
-    id: replacing,
+    id: replacing?.id,
   );
-  final before = vault.entry<KeyEntry>(entry.id);
-  try {
-    await vault.put(entry);
-  } on FileSystemException {
-    if (before != null) vault.put(before).ignore();
-    rethrow;
+  if (replacing == null) {
+    await changeForNow(vault, entries: [entry]);
+  } else {
+    final change = entry.dataJson()..removeWhere((field, value) => field == 'name' && value == replacing.name);
+    if (!await changeUnlessReplaced(vault, replacing, change)) throw const KeyChangedElsewhere();
   }
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
     passphrases.remember(entry.privateKey, passphrase);
@@ -360,13 +364,15 @@ class _ImportKeyState extends State<_ImportKey> {
         pem: _pem.text,
         passphrase: _protected ? _passphrase.text : '',
         savePassphrase: _savePassphrase,
-        replacing: widget.replacing?.id,
+        replacing: widget.replacing,
       );
       if (mounted) Navigator.pop(context, entry.id);
     } on PrivateKeyException catch (e) {
       if (mounted) {
         setState(() => _problem = privateKeyProblemText(t, e.problem, putty: looksLikePpk(_pem.text)));
       }
+    } on KeyChangedElsewhere {
+      if (mounted) setState(() => _problem = t.keyChangedElsewhere);
     } on FileSystemException {
       if (mounted) setState(() => _problem = t.vaultNotCreated);
     } finally {

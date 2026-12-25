@@ -319,7 +319,7 @@ class HostEntry extends VaultEntry {
     'jump_host_id': jumpHostId,
     'earlier_jump_host_ids': earlierJumpHostIds,
     'no_jump_host': noJumpHost,
-    'agent_forwarding': agentForwarding ?? false,
+    'agent_forwarding': agentForwarding,
     'proxy_id': proxyId,
     'no_proxy': noProxy,
     'no_startup_snippet': noStartupSnippet,
@@ -329,26 +329,20 @@ class HostEntry extends VaultEntry {
     'identity_id': identityId,
     'notes': notes,
     'terminal_type': terminalType,
-    'charset': (charset ?? TerminalCharset.utf8).name,
-    'backspace_is_ctrl_h': backspaceIsCtrlH ?? false,
+    'charset': charset?.name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH,
     'os': os?.name,
     'tint': tint?.name,
     'terminal_theme': terminalTheme,
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
-    'allow_old_algorithms': allowOldAlgorithms ?? false,
+    'allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
-    'mosh': mosh ?? false,
+    'mosh': mosh,
     'mosh_command': moshCommand,
-    'not_from_group': [
-      if (agentForwarding == false) 'agent_forwarding',
-      if (allowOldAlgorithms == false) 'allow_old_algorithms',
-      if (mosh == false) 'mosh',
-      if (backspaceIsCtrlH == false) 'backspace_is_ctrl_h',
-      if (charset == TerminalCharset.utf8) 'charset',
-    ],
-    'serial': ?serial.toJson(),
+    'unset_is_null': true,
+    'serial': serial.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -379,7 +373,7 @@ class HostEntry extends VaultEntry {
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
     charset: switch (TerminalCharset.values.asNameMap()[d['charset']]) {
-      TerminalCharset.utf8 => _refusesGroup(d, 'charset') ? TerminalCharset.utf8 : null,
+      TerminalCharset.utf8 when !_unsetIsNull(d) => null,
       final own => own,
     },
     backspaceIsCtrlH: _ownSwitch(d, 'backspace_is_ctrl_h'),
@@ -396,11 +390,10 @@ class HostEntry extends VaultEntry {
     serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
 
-  static bool _refusesGroup(Map<String, dynamic> d, String setting) =>
-      (d['not_from_group'] as List?)?.contains(setting) ?? false;
+  static bool _unsetIsNull(Map<String, dynamic> d) => d['unset_is_null'] == true;
 
   static bool? _ownSwitch(Map<String, dynamic> d, String setting) =>
-      d[setting] == true ? true : (_refusesGroup(d, setting) ? false : null);
+      d[setting] == false && !_unsetIsNull(d) ? null : d[setting] as bool?;
 
   String get label {
     if (isSerial) return port == defaultBaudRate ? host : '$host $port';
@@ -439,17 +432,6 @@ class KeyEntry extends VaultEntry {
   /// An OpenSSH certificate for this key (the -cert.pub line), signed by a
   /// certificate authority the servers trust; offered before the bare key.
   final String? certificate;
-
-  KeyEntry withCertificate(String? certificate) => KeyEntry(
-    id: id,
-    name: name,
-    privateKey: privateKey,
-    passphrase: passphrase,
-    keyType: keyType,
-    fingerprint: fingerprint,
-    publicKey: publicKey,
-    certificate: certificate,
-  );
 
   @override
   String get type => recordType;

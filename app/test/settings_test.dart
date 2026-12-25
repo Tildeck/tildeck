@@ -289,6 +289,44 @@ void main() {
     draft.dispose();
   });
 
+  for (final failing in ['the vault', 'the settings of this device']) {
+    test(
+      'a preference that was not saved because $failing could not be written is not in use, nor saved later',
+      () async {
+        final vault = await newVault([], password: password);
+        final atVault = failing == 'the vault';
+        var full = !atVault;
+        final store = DeviceSettingsStore(
+          resolveFile: () async =>
+              full ? throw const FileSystemException('disk full') : File('${dir.path}/settings.json'),
+        );
+        final vaultFile = await vault.resolveFile();
+        final inTheWay = atVault ? await Directory('${vaultFile.path}.$pid.tmp').create() : null;
+        final draft = SettingsDraft(vault, store);
+        addTearDown(draft.dispose);
+        draft
+          ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+          ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
+        await expectLater(draft.save(), throwsA(isA<FileSystemException>()));
+        expect(vault.preferences.autoLockMinutes, isNull);
+        expect((draft.dirty, draft.prefs.autoLockMinutes), (true, 60));
+
+        draft.reset();
+        expect((draft.dirty, draft.prefs.autoLockMinutes, draft.device.themeMode), (false, null, ThemeMode.system));
+        await vault.flush();
+        await inTheWay?.delete();
+        full = false;
+        await vault.put(const SnippetEntry(id: 's', name: 'Disk', command: 'df'));
+        vault.lock();
+        await vault.unlock(password);
+        expect(vault.preferences.autoLockMinutes, isNull);
+        draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: 60));
+        await draft.save();
+        expect((draft.dirty, vault.preferences.autoLockMinutes), (false, 60));
+      },
+    );
+  }
+
   testWidgets('the editor in the terminal is a text that is saved or put back with the page', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

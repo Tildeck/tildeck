@@ -1757,6 +1757,7 @@
   "replaceKey": "Replace key",
   "replaceKeyHelp": "The new key takes the place of this one everywhere it is used, so the servers must already know it. The old key and its certificate are deleted, and this cannot be undone.",
   "replaceKeyButton": "Replace",
+  "keyChangedElsewhere": "This key was replaced or deleted on another device, so nothing was changed. Close this window and look at your keys again.",
   "keyReplaced": "⁨{name}⁩ was replaced.",
   "@keyReplaced": {
     "placeholders": {

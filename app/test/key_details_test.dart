@@ -272,7 +272,12 @@ void main() {
       GroupEntry(id: 'g', name: 'Production', keyId: old.id),
       HostEntry(id: 'h', name: 'web-01', host: 'web', username: 'ops', auth: HostAuth.key, keyId: old.id),
     ];
-    await tester.runAsync(() => vault.putAll([...users, old.withCertificate(certificateFor(old.publicKey!))]));
+    await tester.runAsync(
+      () => vault.putAll([
+        ...users,
+        old.changedBy({'certificate': certificateFor(old.publicKey!)}),
+      ]),
+    );
     KeyPassphrases.of(vault).remember(old.privateKey, passphrase);
     final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
 
@@ -299,6 +304,52 @@ void main() {
       [for (final user in users) vault.entry<VaultEntry>(user.id)!.dataJson()],
       [for (final user in users) user.dataJson()],
     );
+  });
+
+  testWidgets('a key that was replaced or deleted on another device is not replaced by the older choice', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    final elsewhere = await replacedElsewhere(tester, vault, old);
+    final refused = find.textContaining('replaced or deleted on another device');
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => refused.evaluate().isNotEmpty);
+    expect(vault.keys.single.fingerprint, elsewhere.fingerprint);
+
+    await tester.runAsync(() => vault.delete(old.id));
+    await tester.enterText(byKey('keyPem'), next);
+    await tester.pump();
+    expect(refused, findsNothing);
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => refused.evaluate().isNotEmpty);
+    expect(vault.keys, isEmpty);
+    expect(byKey('saveKey'), findsOneWidget);
+  });
+
+  testWidgets('a certificate is removed from the key it was shown for, not from the one that replaced it', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    await tester.runAsync(() => vault.put(old.changedBy({'certificate': certificateFor(old.publicKey!)})));
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    final elsewhere = await replacedElsewhere(tester, vault, old);
+    await tester.tap(byKey('removeCertificate'));
+    await tester.pumpAndSettle();
+    expect(vault.keys.single.fingerprint, elsewhere.fingerprint);
   });
 
   testWidgets('a key that could not be written says so, and does not say that it was replaced', (tester) async {

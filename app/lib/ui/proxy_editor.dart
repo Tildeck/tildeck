@@ -139,7 +139,7 @@ class _ProxyEditorState extends State<_ProxyEditor> {
       username: username.isEmpty ? null : username,
       password: username.isEmpty || _password.text.isEmpty ? null : _password.text,
     );
-    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.proxy));
+    await changeForNow(widget.vault, entries: [onLatest(widget.vault, entry, opened: widget.proxy)]);
     if (mounted) Navigator.pop(context, entry.id);
   }
 
