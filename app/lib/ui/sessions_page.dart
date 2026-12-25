@@ -1612,14 +1612,15 @@ class _SessionsPageState extends State<SessionsPage> {
           current: _savedOf(workspace) == null ? workspace.name ?? '' : '',
         );
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
-    final places = await _placesOf(workspace.panes);
-    if (!mounted || !widget.vault.isUnlocked) return;
+    final (root, focusMode, contents) = (workspace.root, workspace.focusMode, _contentsOf(workspace));
     final elsewhere = _shellsElsewhere(workspace);
+    final places = await _placesOf(root.panes);
+    if (!mounted || !widget.vault.isUnlocked) return;
     final entry = _entryOf(
-      workspace.root,
+      root,
       id: saved?.id ?? widget.vault.newId(),
       name: name,
-      focusMode: workspace.focusMode,
+      focusMode: focusMode,
       elsewhere: elsewhere,
       places: places,
     );
@@ -1627,10 +1628,10 @@ class _SessionsPageState extends State<SessionsPage> {
     setState(() {
       workspace
         ..savedId = entry.id
-        ..savedAs = _contentsOf(workspace)
+        ..savedAs = contents
         ..name = name;
     });
-    final written = await _put(entry, of: workspace.panes.length + elsewhere.length);
+    final written = await _put(entry, of: root.panes.length + elsewhere.length);
     if (!written && mounted) setState(() => workspace.savedAs = null);
   }
 

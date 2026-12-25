@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -17,36 +19,46 @@ void main() {
       ? (_env['TILDECK_REQUIRE_SSH_TESTS'] == null ? 'no test SSH server in the environment' : null)
       : null;
 
+  List<TerminalPanel> panelsOf(WidgetTester tester) =>
+      tester.widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false)).toList();
+  String text(TerminalPanel panel) => panel.session.terminal.buffer.getText();
+
+  Future<Shell> openTwice(WidgetTester tester, {DeviceSettings device = const DeviceSettings()}) async {
+    final shell = await Shell.start(
+      tester,
+      connector: SshConnector(knownHosts: MemoryKnownHosts()),
+      device: device,
+      hosts: [
+        HostEntry(
+          id: 'server',
+          name: 'Server',
+          host: _host!,
+          port: int.parse(_env['TILDECK_TEST_SSH_PORT'] ?? '2222'),
+          username: _env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+          password: _env['TILDECK_TEST_SSH_PASSWORD'],
+        ),
+      ],
+    );
+    await shell.tap('host-server');
+    await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
+    await tester.tap(shell.key('trustHostKey'));
+    await shell.until(() => text(panelsOf(tester).single).trim().isNotEmpty, 'the prompt');
+    await shell.tap('nav-hosts');
+    await shell.tap('host-server');
+    await shell.until(
+      () => panelsOf(tester).length == 2 && text(panelsOf(tester).last).trim().isNotEmpty,
+      'the second terminal',
+    );
+    await shell.tap('splitView');
+    return shell;
+  }
+
   testWidgets(
     'a saved workspace opens its terminals in their folders, with the command that ran typed and not run',
     skip: skip != null,
     (tester) async {
-      final shell = await Shell.start(
-        tester,
-        connector: SshConnector(knownHosts: MemoryKnownHosts()),
-        hosts: [
-          HostEntry(
-            id: 'server',
-            name: 'Server',
-            host: _host!,
-            port: int.parse(_env['TILDECK_TEST_SSH_PORT'] ?? '2222'),
-            username: _env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
-            password: _env['TILDECK_TEST_SSH_PASSWORD'],
-          ),
-        ],
-      );
-      List<TerminalPanel> panels() =>
-          tester.widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false)).toList();
-      String text(TerminalPanel panel) => panel.session.terminal.buffer.getText();
-
-      await shell.tap('host-server');
-      await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
-      await tester.tap(shell.key('trustHostKey'));
-      await shell.until(() => text(panels().single).trim().isNotEmpty, 'the prompt');
-      await shell.tap('nav-hosts');
-      await shell.tap('host-server');
-      await shell.until(() => panels().length == 2 && text(panels().last).trim().isNotEmpty, 'the second terminal');
-      await shell.tap('splitView');
+      final shell = await openTwice(tester);
+      List<TerminalPanel> panels() => panelsOf(tester);
 
       final first = panels().first.session;
       first.run('mkdir -p "/tmp/my site" && cd "/tmp/my site"');
@@ -81,4 +93,22 @@ void main() {
       await shell.settle();
     },
   );
+
+  testWidgets('a workspace that is closed right after it was saved keeps every terminal', skip: skip != null, (
+    tester,
+  ) async {
+    final shell = await openTwice(tester, device: const DeviceSettings(confirmClose: false));
+    await shell.tap('saveWorkspace');
+    await tester.enterText(shell.key('workspaceName'), 'Work');
+    await tester.tap(shell.key('saveWorkspaceConfirm'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shell.vault.workspaces, isEmpty, reason: 'the folders are still being asked for');
+    await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+    await tester.pump();
+    await shell.until(() => shell.vault.workspaces.isNotEmpty, 'the saved workspace');
+    expect(shell.vault.workspaces.single.hostIds, ['server', 'server']);
+    await tester.pumpWidget(const SizedBox());
+    await shell.settle();
+  });
 }
