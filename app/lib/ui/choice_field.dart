@@ -51,9 +51,7 @@ class ChoiceField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: label,
         helperText: deleted ? null : help,
-        helperMaxLines: 3,
         errorText: deleted ? t.choiceDeleted : null,
-        errorMaxLines: 3,
       ),
       items: [
         DropdownMenuItem(value: null, child: Text(inherited ?? emptyLabel, overflow: TextOverflow.ellipsis)),
@@ -162,7 +160,6 @@ class JumpHostsField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: t.jumpHostLabel,
         helperText: hops.length > 1 ? t.jumpHostsOrder : help,
-        helperMaxLines: 3,
         contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 14, 6, 6),
       ),
       child: Column(

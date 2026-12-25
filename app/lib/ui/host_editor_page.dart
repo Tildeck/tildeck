@@ -99,7 +99,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   final _telnetPassword = TextEditingController();
   final _notes = TextEditingController();
   final _env = TextEditingController();
-  final _moshCommand = TextEditingController();
   String? _keyId;
   String? _identityId;
   String? _startupSnippetId;
@@ -121,6 +120,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
   bool? _mosh;
+  String? _moshCommand;
   var _serialLine = SerialSettings.usual;
   DateTime? _createdAt;
 
@@ -136,7 +136,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _telnetPassword,
     _notes,
     _env,
-    _moshCommand,
   ];
 
   bool get _telnet => _protocol == ConnectionProtocol.telnet;
@@ -242,7 +241,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _opensWithTelnet = host.opensWithTelnet;
     _mosh = host.mosh;
     _serialLine = host.serial;
-    _moshCommand.text = host.moshCommand ?? usualMoshCommand(GroupSettings.of(vault, host.group));
+    _moshCommand = host.moshCommand;
     _createdAt = entry == null || widget.host == null ? entry?.createdAt ?? DateTime.now() : entry.createdAt;
   }
 
@@ -283,8 +282,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     final address = pasted?.host ?? _host.text.trim();
     final password = _password.text.isEmpty ? null : _password.text;
     final group = canonicalGroup(_group.text);
-    final inherited = GroupSettings.of(vault, group);
-    final takesGroupKey = _keyId == null && password == null && inherited.keyId?.value != null;
+    final takesGroupKey = _keyId == null && password == null && GroupSettings.of(vault, group).keyId?.value != null;
     return HostEntry(
       id: entryId,
       name: draftName.isEmpty ? address : draftName,
@@ -311,7 +309,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           : null,
       opensWithTelnet: ssh && _alsoTelnet && _opensWithTelnet,
       mosh: ssh ? _mosh : null,
-      moshCommand: ssh ? moshCommandOf(_moshCommand.text, inherited) : null,
+      moshCommand: ssh ? _moshCommand : null,
       serial: _serial ? _serialLine : SerialSettings.usual,
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
@@ -484,12 +482,10 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             labelText: _serial ? t.baudRateLabel : t.portLabel,
             hintText: '${_groupPort(group)?.value ?? defaultPortOf(_protocol)}',
             floatingLabelBehavior: FloatingLabelBehavior.always,
-            errorMaxLines: 3,
             helperText: switch (_groupPort(group)) {
               final from? when _port.text.trim().isEmpty => t.portFromGroup(from.group),
               _ => null,
             },
-            helperMaxLines: 3,
           ),
         ),
       ),
@@ -516,7 +512,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                     null => _telnet ? null : t.usernameAsked,
                     final from => inheritedHint(t, from, from.value),
                   },
-            helperMaxLines: 3,
           ),
         ),
         const SizedBox(height: 14),
@@ -675,6 +670,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             inherited: group,
             onChanged: (v) => change(() => _mosh = v),
             command: _moshCommand,
+            onCommand: (v) => change(() => _moshCommand = v),
             indirect: !isReachedDirectly(vault, draft),
           ),
         if (_ssh)
@@ -821,8 +817,6 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               labelText: t.envLabel,
               hintText: 'LANG=en_US.UTF-8',
               helperText: group.env.isEmpty ? t.envHelp : t.envFromGroup(formatEnv(group.env).replaceAll('\n', ', ')),
-              helperMaxLines: 4,
-              errorMaxLines: 3,
               alignLabelWithHint: true,
             ),
           ),

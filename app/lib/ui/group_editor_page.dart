@@ -40,7 +40,6 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   final _telnetUsername = TextEditingController();
   final _telnetPassword = TextEditingController();
   final _telnetPort = TextEditingController();
-  final _moshCommand = TextEditingController();
   String? _keyId;
   String? _snippetId;
   String? _proxyId;
@@ -51,6 +50,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   bool? _agentForwarding;
   bool? _allowOldAlgorithms;
   bool? _mosh;
+  String? _moshCommand;
   String? _terminalType;
   TerminalCharset? _charset;
   bool? _backspaceIsCtrlH;
@@ -64,10 +64,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _telnetUsername,
     _telnetPassword,
     _telnetPort,
-    _moshCommand,
   ];
-
-  GroupSettings get _above => GroupSettings.of(vault, parentOf(canonicalGroup(widget.name)));
 
   @override
   Vault get vault => widget.vault;
@@ -122,7 +119,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _agentForwarding = entry?.agentForwarding;
     _allowOldAlgorithms = entry?.allowOldAlgorithms;
     _mosh = entry?.mosh;
-    _moshCommand.text = entry?.moshCommand ?? usualMoshCommand(_above);
+    _moshCommand = entry?.moshCommand;
     _terminalType = entry?.terminalType;
     _charset = entry?.charset;
     _backspaceIsCtrlH = entry?.backspaceIsCtrlH;
@@ -153,7 +150,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     agentForwarding: _agentForwarding,
     allowOldAlgorithms: _allowOldAlgorithms,
     mosh: _mosh,
-    moshCommand: moshCommandOf(_moshCommand.text, _above),
+    moshCommand: _moshCommand,
     terminalType: _terminalType,
     charset: _charset,
     backspaceIsCtrlH: _backspaceIsCtrlH,
@@ -194,7 +191,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         body: ListenableBuilder(
           listenable: vault,
           builder: (context, _) {
-            final above = _above;
+            final above = GroupSettings.of(vault, parentOf(canonicalGroup(widget.name)));
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -255,7 +252,6 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
               final from? when _username.text.trim().isEmpty => inheritedHint(t, from, from.value),
               _ => null,
             },
-            helperMaxLines: 3,
           ),
         ),
         const SizedBox(height: 14),
@@ -312,7 +308,6 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         hintText: '${above.port?.value ?? 22}',
         floatingLabelBehavior: FloatingLabelBehavior.always,
         helperText: t.groupPortHelp,
-        helperMaxLines: 3,
       ),
     ),
     const SizedBox(height: 14),
@@ -339,6 +334,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
       inherited: above,
       onChanged: (v) => change(() => _mosh = v),
       command: _moshCommand,
+      onCommand: (v) => change(() => _moshCommand = v),
       note: t.groupMoshHelp,
     ),
     InheritedSwitch(
@@ -423,7 +419,6 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         labelText: t.envLabel,
         hintText: 'LANG=en_US.UTF-8',
         helperText: t.envHelp,
-        helperMaxLines: 3,
         alignLabelWithHint: true,
       ),
     ),

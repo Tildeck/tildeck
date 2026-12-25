@@ -28,7 +28,6 @@ class SavedPasswordField extends StatelessWidget {
           decoration: InputDecoration(
             labelText: t.passwordLabel,
             helperText: saved ? t.passwordKeptInVault : whenEmpty,
-            helperMaxLines: 3,
             helperStyle: saved ? TextStyle(color: c.success) : null,
             suffixIcon: saved
                 ? IconButton(

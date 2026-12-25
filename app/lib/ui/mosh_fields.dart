@@ -6,13 +6,6 @@ import '../theme.dart';
 import '../vault/host_settings.dart';
 import 'session_fields.dart';
 
-String usualMoshCommand(GroupSettings group) => group.moshCommand?.value ?? defaultMoshCommand;
-
-String? moshCommandOf(String text, GroupSettings group) {
-  final command = text.trim();
-  return command.isEmpty || command == usualMoshCommand(group) ? null : command;
-}
-
 class MoshFields extends StatelessWidget {
   const MoshFields({
     super.key,
@@ -20,6 +13,7 @@ class MoshFields extends StatelessWidget {
     required this.inherited,
     required this.onChanged,
     required this.command,
+    required this.onCommand,
     this.indirect = false,
     this.note,
   });
@@ -27,7 +21,8 @@ class MoshFields extends StatelessWidget {
   final bool? value;
   final GroupSettings inherited;
   final ValueChanged<bool?> onChanged;
-  final TextEditingController command;
+  final String? command;
+  final ValueChanged<String?> onCommand;
   final bool indirect;
   final String? note;
 
@@ -54,25 +49,67 @@ class MoshFields extends StatelessWidget {
           ],
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: TextFormField(
-              key: const ValueKey('moshCommand'),
-              controller: command,
-              textDirection: TextDirection.ltr,
-              autocorrect: false,
-              minLines: 1,
-              maxLines: 3,
-              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
-              decoration: InputDecoration(
-                labelText: t.moshCommandLabel,
-                hintText: usualMoshCommand(inherited),
-                hintTextDirection: TextDirection.ltr,
-                helperText: t.moshCommandHelp,
-                helperMaxLines: 3,
-              ),
+            child: _MoshCommand(
+              own: command,
+              usual: inherited.moshCommand?.value ?? defaultMoshCommand,
+              onChanged: onCommand,
             ),
           ),
         ],
       ],
+    );
+  }
+}
+
+class _MoshCommand extends StatefulWidget {
+  const _MoshCommand({required this.own, required this.usual, required this.onChanged});
+
+  final String? own;
+  final String usual;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  State<_MoshCommand> createState() => _MoshCommandState();
+}
+
+class _MoshCommandState extends State<_MoshCommand> {
+  late final _text = TextEditingController(text: widget.own ?? widget.usual);
+
+  String? get _own => switch (_text.text.trim()) {
+    '' => null,
+    final typed => typed == widget.usual ? null : typed,
+  };
+
+  @override
+  void didUpdateWidget(_MoshCommand old) {
+    super.didUpdateWidget(old);
+    if (_own != widget.own) _text.text = widget.own ?? widget.usual;
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return TextFormField(
+      key: const ValueKey('moshCommand'),
+      controller: _text,
+      textDirection: TextDirection.ltr,
+      autocorrect: false,
+      minLines: 1,
+      maxLines: 3,
+      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
+      onChanged: (_) => widget.onChanged(_own),
+      decoration: InputDecoration(
+        labelText: t.moshCommandLabel,
+        hintText: widget.usual,
+        hintTextDirection: TextDirection.ltr,
+        helperText: t.moshCommandHelp,
+      ),
     );
   }
 }
