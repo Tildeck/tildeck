@@ -97,6 +97,46 @@ void main() {
     ]);
   });
 
+  test('MTPuTTY servers come with their folder and key, from its own file and from an exported list', () async {
+    const servers = [
+      '<Servers><Putty>',
+      '  <Node Type="0"><DisplayName>Lab/Core</DisplayName>',
+      '    <Node Type="1"><SavedSession>Default Settings</SavedSession><DisplayName>vEX1</DisplayName>',
+      '      <ServerName>10.0.1.1</ServerName><PuttyConType>4</PuttyConType><Port>2222</Port>',
+      '      <UserName>admin</UserName><Password>left-out</Password></Node>',
+      '    <Node Type="1"><SavedSession>desert</SavedSession><DisplayName>saved only</DisplayName>',
+      '      <ServerName></ServerName><PuttyConType>4</PuttyConType><CLParams>-load desert</CLParams></Node>',
+      '  </Node>',
+      '  <Node Type="1"><DisplayName>switch</DisplayName><ServerName>10.0.1.2</ServerName>',
+      '    <PuttyConType>2</PuttyConType><Port>23</Port></Node>',
+      '  <Node Type="1"><DisplayName>console</DisplayName><ServerName>COM3</ServerName>',
+      '    <PuttyConType>5</PuttyConType></Node>',
+      '  <Node Type="1"><DisplayName>keybox</DisplayName><ServerName>10.0.3.3</ServerName>',
+      r'    <CLParams>10.0.3.3 -ssh -P 2200 -l netops -i &quot;C:\my keys\lab.ppk&quot;</CLParams></Node>',
+      '</Putty></Servers>',
+    ];
+    for (final lines in [
+      servers,
+      ['<MTPutty version="1.0"><Globals></Globals>', ...servers, '</MTPutty>'],
+    ]) {
+      final found = await read('mtputty.xml', ['<?xml version="1.0" encoding="UTF-8"?>', ...lines]);
+      expect(
+        [for (final host in found.hosts) (host.alias, host.address, host.port, host.user, host.group, host.telnet)],
+        [
+          ('vEX1', '10.0.1.1', 2222, 'admin', 'Lab-Core', false),
+          ('switch', '10.0.1.2', 23, null, '', true),
+          ('keybox', '10.0.3.3', 2200, 'netops', '', false),
+        ],
+      );
+      expect(found.hosts.last.identityFiles, [r'C:\my keys\lab.ppk']);
+      expect(found.unusable, [
+        (name: 'vEX1', issue: ImportIssue.passwordLeftOut),
+        (name: 'saved only', issue: ImportIssue.inPuttySession),
+        (name: 'console', issue: ImportIssue.sessionKind),
+      ]);
+    }
+  });
+
   test('WinSCP sites with the same name in two folders both come', () async {
     final found = await read('WinSCP.ini', [
       for (final client in ['North', 'South']) ...[

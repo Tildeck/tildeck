@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 
 import '../ssh/known_hosts_file.dart';
 import '../ssh/mobaxterm_sessions.dart';
+import '../ssh/mtputty_sessions.dart';
 import '../ssh/ppk.dart';
 import '../ssh/putty_sessions.dart';
 import '../ssh/securecrt_sessions.dart';
@@ -54,6 +55,7 @@ Future<ImportFound> readImportFile(String name, List<int> bytes, {IncludedFiles?
   if (looksLikePuttyRegistry(text)) return parsePuttyRegistry(text, decodeLocal: localText);
   if (looksLikeSecureCrt(text)) return parseSecureCrt(text);
   if (looksLikeSuperPutty(text)) return parseSuperPutty(text);
+  if (looksLikeMtPutty(text)) return parseMtPutty(text);
   if (looksLikeMobaXterm(text)) return parseMobaXterm(text);
   if (looksLikeWinScp(text)) return parseWinScp(text, decodeLocal: localText);
   if (KnownHostsFile.looksLike(text)) return ImportFound(knownHosts: KnownHostsFile.parse(text));

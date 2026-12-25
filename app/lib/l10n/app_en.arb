@@ -1731,7 +1731,6 @@
   "installKeyButton": "Install",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
-  "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "replaceKey": "Replace key",
   "replaceKeyHelp": "The new key takes the place of this one everywhere it is used, so the servers must already know it. The old key and its certificate are deleted, and this cannot be undone.",
   "replaceKeyButton": "Replace",
@@ -1743,6 +1742,7 @@
       }
     }
   },
+  "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
   "keyExportFailed": "The file could not be saved: {reason}",
@@ -1765,7 +1765,6 @@
   "certificateHelp": "An OpenSSH certificate for this key, the contents of its -cert.pub file, signed by an authority your servers trust. It is offered before the key itself.",
   "certificateLabel": "Certificate",
   "certificateUnreadable": "This is not an OpenSSH user certificate.",
-  "certificateOtherKey": "This certificate is for a different key.",
   "certificateFileUnreadable": "{name} could not be read as a certificate: it is not a text file.",
   "@certificateFileUnreadable": {
     "placeholders": {
@@ -1774,6 +1773,7 @@
       }
     }
   },
+  "certificateOtherKey": "This certificate is for a different key.",
   "certificateValid": "Certificate for {principals}, valid until {date}",
   "certificateForever": "Certificate for {principals}, no end date",
   "certificateExpired": "Certificate expired on {date}",
@@ -2130,7 +2130,6 @@
       }
     }
   },
-  "backgroundLockLabel": "Lock when the app goes to the background",
   "hoursCount": "{count, plural, =1{1 hour} other{{count} hours}}",
   "@hoursCount": {
     "placeholders": {
@@ -2139,6 +2138,7 @@
       }
     }
   },
+  "backgroundLockLabel": "Lock when the app goes to the background",
   "backgroundLockImmediately": "Immediately",
   "backgroundLockOneMinute": "After 1 minute",
   "backgroundLockFiveMinutes": "After 5 minutes",
@@ -2246,7 +2246,7 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, MTPuTTY, or SecureCRT (.xml).",
   "dropToImport": "Drop files to import them",
   "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
@@ -2343,6 +2343,7 @@
   "importKeyFileMissing": "The key file was not found. Add the key on the Keys page and choose it in the host.",
   "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
+  "importInPuttySession": "Its address is only in a PuTTY session. Import the PuTTY sessions too.",
   "importProxyKind": "It connects through a proxy, a command, or another session that could not be used. Set how to reach it before connecting.",
   "importPasswordLeftOut": "The saved password is not imported. It is asked for when you connect, and can be saved then.",
   "importTunnel": "This port forwarding could not be read.",

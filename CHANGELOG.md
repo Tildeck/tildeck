@@ -50,9 +50,9 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Save a host's username with its password or key as an identity, from its editor, and use it at once for the other hosts that sign in the same way. The identities can be searched.
 - Settings marks Account and sync while a new device waits for approval.
 - Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
+- Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
-- Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
 - A switch in Settings, Terminal that stops the command that detects the system of a new host. Amazon Linux is a system of its own.
 - A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
@@ -107,6 +107,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippet variables: {{name}} in a snippet is asked for when it runs, here or on several hosts at once.
 - Serial connections on Windows: a host can be a serial port (COM3) at a baud rate, picked from the ports on this computer, with its data bits, parity, stop bits, and flow control, for routers, switches, and boards with a console. Quick connect opens one without saving it.
 - Import hosts from MobaXterm's sessions (an exported .mxtsessions file or MobaXterm.ini), with their folders.
+- Import servers from MTPuTTY (its exported list or mtputty.xml), with their folders and key files.
 - A server's sign-in banner shows at the top of the terminal, as text only.
 - Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
 - Commands: a terminal's recent commands, this session's and the server's history, to run again or save as a snippet.
@@ -228,13 +229,13 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
-- Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
+- The lock after inactivity counts the time the computer slept, and changes that arrive from another device no longer start the wait again.
+- Adding a certificate from a file that is not text says so instead of doing nothing.
 - The end of long lists no longer stays under Android's three navigation buttons.
+- Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.
-- The lock after inactivity counts the time the computer slept, and changes that arrive from another device no longer start the wait again.
 - An unfinished edit of a host no longer overwrites what another device changed meanwhile, and a port forwarding rule that is deleted on another device also stops on this one.
-- Adding a certificate from a file that is not text says so instead of doing nothing.
 - What is typed in the forms of a snippet, an identity, or a port forwarding rule is no longer lost when the form closes or the vault locks; the forms of keys and proxies, which hold secrets, ask before they close with text in them.
 - An import, a backup, or a restore that cannot be written, such as with a full disk, says what happened and saves nothing in part, so trying again adds everything.
 - Output with broken or hostile control sequences no longer freezes the terminal, uses up the memory, or gives the terminal another size than its window.

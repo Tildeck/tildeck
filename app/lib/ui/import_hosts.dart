@@ -608,6 +608,7 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.keyFileMissing => t.importKeyFileMissing,
     ImportIssue.keyUnreadable => t.importKeyUnreadable,
     ImportIssue.sessionKind => t.importSessionKind,
+    ImportIssue.inPuttySession => t.importInPuttySession,
     ImportIssue.proxyKind => t.importProxyKind,
     ImportIssue.passwordLeftOut => t.importPasswordLeftOut,
     ImportIssue.passwordProtected => t.importPasswordProtected,

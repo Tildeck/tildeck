@@ -90,6 +90,7 @@ enum ImportIssue {
   keyFileMissing,
   keyUnreadable,
   sessionKind,
+  inPuttySession,
   proxyKind,
   passwordLeftOut,
   passwordProtected,
