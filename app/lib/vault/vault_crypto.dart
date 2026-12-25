@@ -217,10 +217,8 @@ class VaultCrypto {
     }
   }
 
-  /// `wrap_pw`: the vault key sealed under the key-encryption key.
   Sealed wrapVaultKey(SecureKey kek, SecureKey vaultKey, String vaultId) => _wrap(kek, vaultKey, _wrapAd(vaultId));
 
-  /// Throws [DecryptionFailed] for a wrong master password.
   SecureKey unwrapVaultKey(SecureKey kek, Sealed wrapped, String vaultId) => _unwrap(kek, wrapped, _wrapAd(vaultId));
 
   /// A new random recovery key `RK`: 32 bytes, shown to the user once.

@@ -237,7 +237,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
-- Session logs are recorded by themselves and encrypted with the vault, so they can be read only while it is unlocked. Settings, Terminal turns recording off. Logs saved as plain text before are encrypted when you next unlock the vault, and the plain files are then deleted.
+- Session logs are recorded by themselves and encrypted with the vault, so they can be read only while it is unlocked. Settings, Terminal turns recording off. Logs saved as plain text before are encrypted when you next unlock the vault, and the plain files are then deleted. On a computer, those from before a new vault stay as text in Documents, Tildeck, logs.
 - Session logs are deleted after 30 days, except bookmarked ones, unless you chose another time or that they stay.
 - Erasing the device's vault, or using only the account's vault when signing in, also deletes the session logs of the device; both screens say so.
 - Session logs on a computer are no longer files in Documents\Tildeck\logs. Save a copy, in the menu of a log, writes it as text to Downloads.

@@ -525,6 +525,78 @@ void main() {
       expect(log.existsSync(), isFalse);
       expect(encryptedIn(dir).listSync(), isEmpty);
     });
+
+    test('deletes the logs also when nothing can be written about it', () async {
+      final (logs, dir, vault) = await withVault([]);
+      await saveLog(logs, 'ops@web', at, 'text');
+      final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+      for (final marker in ['erasing', 'erasing-plain-logs']) {
+        await Directory('${encryptedIn(dir).path}/$marker').create();
+      }
+      await vault.erase();
+      await vault.create(testSecret());
+      expect(encryptedIn(dir).listSync().whereType<File>(), isEmpty);
+      expect(plain.existsSync(), isFalse);
+    });
+  });
+
+  test('erasing a vault leaves the plain logs of a vault that was damaged before it', () async {
+    final (first, dir, vault) = await withVault([]);
+    first.dispose();
+    final old = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+    await (await vault.resolveFile()).writeAsString('{"format":');
+    final next = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+    final logs = SessionLogs(
+      next,
+      folder: () async => encryptedIn(dir),
+      plainFolder: () async => plainIn(dir),
+      plainLogsEndWithVault: false,
+    );
+    await next.load();
+    await next.setAside();
+    await next.create(password);
+    await saveLog(logs, 'ops@web', at, 'text');
+    await next.erase();
+    await next.create(password);
+    expect(old.existsSync(), isTrue);
+    next.lock();
+    await next.unlock(password);
+    await logs.deleteOld();
+    expect(await logs.saved(), isEmpty);
+    expect(old.existsSync(), isTrue);
+  });
+
+  test('an erase that was not finished goes on when the app starts again', () async {
+    final (first, dir, vault) = await withVault([]);
+    first.dispose();
+    final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+    final stuck = SessionLogs(
+      vault,
+      folder: () async => encryptedIn(dir),
+      plainFolder: () async => _OnlyFile(_Undeletable(plain), plainIn(dir)),
+    );
+    await vault.erase();
+    await untilTrue(() => File('${encryptedIn(dir).path}/erasing-plain-logs').existsSync());
+    stuck.dispose();
+    final restarted = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+    logsIn(dir, restarted);
+    await restarted.load();
+    await untilTrue(() => !plain.existsSync());
+    await untilTrue(() => encryptedIn(dir).listSync().isEmpty);
+  });
+
+  test('an erase that ended by leaving the plain logs alone does not delete them at the next start', () async {
+    final dir = await Directory.systemTemp.createTemp('tildeck-logs');
+    addTearDown(() => dir.delete(recursive: true));
+    final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+    final unfinished = File('${encryptedIn(dir).path}/erasing-plain-logs');
+    await unfinished.create(recursive: true);
+    await File('${encryptedIn(dir).path}/plain-logs-of-a-former-vault').create();
+    final restarted = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    logsIn(dir, restarted);
+    await restarted.load();
+    await untilTrue(() => !unfinished.existsSync());
+    expect(plain.existsSync(), isTrue);
   });
 
   group('a computer whose documents folder cannot be reached', () {
@@ -656,6 +728,68 @@ void main() {
       await log.close();
       expect(await textsIn(logs), {'new'});
       expect(encryptedIn(dir).listSync(), hasLength(3));
+    });
+
+    test('that replaces this one goes on recording also when a plain log cannot be deleted', () async {
+      final (first, dir, vault) = await withVault([]);
+      first.dispose();
+      final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+      final logs = SessionLogs(
+        vault,
+        folder: () async => encryptedIn(dir),
+        plainFolder: () async => _OnlyFile(_Undeletable(plain), plainIn(dir)),
+      );
+      final account = await newVault([], password: password);
+      await joinAccount(vault, account, password, bringEntries: false);
+      for (final text in ['one', 'two']) {
+        final log = await logs.start(label: 'ops@web')
+          ..add(text);
+        await log.close();
+      }
+      vault.lock();
+      await vault.unlock(password);
+      await logs.deleteOld();
+      expect(await textsIn(logs), {'one', 'two'}, reason: 'the erased log does not enter the vault either');
+      expect(plain.existsSync(), isTrue);
+      logs.dispose();
+      final after = logsIn(dir, vault);
+      vault.lock();
+      await vault.unlock(password);
+      await after.deleteOld();
+      expect(plain.existsSync(), isFalse);
+      expect(await textsIn(after), {'one', 'two'});
+    });
+
+    test('that replaces this one goes on recording while a plain log is stuck', () async {
+      final (first, dir, vault) = await withVault([]);
+      first.dispose();
+      final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+      final logs = SessionLogs(
+        vault,
+        folder: () async => encryptedIn(dir),
+        plainFolder: () async => _OnlyFile(_NeverDeleted(plain), plainIn(dir)),
+      );
+      final account = await newVault([], password: password);
+      await joinAccount(vault, account, password, bringEntries: false);
+      final log = await logs.start(label: 'ops@web')
+        ..add('new');
+      await log.close();
+      expect(await textsIn(logs), {'new'});
+    });
+
+    test('that was left and is entered again gives its new logs to the host they are of', () async {
+      final (logs, _, vault) = await withVault([sampleHost('web')]);
+      final before = await saveLog(logs, 'ops@web', at, 'before', hostId: 'web');
+      final former = await _copyOf(vault, password);
+      await joinAccount(vault, await newVault([], password: password), password);
+      await vault.put(sampleHost('web', name: 'Renamed'));
+      await joinAccount(vault, former, password);
+      expect(vault.hosts, hasLength(2));
+      final now = await saveLog(logs, 'ops@web', at.add(const Duration(hours: 1)), 'now', hostId: 'web');
+      for (final log in await logs.saved()) {
+        expect(LogOwners(vault).hostOf(log)?.id, 'web', reason: log.id == now.id ? 'new' : 'old');
+      }
+      expect((await logs.saved()).map((log) => log.id), [now.id, before.id]);
     });
 
     test('tells the open pages once the logs are gone', () async {
@@ -843,6 +977,40 @@ void main() {
       expect(log.existsSync(), isFalse);
     });
 
+    test('whose comment cannot be read now are tried again, and an interrupted copy is not kept', () async {
+      final (logs, dir, vault) = await withVault([]);
+      final log = await savePlainLog(dir, name, 'text');
+      final inTheWay = await Directory('${plainIn(dir).path}/notes/$name').create(recursive: true);
+      await unlockAgain(logs, vault);
+      expect(log.existsSync(), isTrue);
+      expect(await logs.saved(), isEmpty);
+      await inTheWay.delete();
+      await savePlainLog(dir, name, 'text', note: '{"bookmarked":true,"comment":"mine"}');
+      await unlockAgain(logs, vault);
+      expect((await logs.saved()).single.note.comment, 'mine');
+      expect(log.existsSync(), isFalse);
+    });
+
+    test('have no complete copy until it was compared', () async {
+      final (logs, dir, vault) = await withVault([]);
+      final log = await savePlainLog(dir, name, 'text');
+      logs.dispose();
+      var infosWhileComparing = -1;
+      final comparing = SessionLogs(
+        vault,
+        folder: () async => encryptedIn(dir),
+        plainFolder: () async => _OnlyFile(
+          _OpensLater(log, () {
+            infosWhileComparing = encryptedIn(dir).listSync().where((file) => _isInfoFile(file.path)).length;
+          }),
+          plainIn(dir),
+        ),
+      );
+      await unlockAgain(comparing, vault);
+      expect(infosWhileComparing, 0);
+      expect(await textsIn(comparing), {'text'});
+    });
+
     test('are counted from the day they were encrypted when old logs are deleted', () async {
       final (logs, dir, vault) = await withVault([], keepDays: () async => 30);
       await savePlainLog(dir, '2024-01-01 09-00-00 ops@web.log', 'old', until: DateTime(2024));
@@ -909,6 +1077,18 @@ void main() {
       expect(logFilesIn(dir), hasLength(1), reason: 'the half that was written is gone');
     });
   });
+}
+
+bool _isInfoFile(String path) => path.endsWith('.json') && !path.contains('key-');
+
+Future<Vault> _copyOf(Vault vault, String password) async {
+  final dir = await Directory.systemTemp.createTemp('tildeck-hosts');
+  addTearDown(() => dir.delete(recursive: true));
+  final file = await (await vault.resolveFile()).copy('${dir.path}/vault.json');
+  final copy = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+  await copy.load();
+  expect(await copy.unlock(password), isTrue);
+  return copy;
 }
 
 SessionLog _recorder(LogWriter writer) => SessionLog(
@@ -1027,6 +1207,28 @@ class _Undeletable extends _PlainFile {
 
   @override
   Future<FileSystemEntity> delete({bool recursive = false}) async => throw const FileSystemException('in use');
+}
+
+class _NeverDeleted extends _PlainFile {
+  _NeverDeleted(super.real);
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) => Completer<FileSystemEntity>().future;
+}
+
+class _OpensLater extends _PlainFile {
+  _OpensLater(super.real, this._opening);
+
+  final void Function() _opening;
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) => real.openRead(start, end);
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) {
+    _opening();
+    return super.open(mode: mode);
+  }
 }
 
 class _ReadsWrong extends _PlainFile {
