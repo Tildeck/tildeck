@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ui/command_history.dart';
+import 'package:tildeck/ui/session_tab.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'fake_shell.dart';
@@ -132,34 +134,60 @@ void main() {
     expect(text, endsWith('********, again'));
   });
 
+  testWidgets('a saved password that the server recalls from an earlier connection is not in the session log', (
+    tester,
+  ) async {
+    final shell = FakeShell(password: own);
+    final recorded = await record(tester, shell);
+    await showPanel(tester, shell);
+    shell
+      ..showLine('mysql -p$own')
+      ..print('\r\n${shell.prompt}');
+    await tester.pumpAndSettle();
+    final text = await recorded();
+    expect(text.contains(own), isFalse);
+    expect(text, endsWith('mysql -p********\n${shell.prompt}'));
+  });
+
   testWidgets('a password typed as part of a command comes back in no title and no suggestion', (tester) async {
     final shell = FakeShell();
     await showPanel(tester, shell);
+    final tab = TerminalTab(shell.session);
     shell.session.typePassword(own);
     final command = 'true && mysql -p$own';
     shell.print('\x1b]2;$command\x07');
     await tester.pumpAndSettle();
-    expect(shell.session.programTitle.value == null, isTrue);
+    expect(tab.program == null, isTrue);
     shell.session.history = ['ls', command];
-    expect(shell.session.history.length, 1);
+    expect(recentCommands(shell.session, saved: [command]), ['ls']);
     shell.print('\x1b]2;vim\x07');
     await tester.pumpAndSettle();
-    expect(shell.session.programTitle.value, 'vim');
+    expect(tab.program, 'vim');
   });
 
   testWidgets('a saved password that an earlier connection left in the history is not suggested or kept', (
     tester,
   ) async {
     final shell = FakeShell(password: own);
-    await showPanel(tester, shell);
-    shell.session.history = ['ls', 'mysql -p$own'];
-    expect(shell.session.history.length, 1);
-    shell.session.terminal.textInput('mysql -p$own');
+    await showPanel(tester, shell, savedCommands: () => ['mysqldump -p$own', 'mysqladmin status']);
+    shell.session
+      ..history = ['mysql -p$own', 'mysql --version']
+      ..commands.addAll(['mysqlcheck -p$own', 'mysqlshow']);
+    shell.session.terminal.textInput('mysql');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('mysql', findRichText: true), findsWidgets);
+    for (final shown in tester.widgetList<Text>(find.byType(Text))) {
+      expect(shown.data?.contains(own) ?? false, isFalse);
+    }
+    for (final other in ['mysql --version', 'mysqladmin status', 'mysqlshow']) {
+      expect(find.text(other), findsOneWidget);
+    }
+    shell.session.terminal.textInput(' -p$own');
     await tester.pump();
     expect(shell.session.lineToComplete() == null, isTrue);
     shell.session.terminal.textInput('\r');
     await tester.pumpAndSettle();
-    expect(shell.session.commands.isEmpty, isTrue);
+    expect(shell.session.commands.length, 2);
   });
 
   testWidgets('without a saved password it says how to save one', (tester) async {

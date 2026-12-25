@@ -303,6 +303,41 @@ void main() {
     expect(lines.opened.last.typed, 'cd /srv\r');
   });
 
+  testWidgets(
+    'what waits for the first connection reaches the server it was meant for, whoever signs in, and no other',
+    (tester) async {
+      Future<String> typedAfterFailure(List<ConnectionTarget> tried) async {
+        final session = lines.session()
+          ..runOnce = 'cd /srv'
+          ..typeOnce = 'reboot';
+        addTearDown(session.dispose);
+        lines.failure = ConnectProblem.serialFailed;
+        unawaited(session.start(offlineConnector(), refuseHostKey));
+        await tester.pump();
+        for (final next in tried) {
+          expect(session.state, SessionState.closed);
+          if (next == tried.last) lines.failure = null;
+          unawaited(session.reconnect(next));
+          await tester.pump();
+        }
+        expect(session.state, SessionState.connected);
+        return lines.opened.last.typed;
+      }
+
+      ConnectionTarget at(String port, {String username = ''}) => ConnectionTarget(
+        host: port,
+        port: 9600,
+        username: username,
+        protocol: ConnectionProtocol.serial,
+        startupCommand: 'uptime',
+      );
+      expect(await typedAfterFailure([at('COM3')]), 'cd /srv\rreboot');
+      expect(await typedAfterFailure([at('COM3', username: 'root')]), 'cd /srv\rreboot');
+      expect(await typedAfterFailure([at('COM4')]), 'uptime\r');
+      expect(await typedAfterFailure([at('COM4'), at('COM3')]), 'uptime\r');
+    },
+  );
+
   testWidgets('output that arrives out of sight marks the session until it is shown', (tester) async {
     final session = await connected(tester)
       ..shown = false;

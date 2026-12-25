@@ -13,7 +13,7 @@ List<String> recentCommands(TerminalSession session, {Iterable<String>? saved, i
   final seen = <String>{};
   return [
     for (final c in [...saved ?? session.commands.reversed, ...session.history.reversed])
-      if (seen.add(c)) c,
+      if (!session.showsPassword(c) && seen.add(c)) c,
   ].take(limit).toList();
 }
 
@@ -117,7 +117,8 @@ class _CommandListState extends State<CommandList> {
               ]
             : [
                 for (final saved in store.commands())
-                  if (widget.vault.entry<HostEntry>(saved.hostId) case final host?)
+                  if (widget.vault.entry<HostEntry>(saved.hostId) case final host?
+                      when !session.showsPassword(saved.command))
                     (host: host.name, command: saved.command),
               ];
         final shown = commands.where((x) => matchesWords(_query, [x.command, x.host])).toList();

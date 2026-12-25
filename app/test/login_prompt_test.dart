@@ -27,6 +27,8 @@ void main() {
       'router>',
       'C:\\Users\\login>',
       'ops@login> ',
+      'token-server>',
+      'ProCurve Switch>',
       '\u276f ',
       '~/code \ue0b0 ',
       '\u279c  project git:(main) ',
@@ -49,6 +51,10 @@ void main() {
       'Username> ',
       'Password>',
       'Enter password> ',
+      'OTP>',
+      'Verification code> ',
+      'Enter MFA code >',
+      'Einmalcode>',
     ]) {
       expect(isShellPrompt(line), isFalse, reason: line);
     }

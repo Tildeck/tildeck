@@ -3,11 +3,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/command_history.dart';
+import 'package:tildeck/ui/session_tab.dart';
 import 'package:tildeck/vault/command_store.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'log_support.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -138,8 +141,70 @@ void main() {
       IdentityEntry(id: 'a', name: 'Database', username: 'root', password: secret),
       IdentityEntry(id: 'b', name: 'Lab', username: 'root', password: short),
     ]);
-    expect(session.history.length, 1);
-    expect(session.history.single == 'su $short', isTrue);
+    final shown = recentCommands(session);
+    expect(shown.length, 1);
+    expect(shown.single == 'su $short', isTrue);
+  });
+
+  test('a saved password in a command that another device kept is shown for no host', () async {
+    final ssh = testSecret(), telnet = testSecret(), group = testSecret(), root = testSecret();
+    await vault.putAll([
+      IdentityEntry(id: 'root', name: 'Root', username: 'root', password: root),
+      GroupEntry(id: 'lab', name: 'Lab', password: group),
+      HostEntry(
+        id: 'web',
+        name: 'web',
+        host: 'web.example.com',
+        username: 'ops',
+        password: ssh,
+        telnet: TelnetAccess(password: telnet),
+      ),
+      const HostEntry(id: 'db', name: 'db', host: 'db.example.com', username: 'ops', group: 'Lab'),
+      for (final (host, passwords) in [
+        ('web', [ssh, telnet, root]),
+        ('db', [group, root]),
+      ])
+        CommandHistoryEntry(
+          id: 'other-$host',
+          hostId: host,
+          device: 'other',
+          commands: [
+            for (final password in passwords) (command: 'mysql -p$password', at: 1),
+            (command: 'uptime', at: 2),
+          ],
+        ),
+    ]);
+    expect([for (final saved in store.commands()) saved.command.contains('mysql')], [false, false]);
+    expect((of('web').length, of('db').length), (1, 1));
+  });
+
+  test('a password saved while a session is recorded stays out of its log, also after the vault locks', () async {
+    final log = await (await newLogs()).$1.start('web', DateTime(2026));
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web'))
+      ..vault = vault
+      ..log = log;
+    addTearDown(session.dispose);
+    final identity = testSecret(), host = testSecret();
+    await vault.put(IdentityEntry(id: 'a', name: 'Database', username: 'root', password: identity));
+    await vault.put(vault.entry<HostEntry>('web')!.copyWith(password: () => host));
+    vault.lock();
+    log.add('$identity and $host.');
+    await log.close();
+    expect(await log.file.readAsString() == '******** and ********.', isTrue);
+  });
+
+  test('a title with the password of an identity that came while the vault was locked is not shown after it', () async {
+    final secret = testSecret();
+    await vault.put(IdentityEntry(id: 'a', name: 'Database', username: 'root', password: secret));
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops'))..vault = vault;
+    final tab = TerminalTab(session);
+    addTearDown(session.dispose);
+    vault.lock();
+    session.terminal.write('\x1b]2;mysql -p$secret\x07');
+    await vault.unlock(password);
+    expect(tab.program == null, isTrue);
+    session.terminal.write('\x1b]2;vim\x07');
+    expect(tab.program, 'vim');
   });
 
   test('a command run just before the vault locks is saved with it', () async {

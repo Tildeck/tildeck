@@ -74,6 +74,10 @@ void main() {
     type('${testSecret()}\r');
     print('\r\nLogin> ');
     expect(await after(tester, long), 0, reason: 'the password was wrong');
+    for (final question in ['OTP>', 'Verification code> ', 'Enter your one-time code (6 digits)>', 'PIN>']) {
+      print('\r\n$question');
+      expect(await after(tester, long), 0, reason: question);
+    }
     print('\r\nweb> ');
     expect(await after(tester, moment), 1);
   });

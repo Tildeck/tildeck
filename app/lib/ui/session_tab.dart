@@ -109,7 +109,7 @@ final class TerminalTab extends SessionTab {
     final title = session.programTitle.value, command = _command.value;
     final shown = session.titledWhileRunning ? title ?? command : command ?? title;
     final set = shown ?? _lastPartOf(folder);
-    if (set == null || set == this.title) return null;
+    if (set == null || set == this.title || session.showsPassword(set)) return null;
     return set.length <= _longestProgram ? set : '${String.fromCharCodes(set.runes.take(_longestProgram))}\u2026';
   }
 

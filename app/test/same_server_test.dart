@@ -46,6 +46,7 @@ void main() {
       target(jump: gate('gate')),
       target(proxy: proxy('p')),
     ]) {
+      expect(other.reachesSameAddress(direct), other.username == 'root');
       expect(other.reachesSameServer(direct), isFalse);
       expect(direct.reachesSameServer(other), isFalse);
     }

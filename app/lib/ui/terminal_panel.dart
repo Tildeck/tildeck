@@ -646,9 +646,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void _mark(int by) => setState(() => _marked = (_marked < 0 ? 0 : _marked + by) % _suggestions.length);
 
   List<String> get _earlierCommands => [
-    ...session.history,
-    ...?widget.savedCommands?.call().reversed,
-    ...session.commands,
+    for (final command in [...session.history, ...?widget.savedCommands?.call().reversed, ...session.commands])
+      if (!session.showsPassword(command)) command,
   ];
 
   void _updateSuggestions() {

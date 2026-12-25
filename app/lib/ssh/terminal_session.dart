@@ -17,6 +17,7 @@ import '../terminal/reported_folder.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
+import '../vault/known_passwords.dart';
 import '../vault/models.dart' show HostTint;
 import '../vault/outside_text.dart';
 import '../vault/vault.dart';
@@ -48,6 +49,7 @@ class TerminalSession extends ChangeNotifier {
     controller = TerminalController();
     _recorder = CommandRecorder(terminal, _ran);
     commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
+    _readPasswords();
     terminal.onTitleChange = _titled;
     terminal.onFolderChange = _folderReported;
     _keyboard.onPasted = (text) {
@@ -67,7 +69,13 @@ class TerminalSession extends ChangeNotifier {
 
   ConnectionTarget target;
 
-  Vault? vault;
+  Vault? _vault;
+  Vault? get vault => _vault;
+  set vault(Vault? vault) {
+    _vault?.removeListener(_readPasswords);
+    _vault = vault?..addListener(_readPasswords);
+    _readPasswords();
+  }
 
   bool autoReconnect = true;
 
@@ -104,9 +112,7 @@ class TerminalSession extends ChangeNotifier {
   /// Whether [displayName] is the address, which reads left to right.
   bool get namedByAddress => title == null && hostName == null;
 
-  List<String> _history = const [];
-  List<String> get history => _withoutPasswords(_history);
-  set history(List<String> commands) => _history = commands;
+  List<String> history = const [];
 
   bool readsServerHistory = true;
 
@@ -128,27 +134,25 @@ class TerminalSession extends ChangeNotifier {
   final _passwordsInCommands = <String>{};
   int? _lineWithPassword;
 
-  static const _shortestToldFromAWord = 8;
+  late KnownPasswords _passwords;
 
-  List<String> _withoutPasswords(List<String> texts) {
-    final passwords = {
-      ..._passwordsInCommands,
-      for (final saved in [target.password, ...?vault?.identities.map((identity) => identity.password)])
-        if (saved != null && saved.length >= _shortestToldFromAWord) saved,
-    };
-    return [
-      for (final text in texts)
-        if (!passwords.any(text.contains)) text,
-    ];
+  void _readPasswords() {
+    _passwords = KnownPasswords(
+      _vault,
+      hostId: target.hostId,
+      signedInWith: target.password,
+      typed: _passwordsInCommands,
+    );
+    _log?.hide(_passwords.all);
   }
 
-  bool _showsPassword(String text) => _withoutPasswords([text]).isEmpty;
+  bool showsPassword(String text) => _passwords.areIn(text);
 
   String? lineToComplete() {
     _awaitsEcho = !commandLine.echoes;
     if (_awaitsEcho || _lineWithPassword == line.number) return null;
     final text = commandLine.text;
-    return text == null || _showsPassword(text) ? null : text;
+    return text == null || showsPassword(text) ? null : text;
   }
 
   List<Suggestion> wordSuggestions(String typed, {bool asksServer = true}) {
@@ -219,7 +223,7 @@ class TerminalSession extends ChangeNotifier {
   void _titled(String title) {
     final plain = withoutControls(title);
     _titledWhileRunning = true;
-    programTitle.value = plain.isEmpty || _showsPassword(plain) ? null : plain;
+    programTitle.value = plain.isEmpty ? null : plain;
   }
 
   String? _running;
@@ -293,7 +297,7 @@ class TerminalSession extends ChangeNotifier {
   panel;
 
   void _ran(String command) {
-    if (_showsPassword(command)) return;
+    if (showsPassword(command)) return;
     commands
       ..remove(command)
       ..add(command);
@@ -383,8 +387,10 @@ class TerminalSession extends ChangeNotifier {
 
   Duration? get silence => state == SessionState.connected ? _mosh?.silence : null;
 
-  /// Where the output is saved, when the user turned logs on.
-  SessionLog? log;
+  SessionLog? _log;
+  SessionLog? get log => _log;
+  set log(SessionLog? log) => _log = log?..hide(_passwords.all);
+
   final _subscriptions = <StreamSubscription<String>>[];
 
   Uint8List _keyboardBytes(String input) =>
@@ -406,7 +412,11 @@ class TerminalSession extends ChangeNotifier {
     if (connector == null) return;
     reconnection.attempt = 0;
     final portFreed = target.protocol == ConnectionProtocol.serial ? _link?.done : null;
-    if (next != null) target = next;
+    if (next != null) {
+      if (!next.reachesSameAddress(target)) runOnce = typeOnce = null;
+      target = next;
+      _readPasswords();
+    }
     _release();
     _close(null);
     final run = _run;
@@ -854,14 +864,17 @@ class TerminalSession extends ChangeNotifier {
     final typedBefore = draft == null ? '' : draft.takeSingleLine();
     if (typedBefore == null) return;
     _enterHere(typedBefore);
-    if (!offersPasswords) _passwordsInCommands.add(password);
+    if (!offersPasswords) {
+      _passwordsInCommands.add(password);
+      _readPasswords();
+    }
     _lineWithPassword = line.number;
     _typeSecretly(password);
     _recorder.skipLine();
   }
 
   void _typeSecretly(String password, {bool enter = false}) {
-    log?.hide(password);
+    log?.hide([password]);
     _keyboard.fromApp(() => terminal.textInput(enter ? '$password\r' : password));
   }
 
@@ -982,6 +995,7 @@ class TerminalSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _vault?.removeListener(_readPasswords);
     disconnect();
     _connector?.knownHosts.release(this);
     unawaited(log?.close());

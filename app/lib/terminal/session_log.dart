@@ -87,10 +87,10 @@ class SessionLog {
     ].join();
   }
 
-  void hide(String password) {
-    if (_closed || password.isEmpty) return;
-    _passwords.add(password);
-    _password = _anyOf(_passwords);
+  void hide(Iterable<String> passwords) {
+    final before = _passwords.length;
+    _passwords.addAll(passwords.where((password) => password.isNotEmpty));
+    if (_passwords.length > before) _password = _anyOf(_passwords);
   }
 
   String _withoutPasswords(String text) {
@@ -127,6 +127,8 @@ class SessionLog {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    final heldBack = _withoutControls(_startOfPassword);
+    if (heldBack.trim().length == 1) _sink.write(heldBack);
     try {
       await _sink.close();
       await _connections.close();
