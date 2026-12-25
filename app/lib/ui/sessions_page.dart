@@ -267,7 +267,7 @@ class _SessionsPageState extends State<SessionsPage> {
         _select(tab);
         return _attachments.give(tab.session, shared);
       case HostToConnect(:final host):
-        final target = await _targetOf(host);
+        final target = await _targetOf(host, protocol: ConnectionProtocol.ssh);
         if (target == null || !mounted || !widget.vault.isUnlocked) return false;
         _leavePages();
         _giveOnceConnected(_open(target), shared).ignore();
@@ -277,6 +277,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _giveOnceConnected(TerminalTab tab, Shared shared) async {
     final session = tab.session;
+    final chosen = session.target;
     final ready = Completer<void>();
     void look() {
       if (session.state == SessionState.connected && session.answered && !ready.isCompleted) ready.complete();
@@ -290,6 +291,7 @@ class _SessionsPageState extends State<SessionsPage> {
     do {
       await widget.vault.whenUnlocked();
       if (!mounted || !_tabs.contains(tab) || session.state != SessionState.connected) return;
+      if (!session.target.reachesSameServer(chosen)) return;
       given = await _attachments.give(session, shared);
     } while (!given && !widget.vault.isUnlocked);
   }
