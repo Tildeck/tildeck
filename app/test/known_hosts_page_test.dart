@@ -71,12 +71,14 @@ void main() {
     tester.window(phoneScreen);
     final vault = await tester.vaultWith([
       sampleHost('web'),
-      for (final (id, port) in [('web', 22), ('db', 2222)])
+      HostEntry.fromJson('nas', {...sampleHost('nas').dataJson(), 'proxy_id': 'agent-gone'}.cast()),
+      for (final (id, port) in [('web', 22), ('nas', 22), ('db', 2222)])
         KnownHostEntry(id: 'k-$id', host: '$id.example.com', port: port, keyType: 'ssh-ed25519', fingerprint: 'x'),
     ]);
     await tester.pumpWidget(localized(KnownHostsPage(vault: vault)));
     await tester.pumpAndSettle();
     expect(byKey('addAsHost-web.example.com'), findsNothing, reason: 'it is saved already');
+    expect(byKey('addAsHost-nas.example.com'), findsOneWidget, reason: 'the saved one is behind an agent that is gone');
     await tester.tapKey('addAsHost-db.example.com:2222');
     await tester.type('username', 'postgres');
     await tester.tapKey('saveHost');

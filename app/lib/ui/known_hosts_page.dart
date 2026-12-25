@@ -55,7 +55,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
         h.isSsh &&
         h.host.toLowerCase() == entry.address.toLowerCase() &&
         withInheritedAddress(widget.vault, h).port == entry.port &&
-        agentOf(widget.vault, h)?.agentId == entry.agentId,
+        isReachedThrough(widget.vault, h, entry.agentId),
   );
 
   Future<void> _addAsHost(KnownHostEntry entry) => Navigator.of(context).push(

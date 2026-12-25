@@ -80,7 +80,7 @@ class RelayAgents {
       try {
         await serverFor(account.server).removeRelay(account.token, agentId);
       } on SyncFailure catch (e) {
-        if (!e.missingOnServer) rethrow;
+        if (e.code != 'relay_agent_not_found') rethrow;
       }
     }
     if (!_vault.isUnlocked) return;

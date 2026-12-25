@@ -202,8 +202,16 @@ class JumpRoute {
   }
 }
 
-bool isReachedDirectly(Vault vault, HostEntry host) =>
-    jumpChainOf(vault, host).isEmpty && ProxyChoice.of(vault, host).isNone;
+bool isReachedDirectly(Vault vault, HostEntry host) {
+  final route = JumpRoute.of(vault, host);
+  return route.nearestFirst.isEmpty && route.brokenAt == null && ProxyChoice.of(vault, host).isNone;
+}
+
+bool isReachedThrough(Vault vault, HostEntry host, String? agentId) {
+  final route = JumpRoute.of(vault, host);
+  final first = ProxyChoice.of(vault, route.nearestFirst.lastOrNull ?? host);
+  return route.brokenAt == null && !first.broken && first.relay?.agentId == agentId;
+}
 
 RelayEntry? agentOf(Vault vault, HostEntry host) =>
     ProxyChoice.of(vault, jumpChainOf(vault, host).lastOrNull ?? host).relay;

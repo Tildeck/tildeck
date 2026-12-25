@@ -79,6 +79,7 @@ class FakeSyncServer {
   bool relaysAvailable = false;
   String? refusesRelays;
   final relays = <Map<String, Object?>>[];
+  int? notRemovedWith;
   String? lastRelayToken;
   String afterRelayToken = '';
 
@@ -104,6 +105,7 @@ class FakeSyncServer {
       );
     }
     if (path.startsWith('/api/relay/agents/') && method == 'DELETE') {
+      if (notRemovedWith case final status?) return http.Response('', status);
       final before = relays.length;
       relays.removeWhere((agent) => agent['id'] == path.split('/').last);
       return relays.length == before ? _error(404, 'relay_agent_not_found') : http.Response('', 204);

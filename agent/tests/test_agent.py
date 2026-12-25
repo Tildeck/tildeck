@@ -195,7 +195,14 @@ async def test_a_message_the_agent_does_not_understand_is_ignored():
     server = Server()
     async with listening(server.serve) as address, running(settings(TILDECK_SERVER=address)):
         await until(lambda: server.lines)
-        for unknown in ("not json", "[]", "{}", '{"stream": "x", "host": "10.0.0.1", "port": "22"}', b"\xff"):
+        for unknown in (
+            "not json",
+            "[]",
+            "{}",
+            '{"stream": "x", "host": "10.0.0.1", "port": "22"}',
+            b"\xff",
+            "[" * 60_000,
+        ):
             await server.lines[0].send(unknown)
         await server.ask("10.0.0.1", 22)
         await until(lambda: server.said)

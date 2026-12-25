@@ -77,6 +77,12 @@ void main() {
       expect(of({'proxy_id': 'relay-gone'}).broken, isTrue);
       expect(isReachedDirectly(vault, machine('h', also: {'group': 'Site'})), isFalse);
       expect(isReachedDirectly(vault, machine('h', also: {'proxy_id': 'relay-gone'})), isFalse);
+      expect(isReachedDirectly(vault, machine('h', also: {'jump_host_id': 'gone'})), isFalse);
+      expect(isReachedThrough(vault, machine('h'), null), isTrue);
+      expect(isReachedThrough(vault, machine('h', also: {'group': 'Site'}), 'agent-office'), isTrue);
+      expect(isReachedThrough(vault, machine('h', also: {'group': 'Site'}), null), isFalse);
+      expect(isReachedThrough(vault, machine('h', also: {'proxy_id': 'relay-gone'}), null), isFalse);
+      expect(isReachedThrough(vault, machine('h', also: {'jump_host_id': 'gone'}), null), isFalse);
       expect(SessionSettings.of(vault, machine('h', also: {'group': 'Site'})).mosh, isFalse);
     });
 
@@ -296,14 +302,10 @@ void main() {
         ],
         ['agent-office', 'agent-office', null],
       );
-      final places = ServerPlaces(
-        vault: vault,
-        connect: (_) =>
-            (_, {required attended}) => throw UnimplementedError(),
-      );
+      final places = ServerPlaces(vault: vault, browse: (_) => throw UnimplementedError());
       expect(
         [
-          for (final id in ['inside', 'plain']) places.filesOf(vault.entry<HostEntry>(id)!).title,
+          for (final id in ['inside', 'plain']) places.titleOf(vault.entry<HostEntry>(id)!),
         ],
         ['ops@10.0.0.5 · Office', 'ops@10.0.0.5'],
       );

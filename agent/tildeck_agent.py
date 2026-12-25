@@ -191,7 +191,7 @@ def _request(message: str | bytes) -> tuple[str, str, int] | None:
     try:
         asked = json.loads(message)
         stream, host, port = asked["stream"], asked["host"], asked["port"]
-    except ValueError, KeyError, TypeError:
+    except ValueError, KeyError, TypeError, RecursionError:
         return None
     return (stream, host, port) if isinstance(stream, str) and isinstance(host, str) and type(port) is int else None
 

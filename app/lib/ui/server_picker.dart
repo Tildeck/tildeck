@@ -73,32 +73,16 @@ List<OpenServer> openServersOf(
 }
 
 class ServerPlaces {
-  const ServerPlaces({
-    required this.vault,
-    required this.connect,
-    this.autoReconnect,
-    this.open = _none,
-    this.targetOf,
-    this.runInTerminal,
-  });
+  const ServerPlaces({required this.vault, required this.browse, this.open = _none, this.runInTerminal});
 
   final Vault vault;
-  final OpenConnection Function(HostEntry host) connect;
-  final bool Function()? autoReconnect;
+  final FileBrowser Function(HostEntry host) browse;
   final List<OpenServer> Function() open;
-  final Future<ConnectionTarget?> Function(HostEntry host)? targetOf;
   final void Function(ConnectionTarget target, String command)? runInTerminal;
 
   static List<OpenServer> _none() => const [];
 
-  ({FileBrowser browser, String title}) filesOf(HostEntry host) => (
-    browser: filesOver(connect(host), autoReconnect: autoReconnect)
-      ..terminalTarget = switch (targetOf) {
-        final targetOf? => () => targetOf(host),
-        null => null,
-      },
-    title: labelAtSite(addressOf(host), agentOf(vault, host)?.name),
-  );
+  String titleOf(HostEntry host) => labelAtSite(addressOf(host), agentOf(vault, host)?.name);
 
   String addressOf(HostEntry host) => _addressIn(vault, host);
 
@@ -107,7 +91,7 @@ class ServerPlaces {
     builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
   )) {
     final OpenServer server => (browser: server.files(), title: server.label),
-    final HostEntry host => filesOf(host),
+    final HostEntry host => (browser: browse(host), title: titleOf(host)),
     _ => null,
   };
 }

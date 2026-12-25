@@ -1294,21 +1294,16 @@ class _SessionsPageState extends State<SessionsPage> {
 
   late final _places = ServerPlaces(
     vault: widget.vault,
-    connect: _connectFiles,
-    targetOf: (host) => _targetOf(
-      widget.vault.entry<HostEntry>(host.id) ?? host,
-      protocol: ConnectionProtocol.ssh,
-      startup: StartupSnippet.none,
-    ),
+    browse: (host) => _browse(host).browser,
     runInTerminal: (target, command) => _open(target, runOnce: command, after: _current),
-    autoReconnect: _reconnectsFiles,
     open: () => openServersOf(_terminals.map((tab) => tab.session), _browserOf),
   );
 
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
 
-  OpenConnection _connectFiles(HostEntry host) => _keptOnItsServer(
-    ({required asks}) => !mounted
+  ({FileBrowser browser, ConnectionTarget? Function() opened}) _browse(HostEntry host) {
+    ConnectionTarget? opened;
+    Future<ConnectionTarget?> latest({required bool asks}) => !mounted
         ? Future.value()
         : connectionTargetFor(
             context,
@@ -1317,12 +1312,18 @@ class _SessionsPageState extends State<SessionsPage> {
             protocol: ConnectionProtocol.ssh,
             startup: StartupSnippet.none,
             asks: asks,
-          ),
-  );
+          );
+    final browser = filesOver(
+      _keptOnItsServer(latest, onOpened: (target) => opened = target),
+      autoReconnect: _reconnectsFiles,
+    )..terminalTarget = () async => opened ?? await latest(asks: true);
+    return (browser: browser, opened: () => opened);
+  }
 
   OpenConnection _keptOnItsServer(
     Future<ConnectionTarget?> Function({required bool asks}) latest, {
     ConnectionTarget? opened,
+    void Function(ConnectionTarget target)? onOpened,
   }) {
     var lastTried = opened;
     ConnectException? refusal;
@@ -1358,6 +1359,7 @@ class _SessionsPageState extends State<SessionsPage> {
       try {
         final client = await _connect(target, onClient: opening, attended: attended);
         opened = target;
+        onOpened?.call(target);
         return client;
       } on ConnectException catch (e) {
         if (signInProblems.contains(e.problem) && target.hop(e.via) != null) {
@@ -1407,19 +1409,26 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _openHostFiles(HostEntry host) {
-    final side = _places.filesOf(host);
+    final (:browser, :opened) = _browse(host);
     final saved = widget.vault.entry<HostEntry>(host.id) != null;
     _addFiles(
       FilesTab(
-        side.browser,
-        address: side.title,
+        browser,
+        address: _places.titleOf(host),
         hostName: saved ? host.name : null,
-        terminalTarget: () => _targetOf(host),
+        terminalTarget: () => _terminalOf(host, opened()),
       ),
       address: _places.addressOf(host),
       hostId: saved ? host.id : null,
       agentId: agentOf(widget.vault, host)?.agentId,
     );
+  }
+
+  Future<ConnectionTarget?> _terminalOf(HostEntry host, ConnectionTarget? files) async {
+    final target = await _targetOf(host);
+    final leadsElsewhere =
+        files != null && target?.protocol == ConnectionProtocol.ssh && !target!.reachesSameAddress(files);
+    return leadsElsewhere ? files : target;
   }
 
   void _openTargetFiles(ConnectionTarget target) {
@@ -1559,7 +1568,7 @@ class _SessionsPageState extends State<SessionsPage> {
           if (session.isSsh && session.state == SessionState.connected)
             PaletteItem(
               icon: Icons.folder_open_rounded,
-              title: titleIsAddress ? ltr(title) : title,
+              title: titleIsAddress ? ltr(labelAtSite(title, session.target.site?.name)) : title,
               kind: t.paletteOpenTab,
               target: PaletteTarget.server,
               run: () => _openFilesOf(session),
