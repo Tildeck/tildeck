@@ -1731,6 +1731,17 @@
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
+  "replaceKey": "Replace key",
+  "replaceKeyHelp": "The new key takes the place of this one everywhere it is used, so the servers must already know it. The old key and its certificate are deleted, and this cannot be undone.",
+  "replaceKeyButton": "Replace",
+  "keyReplaced": "⁨{name}⁩ was replaced.",
+  "@keyReplaced": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
   "keyExportFailed": "The file could not be saved: {reason}",
@@ -1754,6 +1765,14 @@
   "certificateLabel": "Certificate",
   "certificateUnreadable": "This is not an OpenSSH user certificate.",
   "certificateOtherKey": "This certificate is for a different key.",
+  "certificateFileUnreadable": "{name} could not be read as a certificate: it is not a text file.",
+  "@certificateFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "certificateValid": "Certificate for {principals}, valid until {date}",
   "certificateForever": "Certificate for {principals}, no end date",
   "certificateExpired": "Certificate expired on {date}",

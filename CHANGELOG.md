@@ -47,6 +47,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippet folders can be created, renamed and deleted, and several snippets moved or deleted together; Undo brings deleted ones back.
 - Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
 - Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
+- Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
@@ -228,6 +229,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.
 - An unfinished edit of a host no longer overwrites what another device changed meanwhile, and a port forwarding rule that is deleted on another device also stops on this one.
+- Adding a certificate from a file that is not text says so instead of doing nothing.
 - What is typed in the forms of a snippet, an identity, or a port forwarding rule is no longer lost when the form closes or the vault locks; the forms of keys and proxies, which hold secrets, ask before they close with text in them.
 - An import, a backup, or a restore that cannot be written, such as with a full disk, says what happened and saves nothing in part, so trying again adds everything.
 - Output with broken or hostile control sequences no longer freezes the terminal, uses up the memory, or gives the terminal another size than its window.

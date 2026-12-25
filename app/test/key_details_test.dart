@@ -13,10 +13,12 @@ import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
 import 'package:tildeck/ui/key_passphrase_dialog.dart';
 import 'package:tildeck/ui/keys_page.dart';
+import 'package:tildeck/vault/key_passphrases.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_certificates.dart';
 import 'golden_test.dart' show screen;
 import 'keys_ui_test.dart' show waitFor;
 import 'test_secrets.dart';
@@ -180,6 +182,58 @@ void main() {
     await waitFor(tester, () => answer != null);
     await tester.runAsync(() => vault.unlock(masterPassword));
     expect(knownKeyPassphrase(vault, key) == null, isTrue);
+  });
+
+  testWidgets('a key is replaced in place: its users keep it, and nothing of the old one stays', (tester) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: false);
+    final users = [
+      IdentityEntry(id: 'i', name: 'Deploy', username: 'deploy', keyId: old.id),
+      GroupEntry(id: 'g', name: 'Production', keyId: old.id),
+      HostEntry(id: 'h', name: 'web-01', host: 'web', username: 'ops', auth: HostAuth.key, keyId: old.id),
+    ];
+    await tester.runAsync(() => vault.putAll([...users, old.withCertificate(certificateFor(old.publicKey!))]));
+    KeyPassphrases.of(vault).remember(old.id, passphrase);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    for (final name in ['web-01', 'Production', 'Deploy']) {
+      expect(find.textContaining(name, findRichText: true), findsOneWidget);
+    }
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.text('\u2068Work\u2069 was replaced.').evaluate().isNotEmpty);
+
+    final key = vault.keys.single;
+    expect((key.id, key.name, key.fingerprint), (old.id, 'Work', readKey(next)!.fingerprint));
+    expect((key.certificate, key.passphrase), (null, null));
+    expect(knownKeyPassphrase(vault, key), '', reason: 'the remembered passphrase was for the old key');
+    expect(
+      [for (final user in users) vault.entry<VaultEntry>(user.id)!.dataJson()],
+      [for (final user in users) user.dataJson()],
+    );
+  });
+
+  testWidgets('a certificate file that is not text says so', (tester) async {
+    final vault = await openVault(tester);
+    await protectedKey(tester, vault, save: true);
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('photo.jpg', [0xff, 0xd8, 0xff, 0xe0]))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('addCertificate'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('certificateFromFile'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('photo.jpg'), findsOneWidget);
   });
 
   testWidgets('deleting a key names who uses it, and is undone', (tester) async {

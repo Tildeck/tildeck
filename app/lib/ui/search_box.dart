@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'desktop_sidebar.dart' show isDesktopLayout;
 
 class SearchBox extends StatefulWidget {
   const SearchBox({super.key, required this.hint, required this.onChanged, this.autofocus = false, this.fieldKey});
@@ -49,6 +50,26 @@ class _SearchBoxState extends State<SearchBox> {
                 _changed();
               },
             ),
+    ),
+  );
+}
+
+class ListSearch extends StatelessWidget {
+  const ListSearch({super.key, required this.hint, required this.onChanged, this.fieldKey});
+
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final Key? fieldKey;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: isDesktopLayout(context) ? 340 : double.infinity),
+        child: SearchBox(fieldKey: fieldKey, hint: hint, onChanged: onChanged),
+      ),
     ),
   );
 }
