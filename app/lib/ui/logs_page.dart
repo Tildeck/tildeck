@@ -274,7 +274,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
             decoration: BoxDecoration(
               color: c.raised,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.line),
+              border: Border.all(color: c.cardLine),
             ),
             child: Row(
               children: [

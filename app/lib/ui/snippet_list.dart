@@ -205,7 +205,7 @@ class _SnippetListState extends State<SnippetList> {
             title: Text(
               snippet.name,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: context.shape.text(14.5)),
             ),
             subtitle: open
                 ? null
@@ -244,7 +244,7 @@ class _SnippetListState extends State<SnippetList> {
                     constraints: const BoxConstraints(maxHeight: 200),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: c.page,
+                      color: c.well,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: c.line),
                     ),

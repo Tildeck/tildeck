@@ -91,6 +91,8 @@ class _HostCardState extends State<HostCard> {
 
   Widget _card(BuildContext context) {
     final c = context.colors;
+    final shape = context.shape;
+    final round = BorderRadius.circular(shape.cardRadius);
     final marked = widget.selected || widget.open;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -99,30 +101,32 @@ class _HostCardState extends State<HostCard> {
         duration: const Duration(milliseconds: 140),
         transform: Matrix4.translationValues(0, _hover ? -1 : 0, 0),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [if (_hover || marked) BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))],
+          borderRadius: round,
+          boxShadow: shape.cardShadow(c, lifted: _hover || marked),
         ),
         child: Material(
-          color: widget.selected ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised) : c.raised,
+          color: widget.selected
+              ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised)
+              : (_hover ? c.cardHover : c.raised),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: round,
             side: BorderSide(
               color: marked
                   ? c.brand
                   : _hover
                   ? c.brand.withValues(alpha: 0.45)
-                  : c.line,
+                  : c.cardLine,
               width: marked ? 1.5 : 1,
             ),
           ),
           child: _tappable(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: round,
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 2, 10),
+              padding: EdgeInsetsDirectional.fromSTEB(12, shape.cardPadding, 2, shape.cardPadding),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: shape.layered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
-                  _avatar(38),
+                  _avatar(shape.mark),
                   const SizedBox(width: 12),
                   Expanded(child: _about(context)),
                   _menuButton(context),
@@ -200,7 +204,7 @@ class _HostCardState extends State<HostCard> {
         Text(
           host.name,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(14.5)),
         ),
         const SizedBox(height: 2),
         Text(
@@ -208,7 +212,7 @@ class _HostCardState extends State<HostCard> {
           textDirection: TextDirection.ltr,
           textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: c.muted, fontSize: 12.5),
+          style: TextStyle(color: c.muted, fontSize: context.shape.smallText(12.5)),
         ),
         if (jumpChainOf(widget.vault, host) case [final nearest, ...])
           Text(t.viaHost(nearest.name), key: ValueKey('via-${host.id}'), overflow: TextOverflow.ellipsis, style: small),

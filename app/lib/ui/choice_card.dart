@@ -30,10 +30,10 @@ class ChoiceCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: c.surface,
+        color: c.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.line),
+          side: BorderSide(color: c.cardLine),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -58,7 +58,10 @@ class ChoiceCard extends StatelessWidget {
                     children: [
                       Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                       const SizedBox(height: 3),
-                      Text(help, style: TextStyle(color: c.muted, fontSize: 13.5, height: 1.4)),
+                      Text(
+                        help,
+                        style: TextStyle(color: c.muted, fontSize: context.shape.text(13.5), height: 1.4),
+                      ),
                     ],
                   ),
                 ),

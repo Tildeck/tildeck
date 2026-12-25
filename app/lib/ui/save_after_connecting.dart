@@ -94,7 +94,7 @@ class _SaveOfferState extends State<SaveOffer> {
               Expanded(
                 child: Text(
                   host.password == null ? t.offerSaveHost(host.label) : t.offerSaveHostPassword(host.label),
-                  style: TextStyle(color: c.ink, fontSize: 13.5, height: 1.35),
+                  style: TextStyle(color: c.ink, fontSize: context.shape.text(13.5), height: 1.35),
                 ),
               ),
               const SizedBox(width: 8),

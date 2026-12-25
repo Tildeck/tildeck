@@ -517,7 +517,10 @@ class _Label extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          Text(
+            title,
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(15)),
+          ),
           if (help != null) ...[const SizedBox(height: 3), Text(help!, style: TextStyle(color: c.muted, fontSize: 13))],
         ],
       ),
@@ -597,7 +600,6 @@ class _GeneralSettings extends StatelessWidget {
   }
 }
 
-/// One look to choose: a small picture of it, light beside dark.
 class _PaletteChoice extends StatelessWidget {
   const _PaletteChoice({
     required this.palette,
@@ -640,7 +642,7 @@ class _PaletteChoice extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: p.raised,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: p.line),
+                          border: Border.all(color: p.cardLine),
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -649,7 +651,7 @@ class _PaletteChoice extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: p.raised,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: p.line),
+                          border: Border.all(color: p.cardLine),
                         ),
                       ),
                     ],

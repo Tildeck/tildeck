@@ -59,7 +59,7 @@ class FormFold extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: c.line),
+          side: BorderSide(color: c.cardLine),
         ),
         child: ExpansionTile(
           controller: controller,
@@ -70,14 +70,17 @@ class FormFold extends StatelessWidget {
           tilePadding: const EdgeInsets.symmetric(horizontal: 14),
           childrenPadding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          title: Text(
+            title,
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: context.shape.text(14)),
+          ),
           subtitle: summary.isEmpty
               ? null
               : Text(
                   summary,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.muted, fontSize: 12.5),
+                  style: TextStyle(color: c.muted, fontSize: context.shape.smallText(12.5)),
                 ),
           children: children,
         ),

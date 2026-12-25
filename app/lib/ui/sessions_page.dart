@@ -2399,8 +2399,8 @@ class _SessionsPageState extends State<SessionsPage> {
       height: tabBarHeight,
       padding: const EdgeInsetsDirectional.only(end: 8),
       decoration: BoxDecoration(
-        color: tabBarColor(c),
-        border: Border(bottom: BorderSide(color: c.line)),
+        color: c.tabBand,
+        border: Border(bottom: BorderSide(color: c.cardLine)),
       ),
       child: Row(
         children: [
@@ -2485,6 +2485,8 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _desktop() {
     final c = context.colors;
+    final corner = context.shape.contentCorner;
+    final rounded = corner > 0 && _current == null;
     final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
     return StatusBarStyle(
       over: c.desk,
@@ -2501,7 +2503,11 @@ class _SessionsPageState extends State<SessionsPage> {
                   ),
                   Expanded(
                     child: ColoredBox(
-                      color: _tabs.isEmpty ? c.page : tabBarColor(c),
+                      color: _tabs.isNotEmpty
+                          ? c.tabBand
+                          : rounded
+                          ? c.desk
+                          : c.page,
                       child: MediaQuery.removePadding(
                         context: context,
                         removeTop: true,
@@ -2509,13 +2515,21 @@ class _SessionsPageState extends State<SessionsPage> {
                         removeRight: !sidebarOnLeft,
                         child: SafeArea(
                           child: ColoredBox(
-                            color: c.page,
+                            color: rounded ? c.desk : c.page,
                             child: Column(
                               children: [
                                 if (_tabs.isNotEmpty) _desktopBar(),
                                 Expanded(
                                   key: const ValueKey('content'),
-                                  child: _besideSidePanel(_content(_sections(_deskSection))),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadiusDirectional.only(
+                                      topStart: Radius.circular(rounded ? corner : 0),
+                                    ),
+                                    child: ColoredBox(
+                                      color: c.page,
+                                      child: _besideSidePanel(_content(_sections(_deskSection))),
+                                    ),
+                                  ),
                                 ),
                                 if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                               ],

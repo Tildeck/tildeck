@@ -440,7 +440,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
         const SizedBox(height: 10),
         Container(
           decoration: BoxDecoration(
-            color: c.surface,
+            color: c.field,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: c.line),
           ),

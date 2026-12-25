@@ -39,10 +39,19 @@ class InTerminalColors extends StatefulWidget {
 }
 
 class _InTerminalColorsState extends State<InTerminalColors> {
-  late ThemeData _theme = _build();
+  late ThemeData _theme;
 
-  ThemeData _build() =>
-      themeOf(colorsOfTerminal(widget.theme), ThemeData.estimateBrightnessForColor(widget.theme.background));
+  ThemeData _build() => themeOf(
+    colorsOfTerminal(widget.theme),
+    ThemeData.estimateBrightnessForColor(widget.theme.background),
+    context.shape,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _theme = _build();
+  }
 
   @override
   void didUpdateWidget(InTerminalColors old) {

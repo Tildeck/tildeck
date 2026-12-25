@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -36,6 +38,17 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     required this.deskMuted,
     required this.deskBright,
     required this.shadow,
+    this._field,
+    this._well,
+    this._panel,
+    this._cardLine,
+    this._cardHover,
+    this._tabBand,
+    this._groupInk,
+    this._navShown,
+    this._navShownInk,
+    this._navShownIcon,
+    this._navFooterLine,
   });
 
   /// The window behind everything.
@@ -64,6 +77,30 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
 
   /// The colour of soft shadows under cards, menus, and panels.
   final Color shadow;
+
+  final Color? _field;
+  final Color? _well;
+  final Color? _panel;
+  final Color? _cardLine;
+  final Color? _cardHover;
+  final Color? _tabBand;
+  final Color? _groupInk;
+  final Color? _navShown;
+  final Color? _navShownInk;
+  final Color? _navShownIcon;
+  final Color? _navFooterLine;
+
+  Color get field => _field ?? surface;
+  Color get well => _well ?? page;
+  Color get panel => _panel ?? surface;
+  Color get cardLine => _cardLine ?? line;
+  Color get cardHover => _cardHover ?? raised;
+  Color get tabBand => _tabBand ?? Color.alphaBlend(ink.withValues(alpha: 0.035), page);
+  Color get groupInk => _groupInk ?? muted;
+  Color get navShown => _navShown ?? brand.withValues(alpha: 0.18);
+  Color get navShownInk => _navShownInk ?? deskInk;
+  Color get navShownIcon => _navShownIcon ?? brandBright;
+  Color get navFooterLine => _navFooterLine ?? deskMuted.withValues(alpha: 0.2);
 
   Color get brandOnInk => ink.computeLuminance() > 0.5 ? light.brand : brandBright;
 
@@ -108,7 +145,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   );
 
   static const midnightDark = TildeckColors(
-    page: Color(0xFF0B1416),
+    page: Color(0xFF0F1C1F),
     surface: Color(0xFF0F1C1F),
     raised: Color(0xFF14252A),
     line: Color(0xFF1D3236),
@@ -125,11 +162,21 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     deskMuted: Color(0xFF9FB3B3),
     deskBright: Color(0xFF5EEAD4),
     shadow: Color(0x73000000),
+    field: Color(0xFF0B1416),
+    well: Color(0xFF0B1416),
+    panel: Color(0xFF14252A),
+    cardLine: Colors.transparent,
+    cardHover: Color(0xFF193036),
+    tabBand: Color(0xFF081012),
+    groupInk: Color(0xFFE6F0EF),
+    navShown: Color(0xFF12302F),
+    navShownInk: Color(0xFF5EEAD4),
+    navFooterLine: Colors.transparent,
   );
 
   static const midnightLight = TildeckColors(
-    page: Color(0xFFE9EEEF),
-    surface: Color(0xFFF6F8F8),
+    page: Color(0xFFF6F8F8),
+    surface: Color(0xFFFFFFFF),
     raised: Color(0xFFFFFFFF),
     line: Color(0xFFD5DFE0),
     tint: Color(0xFFDDF0EC),
@@ -145,6 +192,13 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     deskMuted: Color(0xFF55676B),
     deskBright: Color(0xFF0F766E),
     shadow: Color(0x170E181C),
+    well: Color(0xFFE9EEEF),
+    tabBand: Color(0xFFE1E7E8),
+    groupInk: Color(0xFF0E181C),
+    navShown: Color(0xFFDDF0EC),
+    navShownInk: Color(0xFF0F766E),
+    navShownIcon: Color(0xFF0F766E),
+    navFooterLine: Colors.transparent,
   );
 
   static const daylightLight = TildeckColors(
@@ -203,8 +257,50 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   TildeckColors lerp(TildeckColors? other, double t) => t < 0.5 || other == null ? this : other;
 }
 
+const _materialSegmentHeight = 40.0;
+
+@immutable
+class LookShape extends ThemeExtension<LookShape> {
+  const LookShape({required this.layered});
+
+  const LookShape.of(ThemePalette palette) : this(layered: palette == ThemePalette.midnight);
+
+  final bool layered;
+
+  bool get _dense => layered && _desktop;
+
+  double get cardRadius => layered ? 8 : 12;
+  double get cardPadding => layered ? 8 : 10;
+  double get cardGap => layered ? 8 : 12;
+  double get mark => layered ? 32 : 38;
+  double get groupGap => layered ? 14 : 10;
+  double get contentCorner => layered ? 10 : 0;
+  double get navIcon => _dense ? 18 : 19;
+  bool get marksConnected => layered;
+  bool get namesEditedHost => layered;
+  Duration get arrival => layered ? const Duration(milliseconds: 140) : Duration.zero;
+
+  double text(double usual) => _dense ? min(usual, usual >= 15 ? 13.5 : 13) : usual;
+
+  double smallText(double usual) => _dense ? min(usual, 12) : usual;
+
+  List<BoxShadow> cardShadow(TildeckColors c, {required bool lifted}) => [
+    if (lifted)
+      BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))
+    else if (layered)
+      BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 2)),
+  ];
+
+  @override
+  LookShape copyWith() => this;
+
+  @override
+  LookShape lerp(LookShape? other, double t) => t < 0.5 || other == null ? this : other;
+}
+
 extension TildeckTheme on BuildContext {
   TildeckColors get colors => Theme.of(this).extension<TildeckColors>()!;
+  LookShape get shape => Theme.of(this).extension<LookShape>()!;
 }
 
 /// Whether the app is laid out for a mouse: smaller controls and text.
@@ -213,12 +309,9 @@ bool get _desktop => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-/// One scale for the whole app: a step smaller on the desktop, where a
-/// pointer is precise and more fits on the screen, as in other desktop
-/// tools. Material's letter spacing is removed: it pulls Hebrew letters
-/// apart, and Heebo is spaced for both scripts as it is.
-TextTheme _scale(TextTheme t, Color ink, Color muted) {
+TextTheme _scale(TextTheme t, Color ink, Color muted, LookShape shape) {
   final d = _desktop;
+  final dense = shape._dense;
   TextStyle? s(TextStyle? base, double size, FontWeight weight, {double height = 1.4, Color? color}) =>
       base?.copyWith(fontSize: size, fontWeight: weight, height: height, letterSpacing: 0, color: color ?? ink);
   return t.copyWith(
@@ -229,25 +322,27 @@ TextTheme _scale(TextTheme t, Color ink, Color muted) {
     headlineMedium: s(t.headlineMedium, d ? 22 : 26, FontWeight.w800, height: 1.25),
     headlineSmall: s(t.headlineSmall, d ? 20 : 22, FontWeight.w700, height: 1.25),
     titleLarge: s(t.titleLarge, d ? 18 : 20, FontWeight.w700, height: 1.3),
-    titleMedium: s(t.titleMedium, d ? 14.5 : 16, FontWeight.w600),
-    titleSmall: s(t.titleSmall, d ? 13 : 14, FontWeight.w600),
-    bodyLarge: s(t.bodyLarge, d ? 14 : 16, FontWeight.w400, height: 1.5),
-    bodyMedium: s(t.bodyMedium, d ? 13.5 : 14, FontWeight.w400, height: 1.5),
+    titleMedium: s(t.titleMedium, dense ? 13.5 : (d ? 14.5 : 16), FontWeight.w600),
+    titleSmall: s(t.titleSmall, dense ? 12 : (d ? 13 : 14), FontWeight.w600),
+    bodyLarge: s(t.bodyLarge, dense ? 13 : (d ? 14 : 16), FontWeight.w400, height: 1.5),
+    bodyMedium: s(t.bodyMedium, dense ? 13 : (d ? 13.5 : 14), FontWeight.w400, height: 1.5),
     bodySmall: s(t.bodySmall, d ? 12 : 12.5, FontWeight.w400, color: muted),
-    labelLarge: s(t.labelLarge, d ? 13.5 : 14, FontWeight.w600),
+    labelLarge: s(t.labelLarge, dense ? 13 : (d ? 13.5 : 14), FontWeight.w600),
     labelMedium: s(t.labelMedium, d ? 12 : 12.5, FontWeight.w600),
     labelSmall: s(t.labelSmall, d ? 11 : 11.5, FontWeight.w600, color: muted),
   );
 }
 
 ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette.tildeck}) =>
-    themeOf(TildeckColors.of(palette, brightness), brightness);
+    themeOf(TildeckColors.of(palette, brightness), brightness, LookShape.of(palette));
 
-ThemeData themeOf(TildeckColors c, Brightness brightness) {
+ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
   final d = _desktop;
-  // One shape and height for every button and field, as the panel's .btn.
+  final dense = shape._dense;
+  final layered = shape.layered;
   const radius = 8.0;
-  final control = d ? 38.0 : 46.0;
+  final control = layered ? (d ? 36.0 : 48.0) : (d ? 38.0 : 46.0);
+  final buttonDensity = layered ? VisualDensity.standard : null;
   final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
   final scheme = ColorScheme.fromSeed(
     seedColor: c.brand,
@@ -277,22 +372,24 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
     canvasColor: c.page,
     dividerColor: c.line,
     visualDensity: d ? VisualDensity.compact : VisualDensity.standard,
-    extensions: [c],
+    extensions: [c, shape],
   );
-  final label = TextStyle(fontFamily: 'Heebo', fontWeight: FontWeight.w600, fontSize: d ? 13.5 : 15);
+  final label = TextStyle(fontFamily: 'Heebo', fontWeight: FontWeight.w600, fontSize: dense ? 13 : (d ? 13.5 : 15));
   final buttonPadding = EdgeInsets.symmetric(horizontal: d ? 14 : 18);
   OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(radius),
     borderSide: BorderSide(color: color, width: width),
   );
   return base.copyWith(
-    textTheme: _scale(base.textTheme, c.ink, c.muted),
-    iconTheme: IconThemeData(color: c.muted, size: d ? 20 : 22),
+    textTheme: _scale(base.textTheme, c.ink, c.muted, shape),
+    iconTheme: IconThemeData(color: c.muted, size: dense ? 18 : (d ? 20 : 22)),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: c.surface,
+      fillColor: c.field,
       isDense: d,
-      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: d ? 12 : 14),
+      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: layered ? (d ? 12.25 : 12) : (d ? 12 : 14)),
+      prefixIconConstraints: dense ? const BoxConstraints(minWidth: 40, minHeight: 36) : null,
+      suffixIconConstraints: dense ? const BoxConstraints(minWidth: 36, minHeight: 36) : null,
       hintStyle: TextStyle(color: c.muted),
       labelStyle: TextStyle(color: c.muted),
       floatingLabelStyle: TextStyle(color: c.brand, fontWeight: FontWeight.w600),
@@ -310,17 +407,18 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
         backgroundColor: c.brand,
         foregroundColor: c.brandContrast,
         minimumSize: Size(0, control),
+        visualDensity: buttonDensity,
         padding: buttonPadding,
         shape: rounded,
         textStyle: label.copyWith(fontWeight: FontWeight.w700),
       ),
     ),
-    // The panel's .btn-quiet: a quiet border and the text's own colour.
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         backgroundColor: c.surface,
         foregroundColor: c.ink,
         minimumSize: Size(0, control),
+        visualDensity: buttonDensity,
         padding: buttonPadding,
         shape: rounded,
         side: BorderSide(color: c.line),
@@ -330,7 +428,8 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: c.brand,
-        minimumSize: Size(0, d ? 32 : 40),
+        minimumSize: Size(0, layered ? control : (d ? 32 : 40)),
+        visualDensity: buttonDensity,
         padding: EdgeInsets.symmetric(horizontal: d ? 10 : 12),
         shape: rounded,
         textStyle: label,
@@ -341,13 +440,14 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
-        backgroundColor: c.surface,
+        backgroundColor: c.field,
         foregroundColor: c.muted,
         selectedBackgroundColor: c.tint,
         selectedForegroundColor: c.ink,
         side: BorderSide(color: c.line),
         shape: rounded,
         minimumSize: Size(0, control),
+        visualDensity: dense ? VisualDensity(vertical: (control - _materialSegmentHeight) / 4) : buttonDensity,
         textStyle: label,
       ),
     ),
@@ -356,7 +456,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
       selectedColor: c.tint,
       side: BorderSide(color: c.line),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      labelStyle: TextStyle(fontFamily: 'Heebo', fontSize: d ? 12.5 : 13, color: c.ink),
+      labelStyle: TextStyle(fontFamily: 'Heebo', fontSize: dense ? 12 : (d ? 12.5 : 13), color: c.ink),
       padding: const EdgeInsets.symmetric(horizontal: 4),
     ),
     cardTheme: CardThemeData(
@@ -365,7 +465,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: c.line),
+        side: BorderSide(color: c.cardLine),
       ),
     ),
     listTileTheme: ListTileThemeData(
@@ -396,7 +496,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness) {
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: c.line),
       ),
-      textStyle: TextStyle(fontFamily: 'Heebo', fontSize: d ? 13.5 : 14.5, color: c.ink),
+      textStyle: TextStyle(fontFamily: 'Heebo', fontSize: dense ? 13 : (d ? 13.5 : 14.5), color: c.ink),
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(
