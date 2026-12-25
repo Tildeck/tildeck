@@ -184,7 +184,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
-| On Android, erasing the device's vault deletes the logs too | They could otherwise be read in a new vault | Agent |
+| A password that the app types is blanked in the session log. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault | Agent |
+| On Android, erasing the device's vault deletes the logs too, and a new vault is not created before they are gone | They could otherwise be read in a new vault | Agent |
 | A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
 | A small file beside each log, in the folder `connections`, says which history entry it belongs to | Address and time can fit two sessions, or another device's | Agent |
 | Logs stay until deleted, unless the user sets a limit of a week to a year | Nothing is deleted silently | Agent |

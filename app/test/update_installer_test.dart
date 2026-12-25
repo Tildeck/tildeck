@@ -132,7 +132,13 @@ void main() {
   Matcher failsWith(UpdateProblem problem) =>
       throwsA(isA<UpdateException>().having((e) => e.problem, 'problem', problem));
 
-  Iterable<File> leftovers() => dir.listSync(recursive: true).whereType<File>();
+  Iterable<File> leftovers() {
+    try {
+      return dir.listSync(recursive: true).whereType<File>();
+    } on PathNotFoundException {
+      return leftovers();
+    }
+  }
 
   group('the setup file of a release', () {
     ReleaseSetup? read({String? url, String? digest, String version = '1.4.0'}) {

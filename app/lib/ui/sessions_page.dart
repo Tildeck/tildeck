@@ -585,7 +585,8 @@ class _SessionsPageState extends State<SessionsPage> {
         ? await _confirmDiscard(unsaved)
         : count == 0 || await _confirm(title: t.quitTitle, body: t.quitBody(count), action: t.closeSession);
     if (!sure) return AppExitResponse.cancel;
-    await _windDown();
+    await _commands.save().onError<FileSystemException>((_, _) {});
+    await _endConnections();
     return AppExitResponse.exit;
   }
 
@@ -596,6 +597,10 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _windDown() async {
     await _commands.save();
+    await _endConnections();
+  }
+
+  Future<void> _endConnections() async {
     _forwards.stopAll().ignore();
     await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([

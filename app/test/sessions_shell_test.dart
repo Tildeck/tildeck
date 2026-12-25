@@ -1156,6 +1156,17 @@ void main() {
     expect(await response, AppExitResponse.cancel);
   });
 
+  testWidgets('the app can be quit when its last commands cannot be saved', (tester) async {
+    final shell = await Shell.start(tester, device: const DeviceSettings(confirmClose: false));
+    await shell.tap('host-alpha');
+    tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.onCommand!('uptime');
+    await tester.runAsync(() async => Directory('${(await shell.vault.resolveFile()).path}.$pid.tmp').create());
+    Object? answer;
+    tester.binding.handleRequestAppExit().then((response) => answer = response, onError: (Object e) => answer = e);
+    await shell.until(() => answer != null, 'the end');
+    expect(answer, AppExitResponse.exit);
+  });
+
   testWidgets('erasing the vault ends its transfers, and the next vault does not list them', (tester) async {
     final shell = await Shell.start(tester);
     final (:transfer, :server) = sendFile(tester);
