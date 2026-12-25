@@ -208,6 +208,14 @@ class CustomTextEditState extends State<CustomTextEdit>
 
   _HeldText? _held;
 
+  var _isDelivering = false;
+
+  var _endsAfterDelivery = false;
+
+  static const _longestTypedText = 256;
+
+  static final _lineEnd = RegExp('[\r\n]');
+
   bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
   static final _spelledCharacters = RegExp(
@@ -218,6 +226,10 @@ class CustomTextEditState extends State<CustomTextEdit>
       !_isAndroid || _spelledCharacters.hasMatch(composingText);
 
   void endComposing() {
+    if (_isDelivering) {
+      _endsAfterDelivery = true;
+      return;
+    }
     if (_currentEditingState.text == _initEditingState.text) return;
     _releaseHeldText();
     _startOver();
@@ -239,6 +251,17 @@ class CustomTextEditState extends State<CustomTextEdit>
       _currentEditingState.selection.baseOffset ==
           _initEditingState.selection.baseOffset;
 
+  bool get _needsFreshText {
+    if (!_currentEditingState.composing.isCollapsed || _isAtStart) return false;
+    if (!_isAndroid) return true;
+
+    final text = _currentEditingState.text;
+    return text.length < _initEditingState.text.length ||
+        text.length > _longestTypedText ||
+        text.contains(_lineEnd) ||
+        _currentEditingState.selection.start != text.length;
+  }
+
   void _startOver() {
     _held = null;
     setEditingState(_initEditingState);
@@ -253,11 +276,16 @@ class CustomTextEditState extends State<CustomTextEdit>
         before[same] == now[same]) {
       same++;
     }
-    for (var i = same; i < before.length; i++) {
-      widget.onDelete();
-    }
-    if (same < now.length) {
-      widget.onInsert(String.fromCharCodes(now, same));
+    _isDelivering = true;
+    try {
+      for (var i = same; i < before.length; i++) {
+        widget.onDelete();
+      }
+      if (same < now.length) {
+        widget.onInsert(String.fromCharCodes(now, same));
+      }
+    } finally {
+      _isDelivering = false;
     }
   }
 
@@ -310,7 +338,10 @@ class CustomTextEditState extends State<CustomTextEdit>
 
     _deliver(deliveredText, held?.deliveredText ?? text);
 
-    if (_currentEditingState.composing.isCollapsed && !_isAtStart) {
+    if (_endsAfterDelivery) {
+      _endsAfterDelivery = false;
+      endComposing();
+    } else if (_needsFreshText) {
       _startOver();
     }
   }
@@ -318,6 +349,9 @@ class CustomTextEditState extends State<CustomTextEdit>
   @override
   void performAction(TextInputAction action) {
     // print('performAction $action');
+    if (_isAndroid) {
+      endComposing();
+    }
     widget.onAction(action);
   }
 

@@ -12,13 +12,21 @@ class AndroidKeyboard {
   final WidgetTester _tester;
 
   bool resetsArriveLate = false;
+  bool endsWithReplacement = false;
   int _resetsSeen = 0;
+
+  int get resets => _calls('TextInput.setEditingState').length;
+
+  int get _client => (_calls('TextInput.setClient').last.arguments as List).first as int;
+
+  List<MethodCall> _calls(String method) => _tester.testTextInput.log.where((call) => call.method == method).toList();
+
   String text = '';
   TextRange _composing = TextRange.empty;
   TextSelection _selection = const TextSelection.collapsed(offset: 0);
 
   void takeResets() {
-    final resets = _tester.testTextInput.log.where((call) => call.method == 'TextInput.setEditingState').toList();
+    final resets = _calls('TextInput.setEditingState');
     if (resets.length == _resetsSeen) return;
     _resetsSeen = resets.length;
     final state = TextEditingValue.fromJSON((resets.last.arguments as Map).cast<String, dynamic>());
@@ -48,15 +56,23 @@ class AndroidKeyboard {
     return _send([_delta(text, const TextRange(start: -1, end: -1), '')]);
   }
 
+  Future<void> commitAndCompose(String committed, String composed) {
+    final first = _replace(_composing, committed, composing: false);
+    return _send([first, _replace(TextRange.collapsed(text.length), composed, composing: true)]);
+  }
+
   Future<void> _edit(TextRange range, String replacement, {required bool composing}) {
+    final replaced = _replace(range, replacement, composing: composing);
+    return _send([replaced, if (!endsWithReplacement) _delta(text, const TextRange(start: -1, end: -1), '')]);
+  }
+
+  Map<String, Object> _replace(TextRange range, String replacement, {required bool composing}) {
     final oldText = text;
     text = text.replaceRange(range.start, range.end, replacement);
     final end = range.start + replacement.length;
     _selection = TextSelection.collapsed(offset: end);
-    _composing = TextRange.empty;
-    final replaced = _delta(oldText, range, replacement);
-    if (composing) _composing = TextRange(start: range.start, end: end);
-    return _send([replaced, _delta(text, const TextRange(start: -1, end: -1), '')]);
+    _composing = composing ? TextRange(start: range.start, end: end) : TextRange.empty;
+    return _delta(oldText, range, replacement);
   }
 
   Map<String, Object> _delta(String oldText, TextRange range, String replacement) => {
@@ -77,7 +93,7 @@ class AndroidKeyboard {
       'flutter/textinput',
       const JSONMethodCodec().encodeMethodCall(
         MethodCall('TextInputClient.updateEditingStateWithDeltas', [
-          -1,
+          _client,
           {'deltas': deltas},
         ]),
       ),
@@ -140,13 +156,13 @@ void main() {
     }
     await keyboard.commit('htop ');
     expect(shell.sent, 'htop ');
-    expect(keyboard.text, erasable);
     shell.forget();
 
     await keyboard.compose('ls');
     await keyboard.commit('ls');
     await keyboard.commit('\n');
     expect(shell.sent, 'ls\r');
+    expect(keyboard.text, erasable, reason: 'a password must not stay in the field after Enter');
   });
 
   testWidgets('what the keyboard erases or corrects in a word is erased in the program', (tester) async {
@@ -167,11 +183,11 @@ void main() {
     final (shell, keyboard) = await phone(tester);
     await keyboard.commit('ls ');
     shell.forget();
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 6; i++) {
       await keyboard.erase();
-      expect(keyboard.text, erasable);
+      expect(keyboard.text, isNotEmpty);
     }
-    expect(shell.sent, '\x7f\x7f\x7f');
+    expect(shell.sent, '\x7f' * 6);
   });
 
   testWidgets('moving the cursor in the keyboard sends nothing, and the next letter arrives whole', (tester) async {
@@ -235,16 +251,19 @@ void main() {
   testWidgets('fast typing is sent once when the keyboard is reset late', (tester) async {
     final (shell, keyboard) = await phone(tester);
     keyboard.resetsArriveLate = true;
+    final before = keyboard.resets;
     await keyboard.commit('l');
     await keyboard.commit('s');
     await keyboard.commit(' ');
     expect(shell.sent, 'ls ');
+    expect(keyboard.resets, before, reason: 'a reset in the middle of an edit loses the letter');
+    await keyboard.commit('\n');
     await keyboard.compose('c');
     await keyboard.compose('cd');
     keyboard.takeResets();
     expect(keyboard.text, erasable);
     await keyboard.compose('x');
-    expect(shell.sent, 'ls cdx');
+    expect(shell.sent, 'ls \rcdx');
   });
 
   testWidgets('fast erasing erases once for each press when the keyboard is reset late', (tester) async {
@@ -291,12 +310,12 @@ void main() {
     final (shell, keyboard) = await phone(tester);
     await keyboard.compose('\ud55c');
     keyboard.resetsArriveLate = true;
-    await keyboard.commit('\ud55c ');
+    await keyboard.commit('\ud55c\n');
     await keyboard.compose('\u3131');
     keyboard.takeResets();
     await keyboard.compose('\u314f');
     await keyboard.commit('\u314f');
-    expect(shell.sent, '\ud55c \u3131\u314f');
+    expect(shell.sent, '\ud55c\r\u3131\u314f');
   });
 
   testWidgets('waiting text is sent when the keyboard finishes it without changing it', (tester) async {
@@ -304,7 +323,46 @@ void main() {
     await keyboard.compose('\ud55c');
     await keyboard.finishComposing();
     expect(shell.sent, '\ud55c');
+    await keyboard.commit(' ');
+    expect(shell.sent, '\ud55c ');
+  });
+
+  testWidgets('waiting text goes before the Enter that ends it', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    await keyboard.compose('\ud55c');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    keyboard.takeResets();
+    expect(shell.sent, '\ud55c\r');
     expect(keyboard.text, erasable);
+  });
+
+  testWidgets('syllables keep their order when a held Ctrl ends the word between them', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    await keyboard.compose('\ud55c');
+    await tapKey(tester, 'key-ctrl');
+    keyboard.takeResets();
+    shell.forget();
+    await keyboard.compose('\uae00');
+    await keyboard.commitAndCompose('\uae00', '\u3131');
+    expect(shell.sent, '\uae00\u3131');
+  });
+
+  testWidgets('a word arrives whole when the replaced text is the last change of an edit', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    keyboard.endsWithReplacement = true;
+    await keyboard.compose('l');
+    await keyboard.compose('ls');
+    await keyboard.commitAndCompose('ls ', 'x');
+    expect(shell.sent, 'ls x');
+  });
+
+  testWidgets('the field does not grow without end', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    for (var i = 0; i < 70; i++) {
+      await keyboard.commit('word ');
+    }
+    expect(shell.sent, 'word ' * 70);
+    expect(keyboard.text.length, lessThan(256));
   });
 
   testWidgets('waiting text is sent once when the keyboard closes', (tester) async {
