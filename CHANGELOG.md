@@ -266,6 +266,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Biometric unlock works: turning on Windows Hello, and opening the vault with a fingerprint on Android, failed without a message. A failure now says so.
+- On Windows, the second Windows Hello window while turning it on also comes to the front.
+- Leaving the app just as it asks for the fingerprint no longer blocks the unlock screen, and biometric unlock that could not be saved as on or off is not shown as if it were.
+- The clock and battery in Android's status bar can be seen on the light screens that create or restore a vault.
 - Settings that could not be written to the device say so and stay to be saved again. Before, the save bar disappeared as if they were saved.
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.

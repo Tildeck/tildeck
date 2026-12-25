@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
@@ -130,6 +131,18 @@ void main() {
     await tester.tap(byKey('unlock'));
     await waitFor(tester, () => find.text('open: 0 hosts').evaluate().isNotEmpty, 'the vault');
     expect(byKey('firstStepsDone'), findsNothing, reason: 'the first steps show once');
+  });
+
+  testWidgets('the status bar stays readable over the light screen that creates the vault', (tester) async {
+    phone(tester);
+    tester.view.padding = const FakeViewPadding(top: 24);
+    final vault = await loaded(tester);
+    await tester.pumpWidget(gate(vault));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('startHere'));
+    await tester.pumpAndSettle();
+    expect(byKey('back'), findsOneWidget);
+    expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
   });
 
   testWidgets('a backup becomes the vault of a new device, and a wrong password or file makes none', (tester) async {

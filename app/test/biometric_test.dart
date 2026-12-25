@@ -46,7 +46,7 @@ class FakeBiometrics implements BiometricPlatform {
   bool Function() inFront = () => true;
 
   Uint8List _xor(Uint8List data, Uint8List key) =>
-      Uint8List.fromList([for (var i = 0; i < data.length; i++) data[i] ^ key[i % key.length]]);
+      Uint8List.fromList([for (var i = 0; i < data.length; i++) data[i] ^ key[i % key.length]]).asUnmodifiableView();
 
   void _check() {
     prompts++;
@@ -161,10 +161,9 @@ void main() {
     await vault.create(password);
     await BiometricUnlock(vault, FakeBiometrics(keepsKey: false)).enable(password, text);
     vault.lock();
-    // A different system key (another Hello key with the same name, say).
     final other = FakeBiometrics(keepsKey: false);
     await other.enrollSigner(vault.vaultId, Uint8List(0));
-    expect(await BiometricUnlock(vault, other).unlock(text), isFalse);
+    await expectLater(BiometricUnlock(vault, other).unlock(text), throwsA(isA<BiometricException>()));
     expect(vault.status, VaultStatus.locked);
     expect(await vault.unlock(password), isTrue);
   });
@@ -361,6 +360,42 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('biometricSwitch')));
     await waitFor(tester, () => !vault.biometricEnabled, 'off');
+  });
+
+  testWidgets('a change that cannot be written is not shown as made, and says so', (tester) async {
+    final platform = FakeBiometrics(keepsKey: false);
+    final vault = (await tester.runAsync(() async {
+      final v = await open();
+      await v.create(password);
+      return v;
+    }))!;
+    await tester.pumpWidget(app(Scaffold(body: BiometricSettings(biometrics: BiometricUnlock(vault, platform)))));
+    await waitFor(tester, () => find.byKey(const ValueKey('biometricSwitch')).evaluate().isNotEmpty, 'the switch');
+    SwitchListTile switchTile() => tester.widget<SwitchListTile>(find.byKey(const ValueKey('biometricSwitch')));
+    bool failed() => find.byKey(const ValueKey('biometricError')).evaluate().isNotEmpty;
+    bool idle() => switchTile().onChanged != null;
+    Future<void> turnOn() async {
+      await tester.tap(find.byKey(const ValueKey('biometricSwitch')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('biometricPassword')), password);
+      await tester.tap(find.byKey(const ValueKey('biometricConfirm')));
+    }
+
+    final blocked = Directory('${file().path}.$pid.tmp')..createSync();
+    await turnOn();
+    await waitFor(tester, () => failed() && idle(), 'the failure');
+    expect(switchTile().value, isFalse);
+
+    blocked.deleteSync();
+    await turnOn();
+    await waitFor(tester, () => vault.biometricEnabled && idle(), 'on');
+    expect(failed(), isFalse);
+
+    blocked.createSync();
+    await tester.tap(find.byKey(const ValueKey('biometricSwitch')));
+    await waitFor(tester, () => failed() && idle(), 'the second failure');
+    expect(switchTile().value, isTrue);
+    blocked.deleteSync();
   });
 
   testWidgets('without biometrics on the device, the setting is not shown', (tester) async {

@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 import '../platform/biometric.dart';
@@ -48,7 +46,6 @@ class BiometricUnlock {
     } else {
       final signature = await p.enrollSigner(vaultId, VaultCrypto.biometricChallenge(vaultId));
       final bk = crypto.biometricKeyFromSignature(signature);
-      signature.fillRange(0, signature.length, 0);
       try {
         await vault.enableBiometric(bk);
       } finally {
@@ -58,9 +55,6 @@ class BiometricUnlock {
     return true;
   }
 
-  /// Unlocks the vault. False when the user cancelled or the key no longer
-  /// opens it; then the master password is needed. When the system says
-  /// the key is gone, biometric unlock is turned off here.
   Future<bool> unlock(BiometricPromptText text) async {
     final p = platform;
     if (p == null || !vault.biometricEnabled) return false;
@@ -74,15 +68,12 @@ class BiometricUnlock {
           await vault.disableBiometric();
           return false;
         }
-        final Uint8List raw = await p.release(vaultId, protectedKey.nonce, protectedKey.ciphertext, text);
-        bk = crypto.biometricKey(raw);
-        raw.fillRange(0, raw.length, 0);
+        bk = crypto.biometricKey(await p.release(vaultId, protectedKey.nonce, protectedKey.ciphertext, text));
       } else {
-        final signature = await p.sign(vaultId, VaultCrypto.biometricChallenge(vaultId));
-        bk = crypto.biometricKeyFromSignature(signature);
-        signature.fillRange(0, signature.length, 0);
+        bk = crypto.biometricKeyFromSignature(await p.sign(vaultId, VaultCrypto.biometricChallenge(vaultId)));
       }
-      return await vault.unlockWithBiometric(bk);
+      if (!await vault.unlockWithBiometric(bk)) throw const BiometricException(BiometricFailure.failed);
+      return true;
     } on BiometricException catch (e) {
       if (e.failure == BiometricFailure.invalidated) await vault.disableBiometric();
       if (e.failure == BiometricFailure.cancelled) return false;

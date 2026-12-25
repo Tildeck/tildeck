@@ -20,7 +20,6 @@ class VaultScreen extends StatelessWidget {
       appBar: onBack == null
           ? null
           : AppBar(
-              backgroundColor: Colors.transparent,
               foregroundColor: c.ink,
               elevation: 0,
               scrolledUnderElevation: 0,

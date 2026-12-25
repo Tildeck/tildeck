@@ -606,18 +606,28 @@ class Vault extends ChangeNotifier {
   /// Stores `wrap_bio` under [bk], and on Android the Keystore's [protectedKey].
   Future<void> enableBiometric(SecureKey bk, {Sealed? protectedKey}) async {
     final vaultKey = _requireUnlocked();
-    _wrapBio = crypto.wrapVaultKeyForBiometric(bk, vaultKey, _vaultId!);
-    _protectedBio = protectedKey;
-    notifyListeners();
-    await _save();
+    await _saveBiometric(crypto.wrapVaultKeyForBiometric(bk, vaultKey, _vaultId!), protectedKey);
   }
 
   /// Forgets biometric unlock on this device, locked or not.
   Future<void> disableBiometric() async {
     if (_wrapBio == null) return;
-    _wrapBio = _protectedBio = null;
-    notifyListeners();
-    await _save();
+    await _saveBiometric(null, null);
+  }
+
+  Future<void> _saveBiometric(Sealed? wrap, Sealed? protectedKey) async {
+    final wrapBefore = _wrapBio, protectedBefore = _protectedBio;
+    _wrapBio = wrap;
+    _protectedBio = protectedKey;
+    try {
+      await _save();
+    } catch (_) {
+      _wrapBio = wrapBefore;
+      _protectedBio = protectedBefore;
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
   }
 
   /// False when [bk] does not open `wrap_bio`: the master password is
