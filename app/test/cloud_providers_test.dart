@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/cloud/aws.dart';
@@ -352,6 +353,41 @@ void main() {
       expect((machines['off']!.running, machines['off']!.addresses[CloudAddress.publicIp]), (false, null));
       expect(clouds.requests.map((r) => r.url.host).toSet(), {'login.microsoftonline.com', 'management.azure.com'});
       expect(clouds.requests.skip(1).any((r) => '${r.url}${r.headers}${r.body}'.contains(clouds.azureSecret)), isFalse);
+    });
+
+    test('without a subscription ID it reads every subscription that is on, each as a place of its own', () async {
+      const second = '44444444-2222-4333-8444-555555555555';
+      Json inSecond(Json resource) =>
+          jsonDecode(jsonEncode(resource).replaceAll(FakeClouds.subscription, second)) as Json;
+      clouds
+        ..subscriptions.addAll({second: 'Enabled', '55555555-2222-4333-8444-555555555555': 'Disabled'})
+        ..virtualMachines.addAll([
+          machine('web', ['web']),
+          inSecond(machine('db', ['db'])),
+        ])
+        ..interfaces.addAll([
+          interface('web', [('10.0.0.1', null)]),
+          inSecond(interface('db', [('10.0.0.2', null)])),
+        ]);
+      final all = link(CloudProvider.azure, credentials: {...clouds.azureCredentials}..remove('subscription_id'));
+      final found = await listAzure(clouds.connect(), all);
+      expect(
+        {for (final m in found.machines) m.name: (m.scope, m.addresses[CloudAddress.privateIp])},
+        {'web': (FakeClouds.subscription, '10.0.0.1'), 'db': (second, '10.0.0.2')},
+      );
+      expect(found.read, {'', FakeClouds.subscription, second});
+      expect(found.problems, isEmpty);
+
+      clouds.forbidden.add('$second/providers/Microsoft.Network');
+      final partly = await listAzure(clouds.connect(), all);
+      expect(partly.machines.single.name, 'web');
+      expect(partly.read, {FakeClouds.subscription});
+      expect((partly.problems.single.scope, partly.problems.single.kind), (second, CloudProblemKind.noPermission));
+
+      clouds.subscriptions.clear();
+      final none = await listAzure(clouds.connect(), all);
+      expect(none.read, isEmpty);
+      expect(none.problems.single.kind, CloudProblemKind.noPermission);
     });
 
     test('a wrong secret and a missing role are different problems', () async {

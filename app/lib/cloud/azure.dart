@@ -18,36 +18,70 @@ bool looksLikeAzureTenant(String text) =>
 Future<CloudListing> listAzure(CloudClient client, CloudLinkEntry link) async {
   try {
     final token = await _token(client, link.credentials);
-    final subscription = link.credentials['subscription_id'] ?? '';
-    Future<List<_Json>> all(String kind, String version, [Map<String, String> more = const {}]) => _all(
-      client,
-      token,
-      Uri.https(_management, '/subscriptions/$subscription/providers/$kind', {'api-version': version, ...more}),
-    );
-    const compute = '2025-04-01', network = '2024-05-01';
-    final [machines, states, interfaces, publicAddresses] = await Future.wait([
-      all('Microsoft.Compute/virtualMachines', compute),
-      all('Microsoft.Compute/virtualMachines', compute, {'statusOnly': 'true'}),
-      all('Microsoft.Network/networkInterfaces', network),
-      all('Microsoft.Network/publicIPAddresses', network),
-    ]);
-    final stateOf = {for (final state in states) _idOf(state): _powerState(state)};
-    final interfaceOf = {for (final i in interfaces) _idOf(i): i};
-    final publicAddressOf = {for (final a in publicAddresses) _idOf(a): a};
-    return CloudListing(
-      machines: [
-        for (final machine in machines)
-          _machine(
-            machine,
-            state: stateOf[_idOf(machine)],
-            addresses: _addresses(machine, interfaceOf, publicAddressOf),
-          ),
-      ],
-      read: const {''},
-    );
+    if (link.credentials['subscription_id'] case final chosen?) {
+      return CloudListing(machines: await _machinesOf(client, token, chosen), read: {_allRead, chosen});
+    }
+    final subscriptions = await _subscriptions(client, token);
+    if (subscriptions.isEmpty) return const CloudListing(problems: [CloudProblem(CloudProblemKind.noPermission)]);
+    final machines = <CloudMachine>[];
+    final read = <String>{};
+    final problems = <CloudProblem>[];
+    Future<void> readOne(String subscription) async {
+      try {
+        machines.addAll(await _machinesOf(client, token, subscription));
+        read.add(subscription);
+      } on CloudFailure catch (failure) {
+        problems.add(failure.at(subscription));
+      } on TypeError {
+        problems.add(CloudProblem(CloudProblemKind.unexpected, scope: subscription));
+      }
+    }
+
+    await Future.wait(subscriptions.map(readOne));
+    return CloudListing(machines: machines, read: {...read, if (problems.isEmpty) _allRead}, problems: problems);
   } on CloudFailure catch (failure) {
     return CloudListing(problems: [failure.at('')]);
   }
+}
+
+const _allRead = '';
+
+Future<List<String>> _subscriptions(CloudClient client, String token) async => [
+  for (final subscription in await _all(
+    client,
+    token,
+    Uri.https(_management, '/subscriptions', {'api-version': '2022-12-01'}),
+  ))
+    if (subscription['subscriptionId'] case final String id
+        when looksLikeAzureId(id) && !const {'Disabled', 'Deleted'}.contains(subscription['state']))
+      id,
+];
+
+Future<List<CloudMachine>> _machinesOf(CloudClient client, String token, String subscription) async {
+  Future<List<_Json>> all(String kind, String version, [Map<String, String> more = const {}]) => _all(
+    client,
+    token,
+    Uri.https(_management, '/subscriptions/$subscription/providers/$kind', {'api-version': version, ...more}),
+  );
+  const compute = '2025-04-01', network = '2024-05-01';
+  final [machines, states, interfaces, publicAddresses] = await Future.wait([
+    all('Microsoft.Compute/virtualMachines', compute),
+    all('Microsoft.Compute/virtualMachines', compute, {'statusOnly': 'true'}),
+    all('Microsoft.Network/networkInterfaces', network),
+    all('Microsoft.Network/publicIPAddresses', network),
+  ]);
+  final stateOf = {for (final state in states) _idOf(state): _powerState(state)};
+  final interfaceOf = {for (final i in interfaces) _idOf(i): i};
+  final publicAddressOf = {for (final a in publicAddresses) _idOf(a): a};
+  return [
+    for (final machine in machines)
+      _machine(
+        machine,
+        scope: subscription,
+        state: stateOf[_idOf(machine)],
+        addresses: _addresses(machine, interfaceOf, publicAddressOf),
+      ),
+  ];
 }
 
 String _idOf(Object? resource) => ((resource as Map?)?['id'] as String? ?? '').toLowerCase();
@@ -141,13 +175,19 @@ Map<CloudAddress, String> _addresses(
   return addresses;
 }
 
-CloudMachine _machine(_Json machine, {required String? state, required Map<CloudAddress, String> addresses}) {
+CloudMachine _machine(
+  _Json machine, {
+  required String scope,
+  required String? state,
+  required Map<CloudAddress, String> addresses,
+}) {
   final properties = _propertiesOf(machine);
   final storage = properties['storageProfile'] as Map?;
   final image = storage?['imageReference'] as Map?;
   final isWindows = (storage?['osDisk'] as Map?)?['osType'] == 'Windows';
   return CloudMachine(
     id: _idOf(machine),
+    scope: scope,
     name: machine['name'] as String,
     region: machine['location'] as String? ?? '',
     size: (properties['hardwareProfile'] as Map?)?['vmSize'] as String? ?? '',

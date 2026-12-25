@@ -156,6 +156,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       await _engine.sync();
       return _engine.problem == null;
     };
+    CloudRefresher.of(_vault).start();
     if (_vault.status == VaultStatus.loading) _vault.load();
     if (logsEndWithVault) _vault.beforeNewVault = widget.logs.deleteFolder;
     _vault.addListener(_onVault);
@@ -221,6 +222,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _engine.active = state == AppLifecycleState.resumed;
     if (state != AppLifecycleState.resumed) return;
     Reconnection.tryAllNow();
+    CloudRefresher.of(_vault).refreshDue().ignore();
     _checkForUpdate();
   }
 
@@ -239,6 +241,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
+    CloudRefresher.of(_vault).stop();
     _engine.dispose();
     _unfinished?.dispose();
     _networkReturn.dispose();

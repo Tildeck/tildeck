@@ -319,7 +319,7 @@ void main() {
     expect([...vault.cloudLinks, ...vault.hosts], isEmpty);
   });
 
-  test('only links that ask for it refresh when the app starts, once, and not right after another refresh', () async {
+  test('only links that ask for it refresh by themselves, when the last refresh is half an hour old', () async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
     await vault.putAll([
       link(id: 'auto', refreshOnStart: true),
@@ -327,16 +327,65 @@ void main() {
       link(id: 'recent', refreshOnStart: true),
       CloudRefreshEntry(id: 'last', linkId: 'recent', at: clouds.now, result: const CloudResult()),
     ]);
-    await refresher.refreshOnStart();
+    await refresher.refreshDue();
     expect(
       [
         for (final id in ['auto', 'manual', 'recent']) vault.lastCloudRefresh(id)?.result.added,
       ],
       [1, null, 0],
     );
-    final asked = clouds.requests.length;
-    await refresher.refreshOnStart();
-    expect(clouds.requests, hasLength(asked));
+    Future<int> requestsAfter(Duration passed) async {
+      clouds.now = clouds.now.add(passed);
+      final before = clouds.requests.length;
+      await refresher.refreshDue();
+      return clouds.requests.length - before;
+    }
+
+    expect(await requestsAfter(const Duration(minutes: 29)), 0);
+    clouds.droplets.single['networks'] = droplet(1, 'web', publicIp: '203.0.113.7')['networks'];
+    expect(await requestsAfter(const Duration(minutes: 1)), 2);
+    expect({for (final host in vault.hosts) host.host}, {'203.0.113.7'});
+    expect(vault.lastCloudRefresh('manual'), isNull);
+  });
+
+  test('a refresh that started by itself and was stopped waits like one that ended, until the next unlock', () async {
+    final password = testSecret();
+    vault = await newVault([
+      const GroupEntry(id: 'group', name: 'Work'),
+      link(refreshOnStart: true),
+    ], password: password);
+    refresher = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)..start();
+    addTearDown(refresher.stop);
+    clouds.answersWhen = Completer();
+    await pumpEventQueue();
+    expect(refresher.isRunning('link'), isTrue);
+    refresher.cancel('link');
+    await pumpEventQueue();
+    await refresher.refreshDue();
+    expect((refresher.isRunning('link'), vault.lastCloudRefresh('link')), (false, null));
+
+    clouds.answersWhen = null;
+    vault.lock();
+    await refresher.refreshDue();
+    await vault.unlock(password);
+    await pumpEventQueue();
+    expect(vault.lastCloudRefresh('link'), isNotNull);
+  });
+
+  testWidgets('it looks again every few minutes while it is running', (tester) async {
+    var pulls = 0;
+    final later = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)
+      ..pullFirst = () async {
+        pulls++;
+        return false;
+      };
+    await tester.runAsync(() => vault.put(link(refreshOnStart: true)));
+    later.start();
+    await tester.pump(const Duration(minutes: 11));
+    expect(pulls, 3);
+    later.stop();
+    await tester.pump(const Duration(hours: 1));
+    expect(pulls, 3);
   });
 
   test(
@@ -345,7 +394,7 @@ void main() {
       clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
       await vault.put(link(refreshOnStart: true));
       refresher.pullFirst = () async => false;
-      await refresher.refreshOnStart();
+      await refresher.refreshDue();
       expect(clouds.requests, isEmpty);
       expect((await refresher.refresh(link()))!.added, 1);
 
@@ -365,7 +414,7 @@ void main() {
         );
         return true;
       };
-      await other.refreshOnStart();
+      await other.refreshDue();
       expect(vault.lastCloudRefresh('link')!.result.problems, isEmpty, reason: 'it used the link as it came');
     },
   );
