@@ -134,6 +134,9 @@ class _ProxyEditorState extends State<_ProxyEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    if (widget.proxy case final proxy? when widget.vault.entry<ProxyEntry>(proxy.id) == null) {
+      return Navigator.pop(context);
+    }
     final username = _username.text.trim();
     final entry = ProxyEntry(
       id: widget.proxy?.id ?? widget.vault.newId(),

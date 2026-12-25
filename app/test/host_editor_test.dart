@@ -76,6 +76,30 @@ void main() {
     expect(vault.entry<HostEntry>('web')!.dataJson(), web.dataJson());
   });
 
+  testWidgets('a host open on the phone closes when it is deleted elsewhere, also under the form of a new key', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([sampleHost('web'), sampleHost('db')]);
+    await tester.showHosts(vault, desktop: false);
+    for (final (id, withNewKey) in [('web', false), ('db', true)]) {
+      await openEditor(tester, id);
+      await tester.type('hostName', 'Front end');
+      if (withNewKey) {
+        await tester.ensureVisible(byKey('hostAddKey'));
+        await tester.pumpAndSettle();
+        await tester.tapKey('hostAddKey');
+        await tester.tapKey('hostGenerateKey');
+      }
+      await tester.runAsync(() => vault.delete(id));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('hostName'), skipOffstage: false), findsNothing);
+      if (withNewKey) await tester.tap(find.text('Cancel'));
+      await tester.saved();
+      expect(vault.entry<HostEntry>(id), isNull);
+      expect(byKey('addHost'), findsOneWidget);
+    }
+  });
+
   testWidgets('undo in the group editor keeps what another device changed meanwhile', (tester) async {
     final vault = await tester.vaultWith([
       sampleHost('web', group: 'Office'),

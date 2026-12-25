@@ -785,7 +785,10 @@ class Vault extends ChangeNotifier {
   Iterable<({E draft, E? changes})> unfinished<E extends VaultEntry>() => [
     if (status == VaultStatus.unlocked)
       for (final kept in _unfinished.values)
-        if ((_opened(kept.draft), _opened(kept.changes)) case (final E draft, final before))
+        if ((_opened(kept.draft), _opened(kept.changes)) case (
+          final E draft,
+          final before,
+        ) when before == null || _entries.containsKey(draft.id))
           (draft: draft, changes: before is E ? before : null),
   ];
 

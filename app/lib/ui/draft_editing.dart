@@ -17,6 +17,15 @@ class EditorGuard {
   Future<bool> mayLeave() async => await _leave?.call() ?? true;
 }
 
+void closeRouteOf(BuildContext context) {
+  final route = ModalRoute.of(context)!;
+  if (route.isCurrent) {
+    Navigator.pop(context);
+  } else if (route.isActive) {
+    Navigator.of(context).removeRoute(route);
+  }
+}
+
 enum _Leaving { save, discard, stay }
 
 mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
@@ -89,13 +98,14 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void change(VoidCallback edit) {
+    if (!mounted) return;
     setState(edit);
     draftChanged();
   }
 
   Future<bool> saveDraft() async {
     _saveSoon?.cancel();
-    if (vault.status != VaultStatus.unlocked) return true;
+    if (_left || vault.status != VaultStatus.unlocked) return true;
     final changes = _changes, alongside = savedAlongside.toList();
     if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk && !_changedOnThisDevice) return true;
     final latest = vault.entry<E>(entryId)?.dataJson();
@@ -178,9 +188,8 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       vault.entry<E>(entryId) == null;
 
   void _vaultChanged() {
-    if (!savesWhileTyping) return;
     if (_wasDeleted) return _close();
-    if (mounted) setState(() {});
+    if (savesWhileTyping && mounted) setState(() {});
   }
 
   Future<void> undoChanges() async {
@@ -222,7 +231,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     if (!mounted || _left) return;
     setState(() => _left = true);
     final done = onPanelDone;
-    done == null ? Navigator.pop(context) : done();
+    done == null ? closeRouteOf(context) : done();
   }
 
   Future<bool> mayLeave() async {
@@ -300,7 +309,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void _saveBeforeClosing() {
-    if (!hasUnsavedChanges) return;
+    if (_left || !hasUnsavedChanges) return;
     if (draftIsValid) return saveDraft().ignore();
     keepThroughLock(_draftOnLatest as E);
     saveForThisDevice().ignore();

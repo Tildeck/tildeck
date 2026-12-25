@@ -114,7 +114,6 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   var _problems = const <CloudProblem>[];
   bool _checked = false;
   bool _startedReading = false;
-  bool _unlinked = false;
 
   @override
   Vault get vault => widget.vault;
@@ -262,8 +261,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   }
 
   @override
-  bool get hasUnsavedChanges =>
-      !_unlinked && (super.hasUnsavedChanges || (widget.link != null && _changedGroup != null));
+  bool get hasUnsavedChanges => super.hasUnsavedChanges || (widget.link != null && _changedGroup != null);
 
   @override
   Iterable<VaultEntry> get savedAlongside => [?_changedGroup];
@@ -302,13 +300,8 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   Future<void> _unlink() async {
     final t = AppLocalizations.of(context);
     final link = _saved!;
-    final navigator = Navigator.of(context);
     final show = undoOf(context);
-    setState(() => _unlinked = true);
-    final takeBack = await changeForNow(vault, deleting: linkWithItsRefresh(vault, link));
-    if (!mounted) return;
-    show(t.cloudUnlinked(link.provider.title), takeBack);
-    navigator.pop();
+    show(t.cloudUnlinked(link.provider.title), await changeForNow(vault, deleting: linkWithItsRefresh(vault, link)));
   }
 
   @override
