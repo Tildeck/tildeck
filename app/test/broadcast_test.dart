@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/activity.dart';
+import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';

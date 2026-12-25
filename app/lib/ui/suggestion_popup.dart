@@ -35,6 +35,7 @@ class SuggestionPopup extends StatelessWidget {
   static const _describedWidth = 620.0;
   static const _hintHeight = 26.0;
   static const _characterWidth = 7.9;
+  static const _widestName = 220.0;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +71,7 @@ class SuggestionPopup extends StatelessWidget {
                     _Row(
                       key: ValueKey('suggestion-$i'),
                       suggestion: suggestion,
-                      nameWidth: names.isEmpty ? 0 : _characterWidth * min(28, names.reduce(max)),
+                      nameWidth: names.isEmpty ? 0 : min(_widestName, _characterWidth * names.reduce(max)),
                       marked: i == marked,
                       onTap: () => onSuggestion(suggestion),
                     ),
@@ -132,7 +133,7 @@ class _Row extends StatelessWidget {
                 const SizedBox(width: 10),
                 if (suggestion.description case final description?) ...[
                   ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: nameWidth, maxWidth: SuggestionPopup._width / 2),
+                    constraints: BoxConstraints(minWidth: nameWidth, maxWidth: SuggestionPopup._widestName),
                     child: name,
                   ),
                   const SizedBox(width: 16),
