@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -51,7 +52,13 @@ Future<KeyEntry> addKey(
     savePassphrase: savePassphrase,
     id: replacing,
   );
-  await vault.put(entry);
+  final before = vault.entry<KeyEntry>(entry.id);
+  try {
+    await vault.put(entry);
+  } on FileSystemException {
+    if (before != null) vault.put(before).ignore();
+    rethrow;
+  }
   passphrases.forget(entry.id);
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
     passphrases.remember(entry.id, passphrase);
@@ -361,6 +368,8 @@ class _ImportKeyState extends State<_ImportKey> {
       if (mounted) {
         setState(() => _problem = privateKeyProblemText(t, e.problem, putty: looksLikePpk(_pem.text)));
       }
+    } on FileSystemException {
+      if (mounted) setState(() => _problem = t.vaultNotCreated);
     } finally {
       if (mounted) setState(() => _working = false);
     }

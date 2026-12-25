@@ -39,12 +39,14 @@ void main() {
   final passphrase = testSecret();
   final masterPassword = testSecret();
 
+  late Directory dir;
+
   Future<Vault> openVault(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-keys')))!;
-    addTearDown(() => dir.delete(recursive: true));
+    dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-keys')))!;
+    addTearDown(() => dir.existsSync() ? dir.delete(recursive: true) : null);
     return (await tester.runAsync(() async {
       final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
@@ -219,6 +221,33 @@ void main() {
       [for (final user in users) vault.entry<VaultEntry>(user.id)!.dataJson()],
       [for (final user in users) user.dataJson()],
     );
+  });
+
+  testWidgets('a key that could not be written says so, and does not say that it was replaced', (tester) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    dir.deleteSync(recursive: true);
+    final inTheWay = File(dir.path)..createSync();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.textContaining('Check that there is free space').evaluate().isNotEmpty);
+    expect(byKey('saveKey'), findsOneWidget);
+    expect(find.textContaining('was replaced'), findsNothing);
+    expect(vault.keys.single.fingerprint, old.fingerprint);
+
+    inTheWay.deleteSync();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.textContaining('was replaced').evaluate().isNotEmpty);
+    expect(vault.keys.single.fingerprint, readKey(next)!.fingerprint);
   });
 
   testWidgets('a certificate file that is not text says so', (tester) async {
