@@ -118,7 +118,10 @@ class _PendingEmail extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                     ),
                     const SizedBox(height: 3),
-                    Text(t.emailPendingHelp, style: TextStyle(color: c.muted, fontSize: 13.5, height: 1.4)),
+                    Text(
+                      t.emailPendingHelp,
+                      style: TextStyle(color: c.muted, fontSize: context.shape.text(13.5), height: 1.4),
+                    ),
                   ],
                 ),
               ),

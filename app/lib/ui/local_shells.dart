@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
 import '../settings/device_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionTarget;
+import '../theme.dart';
 
 String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kind) {
   LocalShellKind.pwsh => 'PowerShell',
@@ -117,6 +118,7 @@ class _LocalShellSettingsState extends State<LocalShellSettings> {
           key: const ValueKey('localShell'),
           initialValue: chosen,
           isExpanded: true,
+          decoration: InputDecoration(contentPadding: context.shape.choicePadding),
           items: [
             for (final MapEntry(key: id, value: name) in options.entries)
               DropdownMenuItem(value: id, child: Text(name)),

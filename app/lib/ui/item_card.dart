@@ -3,9 +3,6 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'desktop_sidebar.dart';
 
-/// One saved thing in a page's list (a key, an identity, a snippet), drawn
-/// as the hosts are: on the raised layer, with its icon in a tile, rising a
-/// little under the pointer.
 class ItemCard extends StatefulWidget {
   const ItemCard({
     super.key,
@@ -48,6 +45,8 @@ class _ItemCardState extends State<ItemCard> {
     final c = context.colors;
     final accent = widget.iconColor ?? c.brand;
     final lit = _hover && widget.onTap != null;
+    final shape = context.shape;
+    final round = BorderRadius.circular(shape.cardRadius);
     final marked = widget.selected || widget.open;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -56,29 +55,31 @@ class _ItemCardState extends State<ItemCard> {
         duration: const Duration(milliseconds: 140),
         transform: Matrix4.translationValues(0, lit ? -1 : 0, 0),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [if (lit) BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))],
+          borderRadius: round,
+          boxShadow: shape.cardShadow(c, lifted: lit),
         ),
         child: Material(
-          color: widget.selected ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised) : c.raised,
+          color: widget.selected
+              ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised)
+              : (lit ? c.cardHover : c.raised),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: round,
             side: BorderSide(
               color: marked
                   ? c.brand
                   : lit
                   ? c.brand.withValues(alpha: 0.45)
-                  : c.line,
+                  : c.cardLine,
               width: marked ? 1.5 : 1,
             ),
           ),
           child: InkWell(
             key: widget.tapKey,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: round,
             onTap: widget.onTap,
             onLongPress: widget.onLongPress,
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
+              padding: EdgeInsetsDirectional.fromSTEB(12, shape.cardPadding, 4, shape.cardPadding),
               child: Row(
                 children: [
                   ItemTile(icon: widget.icon, color: accent, selected: widget.selected),
@@ -94,12 +95,12 @@ class _ItemCardState extends State<ItemCard> {
                               ? TextAlign.right
                               : null,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: shape.text(14.5)),
                         ),
                         if (widget.subtitle != null) ...[
                           const SizedBox(height: 2),
                           DefaultTextStyle.merge(
-                            style: TextStyle(color: c.muted, fontSize: 12.5),
+                            style: TextStyle(color: c.muted, fontSize: shape.smallText(12.5)),
                             child: widget.subtitle!,
                           ),
                         ],
@@ -128,21 +129,24 @@ class ItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      width: 38,
-      height: 38,
+      width: context.shape.mark,
+      height: context.shape.mark,
       decoration: BoxDecoration(
         color: selected ? c.brand : color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(10),
       ),
       child: selected
-          ? Icon(Icons.check_rounded, key: const ValueKey('selectedItem'), size: 23, color: c.brandContrast)
-          : Icon(icon, size: 20, color: color),
+          ? Icon(
+              Icons.check_rounded,
+              key: const ValueKey('selectedItem'),
+              size: context.shape.layered ? 19 : 23,
+              color: c.brandContrast,
+            )
+          : Icon(icon, size: context.shape.layered ? 18 : 20, color: color),
     );
   }
 }
 
-/// [ItemCard]s side by side where there is room: as many columns as fit at
-/// [minWidth] each, one on a phone.
 class ItemGrid extends StatelessWidget {
   const ItemGrid({super.key, required this.children, this.minWidth = 320});
 
@@ -152,7 +156,7 @@ class ItemGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      const gap = 12.0;
+      final gap = context.shape.cardGap;
       final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(

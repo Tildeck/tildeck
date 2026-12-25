@@ -104,6 +104,8 @@ void desktop(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+final onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
+
 /// The app's localization and themes around a single screen.
 Widget screen(String locale, ThemeMode mode, Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -1049,25 +1051,94 @@ void main() {
     (ThemePalette.daylight, 'he', ThemeMode.light),
     (ThemePalette.daylight, 'en', ThemeMode.dark),
   ]) {
-    testWidgets('desktop hosts in ${palette.name} $locale ${mode.name}', (tester) async {
-      desktop(tester);
-      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
-      await tester.pumpWidget(
-        TildeckApp(
-          vault: vault,
-          commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
-          checker: ServerChecker(client: readyServer),
-          connector: SshConnector(knownHosts: MemoryKnownHosts()),
-          showKeyBar: false,
-          settings: DeviceSettingsStore(
-            initial: DeviceSettings(locale: Locale(locale), themeMode: mode, palette: palette),
+    testWidgets(
+      'desktop hosts in ${palette.name} $locale ${mode.name}',
+      (tester) async {
+        desktop(tester);
+        final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+        await tester.pumpWidget(
+          TildeckApp(
+            vault: vault,
+            commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
+            checker: ServerChecker(client: readyServer),
+            connector: SshConnector(knownHosts: MemoryKnownHosts()),
+            showKeyBar: false,
+            settings: DeviceSettingsStore(
+              initial: DeviceSettings(locale: Locale(locale), themeMode: mode, palette: palette),
+            ),
           ),
-        ),
+        );
+        await settle(tester);
+        await expectLater(
+          find.byType(TildeckApp),
+          matchesGoldenFile('goldens/desktop_hosts_${palette.name}_${locale}_${mode.name}.png'),
+        );
+      },
+      variant: palette == ThemePalette.midnight ? onWindows : const DefaultTestVariant(),
+    );
+  }
+
+  for (final (locale, mode) in [('he', ThemeMode.dark), ('en', ThemeMode.light)]) {
+    Future<Shell> midnight(WidgetTester tester, Size size) async {
+      final shell = await Shell.start(
+        tester,
+        size: size,
+        locale: locale,
+        mode: mode,
+        hosts: [
+          telnetHost('web-01').copyWith(group: 'Production', tags: ['nginx', 'eu-west']),
+          const HostEntry(
+            id: 'web-02',
+            name: 'web-02',
+            group: 'Production',
+            host: '10.0.0.5',
+            username: 'deploy',
+            os: HostOs.debian,
+          ),
+          const HostEntry(
+            id: 'database',
+            name: 'Database',
+            group: 'Production',
+            host: 'db.internal.example.com',
+            port: 2222,
+            username: 'postgres',
+            os: HostOs.ubuntu,
+          ),
+          const HostEntry(
+            id: 'router',
+            name: 'router',
+            group: 'Home',
+            host: '192.168.1.1',
+            username: 'admin',
+            tint: HostTint.amber,
+          ),
+        ],
+        device: const DeviceSettings(palette: ThemePalette.midnight),
       );
+      await shell.tap('host-web-01');
+      return shell;
+    }
+
+    testWidgets('desktop host editor beside a connected host in midnight $locale ${mode.name}', (tester) async {
+      final shell = await midnight(tester, const Size(1280, 800));
+      await shell.tap('nav-hosts');
+      await shell.tap('hostMenu-database');
+      await shell.tap('hostEdit');
       await settle(tester);
       await expectLater(
         find.byType(TildeckApp),
-        matchesGoldenFile('goldens/desktop_hosts_${palette.name}_${locale}_${mode.name}.png'),
+        matchesGoldenFile('goldens/desktop_editor_midnight_${locale}_${mode.name}.png'),
+      );
+    }, variant: onWindows);
+
+    testWidgets('phone hosts in midnight $locale ${mode.name}', (tester) async {
+      final shell = await midnight(tester, const Size(360, 740));
+      await shell.tap('sessionBack');
+      await tester.drag(shell.key('host-router'), const Offset(0, 400));
+      await settle(tester);
+      await expectLater(
+        find.byType(TildeckApp),
+        matchesGoldenFile('goldens/phone_hosts_midnight_${locale}_${mode.name}.png'),
       );
     });
   }

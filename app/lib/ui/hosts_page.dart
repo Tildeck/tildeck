@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -52,6 +53,7 @@ class HostsPage extends StatefulWidget {
     this.onConnectAll,
     this.onOpenSideBySide,
     this.onQuickFiles,
+    this.connected,
   });
 
   final Vault vault;
@@ -76,6 +78,7 @@ class HostsPage extends StatefulWidget {
   final ValueChanged<List<HostEntry>>? onConnectAll;
   final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
   final ValueChanged<ConnectionTarget>? onQuickFiles;
+  final ValueListenable<Set<String>>? connected;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -864,7 +867,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         : null;
     return LayoutBuilder(
       builder: (context, box) {
-        const gap = 12.0;
+        final gap = context.shape.cardGap;
         final width = box.maxWidth - padding.horizontal;
         final columns = asCards ? ((width + gap) / (280 + gap)).floor().clamp(1, 6) : 1;
         final lines = <Widget Function()>[
@@ -926,14 +929,18 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   Widget _rowInList(List<HostEntry> hosts, int i, String? markedId) {
     final c = context.colors;
-    const round = Radius.circular(12);
+    final round = Radius.circular(context.shape.cardRadius);
     final border = BorderSide(color: c.line);
+    final framed = c.cardLine == c.line;
+    final last = i == hosts.length - 1;
     return Container(
       clipBehavior: Clip.antiAlias,
-      foregroundDecoration: BoxDecoration(
-        border: Border(bottom: border, left: border, right: border, top: i == 0 ? border : BorderSide.none),
-        borderRadius: _roundedEnds(first: i == 0, last: i == hosts.length - 1, round: round),
-      ),
+      foregroundDecoration: framed
+          ? BoxDecoration(
+              border: Border(bottom: border, left: border, right: border, top: i == 0 ? border : BorderSide.none),
+              borderRadius: _roundedEnds(first: i == 0, last: last, round: round),
+            )
+          : BoxDecoration(border: last ? null : Border(bottom: border)),
       decoration: BoxDecoration(
         color: c.raised,
         borderRadius: _roundedEnds(first: i == 0, last: i == hosts.length - 1, round: round),
@@ -954,6 +961,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       shape: shape,
       selected: selected.contains(host.id),
       open: idInPanel == host.id || markedId == host.id,
+      connected: widget.connected,
       activeTags: _filterTags,
       files: widget.onFiles != null,
       logs: widget.onLogs != null,
@@ -1021,7 +1029,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final droppable = _dragging && _dropGroup == group;
     final header = Container(
       key: ValueKey('group-$group'),
-      margin: EdgeInsetsDirectional.only(top: 10, bottom: 4, start: depthOf(group) * (widget.desktop ? 22.0 : 14.0)),
+      margin: EdgeInsetsDirectional.only(
+        top: context.shape.groupGap,
+        bottom: 4,
+        start: depthOf(group) * (widget.desktop ? 22.0 : 14.0),
+      ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
         color: droppable ? c.brand.withValues(alpha: 0.16) : null,
@@ -1046,7 +1058,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
               child: Text(
                 name,
                 overflow: TextOverflow.ellipsis,
-                style: text.titleSmall?.copyWith(color: c.muted, fontWeight: FontWeight.w700),
+                style: text.titleSmall?.copyWith(color: c.groupInk, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 8),
@@ -1056,7 +1068,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
               child: Text(
                 '$name  $count',
                 overflow: TextOverflow.ellipsis,
-                style: text.labelLarge?.copyWith(color: c.muted, fontWeight: FontWeight.w700),
+                style: text.labelLarge?.copyWith(color: c.groupInk, fontWeight: FontWeight.w700),
               ),
             ),
           if (group.isNotEmpty) ...[

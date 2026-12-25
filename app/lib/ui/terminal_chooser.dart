@@ -60,7 +60,10 @@ class _TerminalChooserState extends State<_TerminalChooser> {
               tristate: true,
               value: all ? true : (_chosen.isEmpty ? false : null),
               onChanged: (_) => setState(() => all ? _chosen.clear() : _chosen.addAll(widget.tabs)),
-              title: Text(t.selectAll, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+              title: Text(
+                t.selectAll,
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(14.5)),
+              ),
             ),
             Divider(height: 1, color: c.line),
             Flexible(
@@ -77,7 +80,7 @@ class _TerminalChooserState extends State<_TerminalChooser> {
                       secondary: TabMark(tab: tab, ring: c.surface, size: 26),
                       title: TabLabel(
                         tab: tab,
-                        style: TextStyle(fontSize: 14.5, color: c.ink),
+                        style: TextStyle(fontSize: context.shape.text(14.5), color: c.ink),
                       ),
                     ),
                 ],

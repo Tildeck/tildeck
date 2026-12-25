@@ -138,12 +138,14 @@ class DesktopSidebar extends StatelessWidget {
 
   Widget _line(BuildContext context) => Divider(height: 1, color: context.colors.deskMuted.withValues(alpha: 0.2));
 
+  Widget _footerLine(BuildContext context) => Divider(height: 1, color: context.colors.navFooterLine);
+
   Widget _item(BuildContext context, DeskSection s, IconData icon, String label) {
     final c = context.colors;
     final on = sectionShown && section == s;
-    final mark = Icon(icon, size: 19, color: on ? c.brandBright : c.deskMuted);
+    final mark = Icon(icon, size: context.shape.navIcon, color: on ? c.navShownIcon : c.deskMuted);
     final button = Material(
-      color: on ? c.brand.withValues(alpha: 0.18) : Colors.transparent,
+      color: on ? c.navShown : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         key: ValueKey('nav-${s.name}'),
@@ -162,9 +164,9 @@ class DesktopSidebar extends StatelessWidget {
                         label,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: on ? c.deskInk : c.deskMuted,
+                          color: on ? c.navShownInk : c.deskMuted,
                           fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                          fontSize: 14,
+                          fontSize: context.shape.text(14),
                         ),
                       ),
                     ),
@@ -203,7 +205,7 @@ class DesktopSidebar extends StatelessWidget {
             ],
           ),
         ),
-        _line(context),
+        _footerLine(context),
         const SizedBox(height: 6),
         ..._actions(context),
         const SizedBox(height: 6),
@@ -254,14 +256,18 @@ class DesktopSidebar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                 child: Row(
                   children: [
-                    Icon(Icons.search_rounded, size: 19, color: c.deskMuted),
+                    Icon(Icons.search_rounded, size: context.shape.navIcon, color: c.deskMuted),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         t.paletteTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: c.deskInk, fontSize: 13.5, fontWeight: FontWeight.w500),
+                        style: TextStyle(
+                          color: c.deskInk,
+                          fontSize: context.shape.text(13.5),
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                     if (findKeys != null)
@@ -287,7 +293,7 @@ class DesktopSidebar extends StatelessWidget {
             ],
           ),
         ),
-        _line(context),
+        _footerLine(context),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(

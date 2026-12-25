@@ -316,7 +316,7 @@ class FileEditorPageState extends State<FileEditorPage> {
                 height: 28,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
-                  color: c.page,
+                  color: c.well,
                   border: Border(top: BorderSide(color: c.line)),
                 ),
                 child: ListenableBuilder(
@@ -386,7 +386,7 @@ class EditorFindBar extends StatelessWidget implements PreferredSizeWidget {
       height: _height,
       padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
       decoration: BoxDecoration(
-        color: c.page,
+        color: c.well,
         border: Border(bottom: BorderSide(color: c.line)),
       ),
       child: Row(

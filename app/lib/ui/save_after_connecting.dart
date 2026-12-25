@@ -45,6 +45,11 @@ class UnsavedHost {
 }
 
 final _unsaved = Expando<UnsavedHost>();
+final _savedAs = Expando<String>();
+
+String? hostIdOf(TerminalSession session) => session.target.hostId ?? _savedAs[session];
+
+void copySavedHost(TerminalSession from, TerminalSession to) => _savedAs[to] = _savedAs[from];
 
 void rememberUnsaved(ConnectionTarget target, UnsavedHost host) => _unsaved[target] = host;
 
@@ -70,7 +75,10 @@ class SaveOffer extends StatefulWidget {
 class _SaveOfferState extends State<SaveOffer> {
   void _answer({required bool save}) {
     final target = widget.session.target;
-    if (save) _unsaved[target]?.save(widget.vault);
+    if (_unsaved[target] case final unsaved? when save) {
+      _savedAs[widget.session] = unsaved.host.id;
+      unsaved.save(widget.vault);
+    }
     setState(() => _unsaved[target] = null);
     widget.session.panel?.focus();
   }
@@ -94,7 +102,7 @@ class _SaveOfferState extends State<SaveOffer> {
               Expanded(
                 child: Text(
                   host.password == null ? t.offerSaveHost(host.label) : t.offerSaveHostPassword(host.label),
-                  style: TextStyle(color: c.ink, fontSize: 13.5, height: 1.35),
+                  style: TextStyle(color: c.ink, fontSize: context.shape.text(13.5), height: 1.35),
                 ),
               ),
               const SizedBox(width: 8),
