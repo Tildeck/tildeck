@@ -490,6 +490,7 @@
   "noKeysYet": "No keys yet.",
   "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
   "searchKeys": "Search keys",
+  "searchIdentities": "Search identities",
   "dropToImportKey": "Drop to import the key",
   "keyDetailsTitle": "Key details",
   "keyTypeLabel": "Type",
@@ -2188,6 +2189,25 @@
   "identityNameHint": "For example: deploy at work",
   "identityLabel": "Identity",
   "identityHelp": "A saved username with its password or key, instead of the fields above.",
+  "saveAsIdentity": "Save as identity",
+  "sameSignInTitle": "{count, plural, =1{Another host signs in the same way} other{{count} other hosts sign in the same way}}",
+  "@sameSignInTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sameSignInBody": "Use the identity ⁨{identity}⁩ for them too? Changing it later changes all of them.",
+  "@sameSignInBody": {
+    "placeholders": {
+      "identity": {
+        "type": "String"
+      }
+    }
+  },
+  "sameSignInKeep": "Leave them",
+  "sameSignInUse": "Use for them too",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
   "useIdentity": "Use this identity, {username}",

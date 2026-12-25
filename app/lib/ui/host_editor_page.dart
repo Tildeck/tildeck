@@ -18,6 +18,7 @@ import 'draft_editing.dart';
 import 'editor_panel.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
+import 'host_actions.dart' show offerIdentityToHostsLikeIt;
 import 'host_look.dart';
 import 'identities_page.dart';
 import 'key_field.dart';
@@ -532,7 +533,20 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                   _ => t.passwordAskedEachTime,
                 },
         ),
-        if (_ssh) ...[const SizedBox(height: 14), _keyField(t, group)],
+        if (_ssh) ...[
+          const SizedBox(height: 14),
+          _keyField(t, group),
+          if (_username.text.trim().isNotEmpty && (_password.text.isNotEmpty || _keyId != null))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('saveAsIdentity'),
+                icon: const Icon(Icons.badge_outlined, size: 18),
+                label: Text(t.saveAsIdentity),
+                onPressed: _saveAsIdentity,
+              ),
+            ),
+        ],
       ],
       if (_ssh) ...[
         const SizedBox(height: 14),
@@ -570,6 +584,23 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
         Text(t.telnetWarning, style: TextStyle(color: c.danger, fontSize: 12.5, height: 1.4)),
       ],
     ];
+  }
+
+  Future<void> _saveAsIdentity() async {
+    final id = await showIdentityEditor(
+      context,
+      vault,
+      template: IdentityEntry(
+        id: vault.newId(),
+        name: '',
+        username: _username.text.trim(),
+        password: _password.text.isEmpty ? null : _password.text,
+        keyId: _keyId,
+      ),
+    );
+    if (id == null || !mounted) return;
+    change(() => _identityId = id);
+    await offerIdentityToHostsLikeIt(context, vault, id, except: entryId);
   }
 
   String _telnetPasswordHelp(AppLocalizations t, GroupSettings group) => switch (group.telnetPassword) {
