@@ -139,6 +139,7 @@ class TerminalSession extends ChangeNotifier {
   void _readPasswords() {
     _passwords = KnownPasswords(
       _vault,
+      address: target.host,
       hostId: target.hostId,
       signedInWith: target.password,
       typed: _passwordsInCommands,

@@ -661,6 +661,12 @@ class Vault extends ChangeNotifier {
   Iterable<T> _of<T extends VaultEntry>() => _entries.values.whereType<T>();
   List<HostEntry> get hosts =>
       _of<HostEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  Iterable<HostEntry> hostsAt(String address) {
+    final wanted = address.trim().toLowerCase();
+    return _of<HostEntry>().where((host) => host.host.trim().toLowerCase() == wanted);
+  }
+
   List<IdentityEntry> get identities => _of<IdentityEntry>().toList()..sort((a, b) => a.name.compareTo(b.name));
 
   List<KeyEntry> get keys =>

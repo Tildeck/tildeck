@@ -178,6 +178,32 @@ void main() {
     expect((of('web').length, of('db').length), (1, 1));
   });
 
+  test('a password saved in one entry of a server is known on every other entry with its address', () async {
+    final secret = testSecret(), elsewhere = testSecret();
+    final command = 'mysql -p$secret', other = 'mysql -p$elsewhere';
+    await vault.putAll([
+      vault.entry<HostEntry>('db')!.copyWith(password: () => elsewhere),
+      HostEntry(id: 'root', name: 'web as root', host: 'Web.Example.com ', username: 'root', password: secret),
+    ]);
+    final log = await (await newLogs()).$1.start('web', DateTime(2026));
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web'))
+      ..vault = vault
+      ..history = [command, other]
+      ..log = log;
+    final tab = TerminalTab(session);
+    addTearDown(session.dispose);
+    expect(recentCommands(session).single == other, isTrue);
+    session.terminal.write('\x1b]2;$command\x07');
+    expect(tab.program == null, isTrue);
+    log.add('$command;');
+    await log.close();
+    expect(await log.file.readAsString() == 'mysql -p********;', isTrue);
+    store
+      ..add('web', command)
+      ..add('web', other);
+    expect(of('web').single == other, isTrue);
+  });
+
   test('a password saved while a session is recorded stays out of its log, also after the vault locks', () async {
     final log = await (await newLogs()).$1.start('web', DateTime(2026));
     final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web'))
