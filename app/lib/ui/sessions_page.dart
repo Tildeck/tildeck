@@ -45,6 +45,7 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'app_commands.dart';
+import 'arrival.dart';
 import 'attach_files.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
@@ -2303,7 +2304,10 @@ class _SessionsPageState extends State<SessionsPage> {
                 : current == null
                 ? 0
                 : _tabs.indexOf(current) + 1,
-            children: [home, for (final tab in _tabs) shown.contains(tab) ? const SizedBox.shrink() : _panel(tab)],
+            children: [
+              Arrival(of: current == null ? _section : null, child: home),
+              for (final tab in _tabs) shown.contains(tab) ? const SizedBox.shrink() : _panel(tab),
+            ],
           ),
         ),
         if (workspace != null && shown.isNotEmpty)
