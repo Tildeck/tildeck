@@ -102,7 +102,7 @@ Future<ImportResult> importFound(
   await import.addHosts(chosen);
   if (serverKeys) import.addServerKeys();
   import.result.unusable.addAll(found.unusable);
-  await vault.putAllOrNone(import.entries);
+  await vault.addAllOrNone(import.entries);
   import.passphrasesNotSaved.forEach(passphrases.remember);
   return import.result;
 }

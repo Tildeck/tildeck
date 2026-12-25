@@ -750,20 +750,29 @@ class Vault extends ChangeNotifier {
     await _save();
   }
 
-  Future<void> putAllOrNone(Iterable<VaultEntry> entries) async {
+  Future<int> addAllOrNone(Iterable<VaultEntry> entries) async {
     _requireUnlocked();
     final vaultId = _vaultId;
-    var staged = {for (final entry in entries) entry: _staged(entry, editedAt: _now)};
+    _Staged stage(VaultEntry entry) => _staged(entry, editedAt: _lastEditOf(entry.id));
+    var staged = [
+      for (final entry in entries)
+        if (!_entries.containsKey(entry.id)) stage(entry),
+    ];
     bool isCurrent(_Staged one) => identical(_records[one.record.id], one.before);
+    bool isHere(_Staged one) => _records[one.record.id]?.deleted == false;
     await _inTurn(() async {
       do {
         if (_vaultId != vaultId) throw StateError('another vault');
-        staged = staged.map((entry, one) => MapEntry(entry, isCurrent(one) ? one : _staged(entry, editedAt: _now)));
-        await _write(adding: staged.values.map((one) => one.record));
-      } while (_vaultId != vaultId || !staged.values.every(isCurrent));
-      staged.values.forEach(_show);
+        staged = [
+          for (final one in staged)
+            if (isCurrent(one)) one else if (!isHere(one)) stage(one.entry),
+        ];
+        await _write(adding: staged.map((one) => one.record));
+      } while (_vaultId != vaultId || !staged.every(isCurrent));
+      staged.forEach(_show);
       notifyListeners();
     });
+    return staged.length;
   }
 
   final _unfinished = <String, ({StoredRecord draft, StoredRecord? changes})>{};
