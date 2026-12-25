@@ -27,6 +27,13 @@ Offset cellAt(WidgetTester tester, int x, int y) {
   return box.localToGlobal(box.getOffset(CellOffset(x, y)) + box.cellSize.center(Offset.zero));
 }
 
+class _RepeatsCounted extends Terminal {
+  int repeats = 0;
+
+  @override
+  void repeatPreviousCharacter(int count) => repeats += count;
+}
+
 void main() {
   group('copying', () {
     test('tabs and skipped columns become spaces', () {
@@ -509,9 +516,8 @@ void main() {
     });
 
     test('a character is not repeated without end', () {
-      final time = Stopwatch()..start();
-      Terminal().write('x\x1b[400000000b');
-      expect(time.elapsed, lessThan(const Duration(seconds: 2)));
+      final terminal = _RepeatsCounted()..write('x\x1b[400000000b');
+      expect(terminal.repeats, 65535);
     });
 
     test('a sequence that was cut gives way to the next one', () {
@@ -521,13 +527,13 @@ void main() {
     });
 
     test('a sequence without an end does not hold up what follows', () {
-      final terminal = Terminal();
-      final time = Stopwatch()..start();
-      terminal.write('\x1b[');
-      for (var i = 0; i < 400; i++) {
-        terminal.write('1' * 32768);
+      const longestSequence = 512 * 1024, piece = 32 * 1024;
+      final terminal = Terminal()..write('\x1b[');
+      for (var written = 0; written <= longestSequence; written += piece) {
+        expect(terminal.buffer.cursorX, 0);
+        terminal.write('1' * piece);
       }
-      expect(time.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(terminal.buffer.cursorX, greaterThan(0), reason: 'the sequence is given up, not read again');
       terminal.write('\r\nok');
       expect(shown(terminal, terminal.buffer.absoluteCursorY, terminal.buffer.absoluteCursorY), 'ok');
     });
