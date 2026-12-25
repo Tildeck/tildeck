@@ -38,7 +38,7 @@ class Draft {
   final RemoteEntry? hasRightsOf;
 
   Draft goingTo(String other, {RemoteEntry? replaces}) =>
-      Draft(path, other, inPlace: inPlace, permissions: permissions, replaces: replaces, hasRightsOf: hasRightsOf);
+      Draft(path, other, inPlace: inPlace, permissions: permissions, replaces: replaces);
 
   void mustNotCost(RemoteEntry? there) {
     if (there == null || there.isStill(replaces)) return;

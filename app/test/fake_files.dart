@@ -269,7 +269,7 @@ mixin MemoryFiles on FileStore {
 
   @override
   Future<void> discard(Draft draft) async {
-    if (entries.containsKey(draft.path)) await removeFile(draft.path);
+    if (!draft.inPlace && entries.containsKey(draft.path)) await removeFile(draft.path);
   }
 }
 

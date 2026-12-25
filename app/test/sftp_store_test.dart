@@ -201,6 +201,29 @@ void main() {
     );
   }
 
+  test('a file approved last gives its permissions also after an earlier try to replace was cut off', () async {
+    const path = '/etc/app.conf';
+    const Rights private = (mode: 0x180, user: 1, group: 1), open = (mode: 0x1a4, user: 1, group: 1);
+    final server = ServerWithOwners({path: 'old'}, {path: private});
+    final store = storeOn(server);
+    final first = await store.draft(path, replaces: await store.info(path));
+
+    server
+      ..files[path] = 'newer'
+      ..rights[path] = open
+      ..refusesToRename.add(first.path);
+    final second = first.goingTo(path, replaces: await store.info(path));
+    await expectLater(store.commit(second, 0), throwsA(isA<FileProblemException>()));
+    expect(server.rights[first.path], open);
+
+    server
+      ..files[path] = 'the newest'
+      ..rights[path] = private
+      ..refusesToRename.clear();
+    await store.commit(second.goingTo(path, replaces: await store.info(path)), 0);
+    expect((server.files[path], server.rights[path]), ('', private));
+  });
+
   test('a file that is not the one that was to be replaced stays, on a server and on this computer', () async {
     final server = ServerThatNeverReplaces({'/etc/app.conf': 'newer', draft.path: 'new'});
     final changed = throwsA(isA<FileProblemException>().having((e) => e.problem, 'problem', FileProblem.changed));

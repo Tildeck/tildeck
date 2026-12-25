@@ -123,6 +123,22 @@ void main() {
     expect(server.textOf(_path), 'port=8080\n');
   });
 
+  testWidgets('a change that comes while a save runs is asked about once', (tester) async {
+    await open(tester);
+    await edit(tester, 'port=8080\n');
+    final gate = server.writesWaitFor = Completer();
+    await tester.tap(find.byKey(const ValueKey('saveFile')));
+    await tester.pump();
+    server.addFile(_path, 'someone else');
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(server.textOf(_path), 'someone else');
+    expect(find.text('Changed on the server'), findsOneWidget);
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'port=8080\n');
+    expect(find.text('Changed on the server'), findsNothing);
+  });
+
   testWidgets('a save that was cut off half way asks before the next one, which repairs the file', (tester) async {
     server.takesNoNewFiles = true;
     await open(tester);
