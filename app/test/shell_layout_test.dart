@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ui/desktop_sidebar.dart';
+import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/ui/terminal_side_panel.dart';
 
@@ -20,11 +21,11 @@ void main() {
     }
   }
 
-  Future<void> keys(Shell shell, LogicalKeyboardKey key) async {
+  Future<void> keys(Shell shell, LogicalKeyboardKey key, {bool shift = true}) async {
     await shell.tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await shell.tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    if (shift) await shell.tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await shell.tester.sendKeyEvent(key);
-    await shell.tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    if (shift) await shell.tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await shell.tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await shell.settle();
   }
@@ -41,6 +42,20 @@ void main() {
       expect(shell.shows('nav-hosts'), isTrue);
       expect(find.byType(TerminalPanel), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('the settings can be read in a narrow Windows window', (tester) async {
+    await onWindows(() async {
+      final shell = await Shell.start(tester, size: const Size(480, 400));
+      await keys(shell, LogicalKeyboardKey.comma, shift: false);
+      expect(tester.getSize(find.text('Light')).height, lessThan(30));
+      for (final category in SettingsCategory.values) {
+        await shell.tap('settings-${category.name}');
+        expect(tester.takeException(), isNull, reason: category.name);
+      }
+      expect(find.text('About'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });

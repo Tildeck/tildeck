@@ -584,7 +584,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
             IconButton.filled(
               key: const ValueKey('addHost'),
               tooltip: t.addHost,
-              icon: const Icon(Icons.add, size: 18),
+              style: IconButton.styleFrom(
+                backgroundColor: context.colors.brand,
+                foregroundColor: context.colors.brandContrast,
+              ),
+              icon: const Icon(Icons.add_rounded, size: 20),
               onPressed: _addHost,
             )
           else
