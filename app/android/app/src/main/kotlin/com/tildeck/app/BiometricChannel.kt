@@ -96,7 +96,7 @@ class BiometricChannel(private val activity: FragmentActivity, messenger: Binary
         prompt(call, cipher, screenLock, result) { ready -> ready.doFinal(ciphertext) }
     }
 
-    // AndroidKeyStoreSpi.engineGetKey turns KeyPermanentlyInvalidatedException into an UnrecoverableKeyException without a cause.
+    // Without the second case a dead key fails at every unlock: engineGetKey reports it as an UnrecoverableKeyException without a cause.
     private val Exception.saysKeyIsInvalidated
         get() = this is KeyPermanentlyInvalidatedException || this is UnrecoverableKeyException && cause == null
 
