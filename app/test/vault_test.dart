@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -440,6 +441,36 @@ Future<void> main(List<String> args) async {
       await writing;
       expect(names(vault), ['Database', 'Renamed', 'Web']);
       expect(names(await fromDisk()), ['Database', 'Renamed', 'Web']);
+    });
+
+    test('come in full from two imports at once, and are written once each', () async {
+      final vault = await newVault();
+      var writes = 0;
+      await IOOverrides.runZoned(
+        () => Future.wait([
+          vault.putAllOrNone([web]),
+          vault.putAllOrNone([db]),
+          vault.put(host),
+        ]).timeout(const Duration(seconds: 10)),
+        createFile: (path) {
+          if (path.endsWith('.tmp')) writes++;
+          return Zone.root.run(() => File(path));
+        },
+      );
+      expect(names(vault), ['Database', 'Production web', 'Web']);
+      expect(names(await fromDisk()), ['Database', 'Production web', 'Web']);
+      expect(writes, 3);
+    });
+
+    test('are written after an earlier import, though the vault is locked before their turn', () async {
+      final vault = await newVault();
+      final writing = Future.wait([
+        vault.putAllOrNone([web]),
+        vault.putAllOrNone([db]),
+      ]).timeout(const Duration(seconds: 10));
+      vault.lock();
+      await writing;
+      expect(names(await fromDisk()), ['Database', 'Web']);
     });
 
     test('know the deletion that was sent while they were written', () async {
