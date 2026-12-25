@@ -25,7 +25,13 @@ class KeyPassphrases {
 
   final _typed = <String, String>{};
 
-  String? operator [](KeyEntry key) => key.passphrase ?? _typed[key.id];
-  void remember(String keyId, String passphrase) => _typed[keyId] = passphrase;
-  void forget(String keyId) => _typed.remove(keyId);
+  String? operator [](KeyEntry key) => key.passphrase ?? _typed[key.privateKey];
+  void remember(String privateKey, String passphrase) => _typed[privateKey] = passphrase;
+}
+
+Future<bool> changeUnlessReplaced(Vault vault, KeyEntry key, Map<String, Object?> change) async {
+  final latest = vault.entry<KeyEntry>(key.id);
+  if (latest == null || latest.privateKey != key.privateKey) return false;
+  await vault.put(KeyEntry.fromJson(key.id, {...latest.dataJson(), ...change}));
+  return true;
 }
