@@ -361,7 +361,7 @@ class FilesPageState extends State<FilesPage> {
     PopupMenuItem<String> item(String value, String key, IconData icon, String label) => PopupMenuItem(
       key: ValueKey(key),
       value: value,
-      child: Row(children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)]),
+      child: Row(children: [Icon(icon, size: 20, color: c.ink), const SizedBox(width: 12), Text(label)]),
     );
     return AppBar(
       backgroundColor: c.desk,

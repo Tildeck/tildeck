@@ -171,7 +171,8 @@ void main() {
     await page(tester, phone);
     await tester.tap(byKey('snippet-Uptime'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('{{name}}'), findsOneWidget);
+    expect(find.textContaining('Write {{name}} where a value changes'), findsOneWidget);
+    expect(find.textContaining('Write {{!name}} to send the braces'), findsOneWidget);
     await tester.ensureVisible(byKey('addVariable'));
     await tester.tap(byKey('addVariable'));
     await tester.pumpAndSettle();
