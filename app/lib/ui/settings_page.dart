@@ -355,6 +355,11 @@ class SettingsDraft extends ChangeNotifier {
     notifyListeners();
   }
 
+  void neverAutoLock() {
+    prefs = prefs.copyWith(autoLockMinutes: () => _prefsBefore.autoLockMinutes);
+    setDevice(device.copyWith(neverAutoLock: true));
+  }
+
   void reset() {
     device = _deviceBefore = store.value;
     prefs = _prefsBefore = vault.preferences;
@@ -1203,7 +1208,7 @@ class _SecuritySettings extends StatelessWidget {
                     !device.neverAutoLock &&
                     (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
                 onSelected: (_) => draft
-                  ..setPrefs(prefs.copyWith(autoLockMinutes: minutes))
+                  ..setPrefs(prefs.copyWith(autoLockMinutes: () => minutes))
                   ..setDevice(device.copyWith(neverAutoLock: false)),
               ),
             if (neverLockOption)
@@ -1211,7 +1216,7 @@ class _SecuritySettings extends StatelessWidget {
                 key: const ValueKey('autoLock-never'),
                 label: Text(t.autoLockNever),
                 selected: device.neverAutoLock,
-                onSelected: (_) => draft.setDevice(device.copyWith(neverAutoLock: true)),
+                onSelected: (_) => draft.neverAutoLock(),
               ),
           ],
         ),

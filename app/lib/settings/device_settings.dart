@@ -171,7 +171,7 @@ class DeviceSettings {
     'theme': themeMode.name,
     'palette': palette.name,
     'background_lock': backgroundLock.name,
-    'never_auto_lock': neverAutoLock,
+    if (neverAutoLock) 'never_auto_lock_on': Platform.localHostname,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
     'session_log_days': ?sessionLogDays,
@@ -214,7 +214,7 @@ class DeviceSettings {
       themeMode: named(ThemeMode.values, json['theme']) ?? ThemeMode.system,
       palette: named(ThemePalette.values, json['palette']) ?? ThemePalette.tildeck,
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
-      neverAutoLock: json['never_auto_lock'] == true,
+      neverAutoLock: json['never_auto_lock_on'] == Platform.localHostname,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
       sessionLogDays: switch (json['session_log_days']) {

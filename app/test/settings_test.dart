@@ -327,7 +327,7 @@ void main() {
         final draft = SettingsDraft(vault, store);
         addTearDown(draft.dispose);
         draft
-          ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+          ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
           ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
         await expectLater(draft.save(), throwsA(isA<FileSystemException>()));
         expect(vault.preferences.autoLockMinutes, isNull);
@@ -342,7 +342,7 @@ void main() {
         vault.lock();
         await vault.unlock(password);
         expect(vault.preferences.autoLockMinutes, isNull);
-        draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: 60));
+        draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60));
         await draft.save();
         expect((draft.dirty, vault.preferences.autoLockMinutes), (false, 60));
       },
@@ -360,7 +360,7 @@ void main() {
       final draft = SettingsDraft(vault, store);
       addTearDown(draft.dispose);
       draft
-        ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+        ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
         ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
       final saving = expectLater(draft.save(), throwsA(isA<FileSystemException>()));
       vault.lock();
@@ -376,7 +376,7 @@ void main() {
     final draft = SettingsDraft(vault, store);
     addTearDown(draft.dispose);
     draft
-      ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+      ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
       ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
     final saving = draft.save();
     vault.lock();
@@ -623,7 +623,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: () => 5)));
     final file = File('${dir.path}/settings.json');
     final store = DeviceSettingsStore(resolveFile: () async => file);
     Widget page({required bool neverLockOption}) => app(
@@ -655,6 +655,8 @@ void main() {
     await tester.pumpWidget(page(neverLockOption: true));
     await tester.pumpAndSettle();
     expect((selected(never), selected(five)), (false, true));
+    await tester.tap(find.byKey(const ValueKey('autoLock-720')));
+    await tester.pumpAndSettle();
     await choose(never);
     expect((selected(never), selected(five)), (true, false));
     expect(vault.preferences.autoLockMinutes, 5);
@@ -667,9 +669,32 @@ void main() {
     expect((store.value.neverAutoLock, vault.preferences.autoLockMinutes), (false, 5));
   });
 
+  testWidgets('never, chosen after another lock time that was not saved, leaves an unset lock time unset', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 720));
+    draft.neverAutoLock();
+    await tester.runAsync(draft.save);
+    expect(draft.store.value.neverAutoLock, isTrue);
+    expect(vault.preferences.autoLockMinutes, isNull);
+    draft.dispose();
+  });
+
+  test('never locking does not move to another computer with a copied settings file', () async {
+    final file = File('${dir.path}/settings.json');
+    await DeviceSettingsStore(resolveFile: () async => file).update(const DeviceSettings(neverAutoLock: true));
+    final there = (await file.readAsString()).replaceAll('"${Platform.localHostname}"', '"another-computer"');
+    await file.writeAsString(there);
+    final moved = DeviceSettingsStore(resolveFile: () async => file);
+    await moved.load();
+    expect(moved.value.neverAutoLock, isFalse);
+  });
+
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {
     final vault = await openVault(tester);
-    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: () => 5)));
     await tester.pumpWidget(
       app(
         VaultGate(

@@ -158,7 +158,7 @@ void main() {
     final b = await secondDevice(a);
     await b.sync();
     a.clock.tick();
-    await a.vault.put(a.vault.preferences.copyWith(autoLockMinutes: 5));
+    await a.vault.put(a.vault.preferences.copyWith(autoLockMinutes: () => 5));
     await a.sync();
     b.clock.tick(const Duration(hours: 1));
     await foldGroup(b.vault, 'Office', folded: true);

@@ -24,16 +24,6 @@ import 'watched_socket.dart';
 export 'charsets.dart';
 
 const modernAlgorithms = SSHAlgorithms(
-  kex: [
-    SSHKexType.mlkem768x25519,
-    SSHKexType.x25519Rfc,
-    SSHKexType.x25519,
-    SSHKexType.nistp521,
-    SSHKexType.nistp384,
-    SSHKexType.nistp256,
-    SSHKexType.dhGexSha256,
-    SSHKexType.dh14Sha256,
-  ],
   cipher: [
     SSHCipherType.chacha20poly1305,
     SSHCipherType.aes256ctr,
