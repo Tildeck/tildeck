@@ -133,6 +133,59 @@ void main() {
     expect(other.commands, here.commands);
   });
 
+  group('a line that holds a password the app typed', () {
+    final password = testSecret();
+
+    testWidgets('gets no suggestions, so none of it reaches the other session', (tester) async {
+      final (here, other) = await typedTogether(tester);
+      await type(tester, here, 'curl -u ops:');
+      here.session.typePassword(password);
+      await tester.pump();
+      await type(tester, here, ' --hea');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(other.sent.contains(password), isFalse);
+
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 100));
+      await type(tester, here, 'curl --hea');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(other.line, 'curl --head', reason: 'the next line is an ordinary one');
+    });
+
+    testWidgets('gets none after the password was typed over in part either', (tester) async {
+      final (here, _) = await typedTogether(tester);
+      await type(tester, here, 'curl -u ops:');
+      here.session.typePassword(password);
+      await tester.pump();
+      await type(tester, here, '\x7f --hea');
+      expect(here.session.lineToComplete() == null, isTrue);
+    });
+
+    testWidgets('gets none and is not kept when it is recalled', (tester) async {
+      final (here, _) = await typedTogether(tester);
+      final command = 'curl -u ops:$password';
+      await type(tester, here, 'curl -u ops:');
+      here.session.typePassword(password);
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 100));
+      here.echoes = false;
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      here.showLine(command);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(here.session.terminal.buffer.getText().split(command), hasLength(3), reason: 'typed and recalled');
+      final offered = here.session.lineToComplete();
+      here.echoes = true;
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(here.commands.last == command, isTrue);
+      expect(here.session.commands.isEmpty, isTrue);
+      expect(offered == null, isTrue);
+    });
+  });
+
   testWidgets('a command chosen from the history replaces the line each session has', (tester) async {
     final (here, other) = await typedTogether(tester);
     await type(tester, other, 'sudo ');

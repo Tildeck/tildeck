@@ -113,9 +113,16 @@ class TerminalSession extends ChangeNotifier {
   bool _ranCommand = false;
   bool _awaitsEcho = false;
 
+  final _passwordsInCommands = <String>{};
+  int? _lineWithPassword;
+
+  bool _showsPassword(String command) => _passwordsInCommands.any(command.contains);
+
   String? lineToComplete() {
     _awaitsEcho = !commandLine.echoes;
-    return _awaitsEcho ? null : commandLine.text;
+    if (_awaitsEcho || _lineWithPassword == line.number) return null;
+    final text = commandLine.text;
+    return text == null || _showsPassword(text) ? null : text;
   }
 
   List<Suggestion> wordSuggestions(String typed) {
@@ -203,6 +210,7 @@ class TerminalSession extends ChangeNotifier {
   ({void Function() focus, void Function(AppCommand command) run})? panel;
 
   void _ran(String command) {
+    if (_showsPassword(command)) return;
     commands
       ..remove(command)
       ..add(command);
@@ -721,6 +729,8 @@ class TerminalSession extends ChangeNotifier {
 
   void typePassword(String password) {
     if (state != SessionState.connected) return;
+    if (!offersPasswords) _passwordsInCommands.add(password);
+    _lineWithPassword = line.number;
     _typeSecretly(password);
     _recorder.skipLine();
   }
