@@ -198,6 +198,36 @@ void main() {
     await shell.lock();
     expect(shell.shows('securityKeyDialog'), isFalse);
     expect(keys.requests, ['create']);
+    await shell.unlock();
+    expect(shell.shows('securityKeyDialog'), isFalse, reason: 'the sign-in that asked was refused when it locked');
+  });
+
+  testWidgets('a touch that is no longer waited for ends before the next one starts', (tester) async {
+    final shell = await start(tester);
+    final key = await withKey(shell, const []);
+    ConnectionTarget to(String name) =>
+        ConnectionTarget(host: '$name.test', username: 'deploy', privateKey: key.toPem());
+    keys.waitingForTouch = Completer();
+    connector.sign(to('one')).ignore();
+    final first = connector.closed;
+    connector.closed = Completer();
+    connector.sign(to('two')).ignore();
+    await shell.settle();
+    first.complete();
+    await shell.settle();
+    expect(find.text('To sign in to \u2066deploy@two.test\u2069'), findsOneWidget);
+    expect(keys.events, ['sign', 'cancelled', 'sign']);
+  });
+
+  testWidgets('locking while the app is in the background stops the wait for a touch at once', (tester) async {
+    keys.waitingForTouch = Completer();
+    final shell = await start(tester);
+    await withKey(shell, [host('web')]);
+    await shell.tap('host-web');
+    shell.vault.lock();
+    await tester.idle();
+    expect(keys.cancelled, 1, reason: 'no frame is drawn in the background');
+    await shell.settle();
   });
 
   testWidgets('a key that is saved under another dialog closes its own', (tester) async {

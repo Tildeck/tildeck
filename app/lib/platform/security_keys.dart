@@ -38,10 +38,18 @@ enum NfcState { none, off, on }
 typedef SecurityKeyAnswer = ({Uint8List authenticatorData, Uint8List signature});
 
 class SecurityKeyOperation<T> {
-  const SecurityKeyOperation(this.answer, {required this.cancel});
+  SecurityKeyOperation(Future<T> answer, {required this._cancel}) {
+    this.answer = answer.whenComplete(() => _ended = true);
+  }
 
-  final Future<T> answer;
-  final void Function() cancel;
+  late final Future<T> answer;
+  final void Function() _cancel;
+  var _ended = false;
+
+  Future<void> stop() async {
+    if (!_ended) _cancel();
+    await answer.then((_) {}, onError: (_) {});
+  }
 }
 
 abstract interface class SecurityKeys {
