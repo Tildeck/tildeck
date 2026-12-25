@@ -84,7 +84,7 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
   var _kind = ForwardKind.local;
   var _hostId = '';
   var _startsForOlderVersions = false;
-  late var _startsHere = _savedStartsHere || widget.startsAsCopy;
+  late var _startsHere = savedOnThisDevice || widget.startsAsCopy;
 
   late final _isNew = vault.entry<PortForwardEntry>(entryId) == null;
 
@@ -162,10 +162,14 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
     autoStart: _startsForOlderVersions,
   );
 
-  bool get _savedStartsHere => widget.settings.value.startsHere(draft);
+  @override
+  bool get onThisDevice => _startsHere;
 
   @override
-  bool get changedForThisDevice => _startsHere != _savedStartsHere;
+  set onThisDevice(bool on) => _startsHere = on;
+
+  @override
+  bool get savedOnThisDevice => widget.settings.value.startsHere(draft);
 
   @override
   Future<void> saveForThisDevice() =>

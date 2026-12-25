@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/settings/forwards_at_start.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
@@ -185,6 +186,68 @@ void main() {
     expect(textIn(tester, 'forwardName'), 'Copy');
     await tester.tapKey('saveForward');
     expect(vault.forwards.map((rule) => rule.name), ['Copy', 'Db']);
+  });
+
+  group('starting a rule with the app', () {
+    const rule = PortForwardEntry(id: 'r', name: 'Db', hostId: 'web', bindPort: 9000, destHost: 'db', destPort: 1);
+
+    Future<(Vault, DeviceSettingsStore, String)> openRules(WidgetTester tester) async {
+      tester.window(desktopWindow);
+      final password = testSecret();
+      final settings = DeviceSettingsStore();
+      final vault = (await tester.runAsync(() => newVault([sampleHost('web'), rule], password: password)))!;
+      await tester.pumpWidget(
+        localized(
+          PortForwardsPage(
+            vault: vault,
+            settings: settings,
+            manager: manager,
+            connect: (_, _) =>
+                ({required attended}) async => throw const ForwardCancelled(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (vault, settings, password);
+    }
+
+    bool isOn(WidgetTester tester) => tester.widget<SwitchListTile>(byKey('forwardAutoStart')).value;
+
+    testWidgets('a new rule that is discarded does not come back', (tester) async {
+      final (vault, settings, _) = await openRules(tester);
+      await tester.tapKey('addForward');
+      await tester.tapKey('forwardAutoStart');
+      await tester.tapKey('forwardMenu-Db');
+      await tester.tapKey('editForward');
+      await tester.tapKey('discardDraft');
+      expect(textIn(tester, 'forwardName'), 'Db');
+      expect(vault.unfinished<PortForwardEntry>(), isEmpty);
+      expect(settings.value.startsHere(rule), isFalse);
+    });
+
+    testWidgets('is undone with the rest', (tester) async {
+      final (_, settings, _) = await openRules(tester);
+      await tester.tapKey('forwardMenu-Db');
+      await tester.tapKey('editForward');
+      await tester.tapKey('forwardAutoStart');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.saved();
+      expect(settings.value.startsHere(rule), isTrue);
+      await tester.tapKey('undoChanges');
+      expect((isOn(tester), settings.value.startsHere(rule)), (false, false));
+      expect(byKey('undoChanges'), findsNothing);
+    });
+
+    testWidgets('stays chosen in an unfinished rule after a lock', (tester) async {
+      final (vault, _, password) = await openRules(tester);
+      await tester.tapKey('addForward');
+      await tester.type('forwardName', 'Web');
+      await tester.tapKey('forwardAutoStart');
+      vault.lock();
+      await tester.pumpAndSettle();
+      await tester.untilUnlocked(vault, password);
+      expect((textIn(tester, 'forwardName'), isOn(tester)), ('Web', true));
+    });
   });
 
   testWidgets('a key that is still being made can be left without a question', (tester) async {
