@@ -25,6 +25,8 @@ void main() {
       'web% ',
       'PS C:\\Users\\ops> ',
       'router>',
+      'C:\\Users\\login>',
+      'ops@login> ',
       '\u276f ',
       '~/code \ue0b0 ',
       '\u279c  project git:(main) ',
@@ -42,6 +44,11 @@ void main() {
       'done',
       '####',
       '===>',
+      'Login>',
+      'web login> ',
+      'Username> ',
+      'Password>',
+      'Enter password> ',
     ]) {
       expect(isShellPrompt(line), isFalse, reason: line);
     }

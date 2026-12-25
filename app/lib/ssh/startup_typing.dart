@@ -15,13 +15,15 @@ class StartupTyping {
   bool _isOver = false;
   Timer? _timer;
 
+  bool get _isShellThere => _askedForPassword ? commandLine.atShellPrompt : commandLine.atUnixShellPrompt;
+
   void outputArrived() {
     if (_isOver) return;
     if (commandLine.awaitsPassword) _askedForPassword = true;
     _timer?.cancel();
-    if (!commandLine.atShellPrompt) return;
+    if (!_isShellThere) return;
     _timer = Timer(_askedForPassword ? _quiet : _quietWithoutPassword, () {
-      if (_isOver || !commandLine.atShellPrompt) return;
+      if (_isOver || !_isShellThere) return;
       cancel();
       run();
     });

@@ -73,10 +73,14 @@ class CommandLine {
 
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
-  bool get atShellPrompt {
+  bool get atShellPrompt => _atPromptThat(isShellPrompt);
+
+  bool get atUnixShellPrompt => _atPromptThat((line) => isShellPrompt(line) && endsLikeUnixShell(line));
+
+  bool _atPromptThat(bool Function(String line) matches) {
     if (_fullScreen()) return false;
     _forgetFullScreenTyping();
-    return typed.line == '' && isShellPrompt(_aroundCursor()?.before ?? '');
+    return typed.line == '' && matches(_aroundCursor()?.before ?? '');
   }
 
   bool get typesAtShellPrompt => isShellPrompt(_prompt ?? '');
