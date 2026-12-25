@@ -160,8 +160,6 @@ class _LineReflow {
   }
 }
 
-/// Splits and joins [lines] for [newWidth]. The line that starts at row
-/// [keepWraps] keeps the rows it has.
 List<BufferLine> reflow(
   IndexAwareCircularBuffer<BufferLine> lines,
   int oldWidth,

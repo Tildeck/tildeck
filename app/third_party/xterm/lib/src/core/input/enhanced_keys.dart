@@ -3,9 +3,6 @@ import 'package:xterm/src/core/input/keys.dart';
 
 enum TerminalKeyAction { press, repeat, release }
 
-/// Keys in the form a program asked for, so that it can tell Shift+Enter from
-/// Enter: the kitty keyboard protocol (its flags 1 and 2), and xterm's
-/// modifyOtherKeys. What keeps its usual form is left to the next handler.
 class EnhancedKeysHandler implements TerminalInputHandler {
   const EnhancedKeysHandler();
 

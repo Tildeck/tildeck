@@ -360,17 +360,14 @@ class EscapeParser {
     '@'.codeUnitAt(0): _csiHandleInsertBlankCharacters,
   });
 
-  /// `ESC [ Ps I` Cursor Forward Tabulation (CHT)
   void _csiHandleForwardTab() {
     handler.moveByTabs(max(_csi.params.firstOrNull ?? 1, 1));
   }
 
-  /// `ESC [ Ps Z` Cursor Backward Tabulation (CBT)
   void _csiHandleBackwardTab() {
     handler.moveByTabs(-max(_csi.params.firstOrNull ?? 1, 1));
   }
 
-  /// `ESC [ ? Ps $ p` and `ESC [ Ps $ p` Request Mode (DECRQM)
   void _csiHandleModeQuery() {
     final mode = _csi.params.firstOrNull;
     if (mode != null) {
@@ -378,9 +375,6 @@ class EscapeParser {
     }
   }
 
-  /// The kitty keyboard protocol
-  ///
-  /// https://sw.kovidgoyal.net/kitty/keyboard-protocol/
   void _csiHandleKeyboardFlags() {
     final first = _csi.params.firstOrNull ?? 0;
     switch (_csi.prefix) {
@@ -395,7 +389,6 @@ class EscapeParser {
     }
   }
 
-  /// `ESC [ > 4 ; Pv m` and `ESC [ ? 4 m`, xterm's modifyOtherKeys
   void _csiHandleKeyModifiers() {
     if (_csi.params.firstOrNull != 4) return;
     if (_csi.prefix == Ascii.questionMark) return handler.sendModifyOtherKeys();

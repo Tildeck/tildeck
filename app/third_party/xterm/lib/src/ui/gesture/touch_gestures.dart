@@ -24,7 +24,6 @@ class TerminalTouchGestures {
 
   final bool twoFingersSendPages;
 
-  /// How much faster than usual a held finger repeats the arrow keys.
   final double arrowSpeed;
 
   final void Function()? onThreeFingerTap;
@@ -96,8 +95,6 @@ class ArrowDrag {
   }
 }
 
-/// Tells a tap of three fingers, in place and lifted soon, from the drags that
-/// begin the same way.
 class ThreeFingerTap {
   static const _longest = Duration(milliseconds: 500);
 
@@ -129,7 +126,6 @@ class ThreeFingerTap {
     if (_origins.remove(event.pointer) != null) _moved = true;
   }
 
-  /// Whether lifting this finger ended such a tap.
   bool up(PointerUpEvent event) =>
       _origins.remove(event.pointer) != null &&
       _origins.isEmpty &&

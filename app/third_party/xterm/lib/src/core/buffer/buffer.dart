@@ -526,9 +526,6 @@ class Buffer {
     }
   }
 
-  /// Joins and splits lines for the new width, and keeps the cursor as many
-  /// rows below the start of its line as the shell believes it is. The shell
-  /// draws that line again, so it is not joined.
   void _reflow(int oldWidth, int newWidth, int newHeight) {
     final cursorRow = _cursorY + lines.length - newHeight;
     var firstOfCursor = cursorRow;

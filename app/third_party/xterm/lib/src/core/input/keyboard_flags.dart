@@ -1,5 +1,3 @@
-/// The flags of the kitty keyboard protocol that the programs on one screen
-/// asked for. A program puts its own on top and takes them off when it ends.
 class KeyboardFlags {
   static const _most = 32;
 

@@ -1,13 +1,9 @@
-/// The colours a program changed: 0 to 255 in the palette, and those of the
-/// text, the background, and the cursor.
 typedef ProgramColors = Map<int, int>;
 
 const programForeground = 256;
 const programBackground = 257;
 const programCursor = 258;
 
-/// Reads `rgb:RR/GG/BB`, with one to four digits each, and `#RRGGBB`, also
-/// shorter or longer, as X11 does. Null when it is something else.
 int? parseProgramColor(String spec) {
   final channels = switch (spec) {
     _ when spec.startsWith('rgb:') => spec.substring(4).split('/'),

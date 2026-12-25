@@ -79,8 +79,6 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   static const _maxLinks = 0xffff;
 
-  /// The colours programs gave their underlines, each once. Cells refer to
-  /// them by position; 0 is the colour of the text.
   final List<int> underlineColors;
 
   static const _maxUnderlineColors =
@@ -299,7 +297,6 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   bool get reportsKeyRelease =>
       keyboardFlags & EnhancedKeysHandler.reportsEvents != 0;
 
-  /// The colours the program changed; a new map with every change.
   ProgramColors get colors => _colors;
 
   /// Current active buffer of the terminal. This is initially [mainBuffer] and
@@ -365,7 +362,6 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     return false;
   }
 
-  /// What [keyInput] sends for a key in the present state of this terminal.
   String? keyOutput(
     TerminalKey key, {
     bool shift = false,

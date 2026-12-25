@@ -53,7 +53,6 @@ class TerminalPainter {
     _paragraphCache.clear();
   }
 
-  /// The colours the program changed.
   ProgramColors get programColors => _programColors;
   ProgramColors _programColors = const {};
   set programColors(ProgramColors value) {
@@ -62,7 +61,6 @@ class TerminalPainter {
     _paragraphCache.clear();
   }
 
-  /// The colours of underlines, which cells refer to by position.
   List<int> get underlineColors => _underlineColors;
   List<int> _underlineColors = const [0];
   set underlineColors(List<int> value) {
@@ -71,7 +69,6 @@ class TerminalPainter {
     _paragraphCache.clear();
   }
 
-  /// Whether text and background change places on the whole screen.
   bool get reversed => _reversed;
   bool _reversed = false;
   set reversed(bool value) {
@@ -92,7 +89,6 @@ class TerminalPainter {
     };
   }
 
-  /// Paints what is behind the text when it is not the background of the theme.
   void paintScreenBackground(Canvas canvas, Rect screen) {
     if (!_reversed && !_programColors.containsKey(programBackground)) return;
     canvas.drawRect(
