@@ -66,6 +66,18 @@ void main() {
     expect(await after(tester, const Duration(seconds: 2)), 1);
   });
 
+  testWidgets('is never typed into a question or a banner that ends like a prompt', (tester) async {
+    for (final question in ['<<< web >>>', 'web>', 'Login>', 'web Username> ', 'Password>']) {
+      print('\r\n$question');
+      expect(await after(tester, long), 0, reason: question);
+    }
+    type('${testSecret()}\r');
+    print('\r\nLogin> ');
+    expect(await after(tester, long), 0, reason: 'the password was wrong');
+    print('\r\nweb> ');
+    expect(await after(tester, moment), 1);
+  });
+
   testWidgets('leaves the shell to the user who was faster, and ends with the connection', (tester) async {
     print(r'web$ ');
     type('l');

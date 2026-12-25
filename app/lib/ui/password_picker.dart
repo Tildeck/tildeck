@@ -7,11 +7,15 @@ import '../vault/models.dart';
 import 'terminal_suggestions.dart';
 
 Future<void> choosePassword(BuildContext context, TerminalSession session, List<IdentityEntry> identities) async {
+  final t = AppLocalizations.of(context);
   final offers = savedPasswords(session, identities);
-  if (offers.isEmpty) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).noSavedPasswords), persist: false));
+  final obstacle = offers.isEmpty
+      ? t.noSavedPasswords
+      : session.draftHasSeveralLines
+      ? t.passwordAfterSeveralLines
+      : null;
+  if (obstacle != null) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(obstacle), persist: false));
     return;
   }
   final chosen = await showModalBottomSheet<PasswordOffer>(

@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/command_draft.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/sticky_modifiers.dart';
 import '../theme.dart';
+import 'paste_dialog.dart';
 
-class InputLineControl extends ChangeNotifier {
+class InputLineControl extends ChangeNotifier implements CommandDraft {
   InputLineControl(this.session, {required this.terminalFocus, required this.isTyping, required this.earlierCommands}) {
     text.addListener(notifyListeners);
     session.addListener(_follow);
@@ -35,9 +37,12 @@ class InputLineControl extends ChangeNotifier {
 
   bool get isShown => _on && session.state == SessionState.connected && !session.inFullScreen;
 
+  @override
   bool get isReady => _ready && isShown;
 
   bool get hasFocus => isReady && focus.hasFocus;
+
+  bool get takesKeys => hasFocus || (isReady && text.text.isNotEmpty);
 
   set on(bool value) {
     if (_on == value) return;
@@ -92,23 +97,34 @@ class InputLineControl extends ChangeNotifier {
     if (text.text.isNotEmpty) text.clear();
   }
 
-  String take() {
+  @override
+  bool get hasSeveralLines => linesOf(text.text).length > 1;
+
+  @override
+  String? takeSingleLine() => hasSeveralLines ? null : withoutEnterAtEnd(_take());
+
+  String _take() {
     final held = text.text;
     _forgetText();
     return held;
   }
 
-  void replace(String command) => text.value = TextEditingValue(
-    text: command,
-    selection: TextSelection.collapsed(offset: command.length),
-  );
+  @override
+  void replace(String command) => _hold(command, command.length);
 
-  void insert(String typed) {
-    final selection = text.selection.isValid ? text.selection : TextSelection.collapsed(offset: text.text.length);
+  void _hold(String command, int caret) {
     text.value = TextEditingValue(
-      text: text.text.replaceRange(selection.start, selection.end, typed),
-      selection: TextSelection.collapsed(offset: selection.start + typed.length),
+      text: command,
+      selection: TextSelection.collapsed(offset: caret),
     );
+    takeFocus();
+  }
+
+  @override
+  void insert(String added) {
+    final typed = added.replaceAll('\r\n', '\n');
+    final selection = text.selection.isValid ? text.selection : TextSelection.collapsed(offset: text.text.length);
+    _hold(text.text.replaceRange(selection.start, selection.end, typed), selection.start + typed.length);
   }
 
   bool get caretAtEnd => text.selection.isCollapsed && text.selection.end == text.text.length;
@@ -117,7 +133,7 @@ class InputLineControl extends ChangeNotifier {
 
   void send() {
     if (!isReady) return;
-    final command = take();
+    final command = _take();
     _awaitsOutput = true;
     if (command.trim().isEmpty) {
       session.terminal.keyInput(TerminalKey.enter);
@@ -128,13 +144,14 @@ class InputLineControl extends ChangeNotifier {
   }
 
   void handToShell(TerminalKey key, {bool ctrl = false}) {
-    final typed = take();
-    if (typed.isNotEmpty) session.complete(typed);
+    final typed = takeSingleLine();
+    if (typed == null) return;
+    if (typed.isNotEmpty) session.completeInShell(typed);
     session.terminal.keyInput(key, ctrl: ctrl);
   }
 
   bool key(TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) {
-    if (!hasFocus) return false;
+    if (!takesKeys) return false;
     if (ctrl && !alt) return _controlKey(key);
     if (alt || shift) return false;
     switch (key) {

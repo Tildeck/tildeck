@@ -3,21 +3,36 @@ const _passwordWords =
 
 RegExp _anyCase(String pattern) => RegExp(pattern, caseSensitive: false, unicode: true);
 
+RegExp _questionBeforeArrow(String words) => _anyCase('^(?:[^\\\\/:@]*\\s)?$words\\s*>\$');
+
 final _lineEnd = _anyCase('$_passwordWords[^:\uff1a]{0,60}[:\uff1a]\$');
+final _passwordArrow = _questionBeforeArrow(_passwordWords);
 final _yesOrNo = _anyCase(r'[\[(](?:yes|y)/(?:no|n)(?:/\[?\w+\]?)*[\])]\s*[?:]?\s*$');
 final _question = _anyCase('pass|$_passwordWords');
 final _oneTimeCode = _anyCase('one[- ]?time|einmal|verification|otp|token|authenticator|2fa|duo');
 
-final _loginEnd = _anyCase('(?:login|user ?name|user)\\s*[:\uff1a]\$');
+const _loginWords = '(?:login|user ?name|user)';
+final _loginEnd = _anyCase('$_loginWords\\s*[:\uff1a]\$');
+final _loginArrow = _questionBeforeArrow(_loginWords);
 
 final _shellPrompt = _anyCase(r'^\u279c\s|(?<![0-9#=])[$#%>\p{S}\p{Co}\u00bb\u203a\u03bb\u276f\u2771]$');
 
 bool isShellPrompt(String line) =>
-    _shellPrompt.hasMatch(line.trimRight()) && !isPasswordPrompt(line) && !isYesNoQuestion(line);
+    _shellPrompt.hasMatch(line.trimRight()) &&
+    !isPasswordPrompt(line) &&
+    !isLoginPrompt(line) &&
+    !isYesNoQuestion(line);
 
-bool isLoginPrompt(String line) => _loginEnd.hasMatch(line.trimRight());
+bool endsLikeUnixShell(String line) => RegExp(r'[$#%]\s*$').hasMatch(line);
 
-bool isPasswordPrompt(String line) => _lineEnd.hasMatch(line.trimRight());
+bool isLoginPrompt(String line) => _asks(line, _loginEnd, _loginArrow);
+
+bool isPasswordPrompt(String line) => _asks(line, _lineEnd, _passwordArrow);
+
+bool _asks(String line, RegExp withColon, RegExp withArrow) {
+  final shown = line.trimRight();
+  return withColon.hasMatch(shown) || withArrow.hasMatch(shown);
+}
 
 bool asksForAccountPassword(String question) => _question.hasMatch(question) && !_oneTimeCode.hasMatch(question);
 

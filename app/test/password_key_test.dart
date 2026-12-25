@@ -132,6 +132,36 @@ void main() {
     expect(text, endsWith('********, again'));
   });
 
+  testWidgets('a password typed as part of a command comes back in no title and no suggestion', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    shell.session.typePassword(own);
+    final command = 'true && mysql -p$own';
+    shell.print('\x1b]2;$command\x07');
+    await tester.pumpAndSettle();
+    expect(shell.session.programTitle.value == null, isTrue);
+    shell.session.history = ['ls', command];
+    expect(shell.session.history.length, 1);
+    shell.print('\x1b]2;vim\x07');
+    await tester.pumpAndSettle();
+    expect(shell.session.programTitle.value, 'vim');
+  });
+
+  testWidgets('a saved password that an earlier connection left in the history is not suggested or kept', (
+    tester,
+  ) async {
+    final shell = FakeShell(password: own);
+    await showPanel(tester, shell);
+    shell.session.history = ['ls', 'mysql -p$own'];
+    expect(shell.session.history.length, 1);
+    shell.session.terminal.textInput('mysql -p$own');
+    await tester.pump();
+    expect(shell.session.lineToComplete() == null, isTrue);
+    shell.session.terminal.textInput('\r');
+    await tester.pumpAndSettle();
+    expect(shell.session.commands.isEmpty, isTrue);
+  });
+
   testWidgets('without a saved password it says how to save one', (tester) async {
     screenSize(tester, phoneSize);
     final shell = FakeShell();

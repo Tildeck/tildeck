@@ -22,6 +22,7 @@ import '../vault/outside_text.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
+import 'command_draft.dart';
 import 'command_line.dart';
 import 'argument_values.dart';
 import 'command_options.dart';
@@ -52,7 +53,14 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
-        other.pasteHere(text);
+        if (other.state == SessionState.connected) other._keyboard.pasteHere(text);
+      }
+    };
+    _keyboard.onReleased = (encodedFor) {
+      if (state != SessionState.connected) return;
+      for (final other in alsoTypedIn) {
+        final release = encodedFor(other.terminal);
+        if (release != null && other.state == SessionState.connected) other._link?.write(other._keyboardBytes(release));
       }
     };
   }
@@ -96,9 +104,9 @@ class TerminalSession extends ChangeNotifier {
   /// Whether [displayName] is the address, which reads left to right.
   bool get namedByAddress => title == null && hostName == null;
 
-  /// The server's own command history, for suggestions; read over a
-  /// separate exec channel after connecting, and never stored.
-  List<String> history = const [];
+  List<String> _history = const [];
+  List<String> get history => _withoutPasswords(_history);
+  set history(List<String> commands) => _history = commands;
 
   bool readsServerHistory = true;
 
@@ -120,7 +128,21 @@ class TerminalSession extends ChangeNotifier {
   final _passwordsInCommands = <String>{};
   int? _lineWithPassword;
 
-  bool _showsPassword(String command) => _passwordsInCommands.any(command.contains);
+  static const _shortestToldFromAWord = 8;
+
+  List<String> _withoutPasswords(List<String> texts) {
+    final passwords = {
+      ..._passwordsInCommands,
+      for (final saved in [target.password, ...?vault?.identities.map((identity) => identity.password)])
+        if (saved != null && saved.length >= _shortestToldFromAWord) saved,
+    };
+    return [
+      for (final text in texts)
+        if (!passwords.any(text.contains)) text,
+    ];
+  }
+
+  bool _showsPassword(String text) => _withoutPasswords([text]).isEmpty;
 
   String? lineToComplete() {
     _awaitsEcho = !commandLine.echoes;
@@ -197,7 +219,7 @@ class TerminalSession extends ChangeNotifier {
   void _titled(String title) {
     final plain = withoutControls(title);
     _titledWhileRunning = true;
-    programTitle.value = plain.isEmpty ? null : plain;
+    programTitle.value = plain.isEmpty || _showsPassword(plain) ? null : plain;
   }
 
   String? _running;
@@ -266,7 +288,7 @@ class TerminalSession extends ChangeNotifier {
     void Function(AppCommand command) run,
     void Function(BarKey key) press,
     ({double speed, void Function(TerminalKey key) onKey}) Function() arrows,
-    String Function() takeLine,
+    CommandDraft draft,
   })?
   panel;
 
@@ -751,7 +773,19 @@ class TerminalSession extends ChangeNotifier {
 
   bool get offersPasswords => atPasswordPrompt && line.line == '';
 
-  void complete(String command) => _replaceLine(command, whenUnknown: command);
+  CommandDraft? get _draft => switch (panel?.draft) {
+    final draft? when draft.isReady => draft,
+    _ => null,
+  };
+
+  bool get draftHasSeveralLines => _draft?.hasSeveralLines ?? false;
+
+  void complete(String command) {
+    final draft = _draft;
+    draft == null ? completeInShell(command) : draft.replace(command);
+  }
+
+  void completeInShell(String command) => _replaceLine(command, whenUnknown: command);
 
   void eraseTyped() => _replaceLine('', whenUnknown: '');
 
@@ -771,18 +805,17 @@ class TerminalSession extends ChangeNotifier {
 
   void pasteHere(String text) {
     if (state != SessionState.connected) return;
-    _enterHere(_heldLine());
-    _keyboard.pasteHere(text);
+    final draft = _draft;
+    draft == null ? _keyboard.pasteHere(text) : draft.insert(text);
   }
-
-  String _heldLine() => panel?.takeLine() ?? '';
 
   bool get takesPaste =>
       state == SessionState.connected && !atPasswordPrompt && (!_inFullScreen() || terminal.bracketedPasteMode);
 
   bool get runsPastedLines =>
-      !terminal.bracketedPasteMode ||
-      alsoTypedIn.any((other) => other.state == SessionState.connected && !other.terminal.bracketedPasteMode);
+      _draft == null &&
+      (!terminal.bracketedPasteMode ||
+          alsoTypedIn.any((other) => other.state == SessionState.connected && !other.terminal.bracketedPasteMode));
 
   void _receive(String data) {
     final link = _link;
@@ -817,7 +850,10 @@ class TerminalSession extends ChangeNotifier {
 
   void typePassword(String password) {
     if (state != SessionState.connected) return;
-    _enterHere(_heldLine());
+    final draft = _draft;
+    final typedBefore = draft == null ? '' : draft.takeSingleLine();
+    if (typedBefore == null) return;
+    _enterHere(typedBefore);
     if (!offersPasswords) _passwordsInCommands.add(password);
     _lineWithPassword = line.number;
     _typeSecretly(password);
@@ -847,9 +883,8 @@ class TerminalSession extends ChangeNotifier {
 
   void paste(String text) {
     if (state != SessionState.connected) return;
-    final held = _heldLine();
-    if (held.isNotEmpty) complete(held);
-    terminal.paste(text);
+    final draft = _draft;
+    draft == null ? terminal.paste(text) : draft.insert(text);
   }
 
   /// The selected text, for copying.
@@ -1010,6 +1045,8 @@ class _KeyboardTerminal extends Terminal {
 
   String? Function(Terminal terminal)? pressed;
 
+  void Function(String? Function(Terminal terminal) encodedFor)? onReleased;
+
   @override
   bool keyInput(
     TerminalKey key, {
@@ -1019,8 +1056,13 @@ class _KeyboardTerminal extends Terminal {
     TerminalKeyAction action = TerminalKeyAction.press,
   }) {
     bool send() => super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
-    if (action == TerminalKeyAction.release) return send();
-    pressed = (terminal) => terminal.keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    String? encodedFor(Terminal terminal) =>
+        terminal.keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    if (action == TerminalKeyAction.release) {
+      onReleased?.call(encodedFor);
+      return send();
+    }
+    pressed = encodedFor;
     try {
       return _typed(send);
     } finally {

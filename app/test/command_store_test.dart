@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/vault/command_store.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -124,6 +126,20 @@ void main() {
     store.add('db', 'pg_isready');
     await store.save();
     expect(vault.commandHistories.single.hostId, 'db');
+  });
+
+  test('the password of an identity is left out of the history of a server, a word shorter than it is not', () async {
+    final secret = testSecret(), short = testSecret().substring(0, 4);
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', port: 22, username: 'ops'))
+      ..vault = vault
+      ..history = ['mysql -p$secret', 'su $short'];
+    addTearDown(session.dispose);
+    await vault.putAll([
+      IdentityEntry(id: 'a', name: 'Database', username: 'root', password: secret),
+      IdentityEntry(id: 'b', name: 'Lab', username: 'root', password: short),
+    ]);
+    expect(session.history.length, 1);
+    expect(session.history.single == 'su $short', isTrue);
   });
 
   test('a command run just before the vault locks is saved with it', () async {
