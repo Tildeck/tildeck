@@ -75,7 +75,7 @@ mixin ItemSelection<W extends StatefulWidget> on State<W> {
 
   void select(Iterable<String> ids) => setState(() {
     final next = ids.toSet();
-    if (next.length <= 1 && selected.length > next.length) _lost = selected;
+    if (next.length <= 1 && selected.length > 1) _lost = selected;
     selected = next;
   });
 
