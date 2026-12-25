@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -324,6 +326,27 @@ void main() {
       expect([for (final w in shell.vault.workspaces) w.name], ['Evening', 'Morning']);
       expect(shell.vault.entry<WorkspaceEntry>(saved.id)!.focusMode, isFalse);
       expect(strip(tester), ['Evening']);
+    });
+
+    testWidgets('one that could not be written says so, and is saved once by the next try', (tester) async {
+      final shell = await start(tester, opening: ['alpha', 'beta']);
+      await shell.tap('splitView');
+      final full = (await tester.runAsync(
+        () async => Directory('${(await shell.vault.resolveFile()).path}.$pid.tmp').create(),
+      ))!;
+      await shell.tap('saveWorkspace');
+      await saveAs(shell, 'Morning');
+      expect(find.textContaining('Saved Morning'), findsNothing);
+      expect(find.textContaining('could not be saved'), findsOneWidget);
+      expect(shell.shows('workspaceUnsaved'), isTrue);
+
+      await tester.runAsync(full.delete);
+      await shell.tap('workspaceUnsaved');
+      await tester.pump(const Duration(seconds: 5));
+      await shell.settle();
+      expect(find.text('Saved Morning with 2 terminals.'), findsOneWidget);
+      expect(shell.shows('workspaceUnsaved'), isFalse);
+      expect(shell.vault.workspaces, hasLength(1));
     });
 
     testWidgets('one is renamed from the hosts or from its tab, and keeps its link when its panes move', (

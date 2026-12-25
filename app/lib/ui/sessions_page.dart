@@ -1371,7 +1371,8 @@ class _SessionsPageState extends State<SessionsPage> {
         ..savedAs = _contentsOf(workspace)
         ..name = name;
     });
-    await _put(entry, of: workspace.panes.length + elsewhere.length);
+    final written = await _put(entry, of: workspace.panes.length + elsewhere.length);
+    if (!written && mounted) setState(() => workspace.savedAs = null);
   }
 
   Future<void> _saveTabs() async {
@@ -1383,12 +1384,18 @@ class _SessionsPageState extends State<SessionsPage> {
     if (entry != null) await _put(entry, of: tabs.length);
   }
 
-  Future<void> _put(WorkspaceEntry entry, {required int of}) async {
-    await widget.vault.put(entry);
-    if (!mounted) return;
+  Future<bool> _put(WorkspaceEntry entry, {required int of}) async {
     final t = AppLocalizations.of(context);
+    try {
+      await widget.vault.put(entry);
+    } on FileSystemException {
+      if (mounted) _say(t.vaultNotCreated);
+      return false;
+    }
+    if (!mounted) return true;
     final kept = entry.hostIds.length;
     _say([t.workspaceSaved(entry.name, kept), if (kept < of) t.workspaceLeftOut(of - kept)].join(' '));
+    return true;
   }
 
   void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
