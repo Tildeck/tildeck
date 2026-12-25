@@ -858,13 +858,16 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
     _keepKnowing(target);
     SSHClient? latest;
-    Future<T> question<T>(T declined, Future<T> Function() ask) => _questions.run(() async {
-      await widget.vault.whenUnlocked();
-      bool ended() => !mounted || (latest?.isClosed ?? false);
-      if (ended()) return declined;
-      final answer = await ask();
-      return ended() ? declined : answer;
-    });
+    Future<T> question<T>(T declined, Future<T> Function() ask, {Future<void> Function(T answer)? whenAnswered}) =>
+        _questions.run(() async {
+          await widget.vault.whenUnlocked();
+          bool ended() => !mounted || (latest?.isClosed ?? false);
+          if (ended()) return declined;
+          final answer = await ask();
+          if (ended()) return declined;
+          await whenAnswered?.call(answer);
+          return answer;
+        });
 
     return widget.connector.connect(
       target,
@@ -875,18 +878,15 @@ class _SessionsPageState extends State<SessionsPage> {
       promptHostKey: ({required target, required presented, required status, previous}) async =>
           status == HostKeyStatus.changed && !widget.vault.isUnlocked
           ? false
-          : question(false, () async {
-              final hosts = widget.connector.knownHosts;
-              if (await hosts.check(target.host, target.port, presented) == HostKeyStatus.trusted) return true;
-              final trusted = await _askHostKey(
-                target: target,
-                presented: presented,
-                status: status,
-                previous: previous,
-              );
-              if (trusted) await hosts.trust(target.host, target.port, presented);
-              return trusted;
-            }),
+          : question(
+              false,
+              () async =>
+                  await _known.check(target.host, target.port, presented) == HostKeyStatus.trusted ||
+                  await _askHostKey(target: target, presented: presented, status: status, previous: previous),
+              whenAnswered: (trusted) async {
+                if (trusted) await _known.trust(target.host, target.port, presented);
+              },
+            ),
       askLogin: ({required target, required name, required instruction, required prompts}) =>
           question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
     );
@@ -897,6 +897,8 @@ class _SessionsPageState extends State<SessionsPage> {
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return _connect(target);
   }
+
+  KnownHosts get _known => widget.connector.knownHosts;
 
   RuleConnect _connectRule(BuildContext context, HostEntry host) {
     ConnectionTarget? target;
