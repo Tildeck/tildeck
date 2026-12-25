@@ -108,7 +108,13 @@ void main() {
     final (logs, dir) = await newLogs();
     final late = at.add(const Duration(days: 40));
     final damaged = [
-      for (final (name, note) in [('cut', '{"bookm'), ('list', '[1]'), ('empty', '')])
+      for (final (name, note) in [
+        ('cut', '{"bookm'),
+        ('list', '[1]'),
+        ('empty', ''),
+        ('bare', '{}'),
+        ('odd', '{"bookmarked": "no", "comment": "mine"}'),
+      ])
         (await saveLog(dir, name, at, 'text'), note),
     ];
     final locked = await saveLog(dir, 'locked', at, 'text');
@@ -118,7 +124,7 @@ void main() {
       await logNoteFile(log).writeAsString(note);
     }
     await logs.deleteOlderThan(30, late);
-    expect({for (final log in await logs.saved()) log.address}, {'cut', 'list', 'empty', 'locked'});
+    expect({for (final log in await logs.saved()) log.address}, {'cut', 'list', 'empty', 'bare', 'odd', 'locked'});
     expect((await logs.saved()).every((log) => log.note.bookmarked), isTrue);
 
     for (final (log, _) in damaged) {
