@@ -118,6 +118,37 @@ void main() {
     expect(clipboard.copied, ['ops', 'ops']);
   });
 
+  testWidgets(
+    'Ctrl+C copies selected text once, and otherwise goes to the program',
+    (tester) async {
+      final clipboard = FakeClipboard(tester);
+      final shell = FakeShell()..echoes = false;
+      await showPanel(tester, shell);
+      final controller = shell.session.controller;
+      final buffer = shell.session.terminal.buffer;
+      controller.setSelection(buffer.createAnchor(0, 0), buffer.createAnchor(3, 0));
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+      await tester.pump();
+      expect(clipboard.copied, ['ops']);
+      expect(controller.selection, isNull);
+      expect(shell.sent, isEmpty, reason: 'a held key must not stop the program after copying');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(shell.sent, '\x03');
+      expect(clipboard.copied, ['ops']);
+      await tester.pump(const Duration(seconds: 1));
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.android}),
+  );
+
   group('links', () {
     late List<Uri> opened;
     setUp(() => opened = []);

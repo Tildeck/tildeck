@@ -207,6 +207,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | What is shared is given only to the server that was chosen. When its address is corrected after a failure, the text is dropped | It must not reach another server | Agent |
 | A workspace's folder and command, and a snippet, that wait for a connection are dropped when the address, port, protocol, or route is corrected, and the values of a startup snippet are asked again. Another user name keeps them | They belong to the server they were meant for | Agent |
 | The shortcut set of Termius is a choice, and Tildeck's own stays the default. Ctrl+V can be added as a second key for paste | Shells, vim, and tmux use the plain Ctrl letters | Agent |
+| Ctrl+C copies while text is selected in the terminal, and otherwise goes to the program | Windows Terminal does the same, and people expect Ctrl+C to copy | Shlomi |
 | No second window | Flutter 3.44 has it only behind an experimental flag that is not meant for production | Agent |
 
 ## Parity wave 3: terminal (2026-12-25)
