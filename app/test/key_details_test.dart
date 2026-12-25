@@ -244,6 +244,26 @@ void main() {
     expect(vault.keys.single.passphrase == null, isTrue, reason: 'it does not open the new key');
   });
 
+  testWidgets('a certificate of a key that is replaced on another device meanwhile is not given to the new key', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final key = (await tester.runAsync(
+      () async => addKey(vault, name: 'Work', pem: await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'me@work')),
+    ))!;
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('addCertificate'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('certificateText'), certificateFor(key.publicKey!));
+    await replacedElsewhere(tester, vault, key);
+    await tester.tap(byKey('saveCertificate'));
+    await tester.pumpAndSettle();
+    expect(vault.keys.single.certificate, isNull);
+    expect(find.text('This certificate is for a different key.'), findsOneWidget);
+  });
+
   testWidgets('a key is replaced in place: its users keep it, and nothing of the old one stays', (tester) async {
     final vault = await openVault(tester);
     final old = await protectedKey(tester, vault, save: false);
