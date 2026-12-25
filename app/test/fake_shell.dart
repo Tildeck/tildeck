@@ -136,6 +136,7 @@ Future<void> showPanel(
   List<IdentityEntry> identities = const [],
   List<String> Function()? savedCommands,
   OpenLink openLink = openLinkOutside,
+  VoidCallback? onAttach,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -159,6 +160,7 @@ Future<void> showPanel(
           identities: identities,
           savedCommands: savedCommands,
           openLink: openLink,
+          onAttach: onAttach,
         ),
       ),
     ),

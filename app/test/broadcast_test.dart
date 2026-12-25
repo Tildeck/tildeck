@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/activity.dart';
+import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
@@ -45,6 +46,11 @@ Future<void> _until(bool Function() condition, [String what = '']) async {
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await CommandOptions.load();
+  });
+
   test('typing reaches the other session; replies to the program and app input do not', () async {
     final a = Device();
     final b = Device();
@@ -121,6 +127,19 @@ void main() {
     }
     await tester.pump(const Duration(milliseconds: 100));
   }
+
+  testWidgets('a key reaches each session in the form that its own program asked for', (tester) async {
+    final (here, other) = await typedTogether(tester);
+    here.print('\x1b[>3u\x1b[?1h');
+    await tester.pump();
+    here.forget();
+    other.forget();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect((here.sent, other.sent), ('\x1b[99;5u\x1b[99;5:3u', '\x03'));
+  });
 
   testWidgets('an accepted suggestion runs the same command in every session', (tester) async {
     final (here, other) = await typedTogether(tester);

@@ -264,6 +264,37 @@ void main() {
     expect(store.value.terminalEditor, isNull);
   });
 
+  testWidgets('the words of a colour are put back with the page, also after a comma', (tester) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.terminal)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: byKey('highlightErrors'), matching: find.byType(TextField));
+    final scroll = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(byKey('highlightErrors'), 200, scrollable: scroll);
+    await tester.pumpAndSettle();
+    String shown() => tester.widget<TextField>(field).controller!.text;
+    final before = shown();
+    await tester.enterText(field, 'broken, ');
+    await tester.pumpAndSettle();
+    expect(shown(), 'broken, ', reason: 'the next word follows');
+    await tester.tap(byKey('discardSettings'));
+    await tester.pumpAndSettle();
+    expect(shown(), before);
+    await tester.enterText(field, 'broken, lost');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(vault.preferences.highlightErrors, ['broken', 'lost']);
+    expect(shown(), 'broken, lost');
+  });
+
   testWidgets('a phone that limits the app in the background says so, until it no longer does', (tester) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
@@ -446,7 +477,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(byKey('volumeUpKey'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ctrl').last);
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(scrollback: 5000)));
+    await tester.tap(byKey('keypad-control'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('pad-ctrl+b'));
+    await tester.pumpAndSettle();
+    await tapInList('volumeDownKey');
+    await tester.tap(byKey('choose-snippets'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: byKey('volumeDownKey'), matching: find.text('Snippets')), findsOneWidget);
+    await tapInList('shakeKey');
+    await tester.scrollUntilVisible(byKey('chooseText'), 60, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(byKey('chooseText'), 'uptime');
+    await tester.tap(byKey('chooseTextDone'));
+    await tester.pumpAndSettle();
+    await tapInList('volumeDownKey');
+    await tester.tap(byKey('choose-off'));
     await tester.pumpAndSettle();
     await tapInList('gestureDoubleTapTab');
     await tapInList('editKeyBar');
@@ -481,7 +527,11 @@ void main() {
     }
 
     await save();
-    expect((vault.preferences.volumeUpKey, vault.preferences.volumeDownKey), ('ctrl', null));
+    expect(
+      (vault.preferences.volumeUpKey, vault.preferences.volumeDownKey, vault.preferences.shakeKey),
+      ('ctrl+b', '', 'text:uptime'),
+    );
+    expect(vault.preferences.scrollback, 5000, reason: 'another device saved it while the keys were shown');
     final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
     expect(vault.preferences.gestureDoubleTapTab, isFalse);
     expect(layout.groups.first.id, 'symbols');

@@ -10,6 +10,8 @@ class TerminalTouchGestures {
     this.dragSendsArrows = false,
     this.doubleTapSendsTab = false,
     this.twoFingersSendPages = false,
+    this.arrowSpeed = 1,
+    this.onThreeFingerTap,
     this.onKey,
     this.onZoomStart,
     this.onZoom,
@@ -21,6 +23,10 @@ class TerminalTouchGestures {
   final bool doubleTapSendsTab;
 
   final bool twoFingersSendPages;
+
+  final double arrowSpeed;
+
+  final void Function()? onThreeFingerTap;
 
   final void Function(TerminalKey key)? onKey;
 
@@ -36,9 +42,11 @@ class TerminalTouchGestures {
 /// Turns a held finger's distance from where it was put down into arrow keys:
 /// one at once, then more while it is held, faster the farther it is.
 class ArrowDrag {
-  ArrowDrag(this.onKey);
+  ArrowDrag(this.onKey, {this.speed = 1});
 
   final void Function(TerminalKey key) onKey;
+
+  final double speed;
 
   static const _deadZone = 14.0;
 
@@ -55,9 +63,11 @@ class ArrowDrag {
               ? 120
               : 45);
 
+  static bool isDrag(Offset fromOrigin) => fromOrigin.distance >= _deadZone;
+
   void update(Offset fromOrigin) {
     _distance = fromOrigin.distance;
-    if (_distance < _deadZone) return stop();
+    if (!isDrag(fromOrigin)) return stop();
     final TerminalKey direction;
     if (fromOrigin.dx.abs() > fromOrigin.dy.abs()) {
       direction =
@@ -76,13 +86,52 @@ class ArrowDrag {
     final direction = _direction;
     if (direction == null) return;
     onKey(direction);
-    _timer = Timer(_period(_distance), _send);
+    _timer = Timer(_period(_distance) * (1 / speed), _send);
   }
 
   void stop() {
     _timer?.cancel();
     _direction = null;
   }
+}
+
+class ThreeFingerTap {
+  static const _longest = Duration(milliseconds: 500);
+
+  final _origins = <int, Offset>{};
+
+  var _most = 0;
+
+  var _moved = false;
+
+  var _begun = Duration.zero;
+
+  void down(PointerDownEvent event) {
+    if (_origins.isEmpty) {
+      _most = 0;
+      _moved = false;
+      _begun = event.timeStamp;
+    }
+    _origins[event.pointer] = event.position;
+    if (_origins.length > _most) _most = _origins.length;
+  }
+
+  void move(PointerMoveEvent event) {
+    final origin = _origins[event.pointer];
+    if (origin == null) return;
+    if ((event.position - origin).distance > kTouchSlop) _moved = true;
+  }
+
+  void cancel(PointerCancelEvent event) {
+    if (_origins.remove(event.pointer) != null) _moved = true;
+  }
+
+  bool up(PointerUpEvent event) =>
+      _origins.remove(event.pointer) != null &&
+      _origins.isEmpty &&
+      _most == 3 &&
+      !_moved &&
+      event.timeStamp - _begun < _longest;
 }
 
 /// Takes the gesture as soon as a second finger is down, before scrolling

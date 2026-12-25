@@ -33,15 +33,16 @@ List<String> parseHistory(String text) {
   return newestFirst.reversed.toList();
 }
 
-enum SuggestionKind { command, snippet, file, folder, option }
+enum SuggestionKind { command, snippet, file, folder, option, value }
 
 class Suggestion {
-  const Suggestion(this.command, {this.kind = SuggestionKind.command, this.snippet, this.wordLabel});
+  const Suggestion(this.command, {this.kind = SuggestionKind.command, this.snippet, this.wordLabel, this.description});
 
   final String command;
   final SuggestionKind kind;
   final SnippetEntry? snippet;
   final String? wordLabel;
+  final String? description;
 
   String get label => wordLabel ?? command;
 }
@@ -87,6 +88,14 @@ List<Suggestion> suggest(
 class LineTracker {
   static const maxLength = 1000;
 
+  static const _ctrlC = 0x03;
+  static const _backspace = 0x08;
+  static const _newLine = 0x0a;
+  static const _ctrlL = 0x0c;
+  static const _enter = 0x0d;
+  static const _ctrlU = 0x15;
+  static const _delete = 0x7f;
+
   final _runes = <int>[];
   bool _known = true;
   int _number = 0;
@@ -105,12 +114,14 @@ class LineTracker {
   void feed(String data) {
     for (final rune in data.runes) {
       switch (rune) {
-        case 0x0d || 0x0a: // Enter
+        case _enter || _newLine:
           reset();
-        case 0x7f || 0x08: // Backspace
+        case _delete || _backspace:
           if (_runes.isNotEmpty) _runes.removeLast();
-        case 0x15 || 0x03: // Ctrl+U clears the line, Ctrl+C abandons it
+        case _ctrlU || _ctrlC:
           reset();
+        case _ctrlL:
+          break;
         default:
           if (rune >= 0x20 && _runes.length < maxLength) {
             _runes.add(rune);

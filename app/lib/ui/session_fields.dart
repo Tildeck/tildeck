@@ -134,10 +134,22 @@ class SessionTextFields extends StatelessWidget {
   static String _charsetName(AppLocalizations t, TerminalCharset charset) {
     final language = switch (charset) {
       TerminalCharset.utf8 => null,
-      TerminalCharset.latin1 || TerminalCharset.windows1252 || TerminalCharset.cp850 => t.charsetWestern,
+      TerminalCharset.latin1 ||
+      TerminalCharset.windows1252 ||
+      TerminalCharset.iso8859x15 ||
+      TerminalCharset.cp850 => t.charsetWestern,
       TerminalCharset.cp437 => 'DOS',
       TerminalCharset.windows1255 || TerminalCharset.iso8859x8 => t.charsetHebrew,
-      TerminalCharset.windows1251 => t.charsetCyrillic,
+      TerminalCharset.windows1251 ||
+      TerminalCharset.koi8r ||
+      TerminalCharset.koi8u ||
+      TerminalCharset.iso8859x5 ||
+      TerminalCharset.cp866 => t.charsetCyrillic,
+      TerminalCharset.windows1250 || TerminalCharset.iso8859x2 || TerminalCharset.cp852 => t.charsetCentralEuropean,
+      TerminalCharset.windows1253 || TerminalCharset.iso8859x7 => t.charsetGreek,
+      TerminalCharset.windows1254 || TerminalCharset.iso8859x9 => t.charsetTurkish,
+      TerminalCharset.windows1257 || TerminalCharset.iso8859x13 => t.charsetBaltic,
+      TerminalCharset.windows1256 || TerminalCharset.iso8859x6 => t.charsetArabic,
     };
     return language == null ? charset.label : t.charsetFor(charset.label, language);
   }

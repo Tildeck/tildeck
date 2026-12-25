@@ -1,20 +1,25 @@
-import 'dart:math' show max;
+import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:xterm/src/base/observable.dart';
 import 'package:xterm/src/core/buffer/buffer.dart';
 import 'package:xterm/src/core/buffer/cell_offset.dart';
 import 'package:xterm/src/core/buffer/line.dart';
+import 'package:xterm/src/core/cell.dart';
 import 'package:xterm/src/core/cursor.dart';
 import 'package:xterm/src/core/escape/emitter.dart';
 import 'package:xterm/src/core/escape/handler.dart';
 import 'package:xterm/src/core/escape/parser.dart';
+import 'package:xterm/src/core/input/enhanced_keys.dart';
 import 'package:xterm/src/core/input/handler.dart';
+import 'package:xterm/src/core/input/keyboard_flags.dart';
 import 'package:xterm/src/core/input/keys.dart';
 import 'package:xterm/src/core/mouse/button.dart';
 import 'package:xterm/src/core/mouse/button_state.dart';
 import 'package:xterm/src/core/mouse/handler.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
 import 'package:xterm/src/core/platform.dart';
+import 'package:xterm/src/core/program_colors.dart';
 import 'package:xterm/src/core/state.dart';
 import 'package:xterm/src/core/tabs.dart';
 import 'package:xterm/src/ui/cursor_type.dart';
@@ -74,6 +79,11 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   static const _maxLinks = 0xffff;
 
+  final List<int> underlineColors;
+
+  static const _maxUnderlineColors =
+      CellAttr.underlineColorMask >> CellAttr.underlineColorShift;
+
   /// The address the program linked the cell at [position] to, if any.
   String? linkAt(CellOffset position) {
     if (position.y < 0 || position.y >= lines.length) return null;
@@ -129,7 +139,8 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     this.wordSeparators,
     Terminal? linksOf,
   })  : _links = linksOf?._links ?? [''],
-        _linkPositions = linksOf?._linkPositions ?? {};
+        _linkPositions = linksOf?._linkPositions ?? {},
+        underlineColors = linksOf?.underlineColors ?? [0];
 
   late final _parser = EscapeParser(this);
 
@@ -197,6 +208,24 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   bool _bracketedPasteMode = false;
 
+  bool _synchronizedOutput = false;
+
+  Timer? _heldUpdate;
+
+  final _mainKeyboardFlags = KeyboardFlags();
+
+  final _altKeyboardFlags = KeyboardFlags();
+
+  int _modifyOtherKeys = 0;
+
+  String _title = '';
+
+  final _titles = <String>[];
+
+  static const _maxTitles = 10;
+
+  ProgramColors _colors = const {};
+
   /* State getters */
 
   /// Number of cells in a terminal row.
@@ -256,6 +285,20 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   @override
   bool get bracketedPasteMode => _bracketedPasteMode;
 
+  KeyboardFlags get _keyboardFlags =>
+      isUsingAltBuffer ? _altKeyboardFlags : _mainKeyboardFlags;
+
+  @override
+  int get keyboardFlags => _keyboardFlags.current;
+
+  @override
+  int get modifyOtherKeys => _modifyOtherKeys;
+
+  bool get reportsKeyRelease =>
+      keyboardFlags & EnhancedKeysHandler.reportsEvents != 0;
+
+  ProgramColors get colors => _colors;
+
   /// Current active buffer of the terminal. This is initially [mainBuffer] and
   /// can be switched back and forth from [altBuffer] to [mainBuffer] when
   /// the underlying program requests it.
@@ -280,6 +323,18 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   /// [onTitleChange] when the escape sequences in [data] request it.
   void write(String data) {
     _parser.write(data);
+    if (_synchronizedOutput) {
+      _heldUpdate ??= Timer(_longestHold, _showUpdate);
+    } else {
+      _showUpdate();
+    }
+  }
+
+  static const _longestHold = Duration(milliseconds: 150);
+
+  void _showUpdate() {
+    _heldUpdate?.cancel();
+    _heldUpdate = null;
     notifyListeners();
   }
 
@@ -294,18 +349,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     bool shift = false,
     bool alt = false,
     bool ctrl = false,
+    TerminalKeyAction action = TerminalKeyAction.press,
   }) {
-    final output = inputHandler?.call(
-      TerminalKeyboardEvent(
-        key: key,
-        shift: shift,
-        alt: alt,
-        ctrl: ctrl,
-        state: this,
-        altBuffer: isUsingAltBuffer,
-        platform: platform,
-      ),
-    );
+    final output =
+        keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
 
     if (output != null) {
       onOutput?.call(output);
@@ -313,6 +360,27 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     }
 
     return false;
+  }
+
+  String? keyOutput(
+    TerminalKey key, {
+    bool shift = false,
+    bool alt = false,
+    bool ctrl = false,
+    TerminalKeyAction action = TerminalKeyAction.press,
+  }) {
+    final event = TerminalKeyboardEvent(
+      key: key,
+      shift: shift,
+      alt: alt,
+      ctrl: ctrl,
+      state: this,
+      altBuffer: isUsingAltBuffer,
+      platform: platform,
+      action: action,
+    );
+    if (action != TerminalKeyAction.release) return inputHandler?.call(event);
+    return reportsKeyRelease ? const EnhancedKeysHandler()(event) : null;
   }
 
   /// Similary to [keyInput], but takes a character as input instead of a
@@ -564,6 +632,12 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
     _reportFocusMode = false;
     _altBufferMouseScrollMode = false;
     _bracketedPasteMode = false;
+    _synchronizedOutput = false;
+    _mainKeyboardFlags.clear();
+    _altKeyboardFlags.clear();
+    _modifyOtherKeys = 0;
+    _titles.clear();
+    _colors = const {};
   }
 
   @override
@@ -738,6 +812,102 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   }
 
   @override
+  void moveByTabs(int count) {
+    var x = _buffer.cursorX;
+    for (var i = min(count.abs(), _viewWidth); i > 0; i--) {
+      x = count < 0
+          ? _tabStops.findBefore(x) ?? 0
+          : _tabStops.find(x + 1, _viewWidth) ?? _viewWidth - 1;
+    }
+    _buffer.setCursorX(x);
+  }
+
+  @override
+  void sendModeState(int mode, {required bool isDec}) {
+    final enabled = isDec ? _decModeState(mode) : _modeState(mode);
+    onOutput?.call(_emitter.modeState(mode, enabled, isDec: isDec));
+  }
+
+  bool? _modeState(int mode) => switch (mode) {
+        4 => _insertMode,
+        20 => _lineFeedMode,
+        _ => null,
+      };
+
+  bool? _decModeState(int mode) => switch (mode) {
+        1 => _cursorKeysMode,
+        5 => _reverseDisplayMode,
+        6 => _originMode,
+        7 => _autoWrapMode,
+        9 => _mouseMode == MouseMode.clickOnly,
+        12 => _cursorBlinkMode,
+        25 => _cursorVisibleMode,
+        47 || 1047 || 1049 => isUsingAltBuffer,
+        1000 => _mouseMode == MouseMode.upDownScroll,
+        1002 => _mouseMode == MouseMode.upDownScrollDrag,
+        1003 => _mouseMode == MouseMode.upDownScrollMove,
+        1004 => _reportFocusMode,
+        1005 => _mouseReportMode == MouseReportMode.utf,
+        1006 => _mouseReportMode == MouseReportMode.sgr,
+        1007 => _altBufferMouseScrollMode,
+        1015 => _mouseReportMode == MouseReportMode.urxvt,
+        2004 => _bracketedPasteMode,
+        2026 => _synchronizedOutput,
+        _ => null,
+      };
+
+  @override
+  void sendKeyboardFlags() {
+    onOutput?.call(_emitter.keyboardFlags(keyboardFlags));
+  }
+
+  @override
+  void setKeyboardFlags(int flags, int mode) {
+    final asked = flags & EnhancedKeysHandler.supportedFlags;
+    _keyboardFlags.set(switch (mode) {
+      2 => keyboardFlags | asked,
+      3 => keyboardFlags & ~asked,
+      _ => asked,
+    });
+  }
+
+  @override
+  void pushKeyboardFlags(int flags) {
+    _keyboardFlags.push(flags & EnhancedKeysHandler.supportedFlags);
+  }
+
+  @override
+  void popKeyboardFlags(int count) {
+    _keyboardFlags.pop(count);
+  }
+
+  @override
+  void sendModifyOtherKeys() {
+    onOutput?.call(_emitter.modifyOtherKeys(_modifyOtherKeys));
+  }
+
+  @override
+  void setModifyOtherKeys(int level) {
+    _modifyOtherKeys = level;
+  }
+
+  @override
+  void pushTitle() {
+    if (_titles.length == _maxTitles) _titles.removeAt(0);
+    _titles.add(_title);
+  }
+
+  @override
+  void popTitle() {
+    if (_titles.isNotEmpty) setTitle(_titles.removeLast());
+  }
+
+  @override
+  void setSynchronizedOutput(bool enabled) {
+    _synchronizedOutput = enabled;
+  }
+
+  @override
   void unknownCSI(int finalByte) {
     // no-op
   }
@@ -820,6 +990,7 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   @override
   void clearAltBuffer() {
     _altBuffer.clear();
+    _altKeyboardFlags.clear();
   }
 
   @override
@@ -875,8 +1046,23 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
   }
 
   @override
-  void setCursorUnderline() {
-    _cursorStyle.setUnderline();
+  void setCursorUnderline([UnderlineStyle style = UnderlineStyle.single]) {
+    _cursorStyle.setUnderline(style);
+  }
+
+  @override
+  void setUnderlineColor(int cellColor) {
+    var position = underlineColors.indexOf(cellColor);
+    if (position < 0 && underlineColors.length <= _maxUnderlineColors) {
+      position = underlineColors.length;
+      underlineColors.add(cellColor);
+    }
+    _cursorStyle.underlineColor = max(position, 0);
+  }
+
+  @override
+  void resetUnderlineColor() {
+    _cursorStyle.underlineColor = 0;
   }
 
   @override
@@ -988,6 +1174,7 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
 
   @override
   void setTitle(String name) {
+    _title = name;
     onTitleChange?.call(name);
   }
 
@@ -1006,6 +1193,62 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
       onFolderChange?.call(pt.join(';'));
       return;
     }
-    onPrivateOSC?.call(ps, pt);
+    if (!_changeColors(ps, pt)) onPrivateOSC?.call(ps, pt);
+  }
+
+  static const _dynamicColors = {
+    '10': programForeground,
+    '11': programBackground,
+    '12': programCursor,
+  };
+
+  bool _changeColors(String ps, List<String> pt) {
+    if (ps == '4') {
+      for (var i = 0; i + 1 < pt.length; i += 2) {
+        final index = int.tryParse(pt[i]);
+        if (index == null || index < 0 || index > 255) continue;
+        _changeColor(index, pt[i + 1], '4', [pt[i]]);
+      }
+      return true;
+    }
+    if (_dynamicColors[ps] case final first?) {
+      for (var i = 0; i < pt.length && first + i <= programCursor; i++) {
+        _changeColor(first + i, pt[i], '${10 + first + i - programForeground}');
+      }
+      return true;
+    }
+    if (ps == '104') {
+      final all = pt.isEmpty || pt.first.isEmpty;
+      final indexes = {for (final index in pt) int.tryParse(index)};
+      _forgetColors((color) =>
+          color < programForeground && (all || indexes.contains(color)));
+      return true;
+    }
+    if (ps.length == 3 && ps.startsWith('1')) {
+      if (_dynamicColors[ps.substring(1)] case final color?) {
+        _forgetColors((changed) => changed == color);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _changeColor(int color, String spec, String code,
+      [List<String> index = const []]) {
+    if (spec == '?') {
+      final known = _colors[color];
+      if (known == null) return onPrivateOSC?.call(code, [...index, spec]);
+      onOutput?.call(_emitter.color([code, ...index].join(';'), known));
+    } else if (parseProgramColor(spec) case final parsed?) {
+      _colors = {..._colors, color: parsed};
+    }
+  }
+
+  void _forgetColors(bool Function(int color) forgets) {
+    if (!_colors.keys.any(forgets)) return;
+    _colors = {
+      for (final entry in _colors.entries)
+        if (!forgets(entry.key)) entry.key: entry.value,
+    };
   }
 }

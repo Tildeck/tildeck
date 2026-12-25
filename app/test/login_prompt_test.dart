@@ -18,6 +18,35 @@ SSHUserInfoRequest request(List<(String, bool)> prompts) =>
     SSHUserInfoRequest('', '', [for (final (text, echo) in prompts) SSHUserInfoPrompt(text, echo)]);
 
 void main() {
+  test('a shell prompt is told apart from a question, a measure, and a password prompt', () {
+    for (final line in [
+      'ops@web:~\$ ',
+      'root@web:/# ',
+      'web% ',
+      'PS C:\\Users\\ops> ',
+      'router>',
+      '\u276f ',
+      '~/code \ue0b0 ',
+      '\u279c  project git:(main) ',
+      'fish \u03bb ',
+    ]) {
+      expect(isShellPrompt(line), isTrue, reason: line);
+    }
+    for (final line in [
+      '',
+      'Password: ',
+      'Enter PIN: ',
+      'Continue? [y/N] ',
+      ' 45%',
+      'Name: ',
+      'done',
+      '####',
+      '===>',
+    ]) {
+      expect(isShellPrompt(line), isFalse, reason: line);
+    }
+  });
+
   test('password prompts are told apart from one-time codes', () {
     for (final text in ['Password:', "deploy@web-01's password: ", 'Passcode:', '(ops@db) Password:', 'Passwort:']) {
       expect(asksForAccountPassword(text), isTrue, reason: text);

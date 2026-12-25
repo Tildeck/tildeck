@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'font_choice.dart';
 
 Future<void> showTerminalAppearance(
   BuildContext context,
@@ -37,6 +39,11 @@ HostEntry? _themedHostOf(Vault vault, TerminalSession session) {
   final host = vault.entry<HostEntry>(session.target.hostId);
   return host != null && themeNamed(terminalThemeOf(vault, host)) != null ? host : null;
 }
+
+HostEntry? _fontHostOf(Vault vault, TerminalSession session) => switch (sessionFont(vault, session)) {
+  null => _themedHostOf(vault, session),
+  _ => vault.entry<HostEntry>(session.target.hostId),
+};
 
 NamedTheme sessionTheme(Vault vault, TerminalSession session) => switch (_themedHostOf(vault, session)) {
   null => themeById(vault.preferences.terminalTheme),
@@ -72,6 +79,7 @@ class AppearanceList extends StatelessWidget {
         final prefs = vault.preferences;
         final current = sessionTheme(vault, session);
         final themed = _themedHostOf(vault, session);
+        final fontHost = _fontHostOf(vault, session);
         return ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -92,6 +100,22 @@ class AppearanceList extends StatelessWidget {
                   title: Text(t.sessionSuggestions, style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ),
+            const SizedBox(height: 16),
+            Text(t.terminalFontLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 3),
+            Text(
+              fontHost == null ? t.syncedToAllDevices : t.themeOfHost(fontHost.name),
+              style: TextStyle(color: c.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            FontDropdown(
+              value: TerminalOptions.of(prefs, font: sessionFont(vault, session)).fontFamily,
+              onChanged: (family) => vault.put(
+                fontHost == null
+                    ? prefs.copyWith(fontFamily: family)
+                    : HostEntry.fromJson(fontHost.id, {...fontHost.dataJson(), 'terminal_font': family}),
+              ),
+            ),
             if (onKeyBar != null) ...[
               const SizedBox(height: 8),
               ListTile(

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/argument_values.dart';
 import 'package:tildeck/ssh/autocomplete.dart';
 import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/ssh/path_completion.dart';
@@ -43,16 +46,167 @@ void main() {
     });
   });
 
-  test('options come for the command and its subcommand, without those already typed', () {
-    List<String> options(String line) => optionsFor(ShellWord.last(line)!);
-    expect(options('git che'), ['checkout', 'cherry-pick']);
-    expect(options('sudo systemctl rel'), ['reload']);
-    expect(options('git commit --am'), ['--amend']);
-    expect(options('docker compose up --det'), ['--detach']);
-    expect(options('git commit --amend --am'), isEmpty);
-    expect(options('echo che'), isEmpty);
-    expect(options('git checkout che'), isEmpty);
-    expect(options('git > che'), isEmpty);
+  group('options', () {
+    late CommandOptions known;
+    setUpAll(() async => known = CommandOptions.parse(await File('assets/commands/commands.json').readAsString()));
+    List<String> options(String line) => [for (final o in known.matching(ShellWord.last(line)!)) o.name];
+
+    test('come for the command and its subcommands, without those already typed', () {
+      expect(options('git che'), ['checkout', 'cherry-pick']);
+      expect(options('sudo systemctl rel'), ['reload', 'reload-or-restart']);
+      expect(options('git commit --am'), ['--amend']);
+      expect(options('docker compose up --det'), ['--detach']);
+      expect(options('docker container ls --al'), ['--all']);
+      expect(options('git commit --amend --am'), isEmpty);
+      expect(options('git commit -m x --mess'), isEmpty, reason: 'the short name of the same option is there');
+      expect(options('echo che'), isEmpty);
+      expect(options('git checkout che'), isEmpty);
+      expect(options('git > che'), isEmpty);
+      expect(options('tar -x'), containsAll(['-xzf', '-xf']));
+    });
+
+    test('say in a few words what they do', () {
+      String? said(String line) => known.matching(ShellWord.last(line)!).first.description;
+      expect(said('git com'), 'Record changes to the repository');
+      expect(said('sudo journalctl --foll'), 'Keep showing new entries');
+      expect(said('find . -mti'), 'Changed this many days ago');
+    });
+
+    test('are named and described in plain text, short enough for one line', () async {
+      final strange = RegExp('[^\\x20-\\x7e\\u2026]');
+      void check(Object? node) {
+        if (node is String) {
+          expect(node.length, lessThanOrEqualTo(91), reason: node);
+          expect(strange.hasMatch(node), isFalse, reason: node);
+        } else if (node is Map<String, dynamic>) {
+          node.keys.forEach(check);
+          node.values.forEach(check);
+        }
+      }
+
+      check(jsonDecode(await File('assets/commands/commands.json').readAsString()));
+    });
+  });
+
+  group('values', () {
+    late List<({String command, String input})> asked;
+    late String answer;
+    late ArgumentValues values;
+    setUp(() {
+      asked = [];
+      values = ArgumentValues(
+        run: (command, input) async {
+          asked.add((command: command, input: input));
+          return 'tildeck-answer\n$answer';
+        },
+        changed: () {},
+      );
+    });
+
+    Future<List<String>> suggested(String line, {String? folder = '/srv/app'}) async {
+      List<String> now() => [
+        for (final s in values.suggest(ShellWord.last(line)!, shellFolder: folder, lineNumber: 0))
+          '${s.command} | ${s.description}',
+      ];
+      now();
+      await pumpEventQueue();
+      return now();
+    }
+
+    test('of git are the branches of the folder of the shell', () async {
+      answer =
+          'refs/heads/main Release 2.1\n'
+          'refs/heads/fix/login Accept long names\n'
+          'refs/remotes/origin/HEAD Release 2.1\n'
+          'refs/remotes/origin/main Release 2.1\n'
+          'refs/remotes/origin/feature/search Search\n';
+      expect(await suggested('git checkout '), [
+        'git checkout main | Release 2.1',
+        'git checkout fix/login | Accept long names',
+        'git checkout feature/search | Search',
+      ]);
+      expect(asked.single.input, '/srv/app\n');
+      expect(await suggested('git merge or'), [
+        'git merge origin/main | Release 2.1',
+        'git merge origin/feature/search | Search',
+      ]);
+      expect(await suggested('git push origin fi'), ['git push origin fix/login | Accept long names']);
+      expect(await suggested('git push '), isEmpty);
+      expect(await suggested('git checkout -- ma'), isEmpty);
+      expect(await suggested('git switch ma', folder: null), ['git switch main | Release 2.1']);
+      expect(asked.last.input, isEmpty, reason: 'found from the shell itself');
+    });
+
+    test('of systemctl and journalctl are the units, with their state', () async {
+      answer =
+          'nginx.service loaded active running A high performance web server\n'
+          '\u25cf backup.timer loaded failed failed Nightly backup\n'
+          'nginx.service enabled enabled\n'
+          'nginx-debug.service disabled enabled\n'
+          'getty@.service enabled enabled\n';
+      expect(await suggested('sudo systemctl restart ngi'), [
+        'sudo systemctl restart nginx | running \u00b7 A high performance web server',
+        'sudo systemctl restart nginx-debug | disabled',
+      ]);
+      expect(await suggested('journalctl -f -u ba'), ['journalctl -f -u backup.timer | failed \u00b7 Nightly backup']);
+      expect(await suggested('systemctl get'), isEmpty);
+      expect(asked, hasLength(1));
+      expect(await suggested('systemctl --user stop ngi'), hasLength(2));
+      expect(asked.last.command, contains('systemctl --user list-units'));
+    });
+
+    test('of docker are the containers, once each', () async {
+      answer = 'web-1 Up 3 days (healthy)\ndb-1 Exited (0) 2 hours ago\n';
+      expect(await suggested('docker logs --follow we'), ['docker logs --follow web-1 | Up 3 days (healthy)']);
+      expect(await suggested('docker container stop '), hasLength(2));
+      expect(await suggested('docker rm web-1 '), ['docker rm web-1 db-1 | Exited (0) 2 hours ago']);
+      expect(await suggested('docker exec web-1 d'), isEmpty, reason: 'a command inside the container');
+      expect(await suggested('docker logs --since d'), isEmpty, reason: 'the value of an option');
+      expect(await suggested('docker run we'), isEmpty);
+      expect(asked, hasLength(1));
+    });
+
+    test('of git come from the repository itself', () async {
+      final folder = await Directory.systemTemp.createTemp("tildeck it's");
+      addTearDown(() => folder.delete(recursive: true));
+      Future<String> git(List<String> arguments) async {
+        final result = await Process.run('git', [
+          '-C',
+          folder.path,
+          '-c',
+          'user.name=t',
+          '-c',
+          'user.email=t@example.com',
+          ...arguments,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        return '${result.stdout}';
+      }
+
+      await git(['init', '-q', '-b', 'main']);
+      await git(['commit', '-q', '--allow-empty', '-m', 'First steps']);
+      await git(['branch', 'feature/one']);
+      Future<String> run(String command, String input) async {
+        final shell = await Process.start('sh', ['-c', command]);
+        shell.stdin.write(input);
+        await shell.stdin.close();
+        return shell.stdout.transform(utf8.decoder).join();
+      }
+
+      final answered = Completer<void>();
+      final real = ArgumentValues(run: run, changed: answered.complete);
+      List<Suggestion> now() => real.suggest(ShellWord.last('git switch ')!, shellFolder: folder.path, lineNumber: 0);
+      now();
+      await answered.future;
+      expect({for (final s in now()) s.label: s.description}, {'main': 'First steps', 'feature/one': 'First steps'});
+    });
+
+    test('never carry what was typed to the server, and names cannot run anything', () async {
+      answer = "web-1 Up\nrefs/heads/x;id Bad\n";
+      await suggested('docker logs typed-secret');
+      expect(asked.every((a) => !a.command.contains('typed') && a.input.isEmpty), isTrue);
+      expect(await suggested('git merge x'), [r'git merge x\;id | Bad']);
+    });
   });
 
   test('words share the list with the commands that start with the typed text', () {
@@ -78,7 +232,7 @@ void main() {
       asked = [];
       changes = 0;
       held = null;
-      answer = 'tildeck-folder\nhosts\nhost name\nhosts.d/\n.hosts\nother\nho\u202est\n';
+      answer = 'tildeck-answer\nhosts\nhost name\nhosts.d/\n.hosts\nother\nho\u202est\n';
       paths = PathCompletion(
         run: (command, input) {
           asked.add((command: command, folder: input));

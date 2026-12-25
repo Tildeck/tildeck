@@ -190,6 +190,19 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
 - A search in History by name, address, or device, and a button on a connection's line that opens its session log.
 - On Windows, Update now: the installed app downloads the release's setup file, checks it against the checksum GitHub publishes, names the open connections and the files with unsaved changes, and then updates and opens again. A file that does not match is deleted. The portable app and Android open the releases page as before.
+- Double click or a long press in the terminal selects a whole address, path, or name, such as 192.168.1.5 or /var/log/syslog, also when it goes on in the next row.
+- On a phone, a tap with three fingers pastes, sliding from an arrow of the key bar moves the cursor without covering the text, and the speed of the arrows can be chosen. Settings, Terminal has all of it.
+- Each volume button can type any key, any text, or run an action such as Paste or Snippets, and so can shaking the phone, which does nothing until you choose.
+- Attach files and saved passwords are also in the terminal's menu, and with a hardware keyboard on Android in the menu of a long press.
+- Two more terminal fonts in the app, Meslo LG S and Cascadia Code, and on Windows any other installed font by its name. The font can also be changed from the look of an open session.
+- Programs that ask for it can tell keys such as Shift+Enter, Ctrl+Enter, and Ctrl+Shift+letters apart (the kitty keyboard protocol and modifyOtherKeys), as Claude Code, Neovim, fish, and tmux do.
+- Programs in the terminal can draw a whole frame at once without flicker, reverse the screen, change its colours, and draw double, curly, dotted, and dashed underlines in their own colour. A tab gets its earlier title back when a program such as vim ends.
+- A line for typing commands under the terminal, for slow connections (Settings, Terminal, off until you turn it on): what you type stays on the device, with suggestions, until you press Enter. It steps aside for programs and for the server's questions, so it never holds a password that the server asked for.
+- Suggestions for options and subcommands say in a few words what each one does, for about 70 common commands and at every level, such as `docker compose up`.
+- Suggestions of values from the server: git branches with their latest commit, systemd units and Docker or Podman containers with their state. They are read over the same SSH connection, and only after the server showed what you typed.
+- A Telnet host can have a startup snippet too. It is typed once, at the first shell prompt after the server's sign-in questions, and never into those questions.
+- More character sets for older servers: KOI8-R and KOI8-U, CP866 and CP852, and the ISO-8859 and Windows sets for Central European, Greek, Turkish, Baltic, and Arabic text.
+- A screen reader reads the lines that a terminal shows.
 
 ### Changed
 
@@ -364,6 +377,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Connecting or disconnecting a hardware keyboard on Android no longer closes the open sessions.
 - An ssh:// link that arrives while the vault locks is no longer lost.
 - On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
+- With line wrapping turned off by a program (`tput rmam`), long lines are cut at the edge of the terminal instead of going on in the next row.
+- The prompt stays under the text when the terminal gets wider, such as when a phone is turned or a panel closes.
+- Bright white text in the terminal has the bright white of the colour scheme, not its white.
+- The highlighted words in Settings go back to the saved ones after Cancel; the fields kept what was typed.
 
 ### Security
 

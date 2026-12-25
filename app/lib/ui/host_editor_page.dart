@@ -766,7 +766,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       icon: Icons.terminal_rounded,
       title: _ssh ? t.partSession : t.formSectionTerminal,
       summary: [
-        if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
+        if (_ssh || _telnet) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
         if (session.agentForwarding) t.agentForwarding,
         if (session.allowOldAlgorithms) t.allowOldAlgorithms,
         if (!_serial) session.terminalType,
@@ -787,7 +787,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           onSize: (v) => change(() => _terminalFontSize = v),
         ),
         const SizedBox(height: 14),
-        if (_ssh) ...[
+        if (_ssh || _telnet) ...[
           ChoiceField(
             fieldKey: const ValueKey('startupSnippet'),
             label: t.startupSnippetLabel,
@@ -799,10 +799,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               null => null,
               final from => t.choiceFromGroup(snippetName(from.value) ?? t.deletedEntry, from.group),
             },
-            help: t.startupSnippetHelp,
+            help: _telnet ? t.startupSnippetTelnetHelp : t.startupSnippetHelp,
             onChanged: (v) => change(() => _startupSnippetId = v),
           ),
           const SizedBox(height: 14),
+        ],
+        if (_ssh) ...[
           TextFormField(
             key: const ValueKey('hostEnv'),
             controller: _env,

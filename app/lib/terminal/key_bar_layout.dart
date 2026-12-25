@@ -33,6 +33,8 @@ const _named = {
   'f12': (TerminalKey.f12, 'F12'),
 };
 
+const _arrows = {TerminalKey.arrowLeft, TerminalKey.arrowUp, TerminalKey.arrowDown, TerminalKey.arrowRight};
+
 const _repeating = {'left', 'up', 'down', 'right', 'pgup', 'pgdn', 'backspace', 'delete'};
 
 class BarKey {
@@ -60,6 +62,8 @@ class BarKey {
   final KeyAction? action;
 
   final bool repeats;
+
+  bool get isArrow => _arrows.contains(key);
 
   static BarKey typing(String text) => parse('text:$text')!;
 
@@ -103,8 +107,6 @@ class BarKey {
     return BarKey._(id, '$prefix${rest.toUpperCase()}', text: rest, ctrl: ctrl, alt: alt);
   }
 }
-
-const volumeKeyChoices = ['ctrl', 'alt', 'esc', 'tab', 'shift+tab', 'enter', 'up', 'down', 'pgup', 'pgdn', 'ctrl+c'];
 
 class KeyGroup {
   const KeyGroup({required this.id, required this.keys, this.name, this.shown = true});

@@ -1,3 +1,5 @@
+import 'package:xterm/src/core/program_colors.dart';
+
 class EscapeEmitter {
   const EscapeEmitter();
 
@@ -39,6 +41,23 @@ class EscapeEmitter {
 
   String focus(bool focused) {
     return focused ? '\x1b[I' : '\x1b[O';
+  }
+
+  String keyboardFlags(int flags) {
+    return '\x1b[?${flags}u';
+  }
+
+  String modifyOtherKeys(int level) {
+    return '\x1b[>4;${level}m';
+  }
+
+  String modeState(int mode, bool? enabled, {required bool isDec}) {
+    final state = switch (enabled) { true => 1, false => 2, null => 0 };
+    return '\x1b[${isDec ? '?' : ''}$mode;$state\$y';
+  }
+
+  String color(String code, int color) {
+    return '\x1b]$code;${programColorSpec(color)}\x1b\\';
   }
 
   String size(int rows, int cols) {

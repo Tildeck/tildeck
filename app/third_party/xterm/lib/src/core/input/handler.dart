@@ -1,3 +1,4 @@
+import 'package:xterm/src/core/input/enhanced_keys.dart';
 import 'package:xterm/src/core/input/keys.dart';
 import 'package:xterm/src/core/input/keytab/keytab.dart';
 import 'package:xterm/src/core/state.dart';
@@ -25,6 +26,8 @@ class TerminalKeyboardEvent {
 
   final TerminalTargetPlatform platform;
 
+  final TerminalKeyAction action;
+
   TerminalKeyboardEvent({
     required this.key,
     required this.shift,
@@ -33,6 +36,7 @@ class TerminalKeyboardEvent {
     required this.state,
     required this.altBuffer,
     required this.platform,
+    this.action = TerminalKeyAction.press,
   });
 
   TerminalKeyboardEvent copyWith({
@@ -43,6 +47,7 @@ class TerminalKeyboardEvent {
     TerminalState? state,
     bool? altBuffer,
     TerminalTargetPlatform? platform,
+    TerminalKeyAction? action,
   }) {
     return TerminalKeyboardEvent(
       key: key ?? this.key,
@@ -52,6 +57,7 @@ class TerminalKeyboardEvent {
       state: state ?? this.state,
       altBuffer: altBuffer ?? this.altBuffer,
       platform: platform ?? this.platform,
+      action: action ?? this.action,
     );
   }
 }
@@ -84,8 +90,8 @@ class CascadeInputHandler implements TerminalInputHandler {
   }
 }
 
-/// The default input handler for the terminal. That is composed of a
-/// [KeytabInputHandler], a [CtrlInputHandler], and a [AltInputHandler].
+/// The default input handler for the terminal. That is composed of an
+/// [EnhancedKeysHandler], a [KeytabInputHandler], a [CtrlInputHandler], and a [AltInputHandler].
 ///
 /// It's possible to override the default input handler behavior by chaining
 /// another input handler before or after the default input handler using
@@ -94,6 +100,7 @@ class CascadeInputHandler implements TerminalInputHandler {
 /// See also:
 ///  * [CascadeInputHandler]
 const defaultInputHandler = CascadeInputHandler([
+  EnhancedKeysHandler(),
   KeytabInputHandler(),
   CtrlInputHandler(),
   AltInputHandler(),

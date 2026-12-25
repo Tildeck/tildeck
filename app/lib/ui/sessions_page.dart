@@ -1010,7 +1010,7 @@ class _SessionsPageState extends State<SessionsPage> {
       return canSignInAgain(session) ? _signInAgain(session) : session.target;
     }
     final fresh = await _targetOf(host, protocol: session.target.protocol, startup: StartupSnippet.onlyWithoutValues);
-    return fresh != null && fresh.protocol == ConnectionProtocol.ssh && startupAsksForValues(widget.vault, host)
+    return fresh != null && fresh.protocol != ConnectionProtocol.serial && startupAsksForValues(widget.vault, host)
         ? fresh.withStartupCommand(session.target.startupCommand)
         : fresh;
   }

@@ -1,3 +1,4 @@
+import 'package:xterm/src/core/cell.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
 import 'package:xterm/src/ui/cursor_type.dart';
 
@@ -104,6 +105,32 @@ abstract class EscapeHandler {
 
   void insertBlankChars(int amount);
 
+  void moveByTabs(int count);
+
+  void sendModeState(int mode, {required bool isDec});
+
+  void sendKeyboardFlags();
+
+  void setKeyboardFlags(int flags, int mode);
+
+  void pushKeyboardFlags(int flags);
+
+  void popKeyboardFlags(int count);
+
+  void sendModifyOtherKeys();
+
+  void setModifyOtherKeys(int level);
+
+  void pushTitle();
+
+  void popTitle();
+
+  void setSynchronizedOutput(bool enabled);
+
+  void setUnderlineColor(int cellColor);
+
+  void resetUnderlineColor();
+
   void unknownCSI(int finalByte);
 
   /* Modes */
@@ -166,7 +193,7 @@ abstract class EscapeHandler {
 
   void setCursorItalic();
 
-  void setCursorUnderline();
+  void setCursorUnderline([UnderlineStyle style = UnderlineStyle.single]);
 
   void setCursorBlink();
 

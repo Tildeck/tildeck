@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -88,6 +89,16 @@ void main() {
     expect(target.privateKey == keyMaterial, isTrue, reason: "the group's key");
     expect(target.startupCommand, 'echo hi');
     expect(target.environment, {'LANG': 'he_IL.UTF-8', 'TEAM': 'infra'}, reason: "the host's own value wins");
+
+    const router = HostEntry(
+      id: 'h4',
+      name: 'Router',
+      host: 'router.example.com',
+      username: '',
+      protocol: ConnectionProtocol.telnet,
+      startupSnippetId: 's1',
+    );
+    expect((await connectionTargetFor(context, vault, router))!.startupCommand, 'echo hi');
 
     const own = HostEntry(
       id: 'h3',

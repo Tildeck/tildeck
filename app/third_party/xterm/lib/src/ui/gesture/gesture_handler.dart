@@ -83,6 +83,8 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
 
   ArrowDrag? _arrows;
 
+  final _threeFingers = ThreeFingerTap();
+
   CellAnchor? _dragBase;
 
   Offset? _dragPosition;
@@ -132,6 +134,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   void _onPointerDown(PointerDownEvent event) {
     if (event.kind != PointerDeviceKind.mouse) {
       _pressTaken = false;
+      _threeFingers.down(event);
       return;
     }
     if (_programPointer != null) return;
@@ -166,11 +169,13 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    _threeFingers.move(event);
     if (event.pointer != _programPointer) return;
     _reportMotion(_programButton, event.localPosition);
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (_threeFingers.up(event)) widget.touch.onThreeFingerTap?.call();
     if (event.pointer == _programPointer) {
       _programPointer = null;
       _report(
@@ -186,6 +191,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    _threeFingers.cancel(event);
     if (event.pointer == _programPointer) {
       _programPointer = null;
       _report(
@@ -297,7 +303,8 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
     if (_arrows == null) {
       if (details.localOffsetFromOrigin.distance < kTouchSlop) return;
       widget.terminalController.clearSelection();
-      _arrows = ArrowDrag((key) => widget.touch.onKey?.call(key));
+      _arrows = ArrowDrag((key) => widget.touch.onKey?.call(key),
+          speed: widget.touch.arrowSpeed);
     }
     _arrows!.update(details.localOffsetFromOrigin);
   }
@@ -367,7 +374,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   }
 
   void _onTwoFingerUpdate(ScaleUpdateDetails details) {
-    if (details.pointerCount < 2) return;
+    if (details.pointerCount != 2) return;
     _twoFingersTravel += details.focalPointDelta.dy;
     if (_twoFingers == _TwoFingers.undecided) {
       if ((details.scale - 1).abs() > 0.08) {

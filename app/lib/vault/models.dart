@@ -954,6 +954,7 @@ class PreferencesEntry extends VaultEntry {
     this.fontSize,
     this.terminalType,
     this.autocomplete,
+    this.inputLine,
     this.detectSystem,
     this.serverHistory,
     this.autoLockMinutes,
@@ -979,8 +980,11 @@ class PreferencesEntry extends VaultEntry {
     this.gestureArrows,
     this.gestureDoubleTapTab,
     this.gestureTwoFingers,
+    this.gestureThreeFingers,
+    this.arrowSpeed,
     this.volumeUpKey,
     this.volumeDownKey,
+    this.shakeKey,
     this.keyBar,
   }) : super(id: fixedId);
 
@@ -993,6 +997,7 @@ class PreferencesEntry extends VaultEntry {
   final String? terminalType;
 
   final bool? autocomplete;
+  final bool? inputLine;
   final bool? detectSystem;
   final bool? serverHistory;
 
@@ -1045,8 +1050,11 @@ class PreferencesEntry extends VaultEntry {
   final bool? gestureArrows;
   final bool? gestureDoubleTapTab;
   final bool? gestureTwoFingers;
+  final bool? gestureThreeFingers;
+  final String? arrowSpeed;
   final String? volumeUpKey;
   final String? volumeDownKey;
+  final String? shakeKey;
   final List<Object?>? keyBar;
 
   PreferencesEntry copyWith({
@@ -1054,6 +1062,7 @@ class PreferencesEntry extends VaultEntry {
     double? fontSize,
     String? terminalType,
     bool? autocomplete,
+    bool? inputLine,
     bool? detectSystem,
     bool? serverHistory,
     int? autoLockMinutes,
@@ -1079,14 +1088,18 @@ class PreferencesEntry extends VaultEntry {
     bool? gestureArrows,
     bool? gestureDoubleTapTab,
     bool? gestureTwoFingers,
+    bool? gestureThreeFingers,
+    String? arrowSpeed,
     String? volumeUpKey,
     String? volumeDownKey,
+    String? shakeKey,
     List<Object?>? keyBar,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
     terminalType: terminalType ?? this.terminalType,
     autocomplete: autocomplete ?? this.autocomplete,
+    inputLine: inputLine ?? this.inputLine,
     detectSystem: detectSystem ?? this.detectSystem,
     serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
@@ -1112,8 +1125,11 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: gestureArrows ?? this.gestureArrows,
     gestureDoubleTapTab: gestureDoubleTapTab ?? this.gestureDoubleTapTab,
     gestureTwoFingers: gestureTwoFingers ?? this.gestureTwoFingers,
+    gestureThreeFingers: gestureThreeFingers ?? this.gestureThreeFingers,
+    arrowSpeed: arrowSpeed ?? this.arrowSpeed,
     volumeUpKey: volumeUpKey ?? this.volumeUpKey,
     volumeDownKey: volumeDownKey ?? this.volumeDownKey,
+    shakeKey: shakeKey ?? this.shakeKey,
     keyBar: keyBar ?? this.keyBar,
   );
 
@@ -1126,6 +1142,7 @@ class PreferencesEntry extends VaultEntry {
     'font_size': fontSize,
     'terminal_type': terminalType,
     'autocomplete': autocomplete,
+    'input_line': inputLine,
     'detect_system': detectSystem,
     'server_history': serverHistory,
     'auto_lock_minutes': _longerAutoLockChoices.contains(autoLockMinutes)
@@ -1154,8 +1171,11 @@ class PreferencesEntry extends VaultEntry {
     'gesture_arrows': gestureArrows,
     'gesture_double_tap_tab': gestureDoubleTapTab,
     'gesture_two_fingers': gestureTwoFingers,
+    'gesture_three_fingers': gestureThreeFingers,
+    'arrow_speed': arrowSpeed,
     'volume_up_key': volumeUpKey,
     'volume_down_key': volumeDownKey,
+    'shake_key': shakeKey,
     'key_bar': keyBar,
   };
 
@@ -1170,6 +1190,7 @@ class PreferencesEntry extends VaultEntry {
     fontSize: (d['font_size'] as num?)?.toDouble(),
     terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
+    inputLine: d['input_line'] as bool?,
     detectSystem: d['detect_system'] as bool?,
     serverHistory: d['server_history'] as bool?,
     autoLockMinutes: _autoLockIn(d),
@@ -1195,8 +1216,11 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: d['gesture_arrows'] as bool?,
     gestureDoubleTapTab: d['gesture_double_tap_tab'] as bool?,
     gestureTwoFingers: d['gesture_two_fingers'] as bool?,
+    gestureThreeFingers: d['gesture_three_fingers'] as bool?,
+    arrowSpeed: d['arrow_speed'] as String?,
     volumeUpKey: d['volume_up_key'] as String?,
     volumeDownKey: d['volume_down_key'] as String?,
+    shakeKey: d['shake_key'] as String?,
     keyBar: d['key_bar'] as List?,
   );
 }

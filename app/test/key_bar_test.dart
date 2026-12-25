@@ -10,6 +10,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'fake_shell.dart';
+import 'test_secrets.dart';
 
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey(key));
@@ -141,6 +142,28 @@ void main() {
     expect(sent, greaterThanOrEqualTo(5));
     await tester.pump(const Duration(seconds: 1));
     expect('\x1b[D'.allMatches(shell.sent).length, sent, reason: 'it stops when let go');
+  });
+
+  testWidgets('a finger that holds an arrow of the bar and slides sends the arrows of its direction', (tester) async {
+    Future<int> slidFor(ArrowSpeed speed) async {
+      final shell = await phone(tester, options: TerminalOptions(arrowSpeed: speed));
+      await tester.ensureVisible(byKey('key-left'));
+      await tester.pump();
+      final finger = await tester.startGesture(tester.getCenter(byKey('key-left')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(shell.sent, startsWith('\x1b[D'));
+      shell.forget();
+      await finger.moveBy(const Offset(0, -60));
+      await tester.pump(const Duration(milliseconds: 700));
+      await finger.up();
+      final sent = shell.sent;
+      await tester.pump(const Duration(seconds: 1));
+      expect(shell.sent, sent, reason: 'nothing after the finger is lifted');
+      expect(sent.replaceAll('\x1b[A', ''), isEmpty);
+      return sent.length;
+    }
+
+    expect(await slidFor(ArrowSpeed.fast), greaterThan(await slidFor(ArrowSpeed.slow) * 2));
   });
 
   testWidgets('the keypad takes the place of the keyboard and types every kind of key', (tester) async {
@@ -292,6 +315,33 @@ void main() {
       expect(shell.sent, isEmpty);
     });
 
+    testWidgets('three fingers down and up paste, and a drag of three does not', (tester) async {
+      FakeClipboard(tester).text = 'uptime';
+      final shell = await phone(tester);
+      Future<void> threeFingers({double drag = 0}) async {
+        final fingers = [
+          for (var i = 0; i < 3; i++) await tester.startGesture(Offset(100.0 + 50 * i, 300), pointer: 20 + i),
+        ];
+        await tester.pump(const Duration(milliseconds: 50));
+        for (final finger in fingers) {
+          for (var moved = 0.0; moved < drag; moved += 20) {
+            await finger.moveBy(const Offset(0, 20));
+          }
+          await finger.up();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await threeFingers();
+      expect(shell.sent, 'uptime');
+      shell.forget();
+      await threeFingers(drag: 100);
+      expect(shell.sent, isEmpty);
+      await showPanel(tester, shell, phone: true, options: const TerminalOptions(gestureThreeFingers: false));
+      await threeFingers();
+      expect(shell.sent, isEmpty);
+    });
+
     testWidgets('a pinch changes the text size of this session', (tester) async {
       final shell = await phone(tester);
       final one = await tester.startGesture(const Offset(150, 300), pointer: 11);
@@ -325,6 +375,116 @@ void main() {
 
     await showPanel(tester, shell, phone: true, options: TerminalOptions.of(const PreferencesEntry(volumeUpKey: '')));
     expect(await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp), isFalse);
+  });
+
+  testWidgets('a volume button runs the action or types the text chosen for it', (tester) async {
+    FakeClipboard(tester).text = 'uptime';
+    final shell = await phone(
+      tester,
+      options: TerminalOptions.of(const PreferencesEntry(volumeUpKey: 'action:paste', volumeDownKey: 'text:tmux ls')),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    expect(shell.sent, 'uptimetmux ls');
+  });
+
+  testWidgets(
+    'shaking the phone types the key chosen for it, only in the terminal that has the keyboard',
+    (tester) async {
+      MockStreamHandlerEventSink? sensor;
+      tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+        const EventChannel('tildeck/shake'),
+        MockStreamHandler.inline(
+          onListen: (_, events) {
+            sensor = events;
+          },
+          onCancel: (_) => sensor = null,
+        ),
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      }
+
+      final shell = await phone(tester);
+      await settle();
+      expect(sensor, isNull, reason: 'off by default');
+      await showPanel(tester, shell, phone: true, options: TerminalOptions.of(const PreferencesEntry(shakeKey: 'tab')));
+      await settle();
+      sensor!.success(null);
+      await settle();
+      expect(shell.sent, '\t');
+
+      FocusManager.instance.primaryFocus!.unfocus();
+      await settle();
+      expect(sensor, isNull);
+      await tester.tap(find.byType(TerminalView));
+      await settle();
+      expect(sensor, isNotNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await settle();
+      expect(sensor, isNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle();
+      expect(sensor, isNotNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle();
+      expect(sensor, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('with a hardware keyboard, files and saved passwords are in the menu of a long press', (tester) async {
+    screenSize(tester, phoneSize);
+    var attached = 0;
+    final shell = FakeShell(password: testSecret());
+    await showPanel(tester, shell, phone: true, onAttach: () => attached++);
+    Future<void> holdOnTerminal() async {
+      await tester.longPressAt(cellAt(tester, 2, 0));
+      await tester.pumpAndSettle();
+    }
+
+    await holdOnTerminal();
+    expect(byKey('touch-attach'), findsNothing, reason: 'the key bar has them');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA, physicalKey: PhysicalKeyboardKey.keyA);
+    await tester.pumpAndSettle();
+    await holdOnTerminal();
+    Future<void> choose(String key) async {
+      if (byKey(key).hitTestable().evaluate().isEmpty) {
+        await tester.tap(find.byTooltip('More'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(byKey(key));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('touch-attach');
+    expect(attached, 1);
+    await choose('touch-password');
+    expect(byKey('savedPassword-0'), findsOneWidget);
+  });
+
+  testWidgets('the menu of the terminal offers files and saved passwords only while connected', (tester) async {
+    screenSize(tester, const Size(1000, 700));
+    final shell = FakeShell(password: testSecret());
+    await showPanel(tester, shell, onAttach: () {});
+    Future<void> openMenu() async {
+      await tester.tap(byKey('terminalMenu'));
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu();
+    expect(byKey('terminal-attach'), findsOneWidget);
+    expect(byKey('terminal-password'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    shell.session.disconnect();
+    await tester.pumpAndSettle();
+    await openMenu();
+    expect(byKey('terminal-attach'), findsNothing);
+    expect(byKey('terminal-password'), findsNothing);
   });
 
   testWidgets('a held key is let go when the connection ends', (tester) async {

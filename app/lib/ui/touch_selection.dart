@@ -17,6 +17,8 @@ class TouchSelection extends StatefulWidget {
     required this.onPaste,
     required this.onSelectAll,
     required this.onOpenLink,
+    this.onAttach,
+    this.onPassword,
   });
 
   final GlobalKey<TerminalViewState> view;
@@ -28,6 +30,8 @@ class TouchSelection extends StatefulWidget {
   final VoidCallback? onPaste;
   final VoidCallback onSelectAll;
   final VoidCallback? onOpenLink;
+  final VoidCallback? onAttach;
+  final VoidCallback? onPassword;
 
   @override
   State<TouchSelection> createState() => _TouchSelectionState();
@@ -173,6 +177,8 @@ class _TouchSelectionState extends State<TouchSelection> {
         if (widget.onPaste case final paste?) ('paste', t.paste, paste),
         ('selectAll', t.selectAll, widget.onSelectAll),
         if (widget.onOpenLink case final open?) ('openLink', t.openLink, open),
+        if (widget.onAttach case final attach?) ('attach', t.attachFiles, attach),
+        if (widget.onPassword case final password?) ('password', t.savedPasswords, password),
       ];
       return Stack(
         clipBehavior: Clip.hardEdge,

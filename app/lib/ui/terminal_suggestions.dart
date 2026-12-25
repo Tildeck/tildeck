@@ -32,6 +32,7 @@ IconData suggestionIcon(SuggestionKind kind) => switch (kind) {
   SuggestionKind.file => Icons.insert_drive_file_outlined,
   SuggestionKind.folder => Icons.folder_outlined,
   SuggestionKind.option => Icons.tune_rounded,
+  SuggestionKind.value => Icons.label_outline_rounded,
 };
 
 String firstLineOf(String command) =>
@@ -93,6 +94,7 @@ class SuggestionBar extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.only(end: 6),
                 child: ActionChip(
                   key: ValueKey('suggestion-$i'),
+                  tooltip: s.description,
                   side: BorderSide(color: i == marked ? c.brand : c.line, width: i == marked ? 2 : 1),
                   backgroundColor: i == marked ? c.brand.withValues(alpha: 0.16) : null,
                   avatar: Icon(suggestionIcon(s.kind), size: 16),

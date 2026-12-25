@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/terminal/terminal_themes.dart';
@@ -14,6 +15,11 @@ import 'fake_shell.dart';
 import 'test_secrets.dart';
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await CommandOptions.load();
+  });
+
   Finder byKey(String key) => find.byKey(ValueKey(key));
 
   testWidgets('Ctrl with a letter reaches the program, and the copy and paste keys are the app\'s', (tester) async {
@@ -239,8 +245,8 @@ void main() {
   testWidgets('a program that asks for the colours gets those of the theme', (tester) async {
     final shell = FakeShell();
     await showPanel(tester, shell);
-    final TerminalTheme(:background, :foreground, :cursor) = terminalThemes.first.theme;
-    String told(int code, Color color) {
+    final TerminalTheme(:background, :foreground, :cursor, :red, :brightWhite) = terminalThemes.first.theme;
+    String told(Object code, Color color) {
       String pair(int shift) => ((color.toARGB32() >> shift) & 0xff).toRadixString(16).padLeft(2, '0') * 2;
       return '\x1b]$code;rgb:${pair(16)}/${pair(8)}/${pair(0)}\x1b\\';
     }
@@ -257,9 +263,9 @@ void main() {
     await tester.pump();
     expect(shell.sent, told(10, foreground) + told(11, background) + told(12, cursor));
     shell.forget();
-    shell.print('\x1b]11;#ffffff\x07\x1b]4;1;?\x07');
+    shell.print('\x1b]4;1;?;15;?\x07\x1b]11;#102030\x07\x1b]11;?\x07');
     await tester.pump();
-    expect(shell.sent, isEmpty);
+    expect(shell.sent, told('4;1', red) + told('4;15', brightWhite) + told(11, const Color(0xff102030)));
   });
 
   group('search', () {
@@ -779,6 +785,19 @@ void main() {
       expect(byKey('fillPassword'), findsNothing);
       shell.session.fillPassword();
       expect(shell.sent == '$root\r', isTrue, reason: 'once per prompt');
+    });
+
+    testWidgets('are offered after the Enter of the number pad in a shell with enhanced keys', (tester) async {
+      final shell = FakeShell(password: own)..echoes = false;
+      await showPanel(tester, shell);
+      shell.print('\x1b[>5usudo id');
+      await tester.pump();
+      shell.session.terminal.textInput('sudo id');
+      await press(tester, LogicalKeyboardKey.numpadEnter);
+      expect(shell.sent, 'sudo id\x1b[57414u');
+      shell.print('\x1b[<u\r\n[sudo] password for ops: ');
+      await tester.pumpAndSettle();
+      expect(byKey('fillPassword'), findsOneWidget);
     });
 
     testWidgets('are not offered where typing shows', (tester) async {
