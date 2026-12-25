@@ -273,7 +273,12 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                               textAlign: Directionality.of(context) == TextDirection.rtl
                                   ? TextAlign.right
                                   : TextAlign.left,
-                              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                              style: const TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 11.5,
+                                height: 1.4,
+                                fontFeatures: everyCharacterApart,
+                              ),
                             ),
                           ),
                     trailing: PopupMenuButton<String>(

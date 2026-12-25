@@ -137,7 +137,12 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
                           '${e.keyType}\n${e.fingerprint}',
                           textDirection: TextDirection.ltr,
                           textAlign: ltrStart,
-                          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                          style: const TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 11.5,
+                            height: 1.4,
+                            fontFeatures: everyCharacterApart,
+                          ),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
