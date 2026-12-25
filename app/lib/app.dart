@@ -287,10 +287,16 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _startNoForwardsOnNewDevice() async {
+  Future<void> _startNewDevice() async {
     await _settings.loaded;
-    if (_settings.value.forwardsAtStart != null) return;
-    await _settings.update(_settings.value.copyWith(forwardsAtStart: const {}));
+    final settings = _settings.value;
+    if (settings.forwardsAtStart != null) return;
+    await _settings.update(
+      settings.copyWith(
+        forwardsAtStart: const {},
+        palette: settings == const DeviceSettings() ? ThemePalette.midnight : null,
+      ),
+    );
   }
 
   void _onVault() {
@@ -299,7 +305,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     final erased =
         _vaultStatus == VaultStatus.missing && (before == VaultStatus.locked || before == VaultStatus.unlocked);
     if (erased && logsEndWithVault) widget.logs.deleteFolder().ignore();
-    if (_vaultStatus == VaultStatus.missing) _startNoForwardsOnNewDevice().ignore();
+    if (_vaultStatus == VaultStatus.missing) _startNewDevice().ignore();
     if (_vault.status == VaultStatus.locked) {
       _messenger.currentState
         ?..clearSnackBars()
