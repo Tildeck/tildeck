@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider/path_provider.dart' show MissingPlatformDirectoryException;
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
@@ -10,6 +11,7 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/terminal/log_file.dart';
 import 'package:tildeck/terminal/log_info.dart';
 import 'package:tildeck/terminal/log_note.dart';
+import 'package:tildeck/terminal/plain_logs.dart';
 import 'package:tildeck/terminal/session_log.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/vault/models.dart';
@@ -599,6 +601,17 @@ void main() {
     expect(plain.existsSync(), isTrue);
   });
 
+  test('a documents folder that is away is not taken for one without logs', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final dir = await Directory.systemTemp.createTemp('tildeck-logs');
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+    addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    expect(await PlainLog.allIn(await plainLogsDirectory()), isEmpty);
+    await dir.delete();
+    await expectLater(plainLogsDirectory(), throwsA(isA<FileSystemException>()));
+  });
+
   group('a computer whose documents folder cannot be reached', () {
     const name = '2026-10-02 09-00-00 ops@web.log';
 
@@ -730,35 +743,41 @@ void main() {
       expect(encryptedIn(dir).listSync(), hasLength(3));
     });
 
-    test('that replaces this one goes on recording also when a plain log cannot be deleted', () async {
-      final (first, dir, vault) = await withVault([]);
-      first.dispose();
-      final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
-      final logs = SessionLogs(
-        vault,
-        folder: () async => encryptedIn(dir),
-        plainFolder: () async => _OnlyFile(_Undeletable(plain), plainIn(dir)),
+    for (final marked in [true, false]) {
+      test(
+        'that replaces this one goes on recording also when a plain log cannot be deleted${marked ? '' : ', nor the erase be marked'}',
+        () async {
+          final (first, dir, vault) = await withVault([]);
+          first.dispose();
+          if (!marked) await Directory('${encryptedIn(dir).path}/erasing').create(recursive: true);
+          final plain = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
+          final logs = SessionLogs(
+            vault,
+            folder: () async => encryptedIn(dir),
+            plainFolder: () async => _OnlyFile(_Undeletable(plain), plainIn(dir)),
+          );
+          final account = await newVault([], password: password);
+          await joinAccount(vault, account, password, bringEntries: false);
+          for (final text in ['one', 'two']) {
+            final log = await logs.start(label: 'ops@web')
+              ..add(text);
+            await log.close();
+          }
+          vault.lock();
+          await vault.unlock(password);
+          await logs.deleteOld();
+          expect(await textsIn(logs), {'one', 'two'}, reason: 'the erased log does not enter the vault either');
+          expect(plain.existsSync(), isTrue);
+          logs.dispose();
+          final after = logsIn(dir, vault);
+          vault.lock();
+          await vault.unlock(password);
+          await after.deleteOld();
+          expect(plain.existsSync(), isFalse);
+          expect(await textsIn(after), {'one', 'two'});
+        },
       );
-      final account = await newVault([], password: password);
-      await joinAccount(vault, account, password, bringEntries: false);
-      for (final text in ['one', 'two']) {
-        final log = await logs.start(label: 'ops@web')
-          ..add(text);
-        await log.close();
-      }
-      vault.lock();
-      await vault.unlock(password);
-      await logs.deleteOld();
-      expect(await textsIn(logs), {'one', 'two'}, reason: 'the erased log does not enter the vault either');
-      expect(plain.existsSync(), isTrue);
-      logs.dispose();
-      final after = logsIn(dir, vault);
-      vault.lock();
-      await vault.unlock(password);
-      await after.deleteOld();
-      expect(plain.existsSync(), isFalse);
-      expect(await textsIn(after), {'one', 'two'});
-    });
+    }
 
     test('that replaces this one goes on recording while a plain log is stuck', () async {
       final (first, dir, vault) = await withVault([]);

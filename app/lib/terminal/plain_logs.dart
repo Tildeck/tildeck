@@ -16,7 +16,9 @@ Future<Directory> plainLogsDirectory() async {
     final leftOutOfPhoneBackups = '${(await getApplicationSupportDirectory()).parent.path}${separator}no_backup';
     return Directory('$leftOutOfPhoneBackups${separator}logs');
   }
-  return Directory('${(await getApplicationDocumentsDirectory()).path}${separator}Tildeck${separator}logs');
+  final documents = await getApplicationDocumentsDirectory();
+  if (!await documents.exists()) throw PathNotFoundException(documents.path, const OSError());
+  return Directory('${documents.path}${separator}Tildeck${separator}logs');
 }
 
 class PlainLog {

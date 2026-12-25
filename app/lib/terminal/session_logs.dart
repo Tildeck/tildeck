@@ -234,6 +234,7 @@ class SessionLogs extends ChangeNotifier {
     final end = await _endOf(id, atLeast: SyncedLogs.longestText);
     final text = SyncedLogs.endOf(end.text);
     final note = (await _infoOf(id)).note;
+    await _agreeWithAllSynced();
     final account = vault.account;
     if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return;
     await _synced.putLast(
@@ -828,7 +829,7 @@ class SessionLogs extends ChangeNotifier {
     } finally {
       _forgetKey();
     }
-    if (await marker.exists() && !await formerVaultMarker.exists()) await plainLogsMarker.create();
+    if (!await formerVaultMarker.exists()) await plainLogsMarker.create();
     await _deleteIfThere(marker);
   }
 
