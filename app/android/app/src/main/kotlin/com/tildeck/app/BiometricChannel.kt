@@ -102,6 +102,9 @@ class BiometricChannel(private val activity: FragmentActivity, messenger: Binary
 
     /** Shows the system's biometric prompt; [use] runs with the released cipher. */
     private fun prompt(call: MethodCall, cipher: Cipher, result: MethodChannel.Result, use: (Cipher) -> Any) {
+        if (activity.supportFragmentManager.isStateSaved) {
+            return result.error("interrupted", "The app is not in front", null)
+        }
         var answered = false
         fun answer(block: () -> Unit) {
             if (!answered) {

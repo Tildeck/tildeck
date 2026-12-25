@@ -37,8 +37,13 @@ class _BiometricSettingsState extends State<BiometricSettings> {
     setState(() => _error = null);
     if (!on) {
       setState(() => _busy = true);
-      await biometrics.disable();
-      if (mounted) setState(() => _busy = false);
+      try {
+        await biometrics.disable();
+      } on FileSystemException {
+        if (mounted) setState(() => _error = t.settingsNotSaved);
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
       return;
     }
     final password = await showDialog<String>(context: context, builder: (_) => const _MasterPasswordDialog());
@@ -52,6 +57,8 @@ class _BiometricSettingsState extends State<BiometricSettings> {
       );
       final ok = await biometrics.enable(password, text);
       if (mounted) setState(() => _error = ok ? null : t.wrongPassword);
+    } on FileSystemException {
+      if (mounted) setState(() => _error = t.settingsNotSaved);
     } catch (e) {
       final quiet =
           e is BiometricException &&

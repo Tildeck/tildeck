@@ -308,7 +308,6 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
     } catch (e) {
       final failure = e is BiometricException ? e.failure : BiometricFailure.failed;
       if (failure == BiometricFailure.interrupted) {
-        // Not the user's answer: ask again when the app is back in front.
         _askWhenInFront = true;
       } else if (mounted) {
         setState(() {

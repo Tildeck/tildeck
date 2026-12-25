@@ -90,9 +90,8 @@ class HelloToFront {
       HWND raised = nullptr;
       while (!done->load()) {
         HWND dialog = FindWindowW(L"Credential Dialog Xaml Host", nullptr);
-        if (dialog != nullptr && dialog != raised) {
-          SetForegroundWindow(dialog);
-          BringWindowToTop(dialog);
+        if (dialog != nullptr && dialog != raised &&
+            SetForegroundWindow(dialog)) {
           raised = dialog;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -119,7 +118,6 @@ Outcome Unsupported() {
   return Error("unavailable", "Windows Hello is not set up on this device.");
 }
 
-// Signs |challenge| with |credential|; Hello asks the user to verify first.
 Outcome Sign(const KeyCredential& credential,
              const std::vector<uint8_t>& challenge,
              const char* missing_code) {

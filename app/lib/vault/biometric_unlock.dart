@@ -55,9 +55,6 @@ class BiometricUnlock {
     return true;
   }
 
-  /// Unlocks the vault. False when the user cancelled. Throws
-  /// [BiometricException] when the master password is needed instead. When
-  /// the system says the key is gone, biometric unlock is turned off here.
   Future<bool> unlock(BiometricPromptText text) async {
     final p = platform;
     if (p == null || !vault.biometricEnabled) return false;
