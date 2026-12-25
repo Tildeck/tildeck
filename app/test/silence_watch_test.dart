@@ -63,6 +63,15 @@ void main() {
     neverAnswered.watch.stop();
   });
 
+  testWidgets('a check asked for during another one has the same answer', (tester) async {
+    final dead = _Line();
+    await tester.pump();
+    dead.answers = false;
+    final checks = Future.wait([SilenceWatch.closeSilent(within: within), SilenceWatch.closeSilent(within: within)]);
+    await tester.pump(within);
+    expect(await checks, [true, true]);
+  });
+
   testWidgets('a server that is busy sending counts as one that answers', (tester) async {
     final busy = _Line();
     await tester.pump();

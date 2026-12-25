@@ -17,12 +17,12 @@ class SilenceWatch {
   late final Timer _timer;
   var _silent = 0;
   var _answersPings = false;
-  var _checking = false;
+  Future<bool>? _check;
 
   void _ping() => ping().then((_) => _answersPings = true).ignore();
 
   void _look() {
-    if (_checking) return;
+    if (_check != null) return;
     _silent = takeHeard() || !_answersPings ? 0 : _silent + 1;
     _silent < _silentIntervals ? _ping() : close();
   }
@@ -32,13 +32,13 @@ class SilenceWatch {
     return closed.contains(true);
   }
 
-  Future<bool> _closeIfSilent(Duration within) async {
-    if (!_answersPings || _checking) return false;
-    _checking = true;
+  Future<bool> _closeIfSilent(Duration within) async =>
+      _answersPings && await (_check ??= _hearsNothing(within).whenComplete(() => _check = null));
+
+  Future<bool> _hearsNothing(Duration within) async {
     takeHeard();
     _ping();
     await Future<void>.delayed(within);
-    _checking = false;
     if (!_all.contains(this)) return false;
     _silent = 0;
     if (takeHeard()) return false;
