@@ -445,6 +445,28 @@ class SftpStore extends FileStore {
   static Future<String> _written(SftpClient sftp, String target, RemoteEntry? replaces) async =>
       replaces != null && replaces.isLink ? await sftp.absolute(target) : target;
 
+  static Future<void> _giveRights(SftpFile file, int mode, RemoteEntry? like) async {
+    if (like?.ownerId != null) {
+      final mine = await file.stat();
+      if (mine.userID != like!.ownerId || mine.groupID != like.groupId) {
+        await file.setStat(SftpFileAttrs(userID: like.ownerId, groupID: like.groupId));
+      }
+    }
+    await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff | _ownerWrites)));
+  }
+
+  static Future<int?> _takeRights(SftpClient sftp, Draft draft, RemoteEntry? replaced) async {
+    final mode = replaced?.permissions;
+    if (mode == null || replaced!.sharesRightsWith(draft.hasRightsOf)) return draft.permissions;
+    final file = await sftp.open(draft.path, mode: SftpFileOpenMode.write);
+    try {
+      await _giveRights(file, mode, replaced);
+    } finally {
+      await file.close();
+    }
+    return mode;
+  }
+
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) => _run((sftp) async {
     final real = await _written(sftp, target, replaces);
@@ -457,17 +479,11 @@ class SftpStore extends FileStore {
         mode: SftpFileOpenMode.write | SftpFileOpenMode.create | SftpFileOpenMode.exclusive,
       );
       try {
-        if (replaces?.ownerId != null) {
-          final mine = await file.stat();
-          if (mine.userID != replaces!.ownerId || mine.groupID != replaces.groupId) {
-            await file.setStat(SftpFileAttrs(userID: replaces.ownerId, groupID: replaces.groupId));
-          }
-        }
-        await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff | _ownerWrites)));
+        await _giveRights(file, mode, replaces);
       } finally {
         await file.close();
       }
-      return Draft(path, target, permissions: mode, replaces: replaces);
+      return Draft(path, target, permissions: mode, replaces: replaces, hasRightsOf: replaces);
     } on SftpStatusError catch (e) {
       if (!_refused(e)) rethrow;
       await sftp.remove(path).catchError((Object _) {});
@@ -486,8 +502,10 @@ class SftpStore extends FileStore {
       return draft.target;
     }
     final target = await _written(sftp, draft.target, draft.replaces);
-    draft.mustNotCost(await info(target));
-    if (draft.permissions case final mode? when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
+    final there = await info(target);
+    draft.mustNotCost(there);
+    if (await _takeRights(sftp, draft, there ?? draft.replaces) case final mode?
+        when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
       await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
     }
     if (draft.replaces != null && (await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {

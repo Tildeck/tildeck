@@ -302,6 +302,28 @@ void main() {
       });
     }
 
+    for (final (what, before, meanwhile, changed) in [
+      ('a newer file', 'printf approved > big.bin', 'printf private > new && chmod 600 new && mv new big.bin', true),
+      ('a file that was not there', 'true', 'printf private > big.bin && chmod 600 big.bin', true),
+      ('the same file, made private', 'printf approved > big.bin', 'chmod 600 big.bin', false),
+    ]) {
+      test('$what that is replaced after a pause keeps its permissions', () async {
+        await run(before);
+        final browser = await browse();
+        final transfer = upload(browser, (File('${local.path}/big.bin')..writeAsBytesSync(Uint8List(40000000))).path);
+        if (browser.entries.isNotEmpty) (await question()).answer(ConflictAnswer.replace);
+        await until(() => center.transfers.firstOrNull != null && center.transfers.single.done > 1 << 20);
+        final going = center.transfers.single;
+        center.pause(going);
+        await until(() => going.state == TransferState.paused);
+        await run(meanwhile);
+        center.resume(going);
+        if (changed) (await question()).answer(ConflictAnswer.replace);
+        expect((await transfer).state, TransferState.done);
+        expect(await run('stat -c "%s %a" big.bin && ls -A | wc -l'), '40000000 600\n1');
+      });
+    }
+
     test('folders merge, and one answer serves the rest', () async {
       await run(
         'mkdir -p site/css && printf old > site/index.html && printf old > site/css/app.css && printf x > site/extra',
