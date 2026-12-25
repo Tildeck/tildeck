@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/activity.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/vault_gate.dart';
 import 'package:tildeck/vault/password_rules.dart';
@@ -22,7 +23,7 @@ Future<void> touch(WidgetTester tester) async {
 }
 
 void main() {
-  Future<Vault> showOpenVault(WidgetTester tester) async {
+  Future<Vault> showOpenVault(WidgetTester tester, {DeviceSettingsStore? settings}) async {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-idle')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
@@ -46,6 +47,7 @@ void main() {
         home: VaultGate(
           vault: vault,
           commonPasswords: CommonPasswords({}),
+          settings: settings,
           unlocked: (_) => const Scaffold(body: Text('open')),
         ),
       ),
@@ -100,6 +102,42 @@ void main() {
     await tester.pump(const Duration(hours: 7, minutes: 59));
     expect(vault.status, VaultStatus.unlocked);
     await tester.pump(const Duration(minutes: 2));
+    expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('a computer set never to lock stays open for a day, also after a sleep', (tester) async {
+    var now = DateTime.utc(2026, 7);
+    await withClock(Clock(() => now), () async {
+      final settings = DeviceSettingsStore(initial: const DeviceSettings(neverAutoLock: true));
+      final vault = await showOpenVault(tester, settings: settings);
+      await tester.pump(const Duration(hours: 24));
+      now = now.add(const Duration(hours: 48));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await touch(tester);
+      await tester.pump(const Duration(hours: 1));
+      expect(vault.status, VaultStatus.unlocked);
+
+      vault.lock();
+      await tester.pumpAndSettle();
+      expect(vault.status, VaultStatus.locked, reason: 'locking by hand still works');
+    });
+  });
+
+  testWidgets('choosing never ends the running countdown, and going back to minutes starts a full one', (tester) async {
+    final settings = DeviceSettingsStore();
+    final vault = await showOpenVault(tester, settings: settings);
+    await tester.pump(const Duration(minutes: 14));
+    await settings.update(settings.value.copyWith(neverAutoLock: true));
+    await tester.pump(const Duration(hours: 24));
+    expect(vault.status, VaultStatus.unlocked);
+
+    await touch(tester);
+    await tester.pump(const Duration(minutes: 5));
+    await settings.update(settings.value.copyWith(neverAutoLock: false));
+    await tester.pump(const Duration(minutes: 14, seconds: 30));
+    expect(vault.status, VaultStatus.unlocked);
+    await tester.pump(const Duration(minutes: 1));
     expect(vault.status, VaultStatus.locked);
   });
 

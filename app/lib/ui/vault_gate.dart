@@ -49,13 +49,8 @@ class VaultGate extends StatefulWidget {
   /// Biometric unlock on this device; null offers only the master password.
   final BiometricUnlock? biometrics;
 
-  /// Locks the vault after this long without a key press, a touch, or
-  /// typing into a terminal ([userActivity]). Null takes the time from the
-  /// vault's preferences.
   final Duration? autoLock;
 
-  /// This device's settings: when to lock after the app goes to the
-  /// background. Null never locks for that.
   final DeviceSettingsStore? settings;
 
   @override
@@ -83,6 +78,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_onKey);
     WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     userActivity.addListener(_touch);
+    widget.settings?.addListener(_settingsChanged);
     WidgetsBinding.instance.addObserver(this);
     _askForBiometric();
   }
@@ -123,6 +119,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_onKey);
     WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     userActivity.removeListener(_touch);
+    widget.settings?.removeListener(_settingsChanged);
     _idle?.cancel();
     super.dispose();
   }
@@ -152,6 +149,10 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  void _settingsChanged() {
+    if (_lockAfter != _chosenLockAfter) _touch();
+  }
+
   bool _onKey(KeyEvent _) {
     _touch();
     return false;
@@ -173,6 +174,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     final after = _lockAfter = _chosenLockAfter;
     if (_idledTooLong) return widget.vault.lock();
     _lastTouch = clock.now();
+    if (after == null) return;
     const oneMinute = Duration(minutes: 1);
     final step = after < oneMinute ? after : oneMinute;
     _idle = Timer.periodic(step, (timer) {
@@ -180,12 +182,14 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     });
   }
 
-  bool get _idledTooLong => switch (_lastTouch) {
-    null => false,
-    final last => clock.now().difference(last) >= _chosenLockAfter,
+  bool get _idledTooLong => switch ((_lastTouch, _chosenLockAfter)) {
+    (final last?, final after?) => clock.now().difference(last) >= after,
+    _ => false,
   };
 
-  Duration get _chosenLockAfter => widget.autoLock ?? widget.vault.preferences.autoLock;
+  bool get _neverIdleLocks => widget.settings?.value.neverAutoLock ?? false;
+
+  Duration? get _chosenLockAfter => widget.autoLock ?? (_neverIdleLocks ? null : widget.vault.preferences.autoLock);
 
   @override
   Widget build(BuildContext context) {

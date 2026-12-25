@@ -2181,6 +2181,8 @@
   "syncedToAllDevices": "The same on all your devices.",
   "autoLockLabel": "Lock after inactivity",
   "autoLockHelp": "The vault locks after this long without a key press or a touch. The same on all your devices.",
+  "autoLockHelpComputer": "The vault locks after this long without a key press or a touch. The time is the same on all your devices. \"Never\" applies only to this computer: the vault stays open until you lock it or close Tildeck.",
+  "autoLockNever": "Never",
   "minutesCount": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@minutesCount": {
     "placeholders": {

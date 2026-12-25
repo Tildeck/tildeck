@@ -84,6 +84,7 @@ class SettingsPage extends StatefulWidget {
     required this.sync,
     this.initial = SettingsCategory.general,
     this.mobileOptions,
+    this.neverLockOption,
     this.biometrics,
     this.commands,
     this.logs,
@@ -104,6 +105,8 @@ class SettingsPage extends StatefulWidget {
   /// The options only a phone has: locking in the background and blocking
   /// screenshots. Null shows them on Android only.
   final bool? mobileOptions;
+
+  final bool? neverLockOption;
 
   @override
   State<SettingsPage> createState() => SettingsPageState();
@@ -173,6 +176,7 @@ class SettingsPageState extends State<SettingsPage> {
       content: () => _SecuritySettings(
         draft: _draft,
         mobileOptions: _mobileOptions,
+        neverLockOption: widget.neverLockOption ?? Platform.isWindows,
         sync: widget.sync,
         biometrics: widget.biometrics,
       ),
@@ -1159,10 +1163,17 @@ class _TerminalSettings extends StatelessWidget {
 }
 
 class _SecuritySettings extends StatelessWidget {
-  const _SecuritySettings({required this.draft, required this.mobileOptions, required this.sync, this.biometrics});
+  const _SecuritySettings({
+    required this.draft,
+    required this.mobileOptions,
+    required this.neverLockOption,
+    required this.sync,
+    this.biometrics,
+  });
 
   final SettingsDraft draft;
   final bool mobileOptions;
+  final bool neverLockOption;
   final SyncServices sync;
   final BiometricUnlock? biometrics;
 
@@ -1179,7 +1190,7 @@ class _SecuritySettings extends StatelessWidget {
           const SizedBox(height: 12),
           BiometricSettings(key: const ValueKey('biometric'), biometrics: biometrics!),
         ],
-        _Label(t.autoLockLabel, t.autoLockHelp),
+        _Label(t.autoLockLabel, neverLockOption ? t.autoLockHelpComputer : t.autoLockHelp),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -1188,8 +1199,19 @@ class _SecuritySettings extends StatelessWidget {
               ChoiceChip(
                 key: ValueKey('autoLock-$minutes'),
                 label: Text(minutes >= 60 ? t.hoursCount(minutes ~/ 60) : t.minutesCount(minutes)),
-                selected: (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
-                onSelected: (_) => draft.setPrefs(prefs.copyWith(autoLockMinutes: minutes)),
+                selected:
+                    !device.neverAutoLock &&
+                    (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
+                onSelected: (_) => draft
+                  ..setPrefs(prefs.copyWith(autoLockMinutes: minutes))
+                  ..setDevice(device.copyWith(neverAutoLock: false)),
+              ),
+            if (neverLockOption)
+              ChoiceChip(
+                key: const ValueKey('autoLock-never'),
+                label: Text(t.autoLockNever),
+                selected: device.neverAutoLock,
+                onSelected: (_) => draft.setDevice(device.copyWith(neverAutoLock: true)),
               ),
           ],
         ),

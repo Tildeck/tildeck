@@ -616,6 +616,57 @@ void main() {
     expect(bar, findsNothing);
   });
 
+  testWidgets('on Windows a computer can be set never to lock, without changing the lock time of the others', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));
+    final file = File('${dir.path}/settings.json');
+    final store = DeviceSettingsStore(resolveFile: () async => file);
+    Widget page({required bool neverLockOption}) => app(
+      SettingsPage(
+        key: ValueKey(neverLockOption),
+        vault: vault,
+        settings: store,
+        sync: services(vault),
+        initial: SettingsCategory.security,
+        neverLockOption: neverLockOption,
+      ),
+    );
+    final never = find.byKey(const ValueKey('autoLock-never')), five = find.byKey(const ValueKey('autoLock-5'));
+    bool selected(Finder chip) => tester.widget<ChoiceChip>(chip).selected;
+    Future<void> choose(Finder chip) async {
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('saveSettings')));
+      await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(page(neverLockOption: false));
+    await tester.pumpAndSettle();
+    expect(never, findsNothing);
+
+    await tester.pumpWidget(page(neverLockOption: true));
+    await tester.pumpAndSettle();
+    expect((selected(never), selected(five)), (false, true));
+    await choose(never);
+    expect((selected(never), selected(five)), (true, false));
+    expect(vault.preferences.autoLockMinutes, 5);
+    final reopened = DeviceSettingsStore(resolveFile: () async => file);
+    await tester.runAsync(reopened.load);
+    expect(reopened.value.neverAutoLock, isTrue);
+
+    await choose(five);
+    expect((selected(never), selected(five)), (false, true));
+    expect((store.value.neverAutoLock, vault.preferences.autoLockMinutes), (false, 5));
+  });
+
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {
     final vault = await openVault(tester);
     await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));

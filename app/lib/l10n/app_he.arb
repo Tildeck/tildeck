@@ -985,6 +985,8 @@
   "syncedToAllDevices": "אותו דבר בכל המכשירים שלך.",
   "autoLockLabel": "נעילה אחרי חוסר פעילות",
   "autoLockHelp": "הכספת ננעלת אחרי הזמן הזה בלי הקשה או נגיעה. אותו דבר בכל המכשירים שלך.",
+  "autoLockHelpComputer": "הכספת ננעלת אחרי הזמן הזה בלי הקשה או נגיעה. הזמן זהה בכל המכשירים שלך. הבחירה \"אף פעם\" חלה רק על המחשב הזה: הכספת נשארת פתוחה עד שנועלים אותה או סוגרים את Tildeck.",
+  "autoLockNever": "אף פעם",
   "minutesCount": "{count, plural, =1{דקה} other{{count} דקות}}",
   "hoursCount": "{count, plural, =1{שעה} =2{שעתיים} other{{count} שעות}}",
   "backgroundLockLabel": "נעילה כשהאפליקציה עוברת לרקע",

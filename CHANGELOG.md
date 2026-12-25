@@ -63,6 +63,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Settings marks Account and sync while a new device waits for approval.
 - Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
 - Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
+- On Windows, a computer can be set never to lock by itself. The choice stays on that computer and does not change the lock time of your other devices.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
