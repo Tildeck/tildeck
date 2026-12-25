@@ -32,14 +32,18 @@ class SuggestionPopup extends StatelessWidget {
 
   static const rowHeight = 30.0;
   static const _width = 420.0;
+  static const _describedWidth = 620.0;
   static const _hintHeight = 26.0;
+  static const _characterWidth = 7.9;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final names = suggestions.where((s) => s.description != null).map((s) => s.label.length);
+    final width = names.isEmpty ? _width : _describedWidth;
     return CustomSingleChildLayout(
-      delegate: inCorner ? const _InCorner() : _AtCursor(view, terminal, scroll, padding),
+      delegate: inCorner ? _InCorner(width) : _AtCursor(view, terminal, scroll, padding, width),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
@@ -66,6 +70,7 @@ class SuggestionPopup extends StatelessWidget {
                     _Row(
                       key: ValueKey('suggestion-$i'),
                       suggestion: suggestion,
+                      nameWidth: names.isEmpty ? 0 : _characterWidth * min(28, names.reduce(max)),
                       marked: i == marked,
                       onTap: () => onSuggestion(suggestion),
                     ),
@@ -93,15 +98,22 @@ class SuggestionPopup extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({super.key, required this.suggestion, required this.marked, required this.onTap});
+  const _Row({super.key, required this.suggestion, required this.nameWidth, required this.marked, required this.onTap});
 
   final Suggestion suggestion;
+  final double nameWidth;
   final bool marked;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final name = Text(
+      firstLineOf(suggestion.label),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, color: c.ink),
+    );
     return Semantics(
       button: true,
       selected: marked,
@@ -118,14 +130,22 @@ class _Row extends StatelessWidget {
               children: [
                 Icon(suggestionIcon(suggestion.kind), size: 16, color: marked ? c.brand : c.muted),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    firstLineOf(suggestion.label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, color: c.ink),
+                if (suggestion.description case final description?) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: nameWidth, maxWidth: SuggestionPopup._width / 2),
+                    child: name,
                   ),
-                ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, color: c.muted),
+                    ),
+                  ),
+                ] else
+                  Expanded(child: name),
               ],
             ),
           ),
@@ -155,13 +175,15 @@ class _CursorMoves implements Listenable {
 }
 
 class _InCorner extends SingleChildLayoutDelegate {
-  const _InCorner();
+  const _InCorner(this.width);
+
+  final double width;
 
   static const _edge = 6.0;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(
-    maxWidth: min(SuggestionPopup._width, max(0, constraints.maxWidth - 2 * _edge)),
+    maxWidth: min(width, max(0, constraints.maxWidth - 2 * _edge)),
     maxHeight: max(SuggestionPopup.rowHeight, constraints.maxHeight - 2 * _edge),
   );
 
@@ -169,16 +191,18 @@ class _InCorner extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size childSize) => Offset(_edge, size.height - childSize.height - _edge);
 
   @override
-  bool shouldRelayout(_InCorner old) => false;
+  bool shouldRelayout(_InCorner old) => old.width != width;
 }
 
 class _AtCursor extends SingleChildLayoutDelegate {
-  _AtCursor(this.view, this.terminal, this.scroll, this.padding) : super(relayout: _CursorMoves(terminal, scroll));
+  _AtCursor(this.view, this.terminal, this.scroll, this.padding, this.width)
+    : super(relayout: _CursorMoves(terminal, scroll));
 
   final GlobalKey<TerminalViewState> view;
   final Terminal terminal;
   final ScrollController scroll;
   final double padding;
+  final double width;
 
   static const _gap = 4.0;
   static const _edge = 6.0;
@@ -207,7 +231,7 @@ class _AtCursor extends SingleChildLayoutDelegate {
     final cursor = _cursor(size);
     final room = cursor == null ? size.height : _room(cursor, size).room;
     return BoxConstraints(
-      maxWidth: min(SuggestionPopup._width, max(0, size.width - 2 * _edge)),
+      maxWidth: min(width, max(0, size.width - 2 * _edge)),
       maxHeight: max(SuggestionPopup.rowHeight, room),
     );
   }
@@ -221,5 +245,5 @@ class _AtCursor extends SingleChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_AtCursor old) => old.terminal != terminal || old.scroll != scroll;
+  bool shouldRelayout(_AtCursor old) => old.terminal != terminal || old.scroll != scroll || old.width != width;
 }

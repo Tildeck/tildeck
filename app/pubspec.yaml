@@ -73,7 +73,15 @@ flutter:
   assets:
     # Common passwords refused as master passwords (lib/vault/password_rules.dart).
     - assets/security/common-passwords.txt
+    # The subcommands and options of common commands with a short description
+    # (lib/ssh/command_options.dart), made from the specs of
+    # github.com/withfig/autocomplete, MIT (assets/commands/LICENSE.txt), at
+    # commit aef52acff84c45edde61ae610cc2c964802b9a38 of 2025-05-05, and from
+    # texts of our own for the usual Linux tools. SHA-256 of the archive:
+    #   44f11c63d150b2f77db35479871b026e0c9882e1049a29d201d0a8ab46c2aaab
+    - assets/commands/commands.json
     # Shown with the other licences (lib/ui/about_settings.dart).
+    - assets/commands/LICENSE.txt
     - assets/fonts/OFL.txt
     - assets/fonts/jetbrains-mono/OFL.txt
     - assets/fonts/fira-code/OFL.txt

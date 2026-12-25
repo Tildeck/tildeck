@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/command_options.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/terminal/terminal_themes.dart';
@@ -14,6 +15,11 @@ import 'fake_shell.dart';
 import 'test_secrets.dart';
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await CommandOptions.load();
+  });
+
   Finder byKey(String key) => find.byKey(ValueKey(key));
 
   testWidgets('Ctrl with a letter reaches the program, and the copy and paste keys are the app\'s', (tester) async {

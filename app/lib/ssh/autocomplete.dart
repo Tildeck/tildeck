@@ -33,15 +33,16 @@ List<String> parseHistory(String text) {
   return newestFirst.reversed.toList();
 }
 
-enum SuggestionKind { command, snippet, file, folder, option }
+enum SuggestionKind { command, snippet, file, folder, option, value }
 
 class Suggestion {
-  const Suggestion(this.command, {this.kind = SuggestionKind.command, this.snippet, this.wordLabel});
+  const Suggestion(this.command, {this.kind = SuggestionKind.command, this.snippet, this.wordLabel, this.description});
 
   final String command;
   final SuggestionKind kind;
   final SnippetEntry? snippet;
   final String? wordLabel;
+  final String? description;
 
   String get label => wordLabel ?? command;
 }

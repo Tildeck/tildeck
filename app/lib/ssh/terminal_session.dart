@@ -22,6 +22,7 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
 import 'command_line.dart';
+import 'argument_values.dart';
 import 'command_options.dart';
 import 'command_recorder.dart';
 import 'connection_log.dart';
@@ -110,6 +111,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   PathCompletion? _paths;
+  ArgumentValues? _values;
   bool _ranCommand = false;
   bool _awaitsEcho = false;
 
@@ -130,13 +132,32 @@ class TerminalSession extends ChangeNotifier {
     final word = ShellWord.last(typed);
     if (word == null) return const [];
     return [
-      for (final option in optionsFor(word))
-        Suggestion('$typed${option.substring(word.text.length)}', kind: SuggestionKind.option, wordLabel: option),
-      if (asksServer) ..._pathSuggestions(word),
+      for (final (:name, :description) in _optionsFor(word))
+        Suggestion(
+          '$typed${name.substring(word.text.length)}',
+          kind: SuggestionKind.option,
+          wordLabel: name,
+          description: description,
+        ),
+      if (asksServer) ..._serverSuggestions(word),
     ];
   }
 
-  List<Suggestion> _pathSuggestions(ShellWord word) {
+  bool _loadsOptions = false;
+  bool _disposed = false;
+
+  List<CommandOption> _optionsFor(ShellWord word) {
+    if (CommandOptions.bundled case final options?) return options.matching(word);
+    if (!_loadsOptions) {
+      _loadsOptions = true;
+      CommandOptions.load().then((_) {
+        if (!_disposed) notifyListeners();
+      }).ignore();
+    }
+    return const [];
+  }
+
+  List<Suggestion> _serverSuggestions(ShellWord word) {
     final client = this.client;
     final serverRunsCommands = _ranCommand || os != null;
     if (client == null || state != SessionState.connected || !serverRunsCommands) return const [];
@@ -144,16 +165,19 @@ class TerminalSession extends ChangeNotifier {
       _awaitsEcho = true;
       return const [];
     }
-    final paths = _paths ??= PathCompletion(
-      run: (command, input) async {
-        final lookup = await client.execute(command);
-        lookup.write(_charset.encode(input));
-        lookup.stdin.close().ignore();
-        return _charset.decode(lookup.stdout.cast()).join();
-      },
-      changed: notifyListeners,
-    );
-    return paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number);
+    Future<String> run(String command, String input) async {
+      final lookup = await client.execute(command);
+      lookup.write(_charset.encode(input));
+      lookup.stdin.close().ignore();
+      return _charset.decode(lookup.stdout.cast()).join();
+    }
+
+    final values = _values ??= ArgumentValues(run: run, changed: notifyListeners);
+    final paths = _paths ??= PathCompletion(run: run, changed: notifyListeners);
+    return [
+      ...values.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number),
+      ...paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number),
+    ];
   }
 
   final line = LineTracker();
@@ -779,6 +803,8 @@ class TerminalSession extends ChangeNotifier {
     _reportedFolder = null;
     _paths?.close();
     _paths = null;
+    _values?.close();
+    _values = null;
     _ranCommand = _awaitsEcho = false;
     commandLine.reset();
     _recorder.reset();
@@ -847,6 +873,7 @@ class TerminalSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     disconnect();
     _connector?.knownHosts.release(this);
     unawaited(log?.close());

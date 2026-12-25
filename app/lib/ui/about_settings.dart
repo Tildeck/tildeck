@@ -23,6 +23,7 @@ void registerBundledLicences() {
       ('Meslo LG S', 'assets/fonts/meslo-lg-s/LICENSE.txt'),
       ('Cascadia Code', 'assets/fonts/cascadia-code/OFL.txt'),
       ('Symbols Nerd Font', 'assets/fonts/nerd-symbols/LICENSE.txt'),
+      ('Fig autocomplete', 'assets/commands/LICENSE.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }
