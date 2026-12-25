@@ -322,9 +322,9 @@ class _FirstStepsPageState extends State<FirstStepsPage> {
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: c.surface,
+              color: c.panel,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: c.line),
+              border: Border.all(color: c.cardLine),
             ),
             child: Material(
               color: Colors.transparent,

@@ -261,7 +261,10 @@ class _TwoFactorSettingsState extends State<TwoFactorSettings> {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(t.totpTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        child: Text(
+                          t.totpTitle,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(15)),
+                        ),
                       ),
                       if (enabled == true) ...[
                         const SizedBox(width: 8),

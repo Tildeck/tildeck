@@ -101,7 +101,10 @@ class AppearanceList extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 16),
-            Text(t.terminalFontLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            Text(
+              t.terminalFontLabel,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(15)),
+            ),
             const SizedBox(height: 3),
             Text(
               fontHost == null ? t.syncedToAllDevices : t.themeOfHost(fontHost.name),
@@ -129,7 +132,10 @@ class AppearanceList extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            Text(t.terminalThemeLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            Text(
+              t.terminalThemeLabel,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(15)),
+            ),
             const SizedBox(height: 3),
             Text(
               themed == null ? t.syncedToAllDevices : t.themeOfHost(themed.name),

@@ -540,9 +540,9 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: c.surface,
+            color: c.panel,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: c.line),
+            border: Border.all(color: c.cardLine),
           ),
           child: SelectableText(
             widget.recoveryKey,
@@ -983,9 +983,9 @@ class _SignedInViewState extends State<_SignedInView> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: c.surface,
+            color: c.panel,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: problem == null ? c.line : c.danger),
+            border: Border.all(color: problem == null ? c.cardLine : c.danger),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1177,9 +1177,9 @@ class _SignedInViewState extends State<_SignedInView> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: c.surface,
+        color: c.panel,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: pending ? c.brand : c.line),
+        border: Border.all(color: pending ? c.brand : c.cardLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -225,7 +225,7 @@ class _SignInFormState extends State<_SignInForm> {
                   key: const ValueKey('signInKey'),
                   initialValue: _keyId,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: t.keyLabel),
+                  decoration: InputDecoration(labelText: t.keyLabel, contentPadding: context.shape.choicePadding),
                   items: [for (final k in _keys) DropdownMenuItem(value: k.id, child: Text(k.name))],
                   onChanged: (v) => setState(() => _keyId = v),
                 ),
@@ -236,7 +236,7 @@ class _SignInFormState extends State<_SignInForm> {
                   key: const ValueKey('signInIdentity'),
                   initialValue: _identityId,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: t.identityLabel),
+                  decoration: InputDecoration(labelText: t.identityLabel, contentPadding: context.shape.choicePadding),
                   items: [
                     for (final i in _identities)
                       DropdownMenuItem(

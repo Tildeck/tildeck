@@ -273,7 +273,11 @@ class _KeysDialogState extends State<_KeysDialog> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (_chords.isEmpty) Text(t.shortcutNone, style: TextStyle(color: c.muted, fontSize: 15)),
+                    if (_chords.isEmpty)
+                      Text(
+                        t.shortcutNone,
+                        style: TextStyle(color: c.muted, fontSize: context.shape.text(15)),
+                      ),
                     for (final chord in _chords)
                       Row(
                         mainAxisSize: MainAxisSize.min,

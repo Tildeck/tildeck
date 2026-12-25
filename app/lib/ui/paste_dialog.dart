@@ -49,7 +49,7 @@ class _LinesDialog extends StatelessWidget {
               child: Container(
                 constraints: const BoxConstraints(maxHeight: 240),
                 decoration: BoxDecoration(
-                  color: c.page,
+                  color: c.well,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: c.line),
                 ),

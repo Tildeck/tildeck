@@ -60,7 +60,7 @@ class _AddressDialog extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: c.page,
+                  color: c.well,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: c.line),
                 ),

@@ -152,7 +152,7 @@ class _GroupTile extends StatelessWidget {
         color: c.raised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: c.line),
+          side: BorderSide(color: c.cardLine),
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 8, 8),
@@ -214,7 +214,7 @@ class _KeyChips extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: c.page,
+                color: c.well,
                 borderRadius: BorderRadius.circular(5),
                 border: Border.all(color: c.line),
               ),
@@ -313,7 +313,7 @@ class _KeyGroupPageState extends State<_KeyGroupPage> {
                         constraints: const BoxConstraints(minHeight: 60),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: c.page,
+                          color: c.well,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: c.line),
                         ),

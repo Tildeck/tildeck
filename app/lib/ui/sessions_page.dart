@@ -6,6 +6,7 @@ import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -44,6 +45,7 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'app_commands.dart';
+import 'arrival.dart';
 import 'attach_files.dart';
 import 'command_history.dart';
 import 'command_palette.dart';
@@ -157,6 +159,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   final _strip = <StripTab>[];
   final _tabCount = ValueNotifier(0);
+  final _connectedHosts = ValueNotifier(const <String>{});
   SessionTab? _current;
   final _lastUsed = <SessionTab>[];
   DeskSection _section = DeskSection.hosts;
@@ -340,6 +343,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _lifecycle.dispose();
     _hostSearch.dispose();
     _tabCount.dispose();
+    _connectedHosts.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
   }
@@ -358,6 +362,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _vaultChanged() {
+    _noteConnectedHosts();
     setState(() {
       if (!widget.vault.isUnlocked) _typeTogether(const {});
       _readVault();
@@ -718,6 +723,7 @@ class _SessionsPageState extends State<SessionsPage> {
     scheduleMicrotask(() {
       _reporting = false;
       if (!mounted) return;
+      _noteConnectedHosts();
       final open = _openTabs;
       _background
           .update(
@@ -737,6 +743,14 @@ class _SessionsPageState extends State<SessionsPage> {
         _background.askForNotifications().ignore();
       }
     });
+  }
+
+  void _noteConnectedHosts() {
+    final connected = {
+      for (final tab in _terminals)
+        if (tab.state == SessionState.connected) ?hostIdOf(tab.session),
+    };
+    if (!setEquals(connected, _connectedHosts.value)) _connectedHosts.value = connected;
   }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
@@ -1206,7 +1220,9 @@ class _SessionsPageState extends State<SessionsPage> {
     final session = tab.session;
     final target = session.wasConnected ? session.target : await _freshTarget(tab);
     if (target == null || !mounted) return null;
-    return _open(target, after: _tabs.contains(tab) ? tab : null);
+    final copy = _open(target, after: _tabs.contains(tab) ? tab : null);
+    copySavedHost(session, copy.session);
+    return copy;
   }
 
   late final _foundShells = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
@@ -2292,7 +2308,10 @@ class _SessionsPageState extends State<SessionsPage> {
                 : current == null
                 ? 0
                 : _tabs.indexOf(current) + 1,
-            children: [home, for (final tab in _tabs) shown.contains(tab) ? const SizedBox.shrink() : _panel(tab)],
+            children: [
+              Arrival(of: current == null ? _section : null, child: home),
+              for (final tab in _tabs) shown.contains(tab) ? const SizedBox.shrink() : _panel(tab),
+            ],
           ),
         ),
         if (workspace != null && shown.isNotEmpty)
@@ -2400,8 +2419,8 @@ class _SessionsPageState extends State<SessionsPage> {
       height: tabBarHeight,
       padding: const EdgeInsetsDirectional.only(end: 8),
       decoration: BoxDecoration(
-        color: tabBarColor(c),
-        border: Border(bottom: BorderSide(color: c.line)),
+        color: c.tabBand,
+        border: Border(bottom: BorderSide(color: c.cardLine)),
       ),
       child: Row(
         children: [
@@ -2486,6 +2505,8 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _desktop() {
     final c = context.colors;
+    final corner = context.shape.contentCorner;
+    final rounded = corner > 0 && _current == null;
     final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
     return StatusBarStyle(
       over: c.desk,
@@ -2502,7 +2523,11 @@ class _SessionsPageState extends State<SessionsPage> {
                   ),
                   Expanded(
                     child: ColoredBox(
-                      color: _tabs.isEmpty ? c.page : tabBarColor(c),
+                      color: _tabs.isNotEmpty
+                          ? c.tabBand
+                          : rounded
+                          ? c.desk
+                          : c.page,
                       child: MediaQuery.removePadding(
                         context: context,
                         removeTop: true,
@@ -2510,13 +2535,21 @@ class _SessionsPageState extends State<SessionsPage> {
                         removeRight: !sidebarOnLeft,
                         child: SafeArea(
                           child: ColoredBox(
-                            color: c.page,
+                            color: rounded ? c.desk : c.page,
                             child: Column(
                               children: [
                                 if (_tabs.isNotEmpty) _desktopBar(),
                                 Expanded(
                                   key: const ValueKey('content'),
-                                  child: _besideSidePanel(_content(_sections(_deskSection))),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadiusDirectional.only(
+                                      topStart: Radius.circular(rounded ? corner : 0),
+                                    ),
+                                    child: ColoredBox(
+                                      color: c.page,
+                                      child: _besideSidePanel(_content(_sections(_deskSection))),
+                                    ),
+                                  ),
                                 ),
                                 if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                               ],
@@ -2627,6 +2660,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
       onOpenSideBySide: _openSideBySide,
       onQuickFiles: _openTargetFiles,
+      connected: _connectedHosts,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

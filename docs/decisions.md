@@ -103,7 +103,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 |---|---|---|
 | A files tab and its transfers connect again and go on by themselves after a drop, with the terminals' waits and limit. A paused transfer stays paused | A phone changes networks all the time, and a cut download had to be resumed by hand | Agent |
 | On Android 10 and later downloads go to the phone's Downloads without a question. Another folder is a choice in the settings or with Download to | It is what a phone user expects, and Android's folder picker refuses Downloads itself | Agent |
-| Download to on Android also makes the chosen folder the default | Unchanged behaviour from before Downloads was the default. Open for Shlomi | Agent |
+| A folder chosen with Download to is used for that download only | Choosing a place for one file should not move the next ones | Shlomi |
 | Joining an account's vault is refused while this device holds entries it cannot read, and the message says how to bring the rest | They would be lost for good without a word | Agent |
 | Joining, and deleting a group but keeping its hosts, add a numbered group rather than change what a host connects with | A host must not silently get another port, user, or key | Agent |
 | The CSV export writes the port and username a host really uses | A host that takes them from its group was exported with port 22 and no username, and came back as a new host | Agent |
@@ -248,6 +248,15 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Saved passwords in MobaXterm and SecureCRT files are not imported, and the page says so | It needs code for their encryption, which the cryptography rule does not allow. Open for Shlomi | Agent |
 | Cloud accounts that refresh by themselves are read at the start, after an unlock, and every half hour while the app is open | Cloud machines come and go during the day | Agent |
 | The account's details are read every 2 minutes instead of every hour while sync runs | The mark for a device that waits for approval is useful only when it is fresh | Agent |
+
+## The Midnight look (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| Midnight separates its parts by shades of the background instead of lines, and on a computer its text, cards, and controls are smaller. The Tildeck and Daylight looks stay as they were | Direction A of the design proposal, for the look that is in its spirit | Shlomi for the direction, Agent for the details |
+| In Midnight a dot marks each host with a connected terminal, and the host editor shows the host's icon and name | They are part of direction A | Shlomi for the direction, Agent for the details |
+| The light side of Midnight keeps the thin line of a card | White cards on its light page have too little contrast without it | Agent |
+| Tabs in the Windows title bar and new icons are not part of it | The tabs need code of their own in the Windows runner, and Material Symbols are not part of Flutter | Agent |
 
 ## Opening and locking the vault, and the key exchange (2026-12-25)
 
