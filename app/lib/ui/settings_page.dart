@@ -188,7 +188,7 @@ class SettingsPageState extends State<SettingsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
             children: [BackupPanel(vault: widget.vault)],
           ),
         ),
@@ -371,8 +371,10 @@ class _SettingsForm extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: ListenableBuilder(
                   listenable: draft,
-                  builder: (context, _) =>
-                      ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 32), children: [content()]),
+                  builder: (context, _) => ListView(
+                    padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
+                    children: [content()],
+                  ),
                 ),
               ),
             ),

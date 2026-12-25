@@ -17,6 +17,7 @@ import 'cloud_accounts.dart';
 import 'discovery_page.dart';
 import 'file_drop.dart';
 import 'form_section.dart';
+import 'item_card.dart' show roomForNavigationButtons;
 import 'key_passphrase_dialog.dart';
 import 'page_or_dialog.dart';
 
@@ -217,7 +218,7 @@ class _ImportPageState extends State<_ImportPage> {
   }
 
   Widget _page(List<Widget> children) =>
-      ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: children);
+      ListView(padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + roomForNavigationButtons(context)), children: children);
 
   List<Widget> _choices(BuildContext context, AppLocalizations t) {
     final c = context.colors;

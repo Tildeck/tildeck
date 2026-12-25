@@ -24,6 +24,7 @@ class DoubleClick {
 
 mixin ItemSelection<W extends StatefulWidget> on State<W> {
   var selected = const <String>{};
+  var _lost = const <String>{};
   String? _anchor;
 
   bool get selectsWithKeyboard => isDesktopLayout(context);
@@ -55,6 +56,11 @@ mixin ItemSelection<W extends StatefulWidget> on State<W> {
       selectAll();
       return true;
     }
+    if (_lost.isNotEmpty &&
+        const SingleActivator(LogicalKeyboardKey.keyZ, alt: true).accepts(event, HardwareKeyboard.instance)) {
+      select(_lost);
+      return true;
+    }
     if (!selecting) return false;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       clearSelection();
@@ -67,7 +73,11 @@ mixin ItemSelection<W extends StatefulWidget> on State<W> {
     return false;
   }
 
-  void select(Iterable<String> ids) => setState(() => selected = ids.toSet());
+  void select(Iterable<String> ids) => setState(() {
+    final next = ids.toSet();
+    if (next.length <= 1 && selected.length > next.length) _lost = selected;
+    selected = next;
+  });
 
   void selectAll() => select(shownIds);
 

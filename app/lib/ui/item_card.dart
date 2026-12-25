@@ -164,12 +164,12 @@ class ItemGrid extends StatelessWidget {
   );
 }
 
-/// Room around a page's list: the hosts' margins on the desktop, tighter on
-/// a phone; [bottom] clears a floating button.
 EdgeInsets listPadding(BuildContext context, {double bottom = 24}) {
   final side = isDesktopLayout(context) ? 28.0 : 12.0;
-  return EdgeInsets.fromLTRB(side, 12, side, bottom);
+  return EdgeInsets.fromLTRB(side, 12, side, bottom + roomForNavigationButtons(context));
 }
+
+double roomForNavigationButtons(BuildContext context) => MediaQuery.paddingOf(context).bottom;
 
 class HeaderAddButton extends StatelessWidget {
   const HeaderAddButton({super.key, required this.label, required this.onPressed});

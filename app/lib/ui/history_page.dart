@@ -10,6 +10,7 @@ import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'host_editor_page.dart' show showNewHostEditor;
+import 'item_card.dart' show roomForNavigationButtons;
 import 'log_view_page.dart';
 import 'logs_page.dart';
 import 'quick_connect.dart' show hostOfConnection;
@@ -137,7 +138,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 (i, entry),
           ];
           return ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.fromLTRB(0, 8, 0, 8 + roomForNavigationButtons(context)),
             itemCount: shown.isEmpty ? 2 : shown.length + 1,
             separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : Divider(height: 1, color: c.line),
             itemBuilder: (context, row) {
