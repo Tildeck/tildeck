@@ -49,6 +49,7 @@ class HostsPage extends StatefulWidget {
     this.onLogs,
     this.onOpenWorkspace,
     this.settings,
+    this.onConnectAll,
     this.onOpenSideBySide,
   });
 
@@ -71,6 +72,7 @@ class HostsPage extends StatefulWidget {
   final ValueChanged<HostEntry>? onLogs;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
   final DeviceSettingsStore? settings;
+  final ValueChanged<List<HostEntry>>? onConnectAll;
   final ValueChanged<List<HostEntry>>? onOpenSideBySide;
 
   @override
@@ -170,11 +172,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   }
 
   Future<void> _connectAll(List<HostEntry> hosts) async {
-    if (hosts.isEmpty || !await _confirmOpening(hosts.length)) return;
-    for (final host in hosts) {
-      if (!mounted) return;
-      await _connect(host);
-    }
+    if (hosts.isEmpty || !await _confirmOpening(hosts.length) || !mounted) return;
+    widget.onConnectAll!(hosts);
   }
 
   Future<bool> _confirmOpening(int count) async {

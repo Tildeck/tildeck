@@ -226,12 +226,13 @@ void main() {
 
   testWidgets('a right click on a group opens its menu', (tester) async {
     final vault = await tester.vaultWith([sampleHost('a', group: 'Lab'), sampleHost('b', group: 'Lab')]);
-    final opened = await tester.showHosts(vault);
+    final opened = <HostEntry>[];
+    await tester.showHosts(vault, onConnectAll: opened.addAll);
     await tester.tap(byKey('group-Lab'), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(byKey('groupRename'), findsOneWidget);
     await tester.tapKey('groupOpenAll');
-    expect(opened.map((target) => target.hostId), ['a', 'b']);
+    expect(opened.map((host) => host.id), ['a', 'b']);
   });
 
   testWidgets('with the setting on, one click selects a host and a double click connects', (tester) async {

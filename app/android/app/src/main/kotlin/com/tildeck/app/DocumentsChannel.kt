@@ -31,15 +31,15 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 class DocumentsChannel(private val activity: ComponentActivity, messenger: BinaryMessenger) {
     private val resolver = activity.contentResolver
     private val downloads = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) PhoneDownloads(resolver) else null
     private val open = ConcurrentHashMap<Int, Closeable>()
     private val lastId = AtomicInteger()
-    private val received = AtomicReference<Intent?>()
+    private val received = LinkedBlockingQueue<Intent>(MOST_WAITING_SHARES)
     private var pending: MethodChannel.Result? = null
     private var keepAccess = false
 
@@ -73,7 +73,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
     }
 
     fun receive(shared: Intent) {
-        received.set(shared)
+        received.offer(shared)
         channel.invokeMethod("shared", null)
     }
 
@@ -152,9 +152,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
             "view" -> show(Intent(Intent.ACTION_VIEW).setDataAndType(uri(), typeOf(uri())))
             "share" -> share(uri())
             "clipboard" -> clipboard()
-            "takeShared" -> received.getAndSet(null)?.let {
-                mapOf("files" to filesIn(it.clipData).map(::given), "text" to it.getStringExtra(Intent.EXTRA_TEXT))
-            }
+            "takeShared" -> generateSequence { received.poll() }.map(::contentsOf).toList()
             else -> throw UnsupportedOperationException(call.method)
         }
     }
@@ -167,6 +165,13 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
         val pictures = files.all { resolver.getType(it)?.startsWith("image/") == true }
         return mapOf("files" to files.map(::given), "pictures" to pictures)
     }
+
+    private fun contentsOf(shared: Intent): Map<String, Any?>? =
+        try {
+            mapOf("files" to filesIn(shared.clipData).map(::given), "text" to shared.getStringExtra(Intent.EXTRA_TEXT))
+        } catch (_: RuntimeException) {
+            null
+        }
 
     private fun filesIn(clip: ClipData?): List<Uri> = (0 until (clip?.itemCount ?: 0))
         .mapNotNull { clip!!.getItemAt(it).uri }
@@ -326,6 +331,7 @@ class DocumentsChannel(private val activity: ComponentActivity, messenger: Binar
         }
 
     private companion object {
+        const val MOST_WAITING_SHARES = 20
         val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,

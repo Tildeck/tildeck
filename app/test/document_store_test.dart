@@ -367,7 +367,7 @@ void main() {
       ..add('two', 'photo.jpg', text: 'second');
     final (:files, :pictures) = (await DocumentStore.clipboard())!;
     expect(pictures, isTrue);
-    final shared = (await DocumentStore.takeShared())!;
+    final shared = (await DocumentStore.takeShared()).single!;
     expect(shared.text, 'a caption');
     for (final (:store, :entries) in [files, shared.files]) {
       final texts = [

@@ -86,13 +86,17 @@ extension HostsTester on WidgetTester {
 
   Future<Vault> vaultWith(List<VaultEntry> entries) async => (await runAsync(() => newVault(entries)))!;
 
-  Future<List<ConnectionTarget>> showHosts(Vault vault, {bool desktop = true}) async {
+  Future<List<ConnectionTarget>> showHosts(
+    Vault vault, {
+    bool desktop = true,
+    ValueChanged<List<HostEntry>>? onConnectAll,
+  }) async {
     window(desktop ? desktopWindow : phoneScreen);
     final opened = <ConnectionTarget>[];
     await pumpWidget(
       localized(
         Scaffold(
-          body: HostsPage(vault: vault, desktop: desktop, onConnect: opened.add),
+          body: HostsPage(vault: vault, desktop: desktop, onConnect: opened.add, onConnectAll: onConnectAll),
         ),
       ),
     );

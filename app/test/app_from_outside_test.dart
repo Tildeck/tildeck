@@ -1,13 +1,20 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/document_store.dart';
 import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/ssh/connection_log.dart';
+import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/vault/models.dart';
 
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
+import 'test_secrets.dart';
 
 const _documents = MethodChannel('tildeck/documents');
 const _background = MethodChannel('tildeck/background');
@@ -30,16 +37,17 @@ void main() {
   }
 
   group('text shared from another app', () {
-    Map<String, Object?>? waiting;
+    var waiting = <Map<String, Object?>?>[];
 
     setUp(() {
+      waiting = [];
       sharingSupported = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_documents, (
         call,
       ) async {
         if (call.method != 'takeShared') return null;
         final shared = waiting;
-        waiting = null;
+        waiting = [];
         return shared;
       });
     });
@@ -49,7 +57,7 @@ void main() {
     });
 
     Future<void> share(Shell shell, String? text) {
-      waiting = {'files': const <Object?>[], 'text': text};
+      waiting.add({'files': const <Object?>[], 'text': text});
       return receive(shell, _documents, const MethodCall('shared'));
     }
 
@@ -79,6 +87,42 @@ void main() {
       await shell.unlock();
       await shell.tap('shareTo-0');
       expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
+    });
+
+    testWidgets('twice before the unlock is asked about one after the other, in order', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      String asked() => tester.widget<Text>(shell.key('sharedWhat')).data!;
+      await shell.lock();
+      await share(shell, 'first');
+      await share(shell, 'second');
+      await shell.unlock();
+      expect(asked(), 'first');
+      await share(shell, 'third');
+      expect(asked(), 'first');
+      await shell.lock();
+      await shell.unlock();
+      expect(asked(), 'first');
+      for (final next in ['second', 'third']) {
+        await shell.tap('shareTo-0');
+        expect(asked(), next);
+      }
+      await shell.back();
+      expect(shell.shows('sharedWhat'), isFalse);
+      expect(shell.connector.last('alpha.test').typed, endsWith('firstsecond'));
+    });
+
+    testWidgets('of several lines is asked about again when the vault locks before the answer', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await share(shell, 'first\nlast');
+      await shell.tap('shareTo-0');
+      expect(shell.shows('confirmLines'), isTrue);
+      await shell.lock();
+      await shell.unlock();
+      await shell.tap('shareTo-0');
+      await shell.tap('confirmLines');
+      expect(shell.connector.last('alpha.test').typed, endsWith('first\rlast'));
     });
 
     testWidgets('never presses Enter, and reaches only the chosen terminal while typing goes to all', (tester) async {
@@ -125,6 +169,17 @@ void main() {
         ScaffoldMessenger.of(tester.element(find.byType(SnackBar))).removeCurrentSnackBar();
         await shell.settle();
       }
+    });
+
+    testWidgets('is asked about also when what was shared before it can no longer be read', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.lock();
+      waiting.add(null);
+      await share(shell, 'uptime');
+      await shell.unlock();
+      expect(shell.shows('sharedWhat'), isTrue);
+      expect(find.textContaining('This device refused'), findsOneWidget);
     });
 
     testWidgets('that can no longer be read says so', (tester) async {
@@ -216,6 +271,73 @@ void main() {
       expect(shell.shows('connection-1'), isTrue);
     });
 
+    for (final (how, stop) in <(String, Future<void> Function(Shell))>[
+      ('Disconnect all', (shell) => receive(shell, _background, const MethodCall('disconnectAll'))),
+      ('an erased vault', (shell) => shell.tester.runAsync(shell.vault.erase)),
+      ('quitting', (shell) => shell.tester.binding.handleRequestAppExit()),
+    ]) {
+      testWidgets('ends with $how, and the rules that wait for another one never start', (tester) async {
+        final connector = _LateFailure();
+        final shell = await Shell.start(
+          tester,
+          size: const Size(360, 740),
+          hosts: [
+            for (final id in ['h1', 'h2'])
+              HostEntry(id: id, name: id, host: '$id.test', username: 'ops', password: testSecret()),
+          ],
+          rules: [
+            for (final id in ['h1', 'h2'])
+              PortForwardEntry(
+                id: 'rule-$id',
+                name: id,
+                hostId: id,
+                bindPort: 5433,
+                destHost: 'db',
+                destPort: 5432,
+                autoStart: true,
+              ),
+          ],
+          connector: connector,
+          device: const DeviceSettings(confirmClose: false),
+        );
+        expect(connector.targets, ['h1.test']);
+        await stop(shell);
+        await shell.settle();
+        connector.answer.complete();
+        await shell.settle();
+        expect(connector.targets, ['h1.test']);
+        expect(calls.last.method, 'hide');
+      });
+    }
+
+    for (final (what, start) in [('a workspace', 'workspace-w'), ('a folder', 'openFolder-Ops')]) {
+      testWidgets('ends with Disconnect all also the hosts of $what that wait behind a question', (tester) async {
+        final shell = await Shell.start(
+          tester,
+          size: const Size(360, 740),
+          hosts: [
+            for (final host in [
+              telnetHost('alpha'),
+              const HostEntry(id: 'nas', name: 'nas', host: 'nas.test', username: 'ops'),
+              telnetHost('omega'),
+            ])
+              host.copyWith(group: 'Ops'),
+          ],
+        );
+        await tester.runAsync(
+          () => shell.vault.put(const WorkspaceEntry(id: 'w', name: 'Morning', hostIds: ['alpha', 'nas', 'omega'])),
+        );
+        await shell.settle();
+        await shell.tap(start);
+        expect(shell.connector.opened.keys, ['alpha.test']);
+        expect(shell.shows('signInConnect'), isTrue);
+        await receive(shell, _background, const MethodCall('disconnectAll'));
+        await shell.back();
+        expect(shell.shows('signInConnect'), isFalse);
+        expect(shell.connector.opened.keys, ['alpha.test']);
+      });
+    }
+
     testWidgets('of a session that waits for a password is raised in the background, and opens it', (tester) async {
       addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
       final shell = await Shell.start(tester, size: const Size(360, 740));
@@ -241,4 +363,24 @@ void main() {
       expect(shell.connector.last('alpha.test').typed, contains('x'));
     });
   });
+}
+
+class _LateFailure extends FakeConnector {
+  final targets = <String>[];
+  final answer = Completer<void>();
+
+  @override
+  Future<SSHClient> connect(
+    ConnectionTarget target, {
+    required HostKeyPrompt promptHostKey,
+    LoginPrompt? askLogin,
+    void Function(SSHClient client)? onClient,
+    void Function(String banner)? onBanner,
+    ConnectionLog? log,
+    bool askUser = true,
+  }) async {
+    targets.add(target.host);
+    await answer.future;
+    throw const ConnectException(ConnectProblem.unreachable);
+  }
 }

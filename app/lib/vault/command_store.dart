@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'models.dart';
 import 'vault.dart';
@@ -67,7 +68,14 @@ class CommandStore {
       for (final history in _vault.commandHistories)
         if (_vault.entry<HostEntry>(history.hostId) == null) history.id,
     ];
-    if (histories.isNotEmpty || ofDeletedHosts.isNotEmpty) await _vault.putAll(histories, deleting: ofDeletedHosts);
+    if (histories.isEmpty && ofDeletedHosts.isEmpty) return;
+    try {
+      await _vault.putAll(histories, deleting: ofDeletedHosts);
+    } on FileSystemException {
+      batch.forEach((hostId, commands) => _merge(commands, _unsaved[hostId] ?? const []));
+      _unsaved.addAll(batch);
+      rethrow;
+    }
   }
 
   List<({String hostId, String command})> commands({String? hostId}) {

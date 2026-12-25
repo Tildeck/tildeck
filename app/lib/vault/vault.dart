@@ -356,6 +356,13 @@ class Vault extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> Function()? beforeNewVault;
+
+  Future<void> _saveNew() async {
+    await beforeNewVault?.call();
+    await _save();
+  }
+
   Future<void> create(String password, {Iterable<VaultEntry> entries = const []}) async {
     assert(status == VaultStatus.missing);
     final crypto = _crypto ??= await _cryptoFuture;
@@ -379,7 +386,7 @@ class Vault extends ChangeNotifier {
       _entries[entry.id] = entry;
     }
     try {
-      await _save();
+      await _saveNew();
     } catch (_) {
       _vaultKey = null;
       vaultKey.dispose();
@@ -411,7 +418,7 @@ class Vault extends ChangeNotifier {
     _vaultKey = vaultKey;
     _setAccount(account);
     try {
-      await _save();
+      await _saveNew();
     } catch (_) {
       _vaultKey = null;
       vaultKey.dispose();

@@ -154,6 +154,7 @@ class _SessionsPageState extends State<SessionsPage> {
   SidePanelView? _side;
 
   final _forwards = ForwardManager();
+  var _disconnects = 0;
   final _connectedAddresses = <String>{};
   late final _commands = CommandStore(widget.vault);
   final _background = BackgroundConnections();
@@ -166,6 +167,7 @@ class _SessionsPageState extends State<SessionsPage> {
   bool _onTop = true;
   bool _confirming = false;
   bool _reporting = false;
+  var _shares = Future<void>.value();
   TerminalTab? _typingIn;
 
   List<SessionTab> get _tabs => [for (final tab in _strip) ..._sessionsIn(tab)];
@@ -214,8 +216,8 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.settings.addListener(_stopLogsWhenOff);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
     if (sharingSupported) {
-      DocumentStore.onShared = _takeShared;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _takeShared());
+      DocumentStore.onShared = _takeSharesInTurn;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _takeSharesInTurn());
     }
   }
 
@@ -227,21 +229,27 @@ class _SessionsPageState extends State<SessionsPage> {
     _showSettings(SettingsCategory.about);
   }
 
-  Future<void> _takeShared() async {
+  void _takeSharesInTurn() => _shares = _shares.whenComplete(_takeShares);
+
+  Future<void> _takeShares() async {
     await widget.vault.whenUnlocked();
     if (!mounted) return;
-    final shared = await _attachments.fromAnotherApp();
-    if (shared == null) return;
-    TerminalTab? tab;
-    do {
-      await widget.vault.whenUnlocked();
-      if (!mounted) return;
-      tab = await askShareTarget(context, shared, _terminals);
-    } while (tab == null && !widget.vault.isUnlocked);
-    if (tab == null || !mounted || !_tabs.contains(tab)) return;
+    for (final shared in await _attachments.fromOtherApps()) {
+      bool given;
+      do {
+        await widget.vault.whenUnlocked();
+        if (!mounted) return;
+        given = await _give(shared);
+      } while (!given && !widget.vault.isUnlocked);
+    }
+  }
+
+  Future<bool> _give(Shared shared) async {
+    final tab = await askShareTarget(context, shared, _terminals);
+    if (tab == null || !mounted || !_tabs.contains(tab)) return false;
     _leavePages();
     _select(tab);
-    await _attachments.give(tab.session, shared);
+    return _attachments.give(tab.session, shared);
   }
 
   Future<void> _fillFromLink() async {
@@ -588,6 +596,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _windDown() async {
     await _commands.save();
+    _forwards.stopAll().ignore();
     await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([
       for (final tab in _terminals) tab.session.endMosh(),
@@ -606,10 +615,7 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<void> _closeApp() async {
-    await _windDown();
-    await ServicesBinding.instance.exitApplication(AppExitType.required);
-  }
+  static Future<void> _leaveApp() => ServicesBinding.instance.exitApplication(AppExitType.required);
 
   Future<bool> _confirmDiscard(Set<String> names) async {
     if (_confirming) return false;
@@ -694,6 +700,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _disconnectAll() {
+    _disconnects++;
     _forwards.stopAll().ignore();
     for (final tab in _terminals.where((tab) => tab.open)) {
       tab.session.disconnect();
@@ -900,12 +907,11 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _startForwards() async {
     await widget.vault.whenUnlocked();
     if (!mounted) return;
-    for (final rule in widget.vault.forwards.where((rule) => rule.autoStart)) {
-      final host = widget.vault.entry<HostEntry>(rule.hostId);
-      if (host == null || !host.isSsh) continue;
-      await _forwards.start(rule, _connectRule(context, host), keepTrying: true);
-      if (!mounted) return;
-    }
+    await _forwards.startAll([
+      for (final rule in widget.vault.forwards.where((rule) => rule.autoStart))
+        if (widget.vault.entry<HostEntry>(rule.hostId) case final host? when host.isSsh)
+          (rule, _connectRule(context, host)),
+    ], keepTrying: true);
   }
 
   Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
@@ -1255,15 +1261,18 @@ class _SessionsPageState extends State<SessionsPage> {
     List<HostEntry> hosts,
     Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
     String? runOnce,
+    bool sideBySide = true,
   }) async {
+    final disconnects = _disconnects;
     final opened = <TerminalTab>[];
     for (final host in hosts) {
+      if (_disconnects != disconnects) break;
       final target = await targetOf(host);
       if (!mounted) return;
       if (target != null) opened.add(_open(target, runOnce: runOnce));
     }
     final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
-    if (panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
+    if (sideBySide && panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
   }
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
@@ -1380,9 +1389,11 @@ class _SessionsPageState extends State<SessionsPage> {
   void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _openWorkspace(WorkspaceEntry saved) async {
+    final disconnects = _disconnects;
     final opened = <int, TerminalTab>{};
     var missing = 0;
     for (final (i, id) in saved.hostIds.indexed) {
+      if (_disconnects != disconnects) break;
       final host = widget.vault.entry<HostEntry>(id);
       final local = host == null ? _localTarget(id) : null;
       if (host == null && local == null) {
@@ -2104,6 +2115,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
+      onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
       onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
@@ -2125,7 +2137,7 @@ class _SessionsPageState extends State<SessionsPage> {
       biometrics: widget.biometrics,
       commands: _commands,
       logs: widget.logs,
-      closing: (openWork: _openWork, close: _closeApp),
+      closing: (openWork: _openWork, windDown: _windDown, leave: _leaveApp),
     ),
   };
 

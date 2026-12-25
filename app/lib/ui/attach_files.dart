@@ -72,24 +72,32 @@ class Attachments {
     return true;
   }
 
-  Future<Shared?> fromAnotherApp() async {
+  Future<List<Shared>> fromOtherApps() async {
     try {
-      final shared = await DocumentStore.takeShared();
-      if (shared == null) return null;
-      final text = shared.text?.replaceAll(_controlsButTabsAndLines, '').trimRight() ?? '';
-      if (shared.files.entries.isEmpty && text.isEmpty) throw const FileProblemException(FileProblem.localDenied);
-      return (files: shared.files, text: text);
+      final all = [for (final shared in await DocumentStore.takeShared()) _usable(shared)];
+      if (all.contains(null)) _sayProblem(const FileProblemException(FileProblem.localDenied));
+      return all.nonNulls.toList();
     } catch (e) {
       _sayProblem(e);
-      return null;
+      return const [];
     }
   }
 
-  Future<void> give(TerminalSession session, Shared shared) async {
-    if (shared.files.entries.isNotEmpty) return _send(session, shared.files);
+  static Shared? _usable(Shared? shared) {
+    if (shared == null) return null;
+    final text = shared.text?.replaceAll(_controlsButTabsAndLines, '').trimRight() ?? '';
+    return shared.files.entries.isEmpty && text.isEmpty ? null : (files: shared.files, text: text);
+  }
+
+  Future<bool> give(TerminalSession session, Shared shared) async {
+    if (shared.files.entries.isNotEmpty) {
+      unawaited(_send(session, shared.files));
+      return true;
+    }
     final text = shared.text!;
-    if (linesOf(text).length > 1 && !await confirmLines(_context, text, runs: session.runsPastedLines)) return;
+    if (linesOf(text).length > 1 && !await confirmLines(_context, text, runs: session.runsPastedLines)) return false;
     session.pasteHere(text);
+    return true;
   }
 
   bool _takesFiles(TerminalSession session) {

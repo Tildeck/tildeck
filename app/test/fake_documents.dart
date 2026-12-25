@@ -66,10 +66,12 @@ class FakeDocuments {
           'pictures': true,
         };
       case 'takeShared':
-        return {
-          'files': [for (final uri in contents.keys) describe(uri)],
-          'text': 'a caption',
-        };
+        return [
+          {
+            'files': [for (final uri in contents.keys) describe(uri)],
+            'text': 'a caption',
+          },
+        ];
       case 'list':
         listings++;
         return [
