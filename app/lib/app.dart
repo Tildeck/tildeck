@@ -157,6 +157,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       return _engine.problem == null;
     };
     if (_vault.status == VaultStatus.loading) _vault.load();
+    if (logsEndWithVault) _vault.beforeNewVault = widget.logs.deleteFolder;
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
@@ -253,7 +254,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vaultStatus = _vault.status;
     final erased =
         _vaultStatus == VaultStatus.missing && (before == VaultStatus.locked || before == VaultStatus.unlocked);
-    if (erased && Platform.isAndroid) widget.logs.deleteFolder().ignore();
+    if (erased && logsEndWithVault) widget.logs.deleteFolder().ignore();
     if (_vault.status == VaultStatus.locked) {
       _messenger.currentState
         ?..clearSnackBars()

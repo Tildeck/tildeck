@@ -232,6 +232,24 @@ void main() {
     expect(find.text('alpha'), findsWidgets);
   });
 
+  testWidgets('a new vault never shows the logs of an erased one, also when they could not be deleted then', (
+    tester,
+  ) async {
+    logsEndWithVault = true;
+    addTearDown(() => logsEndWithVault = Platform.isAndroid);
+    final (_, dir) = (await tester.runAsync(newLogs))!;
+    final logs = _StuckLogs(folder: () async => dir);
+    addTearDown(() => dir.create());
+    final app = await Shell.start(tester, logs: logs);
+    await tester.runAsync(() => saveLog(dir, 'ops@web', DateTime(2026, 12), 'secret'));
+    await tester.runAsync(app.vault.erase);
+    await app.settle();
+    expect(dir.listSync().whereType<File>(), hasLength(1), reason: 'the deletion failed');
+    _StuckLogs.stuck = false;
+    await tester.runAsync(() => app.vault.create(app.secret));
+    expect(dir.existsSync(), isFalse);
+  });
+
   testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {
     final (logs, dir) = (await tester.runAsync(newLogs))!;
     final app = await Shell.start(tester, logs: logs, device: const DeviceSettings(sessionLogs: true));
@@ -272,4 +290,13 @@ void main() {
     await tester.tap(byKey('saveLogCopy'));
     await tester.until(() => find.textContaining('The copy was not saved').evaluate().isNotEmpty, 'the problem');
   });
+}
+
+class _StuckLogs extends SessionLogs {
+  const _StuckLogs({required super.folder});
+
+  static var stuck = true;
+
+  @override
+  Future<void> deleteFolder() async => stuck ? throw const FileSystemException('stuck') : await super.deleteFolder();
 }

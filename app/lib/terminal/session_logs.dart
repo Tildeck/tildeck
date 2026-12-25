@@ -7,6 +7,8 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'session_log.dart';
 
+bool logsEndWithVault = Platform.isAndroid;
+
 class SavedLog {
   const SavedLog({
     required this.file,
