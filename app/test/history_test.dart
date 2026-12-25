@@ -59,6 +59,34 @@ void main() {
     expect(entry.label, 'ops@web.example.com');
   });
 
+  testWidgets('a connection that was opened for files opens them again', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.runAsync(
+      () => vault.put(
+        ConnectionLogEntry(
+          id: 'l',
+          hostId: 'web',
+          label: 'ops@web.example.com',
+          startedAt: DateTime.utc(2026, 10, 1, 9),
+          files: true,
+        ),
+      ),
+    );
+    final opened = <String>[];
+    await tester.pumpWidget(
+      localized(
+        HistoryPage(
+          vault: vault,
+          onReconnect: (_) => opened.add('terminal'),
+          onFiles: (host) => opened.add('files of ${host.id}'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tapKey('history-0');
+    expect(opened, ['files of web']);
+  });
+
   testWidgets('a connection that was not saved is opened again or saved, and the history is cleared with a way back', (
     tester,
   ) async {

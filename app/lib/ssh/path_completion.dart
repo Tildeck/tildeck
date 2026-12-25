@@ -53,11 +53,24 @@ class PathCompletion {
     input: '${folder.path}\n',
   );
 
+  static Future<String?> folderOfShell(Future<String> Function(String command, String input) run) async {
+    try {
+      final lines = (await run(
+        "sh -c '${goToTheShell(whileItRuns: r'cd -P /proc/$1/cwd')}echo ${ServerLookup.mark}; pwd'",
+        '',
+      ).timeout(ServerLookup.patience)).split('\n');
+      final folder = lines.skipWhile((line) => line.trimRight() != ServerLookup.mark).elementAtOrNull(1) ?? '';
+      return folder.startsWith('/') && !ServerLookup.unsafe.hasMatch(folder) ? folder : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String _command(_From from) =>
       "sh -c 'IFS= read -r folder; ${switch (from) {
         _From.root => '',
         _From.home => _goHome,
-        _From.shell => goToTheShell,
+        _From.shell => goToTheShell(),
       }}$_list'";
 
   static const _list = 'echo ${ServerLookup.mark}; ls -1ApL "\$folder" 2>/dev/null | head -n 2000';

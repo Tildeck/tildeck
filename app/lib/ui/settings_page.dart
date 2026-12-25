@@ -113,6 +113,8 @@ class SettingsPageState extends State<SettingsPage> {
   late final _draft = SettingsDraft(widget.vault, widget.settings);
   late SettingsCategory _category = widget.initial;
 
+  bool get hasUnsavedChanges => _draft.dirty;
+
   bool get _mobileOptions => widget.mobileOptions ?? Platform.isAndroid;
 
   @override
@@ -212,53 +214,75 @@ class SettingsPageState extends State<SettingsPage> {
     builder: (context, _) => isDesktopLayout(context) ? _desktop(context) : _mobile(context),
   );
 
-  Widget _desktop(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    return Scaffold(
-      body: Row(
+  static const _roomForNames = 680.0;
+
+  Widget _desktop(BuildContext context) => Scaffold(
+    body: LayoutBuilder(
+      builder: (context, box) => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 240,
-            decoration: BoxDecoration(
-              border: BorderDirectional(end: BorderSide(color: c.line)),
-            ),
-            // The tiles paint their selection on this.
-            child: Material(
-              color: c.surface,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 8, 16),
-                    child: Text(
-                      t.settingsTitle,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  for (final category in SettingsCategory.values)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: ListTile(
-                        key: ValueKey('settings-${category.name}'),
-                        selected: category == _category,
-                        selectedColor: c.ink,
-                        selectedTileColor: c.brand.withValues(alpha: 0.14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: _leading(context, category, Icon(settingsIcon(category), size: 20)),
-                        title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
-                        onTap: () => _choose(category),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          _categories(context, named: box.maxWidth >= _roomForNames),
           Expanded(
             child: KeyedSubtree(key: ValueKey(_category), child: deskSectionTheme(context, _content(_category))),
           ),
         ],
+      ),
+    ),
+  );
+
+  Widget _categories(BuildContext context, {required bool named}) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+    final chosen = c.brand.withValues(alpha: 0.14);
+    return Container(
+      width: named ? 240 : 56,
+      decoration: BoxDecoration(
+        border: BorderDirectional(end: BorderSide(color: c.line)),
+      ),
+      child: Material(
+        color: c.surface,
+        child: ListView(
+          padding: named ? const EdgeInsets.fromLTRB(12, 24, 12, 12) : const EdgeInsets.fromLTRB(8, 16, 7, 12),
+          children: [
+            if (named)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 8, 16),
+                child: Text(
+                  t.settingsTitle,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+            for (final category in SettingsCategory.values)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: named
+                    ? ListTile(
+                        key: ValueKey('settings-${category.name}'),
+                        selected: category == _category,
+                        selectedColor: c.ink,
+                        selectedTileColor: chosen,
+                        shape: shape,
+                        leading: _leading(context, category, Icon(settingsIcon(category), size: 20)),
+                        title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        onTap: () => _choose(category),
+                      )
+                    : IconButton(
+                        key: ValueKey('settings-${category.name}'),
+                        tooltip: settingsTitle(t, category),
+                        isSelected: category == _category,
+                        style: IconButton.styleFrom(
+                          backgroundColor: category == _category ? chosen : null,
+                          foregroundColor: category == _category ? c.ink : c.muted,
+                          minimumSize: const Size(40, 40),
+                          shape: shape,
+                        ),
+                        icon: _leading(context, category, Icon(settingsIcon(category), size: 20)),
+                        onPressed: () => _choose(category),
+                      ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -313,10 +337,11 @@ class SettingsDraft extends ChangeNotifier {
 
   void _stored() {
     if (!dirty) return reset();
-    final sessionLogs = store.value.sessionLogs;
-    if (sessionLogs == _deviceBefore.sessionLogs) return;
-    _deviceBefore = _deviceBefore.copyWith(sessionLogs: sessionLogs);
-    setDevice(device.copyWith(sessionLogs: sessionLogs));
+    final latest = store.value;
+    if (latest == _deviceBefore) return;
+    final edited = device.editedOnto(latest, since: _deviceBefore);
+    _deviceBefore = latest;
+    setDevice(edited);
   }
 
   void setDevice(DeviceSettings value) {

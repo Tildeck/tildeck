@@ -6,11 +6,13 @@ import '../activity.dart';
 import '../files/files_platform.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/local_files.dart';
+import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
 import 'file_editor_page.dart' show EditorFindBar, isDesktop;
 import 'file_texts.dart';
 import 'item_card.dart' show EmptyPage;
+import 'log_notes.dart';
 import 'logs_page.dart' show deleteLogs, logExportItem;
 
 class LogViewPage extends StatefulWidget {
@@ -21,6 +23,7 @@ class LogViewPage extends StatefulWidget {
     required this.title,
     required this.address,
     this.find,
+    this.onDeleted,
     this.platform = const FilesPlatform(),
     this.files = const DeviceFiles(),
   });
@@ -30,6 +33,7 @@ class LogViewPage extends StatefulWidget {
   final String title;
   final String address;
   final String? find;
+  final VoidCallback? onDeleted;
   final FilesPlatform platform;
   final LocalFiles files;
 
@@ -40,6 +44,7 @@ class LogViewPage extends StatefulWidget {
 class _LogViewPageState extends State<LogViewPage> {
   CodeLineEditingController? _text;
   CodeFindController? _find;
+  late LogNote _note = widget.log.note;
   var _cut = false;
   var _gone = false;
 
@@ -115,38 +120,40 @@ class _LogViewPageState extends State<LogViewPage> {
   }
 
   Future<void> _delete() async {
-    if (await deleteLogs(context, widget.logs, [widget.log]) == 0 && mounted) Navigator.pop(context);
+    if (await deleteLogs(context, widget.logs, [widget.log]) != 0 || !mounted) return;
+    widget.onDeleted == null ? Navigator.pop(context) : widget.onDeleted!();
+  }
+
+  Future<void> _change(Future<LogNote?> Function() change) async {
+    final note = await change();
+    if (note != null && mounted) setState(() => _note = note);
   }
 
   Widget _reader(CodeLineEditingController text, CodeFindController find) {
     final c = context.colors;
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Listener(
-        onPointerDown: (_) => userActivity.ping(),
-        onPointerSignal: (_) => userActivity.ping(),
-        child: CodeEditor(
-          key: const ValueKey('logText'),
-          controller: text,
-          findController: find,
-          toolbarController: _toolbar,
-          readOnly: true,
-          showCursorWhenReadOnly: false,
-          autofocus: isDesktop(context) && widget.find == null,
-          wordWrap: true,
-          chunkAnalyzer: const NonCodeChunkAnalyzer(),
-          padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
-          style: CodeEditorStyle(
-            fontFamily: 'JetBrainsMono',
-            fontSize: 13,
-            fontHeight: 1.45,
-            textColor: c.ink,
-            backgroundColor: c.surface,
-            selectionColor: c.brand.withValues(alpha: 0.28),
-            highlightColor: c.brandBright.withValues(alpha: 0.35),
-          ),
-          findBuilder: (context, controller, _) => EditorFindBar(controller: controller),
+      child: CodeEditor(
+        key: const ValueKey('logText'),
+        controller: text,
+        findController: find,
+        toolbarController: _toolbar,
+        readOnly: true,
+        showCursorWhenReadOnly: false,
+        autofocus: isDesktop(context) && widget.find == null,
+        wordWrap: true,
+        chunkAnalyzer: const NonCodeChunkAnalyzer(),
+        padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+        style: CodeEditorStyle(
+          fontFamily: 'JetBrainsMono',
+          fontSize: 13,
+          fontHeight: 1.45,
+          textColor: c.ink,
+          backgroundColor: c.surface,
+          selectionColor: c.brand.withValues(alpha: 0.28),
+          highlightColor: c.brandBright.withValues(alpha: 0.35),
         ),
+        findBuilder: (context, controller, _) => EditorFindBar(controller: controller),
       ),
     );
   }
@@ -198,6 +205,12 @@ class _LogViewPageState extends State<LogViewPage> {
             tooltip: t.moreActions,
             onSelected: (action) => action(),
             itemBuilder: (_) => [
+              ...logNoteItems(
+                context,
+                _note,
+                onBookmark: () => _change(() => setLogBookmark(context, widget.log, on: !_note.bookmarked)),
+                onComment: () => _change(() => editLogComment(context, widget.log)),
+              ),
               logExportItem(context, widget.log, platform: widget.platform, files: widget.files),
               PopupMenuItem(
                 key: const ValueKey('deleteLog'),
@@ -218,6 +231,13 @@ class _LogViewPageState extends State<LogViewPage> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_note != noLogNote)
+                    Container(
+                      key: const ValueKey('logNote'),
+                      color: c.brand.withValues(alpha: 0.1),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: LogNoteText(note: _note),
+                    ),
                   if (_cut)
                     Container(
                       key: const ValueKey('logCut'),

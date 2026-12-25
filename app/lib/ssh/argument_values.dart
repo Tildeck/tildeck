@@ -82,7 +82,7 @@ class ArgumentValues {
       ),
       ValueKind.gitBranch || ValueKind.gitRef => _lookups[kind]!.lines(
         '$lineNumber',
-        "sh -c '${goToTheShell}echo ${ServerLookup.mark}; $_branches'",
+        "sh -c '${goToTheShell()}echo ${ServerLookup.mark}; $_branches'",
       ),
       ValueKind.unit => _lookups[kind]!.lines(null, "sh -c 'echo ${ServerLookup.mark}; ${_units('')}'"),
       ValueKind.userUnit => _lookups[kind]!.lines(

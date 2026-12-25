@@ -48,6 +48,8 @@ class DeviceSettings {
     this.textEditor,
     this.forwardsAtStart,
     this.toldBackgroundLimits = false,
+    this.sidebarCollapsed = false,
+    this.sidePanelWidth = usualSidePanelWidth,
     this.localShell,
     this.localShellProgram,
     this.localShellArguments = '',
@@ -87,6 +89,13 @@ class DeviceSettings {
   final Set<String>? forwardsAtStart;
   final bool toldBackgroundLimits;
 
+  final bool sidebarCollapsed;
+  final double sidePanelWidth;
+
+  static const usualSidePanelWidth = 340.0;
+  static const narrowestSidePanel = 280.0;
+  static const widestSidePanel = 720.0;
+
   final String? localShell;
   final String? localShellProgram;
   final String localShellArguments;
@@ -112,6 +121,8 @@ class DeviceSettings {
     String? Function()? textEditor,
     Set<String>? forwardsAtStart,
     bool? toldBackgroundLimits,
+    bool? sidebarCollapsed,
+    double? sidePanelWidth,
     String? Function()? localShell,
     String? Function()? localShellProgram,
     String? localShellArguments,
@@ -136,6 +147,8 @@ class DeviceSettings {
     textEditor: textEditor != null ? textEditor() : this.textEditor,
     forwardsAtStart: forwardsAtStart ?? this.forwardsAtStart,
     toldBackgroundLimits: toldBackgroundLimits ?? this.toldBackgroundLimits,
+    sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
+    sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
     localShell: localShell != null ? localShell() : this.localShell,
     localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
     localShellArguments: localShellArguments ?? this.localShellArguments,
@@ -172,13 +185,22 @@ class DeviceSettings {
     'text_editor': textEditor,
     'forwards_at_start': ?forwardsAtStart?.toList(),
     'told_background_limits': toldBackgroundLimits,
+    'sidebar_collapsed': sidebarCollapsed,
+    'side_panel_width': sidePanelWidth,
     'local_shell': localShell,
     'local_shell_program': localShellProgram,
     'local_shell_arguments': localShellArguments,
   };
 
-  /// Unknown or missing values fall back to the defaults: a file from a
-  /// newer version never stops the app.
+  DeviceSettings editedOnto(DeviceSettings latest, {required DeviceSettings since}) {
+    final mine = toJson(), before = since.toJson();
+    return fromJson({
+      ...latest.toJson(),
+      for (final key in {...mine.keys, ...before.keys})
+        if (jsonEncode(mine[key]) != jsonEncode(before[key])) key: mine[key],
+    });
+  }
+
   static DeviceSettings fromJson(Map<String, dynamic> json) {
     T? named<T extends Enum>(List<T> values, Object? name) => values.where((v) => v.name == name).firstOrNull;
     final code = json['locale'];
@@ -220,6 +242,11 @@ class DeviceSettings {
         _ => null,
       },
       toldBackgroundLimits: json['told_background_limits'] == true,
+      sidebarCollapsed: json['sidebar_collapsed'] == true,
+      sidePanelWidth: switch (json['side_panel_width']) {
+        final num width => width.toDouble().clamp(narrowestSidePanel, widestSidePanel),
+        _ => usualSidePanelWidth,
+      },
       localShell: json['local_shell'] is String ? json['local_shell'] as String : null,
       localShellProgram: json['local_shell_program'] is String ? json['local_shell_program'] as String : null,
       localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
@@ -249,6 +276,8 @@ class DeviceSettings {
       other.textEditor == textEditor &&
       setEquals(other.forwardsAtStart, forwardsAtStart) &&
       other.toldBackgroundLimits == toldBackgroundLimits &&
+      other.sidebarCollapsed == sidebarCollapsed &&
+      other.sidePanelWidth == sidePanelWidth &&
       other.localShell == localShell &&
       other.localShellProgram == localShellProgram &&
       other.localShellArguments == localShellArguments;
@@ -269,8 +298,7 @@ class DeviceSettings {
     downloadFolderName,
     Object.hashAllUnordered(openWith.keys),
     terminalEditor,
-    filesSplit,
-    filesOnePane,
+    Object.hash(filesSplit, filesOnePane, sidebarCollapsed, sidePanelWidth),
     localShell,
     localShellProgram,
     localShellArguments,

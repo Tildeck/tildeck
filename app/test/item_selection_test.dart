@@ -288,7 +288,10 @@ void main() {
           vault: vault,
           desktop: true,
           onConnect: (_) {},
-          onOpenSideBySide: (hosts) => beside.add([for (final host in hosts) host.id]),
+          onOpenSideBySide: (hosts) async {
+            beside.add([for (final host in hosts) host.id]);
+            return true;
+          },
         ),
       ),
     );

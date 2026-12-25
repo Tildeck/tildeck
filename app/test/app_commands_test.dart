@@ -3,6 +3,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/ssh/serial.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -112,6 +114,59 @@ void main() {
     expect(shell.shows('terminalSidePanel'), isFalse);
     await press(shell, [_ctrl], LogicalKeyboardKey.comma);
     expect(shell.shows('settings-general'), isTrue);
+  });
+
+  testWidgets('tabs and panes are arranged from the keyboard alone', (tester) async {
+    const moved = {
+      AppCommand.moveTabBack: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyB)],
+      AppCommand.moveTabForward: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyF)],
+      AppCommand.paneGrow: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyG)],
+      AppCommand.paneShrink: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyS)],
+    };
+    final shell = await Shell.start(
+      tester,
+      size: const Size(1600, 900),
+      device: const DeviceSettings(shortcuts: AppShortcuts(moved)),
+    );
+    Finder inTab(int tab, String name) => find.descendant(of: shell.key('tab-$tab'), matching: find.text(name));
+    Future<void> choose(String name) async {
+      await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyP);
+      await tester.enterText(shell.key('paletteQuery'), name);
+      await shell.settle();
+      expect(find.descendant(of: shell.key('paletteItem-0'), matching: find.text(name)), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shell.settle();
+    }
+
+    for (final host in ['alpha', 'beta', 'gamma']) {
+      await open(shell, host);
+    }
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyB);
+    expect(inTab(1, 'gamma'), findsOneWidget);
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyB);
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyB);
+    expect(inTab(0, 'gamma'), findsOneWidget, reason: 'the first tab stays first');
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyF);
+    expect([inTab(0, 'alpha'), inTab(1, 'gamma'), inTab(2, 'beta')], everyElement(findsOneWidget));
+
+    await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyD);
+    double width(int pane) => tester.getSize(shell.key('pane-$pane')).width;
+    final even = width(2);
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyG);
+    expect(width(2), greaterThan(even + 20));
+    await press(shell, [_ctrl, _alt], LogicalKeyboardKey.keyS);
+    expect(width(2), closeTo(even, 2));
+
+    await choose('Rename workspace');
+    await tester.enterText(shell.key('workspaceName'), 'Two');
+    await shell.tap('saveWorkspaceConfirm');
+    expect(inTab(1, 'Two'), findsOneWidget);
+    await choose('Move to its own tab');
+    expect(panes(shell), 0);
+    await choose('Close the other tabs');
+    if (shell.shows('confirmClose')) await shell.tap('confirmClose');
+    expect((shell.shows('tab-0'), shell.shows('tab-1')), (true, false));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the sidebar button finds commands with their keys, settings pages, and snippets', (tester) async {

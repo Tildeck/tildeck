@@ -2,12 +2,14 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/gestures.dart' show PointerPanZoomUpdateEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../activity.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric.dart';
+import '../platform/title_bar.dart';
 import '../settings/device_settings.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
@@ -79,6 +81,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     super.initState();
     widget.vault.addListener(_changed);
     HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     userActivity.addListener(_touch);
     WidgetsBinding.instance.addObserver(this);
     _askForBiometric();
@@ -118,6 +121,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.vault.removeListener(_changed);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     userActivity.removeListener(_touch);
     _idle?.cancel();
     super.dispose();
@@ -153,6 +157,16 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     return false;
   }
 
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent || event is PointerSignalEvent || event is PointerPanZoomUpdateEvent) _touch();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    setTitleBarDark(Theme.of(context).brightness == Brightness.dark).ignore();
+  }
+
   void _touch() {
     _idle?.cancel();
     if (widget.vault.status != VaultStatus.unlocked) return;
@@ -179,37 +193,33 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     final locked = status != VaultStatus.unlocked;
     if (!locked && !_firstSteps) _content ??= Builder(builder: widget.unlocked);
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _touch(),
-      child: Stack(
-        children: [
-          if (_content != null)
-            Visibility(
-              visible: !locked,
-              maintainState: true,
-              child: HeroMode(enabled: !locked, child: _content!),
-            ),
-          if (locked)
-            switch (status) {
-              VaultStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-              VaultStatus.missing => WelcomePage(
-                vault: widget.vault,
-                commonPasswords: widget.commonPasswords,
-                sync: widget.sync,
-              ),
-              VaultStatus.unreadable => UnreadableVaultPage(vault: widget.vault),
-              _ => UnlockPage(vault: widget.vault, sync: widget.sync, biometrics: widget.biometrics),
-            }
-          else if (_firstSteps)
-            FirstStepsPage(
+    return Stack(
+      children: [
+        if (_content != null)
+          Visibility(
+            visible: !locked,
+            maintainState: true,
+            child: HeroMode(enabled: !locked, child: _content!),
+          ),
+        if (locked)
+          switch (status) {
+            VaultStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
+            VaultStatus.missing => WelcomePage(
               vault: widget.vault,
-              biometrics: _biometricAvailable ? widget.biometrics : null,
-              offerHosts: _offerHosts,
-              onDone: () => setState(() => _firstSteps = false),
+              commonPasswords: widget.commonPasswords,
+              sync: widget.sync,
             ),
-        ],
-      ),
+            VaultStatus.unreadable => UnreadableVaultPage(vault: widget.vault),
+            _ => UnlockPage(vault: widget.vault, sync: widget.sync, biometrics: widget.biometrics),
+          }
+        else if (_firstSteps)
+          FirstStepsPage(
+            vault: widget.vault,
+            biometrics: _biometricAvailable ? widget.biometrics : null,
+            offerHosts: _offerHosts,
+            onDone: () => setState(() => _firstSteps = false),
+          ),
+      ],
     );
   }
 }

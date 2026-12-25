@@ -11,6 +11,7 @@ import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart' show roomForNavigationButtons;
+import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'logs_page.dart';
 import 'quick_connect.dart' show hostOfConnection;
@@ -18,10 +19,18 @@ import 'search_box.dart';
 import 'undo.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key, required this.vault, required this.onReconnect, this.logs, this.settings});
+  const HistoryPage({
+    super.key,
+    required this.vault,
+    required this.onReconnect,
+    this.onFiles,
+    this.logs,
+    this.settings,
+  });
 
   final Vault vault;
   final void Function(HostEntry host) onReconnect;
+  final void Function(HostEntry host)? onFiles;
   final SessionLogs? logs;
   final DeviceSettingsStore? settings;
 
@@ -73,11 +82,11 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _openLog(SavedLog log, LogOwners owners) async {
     final address = owners.addressOf(log);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            LogViewPage(logs: widget.logs!, log: log, title: owners.hostOf(log)?.name ?? address, address: address),
-      ),
+    final title = owners.hostOf(log)?.name ?? address;
+    await openLogPage(
+      context,
+      title: AppLocalizations.of(context).logOf(title),
+      page: (leave) => LogViewPage(logs: widget.logs!, log: log, title: title, address: address, onDeleted: leave),
     );
     await _readLogs();
   }
@@ -177,13 +186,18 @@ class _HistoryPageState extends State<HistoryPage> {
               final when = DateFormat.yMMMd(locale).add_Hm().format(entry.startedAt.toLocal());
               final details = [
                 when,
+                if (entry.files) t.filesTitle,
                 if (entry.endedAt != null) durationText(t, entry.endedAt!.difference(entry.startedAt)),
                 if (entry.device != null) entry.device!,
               ].join('  ·  ');
               return ListTile(
                 key: ValueKey('history-$i'),
                 leading: Icon(
-                  entry.failed ? Icons.error_outline_rounded : Icons.history_rounded,
+                  entry.failed
+                      ? Icons.error_outline_rounded
+                      : entry.files
+                      ? Icons.folder_open_rounded
+                      : Icons.history_rounded,
                   color: entry.failed ? c.danger : c.brand,
                 ),
                 title: Text(
@@ -225,7 +239,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     ? null
                     : () {
                         Navigator.maybePop(context);
-                        widget.onReconnect(host);
+                        (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(host);
                       },
               );
             },

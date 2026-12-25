@@ -29,18 +29,22 @@ void main() {
       hostIds: ['b', 'a'],
       tabNames: [null, 'logs'],
       splitTabs: [1, 0],
+      folders: ['/srv', null],
+      commands: [null, 'top'],
     );
     final back = VaultEntry.fromJson('w', w.type, w.dataJson()) as WorkspaceEntry;
     expect(back.name, 'Morning');
     expect(back.hostIds, ['b', 'a']);
     expect(back.tabNames, [null, 'logs']);
     expect(back.splitTabs, [1, 0]);
+    expect([back.folders, back.commands], [w.folders, w.commands]);
     final older =
         VaultEntry.fromJson('w', w.type, const {
               'name': 'Morning',
               'host_ids': ['b'],
             })
             as WorkspaceEntry;
+    expect([older.folders, older.commands], [isEmpty, isEmpty]);
     expect([older.tabNames, older.splitTabs, older.layout, older.focusMode], [isEmpty, isEmpty, isNull, isFalse]);
   });
 

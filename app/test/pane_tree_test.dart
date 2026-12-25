@@ -51,6 +51,21 @@ void main() {
     expect(const PaneLeaf('a').without('a'), isNull);
   });
 
+  test('an added pane shares the largest one, and a pane grows and shrinks between limits', () {
+    final three = const PaneLeaf('a').withAdded('b').withAdded('c');
+    expect(three.panes, ['a', 'c', 'b']);
+    expect(three.withAdded('d').panes.toSet(), {'a', 'b', 'c', 'd'});
+
+    final two = const PaneLeaf('a').withBeside('a', PaneSide.end, 'b') as PaneSplit<String>;
+    expect(two.grow('b', 0.1), isTrue);
+    expect(two.shares.last, closeTo(0.6, 1e-9));
+    for (var i = 0; i < 20; i++) {
+      two.grow('b', 0.1);
+    }
+    expect(two.shares.first, closeTo(0.1, 1e-9));
+    expect(two.grow('x', 0.1), isFalse);
+  });
+
   test('the neighbour of a pane is the one that shares most of that side, and never one further away', () {
     final panes = const PaneLeaf('a')
         .withBeside('a', PaneSide.end, 'b')

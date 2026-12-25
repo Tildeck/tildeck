@@ -275,11 +275,12 @@ class _KeyButtonState extends State<KeyButton> {
 }
 
 class TerminalKeypad extends StatefulWidget {
-  const TerminalKeypad({super.key, required this.modifiers, required this.onKey, this.arrowSlide});
+  const TerminalKeypad({super.key, required this.modifiers, required this.onKey, this.arrowSlide, this.fills = false});
 
   final StickyModifiers modifiers;
   final ValueChanged<BarKey> onKey;
   final ArrowSlide? arrowSlide;
+  final bool fills;
 
   @override
   State<TerminalKeypad> createState() => _TerminalKeypadState();
@@ -299,7 +300,6 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
       _KeypadPage.control => Keypad.control,
       _KeypadPage.symbols => Keypad.symbols,
     };
-    final columns = rows.first.length;
     Widget tab(_KeypadPage page, String label) => Expanded(
       child: InkWell(
         key: ValueKey('keypad-${page.name}'),
@@ -318,6 +318,7 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
         ),
       ),
     );
+    final grid = _grid(rows);
     return Material(
       key: const ValueKey('keypad'),
       color: c.surface,
@@ -331,38 +332,39 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
               tab(_KeypadPage.symbols, t.keyGroupSymbols),
             ],
           ),
-          SizedBox(
-            height: (MediaQuery.sizeOf(context).height * 0.42).clamp(96.0, 232.0),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: ListenableBuilder(
-                listenable: widget.modifiers,
-                builder: (context, _) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
-                  child: Column(
-                    children: [
-                      for (final row in rows)
-                        Row(
-                          children: [
-                            for (var i = 0; i < columns; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: i < row.length ? _key(BarKey.parse(row[i])!) : const SizedBox.shrink(),
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          widget.fills
+              ? Expanded(child: grid)
+              : SizedBox(height: (MediaQuery.sizeOf(context).height * 0.42).clamp(96.0, 232.0), child: grid),
         ],
       ),
     );
   }
+
+  Widget _grid(List<List<String>> rows) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: ListenableBuilder(
+      listenable: widget.modifiers,
+      builder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+        child: Column(
+          children: [
+            for (final row in rows)
+              Row(
+                children: [
+                  for (var i = 0; i < rows.first.length; i++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: i < row.length ? _key(BarKey.parse(row[i])!) : const SizedBox.shrink(),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _key(BarKey key) => KeyButton(
     value: key,

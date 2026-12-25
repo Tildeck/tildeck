@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/local/local_shell.dart' show LocalShellKind;
 import 'package:tildeck/ssh/shell_quote.dart';
 
 void main() {
@@ -63,6 +64,24 @@ void main() {
   test('PowerShell on a server runs nothing that stands in a name', () {
     expect(quoteForRemoteWindows('/C:/me/\$(reboot) \u201d;`a.txt'), '"C:\\me\\`\$(reboot) `\u201d;``a.txt"');
     expect(quoteForRemoteWindows('/C:/me/a.txt'), r'C:\me\a.txt');
+  });
+
+  test('going back to a folder cannot run what stands in its name', () async {
+    final folder = await Directory.systemTemp.createTemp("tildeck it's \$(reboot)");
+    addTearDown(() => folder.delete(recursive: true));
+    final ran = await Process.run('sh', ['-c', '${goToFolder(folder.path)}; pwd']);
+    expect((ran.stdout as String).trim(), folder.path);
+
+    expect(goToFolder('C:/my site'), r'cd "C:\my site"');
+    expect(goToFolder('C:/it', localShell: LocalShellKind.pwsh), r'cd -LiteralPath C:\it');
+    expect(goToFolder("C:/it's", localShell: LocalShellKind.windowsPowerShell), r"cd -LiteralPath 'C:\it''s'");
+    expect(goToFolder('D:/my site', localShell: LocalShellKind.cmd), r'cd /d "D:\my site"');
+    for (final folder in ['C:/a"&calc&"', 'C:/%PATH%']) {
+      expect((goToFolder(folder), goToFolder(folder, localShell: LocalShellKind.cmd)), (null, null), reason: folder);
+    }
+    for (final folder in ['-', '', 'srv', '/srv\nreboot']) {
+      expect(goToFolder(folder), isNull, reason: folder);
+    }
   });
 
   test('Windows and WSL paths', () {

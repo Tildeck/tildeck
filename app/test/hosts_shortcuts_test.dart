@@ -114,7 +114,10 @@ void main() {
             desktop: true,
             onConnect: (_) => fail('marking does not connect'),
             onConnectAll: (_) {},
-            onOpenSideBySide: (hosts) => sideBySide.add([for (final host in hosts) host.host]),
+            onOpenSideBySide: (hosts) async {
+              sideBySide.add([for (final host in hosts) host.host]);
+              return true;
+            },
           ),
         ),
       ),

@@ -28,6 +28,7 @@ import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart' show serialSupported;
 import '../ssh/shared_connection.dart';
+import '../ssh/shell_quote.dart' show goToFolder;
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/pane_tree.dart';
@@ -63,6 +64,7 @@ import 'keep_size.dart';
 import 'known_hosts_page.dart';
 import 'local_shells.dart' show localShellName;
 import 'login_prompt_dialog.dart';
+import 'log_tabs.dart';
 import 'logs_page.dart';
 import 'pane_frame.dart';
 import 'pane_grid.dart';
@@ -87,6 +89,9 @@ import 'transfers_view.dart';
 import 'update_dialog.dart';
 import 'vault_sections.dart';
 import 'workspace_chip.dart' show renameWorkspace;
+
+typedef _Place = ({String? folder, String? command});
+typedef _SavedTab = ({String id, String? name, _Place place});
 
 class SessionsPage extends StatefulWidget {
   const SessionsPage({
@@ -123,9 +128,11 @@ class SessionsPage extends StatefulWidget {
 enum _TabAction {
   rename,
   duplicate,
+  addHost,
   reconnect,
   files,
   terminal,
+  logs,
   find,
   clear,
   appearance,
@@ -142,7 +149,9 @@ enum _TabAction {
 }
 
 class _SessionsPageState extends State<SessionsPage> {
-  static const _labelledActionsMinWidth = 1180.0;
+  static const _labelledActionsMinWidth = 948.0;
+  static const _everyActionMinWidth = 800.0;
+  static const _narrowestTerminal = 400.0;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   final _strip = <StripTab>[];
@@ -154,6 +163,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Set<TerminalTab> _broadcast = const {};
   TerminalTab? _dragOver;
   SidePanelView? _side;
+  double? _draggedSideWidth;
 
   final _forwards = ForwardManager();
   final _questions = OneAtATime();
@@ -248,11 +258,40 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<bool> _give(Shared shared) async {
-    final tab = await askShareTarget(context, shared, _terminals);
-    if (tab == null || !mounted || !_tabs.contains(tab)) return false;
-    _leavePages();
-    _select(tab);
-    return _attachments.give(tab.session, shared);
+    final chosen = await askShareTarget(context, shared, tabs: _terminals, hosts: _recentHostsFirst);
+    if (chosen == null || !mounted || !widget.vault.isUnlocked) return false;
+    switch (chosen) {
+      case OpenTerminal(:final tab):
+        if (!_tabs.contains(tab)) return false;
+        _leavePages();
+        _select(tab);
+        return _attachments.give(tab.session, shared);
+      case HostToConnect(:final host):
+        final target = await _targetOf(host);
+        if (target == null || !mounted || !widget.vault.isUnlocked) return false;
+        _leavePages();
+        _giveOnceConnected(_open(target), shared).ignore();
+        return true;
+    }
+  }
+
+  Future<void> _giveOnceConnected(TerminalTab tab, Shared shared) async {
+    final session = tab.session;
+    final ready = Completer<void>();
+    void look() {
+      if (session.state == SessionState.connected && session.answered && !ready.isCompleted) ready.complete();
+    }
+
+    session.addListener(look);
+    look();
+    await ready.future;
+    session.removeListener(look);
+    bool given;
+    do {
+      await widget.vault.whenUnlocked();
+      if (!mounted || !_tabs.contains(tab) || session.state != SessionState.connected) return;
+      given = await _attachments.give(session, shared);
+    } while (!given && !widget.vault.isUnlocked);
   }
 
   Future<void> _fillFromLink() async {
@@ -267,6 +306,7 @@ class _SessionsPageState extends State<SessionsPage> {
       asDialog: isDesktopLayout(context),
       address: address,
       onConnect: _open,
+      onFiles: _openTargetFiles,
     );
     if (mounted && !widget.vault.isUnlocked) widget.openedLink.value ??= address;
   }
@@ -450,6 +490,10 @@ class _SessionsPageState extends State<SessionsPage> {
     return panes.length < PaneNode.most || panes.contains(dragged);
   }
 
+  static bool _isIn(StripTab place, StripTab tab) => tab is SessionTab && _sessionsIn(place).contains(tab);
+
+  PaneSide _roomierSide(TerminalTab tab) => _workspaceOf(tab)?.root.roomierSide(tab) ?? PaneSide.end;
+
   void _dropBeside(TerminalTab target, PaneSide side, TerminalTab dragged) {
     if (!_acceptsBeside(target, dragged)) return;
     setState(() {
@@ -469,6 +513,17 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = WorkspaceTab(root, active: panes.first);
     _strip.add(workspace);
     return workspace;
+  }
+
+  void _addTo(WorkspaceTab workspace, List<TerminalTab> tabs) {
+    final added = tabs.take(PaneNode.most - workspace.panes.length).toList();
+    if (added.isEmpty) return;
+    added.forEach(_lift);
+    workspace
+      ..root = added.fold(workspace.root, (root, tab) => root.withAdded(tab))
+      ..active = added.first
+      ..focusMode = false;
+    _current = added.first;
   }
 
   void _toggleLayout(TerminalTab tab) => setState(() {
@@ -728,6 +783,22 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
+  bool get _sidebarCollapsed => !sidebarFits(context) || widget.settings.value.sidebarCollapsed;
+
+  void _toggleSidebar() => sidebarFits(context)
+      ? widget.settings
+            .update(widget.settings.value.copyWith(sidebarCollapsed: !widget.settings.value.sidebarCollapsed))
+            .ignore()
+      : showSidebarOver(context, (over) => _sidebar(over, collapsed: false, first: () => Navigator.pop(over)));
+
+  double get _contentWidth {
+    final media = MediaQuery.of(context);
+    final sidebar = _sidebarCollapsed ? DesktopSidebar.railWidth : DesktopSidebar.width;
+    return media.size.width - media.padding.horizontal - sidebar;
+  }
+
+  bool get _sidePanelFits => _contentWidth - DeviceSettings.narrowestSidePanel >= _narrowestTerminal;
+
   void _showSide(SidePanelView view) => setState(() => _side = _side == view ? null : view);
 
   bool _onKey(KeyEvent event) {
@@ -762,17 +833,20 @@ class _SessionsPageState extends State<SessionsPage> {
       AppCommand.serialConnection => serialSupported ? _openSerial : null,
       AppCommand.settings => () => _showSection(DeskSection.settings),
       AppCommand.keyboardShortcuts => () => _showSettings(SettingsCategory.shortcuts),
+      AppCommand.toggleSidebar => desktop ? _toggleSidebar : null,
       AppCommand.lock => widget.vault.lock,
       AppCommand.nextTab => _tabs.isEmpty ? null : () => _cycle(1),
       AppCommand.previousTab => _tabs.isEmpty ? null : () => _cycle(-1),
+      AppCommand.moveTabBack => _moving(-1),
+      AppCommand.moveTabForward => _moving(1),
       AppCommand.goToTab => null,
       AppCommand.closeTab => current == null ? null : () => _close([current]),
       AppCommand.duplicateTab => terminal == null || !_canDuplicate(terminal) ? null : () => _duplicate(terminal),
       AppCommand.renameTab => terminal == null ? null : () => _rename(terminal),
-      AppCommand.reconnect => current == null ? null : () => _reconnect(current),
+      AppCommand.reconnect => current == null || current is LogTab ? null : () => _reconnect(current),
       AppCommand.files =>
         session == null || !session.isSsh || session.state != SessionState.connected
-            ? null
+            ? _pickFiles
             : () => _openFilesOf(session),
       AppCommand.splitBeside => _splitting(terminal, PaneSide.end),
       AppCommand.splitBelow => _splitting(terminal, PaneSide.below),
@@ -781,6 +855,8 @@ class _SessionsPageState extends State<SessionsPage> {
       AppCommand.paneAbove => _movingIn(workspace, PaneSide.above),
       AppCommand.paneBelow => _movingIn(workspace, PaneSide.below),
       AppCommand.paneLarge => workspace == null ? null : () => _toggleLayout(workspace.active),
+      AppCommand.paneGrow => _resizing(workspace, 1),
+      AppCommand.paneShrink => _resizing(workspace, -1),
       AppCommand.broadcast => switch (workspace) {
         final workspace? => () => _toggleBroadcast(workspace),
         null when _broadcast.isNotEmpty => () => setState(() => _typeTogether(const {})),
@@ -824,6 +900,20 @@ class _SessionsPageState extends State<SessionsPage> {
       if (next != null) _select(next);
     };
   }
+
+  VoidCallback? _moving(int step) {
+    final place = _placeOf(_current);
+    if (place == null || !isDesktopLayout(context)) return null;
+    final beside = _strip.indexOf(place) + step;
+    if (beside < 0 || beside >= _strip.length) return null;
+    return () => _move(place, _strip[beside], after: step > 0);
+  }
+
+  static const _resizeStep = 0.05;
+
+  VoidCallback? _resizing(WorkspaceTab? workspace, int direction) => workspace == null || workspace.focusMode
+      ? null
+      : () => setState(() => workspace.root.grow(workspace.active, direction * _resizeStep));
 
   TerminalTab? _listed(WorkspaceTab workspace, PaneSide side) {
     if (side.axis == Axis.horizontal) return null;
@@ -1026,8 +1116,32 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  void _openLogsOf(HostEntry host) =>
-      openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
+  Widget _logsOf(HostEntry? host) =>
+      LogsPage(logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
+
+  void _openLogsOf(HostEntry host) => isDesktopLayout(context)
+      ? _openLogTab(AppLocalizations.of(context).logOf(host.name), (_) => _logsOf(host))
+      : openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
+
+  Future<void> _openLogTab(String title, LogPageBuilder page) {
+    final tab = LogTab(title, page);
+    _add(tab);
+    return tab.closed;
+  }
+
+  void _showLogs(TerminalTab tab) {
+    if (isDesktopLayout(context)) {
+      _select(tab);
+      return setState(() => _side = SidePanelView.logs);
+    }
+    openLogs(
+      context,
+      logs: widget.logs,
+      vault: widget.vault,
+      settings: widget.settings,
+      host: widget.vault.entry<HostEntry>(tab.session.target.hostId),
+    );
+  }
 
   String _markText(SessionMark mark) {
     if (!mounted) return '';
@@ -1060,6 +1174,8 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _reconnect(SessionTab tab) async {
     switch (tab) {
+      case LogTab():
+        return;
       case FilesTab():
         tab.reconnect();
       case TerminalTab():
@@ -1221,7 +1337,34 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _openHostFiles(HostEntry host) {
     final side = _places.filesOf(host);
-    _add(FilesTab(side.browser, address: side.title, hostName: host.name, terminalTarget: () => _targetOf(host)));
+    final saved = widget.vault.entry<HostEntry>(host.id) != null;
+    _addFiles(
+      FilesTab(
+        side.browser,
+        address: side.title,
+        hostName: saved ? host.name : null,
+        terminalTarget: () => _targetOf(host),
+      ),
+      hostId: saved ? host.id : null,
+    );
+  }
+
+  void _openTargetFiles(ConnectionTarget target) {
+    Future<ConnectionTarget?> same() async => target;
+    _addFiles(
+      FilesTab(
+        filesOver(_keptOnItsServer(({required asks}) => same()), autoReconnect: _reconnectsFiles)
+          ..terminalTarget = same,
+        address: target.label,
+        terminalTarget: same,
+      ),
+      hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
+    );
+  }
+
+  void _addFiles(FilesTab tab, {required String? hostId}) {
+    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: tab.address, hostId: hostId);
+    _add(tab);
   }
 
   Future<void> _openTerminalOf(FilesTab files) async {
@@ -1295,11 +1438,106 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  Future<bool> _openSideBySide(List<HostEntry> hosts) async {
+    WorkspaceTab? into;
+    if (isDesktopLayout(context) && _workspaces.isNotEmpty) {
+      final chosen = await askWhichWorkspace(context, _workspaces.toList());
+      if (chosen == null || !mounted || !widget.vault.isUnlocked) return false;
+      into = chosen.workspace;
+    }
+    _openTogether(hosts, _targetOf, into: into).ignore();
+    return true;
+  }
+
+  Future<void> _addHostBeside(TerminalTab tab) async {
+    final t = AppLocalizations.of(context);
+    Future<void> beside(FutureOr<ConnectionTarget?> target) async {
+      final opening = await target;
+      if (opening == null || !mounted || !widget.vault.isUnlocked) return;
+      final added = _open(opening, after: _tabs.contains(tab) ? tab : null);
+      if (_tabs.contains(tab)) _dropBeside(tab, _roomierSide(tab), added);
+    }
+
+    await _pickServer(
+      hint: t.addHostBeside,
+      onHost: (host) => beside(_targetOf(host)),
+      others: [
+        for (final shell in _shells)
+          PaletteItem(
+            icon: Icons.terminal_rounded,
+            title: localShellName(t, shell),
+            kind: t.localTerminal,
+            run: () => beside(ConnectionTarget.local(shell, localShellName(t, shell))),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _pickFiles() {
+    final t = AppLocalizations.of(context);
+    return _pickServer(
+      hint: t.openFilesOf,
+      sshOnly: true,
+      onHost: _openHostFiles,
+      open: [
+        for (final TerminalTab(:session, :title, :titleIsAddress) in _terminals)
+          if (session.isSsh && session.state == SessionState.connected)
+            PaletteItem(
+              icon: Icons.folder_open_rounded,
+              title: titleIsAddress ? ltr(title) : title,
+              kind: t.paletteOpenTab,
+              target: PaletteTarget.server,
+              run: () => _openFilesOf(session),
+            ),
+      ],
+    );
+  }
+
+  Future<void> _pickServer({
+    required String hint,
+    required void Function(HostEntry host) onHost,
+    List<PaletteItem> open = const [],
+    List<PaletteItem> others = const [],
+    bool sshOnly = false,
+  }) {
+    final t = AppLocalizations.of(context);
+    return showCommandPalette(
+      context,
+      [
+        ...open,
+        for (final host in _recentHostsFirst)
+          if (host.isSsh || !sshOnly)
+            PaletteItem(
+              icon: sshOnly ? Icons.folder_outlined : Icons.dns_outlined,
+              title: host.name,
+              detail: ltr(host.label),
+              kind: t.paletteConnect,
+              target: PaletteTarget.server,
+              run: () => onHost(host),
+            ),
+        ...others,
+      ],
+      hint: hint,
+      quick: (query) => sshOnly && (QuickTarget.parse(query)?.telnet ?? true)
+          ? null
+          : quickConnectItem(t, widget.vault, query, (target) => onHost(quickHost(widget.vault, target))),
+    );
+  }
+
+  List<HostEntry> get _recentHostsFirst {
+    final used = {for (final entry in widget.vault.history) ?entry.hostId};
+    return [
+      for (final id in used) ?widget.vault.entry<HostEntry>(id),
+      ...widget.vault.hosts.where((host) => !used.contains(host.id)),
+    ];
+  }
+
   Future<void> _openTogether(
     List<HostEntry> hosts,
     Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
     String? runOnce,
     bool sideBySide = true,
+    WorkspaceTab? into,
   }) async {
     final disconnects = _disconnects;
     final opened = <TerminalTab>[];
@@ -1310,7 +1548,8 @@ class _SessionsPageState extends State<SessionsPage> {
       if (target != null) opened.add(_open(target, runOnce: runOnce));
     }
     final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
-    if (sideBySide && panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
+    if (!sideBySide || panes.isEmpty || !isDesktopLayout(context)) return;
+    setState(() => into != null && _strip.contains(into) ? _addTo(into, panes) : _group(PaneNode.grid(panes)));
   }
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
@@ -1327,14 +1566,31 @@ class _SessionsPageState extends State<SessionsPage> {
       ? _shells.where((shell) => WorkspaceEntry.idOfLocalShell(shell.id) == savedId).firstOrNull
       : null;
 
-  List<(String, String?)> _shellsElsewhere(WorkspaceTab workspace) {
+  Future<Map<TerminalTab, _Place>> _placesOf(Iterable<TerminalTab> tabs) async {
+    final savable = tabs.where((tab) => _savableId(tab) != null && _hasShell(tab.session.target)).toList();
+    return Map.fromIterables(savable, await Future.wait(savable.map(_placeNow)));
+  }
+
+  static bool _hasShell(ConnectionTarget target) =>
+      target.protocol == ConnectionProtocol.ssh || target.localShell != null;
+
+  Future<_Place> _placeNow(TerminalTab tab) async {
+    final command = _commands.isOn ? tab.session.runningCommand : null;
+    return (folder: await tab.session.findFolder(), command: command);
+  }
+
+  List<_SavedTab> _shellsElsewhere(WorkspaceTab workspace) {
     final saved = _savedOf(workspace);
     if (saved == null) return const [];
     final open = {for (final tab in workspace.panes) _savableId(tab)};
     return [
       for (final (i, id) in saved.hostIds.indexed)
         if (WorkspaceEntry.localShellOf(id) != null && _shellSavedAs(id) == null && !open.contains(id))
-          (id, saved.tabNames.elementAtOrNull(i)),
+          (
+            id: id,
+            name: saved.tabNames.elementAtOrNull(i),
+            place: (folder: saved.folders.elementAtOrNull(i), command: saved.commands.elementAtOrNull(i)),
+          ),
     ];
   }
 
@@ -1343,20 +1599,28 @@ class _SessionsPageState extends State<SessionsPage> {
     String id = '',
     String name = '',
     bool focusMode = false,
-    List<(String, String?)> elsewhere = const [],
+    List<_SavedTab> elsewhere = const [],
+    Map<TerminalTab, _Place> places = const {},
   }) {
     final kept = root.mapped((tab) => _savableId(tab) == null ? null : tab);
     if (kept == null) return null;
     final tabs = kept.panes;
-    final count = tabs.length + elsewhere.length;
+    final saved = <_SavedTab>[
+      for (final tab in tabs)
+        (id: _savableId(tab)!, name: tab.session.title, place: places[tab] ?? (folder: null, command: null)),
+      ...elsewhere,
+    ];
+    final count = saved.length;
     final layout = [
       for (var i = tabs.length; i < min(count, PaneNode.most); i++) i,
     ].fold(kept.mapped(tabs.indexOf)!, (layout, i) => layout.withBeside(i - 1, PaneSide.end, i));
     return WorkspaceEntry(
       id: id,
       name: name,
-      hostIds: [for (final tab in tabs) _savableId(tab)!, for (final (id, _) in elsewhere) id],
-      tabNames: [for (final tab in tabs) tab.session.title, for (final (_, name) in elsewhere) name],
+      hostIds: [for (final tab in saved) tab.id],
+      tabNames: [for (final tab in saved) tab.name],
+      folders: [for (final tab in saved) tab.place.folder],
+      commands: [for (final tab in saved) tab.place.command],
       splitTabs: focusMode ? const [] : [for (var i = 0; i < count; i++) i],
       layout: tabs.length <= PaneNode.most ? layout : null,
       focusMode: focusMode,
@@ -1389,22 +1653,26 @@ class _SessionsPageState extends State<SessionsPage> {
           current: _savedOf(workspace) == null ? workspace.name ?? '' : '',
         );
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
+    final (root, focusMode, contents) = (workspace.root, workspace.focusMode, _contentsOf(workspace));
     final elsewhere = _shellsElsewhere(workspace);
+    final places = await _placesOf(root.panes);
+    if (!mounted || !widget.vault.isUnlocked) return;
     final entry = _entryOf(
-      workspace.root,
+      root,
       id: saved?.id ?? widget.vault.newId(),
       name: name,
-      focusMode: workspace.focusMode,
+      focusMode: focusMode,
       elsewhere: elsewhere,
+      places: places,
     );
     if (entry == null) return;
     setState(() {
       workspace
         ..savedId = entry.id
-        ..savedAs = _contentsOf(workspace)
+        ..savedAs = contents
         ..name = name;
     });
-    final written = await _put(entry, of: workspace.panes.length + elsewhere.length);
+    final written = await _put(entry, of: root.panes.length + elsewhere.length);
     if (!written && mounted) setState(() => workspace.savedAs = null);
   }
 
@@ -1413,7 +1681,9 @@ class _SessionsPageState extends State<SessionsPage> {
     if (name == null || !mounted || !widget.vault.isUnlocked) return;
     final tabs = _terminals.toList();
     if (tabs.isEmpty) return;
-    final entry = _entryOf(PaneNode.grid(tabs), id: widget.vault.newId(), name: name, focusMode: true);
+    final places = await _placesOf(tabs);
+    if (!mounted || !widget.vault.isUnlocked) return;
+    final entry = _entryOf(PaneNode.grid(tabs), id: widget.vault.newId(), name: name, focusMode: true, places: places);
     if (entry != null) await _put(entry, of: tabs.length);
   }
 
@@ -1448,7 +1718,11 @@ class _SessionsPageState extends State<SessionsPage> {
       final target = local ?? await _targetOf(host!);
       if (!mounted) return;
       if (target == null) continue;
-      opened[i] = _open(target)..session.rename(saved.tabNames.elementAtOrNull(i));
+      opened[i] = _openWhereItWas(
+        target,
+        folder: saved.folders.elementAtOrNull(i),
+        command: saved.commands.elementAtOrNull(i),
+      )..session.rename(saved.tabNames.elementAtOrNull(i));
     }
     if (missing > 0) _say(AppLocalizations.of(context).workspaceMissing(missing));
     opened.removeWhere((_, tab) => !_tabs.contains(tab));
@@ -1468,6 +1742,17 @@ class _SessionsPageState extends State<SessionsPage> {
     });
   }
 
+  TerminalTab _openWhereItWas(ConnectionTarget target, {String? folder, String? command}) {
+    if (!_hasShell(target)) return _open(target);
+    final startup = target.startupCommand?.trim() ?? '';
+    final goBack = folder == null ? null : goToFolder(folder, localShell: target.localShell?.kind);
+    final tab = _open(target, runOnce: goBack == null ? null : [goBack, if (startup.isNotEmpty) startup].join('\n'));
+    if (startup.isEmpty && command != null && !_controls.hasMatch(command)) tab.session.typeOnce = command;
+    return tab;
+  }
+
+  static final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+
   ConnectionTarget? _localTarget(String savedId) {
     final shell = _shellSavedAs(savedId);
     return shell == null ? null : ConnectionTarget.local(shell, localShellName(AppLocalizations.of(context), shell));
@@ -1475,7 +1760,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _rename(StripTab tab) async {
     switch (tab) {
-      case FilesTab():
+      case FilesTab() || LogTab():
         return;
       case TerminalTab(:final session):
         final name = await askTabName(context, session.title ?? '');
@@ -1499,7 +1784,11 @@ class _SessionsPageState extends State<SessionsPage> {
       for (final tab in _latestFirst)
         if (tab != _current)
           PaletteItem(
-            icon: tab is FilesTab ? Icons.folder_outlined : Icons.terminal_rounded,
+            icon: switch (tab) {
+              FilesTab() => Icons.folder_outlined,
+              LogTab() => Icons.article_outlined,
+              TerminalTab() => Icons.terminal_rounded,
+            },
             title: tab.titleIsAddress ? ltr(tab.title) : tab.title,
             detail: switch ((_workspaceOf(tab)?.name, tab.program)) {
               (null, null) => null,
@@ -1556,6 +1845,18 @@ class _SessionsPageState extends State<SessionsPage> {
               keys: _keysOf(command),
               run: run,
             ),
+      for (final (tab, action) in _onlyInMenus)
+        if (_describe(t, action, tab) case (_, final icon, final label))
+          PaletteItem(icon: icon, title: label, kind: t.paletteAction, run: () => _act(action, tab)),
+      for (final host in widget.vault.hosts)
+        if (host.isSsh)
+          PaletteItem(
+            icon: Icons.folder_outlined,
+            title: t.filesOfHost(host.name),
+            detail: ltr(host.label),
+            kind: t.openFiles,
+            run: () => _openHostFiles(host),
+          ),
       if (connected != null)
         for (final snippet in _snippets)
           PaletteItem(
@@ -1601,16 +1902,44 @@ class _SessionsPageState extends State<SessionsPage> {
     ], quick: _quickItem);
   }
 
+  List<(StripTab, _TabAction)> get _onlyInMenus {
+    final current = _current;
+    if (current == null) return const [];
+    final workspace = _shownWorkspace;
+    const hasCommand = {
+      _TabAction.duplicate,
+      _TabAction.reconnect,
+      _TabAction.files,
+      _TabAction.layout,
+      _TabAction.close,
+      _TabAction.saveChanges,
+      _TabAction.saveTabs,
+    };
+    const ofTheTerminal = {_TabAction.addHost};
+    return [
+      for (final action in _tabActions(current))
+        if (!hasCommand.contains(action) && action != _TabAction.rename) (current, action),
+      if (workspace != null)
+        for (final action in _tabActions(workspace))
+          if (!hasCommand.contains(action) && !ofTheTerminal.contains(action)) (workspace, action),
+    ];
+  }
+
   List<_TabAction> _tabActions(StripTab tab) {
     final workspace = tab is SessionTab ? _workspaceOf(tab) : tab as WorkspaceTab;
     final isPane = tab is TerminalTab && workspace != null && isDesktopLayout(context);
     final others = isDesktopLayout(context) ? _strip.length : _tabs.length;
     return [
-      if (tab is! FilesTab) _TabAction.rename,
+      if (tab is TerminalTab || tab is WorkspaceTab) _TabAction.rename,
       if (tab is TerminalTab && _canDuplicate(tab)) _TabAction.duplicate,
-      if (tab is SessionTab) _TabAction.reconnect,
+      if ((tab is TerminalTab || tab is WorkspaceTab) &&
+          isDesktopLayout(context) &&
+          (workspace?.panes.length ?? 1) < PaneNode.most)
+        _TabAction.addHost,
+      if (tab is TerminalTab || tab is FilesTab) _TabAction.reconnect,
       if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
       if (tab is FilesTab) _TabAction.terminal,
+      if (tab is TerminalTab) _TabAction.logs,
       if (isPane || tab is WorkspaceTab) _TabAction.layout,
       if (isPane) _TabAction.takeOut,
       _TabAction.close,
@@ -1624,9 +1953,11 @@ class _SessionsPageState extends State<SessionsPage> {
   (String, IconData, String) _describe(AppLocalizations t, _TabAction action, StripTab tab) => switch (action) {
     _TabAction.rename => ('tabRename', Icons.edit_outlined, tab is WorkspaceTab ? t.renameWorkspace : t.renameTab),
     _TabAction.duplicate => ('tabDuplicate', Icons.control_point_duplicate_rounded, t.duplicateAction),
+    _TabAction.addHost => ('tabAddHost', Icons.add_to_queue_rounded, t.addHostBeside),
     _TabAction.reconnect => ('tabReconnect', Icons.refresh_rounded, t.reconnect),
     _TabAction.files => ('tabFiles', Icons.folder_open_rounded, t.openFiles),
     _TabAction.terminal => ('tabTerminal', Icons.terminal_rounded, t.openTerminal),
+    _TabAction.logs => ('tabLogs', Icons.article_outlined, t.logsTitle),
     _TabAction.find => ('sessionFind', Icons.search_rounded, t.searchTerminal),
     _TabAction.clear => ('sessionClear', Icons.cleaning_services_outlined, t.clearTerminal),
     _TabAction.appearance => ('sessionAppearance', Icons.palette_outlined, t.terminalSettingsTitle),
@@ -1689,12 +2020,16 @@ class _SessionsPageState extends State<SessionsPage> {
         await _rename(tab);
       case _TabAction.duplicate:
         await _duplicate(tab as TerminalTab);
+      case _TabAction.addHost:
+        await _addHostBeside(_shownIn(tab) as TerminalTab);
       case _TabAction.reconnect:
         await _reconnect(tab as SessionTab);
       case _TabAction.files:
         _openFilesOf((tab as TerminalTab).session);
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
+      case _TabAction.logs:
+        _showLogs(tab as TerminalTab);
       case _TabAction.find:
         (tab as TerminalTab).session.panel?.run(AppCommand.find);
       case _TabAction.clear:
@@ -1815,9 +2150,10 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _panel(SessionTab tab) => KeyedSubtree(
     key: tab.panelKey,
     child: KeepSize(
-      shown: tab is FilesTab || _visible.contains(tab),
+      shown: tab is! TerminalTab || _visible.contains(tab),
       child: switch (tab) {
         FilesTab() => _filesPanel(tab),
+        LogTab() => _logPanel(tab),
         TerminalTab() => DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
@@ -1830,6 +2166,9 @@ class _SessionsPageState extends State<SessionsPage> {
       },
     ),
   );
+
+  Widget _logPanel(LogTab tab) =>
+      deskSectionTheme(context, LogPages(navigator: tab.navigator, first: tab.page(() => _close([tab]))));
 
   Widget _filesPanel(FilesTab tab) => Theme(
     data: Theme.of(
@@ -1881,6 +2220,7 @@ class _SessionsPageState extends State<SessionsPage> {
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
         onAppearance: () => _showAppearance(session),
+        onKeypad: isDesktopLayout(context) && _sidePanelFits ? () => _showSide(SidePanelView.keypad) : null,
         onAttach: session.isSsh ? () => _attachments.choose(session) : null,
         onPasteFiles: clipboardFilesSupported ? () => _attachments.paste(session) : null,
       ),
@@ -1995,7 +2335,17 @@ class _SessionsPageState extends State<SessionsPage> {
             onRename: _rename,
             onMenu: _tabMenu,
             onMove: _move,
+            canGroup: (dragged, onto) =>
+                _shownIn(onto) is TerminalTab &&
+                _acceptsBeside(_shownIn(onto) as TerminalTab, dragged) &&
+                !_isIn(onto, dragged),
+            onGroup: (dragged, onto) {
+              final beside = _shownIn(onto) as TerminalTab;
+              _dropBeside(beside, _roomierSide(beside), dragged);
+            },
             onNew: _newConnection,
+            onAll: _openSwitcher,
+            takesFiles: _dropSupported && _onTop,
           ),
         ),
         if (current is TerminalTab)
@@ -2012,7 +2362,8 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = _workspaceOf(tab);
     final typing = _broadcast.contains(tab);
     if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
-    final labelled = MediaQuery.sizeOf(context).width >= _labelledActionsMinWidth;
+    final labelled = _contentWidth >= _labelledActionsMinWidth;
+    final crowded = _contentWidth < _everyActionMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
       child: labelled
@@ -2053,17 +2404,24 @@ class _SessionsPageState extends State<SessionsPage> {
               selectedIcon: const Icon(Icons.vertical_split),
               onPressed: () => _toggleLayout(tab),
             ),
+          if (!crowded && workspace != null && workspace.panes.length < PaneNode.most)
+            IconButton(
+              key: const ValueKey('addHostBeside'),
+              tooltip: t.addHostBeside,
+              icon: const Icon(Icons.add_to_queue_rounded),
+              onPressed: () => _addHostBeside(tab),
+            ),
           if (workspace != null || typing)
             IconButton(
               key: const ValueKey('broadcast'),
-              tooltip: t.broadcastInput,
+              tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
               isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
               icon: const Icon(Icons.cell_tower_outlined),
               selectedIcon: Icon(Icons.cell_tower, color: c.danger),
               onPressed: () =>
                   workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
             ),
-          if (typing)
+          if (typing && !crowded)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
               child: Text(
@@ -2071,7 +2429,7 @@ class _SessionsPageState extends State<SessionsPage> {
                 style: TextStyle(color: c.danger, fontWeight: FontWeight.w700, fontSize: 13),
               ),
             ),
-          if (workspace != null && _isUnsaved(workspace))
+          if (!crowded && workspace != null && _isUnsaved(workspace))
             IconButton(
               key: const ValueKey('saveWorkspace'),
               tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
@@ -2081,7 +2439,7 @@ class _SessionsPageState extends State<SessionsPage> {
           if (connected) ...[
             action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
             action('openCommands', Icons.history_rounded, t.commandsTitle, () => _showSide(SidePanelView.commands)),
-            if (session.isSsh)
+            if (session.isSsh && !(crowded && workspace != null))
               action('openFiles', Icons.folder_open_rounded, t.filesTitle, () => _openFilesOf(session)),
           ],
         ],
@@ -2089,64 +2447,146 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  DeskSection get _deskSection => _section == DeskSection.connections ? DeskSection.hosts : _section;
+
+  DesktopSidebar _sidebar(BuildContext context, {required bool collapsed, VoidCallback? first}) {
+    VoidCallback after(VoidCallback act) => () {
+      first?.call();
+      act();
+    };
+    return DesktopSidebar(
+      section: _deskSection,
+      sectionShown: _current == null,
+      onSection: (section) {
+        first?.call();
+        _showSection(section);
+      },
+      onLock: after(widget.vault.lock),
+      onToggleLocale: after(widget.onToggleLocale),
+      onToggleTheme: after(widget.onToggleTheme),
+      onShortcuts: after(() => _showSettings(SettingsCategory.shortcuts)),
+      onFind: after(_openPalette),
+      findKeys: _keysOf(AppCommand.commandPalette),
+      otherLanguageName: _otherLanguageName(context),
+      collapsed: collapsed,
+      onToggle: first ?? _toggleSidebar,
+      toggleKeys: _keysOf(AppCommand.toggleSidebar),
+    );
+  }
+
   Widget _desktop() {
     final c = context.colors;
-    final section = _section == DeskSection.connections ? DeskSection.hosts : _section;
+    final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
     return Scaffold(
       body: Row(
         children: [
-          DesktopSidebar(
-            section: section,
-            sectionShown: _current == null,
-            onSection: _showSection,
-            onLock: widget.vault.lock,
-            onToggleLocale: widget.onToggleLocale,
-            onToggleTheme: widget.onToggleTheme,
-            onShortcuts: () => _showSettings(SettingsCategory.shortcuts),
-            onFind: _openPalette,
-            findKeys: _keysOf(AppCommand.commandPalette),
-            otherLanguageName: _otherLanguageName(context),
-          ),
+          _sidebar(context, collapsed: _sidebarCollapsed),
           Expanded(
             child: ColoredBox(
-              color: c.page,
-              child: Column(
-                children: [
-                  if (_tabs.isNotEmpty) _desktopBar(),
-                  Expanded(
-                    key: const ValueKey('content'),
-                    child: Row(
+              color: _tabs.isEmpty ? c.page : tabBarColor(c),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: sidebarOnLeft,
+                removeRight: !sidebarOnLeft,
+                child: SafeArea(
+                  child: ColoredBox(
+                    color: c.page,
+                    child: Column(
                       children: [
+                        if (_tabs.isNotEmpty) _desktopBar(),
                         Expanded(
-                          child: _content(
-                            KeyedSubtree(
-                              key: ValueKey(section),
-                              child: deskSectionTheme(context, _sectionPage(section)),
-                            ),
-                          ),
+                          key: const ValueKey('content'),
+                          child: _besideSidePanel(_content(_sections(_deskSection))),
                         ),
-                        if ((_current, _side) case (TerminalTab(:final session), final view?))
-                          TerminalSidePanel(
-                            vault: widget.vault,
-                            store: _commands,
-                            session: session,
-                            view: view,
-                            onView: (view) => setState(() => _side = view),
-                            onSnippet: (choice) => _useSnippet(session, choice),
-                            onKeyBar: widget.showKeyBar ? _editKeyBar : null,
-                            onClose: () => setState(() => _side = null),
-                          ),
+                        if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
                       ],
                     ),
                   ),
-                  if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
-                ],
+                ),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _sections(DeskSection section) {
+    Widget page(DeskSection section) => deskSectionTheme(context, _sectionPage(section));
+    final inSettings = section == DeskSection.settings;
+    return IndexedStack(
+      sizing: StackFit.expand,
+      index: inSettings ? 1 : 0,
+      children: [
+        inSettings ? const SizedBox.shrink() : KeyedSubtree(key: ValueKey(section), child: page(section)),
+        inSettings || _hasUnsavedSettings ? page(DeskSection.settings) : const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  bool get _hasUnsavedSettings => _settingsPage.currentState?.hasUnsavedChanges ?? false;
+
+  Widget _besideSidePanel(Widget content) => LayoutBuilder(
+    builder: (context, box) {
+      final (current, view) = (_current, _side);
+      final open = current is TerminalTab && view != null;
+      final beside = open && _sidePanelFits;
+      final room = beside ? box.maxWidth - _narrowestTerminal : box.maxWidth - DesktopSidebar.railWidth;
+      final width = min(_draggedSideWidth ?? widget.settings.value.sidePanelWidth, room);
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: beside ? width : 0),
+              child: content,
+            ),
+          ),
+          if (open)
+            PositionedDirectional(
+              top: 0,
+              bottom: 0,
+              end: 0,
+              width: width,
+              child: _sidePanel(current.session, view, width, room: room, over: !beside),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _sidePanel(
+    TerminalSession session,
+    SidePanelView view,
+    double width, {
+    required double room,
+    required bool over,
+  }) => TerminalSidePanel(
+    vault: widget.vault,
+    store: _commands,
+    session: session,
+    view: view,
+    over: over,
+    hasKeypad: widget.showKeyBar,
+    logs: widget.settings.value.sessionLogs || view == SidePanelView.logs
+        ? _logsOf(widget.vault.entry<HostEntry>(session.target.hostId))
+        : null,
+    onView: (view) => setState(() => _side = view),
+    onSnippet: (choice) => _useSnippet(session, choice),
+    onKeyBar: widget.showKeyBar ? _editKeyBar : null,
+    onClose: () => setState(() => _side = null),
+    onResize: (delta) => setState(
+      () => _draggedSideWidth = (min(_draggedSideWidth ?? width, room) - delta).clamp(
+        DeviceSettings.narrowestSidePanel,
+        DeviceSettings.widestSidePanel,
+      ),
+    ),
+    onResized: () => _keepSideWidth(_draggedSideWidth),
+    onUsualWidth: () => _keepSideWidth(DeviceSettings.usualSidePanelWidth),
+  );
+
+  void _keepSideWidth(double? width) {
+    setState(() => _draggedSideWidth = null);
+    if (width != null) widget.settings.update(widget.settings.value.copyWith(sidePanelWidth: width)).ignore();
   }
 
   Widget _sectionPage(DeskSection section) => switch (section) {
@@ -2161,7 +2601,8 @@ class _SessionsPageState extends State<SessionsPage> {
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
       onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
-      onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
+      onOpenSideBySide: _openSideBySide,
+      onQuickFiles: _openTargetFiles,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
@@ -2176,6 +2617,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.history => HistoryPage(
       vault: widget.vault,
       onReconnect: _connectHost,
+      onFiles: _openHostFiles,
       logs: widget.logs,
       settings: widget.settings,
     ),
@@ -2284,7 +2726,11 @@ class _SessionsPageState extends State<SessionsPage> {
     final place = _phonePlace;
     return IndexedStack(
       sizing: StackFit.expand,
-      index: place == DeskSection.hosts ? 0 : 1,
+      index: switch (place) {
+        DeskSection.connections => 1,
+        DeskSection.settings => 2,
+        _ => 0,
+      },
       children: [
         hosts,
         switch (place) {
@@ -2298,13 +2744,14 @@ class _SessionsPageState extends State<SessionsPage> {
               transferring: () => _transferringBesides(_tabs),
               onSelect: _select,
               onClose: (tab) => _close([tab]),
+              onMenu: _tabMenu,
               onNew: _newConnection,
               onOpenForwards: () => _pushSection(DeskSection.forwards),
             ),
           ),
-          DeskSection.settings => _sectionPage(DeskSection.settings),
           _ => const SizedBox.shrink(),
         },
+        if (place == DeskSection.settings || _hasUnsavedSettings) _sectionPage(DeskSection.settings),
       ],
     );
   }
@@ -2378,6 +2825,7 @@ class _SessionsPageState extends State<SessionsPage> {
         current: () => _current,
         onSelect: _select,
         onClose: (tab) => _close([tab]),
+        onMenu: _tabMenu,
         onNew: _newConnection,
       ),
       onSwipe: _swipe,
@@ -2441,9 +2889,11 @@ class _SessionsPageState extends State<SessionsPage> {
     ];
   }
 
-  void _goBack() {
+  Future<void> _goBack() async {
     final current = _current;
     if (current == null) return _showSection(DeskSection.hosts);
+    if (current is LogTab && (await current.navigator.currentState?.maybePop() ?? false)) return;
+    if (!mounted || current != _current) return;
     if (current is FilesTab && (current.page.currentState?.stepsBack ?? false)) return;
     if (current is TerminalTab && _side != null && isDesktopLayout(context)) return setState(() => _side = null);
     _select(null);
@@ -2459,7 +2909,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _goBack();
       },
-      child: isDesktopLayout(context) ? _desktop() : _phone(),
+      child: LogTabs(open: _openLogTab, child: isDesktopLayout(context) ? _desktop() : _phone()),
     );
   }
 

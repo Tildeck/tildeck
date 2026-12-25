@@ -192,10 +192,23 @@ void main() {
       expect(find.textContaining('This device refused'), findsOneWidget);
     });
 
-    testWidgets('says what to do when no terminal is open', (tester) async {
-      final shell = await Shell.start(tester, size: const Size(360, 740));
+    testWidgets('is not offered to a telnet host, where a question for a password would get it', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        size: const Size(360, 740),
+        hosts: [
+          telnetHost('alpha'),
+          const HostEntry(id: 'web', name: 'web', host: 'web.test', username: 'ops'),
+        ],
+      );
       await share(shell, 'uptime');
-      expect(find.textContaining('No open terminal can take this.'), findsOneWidget);
+      expect((shell.shows('shareToHost-web'), shell.shows('shareToHost-alpha')), (true, false));
+    });
+
+    testWidgets('says what to do when there is no host', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740), hosts: const []);
+      await share(shell, 'uptime');
+      expect(find.textContaining('No saved host can take this.'), findsOneWidget);
     });
   });
 

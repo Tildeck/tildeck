@@ -27,7 +27,7 @@ void main() {
 
   void testApp(String description, Future<void> Function(WidgetTester tester) body) =>
       testWidgets(description, (tester) async {
-        tester.view.physicalSize = const Size(860, 2600);
+        tester.view.physicalSize = const Size(560, 2600);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         await body(tester);

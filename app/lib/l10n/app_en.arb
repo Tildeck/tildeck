@@ -930,6 +930,15 @@
   "errorRecoveryFailed": "The email or the recovery key is not right.",
   "filesTitle": "Files",
   "openFiles": "Open files",
+  "openFilesOf": "Open the files of a server",
+  "filesOfHost": "Files of {name}",
+  "@filesOfHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "openTerminal": "Open terminal",
   "refresh": "Refresh",
   "newFolder": "New folder",
@@ -2035,18 +2044,34 @@
   "searchServers": "Search servers",
   "navVault": "VAULT",
   "navSettings": "SETTINGS",
+  "showSidebar": "Show the sidebar",
+  "hideSidebar": "Hide the sidebar",
+  "shortcutSidebar": "Show or hide the sidebar",
   "navMasterPassword": "Master password",
   "close": "Close",
   "keyboardShortcuts": "Keyboard shortcuts",
   "shortcutsHelp": "Choose a line to change its keys. On this device only.",
   "shortcutsHelpPhone": "These keys work with a keyboard connected to this device. Tap a line to change its keys. On this device only.",
-  "shortcutsRestoreAll": "Back to all the default keys",
+  "shortcutsNoKeys": "No keys",
+  "shortcutsTermiusNote": "The keys of Termius. Ctrl+K, Ctrl+J, Ctrl+S and others stop reaching the shell and vim.",
+  "shortcutsNoKeysNote": "Every key goes to the terminal. Copy and paste are in the menu of the terminal.",
+  "shortcutsOwnNote": "Your own keys. Choosing a set replaces them.",
   "shortcutsTabs": "Tabs",
   "shortcutsSplit": "Workspaces",
   "shortcutsFixed": "Always the same",
   "shortcutRestore": "Back to the default keys",
   "shortcutNone": "No keys",
   "shortcutPress": "Press the new keys.",
+  "shortcutPressAnother": "Press the keys to add.",
+  "shortcutAddKey": "Add another key",
+  "shortcutRemoveKey": "Remove {keys}",
+  "@shortcutRemoveKey": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
   "shortcutPressDigit": "Press the new keys with any digit from 1 to 9.",
   "shortcutRefused": "Press another key together with Ctrl or the left Alt, or one of F1 to F12.",
   "shortcutConflict": "Already used for: {commands}. If you take these keys, it loses them.",
@@ -2066,8 +2091,10 @@
   "shortcutDuplicateTab": "Duplicate the tab",
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
+  "shortcutMoveTabBack": "Move the tab back",
+  "shortcutMoveTabForward": "Move the tab forward",
   "shortcutGoToTab": "Go to tab 1 to 8, or the last",
-  "shortcutFiles": "Files of this server",
+  "shortcutFiles": "Files of this server, or of another",
   "shortcutSplitBeside": "Split: a new terminal beside this one",
   "shortcutSplitBelow": "Split: a new terminal below this one",
   "shortcutPaneLeft": "Go to the terminal on the left",
@@ -2075,6 +2102,8 @@
   "shortcutPaneAbove": "Go to the terminal above",
   "shortcutPaneBelow": "Go to the terminal below",
   "shortcutPaneLarge": "One large terminal, or back to the split",
+  "shortcutPaneGrow": "Larger terminal in the split",
+  "shortcutPaneShrink": "Smaller terminal in the split",
   "shortcutSaveWorkspace": "Save the workspace",
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
@@ -2091,6 +2120,9 @@
   "shortcutMarkSuggestion": "Choose another suggestion",
   "ctrlClick": "Ctrl+click",
   "closeOtherTabs": "Close the other tabs",
+  "earlierTabs": "Earlier tabs",
+  "laterTabs": "Later tabs",
+  "allTabs": "All tabs",
   "columnName": "Name",
   "columnSize": "Size",
   "columnModified": "Modified",
@@ -2910,6 +2942,8 @@
   },
   "openSeveralBody": "Each host opens in a tab of its own.",
   "openSideBySide": "Open side by side",
+  "addHostBeside": "Open another host beside",
+  "newWorkspace": "New workspace",
   "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
   "uploadAgain": "Upload this device's copy",
   "uploadAgainTitle": "Upload this device's copy?",
@@ -3001,7 +3035,7 @@
       }
     }
   },
-  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts.",
+  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts. Bookmarked logs are kept.",
   "openSessionLogs": "Open the session logs",
   "openLogsFolder": "Open the logs folder",
   "logsTitle": "Session logs",
@@ -3061,6 +3095,24 @@
   },
   "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
   "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logBookmark": "Bookmark",
+  "logBookmarkRemove": "Remove the bookmark",
+  "logBookmarked": "Bookmarked",
+  "logsBookmarkedOnly": "Bookmarked",
+  "logCommentAdd": "Add a comment",
+  "logCommentEdit": "Edit the comment",
+  "logCommentTitle": "Comment on the log",
+  "logCommentLabel": "Comment",
+  "logCommentHelp": "Saved on this device beside the log, as text.",
+  "logNoteNotSaved": "Not saved. The log may have been deleted, or the disk is full.",
+  "logOf": "Log: {name}",
+  "@logOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
   "@logCut": {
     "placeholders": {
@@ -3184,7 +3236,8 @@
     }
   },
   "shareWhichTerminal": "Send to which terminal?",
-  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
+  "shareConnectTo": "Connect to a host",
+  "shareNoTerminal": "No saved host can take this. Add an SSH host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",

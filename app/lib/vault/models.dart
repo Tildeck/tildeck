@@ -613,6 +613,8 @@ class WorkspaceEntry extends VaultEntry {
     required this.name,
     required this.hostIds,
     this.tabNames = const [],
+    this.folders = const [],
+    this.commands = const [],
     this.splitTabs = const [],
     this.layout,
     this.focusMode = false,
@@ -629,6 +631,8 @@ class WorkspaceEntry extends VaultEntry {
   final String name;
   final List<String> hostIds;
   final List<String?> tabNames;
+  final List<String?> folders;
+  final List<String?> commands;
   final List<int> splitTabs;
   final PaneNode<int>? layout;
   final bool focusMode;
@@ -641,6 +645,8 @@ class WorkspaceEntry extends VaultEntry {
     'name': name,
     'host_ids': hostIds,
     'tab_names': tabNames,
+    if (folders.any((folder) => folder != null)) 'folders': folders,
+    if (commands.any((command) => command != null)) 'commands': commands,
     'split_tabs': splitTabs,
     'layout': layout?.toJson((pane) => pane),
     'focus_mode': focusMode,
@@ -659,6 +665,8 @@ class WorkspaceEntry extends VaultEntry {
       name: d['name'] as String,
       hostIds: hostIds,
       tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
+      folders: [...?(d['folders'] as List?)?.cast<String?>()],
+      commands: [...?(d['commands'] as List?)?.cast<String?>()],
       splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
       layout: fits ? layout : null,
       focusMode: d['focus_mode'] == true,
@@ -1255,6 +1263,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.device,
     this.failed = false,
     this.protocol,
+    this.files = false,
   });
 
   static const recordType = 'connection';
@@ -1273,6 +1282,7 @@ class ConnectionLogEntry extends VaultEntry {
   /// The connection did not open, or it ended with an error.
   final bool failed;
   final ConnectionProtocol? protocol;
+  final bool files;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1283,6 +1293,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: device,
     failed: failed,
     protocol: protocol,
+    files: files,
   );
 
   @override
@@ -1297,6 +1308,7 @@ class ConnectionLogEntry extends VaultEntry {
     'device': device,
     'failed': failed,
     if (protocol != null) 'protocol': protocol!.name,
+    if (files) 'files': true,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1308,6 +1320,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: d['device'] as String?,
     failed: d['failed'] as bool? ?? false,
     protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
+    files: d['files'] == true,
   );
 }
 

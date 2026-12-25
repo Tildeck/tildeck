@@ -51,6 +51,7 @@ class HostsPage extends StatefulWidget {
     this.settings,
     this.onConnectAll,
     this.onOpenSideBySide,
+    this.onQuickFiles,
   });
 
   final Vault vault;
@@ -73,7 +74,8 @@ class HostsPage extends StatefulWidget {
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
   final DeviceSettingsStore? settings;
   final ValueChanged<List<HostEntry>>? onConnectAll;
-  final ValueChanged<List<HostEntry>>? onOpenSideBySide;
+  final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
+  final ValueChanged<ConnectionTarget>? onQuickFiles;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -199,8 +201,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   void _openSideBySide(List<HostEntry> hosts) async {
     if (!await _confirmOpening(hosts.length) || !mounted) return;
-    clearSelection();
-    widget.onOpenSideBySide!(hosts);
+    if (await widget.onOpenSideBySide!(hosts) && mounted) clearSelection();
   }
 
   EditorBuilder _hostEditor({HostEntry? host, HostEntry? template}) =>
@@ -563,7 +564,13 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   Widget _localTerminalButton() => LocalTerminalButton(shells: _shells, onOpen: widget.onConnect);
 
-  void _quickConnect() => showQuickConnect(context, vault, asDialog: widget.desktop, onConnect: widget.onConnect);
+  void _quickConnect() => showQuickConnect(
+    context,
+    vault,
+    asDialog: widget.desktop,
+    onConnect: widget.onConnect,
+    onFiles: widget.onQuickFiles,
+  );
 
   Widget _desktopHeader(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -605,7 +612,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
             IconButton.filled(
               key: const ValueKey('addHost'),
               tooltip: t.addHost,
-              icon: const Icon(Icons.add, size: 18),
+              style: IconButton.styleFrom(
+                backgroundColor: context.colors.brand,
+                foregroundColor: context.colors.brandContrast,
+              ),
+              icon: const Icon(Icons.add_rounded, size: 20),
               onPressed: _addHost,
             )
           else

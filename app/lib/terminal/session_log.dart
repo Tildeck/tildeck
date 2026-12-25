@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'log_note.dart';
+
 final _escapes = RegExp(
   r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-9A-Za-z]|\x1b[@-Z\\-_=>78]',
 );
@@ -131,6 +133,8 @@ class SessionLog {
       if (await file.length() == 0) {
         await file.delete();
         await connectionsOf(file).delete();
+        final note = logNoteFile(file);
+        if (await note.exists()) await note.delete();
       }
     } on FileSystemException {
       return;

@@ -7,6 +7,7 @@ import '../files/files_platform.dart';
 import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../ssh/local_files.dart';
+import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
 import '../vault/models.dart';
@@ -16,6 +17,8 @@ import 'file_texts.dart';
 import 'history_page.dart' show durationText;
 import 'item_card.dart';
 import 'item_selection.dart';
+import 'log_notes.dart';
+import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'search_box.dart';
 
@@ -25,10 +28,10 @@ Future<void> openLogs(
   required Vault vault,
   required DeviceSettingsStore settings,
   HostEntry? host,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => LogsPage(logs: logs, vault: vault, settings: settings, host: host),
-  ),
+}) => openLogPage(
+  context,
+  title: host == null ? AppLocalizations.of(context).logsTitle : AppLocalizations.of(context).logOf(host.name),
+  page: (_) => LogsPage(logs: logs, vault: vault, settings: settings, host: host),
 );
 
 Future<int?> deleteLogs(BuildContext context, SessionLogs logs, List<SavedLog> chosen) async {
@@ -87,6 +90,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
   List<SavedLog>? _logs;
   var _unreadable = false;
   var _byHost = false;
+  var _bookmarked = false;
   var _query = '';
 
   Timer? _typing;
@@ -143,12 +147,14 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
 
   List<SavedLog> get _ofHost => [
     for (final log in _logs ?? const <SavedLog>[])
-      if (_host == null || _owners.hostOf(log)?.id == _host!.id) log,
+      if ((_host == null || _owners.hostOf(log)?.id == _host!.id) && (!_bookmarked || log.note.bookmarked)) log,
   ];
 
   List<SavedLog> get _shown => [
     for (final log in _ofHost)
-      if (_lines.containsKey(log.name) || matchesWords(_query, [_titleOf(log), _owners.addressOf(log)])) log,
+      if (_lines.containsKey(log.name) ||
+          matchesWords(_query, [_titleOf(log), _owners.addressOf(log), log.note.comment]))
+        log,
   ];
 
   String _titleOf(SavedLog log) => _owners.hostOf(log)?.name ?? _owners.addressOf(log);
@@ -172,6 +178,10 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
 
   Future<void> _delete(List<SavedLog> logs) async {
     if (await deleteLogs(context, widget.logs, logs) != null && mounted) await _load();
+  }
+
+  Future<void> _note(Future<LogNote?> Function() change) async {
+    if (await change() != null && mounted) await _load();
   }
 
   @override
@@ -306,6 +316,16 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
               selected: {_byHost},
               onSelectionChanged: (choice) => setState(() => _byHost = choice.single),
             ),
+            if (_bookmarked || _logs!.any((log) => log.note.bookmarked))
+              FilterChip(
+                key: const ValueKey('bookmarkedLogs'),
+                label: Text(t.logsBookmarkedOnly),
+                selected: _bookmarked,
+                onSelected: (on) {
+                  setState(() => _bookmarked = on);
+                  _find(_query);
+                },
+              ),
             if (host != null)
               InputChip(
                 key: const ValueKey('logsOfHost'),
@@ -403,6 +423,11 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
               ],
             ),
           ),
+          if (log.note != noLogNote)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: LogNoteText(note: log.note, mostLines: 2),
+            ),
           if (line != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -426,6 +451,12 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
               onSelected: (action) => action(),
               itemBuilder: (_) => [
                 PopupMenuItem(value: () => _open(log), child: Text(t.open)),
+                ...logNoteItems(
+                  context,
+                  log.note,
+                  onBookmark: () => _note(() => setLogBookmark(context, log, on: !log.note.bookmarked)),
+                  onComment: () => _note(() => editLogComment(context, log)),
+                ),
                 logExportItem(context, log, platform: widget.platform, files: widget.files),
                 PopupMenuItem(
                   key: const ValueKey('deleteLog'),
@@ -450,7 +481,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
       );
     }
     final shown = _shown;
-    final empty = _unreadable || _ofHost.isEmpty;
+    final empty = _unreadable || (_ofHost.isEmpty && !_bookmarked);
     final rows = _rows(shown);
     return endsSelectionFirst(
       Scaffold(

@@ -57,6 +57,20 @@ class CommandLine {
     return _aroundCursor()?.before.endsWith(text) ?? false;
   }
 
+  bool get isAtPrompt {
+    final prompt = _prompt?.trimRight() ?? '';
+    final shown = _aroundCursor()?.before.trimRight() ?? '';
+    if (prompt.isEmpty || shown.isEmpty || _fullScreen()) return false;
+    return shown == prompt || (!shown.startsWith(prompt) && _looksLike(prompt, shown));
+  }
+
+  static const _sameStart = 3;
+
+  static bool _looksLike(String prompt, String shown) =>
+      prompt.length >= _sameStart &&
+      shown.startsWith(prompt.substring(0, _sameStart)) &&
+      shown[shown.length - 1] == prompt[prompt.length - 1];
+
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
   bool get atShellPrompt {

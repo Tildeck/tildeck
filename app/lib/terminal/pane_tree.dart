@@ -71,6 +71,23 @@ sealed class PaneNode<T extends Object> {
 
   Map<T, Rect> _placesIn(Rect box);
 
+  static const _usualWindow = Rect.fromLTWH(0, 0, 1.6, 1);
+
+  PaneSide roomierSide(T pane) => _roomierSideOf(_placesIn(_usualWindow)[pane]!);
+
+  static PaneSide _roomierSideOf(Rect place) => place.width >= place.height ? PaneSide.end : PaneSide.below;
+
+  PaneNode<T> withAdded(T added) {
+    final largest = _placesIn(
+      _usualWindow,
+    ).entries.reduce((best, next) => _area(next.value) > _area(best.value) + 1e-6 ? next : best);
+    return withBeside(largest.key, _roomierSideOf(largest.value), added);
+  }
+
+  static double _area(Rect place) => place.width * place.height;
+
+  bool grow(T pane, double by);
+
   T? neighbour(T from, PaneSide side) {
     final places = _placesIn(const Rect.fromLTWH(0, 0, 1, 1));
     final here = places.remove(from)!;
@@ -122,6 +139,9 @@ final class PaneLeaf<T extends Object> extends PaneNode<T> {
   PaneNode<T> withBeside(T target, PaneSide side, T added) => pane != target
       ? this
       : PaneNode._joined(side.axis, side.first ? [PaneLeaf(added), this] : [this, PaneLeaf(added)]);
+
+  @override
+  bool grow(T pane, double by) => pane == this.pane;
 
   @override
   Map<T, Rect> _placesIn(Rect box) => {pane: box};
@@ -183,6 +203,23 @@ final class PaneSplit<T extends Object> extends PaneNode<T> {
   @override
   PaneNode<T> withBeside(T target, PaneSide side, T added) =>
       PaneNode._joined(axis, [for (final child in children) child.withBeside(target, side, added)], shares);
+
+  static const _smallestShare = 0.1;
+
+  @override
+  bool grow(T pane, double by) {
+    final at = children.indexWhere((child) => child.grow(pane, by));
+    if (at < 0) return false;
+    final before = shares[at];
+    final now = max(
+      min(_smallestShare, before),
+      min(before + by, max(1 - _smallestShare * (shares.length - 1), before)),
+    );
+    for (var i = 0; i < shares.length; i++) {
+      shares[i] = i == at ? now : shares[i] * (1 - now) / (1 - before);
+    }
+    return true;
+  }
 
   @override
   Map<T, Rect> _placesIn(Rect box) {

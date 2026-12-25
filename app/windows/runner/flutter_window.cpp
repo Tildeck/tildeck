@@ -38,6 +38,22 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "tildeck/link",
           &flutter::StandardMethodCodec::GetInstance());
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "tildeck/window",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto* dark = std::get_if<bool>(call.arguments());
+        if (call.method_name() != "setDark" || dark == nullptr) {
+          result->NotImplemented();
+          return;
+        }
+        SetDarkTitleBar(*dark);
+        result->Success();
+      });
   clipboard_channel_ = std::make_unique<ClipboardChannel>(
       flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -56,6 +72,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   link_channel_ = nullptr;
+  window_channel_ = nullptr;
   biometric_channel_ = nullptr;
   clipboard_channel_ = nullptr;
   if (flutter_controller_) {

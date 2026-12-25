@@ -31,6 +31,7 @@ import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
 import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
+import 'terminal_colors.dart';
 import 'terminal_for_readers.dart';
 import 'terminal_key_bar.dart';
 import 'terminal_suggestions.dart';
@@ -59,6 +60,7 @@ class TerminalPanel extends StatefulWidget {
     this.onSnippets,
     this.onHistory,
     this.onAppearance,
+    this.onKeypad,
     this.onAttach,
     this.onPasteFiles,
     this.openLink = openLinkOutside,
@@ -89,6 +91,7 @@ class TerminalPanel extends StatefulWidget {
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
   final VoidCallback? onAppearance;
+  final VoidCallback? onKeypad;
   final VoidCallback? onAttach;
   final Future<bool> Function()? onPasteFiles;
   final OpenLink openLink;
@@ -151,7 +154,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     _terminalFocus.addListener(_focusMoved);
     _input.focus.addListener(_followShakes);
     _input.on = widget.options.inputLine;
-    session.panel = (focus: _focus, run: (command) => _actionOf(command)?.call(), takeLine: _input.take);
+    session.panel = (
+      focus: _focus,
+      run: (command) => _actionOf(command)?.call(),
+      press: _press,
+      arrows: () => _arrows,
+      takeLine: _input.take,
+    );
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -475,12 +484,15 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     _toEnd();
   }
 
+  ArrowSlide get _arrows => (speed: widget.options.arrowSpeed.factor, onKey: _gestureKey);
+
   void _gestureKey(TerminalKey key) {
     final held = session.modifiers.take();
     _sendKey(key, ctrl: held.ctrl, alt: held.alt);
   }
 
   void _toggleKeypad() {
+    if (widget.onKeypad case final open? when !_keypad) return open();
     if (_keypad) {
       setState(() => _keypad = false);
       _input.hasFocus ? _tellKeyboard('show') : _view.currentState?.requestKeyboard();
@@ -889,7 +901,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         final username = connected ? session.offeredUsername : null;
         final passwords = connected ? passwordOffers(session, widget.identities) : const <PasswordOffer>[];
         final showsBar = widget.showKeyBar && connected && !_hardwareKeyboard;
-        final arrowSlide = (speed: widget.options.arrowSpeed.factor, onKey: _gestureKey);
+        final arrowSlide = _arrows;
         return Directionality(
           textDirection: TextDirection.ltr,
           child: ColoredBox(
@@ -1054,11 +1066,14 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     child: TerminalKeypad(modifiers: session.modifiers, onKey: _press, arrowSlide: arrowSlide),
                   ),
                 if (widget.showStatusLine)
-                  _StatusLine(
-                    session: session,
-                    appDirection: appDirection,
-                    height: widget.showKeyBar ? 40 : 28,
-                    buttons: _statusButtons(t),
+                  InTerminalColors(
+                    theme: theme,
+                    child: _StatusLine(
+                      session: session,
+                      appDirection: appDirection,
+                      height: widget.showKeyBar ? 40 : 28,
+                      buttons: _statusButtons(t),
+                    ),
                   ),
               ],
             ),

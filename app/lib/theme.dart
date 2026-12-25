@@ -240,8 +240,10 @@ TextTheme _scale(TextTheme t, Color ink, Color muted) {
   );
 }
 
-ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette.tildeck}) {
-  final c = TildeckColors.of(palette, brightness);
+ThemeData buildTheme(Brightness brightness, {ThemePalette palette = ThemePalette.tildeck}) =>
+    themeOf(TildeckColors.of(palette, brightness), brightness);
+
+ThemeData themeOf(TildeckColors c, Brightness brightness) {
   final d = _desktop;
   // One shape and height for every button and field, as the panel's .btn.
   const radius = 8.0;

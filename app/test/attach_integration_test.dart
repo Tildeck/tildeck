@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show Text;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/document_store.dart' show sharingSupported;
 import 'package:tildeck/files/file_store.dart' show randomHex;
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/platform/clipboard_files.dart';
@@ -26,7 +28,7 @@ void main() {
     late Shell shell;
     late TerminalSession session;
 
-    Future<void> connect(WidgetTester tester) async {
+    Future<void> start(WidgetTester tester) async {
       shell = await Shell.start(
         tester,
         connector: SshConnector(knownHosts: MemoryKnownHosts()),
@@ -41,13 +43,23 @@ void main() {
           ),
         ],
       );
-      await shell.tap('host-server');
+    }
+
+    Future<void> trust(WidgetTester tester, {bool thenLock = false}) async {
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
       await tester.tap(shell.key('trustHostKey'));
-      await shell.until(() => find.byType(TerminalPanel).evaluate().isNotEmpty, 'the terminal');
-      session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      final terminal = find.byType(TerminalPanel, skipOffstage: false);
+      if (thenLock) shell.vault.lock();
+      await shell.until(() => terminal.evaluate().isNotEmpty, 'the terminal');
+      session = tester.widget<TerminalPanel>(terminal).session;
       await shell.until(() => session.state == SessionState.connected, 'the connection');
       addTearDown(TransferCenter.instance.clearEnded);
+    }
+
+    Future<void> connect(WidgetTester tester) async {
+      await start(tester);
+      await shell.tap('host-server');
+      await trust(tester);
     }
 
     Future<void> drop(WidgetTester tester, List<String> paths) async {
@@ -87,6 +99,43 @@ void main() {
       session.terminal.textInput('\x15cat dropped*; rm dropped*\r');
       await shell.until(() => screenOf(session).contains('second'), 'both files');
       expect(screenOf(session), contains('first'));
+    });
+
+    testWidgets('shared text goes to a saved host once its shell answers and the vault is open', (tester) async {
+      const documents = MethodChannel('tildeck/documents');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var waiting = <Map<String, Object?>>[];
+      sharingSupported = true;
+      messenger.setMockMethodCallHandler(documents, (call) async {
+        if (call.method != 'takeShared') return null;
+        final shared = waiting;
+        waiting = [];
+        return shared;
+      });
+      addTearDown(() {
+        sharingSupported = Platform.isAndroid;
+        messenger.setMockMethodCallHandler(documents, null);
+      });
+      await start(tester);
+      waiting = [
+        for (final text in ['uptime', 'later']) {'files': const <Object?>[], 'text': text},
+      ];
+      await messenger.handlePlatformMessage(
+        documents.name,
+        documents.codec.encodeMethodCall(const MethodCall('shared')),
+        (_) {},
+      );
+      await shell.settle();
+      await shell.tap('shareToHost-server');
+      expect(tester.widget<Text>(shell.key('sharedWhat')).data, 'later', reason: 'the next one does not wait');
+      await trust(tester, thenLock: true);
+      await shell.until(() => session.answered, 'the prompt');
+      expect(screenOf(session), isNot(contains('uptime')));
+      await shell.unlock();
+      expect(tester.widget<Text>(shell.key('sharedWhat')).data, 'later');
+      await shell.back();
+      await shell.until(() => screenOf(session).trimRight().endsWith('uptime'), 'the text at the prompt');
+      expect(session.commands.isEmpty, isTrue);
     });
 
     testWidgets('a pasted picture is only its owner\'s to read', (tester) async {
