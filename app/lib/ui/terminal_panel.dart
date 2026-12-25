@@ -571,6 +571,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       if (event is KeyDownEvent || command.repeats) action?.call();
       return KeyEventResult.handled;
     }
+    if (_copiesSelection(event)) {
+      _takeRepeats(event.physicalKey);
+      _copy();
+      return KeyEventResult.handled;
+    }
     final keyboard = HardwareKeyboard.instance;
     final key = event.logicalKey;
     if (keyboard.isAltPressed && key == LogicalKeyboardKey.f4 && Platform.isWindows) {
@@ -587,6 +592,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     run();
     return KeyEventResult.handled;
   }
+
+  bool _copiesSelection(KeyEvent event) =>
+      KeyChord.pressed(event) == const KeyChord(LogicalKeyboardKey.keyC, ctrl: true) &&
+      !(_input.hasFocus && _input.hasSelection) &&
+      (session.selectedText?.isNotEmpty ?? false);
 
   static void _takeRepeats(PhysicalKeyboardKey held) {
     final focus = FocusManager.instance;

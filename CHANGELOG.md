@@ -341,6 +341,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A key protected by a passphrase could not be exported again.
 - A jump host's sign-in banner is shown too.
 - Installing a public key no longer joins it to the last line of an authorized_keys file that does not end with a line break.
+- Ctrl+C copies the selected text of the terminal and clears the selection. With nothing selected it goes to the program, as before.
 - Ctrl+A and Ctrl+V reach the program in the terminal, and Ctrl+Insert and Shift+Insert copy and paste.
 - Copied terminal text keeps its gaps as spaces and joins lines that only wrapped; copying on select copies the same text again.
 - The mouse in full-screen programs: the wheel, drags, and moves are reported, at the right row in older programs too, and Shift selects text instead.
