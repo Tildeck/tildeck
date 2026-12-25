@@ -10,7 +10,6 @@ import 'package:tildeck/ui/login_prompt_dialog.dart';
 
 import 'test_secrets.dart';
 
-/// The host's saved password and the code the user types, new for each run.
 final savedPassword = testSecret();
 final userCode = testCode();
 
@@ -33,6 +32,12 @@ void main() {
       '~/code \ue0b0 ',
       '\u279c  project git:(main) ',
       'fish \u03bb ',
+      'token ~>',
+      'login /srv> ',
+      'ops@web code>',
+      '[ops@web login]> ',
+      'ops@web ~/my code> ',
+      'PS C:\\my token> ',
     ]) {
       expect(isShellPrompt(line), isTrue, reason: line);
     }
@@ -55,6 +60,14 @@ void main() {
       'Verification code> ',
       'Enter MFA code >',
       'Einmalcode>',
+      'Enter OTP for user@example.com>',
+      'Enter the code sent to ops@example.com > ',
+      'Verification code for LAB\\ops>',
+      'ops@web.example.com: enter your token>',
+      '(ops@web) OTP>',
+      'TOTP for ops@example.com>',
+      'Password for ops@example.com> ',
+      'Username for https://web.example.com/>',
     ]) {
       expect(isShellPrompt(line), isFalse, reason: line);
     }

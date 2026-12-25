@@ -11,20 +11,22 @@ final _yesOrNo = _anyCase(r'[\[(](?:yes|y)/(?:no|n)(?:/\[?\w+\]?)*[\])]\s*[?:]?\
 final _question = _anyCase('pass|$_passwordWords');
 const _oneTimeWords = r'one[- ]?time|einmal\w*|verification|otp|token|authenticator|2fa|duo';
 final _oneTimeCode = _anyCase(_oneTimeWords);
-final _codeArrow = _questionBeforeArrow('(?:$_oneTimeWords|code|pin|mfa)(?:\\s[^\\\\/:@]*)?');
 
 const _loginWords = '(?:login|user ?name|user)';
 final _loginEnd = _anyCase('$_loginWords\\s*[:\uff1a]\$');
 final _loginArrow = _questionBeforeArrow(_loginWords);
 
+const _addressAndFolder = r'\[?[^\s(]+@\S+\s+\S+$';
+const _restOfQuestion = r'(?:[),]|:?\s+(?![\s~/])).*';
+final _questionArrow = _anyCase(
+  '^(?!$_addressAndFolder)(?:[^\\\\/]*\\s)?'
+  '(?:$_passwordWords|$_loginWords|[ht]?otp|$_oneTimeWords|code|pin|mfa)(?:$_restOfQuestion)?\\s*>\$',
+);
+
 final _shellPrompt = _anyCase(r'^\u279c\s|(?<![0-9#=])[$#%>\p{S}\p{Co}\u00bb\u203a\u03bb\u276f\u2771]$');
 
 bool isShellPrompt(String line) =>
-    _shellPrompt.hasMatch(line.trimRight()) &&
-    !isPasswordPrompt(line) &&
-    !isLoginPrompt(line) &&
-    !_codeArrow.hasMatch(line.trimRight()) &&
-    !isYesNoQuestion(line);
+    _shellPrompt.hasMatch(line.trimRight()) && !_questionArrow.hasMatch(line.trimRight()) && !isYesNoQuestion(line);
 
 bool endsLikeUnixShell(String line) => RegExp(r'[$#%]\s*$').hasMatch(line);
 
