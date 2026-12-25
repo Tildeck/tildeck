@@ -60,6 +60,7 @@ Future<void> showQuickConnect(
   QuickTarget? address,
   ConnectionProtocol protocol = ConnectionProtocol.ssh,
   required ValueChanged<ConnectionTarget> onConnect,
+  ValueChanged<ConnectionTarget>? onFiles,
 }) {
   Widget page(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -82,6 +83,12 @@ Future<void> showQuickConnect(
         Navigator.pop(context);
         onConnect(target);
       },
+      onFiles: onFiles == null
+          ? null
+          : (target) {
+              Navigator.pop(context);
+              onFiles(target);
+            },
     ),
   );
   if (!asDialog) return Navigator.of(context).push(MaterialPageRoute<void>(builder: page));

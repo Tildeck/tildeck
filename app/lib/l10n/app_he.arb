@@ -439,6 +439,8 @@
   "errorRecoveryFailed": "המייל או מפתח השחזור לא נכונים.",
   "filesTitle": "קבצים",
   "openFiles": "פתיחת קבצים",
+  "openFilesOf": "פתיחת הקבצים של שרת",
+  "filesOfHost": "הקבצים של {name}",
   "openTerminal": "פתיחת טרמינל",
   "refresh": "רענון",
   "newFolder": "תיקייה חדשה",

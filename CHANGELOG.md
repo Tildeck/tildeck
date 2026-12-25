@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- SFTP as a connection of its own: the Files shortcut opens a list of servers, the command palette has the files of every host, and quick connect has an Open files button. History lists these connections too.
 - Drop a tab on the middle of another to put them in one workspace; hold a dragged tab or file over a tab to open it.
 - Open another host beside a terminal, from its menu or the + button of a workspace; and hosts opened side by side can join a workspace that is already open.
 - The sidebar can be collapsed to icons, with its button or Ctrl+Shift+Y.

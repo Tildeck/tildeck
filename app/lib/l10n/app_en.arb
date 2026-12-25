@@ -921,6 +921,15 @@
   "errorRecoveryFailed": "The email or the recovery key is not right.",
   "filesTitle": "Files",
   "openFiles": "Open files",
+  "openFilesOf": "Open the files of a server",
+  "filesOfHost": "Files of {name}",
+  "@filesOfHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "openTerminal": "Open terminal",
   "refresh": "Refresh",
   "newFolder": "New folder",

@@ -51,6 +51,7 @@ class HostsPage extends StatefulWidget {
     this.settings,
     this.onConnectAll,
     this.onOpenSideBySide,
+    this.onQuickFiles,
   });
 
   final Vault vault;
@@ -74,6 +75,7 @@ class HostsPage extends StatefulWidget {
   final DeviceSettingsStore? settings;
   final ValueChanged<List<HostEntry>>? onConnectAll;
   final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
+  final ValueChanged<ConnectionTarget>? onQuickFiles;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -534,7 +536,13 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   Widget _localTerminalButton() => LocalTerminalButton(shells: _shells, onOpen: widget.onConnect);
 
-  void _quickConnect() => showQuickConnect(context, vault, asDialog: widget.desktop, onConnect: widget.onConnect);
+  void _quickConnect() => showQuickConnect(
+    context,
+    vault,
+    asDialog: widget.desktop,
+    onConnect: widget.onConnect,
+    onFiles: widget.onQuickFiles,
+  );
 
   Widget _desktopHeader(BuildContext context) {
     final t = AppLocalizations.of(context);

@@ -1137,6 +1137,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.device,
     this.failed = false,
     this.protocol,
+    this.files = false,
   });
 
   static const recordType = 'connection';
@@ -1155,6 +1156,7 @@ class ConnectionLogEntry extends VaultEntry {
   /// The connection did not open, or it ended with an error.
   final bool failed;
   final ConnectionProtocol? protocol;
+  final bool files;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1165,6 +1167,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: device,
     failed: failed,
     protocol: protocol,
+    files: files,
   );
 
   @override
@@ -1179,6 +1182,7 @@ class ConnectionLogEntry extends VaultEntry {
     'device': device,
     'failed': failed,
     if (protocol != null) 'protocol': protocol!.name,
+    if (files) 'files': true,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1190,6 +1194,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: d['device'] as String?,
     failed: d['failed'] as bool? ?? false,
     protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
+    files: d['files'] == true,
   );
 }
 

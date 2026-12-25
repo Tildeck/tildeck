@@ -32,12 +32,14 @@ class ConnectForm extends StatefulWidget {
     this.address,
     this.protocol = ConnectionProtocol.ssh,
     required this.onConnect,
+    this.onFiles,
   });
 
   final Vault vault;
   final QuickTarget? address;
   final ConnectionProtocol protocol;
   final void Function(ConnectionTarget target) onConnect;
+  final void Function(ConnectionTarget target)? onFiles;
 
   @override
   State<ConnectForm> createState() => _ConnectFormState();
@@ -128,7 +130,7 @@ class _ConnectFormState extends State<ConnectForm> {
     });
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool files = false}) async {
     if (_openingKey) return;
     _spreadPastedAddress();
     setState(() => _keyProblem = null);
@@ -169,12 +171,18 @@ class _ConnectFormState extends State<ConnectForm> {
       earlierJumpHostIds: _serial || _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
       proxyId: _serial ? null : _proxyId,
     );
-    final target = await connectionTargetFor(context, _vault, host, unsavedKey: pasted);
+    final target = await connectionTargetFor(
+      context,
+      _vault,
+      host,
+      unsavedKey: pasted,
+      startup: files ? StartupSnippet.none : StartupSnippet.askForValues,
+    );
     if (target == null || !mounted) return;
     _password.clear();
     _passphrase.clear();
     _privateKey.clear();
-    widget.onConnect(target);
+    (files ? widget.onFiles! : widget.onConnect)(target);
   }
 
   @override
@@ -305,6 +313,15 @@ class _ConnectFormState extends State<ConnectForm> {
                   onPressed: _openingKey ? null : _submit,
                   child: busyLabel(_openingKey, t.connectButton),
                 ),
+                if (_ssh && widget.onFiles != null) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const ValueKey('connectFiles'),
+                    onPressed: _openingKey ? null : () => _submit(files: true),
+                    icon: const Icon(Icons.folder_open_rounded, size: 20),
+                    label: Text(t.openFiles),
+                  ),
+                ],
               ],
             ),
           ),

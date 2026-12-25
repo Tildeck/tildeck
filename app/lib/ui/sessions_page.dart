@@ -267,6 +267,7 @@ class _SessionsPageState extends State<SessionsPage> {
       asDialog: isDesktopLayout(context),
       address: address,
       onConnect: _open,
+      onFiles: _openTargetFiles,
     );
     if (mounted && !widget.vault.isUnlocked) widget.openedLink.value ??= address;
   }
@@ -802,7 +803,7 @@ class _SessionsPageState extends State<SessionsPage> {
       AppCommand.reconnect => current == null ? null : () => _reconnect(current),
       AppCommand.files =>
         session == null || !session.isSsh || session.state != SessionState.connected
-            ? null
+            ? _pickFiles
             : () => _openFilesOf(session),
       AppCommand.splitBeside => _splitting(terminal, PaneSide.end),
       AppCommand.splitBelow => _splitting(terminal, PaneSide.below),
@@ -1216,7 +1217,34 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _openHostFiles(HostEntry host) {
     final side = _places.filesOf(host);
-    _add(FilesTab(side.browser, address: side.title, hostName: host.name, terminalTarget: () => _targetOf(host)));
+    final saved = widget.vault.entry<HostEntry>(host.id) != null;
+    _addFiles(
+      FilesTab(
+        side.browser,
+        address: side.title,
+        hostName: saved ? host.name : null,
+        terminalTarget: () => _targetOf(host),
+      ),
+      hostId: saved ? host.id : null,
+    );
+  }
+
+  void _openTargetFiles(ConnectionTarget target) {
+    Future<ConnectionTarget?> same() async => target;
+    _addFiles(
+      FilesTab(
+        filesOver(_keptOnItsServer(({required asks}) => same()), autoReconnect: _reconnectsFiles)
+          ..terminalTarget = same,
+        address: target.label,
+        terminalTarget: same,
+      ),
+      hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
+    );
+  }
+
+  void _addFiles(FilesTab tab, {required String? hostId}) {
+    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: tab.address, hostId: hostId);
+    _add(tab);
   }
 
   Future<void> _openTerminalOf(FilesTab files) async {
@@ -1310,18 +1338,10 @@ class _SessionsPageState extends State<SessionsPage> {
       if (_tabs.contains(tab)) _dropBeside(tab, _roomierSide(tab), added);
     }
 
-    await showCommandPalette(
-      context,
-      [
-        for (final host in _recentHostsFirst)
-          PaletteItem(
-            icon: Icons.dns_outlined,
-            title: host.name,
-            detail: ltr(host.label),
-            kind: t.paletteConnect,
-            target: PaletteTarget.server,
-            run: () => beside(_targetOf(host)),
-          ),
+    await _pickServer(
+      hint: t.addHostBeside,
+      onHost: (host) => beside(_targetOf(host)),
+      others: [
         for (final shell in _shells)
           PaletteItem(
             icon: Icons.terminal_rounded,
@@ -1330,9 +1350,57 @@ class _SessionsPageState extends State<SessionsPage> {
             run: () => beside(ConnectionTarget.local(shell, localShellName(t, shell))),
           ),
       ],
-      hint: t.addHostBeside,
-      quick: (query) =>
-          quickConnectItem(t, widget.vault, query, (target) => beside(_targetOf(quickHost(widget.vault, target)))),
+    );
+  }
+
+  Future<void> _pickFiles() {
+    final t = AppLocalizations.of(context);
+    return _pickServer(
+      hint: t.openFilesOf,
+      sshOnly: true,
+      onHost: _openHostFiles,
+      open: [
+        for (final TerminalTab(:session, :title, :titleIsAddress) in _terminals)
+          if (session.isSsh && session.state == SessionState.connected)
+            PaletteItem(
+              icon: Icons.folder_open_rounded,
+              title: titleIsAddress ? ltr(title) : title,
+              kind: t.paletteOpenTab,
+              target: PaletteTarget.server,
+              run: () => _openFilesOf(session),
+            ),
+      ],
+    );
+  }
+
+  Future<void> _pickServer({
+    required String hint,
+    required void Function(HostEntry host) onHost,
+    List<PaletteItem> open = const [],
+    List<PaletteItem> others = const [],
+    bool sshOnly = false,
+  }) {
+    final t = AppLocalizations.of(context);
+    return showCommandPalette(
+      context,
+      [
+        ...open,
+        for (final host in _recentHostsFirst)
+          if (host.isSsh || !sshOnly)
+            PaletteItem(
+              icon: sshOnly ? Icons.folder_outlined : Icons.dns_outlined,
+              title: host.name,
+              detail: ltr(host.label),
+              kind: t.paletteConnect,
+              target: PaletteTarget.server,
+              run: () => onHost(host),
+            ),
+        ...others,
+      ],
+      hint: hint,
+      quick: (query) => sshOnly && (QuickTarget.parse(query)?.telnet ?? true)
+          ? null
+          : quickConnectItem(t, widget.vault, query, (target) => onHost(quickHost(widget.vault, target))),
     );
   }
 
@@ -1607,6 +1675,15 @@ class _SessionsPageState extends State<SessionsPage> {
               keys: _keysOf(command),
               run: run,
             ),
+      for (final host in widget.vault.hosts)
+        if (host.isSsh)
+          PaletteItem(
+            icon: Icons.folder_outlined,
+            title: t.filesOfHost(host.name),
+            detail: ltr(host.label),
+            kind: t.openFiles,
+            run: () => _openHostFiles(host),
+          ),
       if (connected != null)
         for (final snippet in _snippets)
           PaletteItem(
@@ -2310,6 +2387,7 @@ class _SessionsPageState extends State<SessionsPage> {
       settings: widget.settings,
       onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
       onOpenSideBySide: _openSideBySide,
+      onQuickFiles: _openTargetFiles,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
@@ -2319,6 +2397,7 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.history => HistoryPage(
       vault: widget.vault,
       onReconnect: _connectHost,
+      onFiles: _openHostFiles,
       logs: widget.logs,
       settings: widget.settings,
     ),

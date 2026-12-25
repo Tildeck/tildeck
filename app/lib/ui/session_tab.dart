@@ -137,6 +137,7 @@ final class FilesTab extends SessionTab {
   final ({TerminalSession session, ConnectionTarget target})? origin;
   final Future<ConnectionTarget?> Function() terminalTarget;
   final page = GlobalKey<FilesPageState>();
+  VoidCallback? onClosed;
 
   final _changes = _Changes();
   var _followed = <FileBrowser>{};
@@ -205,6 +206,7 @@ final class FilesTab extends SessionTab {
 
   @override
   void dispose() {
+    onClosed?.call();
     for (final server in _followed) {
       server.removeListener(_changed);
     }

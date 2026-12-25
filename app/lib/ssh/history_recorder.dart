@@ -1,30 +1,79 @@
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'file_browser.dart';
+import 'ssh_connector.dart' show ConnectionProtocol;
 import 'terminal_session.dart';
 
-void recordHistory(Vault vault, TerminalSession session, {DateTime Function() now = DateTime.now}) {
-  final unsaved = <String, ConnectionLogEntry>{};
+class _HistoryWriter {
+  _HistoryWriter(this.vault);
 
-  void save() {
+  final Vault vault;
+  final _unsaved = <String, ConnectionLogEntry>{};
+
+  void _save() {
     if (vault.status == VaultStatus.missing) {
-      vault.removeListener(save);
-      return unsaved.clear();
+      vault.removeListener(_save);
+      return _unsaved.clear();
     }
-    if (!vault.isUnlocked || unsaved.isEmpty) return;
-    vault.removeListener(save);
-    final entries = unsaved.values.toList();
-    unsaved.clear();
+    if (!vault.isUnlocked || _unsaved.isEmpty) return;
+    vault.removeListener(_save);
+    final entries = _unsaved.values.toList();
+    _unsaved.clear();
     for (final entry in entries) {
       vault.logConnection(entry).ignore();
     }
   }
 
   void write(ConnectionLogEntry entry) {
-    if (unsaved.isEmpty) vault.addListener(save);
-    unsaved[entry.id] = entry;
-    save();
+    if (_unsaved.isEmpty) vault.addListener(_save);
+    _unsaved[entry.id] = entry;
+    _save();
   }
+}
+
+VoidCallback recordFilesHistory(
+  Vault vault,
+  FileBrowser browser, {
+  required String label,
+  String? hostId,
+  DateTime Function() now = DateTime.now,
+}) {
+  final write = _HistoryWriter(vault).write;
+  ConnectionLogEntry? open;
+
+  void end({required bool failed}) {
+    if (open case final entry?) write(entry.ended(now(), failed: failed));
+    open = null;
+  }
+
+  void changed() {
+    final connected = browser.store.connected;
+    if (connected == (open != null)) return;
+    if (!connected) return end(failed: browser.store.reconnection.problem != null);
+    final entry = open = ConnectionLogEntry(
+      id: vault.newId(),
+      hostId: hostId,
+      label: label,
+      startedAt: now(),
+      device: vault.account?.deviceName,
+      protocol: ConnectionProtocol.ssh,
+      files: true,
+    );
+    write(entry);
+  }
+
+  browser.addListener(changed);
+  return () {
+    browser.removeListener(changed);
+    end(failed: false);
+  };
+}
+
+void recordHistory(Vault vault, TerminalSession session, {DateTime Function() now = DateTime.now}) {
+  final write = _HistoryWriter(vault).write;
 
   ConnectionLogEntry started() => ConnectionLogEntry(
     id: vault.newId(),

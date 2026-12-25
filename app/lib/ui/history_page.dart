@@ -19,10 +19,18 @@ import 'search_box.dart';
 import 'undo.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key, required this.vault, required this.onReconnect, this.logs, this.settings});
+  const HistoryPage({
+    super.key,
+    required this.vault,
+    required this.onReconnect,
+    this.onFiles,
+    this.logs,
+    this.settings,
+  });
 
   final Vault vault;
   final void Function(HostEntry host) onReconnect;
+  final void Function(HostEntry host)? onFiles;
   final SessionLogs? logs;
   final DeviceSettingsStore? settings;
 
@@ -186,13 +194,18 @@ class _HistoryPageState extends State<HistoryPage> {
               final when = DateFormat.yMMMd(locale).add_Hm().format(entry.startedAt.toLocal());
               final details = [
                 when,
+                if (entry.files) t.filesTitle,
                 if (entry.endedAt != null) durationText(t, entry.endedAt!.difference(entry.startedAt)),
                 if (entry.device != null) entry.device!,
               ].join('  ·  ');
               return ListTile(
                 key: ValueKey('history-$i'),
                 leading: Icon(
-                  entry.failed ? Icons.error_outline_rounded : Icons.history_rounded,
+                  entry.failed
+                      ? Icons.error_outline_rounded
+                      : entry.files
+                      ? Icons.folder_open_rounded
+                      : Icons.history_rounded,
                   color: entry.failed ? c.danger : c.brand,
                 ),
                 title: Text(
@@ -234,7 +247,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     ? null
                     : () {
                         Navigator.maybePop(context);
-                        widget.onReconnect(host);
+                        (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(host);
                       },
               );
             },
