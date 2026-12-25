@@ -31,7 +31,10 @@ void main() {
       await vault.put(HostEntry(id: name, name: name, host: '$name.example.com', username: 'ops'));
     }
     store = CommandStore(vault);
-    addTearDown(store.dispose);
+    addTearDown(() {
+      store.dispose();
+      return store.save();
+    });
   });
 
   List<String> of(String host) => [for (final c in store.commands(hostId: host)) c.command];
