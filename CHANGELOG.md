@@ -229,7 +229,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
-- The lock after inactivity counts the time the computer slept, and changes that arrive from another device no longer start the wait again.
+- The lock after inactivity counts the time the computer slept, locks as soon as the app is back when that time is over, and changes that arrive from another device no longer start the wait again.
+- Help and error texts under a field are no longer cut off after three lines, such as with large text on a phone.
 - Adding a certificate from a file that is not text says so instead of doing nothing.
 - The end of long lists no longer stays under Android's three navigation buttons.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.

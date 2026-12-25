@@ -100,6 +100,15 @@ void main() {
     slept = Duration.zero;
     await withClock(Clock(() => DateTime.utc(2026, 7).add(slept)), () async {
       final vault = await showOpenVault(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      slept = const Duration(hours: 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(vault.status, VaultStatus.locked, reason: 'nothing is shown to whoever comes back');
+    });
+
+    slept = Duration.zero;
+    await withClock(Clock(() => DateTime.utc(2026, 7).add(slept)), () async {
+      final vault = await showOpenVault(tester);
       slept = const Duration(hours: 1);
       await touch(tester);
       expect(vault.status, VaultStatus.locked, reason: 'a touch after the time is over does not keep it open');

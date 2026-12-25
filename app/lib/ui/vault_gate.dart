@@ -105,7 +105,8 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         final hiddenAt = _hiddenAt;
         _hiddenAt = null;
-        if (open && after != null && hiddenAt != null && DateTime.now().difference(hiddenAt) >= after) {
+        if (open && after != null && hiddenAt != null && DateTime.now().difference(hiddenAt) >= after ||
+            _idledTooLong) {
           widget.vault.lock();
         }
       default:
@@ -155,16 +156,20 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   void _touch() {
     _idle?.cancel();
     if (widget.vault.status != VaultStatus.unlocked) return;
-    final after = _lockAfter = _chosenLockAfter, now = clock.now();
-    bool isOver() => clock.now().difference(_lastTouch ?? now) >= after;
-    if (isOver()) return widget.vault.lock();
-    _lastTouch = now;
+    final after = _lockAfter = _chosenLockAfter;
+    if (_idledTooLong) return widget.vault.lock();
+    _lastTouch = clock.now();
     const oneMinute = Duration(minutes: 1);
     final step = after < oneMinute ? after : oneMinute;
     _idle = Timer.periodic(step, (timer) {
-      if (step * timer.tick >= after || isOver()) widget.vault.lock();
+      if (step * timer.tick >= after || _idledTooLong) widget.vault.lock();
     });
   }
+
+  bool get _idledTooLong => switch (_lastTouch) {
+    null => false,
+    final last => clock.now().difference(last) >= _chosenLockAfter,
+  };
 
   Duration get _chosenLockAfter => widget.autoLock ?? widget.vault.preferences.autoLock;
 
