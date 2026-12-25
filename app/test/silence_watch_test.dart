@@ -112,6 +112,30 @@ void main() {
     });
   });
 
+  testWidgets('a computer on another network looks at its connections at once, though none waits to retry', (
+    tester,
+  ) async {
+    final line = _Line();
+    await tester.pump();
+    var addresses = {'192.0.2.7'};
+    final network = NetworkReturn(addresses: () async => addresses)..watchAddresses();
+    addTearDown(network.dispose);
+    line.answers = false;
+    await tester.pump(const Duration(seconds: 15));
+    expect(line.closed, isFalse, reason: 'the network is the same');
+    addresses = {'198.51.100.7'};
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 9));
+    line.heard = true;
+    await tester.pump(const Duration(seconds: 1));
+    expect(line.closed, isFalse, reason: 'a VPN needs a moment to follow');
+    addresses = {'203.0.113.7'};
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 10));
+    expect(line.closed, isTrue);
+    network.dispose();
+  });
+
   testWidgets('coming back to the app after a connection was lost tells of the battery limit, once', (tester) async {
     backgroundConnectionsSupported = true;
     addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);

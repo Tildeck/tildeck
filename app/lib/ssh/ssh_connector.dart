@@ -182,7 +182,7 @@ class ConnectionTarget {
   }
 
   bool reachesSameServer(ConnectionTarget other) =>
-      username == other.username && listEquals([..._route], [...other._route]);
+      protocol == other.protocol && username == other.username && listEquals([..._route], [...other._route]);
 
   bool signsInLike(ConnectionTarget other) =>
       password == other.password &&

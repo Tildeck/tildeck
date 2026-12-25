@@ -21,7 +21,6 @@ class Reconnection {
   DateTime? _since;
 
   static final _waiting = <Reconnection>{};
-  static bool get anyWaiting => _waiting.isNotEmpty;
 
   static int get drops => _drops;
   static var _drops = 0;
