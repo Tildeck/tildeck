@@ -186,7 +186,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
-| The passwords that the app can type on a connection (the host's own, the identities' of 8 characters or more, and any it did type) are blanked in the session log for as long as the log is open, also while the vault is locked. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault. An open session already holds its password in memory to connect again | Agent |
+| The passwords that the app can type on a connection (those of every saved host with the same address, the identities' of 8 characters or more, and any it did type) are blanked in the session log for as long as the log is open, also while the vault is locked. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault. An open session already holds its password in memory to connect again | Agent |
 | A command line that holds a password typed by the app gets no suggestions and is not kept among the commands | Accepting a suggestion types the line again, also into the other terminals that receive the typing | Agent |
 | On Android, erasing the device's vault deletes the logs too, and a new vault is not created before they are gone | They could otherwise be read in a new vault | Agent |
 | A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
@@ -205,7 +205,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Bookmarks and comments of session logs are files beside the logs, unencrypted like them, and are deleted with them | They say no more than the log itself | Agent |
 | Text shared from another Android app is offered to saved SSH hosts, not to telnet hosts that are not connected | It could be typed into the telnet server's sign-in question | Agent |
 | What is shared is given only to the server that was chosen. When its address is corrected after a failure, the text is dropped | It must not reach another server | Agent |
-| A workspace's folder and command, and a snippet, that wait for a connection are dropped when the address, port, protocol, or route is corrected. Another user name keeps them | They belong to the server they were saved for | Agent |
+| A workspace's folder and command, and a snippet, that wait for a connection are dropped when the address, port, protocol, or route is corrected, and the values of a startup snippet are asked again. Another user name keeps them | They belong to the server they were meant for | Agent |
 | The shortcut set of Termius is a choice, and Tildeck's own stays the default. Ctrl+V can be added as a second key for paste | Shells, vim, and tmux use the plain Ctrl letters | Agent |
 | No second window | Flutter 3.44 has it only behind an experimental flag that is not meant for production | Agent |
 
@@ -231,7 +231,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Starting a forwarding rule with the app is set on each device. A device that already has the vault keeps the rules that start today, and a new one starts none | Every device opened every tunnel, and remote rules collided | Agent |
 | In a snippet only `{{name}}` is a variable. `{{.Name}}` and other templates are sent as they are, and `{{!name}}` sends the braces | Docker, kubectl, and Ansible use the same braces | Agent |
 | Copying a folder follows the links inside it, each target once, and never back up | Termius copies what the links point to. A loop must not fill the disk | Agent |
-| An approval to replace a file holds only for the version that was shown. A file that changed since is asked about again, also after a retry | A retry must not overwrite someone else's newer work. The price is a second question for a file that is written in place and was cut off | Agent |
+| An approval to replace a file, in a transfer or an editor, holds only for the version that was shown. A file that changed since is asked about again, also after a retry | A retry must not overwrite someone else's newer work. The price is a second question for a file that is written in place and was cut off | Agent |
 | Copied files can be pasted only while their source tab is open | A clipboard must not hold a connection open | Agent |
 
 ## Parity wave 3: hosts, keys, and imports (2026-12-25)
@@ -239,6 +239,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | The username of this computer is used only for hosts from its own `~/.ssh/config` | Other imports signed in with a name that nobody chose | Agent |
+| What a host takes from its group is stored in fields that only this version reads. A build from before it sees those five settings as off | No version was released before it, so storing everything twice would serve nobody | Agent |
+| An editor closes when its entry was deleted on another device, on a phone as on a computer, and what was typed is dropped | Saving would bring a deleted host back with its password | Agent |
 | Folded groups are synced in a record of their own | Folding a group must not overwrite settings of another device | Agent |
 | A key is replaced only by one that is pasted or read from a file, and without undo | Servers do not know a newly generated key, and undo would have to keep the old private key | Agent |
 | An imported session that turns agent forwarding off keeps it off, also in a group that turns it on | Lending the keys to a server is never the result of an import | Agent |
