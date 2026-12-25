@@ -3,7 +3,7 @@ import 'package:xterm/xterm.dart';
 class LogicalLine {
   static const _maxRows = 100;
 
-  LogicalLine._(this.firstRow, this.lastRow, this.text, this._cells);
+  LogicalLine._(this.firstRow, this.lastRow, this.text, this._cells, this._end);
 
   factory LogicalLine.at(Terminal terminal, int row) {
     final lines = terminal.buffer.lines;
@@ -17,9 +17,11 @@ class LogicalLine {
     }
     final text = StringBuffer();
     final cells = <CellOffset>[];
+    var end = 0;
     for (var y = first; y <= last; y++) {
       final line = lines[y];
       final width = line.getTrimmedLength(line.length).clamp(0, line.length);
+      if (width > 0) end = width;
       for (var x = 0; x < width; x++) {
         final code = line.getCodePoint(x);
         final character = code == 0 ? ' ' : CellClusters.textOf(code);
@@ -30,18 +32,19 @@ class LogicalLine {
         if (line.getWidth(x) == 2) x++;
       }
     }
-    return LogicalLine._(first, last, text.toString(), cells);
+    return LogicalLine._(first, last, text.toString(), cells, end);
   }
 
   final int firstRow;
   final int lastRow;
   final String text;
   final List<CellOffset> _cells;
+  final int _end;
 
   ({String before, String after}) splitAt(CellOffset cell) {
     final at = _cells.indexWhere((c) => !c.isBefore(cell));
     if (at >= 0) return (before: text.substring(0, at), after: text.substring(at));
-    final written = _cells.isEmpty || _cells.last.y != cell.y ? 0 : _cells.last.x + 1;
+    final written = _cells.isEmpty || _cells.last.y != cell.y ? 0 : _end;
     return (before: '$text${' ' * (cell.x - written).clamp(0, cell.x)}', after: '');
   }
 

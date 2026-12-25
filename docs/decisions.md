@@ -128,3 +128,68 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A server that requires two-factor sign-in keeps working with an older app until the grace ends, and the app shows the days left | Nobody should be cut off by an operator's change | Agent |
 | A request to delete says how many days the user was shown, and the server refuses it when there are fewer now | An operator can change the days while the page is open, and an account erased at once cannot be brought back | Agent |
 | Only the server's own answer counts as a deleted account. A refusal after a lost answer does not | A device that another device signed out gets the same refusal, and the account may still be there | Agent |
+
+## Parity wave 2: workspaces and commands (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Terminals side by side are one tab, a workspace, that owns its layout. One terminal can fill it, and a workspace left with one terminal is a plain tab again | It is how Termius groups terminals, and a split survives switching tabs | Agent |
+| A local shell that this computer lacks is not replaced by another, and saving the workspace keeps it for the computer that has it | Commands meant for one shell must not reach another | Agent |
+| Saving a workspace is an explicit step. Connections that were never saved as hosts are left out, and the message says so | A layout that changes by itself would overwrite what the user saved | Agent |
+| Typing in several terminals has one chosen set in the whole app, marked red, and it ends when the vault locks | Input must never reach a terminal the user did not choose | Agent |
+| Default shortcuts are Ctrl+Shift letters, and every one can be changed on the device. A chord with the right Alt is never a shortcut | Shells, tmux, vim, and AltGr typing need the plain Ctrl and Ctrl+Alt letters | Agent |
+| Reconnect, duplicate, and rename have no default keys | A slip on reconnect would drop a live session | Agent |
+
+## Parity wave 2: terminal and suggestions (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Suggestions pop up at the cursor and also offer files, folders, and options of common commands. Enter inserts a chosen one and does not run it | Running a command is always the user's own Enter | Agent |
+| Paths are looked up on the server only after the typed text is echoed on the screen | An unseen password must not reach a command on the server | Agent |
+| Reading the server's history has its own switch, which follows the old suggestions switch until it is set | Who turned suggestions off still has no history read | Agent |
+| A program cannot change the terminal's size; only the window does | The view never followed such a request, and a hostile size could use up the memory | Agent |
+| A font and a text size can be set for a host or a group, in their editors | The session's own panel keeps its temporary text size, so it needs no question about whom a change is for | Agent |
+
+## Parity wave 2: connections (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt is not repeated when a sign-in was cut off, when a server asked something on the way, or when the server refused the terminal. A target that is down behind a jump host that let us in silently is tried again | A sleeping laptop or a server that restarts needs longer than five tries, but repeated sign-ins could lock an account or send approval requests without end |
+| A remote port that is refused after a reconnection is asked for again on the same connection | The dropped connection may still hold the port, and a new sign-in would not help | Agent | Agent |
+| Port forwarding uses the SSH library's own forwarding. The number of connections is no longer shown on a rule | The library's documented feature replaced our own socket code, and it gives no count | Agent |
+| The key exchange list stays as it was, without the library's new post-quantum method | A change of the connection's cryptography is the owner's decision. Open for Shlomi | Agent |
+| An ssh or telnet link fills in the quick connect form and never connects by itself. The Windows installer registers Tildeck for these links without taking them from another program | A web page must not open a connection | Agent |
+| Serial over USB on Android is not built | The maintained library for it is published only on JitPack, which builds packages on request. Open for Shlomi | Agent |
+
+## Parity wave 2: files and pictures in a terminal (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Files dropped on, pasted into, or shared to an SSH terminal upload over its own connection, and their quoted paths are typed without Enter | The terminal stays in view, and nothing runs until the user says so | Agent |
+| What another Android app shares waits for the unlock and for the choice of a terminal. Text loses its control characters and its last line break, and text of several lines always asks first | Another app must not type or run a command | Agent |
+| The battery row opens the app's page in the system settings | The direct request needs a permission that Google Play restricts | Agent |
+| No launcher shortcuts to hosts | The host names would be readable outside the vault. Open for Shlomi | Agent |
+
+## Parity wave 2: forms and imports (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| An unfinished form is kept in memory, sealed with the vault key while the vault is locked, and is never synced. It does not survive closing the app | Nothing unfinished may reach another device or lie outside the vault's encryption | Agent |
+| Passwords in WinSCP, KiTTY, and SuperPuTTY sessions are not imported | Those programs barely protect them. The user types them once instead | Agent |
+| An import is written whole or not at all | Half an import cannot be repeated without duplicates | Agent |
+| An imported gateway is taken as saved only when it has the key that the configuration names. Otherwise it is saved once more with that key | Connecting through the other key could sign in as someone else, or fail | Agent |
+| Restoring a backup only adds entries that are missing, and an added one counts as older than any edit | A newer entry of another device must win, whether it arrives before, during, or after the restore | Agent |
+| A click opens a host as before. Selecting with a click and connecting with a double click is a setting | Changing the click for everybody would surprise those who use it | Agent |
+
+## Parity wave 2: session logs and updates (2026-12-24)
+
+| Decision | Why | Who |
+|---|---|---|
+| Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
+| A password that the app types is blanked in the session log for as long as the log is open, also while the vault is locked. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault. An open session already holds its password in memory to connect again | Agent |
+| A command line that holds a password typed by the app gets no suggestions and is not kept among the commands | Accepting a suggestion types the line again, also into the other terminals that receive the typing | Agent |
+| On Android, erasing the device's vault deletes the logs too, and a new vault is not created before they are gone | They could otherwise be read in a new vault | Agent |
+| A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
+| A small file beside each log, in the folder `connections`, says which history entry it belongs to | Address and time can fit two sessions, or another device's | Agent |
+| Logs stay until deleted, unless the user sets a limit of a week to a year | Nothing is deleted silently | Agent |
+| The installed Windows app can update itself, by a click only, from the project's own GitHub release, after comparing the size and the SHA-256 that GitHub publishes | The checksum protects against a broken or replaced download, not against a stolen GitHub account; a signed installer would, and signing costs money | Agent |

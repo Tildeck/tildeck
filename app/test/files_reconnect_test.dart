@@ -130,7 +130,7 @@ void main() {
     await drop(tester);
     final arrived = cut.done;
     expect((cut.state, arrived > 0, browser.dropped), (TransferState.interrupted, true, true));
-    expect(shown('filesProblem'), contains('Reconnecting in 2 s (1 of ${reconnectDelays.length}).'));
+    expect(shown('filesProblem'), contains('Reconnecting in 2 s (attempt 1).'));
     expect(find.textContaining('Reconnecting in 2 s'), findsNWidgets(3), reason: 'the row and the strip too');
 
     server
@@ -147,9 +147,7 @@ void main() {
     await center.cancelAll();
   });
 
-  testWidgets('the waits and their number are those of terminals, and then a manual reconnect resumes the rest', (
-    tester,
-  ) async {
+  testWidgets('the waits are those of terminals and go on at the last one until the server is back', (tester) async {
     await show(tester);
     final cut = await downloading(tester, 'big.log');
     final queued = [
@@ -161,14 +159,12 @@ void main() {
       expect(server.reconnection.waiting, wait.inSeconds);
       await seconds(tester, wait.inSeconds);
     }
-    expect(server.reconnecting, isFalse);
+    expect((server.reconnecting, server.reconnection.waiting), (true, reconnectDelays.last.inSeconds));
     expect(shown('filesProblem'), startsWith('Could not reach the server.'));
-    expect(queued.every((t) => t.state == TransferState.interrupted), isTrue);
-    expect((cut.state, server.holds), (TransferState.interrupted, 1), reason: 'only the tab still holds it');
+    expect((cut.state, cut.reconnecting), (TransferState.interrupted, true));
 
     server.online = true;
-    await tester.tap(find.byKey(const ValueKey('filesReconnect')));
-    await seconds(tester, 1);
+    await seconds(tester, reconnectDelays.last.inSeconds);
     expect((cut.state, here.textOf('/me/big.log')), (TransferState.done, text * 400));
     expect(queued.every((t) => t.state == TransferState.done), isTrue);
   });

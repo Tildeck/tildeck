@@ -29,6 +29,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   EditorGuard? get guard;
   void fillFrom(E? entry);
   void keepUnfinished(E draft) {}
+  void keepThroughLock(E draft) {}
   Iterable<VaultEntry> get savedAlongside => const [];
   Set<String> get filledInByTheApp => const {};
   void showInvalidFields();
@@ -273,7 +274,8 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void _saveBeforeClosing() {
-    if (hasUnsavedChanges && draftIsValid) saveDraft().ignore();
+    if (!hasUnsavedChanges) return;
+    draftIsValid ? saveDraft().ignore() : keepThroughLock(_withLatest(_changes) as E);
   }
 
   Future<void> closePanel() async {
@@ -367,9 +369,32 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
         final entry = _withLatest(_changes);
         scheduleMicrotask(() => vault.put(entry).ignore());
       } else {
-        keepUnfinished(draft);
+        keepUnfinished(_withLatest(_changes) as E);
       }
     }
     super.dispose();
   }
+}
+
+mixin KeepsUnfinishedInVault<W extends StatefulWidget, E extends VaultEntry> on DraftEditing<W, E> {
+  void openDraft([E? template]) {
+    fillFrom(vault.entry<E>(entryId));
+    startEditing();
+    final kept = vault.unfinished<E>().where((kept) => kept.draft.id == entryId).firstOrNull;
+    vault.forgetUnfinished(entryId);
+    final prefilled = kept != null
+        ? onLatest(vault, kept.draft, opened: kept.changes)
+        : _opened == null
+        ? template
+        : null;
+    if (prefilled == null) return;
+    fillFrom(prefilled);
+    WidgetsBinding.instance.addPostFrameCallback((_) => draftChanged());
+  }
+
+  @override
+  void keepUnfinished(E draft) => vault.keepUnfinished(draft);
+
+  @override
+  void keepThroughLock(E draft) => keepUnfinished(draft);
 }

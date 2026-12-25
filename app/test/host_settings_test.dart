@@ -26,6 +26,50 @@ void main() {
     expect(const GroupEntry(id: 'g', name: 'g', terminalTheme: 'nord').hasSettings, isTrue);
   });
 
+  test('the terminal font and its size are the host\'s own, or the nearest group\'s', () async {
+    final vault = await newVault(const [
+      GroupEntry(id: 'p', name: 'Production', terminalFont: 'FiraCode', terminalFontSize: 18),
+      GroupEntry(id: 'd', name: 'Production/Databases', terminalFont: 'UbuntuMono'),
+    ]);
+    HostEntry host(String group, {String? font, double? size}) => HostEntry(
+      id: 'h',
+      name: 'h',
+      host: 'h.test',
+      username: 'ops',
+      group: group,
+      terminalFont: font,
+      terminalFontSize: size,
+    );
+    (String?, double?) look(HostEntry host) => (terminalFontOf(vault, host), terminalFontSizeOf(vault, host));
+    expect(look(host('Production')), ('FiraCode', 18));
+    expect(look(host('Production/Databases')), ('UbuntuMono', 18));
+    expect(look(host('Production', font: 'DejaVuSansMono', size: 11)), ('DejaVuSansMono', 11));
+    expect(look(host('')), (null, null));
+    expect(const GroupEntry(id: 'g', name: 'g', terminalFontSize: 9).hasSettings, isTrue);
+  });
+
+  test('what an older version saved opens with the usual font, Backspace, and terminal type', () {
+    const chosen = HostEntry(
+      id: 'h',
+      name: 'h',
+      host: 'h.test',
+      username: 'ops',
+      backspaceIsCtrlH: true,
+      terminalFont: 'FiraCode',
+      terminalFontSize: 18,
+    );
+    final kept = HostEntry.fromJson('h', chosen.dataJson());
+    expect((kept.backspaceIsCtrlH, kept.terminalFont, kept.terminalFontSize), (true, 'FiraCode', 18));
+    final older = HostEntry.fromJson(
+      'h',
+      chosen.dataJson()..removeWhere((key, _) => key.startsWith('terminal_font') || key == 'backspace_is_ctrl_h'),
+    );
+    expect((older.backspaceIsCtrlH, older.terminalFont, older.terminalFontSize), (false, null, null));
+    expect(const PreferencesEntry(autocomplete: false).readsServerHistory, isFalse, reason: 'it was one switch before');
+    expect(const PreferencesEntry(autocomplete: false, serverHistory: true).readsServerHistory, isTrue);
+    expect(const PreferencesEntry().readsServerHistory, isTrue);
+  });
+
   HostEntry host(String id, {Map<String, Object?> also = const {}}) =>
       HostEntry.fromJson(id, {'name': id, 'host': '$id.example.com', 'username': '', ...also});
   HostEntry inOffice(String id, {Map<String, Object?> also = const {}}) => host(id, also: {'group': 'Office', ...also});

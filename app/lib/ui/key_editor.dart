@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,7 +12,11 @@ import '../ssh/private_keys.dart';
 import '../theme.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
+import '../vault/new_key.dart';
 import '../vault/vault.dart';
+import 'asks_before_closing.dart';
+
+export '../vault/new_key.dart' show newKeyEntry;
 
 typedef KeyFile = ({String name, String? text});
 
@@ -26,41 +31,24 @@ Future<KeyFile> readKeyFile(PickedFile file) async {
   }
 }
 
-Future<KeyEntry> newKeyEntry(
-  Vault vault, {
-  required String name,
-  required String pem,
-  String passphrase = '',
-  bool savePassphrase = true,
-}) async {
-  final opened = passphrase.isEmpty
-      ? openPrivateKey(pem)
-      : await openPrivateKeyInBackground(pem, passphrase: passphrase);
-  final own = KeyInfo.of(opened);
-  final info = own.comment.isEmpty ? KeyInfo.of(opened, comment: name) : own;
-  final kept = await keyForVault(pem, passphrase: passphrase, keepPassphrase: !savePassphrase);
-  return KeyEntry(
-    id: vault.newId(),
-    name: name,
-    privateKey: kept,
-    passphrase: savePassphrase && privateKeyIsProtected(kept) ? passphrase : null,
-    keyType: info.type,
-    fingerprint: info.fingerprint,
-    publicKey: info.publicKey,
-  );
-}
-
 Future<KeyEntry> addKey(
   Vault vault, {
   required String name,
-  required String pem,
+  required FutureOr<String> pem,
   String passphrase = '',
   bool savePassphrase = true,
 }) async {
-  final entry = await newKeyEntry(vault, name: name, pem: pem, passphrase: passphrase, savePassphrase: savePassphrase);
+  final passphrases = KeyPassphrases.of(vault);
+  final entry = await newKeyEntry(
+    vault,
+    name: name,
+    pem: await pem,
+    passphrase: passphrase,
+    savePassphrase: savePassphrase,
+  );
   await vault.put(entry);
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
-    KeyPassphrases.of(vault).remember(entry.id, passphrase);
+    passphrases.remember(entry.id, passphrase);
   }
   return entry;
 }
@@ -106,13 +94,14 @@ class _GenerateKeyState extends State<_GenerateKey> {
   final _name = TextEditingController();
   final _passphrase = TextEditingController();
   final _repeat = TextEditingController();
+  late final _typedIn = [_name, _passphrase, _repeat];
   var _kind = KeyKind.ed25519;
   var _save = true;
   var _working = false;
 
   @override
   void dispose() {
-    for (final c in [_name, _passphrase, _repeat]) {
+    for (final c in _typedIn) {
       c.dispose();
     }
     super.dispose();
@@ -123,8 +112,13 @@ class _GenerateKeyState extends State<_GenerateKey> {
     setState(() => _working = true);
     final name = _name.text.trim();
     final passphrase = _passphrase.text;
-    final pem = await generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase);
-    final entry = await addKey(widget.vault, name: name, pem: pem, passphrase: passphrase, savePassphrase: _save);
+    final entry = await addKey(
+      widget.vault,
+      name: name,
+      pem: generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase),
+      passphrase: passphrase,
+      savePassphrase: _save,
+    );
     if (mounted) Navigator.pop(context, entry.id);
   }
 
@@ -133,100 +127,104 @@ class _GenerateKeyState extends State<_GenerateKey> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final sizes = KeyKind.values.where((k) => k.family == _kind.family).toList();
-    return AlertDialog(
-      title: Text(t.generateKey),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 6),
-                TextFormField(
-                  key: const ValueKey('keyName'),
-                  controller: _name,
-                  autofocus: true,
-                  validator: (v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null,
-                  decoration: InputDecoration(labelText: t.keyNameLabel, hintText: t.keyNameHint),
-                ),
-                const SizedBox(height: 14),
-                SegmentedButton<KeyFamily>(
-                  key: const ValueKey('keyKind'),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: KeyFamily.ed25519, label: Text('Ed25519')),
-                    ButtonSegment(value: KeyFamily.ecdsa, label: Text('ECDSA')),
-                    ButtonSegment(value: KeyFamily.rsa, label: Text('RSA')),
-                  ],
-                  selected: {_kind.family},
-                  onSelectionChanged: _working
-                      ? null
-                      : (s) => setState(
-                          () => _kind = switch (s.first) {
-                            KeyFamily.ed25519 => KeyKind.ed25519,
-                            KeyFamily.ecdsa => KeyKind.ecdsa256,
-                            KeyFamily.rsa => KeyKind.rsa4096,
-                          },
-                        ),
-                ),
-                const SizedBox(height: 8),
-                Text(switch (_kind.family) {
-                  KeyFamily.ed25519 => t.keyEd25519Help,
-                  KeyFamily.ecdsa => t.keyEcdsaHelp,
-                  KeyFamily.rsa => t.keyRsaHelp,
-                }, style: TextStyle(color: c.muted, fontSize: 12.5, height: 1.4)),
-                if (sizes.length > 1) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final kind in sizes)
-                        ChoiceChip(
-                          key: ValueKey('keySize-${kind.bits}'),
-                          label: Text(kind.family == KeyFamily.ecdsa ? 'P-${kind.bits}' : '${kind.bits}'),
-                          selected: kind == _kind,
-                          onSelected: _working ? null : (_) => setState(() => _kind = kind),
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 14),
-                TextFormField(
-                  key: const ValueKey('newKeyPassphrase'),
-                  controller: _passphrase,
-                  obscureText: true,
-                  textDirection: TextDirection.ltr,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(labelText: t.newKeyPassphrase),
-                ),
-                if (_passphrase.text.isNotEmpty) ...[
-                  const SizedBox(height: 12),
+    return AsksBeforeClosing(
+      typedIn: _typedIn,
+      hasTyped: () => !_working && _typedIn.any((text) => text.text.isNotEmpty),
+      child: AlertDialog(
+        title: Text(t.generateKey),
+        content: SizedBox(
+          width: 440,
+          child: Form(
+            key: _form,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 6),
                   TextFormField(
-                    key: const ValueKey('repeatKeyPassphrase'),
-                    controller: _repeat,
+                    key: const ValueKey('keyName'),
+                    controller: _name,
+                    autofocus: true,
+                    validator: (v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null,
+                    decoration: InputDecoration(labelText: t.keyNameLabel, hintText: t.keyNameHint),
+                  ),
+                  const SizedBox(height: 14),
+                  SegmentedButton<KeyFamily>(
+                    key: const ValueKey('keyKind'),
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: KeyFamily.ed25519, label: Text('Ed25519')),
+                      ButtonSegment(value: KeyFamily.ecdsa, label: Text('ECDSA')),
+                      ButtonSegment(value: KeyFamily.rsa, label: Text('RSA')),
+                    ],
+                    selected: {_kind.family},
+                    onSelectionChanged: _working
+                        ? null
+                        : (s) => setState(
+                            () => _kind = switch (s.first) {
+                              KeyFamily.ed25519 => KeyKind.ed25519,
+                              KeyFamily.ecdsa => KeyKind.ecdsa256,
+                              KeyFamily.rsa => KeyKind.rsa4096,
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(switch (_kind.family) {
+                    KeyFamily.ed25519 => t.keyEd25519Help,
+                    KeyFamily.ecdsa => t.keyEcdsaHelp,
+                    KeyFamily.rsa => t.keyRsaHelp,
+                  }, style: TextStyle(color: c.muted, fontSize: 12.5, height: 1.4)),
+                  if (sizes.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final kind in sizes)
+                          ChoiceChip(
+                            key: ValueKey('keySize-${kind.bits}'),
+                            label: Text(kind.family == KeyFamily.ecdsa ? 'P-${kind.bits}' : '${kind.bits}'),
+                            selected: kind == _kind,
+                            onSelected: _working ? null : (_) => setState(() => _kind = kind),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    key: const ValueKey('newKeyPassphrase'),
+                    controller: _passphrase,
                     obscureText: true,
                     textDirection: TextDirection.ltr,
-                    validator: (v) => v == _passphrase.text ? null : t.passphrasesDiffer,
-                    decoration: InputDecoration(labelText: t.repeatPassphrase),
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(labelText: t.newKeyPassphrase),
                   ),
-                  _SavePassphrase(value: _save, onChanged: (v) => setState(() => _save = v)),
+                  if (_passphrase.text.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const ValueKey('repeatKeyPassphrase'),
+                      controller: _repeat,
+                      obscureText: true,
+                      textDirection: TextDirection.ltr,
+                      validator: (v) => v == _passphrase.text ? null : t.passphrasesDiffer,
+                      decoration: InputDecoration(labelText: t.repeatPassphrase),
+                    ),
+                    _SavePassphrase(value: _save, onChanged: (v) => setState(() => _save = v)),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(onPressed: _working ? null : () => Navigator.maybePop(context), child: Text(t.cancel)),
+          FilledButton(
+            key: const ValueKey('generate'),
+            onPressed: _working ? null : _generate,
+            child: busyLabel(_working, t.generateButton),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: _working ? null : () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(
-          key: const ValueKey('generate'),
-          onPressed: _working ? null : _generate,
-          child: busyLabel(_working, t.generateButton),
-        ),
-      ],
     );
   }
 }
@@ -267,6 +265,7 @@ class _ImportKeyState extends State<_ImportKey> {
   final _name = TextEditingController();
   final _pem = TextEditingController();
   final _passphrase = TextEditingController();
+  late final _typedIn = [_name, _pem, _passphrase];
   var _savePassphrase = true;
   var _protected = false;
   var _working = false;
@@ -281,7 +280,7 @@ class _ImportKeyState extends State<_ImportKey> {
 
   @override
   void dispose() {
-    for (final c in [_name, _pem, _passphrase]) {
+    for (final c in _typedIn) {
       c.dispose();
     }
     super.dispose();
@@ -363,90 +362,94 @@ class _ImportKeyState extends State<_ImportKey> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
-    return AlertDialog(
-      title: Text(t.importKey),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 6),
-                TextFormField(
-                  key: const ValueKey('keyName'),
-                  controller: _name,
-                  validator: required,
-                  decoration: InputDecoration(labelText: t.keyNameLabel, hintText: t.keyNameHint),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('keyPem'),
-                  controller: _pem,
-                  textDirection: TextDirection.ltr,
-                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
-                  minLines: 4,
-                  maxLines: 8,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  validator: required,
-                  onChanged: (_) => setState(_look),
-                  decoration: InputDecoration(
-                    labelText: t.privateKeyLabel,
-                    hintText: t.privateKeyHint,
-                    alignLabelWithHint: true,
+    return AsksBeforeClosing(
+      typedIn: _typedIn,
+      hasTyped: () => !_working && _typedIn.any((text) => text.text.isNotEmpty),
+      child: AlertDialog(
+        title: Text(t.importKey),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    key: const ValueKey('keyName'),
+                    controller: _name,
+                    validator: required,
+                    decoration: InputDecoration(labelText: t.keyNameLabel, hintText: t.keyNameHint),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 4,
-                  children: [
-                    TextButton.icon(
-                      key: const ValueKey('keyFromClipboard'),
-                      icon: const Icon(Icons.content_paste_rounded),
-                      label: Text(t.keyFromClipboard),
-                      onPressed: _paste,
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const ValueKey('keyPem'),
+                    controller: _pem,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
+                    minLines: 4,
+                    maxLines: 8,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    validator: required,
+                    onChanged: (_) => setState(_look),
+                    decoration: InputDecoration(
+                      labelText: t.privateKeyLabel,
+                      hintText: t.privateKeyHint,
+                      alignLabelWithHint: true,
                     ),
-                    TextButton.icon(
-                      key: const ValueKey('keyFromFile'),
-                      icon: const Icon(Icons.folder_open_outlined),
-                      label: Text(t.keyFromFile),
-                      onPressed: _fromFile,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      TextButton.icon(
+                        key: const ValueKey('keyFromClipboard'),
+                        icon: const Icon(Icons.content_paste_rounded),
+                        label: Text(t.keyFromClipboard),
+                        onPressed: _paste,
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('keyFromFile'),
+                        icon: const Icon(Icons.folder_open_outlined),
+                        label: Text(t.keyFromFile),
+                        onPressed: _fromFile,
+                      ),
+                    ],
+                  ),
+                  if (_protected) ...[
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      key: const ValueKey('keyPassphrase'),
+                      controller: _passphrase,
+                      obscureText: true,
+                      textDirection: TextDirection.ltr,
+                      onChanged: (_) => setState(() => _problem = null),
+                      onFieldSubmitted: (_) => _save(),
+                      decoration: InputDecoration(labelText: t.keyPassphraseLabel),
+                    ),
+                    _SavePassphrase(value: _savePassphrase, onChanged: (v) => setState(() => _savePassphrase = v)),
+                  ],
+                  if (_problem != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _problem!,
+                      key: const ValueKey('keyProblem'),
+                      style: TextStyle(color: c.danger),
                     ),
                   ],
-                ),
-                if (_protected) ...[
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const ValueKey('keyPassphrase'),
-                    controller: _passphrase,
-                    obscureText: true,
-                    textDirection: TextDirection.ltr,
-                    onChanged: (_) => setState(() => _problem = null),
-                    onFieldSubmitted: (_) => _save(),
-                    decoration: InputDecoration(labelText: t.keyPassphraseLabel),
-                  ),
-                  _SavePassphrase(value: _savePassphrase, onChanged: (v) => setState(() => _savePassphrase = v)),
                 ],
-                if (_problem != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    _problem!,
-                    key: const ValueKey('keyProblem'),
-                    style: TextStyle(color: c.danger),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(onPressed: _working ? null : () => Navigator.maybePop(context), child: Text(t.cancel)),
+          FilledButton(key: const ValueKey('saveKey'), onPressed: _working ? null : _save, child: Text(t.save)),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: _working ? null : () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('saveKey'), onPressed: _working ? null : _save, child: Text(t.save)),
-      ],
     );
   }
 }

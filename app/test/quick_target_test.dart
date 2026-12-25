@@ -30,6 +30,12 @@ void main() {
     expect(parsed('ssh -o ProxyCommand=x web'), isNull, reason: 'an option that would be silently ignored');
   });
 
+  test('a link that is not readable text is not an address, instead of an error while the app starts', () {
+    for (final link in ['ssh://%ff@web.example.com', 'ssh://%C3%28@web', 'telnet://%ff.example.com']) {
+      expect(QuickTarget.ofLink(link), isNull, reason: link);
+    }
+  });
+
   test('a host is written as an ssh command and as a link', () {
     const web = SshAddress(host: 'web.example.com', port: 22, username: 'deploy');
     const inner = SshAddress(host: '2001:db8::1', port: 2200, username: 'ops');

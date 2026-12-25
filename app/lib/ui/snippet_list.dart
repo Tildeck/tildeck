@@ -21,6 +21,10 @@ class PasteHere extends SnippetChoice {
   const PasteHere(super.snippet);
 }
 
+class RunInTerminals extends SnippetChoice {
+  const RunInTerminals(super.snippet);
+}
+
 class RunOnHosts extends SnippetChoice {
   const RunOnHosts(super.snippet, this.hosts);
   final List<HostEntry> hosts;
@@ -254,6 +258,7 @@ class _SnippetListState extends State<SnippetList> {
                       for (final (key, label, action) in [
                         ('previewRun', t.runSnippet, run),
                         ('paste', t.paste, () => widget.onChoice(PasteHere(snippet))),
+                        ('runInTerminals', t.runInTerminals, () => widget.onChoice(RunInTerminals(snippet))),
                         ('runOnHosts', t.runOnHosts, () => _onHosts(snippet)),
                         ('edit', t.editAction, () => showSnippetEditor(context, _vault, snippet: snippet)),
                       ])

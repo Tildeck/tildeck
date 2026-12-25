@@ -137,22 +137,27 @@ class _CommandListState extends State<CommandList> {
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 4, 4),
                 child: Row(
                   children: [
-                    ChoiceChip(
-                      key: const ValueKey('commandsHere'),
-                      label: Text(t.commandsThisHost),
-                      showCheckmark: false,
-                      selected: !_everyHost,
-                      onSelected: (_) => setState(() => _everyHost = false),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          ChoiceChip(
+                            key: const ValueKey('commandsHere'),
+                            label: Text(t.commandsThisHost),
+                            showCheckmark: false,
+                            selected: !_everyHost,
+                            onSelected: (_) => setState(() => _everyHost = false),
+                          ),
+                          ChoiceChip(
+                            key: const ValueKey('commandsEverywhere'),
+                            label: Text(t.commandsAllHosts),
+                            showCheckmark: false,
+                            selected: _everyHost,
+                            onSelected: (_) => setState(() => _everyHost = true),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      key: const ValueKey('commandsEverywhere'),
-                      label: Text(t.commandsAllHosts),
-                      showCheckmark: false,
-                      selected: _everyHost,
-                      onSelected: (_) => setState(() => _everyHost = true),
-                    ),
-                    const Spacer(),
                     IconButton(
                       key: const ValueKey('clearCommands'),
                       tooltip: t.clearCommands,
@@ -219,7 +224,7 @@ class _CommandListState extends State<CommandList> {
                                 visualDensity: VisualDensity.compact,
                                 color: c.brand,
                                 icon: const Icon(Icons.play_arrow_rounded),
-                                onPressed: () => _use(session.run, command),
+                                onPressed: () => _use(session.runTogether, command),
                               ),
                             ],
                           ),

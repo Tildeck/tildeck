@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'models.dart';
 import 'vault.dart';
@@ -13,6 +14,7 @@ class CommandStore {
   final Vault _vault;
   final _unsaved = <String, List<RanCommand>>{};
   Timer? _timer;
+  Future<void>? _saving;
 
   static const perHost = 300;
   static const maxCharacters = 60000;
@@ -42,7 +44,15 @@ class CommandStore {
 
   void _saveBeforeClosing() => save().ignore();
 
-  Future<void> save() async {
+  Future<void> save() {
+    late final Future<void> latest;
+    latest = Future.wait([?_saving, _saveUnsaved()]).whenComplete(() {
+      if (identical(_saving, latest)) _saving = null;
+    });
+    return _saving = latest;
+  }
+
+  Future<void> _saveUnsaved() async {
     _timer?.cancel();
     _timer = null;
     if (!_vault.isUnlocked) return;
@@ -67,7 +77,14 @@ class CommandStore {
       for (final history in _vault.commandHistories)
         if (_vault.entry<HostEntry>(history.hostId) == null) history.id,
     ];
-    if (histories.isNotEmpty || ofDeletedHosts.isNotEmpty) await _vault.putAll(histories, deleting: ofDeletedHosts);
+    if (histories.isEmpty && ofDeletedHosts.isEmpty) return;
+    try {
+      await _vault.putAll(histories, deleting: ofDeletedHosts);
+    } on FileSystemException {
+      batch.forEach((hostId, commands) => _merge(commands, _unsaved[hostId] ?? const []));
+      _unsaved.addAll(batch);
+      rethrow;
+    }
   }
 
   List<({String hostId, String command})> commands({String? hostId}) {

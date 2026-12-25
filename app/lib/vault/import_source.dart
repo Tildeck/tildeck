@@ -31,15 +31,21 @@ class ImportSource {
     if (folder == null || !await Directory(folder).exists()) return null;
     final config = await _readText('$folder/config');
     final known = await _readText('$folder/known_hosts');
-    final found = config == null ? const ImportFound() : await readSshConfig(config, included: _included);
+    final keys = await _keysIn(Directory(folder));
+    final defaultKey = _defaultKeys.where((name) => keys.any((key) => key.name == name)).firstOrNull;
+    final defaultKeyFile = defaultKey == null ? null : '~/.ssh/$defaultKey';
+    final found = config == null
+        ? const ImportFound()
+        : await readSshConfig(config, included: _included, defaultKeyFile: defaultKeyFile);
     final named = {
       for (final host in found.hosts)
-        for (final path in host.identityFiles) _expanded(path).replaceAll(r'\', '/'),
+        for (final path in host.identityFiles)
+          if (path != defaultKeyFile) _expanded(path).replaceAll(r'\', '/'),
     };
     return ImportFound(
       hosts: found.hosts,
       keys: [
-        for (final key in await _keysIn(Directory(folder)))
+        for (final key in keys)
           if (!named.contains('$folder/${key.name}'.replaceAll(r'\', '/'))) key,
       ],
       knownHosts: known == null ? null : KnownHostsFile.parse(known),
@@ -47,15 +53,20 @@ class ImportSource {
     );
   }
 
+  static const _defaultKeys = ['id_rsa', 'id_ecdsa', 'id_ed25519'];
+
   Future<ImportFound?> pickFile() async {
     final picked = await files.pickToUpload();
-    if (picked.isEmpty) return null;
+    return picked.isEmpty ? null : readFile(picked.first);
+  }
+
+  Future<ImportFound> readFile(PickedFile file) async {
     final bytes = <int>[];
-    await for (final chunk in picked.first.read()) {
+    await for (final chunk in file.read()) {
       bytes.addAll(chunk);
       if (bytes.length > largestPickedFile) return const ImportFound();
     }
-    return readImportFile(picked.first.name, bytes, included: _included);
+    return readImportFile(file.name, bytes, included: _included);
   }
 
   Future<ImportFound> readPuttySessions() async {

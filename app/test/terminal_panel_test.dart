@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
+import 'package:tildeck/terminal/terminal_themes.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -214,6 +215,53 @@ void main() {
     expect(shell.session.programTitle.value, isNull);
   });
 
+  testWidgets('the folder a shell reports is known until the session ends', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    for (final (address, folder) in [
+      ('file://web/srv/my%20app', '/srv/my app'),
+      ('file:///var/log;old', '/var/log;old'),
+      ('file:///C:/Users/ops', 'C:/Users/ops'),
+      ('http://web/etc', null),
+      ('file://web/srv/100% done', '/srv/100% done'),
+      ('file://web/srv/\u05d0\u05d1', '/srv/\u05d0\u05d1'),
+      ('file://web/a%0db', null),
+      ('file://web/', '/'),
+    ]) {
+      shell.print('\x1b]7;$address\x07');
+      await tester.pump();
+      expect(shell.session.reportedFolder, folder, reason: address);
+    }
+    shell.session.disconnect();
+    expect(shell.session.reportedFolder, isNull);
+  });
+
+  testWidgets('a program that asks for the colours gets those of the theme', (tester) async {
+    final shell = FakeShell();
+    await showPanel(tester, shell);
+    final TerminalTheme(:background, :foreground, :cursor) = terminalThemes.first.theme;
+    String told(int code, Color color) {
+      String pair(int shift) => ((color.toARGB32() >> shift) & 0xff).toRadixString(16).padLeft(2, '0') * 2;
+      return '\x1b]$code;rgb:${pair(16)}/${pair(8)}/${pair(0)}\x1b\\';
+    }
+
+    shell.print('\x1b]11;?\x07\x1b[6n');
+    await tester.pump();
+    expect(
+      shell.sent,
+      startsWith('${told(11, background)}\x1b['),
+      reason: 'answers come in the order of the questions',
+    );
+    shell.forget();
+    shell.print('\x1b]10;?;?;?\x1b\\');
+    await tester.pump();
+    expect(shell.sent, told(10, foreground) + told(11, background) + told(12, cursor));
+    shell.forget();
+    shell.print('\x1b]11;#ffffff\x07\x1b]4;1;?\x07');
+    await tester.pump();
+    expect(shell.sent, isEmpty);
+  });
+
   group('search', () {
     Future<void> find_(WidgetTester tester, String text) async {
       await press(tester, LogicalKeyboardKey.keyF, ctrl: true, shift: true);
@@ -398,6 +446,44 @@ void main() {
       expect(shell.sent, '\x7f\x7f\x7f\x7f\x1b[200~cd /srv\rgit pull\x1b[201~', reason: 'inserted, not run');
     });
 
+    for (final (name, lineEnd) in [('LF', '\n'), ('CRLF', '\r\n'), ('CR', '\r')]) {
+      for (final takesPasteAsOne in [false, true]) {
+        final where = takesPasteAsOne ? 'where a paste arrives as one' : 'where each line would run';
+        testWidgets('a snippet with empty lines after it ($name) only waits at the prompt, $where', (tester) async {
+          for (final (command, typed) in [
+            ('uptime$lineEnd$lineEnd', 'uptime'),
+            ('uptime $lineEnd  $lineEnd$lineEnd', 'uptime '),
+          ]) {
+            final shell = await typing(
+              tester,
+              'upt',
+              snippets: [SnippetEntry(id: 's', name: 'Up', command: command)],
+            );
+            if (takesPasteAsOne) shell.print('\x1b[?2004h');
+            await tester.pump();
+            await tester.tap(byKey('suggestion-0'));
+            await tester.pumpAndSettle();
+            expect(byKey('confirmLines'), findsNothing);
+            expect(shell.commands, isEmpty);
+            expect(shell.line, typed);
+          }
+
+          final steps = SnippetEntry(id: 's', name: 'Steps', command: 'cd /srv${lineEnd}ls$lineEnd$lineEnd');
+          final shell = await typing(tester, 'step', snippets: [steps]);
+          if (takesPasteAsOne) shell.print('\x1b[?2004h');
+          await tester.pump();
+          await tester.tap(byKey('suggestion-0'));
+          await tester.pumpAndSettle();
+          if (!takesPasteAsOne) {
+            expect(find.text('Run 2 lines?'), findsOneWidget);
+            await tester.tap(byKey('confirmLines'));
+            await tester.pumpAndSettle();
+          }
+          expect(shell.sent, endsWith(takesPasteAsOne ? '\x1b[200~cd /srv\rls\x1b[201~' : 'cd /srv\rls'));
+        });
+      }
+    }
+
     testWidgets('the variables of a snippet are asked for', (tester) async {
       const restart = SnippetEntry(id: 's', name: 'Restart', command: 'systemctl restart {{unit}}');
       final shell = await typing(tester, 'rest', snippets: [restart]);
@@ -408,6 +494,238 @@ void main() {
       await tester.pumpAndSettle();
       expect(shell.line, 'systemctl restart nginx');
       expect(shell.commands, isEmpty);
+    });
+
+    Finder popup() => byKey('suggestionPopup');
+
+    testWidgets('are listed at the cursor on the desktop, and in a bar on a phone', (tester) async {
+      final shell = await typing(tester, 'git');
+      expect(tester.getTopLeft(popup()).dy, greaterThan(cellAt(tester, 0, 0).dy));
+      expect(tester.getTopLeft(popup()).dy, lessThan(cellAt(tester, 0, 2).dy));
+
+      shell.print('${'\r\n' * 60}${shell.prompt}git');
+      await tester.pumpAndSettle();
+      final row = shell.session.terminal.buffer.absoluteCursorY;
+      expect(tester.getBottomLeft(popup()).dy, lessThan(cellAt(tester, 0, row).dy), reason: 'above the last line');
+
+      screenSize(tester, phoneSize);
+      await showPanel(tester, shell, phone: true);
+      expect(popup(), findsNothing);
+      expect(byKey('suggestion-0'), findsOneWidget);
+    });
+
+    testWidgets('the arrow keys choose and Enter inserts without running', (tester) async {
+      final shell = await typing(tester, 'git');
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(shell.sent, isEmpty);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+      expect(shell.commands, isEmpty);
+      expect(popup(), findsNothing);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git status']);
+    });
+
+    Future<void> hold(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.tab,
+      LogicalKeyboardKey.arrowRight,
+    ]) {
+      testWidgets('a held ${key.keyLabel} only inserts, until it is pressed again', (tester) async {
+        final shell = await typing(tester, 'git');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        shell.forget();
+        await hold(tester, key);
+        expect(shell.sent, ' push --tags');
+        await tester.sendKeyUpEvent(key);
+        await press(tester, key);
+        expect(shell.sent, isNot(' push --tags'));
+      });
+    }
+
+    testWidgets('a held Escape only hides them', (tester) async {
+      final shell = await typing(tester, 'git');
+      await hold(tester, LogicalKeyboardKey.escape);
+      expect(shell.sent, 'git');
+    });
+
+    testWidgets('a held Enter does not answer the question about the lines of a snippet', (tester) async {
+      const deploy = SnippetEntry(id: 's', name: 'Deploy the site', command: 'cd /srv\ngit pull\n');
+      final shell = await typing(tester, 'site', snippets: [deploy]);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await hold(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, isEmpty);
+      expect(find.text('Run 2 lines?'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.commands, ['cd /srv']);
+    });
+
+    testWidgets('Enter works at once after its release was missed while the terminal was gone', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpWidget(const SizedBox());
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await showPanel(tester, shell);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git push --tags']);
+    });
+
+    testWidgets('Enter runs what was typed while nothing is marked', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git']);
+    });
+
+    testWidgets('the arrow keys walk the history of the shell after it was opened', (tester) async {
+      final shell = await typing(tester, 'gi');
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(shell.sent, '\x1b[A');
+      shell.showLine('git pu');
+      await tester.pumpAndSettle();
+      expect(popup(), findsOneWidget);
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(shell.sent, '\x1b[B');
+    });
+
+    testWidgets('a click inserts and the typing goes on', (tester) async {
+      final shell = await typing(tester, 'git');
+      await tester.tap(byKey('suggestion-1'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(shell.commands, ['git status']);
+    });
+
+    testWidgets('stay as they are while one is being chosen', (tester) async {
+      final shell = await typing(tester, 'git');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      shell.session
+        ..history = [...shell.session.history, 'git gc', 'git fetch']
+        ..rename('web');
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(shell.line, 'git status');
+    });
+
+    testWidgets('leave the keys to the shell while the cursor is scrolled out of sight', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell.print('${'\r\n' * 60}${shell.prompt}');
+      shell.session.history = ['git status'];
+      shell.session.terminal.textInput('git');
+      await tester.pumpAndSettle();
+      tester.widget<TerminalView>(find.byType(TerminalView)).scrollController!.jumpTo(0);
+      await tester.pumpAndSettle();
+      shell.forget();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(shell.sent, '\x1b[C');
+    });
+
+    testWidgets('do not show what is typed where nothing is echoed', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell
+        ..session.history = ['docker ps']
+        ..echoes = false
+        ..print('\r\nPIN of the card: ');
+      await tester.pumpAndSettle();
+      shell.session.terminal.textInput('docker');
+      await tester.pumpAndSettle();
+      expect(popup(), findsNothing);
+      shell.print('dock');
+      await tester.pumpAndSettle();
+      expect(popup(), findsOneWidget, reason: 'a slow echo is enough');
+    });
+
+    testWidgets('come from this session and from what was kept for the host, newest first', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell, savedCommands: () => ['uptime -p', 'uptime --since']);
+      shell.session.history = ['uptime --help'];
+      shell.session.terminal.textInput('uptime -V\r');
+      await tester.pumpAndSettle();
+      shell.session.terminal.textInput('upt');
+      await tester.pumpAndSettle();
+      final shown = [
+        for (var i = 0; byKey('suggestion-$i').evaluate().isNotEmpty; i++)
+          tester.widget<Text>(find.descendant(of: byKey('suggestion-$i'), matching: find.byType(Text))).data,
+      ];
+      expect(shown, ['uptime -V', 'uptime -p', 'uptime --since', 'uptime --help']);
+    });
+
+    testWidgets('never hold what was typed at a password prompt', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      final secret = testSecret();
+      for (final prompt in ['[sudo] password for ops: ', 'PIN of the card: ']) {
+        shell
+          ..echoes = false
+          ..print('\r\n$prompt');
+        await tester.pumpAndSettle();
+        shell.session.terminal.textInput(secret);
+        await tester.pumpAndSettle();
+        expect(popup(), findsNothing);
+        shell.session.terminal.textInput('\r');
+        shell
+          ..echoes = true
+          ..print('\r\nwelcome\r\n${shell.prompt}');
+        await tester.pumpAndSettle();
+        shell.session.terminal.textInput(secret.substring(0, 6));
+        await tester.pumpAndSettle();
+        expect(popup(), findsNothing);
+        shell.session.terminal.textInput('\r');
+        await tester.pumpAndSettle();
+      }
+      expect(shell.session.commands.any((command) => command.contains(secret)), isFalse);
+    });
+
+    testWidgets('are paused and resumed for the session from the menu', (tester) async {
+      final shell = await typing(tester, 'git');
+      Future<void> choose(String label) async {
+        await tester.tap(byKey('terminalMenu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('Pause suggestions');
+      expect(popup(), findsNothing);
+      shell.session.terminal.textInput(' s');
+      await tester.pumpAndSettle();
+      expect(popup(), findsNothing);
+      await choose('Resume suggestions');
+      expect(popup(), findsOneWidget);
+    });
+
+    testWidgets('complete the options of common commands', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell.session.terminal.textInput('git commit --am');
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(shell.line, 'git commit --amend');
     });
 
     testWidgets('follow the setting in an open session', (tester) async {

@@ -204,6 +204,15 @@ Future<String?> moveGroupWithDialog(BuildContext context, Vault vault, String pa
   return moved;
 }
 
+Future<void> dropGroup(BuildContext context, Vault vault, String path, String target) async {
+  if (!canMoveGroup(vault, path, target)) return;
+  final t = AppLocalizations.of(context);
+  final show = undoOf(context);
+  final name = leafOf(path);
+  final takeBack = await moveGroup(vault, path, childPath(target, name));
+  show(target.isEmpty ? t.groupMovedOut(name) : t.groupMoved(name, target), takeBack);
+}
+
 enum _GroupHosts { keep, delete }
 
 Future<bool> deleteGroupWithDialog(BuildContext context, Vault vault, String path) async {

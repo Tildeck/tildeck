@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
@@ -84,18 +86,48 @@ extension HostsTester on WidgetTester {
 
   Future<Vault> vaultWith(List<VaultEntry> entries) async => (await runAsync(() => newVault(entries)))!;
 
-  Future<List<ConnectionTarget>> showHosts(Vault vault, {bool desktop = true}) async {
+  Future<List<ConnectionTarget>> showHosts(
+    Vault vault, {
+    bool desktop = true,
+    ValueChanged<List<HostEntry>>? onConnectAll,
+  }) async {
     window(desktop ? desktopWindow : phoneScreen);
     final opened = <ConnectionTarget>[];
     await pumpWidget(
       localized(
         Scaffold(
-          body: HostsPage(vault: vault, desktop: desktop, onConnect: opened.add),
+          body: HostsPage(vault: vault, desktop: desktop, onConnect: opened.add, onConnectAll: onConnectAll),
         ),
       ),
     );
     await pumpAndSettle();
     return opened;
+  }
+
+  Future<void> tapHolding(LogicalKeyboardKey key, String target) async {
+    await sendKeyDownEvent(key);
+    await tap(byKey(target));
+    await sendKeyUpEvent(key);
+    await pumpAndSettle();
+  }
+
+  Future<void> selectAllWithKeys() async {
+    await sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await sendKeyEvent(LogicalKeyboardKey.keyA);
+    await sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await pumpAndSettle();
+  }
+
+  Future<void> dragWithMouse(String from, String to) async {
+    final drag = await startGesture(getCenter(byKey(from)), kind: PointerDeviceKind.mouse);
+    await pump();
+    await drag.moveBy(const Offset(10, -10));
+    await pump();
+    await drag.moveTo(getCenter(byKey(to)));
+    await pump();
+    await pump();
+    await drag.up();
+    await saved();
   }
 
   Future<void> tapKey(String key) async {
@@ -108,6 +140,11 @@ extension HostsTester on WidgetTester {
     for (final vault in _vaults) {
       await untilSaved(vault);
     }
+    await pumpAndSettle();
+  }
+
+  Future<void> untilUnlocked(Vault vault, String password) async {
+    await untilDone(() => vault.unlock(password), 'the vault to open');
     await pumpAndSettle();
   }
 

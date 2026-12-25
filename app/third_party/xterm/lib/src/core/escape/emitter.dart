@@ -37,6 +37,10 @@ class EscapeEmitter {
     return '\x1b[200~$text\x1b[201~';
   }
 
+  String focus(bool focused) {
+    return focused ? '\x1b[I' : '\x1b[O';
+  }
+
   String size(int rows, int cols) {
     return '\x1b[8;$rows;${cols}t';
   }

@@ -48,18 +48,19 @@ typedef IncludedFiles = Future<List<String>?> Function(String path);
 
 Future<List<String>?> _noFiles(String path) async => null;
 
-Future<ImportFound> readSshConfig(String text, {IncludedFiles included = _noFiles}) async {
-  final reader = _Reader(included);
+Future<ImportFound> readSshConfig(String text, {IncludedFiles included = _noFiles, String? defaultKeyFile}) async {
+  final reader = _Reader(included, defaultKeyFile);
   await reader.read(text, _Block(['*']), depth: 0);
   return ImportFound(hosts: reader.hosts(), unusable: reader.unusable);
 }
 
 class _Reader {
-  _Reader(this.included);
+  _Reader(this.included, this.defaultKeyFile);
 
   static const _deepestInclude = 16;
 
   final IncludedFiles included;
+  final String? defaultKeyFile;
   final blocks = <_Block>[];
   final unusable = <Unusable>[];
 
@@ -125,12 +126,15 @@ class _Reader {
     if (jumps == null && command != null && command.toLowerCase() != 'none') {
       unusable.add((name: alias, issue: ImportIssue.proxyKind));
     }
+    final keyFiles = all('identityfile');
     return ImportedHost(
       alias: alias,
       hostName: first('hostname')?.replaceAllMapped(RegExp('%([h%])'), (m) => m[1] == 'h' ? alias : '%'),
       user: first('user'),
       port: int.tryParse(first('port') ?? ''),
-      identityFiles: [...all('identityfile').where((path) => path.toLowerCase() != 'none')],
+      identityFiles: keyFiles.isEmpty ? [?defaultKeyFile] : [...keyFiles.where((path) => path.toLowerCase() != 'none')],
+      usesDefaultKey: keyFiles.isEmpty,
+      agentForwarding: first('forwardagent')?.toLowerCase() == 'yes',
       jumps: jumps == null || jumps.toLowerCase() == 'none'
           ? const []
           : [

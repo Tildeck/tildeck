@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
 import 'certificates.dart';
+import 'charsets.dart';
 import 'connection_log.dart';
 import 'host_key_order.dart';
 import 'keys.dart' show KeyInfo;
@@ -16,9 +17,21 @@ import 'known_hosts.dart';
 import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
+import 'serial_settings.dart';
 import 'watched_socket.dart';
 
+export 'charsets.dart';
+
 const modernAlgorithms = SSHAlgorithms(
+  kex: [
+    SSHKexType.x25519Rfc,
+    SSHKexType.x25519,
+    SSHKexType.nistp521,
+    SSHKexType.nistp384,
+    SSHKexType.nistp256,
+    SSHKexType.dhGexSha256,
+    SSHKexType.dh14Sha256,
+  ],
   cipher: [
     SSHCipherType.chacha20poly1305,
     SSHCipherType.aes256ctr,
@@ -38,17 +51,14 @@ final withOldAlgorithms = SSHAlgorithms(
     SSHCipherType.aes192cbc,
     SSHCipherType.aes128cbc,
   ],
-  mac: modernAlgorithms.mac,
+  mac: [...modernAlgorithms.mac, SSHMacType.hmacMd5],
 );
 
 enum ConnectionProtocol { ssh, telnet, local, serial }
 
 /// The usual speed of a serial console.
 const defaultBaudRate = 115200;
-
-/// How a session's bytes become text. Old devices and consoles often speak
-/// ISO-8859-1 (Latin-1) rather than UTF-8.
-enum TerminalCharset { utf8, latin1 }
+const maxBaudRate = 4000000;
 
 /// The terminal type a session announces when the host sets none.
 const defaultTerminalType = 'xterm-256color';
@@ -74,10 +84,12 @@ class ConnectionTarget {
     this.localName,
     this.terminalType = defaultTerminalType,
     this.charset = TerminalCharset.utf8,
+    this.backspaceIsCtrlH = false,
     this.allowOldAlgorithms = false,
     this.onSignedIn,
     this.mosh = false,
     this.moshCommand,
+    this.serial = SerialSettings.usual,
   });
 
   /// A local terminal: [host] and [username] are unused.
@@ -128,12 +140,15 @@ class ConnectionTarget {
   /// What the session tells the server it is (TERM).
   final String terminalType;
   final TerminalCharset charset;
+  final bool backspaceIsCtrlH;
   final bool allowOldAlgorithms;
 
   final void Function()? onSignedIn;
 
   final bool mosh;
   final String? moshCommand;
+
+  final SerialSettings serial;
 
   String get label {
     if (protocol == ConnectionProtocol.local) return localName ?? localShell?.executable ?? '';
@@ -221,10 +236,12 @@ class ConnectionTarget {
     localName: localName,
     terminalType: terminalType,
     charset: charset,
+    backspaceIsCtrlH: backspaceIsCtrlH,
     allowOldAlgorithms: allowOldAlgorithms,
     onSignedIn: login.onSignedIn,
     mosh: mosh ?? this.mosh,
     moshCommand: moshCommand,
+    serial: serial,
   );
 }
 
@@ -278,16 +295,23 @@ enum ConnectProblem {
 }
 
 class ConnectException implements Exception {
-  const ConnectException(this.problem, [this.detail, this.via]);
+  const ConnectException(this.problem, [this.detail, this.via, this.repeatable = true]);
   final ConnectProblem problem;
   final String? detail;
 
   /// The jump host the failure happened at, when not the target itself.
   final String? via;
 
+  final bool repeatable;
+
   @override
   String toString() => 'ConnectException($problem${detail == null ? '' : ': $detail'})';
 }
+
+final _signedInInteractively = Expando<bool>();
+
+ConnectException lostConnection(SSHClient client) =>
+    ConnectException(ConnectProblem.disconnected, null, null, _signedInInteractively[client] != true);
 
 /// Asks the user whether to trust a host key. Called only for an unknown or
 /// a changed key; a trusted key connects without asking.
@@ -369,10 +393,10 @@ class SshConnector {
     void Function(String banner)? onBanner,
     ConnectionLog? log,
     bool askUser = true,
-  }) {
+  }) async {
     final steps = log ?? ConnectionLog();
     final ask = askUser ? askLogin ?? this.askLogin : null;
-    return _throughJump(
+    final client = await _throughJump(
       target,
       (jump) => connect(
         jump,
@@ -386,6 +410,8 @@ class SshConnector {
       (via) => _connect(target, promptHostKey, ask, via, onClient, onBanner, steps),
       (c) => c.done,
     );
+    _signedInInteractively[client] = steps.interactive;
+    return client;
   }
 
   Future<bool> acceptsKey(
@@ -445,7 +471,7 @@ class SshConnector {
     try {
       via = await connectJump(jump);
     } on ConnectException catch (e) {
-      throw ConnectException(e.problem, e.detail, e.via ?? jump.label);
+      throw ConnectException(e.problem, e.detail, e.via ?? jump.label, e.repeatable);
     }
     try {
       final opened = await open(via);
@@ -480,7 +506,7 @@ class SshConnector {
       return await open();
     } on ConnectException catch (e) {
       log.fail(target.label, e.problem, e.detail);
-      rethrow;
+      throw ConnectException(e.problem, e.detail, e.via, e.repeatable && !log.interactive);
     }
   }
 
@@ -660,20 +686,19 @@ class SshConnector {
       return client;
     } catch (e) {
       client.close();
-      if (timedOut) throw const ConnectException(ConnectProblem.timeout);
-      // A refused host key closes the transport, which surfaces as an
-      // authentication abort; the refusal is the real reason.
+      final repeatable = !watch.triedToSignIn;
+      if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
       if (e is SSHAuthAbortError && (!hostKeyAccepted || !watch.triedToSignIn)) {
         final reason = '${e.reason ?? e.message}';
         final algorithm = RegExp(r'No matching [a-z ]+').firstMatch(reason)?[0];
         throw algorithm == null
-            ? ConnectException(ConnectProblem.disconnected, reason)
+            ? ConnectException(ConnectProblem.disconnected, reason, null, repeatable)
             : ConnectException(ConnectProblem.noCommonAlgorithm, algorithm.trim());
       }
       if (e is SSHAuthError) throw const ConnectException(ConnectProblem.authFailed);
-      if (e is TimeoutException) throw const ConnectException(ConnectProblem.timeout);
-      throw ConnectException(ConnectProblem.disconnected, '$e');
+      if (e is TimeoutException) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
+      throw ConnectException(ConnectProblem.disconnected, '$e', null, repeatable);
     } finally {
       settled = true;
       serverWait?.cancel();

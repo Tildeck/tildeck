@@ -4,21 +4,64 @@ import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/pane_tree.dart';
 import '../theme.dart';
+import 'file_texts.dart' show ltr;
 import 'files_page.dart' show FilesPageState;
 import 'host_avatar.dart';
 
-sealed class SessionTab {
-  final panelKey = GlobalKey();
-
+sealed class StripTab {
   Listenable get changes;
   String get title;
   bool get titleIsAddress;
+  String? get program => null;
   SessionState get state;
   bool get failed;
   int? get reconnectIn => null;
   bool get unread => false;
   bool get waitsForUser => false;
+}
+
+final class WorkspaceTab extends StripTab {
+  WorkspaceTab(this.root, {required this.active});
+
+  PaneNode<TerminalTab> root;
+  TerminalTab active;
+  bool focusMode = false;
+  String? name;
+  String? savedId;
+  String? savedAs;
+
+  List<TerminalTab> get panes => root.panes;
+
+  @override
+  Listenable get changes => Listenable.merge([for (final tab in panes) tab.changes]);
+
+  @override
+  String get title => name ?? panes.map((tab) => tab.title).join(', ');
+
+  @override
+  bool get titleIsAddress => name == null && panes.every((tab) => tab.titleIsAddress);
+
+  @override
+  SessionState get state {
+    final states = {for (final tab in panes) tab.state};
+    return [SessionState.connected, SessionState.connecting, SessionState.closed].firstWhere(states.contains);
+  }
+
+  @override
+  bool get failed => panes.any((tab) => tab.failed);
+
+  @override
+  bool get unread => panes.any((tab) => tab.unread);
+
+  @override
+  bool get waitsForUser => panes.any((tab) => tab.waitsForUser);
+}
+
+sealed class SessionTab extends StripTab {
+  final panelKey = GlobalKey();
+
   bool get closingInterrupts => false;
   Set<Object> get connections;
   bool get open => state != SessionState.closed || reconnectIn != null;
@@ -35,10 +78,19 @@ final class TerminalTab extends SessionTab {
   final area = FocusNode(debugLabel: 'terminalArea', canRequestFocus: false, skipTraversal: true);
 
   @override
-  Listenable get changes => session;
+  late final Listenable changes = Listenable.merge([session, session.programTitle]);
 
   @override
   String get title => session.displayName;
+
+  static const _longestProgram = 80;
+
+  @override
+  String? get program {
+    final set = session.programTitle.value;
+    if (set == null || set == title) return null;
+    return set.length <= _longestProgram ? set : '${String.fromCharCodes(set.runes.take(_longestProgram))}\u2026';
+  }
 
   @override
   bool get titleIsAddress => session.namedByAddress;
@@ -164,7 +216,7 @@ class _Changes extends ChangeNotifier {
   void notify() => notifyListeners();
 }
 
-String tabStatus(AppLocalizations t, SessionTab tab) {
+String tabStatus(AppLocalizations t, StripTab tab) {
   if (tab.waitsForUser) return t.statusWaiting;
   if (tab.reconnectIn case final seconds?) return t.statusReconnecting(seconds);
   if (tab.unread) return t.statusUnread;
@@ -175,7 +227,7 @@ String tabStatus(AppLocalizations t, SessionTab tab) {
   };
 }
 
-Color tabStatusColor(TildeckColors c, SessionTab tab) => switch (tab.state) {
+Color tabStatusColor(TildeckColors c, StripTab tab) => switch (tab.state) {
   _ when tab.reconnectIn != null => c.brandBright,
   SessionState.connected => c.success,
   SessionState.connecting => c.brandBright,
@@ -185,7 +237,7 @@ Color tabStatusColor(TildeckColors c, SessionTab tab) => switch (tab.state) {
 class TabMark extends StatelessWidget {
   const TabMark({super.key, required this.tab, required this.ring, this.size = 20});
 
-  final SessionTab tab;
+  final StripTab tab;
   final Color ring;
   final double size;
 
@@ -203,6 +255,7 @@ class TabMark extends StatelessWidget {
       ),
       TerminalTab() => _tile(c, Icons.terminal_rounded),
       FilesTab() => _tile(c, Icons.folder_rounded),
+      WorkspaceTab() => _tile(c, Icons.grid_view_rounded),
     };
     return SizedBox.square(
       dimension: size,
@@ -239,7 +292,7 @@ class TabMark extends StatelessWidget {
 class TabTitle extends StatelessWidget {
   const TabTitle({super.key, required this.tab, this.style});
 
-  final SessionTab tab;
+  final StripTab tab;
   final TextStyle? style;
 
   @override
@@ -252,12 +305,57 @@ class TabTitle extends StatelessWidget {
   );
 }
 
+class TabLabel extends StatelessWidget {
+  const TabLabel({super.key, required this.tab, required this.style});
+
+  final StripTab tab;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final program = tab.program;
+    if (program == null) return TabTitle(tab: tab, style: style);
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: tab.titleIsAddress ? ltr(tab.title) : tab.title),
+          TextSpan(
+            text: '  ${ltr(program)}',
+            style: TextStyle(color: context.colors.muted, fontWeight: FontWeight.w400),
+          ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class TabTooltip extends StatelessWidget {
+  const TabTooltip({super.key, required this.tab, required this.child});
+
+  final StripTab tab;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: [
+      tab.titleIsAddress ? ltr(tab.title) : tab.title,
+      if (tab.program case final program?) ltr(program),
+    ].join('\n'),
+    waitDuration: const Duration(milliseconds: 600),
+    triggerMode: TooltipTriggerMode.manual,
+    child: child,
+  );
+}
+
 class TabAttention extends StatelessWidget {
   const TabAttention({super.key, required this.tab});
 
-  final SessionTab tab;
+  final StripTab tab;
 
-  static bool needed(SessionTab tab) => tab.waitsForUser || tab.unread;
+  static bool needed(StripTab tab) => tab.waitsForUser || tab.unread;
 
   @override
   Widget build(BuildContext context) {

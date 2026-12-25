@@ -8,13 +8,18 @@ import 'keyword_highlighter.dart';
 
 enum BellMode { none, visual, sound }
 
-/// A monospace font: the bundled one, or one the system has.
 typedef TerminalFont = ({String family, String label});
 
-/// The fonts offered: JetBrains Mono ships with the app; the others are
-/// the system's own monospace fonts, which every install of the system has.
-List<TerminalFont> terminalFonts({bool? windows, bool? android}) => [
+const bundledFonts = <TerminalFont>[
   (family: 'JetBrainsMono', label: 'JetBrains Mono'),
+  (family: 'FiraCode', label: 'Fira Code'),
+  (family: 'SourceCodePro', label: 'Source Code Pro'),
+  (family: 'UbuntuMono', label: 'Ubuntu Mono'),
+  (family: 'DejaVuSansMono', label: 'DejaVu Sans Mono'),
+];
+
+List<TerminalFont> terminalFonts({bool? windows, bool? android}) => [
+  ...bundledFonts,
   if (windows ?? Platform.isWindows) ...[
     (family: 'Cascadia Mono', label: 'Cascadia Mono'),
     (family: 'Consolas', label: 'Consolas'),
@@ -22,6 +27,13 @@ List<TerminalFont> terminalFonts({bool? windows, bool? android}) => [
   ],
   if (android ?? Platform.isAndroid) (family: 'monospace', label: 'Droid Sans Mono'),
 ];
+
+String fontLabel(String family) =>
+    [
+      for (final font in terminalFonts(windows: true, android: true))
+        if (font.family == family) font.label,
+    ].firstOrNull ??
+    family;
 
 const scrollbackChoices = [1000, 5000, 10000, 50000];
 const minLineHeight = 1.0, maxLineHeight = 1.6;
@@ -51,10 +63,10 @@ class TerminalOptions {
     this.volumeDown,
   });
 
-  factory TerminalOptions.of(PreferencesEntry prefs) {
+  factory TerminalOptions.of(PreferencesEntry prefs, {String? font}) {
     final lineHeight = prefs.lineHeight;
     return TerminalOptions(
-      fontFamily: prefs.fontFamily ?? 'JetBrainsMono',
+      fontFamily: font ?? prefs.fontFamily ?? 'JetBrainsMono',
       lineHeight: lineHeight == null || lineHeight < minLineHeight || lineHeight > maxLineHeight ? 1.2 : lineHeight,
       cursor: switch (prefs.cursorStyle) {
         'underline' => TerminalCursorType.underline,
@@ -92,7 +104,6 @@ class TerminalOptions {
   final int scrollback;
   final bool copyOnSelect;
 
-  /// A dropped connection reconnects on its own, a few times.
   final bool autoReconnect;
 
   /// The words that stand out; null marks none.
@@ -111,7 +122,6 @@ class TerminalOptions {
   List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }
 
-/// The waits before each automatic reconnection: then it stops.
 const reconnectDelays = [
   Duration(seconds: 2),
   Duration(seconds: 5),

@@ -11,6 +11,8 @@ IconData keyActionIcon(KeyAction action) => switch (action) {
   KeyAction.snippets => Icons.code_rounded,
   KeyAction.history => Icons.history_rounded,
   KeyAction.paste => Icons.content_paste_rounded,
+  KeyAction.attach => Icons.attach_file_rounded,
+  KeyAction.password => Icons.password_rounded,
   KeyAction.appearance => Icons.format_size_rounded,
   KeyAction.clear => Icons.cleaning_services_outlined,
 };
@@ -19,6 +21,8 @@ String keyActionName(AppLocalizations t, KeyAction action) => switch (action) {
   KeyAction.snippets => t.snippetsTitle,
   KeyAction.history => t.commandsTitle,
   KeyAction.paste => t.paste,
+  KeyAction.attach => t.attachFiles,
+  KeyAction.password => t.savedPasswords,
   KeyAction.appearance => t.terminalSettingsTitle,
   KeyAction.clear => t.clearTerminal,
 };

@@ -8,9 +8,11 @@ import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
+import '../settings/shortcuts.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
+import '../terminal/color_report.dart';
 import '../terminal/key_bar_layout.dart';
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -22,9 +24,11 @@ import '../theme.dart';
 import '../vault/models.dart';
 import 'connection_log_view.dart';
 import 'mosh_silence.dart';
+import 'password_picker.dart';
 import 'paste_dialog.dart';
 import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
+import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
 import 'terminal_key_bar.dart';
 import 'terminal_suggestions.dart';
@@ -41,17 +45,20 @@ class TerminalPanel extends StatefulWidget {
     this.fontSize = defaultFontSize,
     this.snippets = const [],
     this.identities = const [],
+    this.savedCommands,
     this.options = const TerminalOptions(),
     this.focusNode,
     this.isAppShortcut,
+    this.shortcuts = const AppShortcuts(),
     this.notice,
-    this.paneControls,
     this.onSignInAgain,
     this.onEditHost,
     this.onPlainSsh,
     this.onSnippets,
     this.onHistory,
     this.onAppearance,
+    this.onAttach,
+    this.onPasteFiles,
     this.openLink = openLinkOutside,
   }) : theme = theme ?? terminalThemes.first.theme,
        showStatusLine = showStatusLine ?? !showKeyBar;
@@ -65,13 +72,14 @@ class TerminalPanel extends StatefulWidget {
   final double fontSize;
   final List<SnippetEntry> snippets;
   final List<IdentityEntry> identities;
+  final List<String> Function()? savedCommands;
 
   final TerminalOptions options;
 
   final FocusNode? focusNode;
   final bool Function(KeyEvent event)? isAppShortcut;
+  final AppShortcuts shortcuts;
   final Widget? notice;
-  final Widget? paneControls;
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
@@ -79,6 +87,8 @@ class TerminalPanel extends StatefulWidget {
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
   final VoidCallback? onAppearance;
+  final VoidCallback? onAttach;
+  final Future<bool> Function()? onPasteFiles;
   final OpenLink openLink;
 
   @override
@@ -129,7 +139,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
-    session.panel = (focus: _terminalFocus.requestFocus, find: _openSearch, clear: _clear);
+    session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call());
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -187,6 +197,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _programSequence(String code, List<String> arguments) {
+    final asksForColor = const {'10', '11', '12'}.contains(code) && arguments.firstOrNull == '?';
+    if (asksForColor) return _tellColors(int.parse(code), arguments.length);
     if (code != '52' || !widget.options.programClipboard || arguments.length < 2) return;
     final encoded = arguments[1];
     if (encoded.isEmpty || encoded == '?' || encoded.length > _maxProgramCopy * 4 ~/ 3 + 4) return;
@@ -199,6 +211,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
     _tellCopied();
+  }
+
+  void _tellColors(int first, int count) {
+    final colors = {10: widget.theme.foreground, 11: widget.theme.background, 12: widget.theme.cursor};
+    for (var code = first; code < first + count; code++) {
+      if (colors[code] case final color?) session.terminal.onOutput?.call(colorReport(code, color));
+    }
   }
 
   void _selectionChanged() {
@@ -255,17 +274,23 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   Future<void> _paste() async {
+    if (widget.onPasteFiles case final pasteFiles? when session.state == SessionState.connected) {
+      if (await pasteFiles()) return _pasted();
+    }
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
     if (text == null || text.isEmpty || !mounted || session.state != SessionState.connected) return;
-    if (_touchedAt != null) {
-      session.controller.clearSelection();
-      setState(() => _touchedAt = null);
-    }
+    _pasted();
     final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
     session.paste(text);
     _toEnd();
+  }
+
+  void _pasted() {
+    if (!mounted || _touchedAt == null) return;
+    session.controller.clearSelection();
+    setState(() => _touchedAt = null);
   }
 
   void _toEnd() {
@@ -328,6 +353,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (widget.onHistory != null) KeyAction.history,
     if (widget.onAppearance != null) KeyAction.appearance,
     KeyAction.paste,
+    if (widget.onAttach != null) KeyAction.attach,
+    KeyAction.password,
     KeyAction.clear,
   };
 
@@ -341,6 +368,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         return widget.onAppearance?.call();
       case KeyAction.paste:
         _paste();
+        return;
+      case KeyAction.attach:
+        return widget.onAttach?.call();
+      case KeyAction.password:
+        choosePassword(context, session, widget.identities);
         return;
       case KeyAction.clear:
         return _clear();
@@ -409,68 +441,91 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (widget.isAppShortcut?.call(event) ?? false) return KeyEventResult.handled;
+    final command = widget.shortcuts.commandFor(event);
+    if (command != null && command.runsInTerminal) {
+      final action = _actionOf(command);
+      if (action == null && command.goesToProgramWhenIdle) return KeyEventResult.ignored;
+      if (event is KeyDownEvent || command.repeats) action?.call();
+      return KeyEventResult.handled;
+    }
     final keyboard = HardwareKeyboard.instance;
-    final (ctrl, shift, alt) = (keyboard.isControlPressed, keyboard.isShiftPressed, keyboard.isAltPressed);
     final key = event.logicalKey;
-    if (alt && key == LogicalKeyboardKey.f4 && Platform.isWindows) return KeyEventResult.skipRemainingHandlers;
-    final run = alt || keyboard.isMetaPressed
+    if (keyboard.isAltPressed && key == LogicalKeyboardKey.f4 && Platform.isWindows) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    final run = keyboard.isAltPressed || keyboard.isControlPressed || keyboard.isMetaPressed
         ? null
-        : switch ((ctrl, shift)) {
-            (true, true) => _ctrlShiftShortcut(key),
-            (true, false) => _ctrlShortcut(key),
-            (false, true) => _shiftShortcut(key),
-            (false, false) => _suggestionShortcut(key),
-          };
+        : keyboard.isShiftPressed
+        ? _markShortcut(key)
+        : _suggestionShortcut(key);
     if (run == null) return KeyEventResult.ignored;
+    final marks = key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp;
+    if (!marks) _takeRepeats(event.physicalKey);
     run();
     return KeyEventResult.handled;
   }
 
-  VoidCallback? _ctrlShiftShortcut(LogicalKeyboardKey key) => switch (key) {
-    LogicalKeyboardKey.keyC => _copy,
-    LogicalKeyboardKey.keyV => _paste,
-    LogicalKeyboardKey.keyF => _openSearch,
-    LogicalKeyboardKey.keyK => _clear,
-    LogicalKeyboardKey.equal || LogicalKeyboardKey.add => () => _resize(_fontSize + 1),
-    _ => null,
-  };
-
-  VoidCallback? _ctrlShortcut(LogicalKeyboardKey key) => switch (key) {
-    LogicalKeyboardKey.insert => _copy,
-    LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => () => _resize(_fontSize + 1),
-    LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => () => _resize(_fontSize - 1),
-    LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => session.textSize.value = null,
-    _ => null,
-  };
-
-  VoidCallback? _shiftShortcut(LogicalKeyboardKey key) {
-    if (key == LogicalKeyboardKey.insert) return _paste;
-    if (_suggestions.isNotEmpty) {
-      if (key == LogicalKeyboardKey.arrowDown) return () => _mark(1);
-      if (key == LogicalKeyboardKey.arrowUp) return () => _mark(-1);
+  static void _takeRepeats(PhysicalKeyboardKey held) {
+    final focus = FocusManager.instance;
+    KeyEventResult take(KeyEvent event) {
+      if (event.physicalKey != held) return KeyEventResult.ignored;
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      focus.removeEarlyKeyEventHandler(take);
+      return KeyEventResult.ignored;
     }
+
+    focus.addEarlyKeyEventHandler(take);
+  }
+
+  VoidCallback? _actionOf(AppCommand command) => switch (command) {
+    AppCommand.copy => _copy,
+    AppCommand.paste => _paste,
+    AppCommand.find => _openSearch,
+    AppCommand.clear => _clear,
+    AppCommand.largerText => () => _resize(_fontSize + 1),
+    AppCommand.smallerText => () => _resize(_fontSize - 1),
+    AppCommand.usualText => () => session.textSize.value = null,
+    AppCommand.pageUp => _scrolling((view, page) => view.scrollBy(-page)),
+    AppCommand.pageDown => _scrolling((view, page) => view.scrollBy(page)),
+    AppCommand.toStart => _scrolling((_, _) => _scroll.jumpTo(0)),
+    AppCommand.toEnd => _scrolling((_, _) => _toEnd()),
+    _ => null,
+  };
+
+  VoidCallback? _scrolling(void Function(TerminalViewState view, double page) scroll) {
     final view = _view.currentState;
     if (session.terminal.isUsingAltBuffer || view == null || !_scroll.hasClients) return null;
-    final page = _scroll.position.viewportDimension - view.renderTerminal.lineHeight;
-    return switch (key) {
-      LogicalKeyboardKey.pageUp => () => view.scrollBy(-page),
-      LogicalKeyboardKey.pageDown => () => view.scrollBy(page),
-      LogicalKeyboardKey.home => () => _scroll.jumpTo(0),
-      LogicalKeyboardKey.end => _toEnd,
-      _ => null,
-    };
+    return () => scroll(view, _scroll.position.viewportDimension - view.renderTerminal.lineHeight);
+  }
+
+  VoidCallback? _markShortcut(LogicalKeyboardKey key) => switch (key) {
+    _ when !_choosable => null,
+    LogicalKeyboardKey.arrowDown => () => _mark(1),
+    LogicalKeyboardKey.arrowUp => () => _mark(-1),
+    _ => null,
+  };
+
+  bool get _choosable {
+    final view = _view.currentState;
+    if (_suggestions.isEmpty || view == null || !_scroll.hasClients) return false;
+    return !_popsUp || _scroll.position.extentAfter < view.renderTerminal.lineHeight;
   }
 
   VoidCallback? _suggestionShortcut(LogicalKeyboardKey key) {
-    if (_suggestions.isEmpty) return null;
+    if (!_choosable) return null;
     final chosen = _suggestions[_marked.clamp(0, _suggestions.length - 1)];
     return switch (key) {
       LogicalKeyboardKey.arrowRight when session.commandLine.cursorAtEnd => () => _accept(chosen),
       LogicalKeyboardKey.tab when _marked >= 0 => () => _accept(chosen),
+      LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _marked >= 0 => () => _accept(chosen),
+      LogicalKeyboardKey.arrowDown when _popsUp && (_marked >= 0 || session.line.line != null) => () => _mark(1),
+      LogicalKeyboardKey.arrowUp when _popsUp && _marked >= 0 => () => _mark(-1),
       LogicalKeyboardKey.escape => () => setState(() => _dismissedLine = session.line.number),
       _ => null,
     };
   }
+
+  bool get _popsUp => !widget.showKeyBar;
 
   void _mark(int by) => setState(() => _marked = (_marked < 0 ? 0 : _marked + by) % _suggestions.length);
 
@@ -479,16 +534,24 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         session.state == SessionState.connected &&
         session.autocomplete &&
         widget.options.autocomplete &&
+        !session.suggestionsPaused &&
         !session.atPasswordPrompt;
-    final typed = follows ? session.commandLine.text : null;
-    if (typed != _suggestedFor) {
-      _suggestedFor = typed;
-      _marked = -1;
-    }
-    _suggestions = typed == null || _dismissedLine == session.line.number
+    final typed = follows && _dismissedLine != session.line.number ? session.lineToComplete() : null;
+    final choosing = _marked >= 0 && typed == _suggestedFor;
+    if (choosing) return;
+    _suggestedFor = typed;
+    _marked = -1;
+    _suggestions = typed == null
         ? const []
-        : suggest(typed, session.history, snippets: widget.snippets);
-    if (_marked >= _suggestions.length) _marked = -1;
+        : suggest(
+            typed,
+            typed.length < shortestTyped
+                ? const []
+                : [...session.history, ...?widget.savedCommands?.call().reversed, ...session.commands],
+            snippets: widget.snippets,
+            words: session.wordSuggestions(typed),
+            limit: _popsUp ? 8 : 6,
+          );
   }
 
   Future<void> _accept(Suggestion suggestion) async {
@@ -497,7 +560,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
-    final command = withoutFinalLineBreak(filled);
+    final command = withoutEnterAtEnd(filled);
     if (linesOf(command).length < 2) return session.complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();
@@ -571,6 +634,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         item('find', Icons.search_rounded, t.searchTerminal, _openSearch),
         item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
         const PopupMenuDivider(),
+        if (widget.options.autocomplete)
+          item(
+            'suggestions',
+            session.suggestionsPaused ? Icons.lightbulb_outline_rounded : Icons.lightbulb_rounded,
+            session.suggestionsPaused ? t.resumeSuggestions : t.pauseSuggestions,
+            () => session.suggestionsPaused = !session.suggestionsPaused,
+          ),
         _TextSizeEntry(session: session, defaultSize: widget.fontSize),
         if (widget.onAppearance case final open?)
           item('appearance', Icons.palette_outlined, t.terminalSettingsTitle, open),
@@ -675,7 +745,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         onPressed: () => _openMenu((button.findRenderObject()! as RenderBox).localToGlobal(Offset.zero)),
       ),
     ),
-    ?widget.paneControls,
   ];
 
   @override
@@ -689,6 +758,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       builder: (context, _) {
         _updateSuggestions();
         final connected = session.state == SessionState.connected;
+        final username = connected ? session.offeredUsername : null;
         final passwords = connected ? passwordOffers(session, widget.identities) : const <PasswordOffer>[];
         final showsBar = widget.showKeyBar && connected && !_hardwareKeyboard;
         return Directionality(
@@ -738,6 +808,25 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                             left: 12,
                             child: _SilenceMark(text: lastContactText(t, silence), direction: appDirection),
                           ),
+                      if (_popsUp && _suggestions.isNotEmpty)
+                        Positioned.fill(
+                          child: ListenableBuilder(
+                            listenable: _terminalFocus,
+                            builder: (context, popup) => _terminalFocus.hasFocus ? popup! : const SizedBox.shrink(),
+                            child: Directionality(
+                              textDirection: appDirection,
+                              child: SuggestionPopup(
+                                view: _view,
+                                terminal: session.terminal,
+                                scroll: _scroll,
+                                padding: _padding,
+                                suggestions: _suggestions,
+                                marked: _marked,
+                                onSuggestion: _accept,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_linkUnderPointer case final link?)
                         Positioned(
                           left: 8,
@@ -795,14 +884,16 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     ],
                   ),
                 ),
-                if (passwords.isNotEmpty || _suggestions.isNotEmpty)
+                if (username != null || passwords.isNotEmpty || (!_popsUp && _suggestions.isNotEmpty))
                   Directionality(
                     textDirection: appDirection,
                     child: SuggestionBar(
+                      username: username,
+                      onUsername: session.fillUsername,
                       passwords: passwords,
-                      suggestions: _suggestions,
+                      suggestions: _popsUp ? const [] : _suggestions,
                       marked: _marked,
-                      showsKeys: !widget.showKeyBar || _hardwareKeyboard,
+                      showsKeys: _hardwareKeyboard,
                       onPassword: session.fillPassword,
                       onSuggestion: _accept,
                     ),
@@ -1051,9 +1142,7 @@ class _StatusBannerState extends State<_StatusBanner> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    reconnectIn == null
-                        ? shown
-                        : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt, reconnectDelays.length)}',
+                    reconnectIn == null ? shown : '$shown ${t.reconnectingIn(reconnectIn, session.reconnectAttempt)}',
                     key: const ValueKey('sessionStatus'),
                     style: TextStyle(color: c.ink),
                   ),
@@ -1239,7 +1328,7 @@ class _StatusLineState extends State<_StatusLine> {
                       ConnectionProtocol.serial => 'Serial',
                       ConnectionProtocol.local => '',
                     },
-                    target.mosh || target.charset == TerminalCharset.utf8 ? 'UTF-8' : 'ISO-8859-1',
+                    (target.mosh ? TerminalCharset.utf8 : target.charset).label,
                     if (target.protocol != ConnectionProtocol.serial && !target.mosh) target.terminalType,
                   ],
                 ].join('    '),

@@ -17,9 +17,11 @@ class ItemCard extends StatefulWidget {
     this.onTap,
     this.iconColor,
     this.latinTitle = false,
+    this.selected = false,
+    this.open = false,
+    this.onLongPress,
   });
 
-  /// On the part that is tapped, for tests and automation.
   final Key? tapKey;
   final IconData icon;
   final String title;
@@ -27,13 +29,12 @@ class ItemCard extends StatefulWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
-  /// The icon's colour when it says something (a warning); the brand's
-  /// otherwise.
   final Color? iconColor;
 
-  /// The title is an address or other Latin text: left to right, at the
-  /// start of the row in either direction.
   final bool latinTitle;
+  final bool selected;
+  final bool open;
+  final VoidCallback? onLongPress;
 
   @override
   State<ItemCard> createState() => _ItemCardState();
@@ -47,6 +48,7 @@ class _ItemCardState extends State<ItemCard> {
     final c = context.colors;
     final accent = widget.iconColor ?? c.brand;
     final lit = _hover && widget.onTap != null;
+    final marked = widget.selected || widget.open;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -58,28 +60,28 @@ class _ItemCardState extends State<ItemCard> {
           boxShadow: [if (lit) BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))],
         ),
         child: Material(
-          color: c.raised,
+          color: widget.selected ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised) : c.raised,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: lit ? c.brand.withValues(alpha: 0.45) : c.line),
+            side: BorderSide(
+              color: marked
+                  ? c.brand
+                  : lit
+                  ? c.brand.withValues(alpha: 0.45)
+                  : c.line,
+              width: marked ? 1.5 : 1,
+            ),
           ),
           child: InkWell(
             key: widget.tapKey,
             borderRadius: BorderRadius.circular(12),
             onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
               child: Row(
                 children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(widget.icon, size: 20, color: accent),
-                  ),
+                  ItemTile(icon: widget.icon, color: accent, selected: widget.selected),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -111,6 +113,30 @@ class _ItemCardState extends State<ItemCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class ItemTile extends StatelessWidget {
+  const ItemTile({super.key, required this.icon, required this.color, required this.selected});
+
+  final IconData icon;
+  final Color color;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: selected ? c.brand : color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: selected
+          ? Icon(Icons.check_rounded, key: const ValueKey('selectedItem'), size: 23, color: c.brandContrast)
+          : Icon(icon, size: 20, color: color),
     );
   }
 }

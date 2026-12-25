@@ -149,6 +149,7 @@ class Relay {
   final ServerSocket _listening;
   final _open = <Socket>{};
   var accepted = 0;
+  var silent = false;
 
   int get ownPort => _listening.port;
 
@@ -160,7 +161,7 @@ class Relay {
       for (final (from, to) in [(near, far), (far, near)]) {
         relay._open.add(from);
         from.done.ignore();
-        from.listen(to.add, onDone: to.destroy, onError: (_) => to.destroy());
+        from.listen((data) => relay.silent ? null : to.add(data), onDone: to.destroy, onError: (_) => to.destroy());
       }
     });
     return relay;
@@ -236,6 +237,49 @@ void main() {
       await until(() => session.state == SessionState.connected);
       expect(screenOf(session), contains('kept-42'));
       expect(prompts.statuses, hasLength(1));
+    });
+
+    Future<(Relay, TerminalSession)> openThroughRelay({Duration timeout = const Duration(seconds: 15)}) async {
+      final relay = await Relay.start();
+      addTearDown(relay.close);
+      final session = TerminalSession(
+        ConnectionTarget(
+          host: '127.0.0.1',
+          port: relay.ownPort,
+          username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+          password: env['TILDECK_TEST_SSH_PASSWORD'],
+        ),
+      )..vault = vault;
+      addTearDown(session.dispose);
+      unawaited(session.start(SshConnector(knownHosts: knownHosts, timeout: timeout), Prompts().call));
+      await until(() => session.state == SessionState.connected);
+      return (relay, session);
+    }
+
+    bool reached(TerminalSession session, LogStep step) =>
+        session.state == SessionState.connecting && session.connectionLog.entries.any((entry) => entry.step == step);
+
+    test('a sign-in that the server leaves unanswered is not sent again and again', () async {
+      final (relay, session) = await openThroughRelay(timeout: const Duration(seconds: 3));
+      session.addListener(() {
+        final log = session.connectionLog;
+        log.addListener(() => relay.silent = relay.silent || reached(session, LogStep.trySavedPassword));
+      });
+      relay.drop();
+      await until(() => session.problem == ConnectProblem.timeout);
+      expect(session.reconnecting, isFalse);
+    });
+
+    test('a question that waits for the unlock until the server gives up is not left to a new connection', () async {
+      final (relay, session) = await openThroughRelay();
+      await vault.putAll(const [], deleting: [vault.knownHosts.single.id]);
+      vault.lock();
+      relay.drop();
+      await until(() => reached(session, LogStep.hostKeyAsked));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      relay.drop();
+      await until(() => session.state == SessionState.closed);
+      expect((session.problem == null, session.reconnecting), (false, false));
     });
 
     test('while the vault is locked, a changed server key is refused', () async {
@@ -337,7 +381,10 @@ void main() {
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
       expect(methods(), isNot(contains('askForNotifications')));
       await tester.tap(shell.key('trustHostKey'));
-      await shell.until(() => find.textContaining(':$bindPort,').evaluate().isNotEmpty, 'the forward');
+      await shell.until(
+        () => find.textContaining('Listening on 127.0.0.1:$bindPort').evaluate().isNotEmpty,
+        'the forward',
+      );
       await shell.settle();
       expect(methods().where((method) => method == 'askForNotifications'), hasLength(1));
 

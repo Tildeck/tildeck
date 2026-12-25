@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 enum Latch { off, once, locked }
@@ -22,11 +23,8 @@ String? controlCharacter(String character) {
 }
 
 class StickyModifiers extends ChangeNotifier {
-  StickyModifiers({this.now = DateTime.now});
-
   static const doubleTap = Duration(milliseconds: 400);
 
-  final DateTime Function() now;
   Latch _ctrl = Latch.off;
   Latch _alt = Latch.off;
   DateTime? _tappedAt;
@@ -46,7 +44,7 @@ class StickyModifiers extends ChangeNotifier {
 
   Latch _tapped(Latch latch) {
     final last = _tappedAt;
-    final at = _tappedAt = now();
+    final at = _tappedAt = clock.now();
     return switch (latch) {
       Latch.off => Latch.once,
       Latch.once when last != null && at.difference(last) <= doubleTap => Latch.locked,

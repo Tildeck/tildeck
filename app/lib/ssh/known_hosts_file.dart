@@ -30,6 +30,10 @@ class KnownHostsFile {
     return KnownHostsFile._(lines, revoked);
   }
 
+  static KnownHostsFile? all(List<KnownHostsFile> files) => files.isEmpty
+      ? null
+      : KnownHostsFile._([for (final file in files) ...file._lines], {for (final file in files) ...file._revoked});
+
   final List<_Line> _lines;
   final Set<String> _revoked;
 

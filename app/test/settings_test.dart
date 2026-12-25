@@ -1,11 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
@@ -20,6 +23,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
+import 'hosts_support.dart' show newVault;
 import 'test_secrets.dart';
 import 'waits.dart';
 
@@ -112,6 +116,10 @@ void main() {
       const DeviceSettings(),
     );
     expect(DeviceSettings.fromJson({'files_split': 9}).filesSplit, 0.8);
+
+    final keys = DeviceSettings(shortcuts: const AppShortcuts().change(AppCommand.lock, const []));
+    expect(DeviceSettings.fromJson(keys.toJson()), keys);
+    expect(DeviceSettings.fromJson(const {}).shortcuts, const AppShortcuts());
   });
 
   testWidgets('the files page shows the download folder and the programs, and a change made elsewhere arrives', (
@@ -146,6 +154,45 @@ void main() {
     expect(find.byKey(const ValueKey('saveBar')), findsNothing);
   });
 
+  testWidgets('a phone can save session logs, for as long as chosen, once the settings are saved', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    final days = find.byKey(const ValueKey('sessionLogDays'));
+    await tester.scrollUntilVisible(days, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const ValueKey('sessionLogs')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sessionLogs')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(days);
+    await tester.pumpAndSettle();
+    await tester.tap(days);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('After 30 days').last);
+    await tester.pumpAndSettle();
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null), reason: 'nothing is stored yet');
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
+  });
+
+  test('logs turned on from the logs page stay on when other changes are saved', () async {
+    final store = DeviceSettingsStore();
+    final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 30));
+    addTearDown(draft.dispose);
+    await store.update(store.value.copyWith(sessionLogs: true));
+    expect(draft.device.sessionLogs, isTrue);
+    await draft.save();
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
+  });
+
   test('a synced lock time is only ever one of the choices', () {
     PreferencesEntry from(Object? minutes) =>
         PreferencesEntry.fromJson(PreferencesEntry.fixedId, {'auto_lock_minutes': minutes});
@@ -171,6 +218,72 @@ void main() {
     await tester.runAsync(draft.save);
     expect((vault.preferences.fontSize, vault.preferences.scrollback), (20, 5000));
     draft.dispose();
+  });
+
+  testWidgets('the editor in the terminal is a text that is saved or put back with the page', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.files)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('terminalEditor'), 'nano -w ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('discardSettings'));
+    await tester.pumpAndSettle();
+    expect(find.text('nano -w '), findsNothing);
+    await tester.enterText(byKey('terminalEditor'), 'nano -w ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(store.value.terminalEditor, 'nano -w');
+    expect(DeviceSettings.fromJson(store.value.toJson()).terminalEditor, 'nano -w');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('terminalEditor'), ' ');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveSettings'));
+    await tester.until(() => byKey('saveBar').evaluate().isEmpty, 'the settings to be saved');
+    expect(store.value.terminalEditor, isNull);
+  });
+
+  testWidgets('a phone that limits the app in the background says so, until it no longer does', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    backgroundConnectionsSupported = true;
+    addTearDown(() => backgroundConnectionsSupported = Platform.isAndroid);
+    var limited = true;
+    final asked = <String>[];
+    const channel = MethodChannel('tildeck/background');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      asked.add(call.method);
+      return call.method == 'limitedInBackground' ? limited : null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final row = find.byKey(const ValueKey('backgroundLimits'));
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    expect(asked.last, 'openAppSettings');
+    limited = false;
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
   });
 
   testWidgets('settings are saved together with one bar, or put back', (tester) async {

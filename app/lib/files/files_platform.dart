@@ -10,7 +10,7 @@ import 'entry.dart';
 import 'file_store.dart';
 import 'transfers.dart';
 
-typedef Chosen = ({FileStore store, List<RemoteEntry> entries});
+export 'document_store.dart' show Chosen, Shared;
 
 typedef DownloadPlace = ({FileStore store, String folder, String label});
 

@@ -50,6 +50,8 @@ class DesktopSidebar extends StatelessWidget {
     required this.onToggleLocale,
     required this.onToggleTheme,
     required this.onShortcuts,
+    required this.onFind,
+    required this.findKeys,
     required this.otherLanguageName,
   });
 
@@ -62,6 +64,8 @@ class DesktopSidebar extends StatelessWidget {
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
   final VoidCallback onShortcuts;
+  final VoidCallback onFind;
+  final String? findKeys;
   final String otherLanguageName;
 
   static const width = 232.0;
@@ -146,6 +150,41 @@ class DesktopSidebar extends StatelessWidget {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Material(
+                color: c.deskMuted.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  key: const ValueKey('openPalette'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onFind,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search_rounded, size: 19, color: c.deskMuted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            t.paletteTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: c.deskInk, fontSize: 13.5, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                        if (findKeys != null)
+                          Text(
+                            findKeys!,
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(color: c.deskMuted, fontSize: 11),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: EdgeInsets.zero,
@@ -194,83 +233,6 @@ class DesktopSidebar extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The app's keyboard shortcuts, listed.
-Future<void> showShortcuts(BuildContext context) {
-  final t = AppLocalizations.of(context);
-  return showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(t.keyboardShortcuts),
-      content: const SizedBox(width: 420, child: ShortcutsList()),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t.close))],
-    ),
-  );
-}
-
-/// Each shortcut beside what it does.
-class ShortcutsList extends StatelessWidget {
-  const ShortcutsList({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final rows = [
-      ('Ctrl+Shift+T', t.shortcutNewConnection),
-      ('Ctrl+Shift+W', t.shortcutCloseTab),
-      ('Ctrl+Tab', t.shortcutNextTab),
-      ('Ctrl+Shift+Tab', t.shortcutPreviousTab),
-      ('Ctrl+Alt+1 ... 9', t.shortcutGoToTab),
-      ('Ctrl+Shift+L', t.lockNow),
-      ('Ctrl+Shift+C', t.shortcutCopy),
-      ('Ctrl+Shift+V', t.shortcutPaste),
-      ('Ctrl+Shift+F', t.shortcutFind),
-      ('Ctrl+Shift+S', t.shortcutSidePanel),
-      ('Ctrl+Shift+K', t.clearTerminal),
-      ('Ctrl+ +  /  Ctrl+ -', t.shortcutFontSize),
-      ('Ctrl+0', t.resetTextSize),
-      ('Shift+PgUp  /  Shift+PgDn', t.shortcutScroll),
-      ('\u2192', t.shortcutSuggestion),
-      ('Shift+\u2191  /  Shift+\u2193', t.shortcutMarkSuggestion),
-      (t.ctrlClick, t.openLink),
-      ('Ctrl+Shift+P', t.paletteTitle),
-      ('Ctrl+/', t.keyboardShortcuts),
-    ];
-    return SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (keys, what) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(what)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: c.page,
-                        border: Border.all(color: c.line),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        keys,
-                        textDirection: TextDirection.ltr,
-                        style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
       ),

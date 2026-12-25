@@ -41,7 +41,29 @@ void main() {
               'host_ids': ['b'],
             })
             as WorkspaceEntry;
-    expect([older.tabNames, older.splitTabs], [isEmpty, isEmpty]);
+    expect([older.tabNames, older.splitTabs, older.layout, older.focusMode], [isEmpty, isEmpty, isNull, isFalse]);
+  });
+
+  test('a layout that does not fit the hosts of its workspace is left aside', () {
+    WorkspaceEntry read(List<Object> panes) =>
+        VaultEntry.fromJson('w', WorkspaceEntry.recordType, {
+              'name': 'Morning',
+              'host_ids': ['a', 'local:cmd'],
+              'layout': {
+                'axis': 'row',
+                'panes': panes,
+                'shares': [for (final _ in panes) 1],
+              },
+              'focus_mode': true,
+            })
+            as WorkspaceEntry;
+    final fits = read([1, 0]);
+    expect(fits.layout!.panes, [1, 0]);
+    final back = VaultEntry.fromJson('w', fits.type, fits.dataJson()) as WorkspaceEntry;
+    expect(back.dataJson(), fits.dataJson());
+    expect(WorkspaceEntry.localShellOf(back.hostIds.last), 'cmd');
+    expect(read([0, 2]).layout, isNull);
+    expect(read([0, 0]).layout, isNull);
   });
 
   testWidgets('a saved workspace is offered with the hosts; removing it can be undone', (tester) async {
@@ -86,7 +108,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, ['b', 'gone', 'a']);
 
-    await tester.tap(find.byTooltip('Remove workspace'));
+    await tester.tap(find.descendant(of: find.byType(InputChip), matching: find.byTooltip('More')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deleteWorkspace-w')));
     await waitFor(tester, () => find.text('Undo').evaluate().isNotEmpty);
     expect(vault.workspaces, isEmpty);
     expect(find.text('Morning · 3'), findsNothing);

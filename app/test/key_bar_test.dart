@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,28 +16,30 @@ void main() {
 
   test('a held modifier serves one key, and a second tap right after it locks it', () {
     var time = DateTime(2026);
-    final held = StickyModifiers(now: () => time);
-    expect(held.applyTo('c'), 'c');
-    held.tapCtrl();
-    expect(held.applyTo('paste me'), 'paste me', reason: 'only a single character is a key');
-    expect(held.applyTo('c'), '\x03');
-    expect(held.applyTo('c'), 'c');
+    withClock(Clock(() => time), () {
+      final held = StickyModifiers();
+      expect(held.applyTo('c'), 'c');
+      held.tapCtrl();
+      expect(held.applyTo('paste me'), 'paste me', reason: 'only a single character is a key');
+      expect(held.applyTo('c'), '\x03');
+      expect(held.applyTo('c'), 'c');
 
-    held
-      ..tapCtrl()
-      ..tapCtrl();
-    expect(held.ctrl, Latch.locked);
-    expect([held.applyTo('a'), held.applyTo('[')], ['\x01', '\x1b']);
-    held.tapCtrl();
-    expect(held.ctrl, Latch.off);
+      held
+        ..tapCtrl()
+        ..tapCtrl();
+      expect(held.ctrl, Latch.locked);
+      expect([held.applyTo('a'), held.applyTo('[')], ['\x01', '\x1b']);
+      held.tapCtrl();
+      expect(held.ctrl, Latch.off);
 
-    held.tapCtrl();
-    time = time.add(const Duration(seconds: 2));
-    held.tapCtrl();
-    expect(held.ctrl, Latch.off, reason: 'a slow second tap lets go');
+      held.tapCtrl();
+      time = time.add(const Duration(seconds: 2));
+      held.tapCtrl();
+      expect(held.ctrl, Latch.off, reason: 'a slow second tap lets go');
 
-    held.tapAlt();
-    expect(held.applyTo('b'), '\x1bb');
+      held.tapAlt();
+      expect(held.applyTo('b'), '\x1bb');
+    });
   });
 
   test('a held modifier on a Hebrew keyboard uses the letter printed on the same key', () {

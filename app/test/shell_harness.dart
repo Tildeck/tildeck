@@ -12,6 +12,8 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/terminal/session_logs.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/updates.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
@@ -103,6 +105,8 @@ class Shell {
     SshConnector? connector,
     bool keyBar = false,
     UpdateChecker? updates,
+    SessionLogs logs = const SessionLogs(),
+    DeviceSettings device = const DeviceSettings(),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -124,7 +128,7 @@ class Shell {
     }))!;
     final fake = FakeConnector();
     final settings = DeviceSettingsStore(
-      initial: DeviceSettings(locale: Locale(locale), themeMode: mode),
+      initial: device.copyWith(locale: () => Locale(locale), themeMode: mode),
     );
     await tester.pumpWidget(
       TildeckApp(
@@ -135,6 +139,7 @@ class Shell {
         showKeyBar: keyBar,
         settings: settings,
         updates: updates,
+        logs: logs,
       ),
     );
     final shell = Shell(tester, vault, secret, fake, settings);
@@ -143,6 +148,14 @@ class Shell {
   }
 
   Finder key(String name) => find.byKey(ValueKey(name));
+
+  String terminalText(String host) => tester
+      .widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false))
+      .firstWhere((panel) => panel.session.target.host == '$host.test')
+      .session
+      .terminal
+      .buffer
+      .getText();
 
   bool shows(String name) => key(name).evaluate().isNotEmpty;
 
@@ -165,6 +178,7 @@ class Shell {
 
   Future<void> tap(String name) async {
     await tester.ensureVisible(key(name));
+    await tester.pump();
     await tester.tap(key(name));
     await settle();
   }

@@ -77,6 +77,37 @@ void main() {
     expect(of('web'), isEmpty);
   });
 
+  test('a save after one that could not be written writes what is missing', () async {
+    final kept = await file.rename('${file.path}.kept');
+    await Directory('${file.path}/in the way').create(recursive: true);
+    store.add('web', 'uptime');
+    await expectLater(store.save(), throwsA(isA<FileSystemException>()));
+    await expectLater(store.save(), throwsA(isA<FileSystemException>()));
+    await Directory(file.path).delete(recursive: true);
+    await kept.rename(file.path);
+    await store.save();
+    expect(await file.readAsString(), contains(vault.commandHistories.single.id));
+  });
+
+  test('a save during another one ends with it, and says that it failed', () async {
+    store.add('web', 'uptime');
+    var ended = false;
+    final earlier = store.save().whenComplete(() => ended = true);
+    await store.save();
+    expect(ended, isTrue);
+    await earlier;
+
+    await file.delete();
+    await Directory('${file.path}/in the way').create(recursive: true);
+    store.add('web', 'whoami');
+    final failing = expectLater(store.save(), throwsA(isA<FileSystemException>()));
+    await expectLater(store.save(), throwsA(isA<FileSystemException>()));
+    await failing;
+    await Directory(file.path).delete(recursive: true);
+    await store.save();
+    expect(await file.readAsString(), contains(vault.commandHistories.single.id));
+  });
+
   test('a command run while the vault is locked is saved after it opens', () async {
     vault.lock();
     store.add('web', 'uptime');

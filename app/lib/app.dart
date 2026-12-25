@@ -12,21 +12,25 @@ import 'files/transfers.dart';
 import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
 import 'platform/biometric.dart';
+import 'platform/network_return.dart';
 import 'platform/open_link.dart';
 import 'platform/window_security.dart';
 import 'server_check.dart';
 import 'settings/device_settings.dart';
 import 'ssh/known_hosts.dart';
 import 'ssh/quick_target.dart';
+import 'ssh/reconnection.dart';
 import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_server.dart';
+import 'terminal/session_logs.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/sessions_page.dart';
 import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
+import 'update_installer.dart';
 import 'updates.dart';
 import 'vault/biometric_unlock.dart';
 import 'vault/password_rules.dart';
@@ -35,6 +39,9 @@ import 'vault/vault_crypto.dart';
 
 Future<File> _supportFile(String name) async =>
     File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}$name');
+
+Future<Directory> _updateFolder() async =>
+    Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}tildeck-update');
 
 class TildeckApp extends StatefulWidget {
   const TildeckApp({
@@ -50,6 +57,8 @@ class TildeckApp extends StatefulWidget {
     this.settings,
     this.biometricPlatform,
     this.updates,
+    this.link,
+    this.logs = const SessionLogs(),
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -82,6 +91,9 @@ class TildeckApp extends StatefulWidget {
   final BiometricPlatform? biometricPlatform;
 
   final UpdateChecker? updates;
+  final SessionLogs logs;
+
+  final String? link;
 
   @override
   State<TildeckApp> createState() => _TildeckAppState();
@@ -90,7 +102,10 @@ class TildeckApp extends StatefulWidget {
 class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late UpdateChecker? _updates = widget.updates;
-  final _openedLink = ValueNotifier(QuickTarget.parse(PlatformDispatcher.instance.defaultRouteName));
+  late final _openedLink = ValueNotifier(
+    QuickTarget.ofLink(widget.link ?? PlatformDispatcher.instance.defaultRouteName),
+  );
+  final _wantsUpdate = ValueNotifier(false);
   late final DeviceSettingsStore _settings =
       widget.settings ??
       DeviceSettingsStore(
@@ -122,12 +137,16 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   late final UnfinishedDownloads? _unfinished = widget.vault == null
       ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
       : null;
+  final _networkReturn = NetworkReturn();
+  static const _links = MethodChannel('tildeck/link');
   late final VaultKnownHosts _knownHosts = VaultKnownHosts(_vault);
   late final SshConnector _connector = widget.connector ?? SshConnector(knownHosts: _knownHosts);
   late final Future<CommonPasswords> _commonPasswords = widget.commonPasswords != null
       ? Future.value(widget.commonPasswords)
       : CommonPasswords.load(rootBundle);
   bool _importedLegacyKnownHosts = false;
+  late VaultStatus _vaultStatus = _vault.status;
+  int? _logDays;
 
   @override
   void initState() {
@@ -138,11 +157,14 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       return _engine.problem == null;
     };
     if (_vault.status == VaultStatus.loading) _vault.load();
+    if (logsEndWithVault) _vault.beforeNewVault = widget.logs.deleteFolder;
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
     _startUpdates();
     _unfinished?.start().ignore();
+    if (widget.vault == null) _networkReturn.listen();
+    _links.setMethodCallHandler((call) async => _openLink('${call.arguments}'));
   }
 
   Future<void> _startUpdates() async {
@@ -150,7 +172,15 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     if (_updates == null && widget.vault == null) {
       final version = await UpdateChecker.versionOf(rootBundle);
       if (!mounted) return;
-      setState(() => _updates = UpdateChecker(version: version, resolveFile: () => _supportFile('updates.json')));
+      final installer = UpdateInstaller.installedHere ? UpdateInstaller(folder: _updateFolder) : null;
+      installer?.clear().ignore();
+      setState(
+        () => _updates = UpdateChecker(
+          version: version,
+          resolveFile: () => _supportFile('updates.json'),
+          installer: installer,
+        ),
+      );
     }
     await _checkForUpdate();
   }
@@ -168,14 +198,20 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
         content: Text(t.updatesAvailable(updates.available!)),
         duration: const Duration(seconds: 10),
         persist: false,
-        action: SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage)),
+        action: updates.setup == null
+            ? SnackBarAction(label: t.openReleases, onPressed: () => openLinkOutside(releasesPage))
+            : SnackBarAction(label: t.updateNow, onPressed: () => _wantsUpdate.value = true),
       ),
     );
   }
 
   @override
   Future<bool> didPushRouteInformation(RouteInformation route) async {
-    final target = QuickTarget.parse('${route.uri}');
+    return _openLink('${route.uri}');
+  }
+
+  bool _openLink(String link) {
+    final target = QuickTarget.ofLink(link);
     if (target != null) _openedLink.value = target;
     return target != null;
   }
@@ -183,13 +219,19 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _engine.active = state == AppLifecycleState.resumed;
-    if (state == AppLifecycleState.resumed) _checkForUpdate();
+    if (state != AppLifecycleState.resumed) return;
+    Reconnection.tryAllNow();
+    _checkForUpdate();
   }
 
   /// Applies what the app itself does with this device's settings.
   void _onSettings() {
     setState(() {});
     WindowSecurity.setSecure(_settings.value.blockScreenshots);
+    final days = _settings.value.sessionLogDays;
+    if (days == _logDays) return;
+    _logDays = days;
+    widget.logs.deleteOlderThan(days, DateTime.now()).ignore();
   }
 
   @override
@@ -199,13 +241,20 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault.removeListener(_onVault);
     _engine.dispose();
     _unfinished?.dispose();
+    _networkReturn.dispose();
+    _links.setMethodCallHandler(null);
     _openedLink.dispose();
+    _wantsUpdate.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }
 
-  /// Host keys trusted before the vault existed move into it once.
   void _onVault() {
+    final before = _vaultStatus;
+    _vaultStatus = _vault.status;
+    final erased =
+        _vaultStatus == VaultStatus.missing && (before == VaultStatus.locked || before == VaultStatus.unlocked);
+    if (erased && logsEndWithVault) widget.logs.deleteFolder().ignore();
     if (_vault.status == VaultStatus.locked) {
       _messenger.currentState
         ?..clearSnackBars()
@@ -259,6 +308,8 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
                 settings: _settings,
                 biometrics: _biometrics,
                 openedLink: _openedLink,
+                wantsUpdate: _wantsUpdate,
+                logs: widget.logs,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
                     locale: () => current.languageCode == 'he' ? const Locale('en') : const Locale('he'),

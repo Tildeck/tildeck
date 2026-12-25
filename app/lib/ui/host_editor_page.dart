@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../mosh/start.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/serial.dart';
+import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/host_os.dart';
 import '../theme.dart';
@@ -11,19 +12,23 @@ import '../vault/host_folders.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/tags.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
-import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'draft_editing.dart';
+import 'editor_panel.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
 import 'host_look.dart';
 import 'identities_page.dart';
-import 'keys_page.dart';
+import 'key_field.dart';
 import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
+import 'serial_fields.dart';
 import 'tags.dart';
+import 'terminal_font_fields.dart';
+import 'username_field.dart';
 
 const terminalTypes = ['xterm-256color', 'xterm', 'vt220', 'vt100', 'linux'];
 
@@ -34,9 +39,10 @@ int defaultPortOf(ConnectionProtocol protocol) => switch (protocol) {
 };
 
 class _UnfinishedHost {
-  const _UnfinishedHost(this.draft, {required this.port, required this.env});
+  const _UnfinishedHost(this.draft, {required this.madeOver, required this.port, required this.env});
 
   final HostEntry draft;
+  final HostEntry? madeOver;
   final String port;
   final String env;
 }
@@ -56,24 +62,12 @@ void _keepUntilClosed(Vault vault, _UnfinishedHost unfinished) {
 }
 
 Future<void> showHostEditor(BuildContext context, Vault vault, HostEntry host) =>
-    _showEditor(context, ({onDone}) => HostEditorPage(vault: vault, host: host, onDone: onDone));
+    showEditor(context, ({onDone, guard}) => HostEditorPage(vault: vault, host: host, onDone: onDone, guard: guard));
 
-Future<void> showNewHostEditor(BuildContext context, Vault vault, {HostEntry? template}) =>
-    _showEditor(context, ({onDone}) => HostEditorPage(vault: vault, template: template, onDone: onDone));
-
-Future<void> _showEditor(BuildContext context, Widget Function({VoidCallback? onDone}) page) {
-  if (!isDesktopLayout(context)) {
-    return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page()));
-  }
-  return showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => Dialog(
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(width: 520, height: 720, child: page(onDone: () => Navigator.pop(context))),
-    ),
-  );
-}
+Future<void> showNewHostEditor(BuildContext context, Vault vault, {HostEntry? template}) => showEditor(
+  context,
+  ({onDone, guard}) => HostEditorPage(vault: vault, template: template, onDone: onDone, guard: guard),
+);
 
 class HostEditorPage extends StatefulWidget {
   const HostEditorPage({super.key, required this.vault, this.host, this.template, this.onDone, this.guard});
@@ -118,11 +112,15 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _charset = TerminalCharset.utf8;
   HostOs? _os;
   HostTint? _tint;
+  var _backspaceIsCtrlH = false;
   String? _terminalTheme;
+  String? _terminalFont;
+  double? _terminalFontSize;
   var _protocol = ConnectionProtocol.ssh;
   var _alsoTelnet = false;
   var _opensWithTelnet = false;
   var _mosh = false;
+  var _serialLine = SerialSettings.usual;
   DateTime? _createdAt;
 
   List<TextEditingController> get _texts => [
@@ -172,13 +170,15 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     final unfinished = _unfinished;
     final template = widget.template;
     final startsBlank = template == null || template.host.isEmpty;
-    final prefilled = unfinished?.draft ?? (startsBlank ? null : template);
+    final prefilled = unfinished == null
+        ? (startsBlank ? null : template)
+        : onLatest(vault, unfinished.draft, opened: unfinished.madeOver);
     fillFrom(widget.host ?? (startsBlank ? template : null));
     startEditing();
     if (prefilled != null) fillFrom(prefilled);
     if (unfinished != null) {
-      _port.text = unfinished.port;
-      _env.text = unfinished.env;
+      if (prefilled?.port == _notAPort) _port.text = unfinished.port;
+      if (sameData(prefilled?.env, unreadableEnv)) _env.text = unfinished.env;
       _unfinishedHosts[vault] = null;
     }
     for (final text in _texts) {
@@ -227,13 +227,17 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _allowOldAlgorithms = host.allowOldAlgorithms;
     _terminalType = host.terminalType;
     _charset = host.charset;
+    _backspaceIsCtrlH = host.backspaceIsCtrlH;
     _os = host.os;
     _tint = host.tint;
     _terminalTheme = host.terminalTheme;
+    _terminalFont = host.terminalFont;
+    _terminalFontSize = host.terminalFontSize;
     _protocol = host.protocol;
     _alsoTelnet = host.telnet != null;
     _opensWithTelnet = host.opensWithTelnet;
     _mosh = host.mosh;
+    _serialLine = host.serial;
     _moshCommand.text = host.moshCommand ?? defaultMoshCommand;
     _createdAt = entry == null || widget.host == null ? entry?.createdAt ?? DateTime.now() : entry.createdAt;
   }
@@ -264,7 +268,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
 
   bool get _portIsValid {
     final port = _pastedAddress?.port ?? _typedPort;
-    return port >= 1 && port <= (_serial ? 4000000 : 65535);
+    return port >= 1 && port <= (_serial ? maxBaudRate : 65535);
   }
 
   int? get _validTelnetPort {
@@ -307,6 +311,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       opensWithTelnet: ssh && _alsoTelnet && _opensWithTelnet,
       mosh: ssh && _mosh,
       moshCommand: ssh ? moshCommandOf(_moshCommand.text) : null,
+      serial: _serial ? _serialLine : SerialSettings.usual,
       startupSnippetId: ChoiceField.idOf(_startupSnippetId),
       noStartupSnippet: _startupSnippetId == ChoiceField.none,
       tags: _tags,
@@ -322,9 +327,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       notes: _notes.text.trim(),
       terminalType: _terminalType,
       charset: _charset,
+      backspaceIsCtrlH: _backspaceIsCtrlH,
       os: _os,
       tint: _tint,
       terminalTheme: _terminalTheme,
+      terminalFont: _terminalFont,
+      terminalFontSize: _terminalFontSize,
       createdAt: _createdAt,
     );
   }
@@ -339,8 +347,10 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   Set<String> get filledInByTheApp => const {'os'};
 
   @override
-  void keepUnfinished(HostEntry draft) =>
-      _keepUntilClosed(vault, _UnfinishedHost(draft, port: _port.text, env: _env.text));
+  void keepUnfinished(HostEntry draft) => _keepUntilClosed(
+    vault,
+    _UnfinishedHost(draft, madeOver: vault.entry<HostEntry>(entryId), port: _port.text, env: _env.text),
+  );
 
   @override
   void showInvalidFields() {
@@ -411,6 +421,8 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                         const SizedBox(height: 8),
                         _groupAndTags(t),
                         _protocols(t),
+                        if (_serial)
+                          SerialLineFields(settings: _serialLine, onChanged: (v) => change(() => _serialLine = v)),
                         if (!_serial) _route(t, group),
                         _session(t, group),
                         _lookAndNotes(t),
@@ -443,19 +455,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               ? InputDecoration(
                   labelText: t.serialPortLabel,
                   hintText: 'COM3',
-                  suffixIcon: PopupMenuButton<String>(
-                    key: const ValueKey('serialPorts'),
-                    icon: const Icon(Icons.usb_rounded),
-                    tooltip: t.serialPortsFound,
-                    onSelected: (v) => _host.text = v,
-                    itemBuilder: (_) {
-                      final ports = serialPortNames();
-                      return [
-                        if (ports.isEmpty) PopupMenuItem(enabled: false, child: Text(t.noSerialPorts)),
-                        for (final p in ports) PopupMenuItem(value: p, child: Text(p)),
-                      ];
-                    },
-                  ),
+                  suffixIcon: SerialPortsButton(onSelected: (v) => _host.text = v),
                 )
               : InputDecoration(labelText: t.addressLabel, hintText: t.hostHint, hintTextDirection: TextDirection.ltr),
         ),
@@ -495,11 +495,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     return [
       const SizedBox(height: 14),
       if (identity == null) ...[
-        TextFormField(
-          key: const ValueKey('username'),
+        UsernameField(
+          fieldKey: const ValueKey('username'),
+          vault: vault,
           controller: _username,
-          textDirection: TextDirection.ltr,
-          autocorrect: false,
+          offersIdentities: _ssh,
+          onIdentity: (identity) => change(() => _identityId = identity.id),
           decoration: InputDecoration(
             labelText: _telnet ? t.usernameOptional : t.usernameLabel,
             helperText: _username.text.trim().isNotEmpty || _telnet
@@ -565,56 +566,23 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     ];
   }
 
-  Widget _keyField(AppLocalizations t, GroupSettings group) {
-    final inherited = _password.text.isEmpty ? group.keyId : null;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: ChoiceField(
-            fieldKey: const ValueKey('keyChoice'),
-            label: t.keyLabel,
-            value: _keyId,
-            options: {for (final k in vault.keys) k.id: k.name},
-            emptyLabel: t.noKeyUsePassword,
-            inherited: switch (inherited) {
-              null => null,
-              final from => t.choiceFromGroup(
-                vault.entry<KeyEntry>(from.value)?.name ?? t.deletedEntry,
-                from.identity ?? from.group,
-              ),
-            },
-            onChanged: (v) => change(() => _keyId = v),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: PopupMenuButton<Future<String?> Function()>(
-            key: const ValueKey('hostAddKey'),
-            tooltip: t.addKey,
-            icon: const Icon(Icons.add),
-            onSelected: (add) async {
-              final id = await add();
-              if (id != null && mounted) change(() => _keyId = id);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                key: const ValueKey('hostGenerateKey'),
-                value: () => showKeyGenerator(context, vault),
-                child: Text(t.generateKey),
-              ),
-              PopupMenuItem(
-                key: const ValueKey('hostImportKey'),
-                value: () => showKeyEditor(context, vault),
-                child: Text(t.importKey),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _keyField(AppLocalizations t, GroupSettings group) => KeyField(
+    fieldKey: const ValueKey('keyChoice'),
+    owner: 'host',
+    vault: vault,
+    value: _keyId,
+    emptyLabel: t.noKeyUsePassword,
+    inherited: switch (_password.text.isEmpty ? group.keyId : null) {
+      null => null,
+      final from => t.choiceFromGroup(
+        vault.entry<KeyEntry>(from.value)?.name ?? t.deletedEntry,
+        from.identity ?? from.group,
+      ),
+    },
+    onChanged: (id) {
+      if (mounted) change(() => _keyId = id);
+    },
+  );
 
   Widget _groupAndTags(AppLocalizations t) => FormFold(
     key: const ValueKey('part-group'),
@@ -772,12 +740,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       initialValue: _charset,
       isExpanded: true,
       decoration: InputDecoration(labelText: t.charsetLabel),
-      items: const [
-        DropdownMenuItem(value: TerminalCharset.utf8, child: Text('UTF-8')),
-        DropdownMenuItem(
-          value: TerminalCharset.latin1,
-          child: Text('ISO-8859-1 (Latin-1)', overflow: TextOverflow.ellipsis),
-        ),
+      items: [
+        for (final charset in TerminalCharset.values)
+          DropdownMenuItem(
+            value: charset,
+            child: Text(_charsetName(t, charset), overflow: TextOverflow.ellipsis),
+          ),
       ],
       onChanged: (v) => change(() => _charset = v ?? TerminalCharset.utf8),
     );
@@ -790,13 +758,22 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
         if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
         if (_ssh && _agentForwarding) t.agentForwarding,
         if (_ssh && _allowOldAlgorithms) t.allowOldAlgorithms,
-        if (!_serial) _terminalType ?? defaultTerminalType,
+        if (!_serial) _terminalType ?? usualTerminalType(vault),
       ].join(' · '),
       children: [
         TerminalThemeField(
           value: _terminalTheme,
           inherited: GroupSettings.of(vault, _group.text).terminalTheme,
           onChanged: (v) => change(() => _terminalTheme = v),
+        ),
+        const SizedBox(height: 14),
+        TerminalFontFields(
+          font: _terminalFont,
+          size: _terminalFontSize,
+          inheritedFont: GroupSettings.of(vault, _group.text).terminalFont,
+          inheritedSize: GroupSettings.of(vault, _group.text).terminalFontSize,
+          onFont: (v) => change(() => _terminalFont = v),
+          onSize: (v) => change(() => _terminalFontSize = v),
         ),
         const SizedBox(height: 14),
         if (_ssh) ...[
@@ -859,17 +836,38 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             isExpanded: true,
             decoration: InputDecoration(labelText: t.terminalTypeLabel),
             items: [
-              const DropdownMenuItem(value: null, child: Text(defaultTerminalType)),
-              for (final type in {...terminalTypes, ?_terminalType}.where((x) => x != defaultTerminalType))
-                DropdownMenuItem(value: type, child: Text(type)),
+              DropdownMenuItem(
+                value: null,
+                child: Text(t.valueOfSettings(usualTerminalType(vault)), overflow: TextOverflow.ellipsis),
+              ),
+              for (final type in {...terminalTypes, ?_terminalType}) DropdownMenuItem(value: type, child: Text(type)),
             ],
             onChanged: (v) => change(() => _terminalType = v),
           ),
           const SizedBox(height: 14),
         ],
         charset,
+        SwitchListTile(
+          key: const ValueKey('backspaceIsCtrlH'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(t.backspaceIsCtrlH),
+          subtitle: Text(t.backspaceIsCtrlHHelp, style: TextStyle(color: c.muted)),
+          value: _backspaceIsCtrlH,
+          onChanged: (v) => change(() => _backspaceIsCtrlH = v),
+        ),
       ],
     );
+  }
+
+  static String _charsetName(AppLocalizations t, TerminalCharset charset) {
+    final language = switch (charset) {
+      TerminalCharset.utf8 => null,
+      TerminalCharset.latin1 || TerminalCharset.windows1252 || TerminalCharset.cp850 => t.charsetWestern,
+      TerminalCharset.cp437 => 'DOS',
+      TerminalCharset.windows1255 || TerminalCharset.iso8859x8 => t.charsetHebrew,
+      TerminalCharset.windows1251 => t.charsetCyrillic,
+    };
+    return language == null ? charset.label : t.charsetFor(charset.label, language);
   }
 
   Widget _lookAndNotes(AppLocalizations t) => FormFold(

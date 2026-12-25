@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'shortcuts.dart';
 
 /// When the vault locks after the app goes to the background (Android).
 enum BackgroundLock {
@@ -31,13 +32,19 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.blockScreenshots = false,
     this.sessionLogs = false,
+    this.sessionLogDays,
     this.confirmClose = true,
+    this.shortcuts = const AppShortcuts(),
     this.checkUpdates,
     this.downloadFolder,
     this.downloadFolderName,
     this.openWith = const {},
+    this.terminalEditor,
     this.filesSplit = 0.5,
     this.filesOnePane = false,
+    this.localShell,
+    this.localShellProgram,
+    this.localShellArguments = '',
   });
 
   /// Null follows the device language.
@@ -52,18 +59,26 @@ class DeviceSettings {
   /// recent apps preview.
   final bool blockScreenshots;
 
-  /// Desktop: each session's output is saved as text (not encrypted).
   final bool sessionLogs;
+  final int? sessionLogDays;
+
+  static const sessionLogDayChoices = [7, 30, 90, 365];
 
   final bool confirmClose;
+  final AppShortcuts shortcuts;
   final bool? checkUpdates;
   final String? downloadFolder;
   final String? downloadFolderName;
 
   final Map<String, String> openWith;
+  final String? terminalEditor;
 
   final double filesSplit;
   final bool filesOnePane;
+
+  final String? localShell;
+  final String? localShellProgram;
+  final String localShellArguments;
 
   DeviceSettings copyWith({
     Locale? Function()? locale,
@@ -72,13 +87,19 @@ class DeviceSettings {
     BackgroundLock? backgroundLock,
     bool? blockScreenshots,
     bool? sessionLogs,
+    int? Function()? sessionLogDays,
     bool? confirmClose,
+    AppShortcuts? shortcuts,
     bool? checkUpdates,
     String? Function()? downloadFolder,
     String? Function()? downloadFolderName,
     Map<String, String>? openWith,
+    String? Function()? terminalEditor,
     double? filesSplit,
     bool? filesOnePane,
+    String? Function()? localShell,
+    String? Function()? localShellProgram,
+    String? localShellArguments,
   }) => DeviceSettings(
     locale: locale != null ? locale() : this.locale,
     themeMode: themeMode ?? this.themeMode,
@@ -86,13 +107,19 @@ class DeviceSettings {
     backgroundLock: backgroundLock ?? this.backgroundLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
+    sessionLogDays: sessionLogDays != null ? sessionLogDays() : this.sessionLogDays,
     confirmClose: confirmClose ?? this.confirmClose,
+    shortcuts: shortcuts ?? this.shortcuts,
     checkUpdates: checkUpdates ?? this.checkUpdates,
     downloadFolder: downloadFolder != null ? downloadFolder() : this.downloadFolder,
     downloadFolderName: downloadFolderName != null ? downloadFolderName() : this.downloadFolderName,
     openWith: openWith ?? this.openWith,
+    terminalEditor: terminalEditor != null ? terminalEditor() : this.terminalEditor,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
+    localShell: localShell != null ? localShell() : this.localShell,
+    localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
+    localShellArguments: localShellArguments ?? this.localShellArguments,
   );
 
   Map<String, Object?> toJson() => {
@@ -102,13 +129,19 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
+    'session_log_days': ?sessionLogDays,
     'confirm_close': confirmClose,
+    'shortcuts': shortcuts.toJson(),
     'check_updates': ?checkUpdates,
     'download_folder': downloadFolder,
     'download_folder_name': downloadFolderName,
     'open_with': openWith,
+    'terminal_editor': terminalEditor,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
+    'local_shell': localShell,
+    'local_shell_program': localShellProgram,
+    'local_shell_arguments': localShellArguments,
   };
 
   /// Unknown or missing values fall back to the defaults: a file from a
@@ -123,7 +156,12 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
+      sessionLogDays: switch (json['session_log_days']) {
+        final int days when sessionLogDayChoices.contains(days) => days,
+        _ => null,
+      },
       confirmClose: json['confirm_close'] != false,
+      shortcuts: AppShortcuts.fromJson(json['shortcuts']),
       checkUpdates: json['check_updates'] is bool ? json['check_updates'] as bool : null,
       downloadFolder: json['download_folder'] is String ? json['download_folder'] as String : null,
       downloadFolderName: json['download_folder_name'] is String ? json['download_folder_name'] as String : null,
@@ -132,11 +170,15 @@ class DeviceSettings {
           for (final MapEntry(:key, :value) in programs.entries)
             if (value is String) key: value,
       },
+      terminalEditor: json['terminal_editor'] is String ? json['terminal_editor'] as String : null,
       filesSplit: switch (json['files_split']) {
         final num share => share.toDouble().clamp(0.2, 0.8),
         _ => 0.5,
       },
       filesOnePane: json['files_one_pane'] == true,
+      localShell: json['local_shell'] is String ? json['local_shell'] as String : null,
+      localShellProgram: json['local_shell_program'] is String ? json['local_shell_program'] as String : null,
+      localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
     );
   }
 
@@ -149,13 +191,19 @@ class DeviceSettings {
       other.backgroundLock == backgroundLock &&
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
+      other.sessionLogDays == sessionLogDays &&
       other.confirmClose == confirmClose &&
+      other.shortcuts == shortcuts &&
       other.checkUpdates == checkUpdates &&
       other.downloadFolder == downloadFolder &&
       other.downloadFolderName == downloadFolderName &&
       mapEquals(other.openWith, openWith) &&
+      other.terminalEditor == terminalEditor &&
       other.filesSplit == filesSplit &&
-      other.filesOnePane == filesOnePane;
+      other.filesOnePane == filesOnePane &&
+      other.localShell == localShell &&
+      other.localShellProgram == localShellProgram &&
+      other.localShellArguments == localShellArguments;
 
   @override
   int get hashCode => Object.hash(
@@ -165,13 +213,19 @@ class DeviceSettings {
     backgroundLock,
     blockScreenshots,
     sessionLogs,
+    sessionLogDays,
     confirmClose,
+    shortcuts,
     checkUpdates,
     downloadFolder,
     downloadFolderName,
     Object.hashAllUnordered(openWith.keys),
+    terminalEditor,
     filesSplit,
     filesOnePane,
+    localShell,
+    localShellProgram,
+    localShellArguments,
   );
 }
 

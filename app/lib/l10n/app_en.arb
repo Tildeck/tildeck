@@ -27,6 +27,7 @@
       }
     }
   },
+  "savedHost": "Saved host",
   "offerSaveHost": "Save {host} to your hosts?",
   "@offerSaveHost": {
     "placeholders": {
@@ -50,7 +51,7 @@
   "portLabel": "Port",
   "usernameLabel": "Username",
   "authPassword": "Password",
-  "authPrivateKey": "Private key",
+  "identityPasswordWithKey": "Optional with a key: used if the server also asks for it, and offered for sudo.",
   "passwordLabel": "Password",
   "privateKeyLabel": "Private key",
   "privateKeyHint": "Paste the whole key, including the BEGIN and END lines, or a PuTTY .ppk file",
@@ -280,6 +281,11 @@
   "editHost": "Edit host",
   "addressMissing": "Enter an address to save this host.",
   "portMissing": "Not saved yet: check the port.",
+  "nameMissing": "Not saved yet: add a name.",
+  "commandMissing": "Not saved yet: add the command.",
+  "usernameMissing": "Not saved yet: add a username.",
+  "forwardHostNeeded": "Not saved yet: choose the host.",
+  "addressMissingInRule": "Not saved yet: fill in the address.",
   "usernameAsked": "Empty: asked when you connect.",
   "passwordKeptInVault": "Saved in the vault.",
   "passwordAskedEachTime": "Not saved: asked at each connection.",
@@ -356,6 +362,7 @@
   "alsoTelnetHelp": "A second way in, with its own port and sign-in. Choose it from the menu of the host.",
   "connectsWith": "A click connects with",
   "quickConnect": "Quick connect",
+  "findOnNetwork": "Find a device on this network",
   "deleteAction": "Delete",
   "editAction": "Edit",
   "hostDeleted": "Host deleted",
@@ -451,10 +458,26 @@
       }
     }
   },
-  "savePassword": "Save the password in the vault",
-  "askPasswordEachTime": "Without it, Tildeck asks for the password at every connection.",
+  "groupMovedOut": "{name} is no longer inside a group.",
+  "@groupMovedOut": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "groupMoved": "{name} moved to {group}.",
+  "@groupMoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
   "keyLabel": "Key",
-  "chooseKey": "Choose a key",
   "keysTitle": "Keys",
   "noKeysYet": "No keys yet.",
   "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
@@ -475,10 +498,19 @@
       }
     }
   },
+  "deleteSeveralTitle": "Delete the {count} selected items?",
+  "@deleteSeveralTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "deleteUsedIntro": "It is still used by:",
+  "deleteSeveralIntro": "What you selected is still used by:",
   "deleteUsedConnection": "They will not connect until you choose something else for them.",
-  "deleteUsedKey": "Without it they ask how to sign in at the next connection.",
-  "deleteUsedIdentity": "Without it they sign in with their own username and password or key.",
+  "deleteUsedKey": "They will then ask how to sign in at the next connection.",
+  "deleteUsedIdentity": "They will then sign in with their own username and password or key.",
   "keyPassphraseLabel": "Key passphrase",
   "keyPassphraseTitle": "Passphrase for {name}",
   "@keyPassphraseTitle": {
@@ -869,6 +901,7 @@
     }
   },
   "eraseDeviceStays": "This device stays in the account's list of devices until you remove it there.",
+  "eraseLogsToo": "The session logs saved on this device are deleted with it.",
   "eraseConfirmWord": "ERASE",
   "eraseConfirmLabel": "Type {word} to confirm",
   "@eraseConfirmLabel": {
@@ -1150,6 +1183,25 @@
       }
     }
   },
+  "snippetsMoved": "{count, plural, =1{1 snippet moved to {folder}} other{{count} snippets moved to {folder}}}",
+  "@snippetsMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "snippetsMovedOut": "{count, plural, =1{1 snippet taken out of its folder} other{{count} snippets taken out of their folders}}",
+  "@snippetsMovedOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "snippetFolderDeleted": "Deleted the folder {name}. Its snippets were kept.",
   "@snippetFolderDeleted": {
     "placeholders": {
@@ -1162,7 +1214,23 @@
   "deleteFolder": "Delete folder",
   "moveToFolder": "Move to a folder",
   "noFolder": "No folder",
-  "selectSeveral": "Select several",
+  "runInTerminals": "Run in open terminals",
+  "runInTerminalsTitle": "Run \"{name}\" in which terminals?",
+  "@runInTerminalsTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "runInTerminalsButton": "{count, plural, =1{Run in 1 terminal} other{Run in {count} terminals}}",
+  "@runInTerminalsButton": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "runOnHosts": "Run on several hosts",
   "runOnHostsTitle": "Run \"{name}\" on",
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
@@ -1409,6 +1477,8 @@
   "historyEmpty": "No connections yet.",
   "clearHistory": "Clear history",
   "historyCleared": "History cleared.",
+  "searchHistory": "Search name, address, or device",
+  "openLog": "Open the session log",
   "saveAsHost": "Save as host",
   "recentTitle": "Recent",
   "durationHours": "{hours} h {minutes} min",
@@ -1438,7 +1508,21 @@
       }
     }
   },
+  "fillUsername": "Sign in as {name}",
+  "@fillUsername": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fillPassword": "Fill saved password",
+  "savedPasswords": "Saved passwords",
+  "passwordOfHost": "This host's password",
+  "noSavedPasswords": "No password is saved for this host. Save one in the host or in an identity.",
+  "typePasswordTitle": "Type the password here?",
+  "typePasswordBody": "Tildeck does not see a password prompt here. The password may show on the screen and stay in the server's command history.",
+  "typePassword": "Type it",
   "fillPasswordOf": "Password of {name}",
   "@fillPasswordOf": {
     "placeholders": {
@@ -1448,9 +1532,18 @@
     }
   },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands from the server's own history and from your snippets. The history is read from the server for each session and never stored.",
+  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, files and folders, and the options of common commands.",
+  "serverHistoryLabel": "Read the server's command history",
+  "serverHistoryHelp": "For suggestions and the list of commands. It is read for each session and never stored. Turn it off for devices that drop the connection over it.",
+  "sessionSuggestions": "Suggestions in this session",
+  "pauseSuggestions": "Pause suggestions",
+  "resumeSuggestions": "Resume suggestions",
+  "suggestionKeys": "Up and Down to choose, Right for the first, Esc to hide",
+  "suggestionKeysMarked": "Enter or Tab to insert, Esc to hide",
+  "detectSystemLabel": "Detect the system of a new host",
+  "detectSystemHelp": "Runs one short command the first time a host connects, to show the right icon. Turn it off for devices that do not accept commands.",
   "splitView": "Split view",
-  "unsplitView": "Single view",
+  "focusView": "One large terminal",
   "forwardsTitle": "Port forwarding",
   "addForward": "New rule",
   "editForward": "Edit rule",
@@ -1469,9 +1562,10 @@
   "forwardServerAddress": "Address on the server",
   "forwardDestination": "Destination",
   "forwardOnServer": "server",
-  "forwardListening": "Listening on {address}, {count, plural, =0{no connections yet} =1{1 connection} other{{count} connections}}",
+  "forwardListening": "Listening on {address}",
   "forwardStopped": "Off",
   "stopForward": "Stop",
+  "startForward": "Start",
   "forwardHostMissing": "Host deleted",
   "forwardErrorConnect": "Could not connect to the host.",
   "forwardErrorPort": "Port {port} is taken. Close what uses it, or choose another port.",
@@ -1518,14 +1612,19 @@
       }
     }
   },
+  "forwardsDeleted": "{count, plural, =1{Rule deleted} other{{count} rules deleted}}",
+  "@forwardsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "forwardErrorFailed": "The rule could not start.",
   "@forwardListening": {
     "placeholders": {
       "address": {
         "type": "String"
-      },
-      "count": {
-        "type": "int"
       }
     }
   },
@@ -1561,7 +1660,7 @@
   "agentForwarding": "Agent forwarding",
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
   "allowOldAlgorithms": "Allow old algorithms",
-  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
+  "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, MD5, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
   "proxyLabel": "Proxy",
   "noProxy": "No proxy",
   "addProxy": "New proxy",
@@ -1573,6 +1672,12 @@
   "telnetPasswordHelp": "The device asks for it in the terminal; a saved password is offered at its prompt.",
   "localTerminal": "Local terminal",
   "shellCmd": "Command Prompt",
+  "chooseLocalTerminal": "Choose a local terminal",
+  "defaultLocalTerminal": "Local terminal opens with",
+  "anotherProgram": "Another program",
+  "programPathLabel": "Path of the program",
+  "programArgumentsLabel": "Arguments",
+  "programArgumentsHelp": "Optional. Put an argument that has spaces in quotes.",
   "errLocalShell": "The shell could not start on this computer.",
   "generateKey": "Generate a key",
   "importKey": "Import a key",
@@ -1673,6 +1778,14 @@
   "deleteFileBody": "{name} will be deleted. This cannot be undone.",
   "deleteFolderBody": "The folder {name} and everything in it will be deleted. This cannot be undone.",
   "entryDeleted": "{name} deleted.",
+  "entriesDeleted": "{count} items deleted.",
+  "@entriesDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "permissionsTitle": "Permissions",
   "permissionOwner": "Owner",
   "permissionGroup": "Group",
@@ -1763,6 +1876,7 @@
     }
   },
   "editFile": "Edit",
+  "editInTerminal": "Edit in terminal",
   "fileErrorTooLarge": "Too large to open here. Download it instead.",
   "fileErrorNotText": "This is not a text file. Download it instead.",
   "fileErrorNotRegular": "This is a pipe, a socket or a device, not a file. It cannot be opened or copied.",
@@ -1855,25 +1969,71 @@
   "knownHostsTitle": "Known hosts",
   "knownHostsIntro": "Servers whose keys you trusted, with the fingerprint each one showed. A server that later shows another key is stopped with a warning. Removing one makes the next connection ask again, as for a new server.",
   "noKnownHosts": "No trusted servers yet. A server's key is added the first time you connect and trust it.",
-  "knownHostRemoved": "The key is no longer trusted.",
+  "knownHostsRemoved": "{count, plural, =1{The key is no longer trusted.} other{{count} keys are no longer trusted.}}",
+  "@knownHostsRemoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "forgetKnownHost": "Stop trusting this key",
+  "forgetKnownHosts": "Stop trusting",
   "searchServers": "Search servers",
   "navVault": "VAULT",
   "navSettings": "SETTINGS",
   "navMasterPassword": "Master password",
   "close": "Close",
   "keyboardShortcuts": "Keyboard shortcuts",
+  "shortcutsHelp": "Choose a line to change its keys. On this device only.",
+  "shortcutsHelpPhone": "These keys work with a keyboard connected to this device. Tap a line to change its keys. On this device only.",
+  "shortcutsRestoreAll": "Back to all the default keys",
+  "shortcutsTabs": "Tabs",
+  "shortcutsSplit": "Workspaces",
+  "shortcutsFixed": "Always the same",
+  "shortcutRestore": "Back to the default keys",
+  "shortcutNone": "No keys",
+  "shortcutPress": "Press the new keys.",
+  "shortcutPressDigit": "Press the new keys with any digit from 1 to 9.",
+  "shortcutRefused": "Press another key together with Ctrl or the left Alt, or one of F1 to F12.",
+  "shortcutConflict": "Already used for: {commands}. If you take these keys, it loses them.",
+  "@shortcutConflict": {
+    "placeholders": {
+      "commands": {
+        "type": "String"
+      }
+    }
+  },
+  "shortcutFromPrograms": "Programs in the terminal will no longer get this key.",
+  "shortcutRemove": "Remove",
+  "shortcutTake": "Take the keys",
+  "shortcutSwitchTab": "Switch to another open tab",
   "shortcutNewConnection": "New connection",
   "shortcutCloseTab": "Close the tab",
+  "shortcutDuplicateTab": "Duplicate the tab",
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
   "shortcutGoToTab": "Go to tab 1 to 8, or the last",
+  "shortcutFiles": "Files of this server",
+  "shortcutSplitBeside": "Split: a new terminal beside this one",
+  "shortcutSplitBelow": "Split: a new terminal below this one",
+  "shortcutPaneLeft": "Go to the terminal on the left",
+  "shortcutPaneRight": "Go to the terminal on the right",
+  "shortcutPaneAbove": "Go to the terminal above",
+  "shortcutPaneBelow": "Go to the terminal below",
+  "shortcutPaneLarge": "One large terminal, or back to the split",
+  "shortcutSaveWorkspace": "Save the workspace",
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
   "shortcutFind": "Find in the terminal",
   "shortcutSidePanel": "Snippets and commands beside the terminal",
-  "shortcutFontSize": "Larger or smaller text",
-  "shortcutScroll": "Scroll the terminal by a page",
+  "shortcutCommands": "Commands you ran",
+  "shortcutLargerText": "Larger text",
+  "shortcutSmallerText": "Smaller text",
+  "shortcutPageUp": "Scroll up a page",
+  "shortcutPageDown": "Scroll down a page",
+  "shortcutToStart": "Scroll to the start",
+  "shortcutToEnd": "Scroll to the end",
   "shortcutSuggestion": "Take the suggestion",
   "shortcutMarkSuggestion": "Choose another suggestion",
   "ctrlClick": "Ctrl+click",
@@ -1914,6 +2074,8 @@
   "useDefault": "Use the default",
   "programsLabel": "Programs for server files",
   "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "terminalEditorLabel": "Editor in the terminal",
+  "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
   "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
@@ -1921,6 +2083,9 @@
   "themeSystem": "Device",
   "themeLight": "Light",
   "themeDark": "Dark",
+  "connectOnDoubleClick": "Connect with a double click",
+  "connectOnDoubleClickHelp": "On a computer. One click then only selects the host.",
+  "settingsHostList": "List of hosts",
   "thisDeviceOnly": "On this device only.",
   "syncedToAllDevices": "The same on all your devices.",
   "autoLockLabel": "Lock after inactivity",
@@ -1986,6 +2151,14 @@
   "identityHelp": "A saved username with its password or key, instead of the fields above.",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
+  "useIdentity": "Use this identity, {username}",
+  "@useIdentity": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
   "identityWithKey": "key {key}",
   "@identityWithKey": {
     "placeholders": {
@@ -2014,11 +2187,16 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions exported from PuTTY (.reg), MobaXterm, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, or SecureCRT (.xml).",
+  "dropToImport": "Drop files to import them",
+  "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
   "importCloud": "Cloud account",
   "importNetwork": "Local network",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
+  "importNotRead": "The file could not be read. Check that it is still there and that you may open it, then try again.",
+  "importNotSaved": "Nothing was imported, because the vault could not be saved on this device. Check that there is free space and try again.",
+  "fileNotSaved": "The file could not be saved. Check that there is free space and try again.",
   "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
   "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
@@ -2104,6 +2282,7 @@
   "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
   "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
+  "importPasswordLeftOut": "The saved password is not imported, because this program stores it almost in the open. It is asked for when you connect.",
   "importTunnel": "This port forwarding could not be read.",
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
@@ -2430,8 +2609,10 @@
   "expandFolder": "Open folder",
   "collapseFolder": "Fold folder",
   "paletteTitle": "Find anything",
-  "paletteHint": "Hosts, open tabs, sections, actions",
+  "paletteHint": "Hosts, open tabs, snippets, actions, settings",
   "paletteNoMatch": "Nothing matches.",
+  "paletteNoTabs": "No other tabs are open.",
+  "paletteRunSnippet": "Run in the terminal",
   "paletteOpenTab": "Open tab",
   "paletteConnect": "Connect",
   "paletteSection": "Section",
@@ -2465,6 +2646,39 @@
     }
   },
   "updatesFailed": "Could not check for updates. Check the internet connection and try again.",
+  "updateNow": "Update now",
+  "updateTitle": "Update to Tildeck {version}",
+  "@updateTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReopens": "Tildeck closes, version {version} is installed, and Tildeck opens again.",
+  "@updateReopens": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateStarting": "Starting the installer",
+  "updateCloseTitle": "Close Tildeck and update?",
+  "updateCloses": "These connections are open and will close:",
+  "updateForwards": "{count, plural, =1{1 port forwarding rule} other{{count} port forwarding rules}}",
+  "@updateForwards": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "updateLosesEdits": "These files have changes that are not saved, and closing loses them:",
+  "updateCloseAction": "Close and update",
+  "updateDownloadFailed": "The update could not be downloaded, and nothing was installed. Check the internet connection and try again.",
+  "updateMismatch": "The downloaded file is not the one the project published. It was deleted, and nothing was installed. Try again, or get the update from the download page.",
+  "updateNotStarted": "Windows did not start the installer, and nothing was installed. Try again, or install the update from the download page.",
   "linkNotOpened": "The link did not open. Its address is {url}",
   "@linkNotOpened": {
     "placeholders": {
@@ -2504,9 +2718,12 @@
   "backupNotABackup": "This file is not a Tildeck backup.",
   "backupNewer": "This backup comes from a newer version of Tildeck. Update Tildeck to restore it.",
   "backupWrongPassword": "That is not the master password of this backup.",
+  "backupNotRestored": "Nothing was restored, because the vault could not be saved on this device. Check that there is free space and try again.",
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
-  "autoReconnectHelp": "A few times, waiting a little longer each time.",
+  "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
+  "backgroundLimited": "Android limits Tildeck in the background",
+  "backgroundLimitedHelp": "Open sessions may drop while the screen is off. Open the app's page here, then Battery, and choose Unrestricted.",
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
@@ -2522,7 +2739,7 @@
   "saveCommandsHelp": "The commands you run on saved hosts are kept, encrypted, in the vault, to find and run again. Text the server does not show, such as a password, is never kept.",
   "confirmCloseLabel": "Ask before closing an open connection",
   "confirmCloseHelp": "When a tab or the window closes while a connection is open. Applies to this device.",
-  "reconnectingIn": "Reconnecting in {seconds} s ({attempt} of {total}).",
+  "reconnectingIn": "Reconnecting in {seconds} s (attempt {attempt}).",
   "@reconnectingIn": {
     "placeholders": {
       "seconds": {
@@ -2530,14 +2747,11 @@
       },
       "attempt": {
         "type": "int"
-      },
-      "total": {
-        "type": "int"
       }
     }
   },
   "reconnectNow": "Reconnect now",
-  "importPutty": "From PuTTY",
+  "importPutty": "From PuTTY, KiTTY, WinSCP",
   "exportHostsCsv": "Export hosts as CSV",
   "exportHostsAnsible": "Export hosts as an Ansible inventory",
   "addAsHost": "Add as a host",
@@ -2575,6 +2789,7 @@
     }
   },
   "openSeveralBody": "Each host opens in a tab of its own.",
+  "openSideBySide": "Open side by side",
   "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
   "uploadAgain": "Upload this device's copy",
   "uploadAgainTitle": "Upload this device's copy?",
@@ -2587,13 +2802,52 @@
   "runSnippet": "Run",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
+  "serialConnection": "Serial connection",
   "serialPortLabel": "Serial port",
   "serialPortsFound": "Ports on this computer",
   "noSerialPorts": "No serial ports found",
   "baudRateLabel": "Baud rate",
   "baudRateInvalid": "A number such as 9600 or 115200",
+  "serialLine": "Line settings",
+  "dataBits": "Data bits",
+  "stopBits": "Stop bits",
+  "parity": "Parity",
+  "parityNone": "None",
+  "parityOdd": "Odd",
+  "parityEven": "Even",
+  "parityMark": "Mark",
+  "paritySpace": "Space",
+  "flowControl": "Flow control",
+  "flowNone": "None",
+  "flowHardware": "RTS/CTS (hardware)",
+  "flowSoftware": "XON/XOFF (software)",
   "terminalTypeLabel": "Terminal type",
+  "terminalTypeHelp": "What programs on a server are told they run in. A host can have its own.",
+  "valueOfSettings": "{value} (as in the settings)",
+  "@valueOfSettings": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "charsetLabel": "Character set",
+  "charsetFor": "{charset} ({language})",
+  "@charsetFor": {
+    "placeholders": {
+      "charset": {
+        "type": "String"
+      },
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "charsetHebrew": "Hebrew",
+  "charsetWestern": "Western European",
+  "charsetCyrillic": "Cyrillic",
+  "backspaceIsCtrlH": "Backspace sends Ctrl+H",
+  "backspaceIsCtrlHHelp": "For old devices where Backspace prints ^? instead of deleting.",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
   "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host or a proxy, so its terminal cannot open with Mosh.",
   "moshCommandLabel": "Mosh server command",
@@ -2609,8 +2863,99 @@
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",
-  "sessionLogsHelp": "Each session's output is saved as text in Documents\\Tildeck\\logs on this computer. Logs are not encrypted: they keep whatever was on the screen.",
-  "openSessionLogs": "Open the logs folder",
+  "sessionLogsHelp": "What each session shows is saved as text in Documents\\Tildeck\\logs on this computer.",
+  "sessionLogsHelpPhone": "What each session shows is saved as text in the app's private storage on this device.",
+  "sessionLogsNotEncrypted": "Unlike the vault, the logs are not encrypted, and Tildeck never syncs them. A password you type is not in them unless the server shows it.",
+  "logKeepLabel": "Delete old logs",
+  "logKeepForever": "Never",
+  "logKeepDays": "{days, plural, =1{After a day} other{After {days} days}}",
+  "@logKeepDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts.",
+  "openSessionLogs": "Open the session logs",
+  "openLogsFolder": "Open the logs folder",
+  "logsTitle": "Session logs",
+  "searchLogs": "Search names and text",
+  "logsByDate": "By date",
+  "logsByHost": "By host",
+  "logsCount": "{count, plural, =1{1 log} other{{count} logs}}, {size}",
+  "@logsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "logsSearchingText": "Searching in the text",
+  "logRecording": "Recording now",
+  "logsEmpty": "No session logs yet.",
+  "logsEmptyOfHost": "No session logs of {host} yet.",
+  "@logsEmptyOfHost": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "logsEmptyOn": "Saving is on: the next session you open is saved here.",
+  "logsEmptyOff": "Turn on Save session logs, here or in Settings, Terminal, and what the next sessions show is saved on this device as text, not encrypted.",
+  "logsOffKept": "Saving is off. The logs saved so far stay until you delete them.",
+  "deleteAllLogs": "Delete all",
+  "deleteLogsTitle": "{count, plural, =1{Delete the log?} other{Delete {count} logs?}}",
+  "@deleteLogsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteLogsBody": "What they hold is deleted from this device for good. The connections stay in the history.",
+  "logsDeleted": "{count, plural, =1{Log deleted} other{{count} logs deleted}}",
+  "@logsDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "logsNotDeleted": "{count, plural, =1{1 log could not be deleted. Close the program that has it open and try again.} other{{count} logs could not be deleted. Close the programs that have them open and try again.}}",
+  "@logsNotDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
+  "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
+  "@logCut": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "copyWholeLog": "Copy the whole log",
+  "logTooLongToCopy": "This log is too long for the phone's clipboard. Save a copy instead.",
+  "saveLogCopy": "Save a copy",
+  "logCopySaved": "Copy saved: {name}",
+  "@logCopySaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "logCopyFailed": "The copy was not saved. Check that there is free space, and try again.",
   "workspacesTitle": "Workspaces",
   "workspaceChip": "{name} · {count}",
   "@workspaceChip": {
@@ -2623,6 +2968,7 @@
       }
     }
   },
+  "renameWorkspace": "Rename workspace",
   "deleteWorkspace": "Remove workspace",
   "workspaceDeleted": "Workspace {name} removed",
   "@workspaceDeleted": {
@@ -2633,9 +2979,19 @@
     }
   },
   "saveWorkspace": "Save tabs as a workspace",
+  "saveAsNewWorkspace": "Save as a new workspace",
+  "saveWorkspaceTo": "Save to {name}",
+  "@saveWorkspaceTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceUnsaved": "Changed since it was saved. Click to save.",
   "workspaceNameLabel": "Workspace name",
   "workspaceNameHint": "Morning checks",
-  "workspaceSaved": "{count, plural, =1{Saved {name} with 1 host} other{Saved {name} with {count} hosts}}",
+  "workspaceSaved": "{count, plural, =1{Saved {name} with 1 terminal.} other{Saved {name} with {count} terminals.}}",
   "@workspaceSaved": {
     "placeholders": {
       "name": {
@@ -2646,10 +3002,36 @@
       }
     }
   },
+  "workspaceLeftOut": "{count, plural, =1{1 was left out: save its host first.} other{{count} were left out: save their hosts first.}}",
+  "@workspaceLeftOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workspaceMissing": "{count, plural, =1{1 terminal was not opened: its host was deleted, or this device does not have its local shell.} other{{count} terminals were not opened: their hosts were deleted, or this device does not have their local shells.}}",
+  "@workspaceMissing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "paletteWorkspace": "Workspace",
   "transferQueued": "Waiting",
-  "broadcastInput": "Type in every terminal at once",
-  "broadcastOn": "Typing goes to all {count} terminals",
+  "broadcastInput": "Type in several terminals at once",
+  "typeInTerminals": "{count, plural, =0{Type in them} =1{Type in them} other{Type in {count} terminals}}",
+  "@typeInTerminals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "includeInTyping": "Type here too",
+  "leaveOutOfTyping": "Stop typing here too",
+  "broadcastOn": "Typing goes to {count} terminals",
   "@broadcastOn": {
     "placeholders": {
       "count": {
@@ -2666,12 +3048,23 @@
     }
   },
   "dropPastePaths": "Drop to type the paths",
-  "dropNeedsSsh": "Files can be dropped on SSH and local terminals.",
+  "terminalTakesNoFiles": "This terminal cannot take files. SSH and local terminals can.",
+  "attachFiles": "Attach files",
+  "uploadedTo": "Uploaded to {path}",
+  "@uploadedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "shareWhichTerminal": "Send to which terminal?",
+  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",
-  "movePane": "Drag to another place in the split view",
-  "removeFromSplit": "Take out of the split view",
+  "movePane": "Drag to another side, or up to the tabs",
+  "removeFromSplit": "Move to its own tab",
   "settingsLook": "Look",
   "paletteTildeck": "Tildeck",
   "paletteMidnight": "Midnight",
@@ -2692,6 +3085,8 @@
   "formSectionSignIn": "Sign in",
   "formSectionTerminal": "Terminal",
   "backgroundChannel": "Open connections",
+  "waitingChannel": "Sessions waiting for you",
+  "waitingForAnswer": "Waiting for a password or an answer",
   "backgroundConnections": "{count, plural, =1{1 connection is open} other{{count} connections are open}}",
   "@backgroundConnections": {
     "placeholders": {

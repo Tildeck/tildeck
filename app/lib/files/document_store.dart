@@ -1,9 +1,16 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import 'entry.dart';
 import 'file_store.dart';
+
+typedef Chosen = ({FileStore store, List<RemoteEntry> entries});
+
+typedef Shared = ({Chosen files, String? text});
+
+bool sharingSupported = Platform.isAndroid;
 
 class DocumentStore extends FileStore {
   DocumentStore._(this._uris);
@@ -48,7 +55,35 @@ class DocumentStore extends FileStore {
 
   static Future<(DocumentStore, List<RemoteEntry>)?> pickFiles() async {
     final picked = await _call<List<Object?>>('pickFiles');
-    if (picked == null || picked.isEmpty) return null;
+    return picked == null || picked.isEmpty ? null : _chosen(picked);
+  }
+
+  static Future<({Chosen files, bool pictures})?> clipboard() async {
+    final copied = await _call<Map<Object?, Object?>>('clipboard');
+    if (copied == null) return null;
+    final (store, entries) = _chosen(copied['files']! as List<Object?>);
+    return (files: (store: store, entries: entries), pictures: copied['pictures'] == true);
+  }
+
+  static Future<List<Shared?>> takeShared() async => [
+    for (final shared in await _call<List<Object?>>('takeShared') ?? const [])
+      shared == null ? null : _shared(shared as Map<Object?, Object?>),
+  ];
+
+  static Shared _shared(Map<Object?, Object?> shared) {
+    final (store, entries) = _chosen(shared['files']! as List<Object?>);
+    return (files: (store: store, entries: entries), text: shared['text'] as String?);
+  }
+
+  static set onShared(VoidCallback? arrived) => _channel.setMethodCallHandler(
+    arrived == null
+        ? null
+        : (call) async {
+            if (call.method == 'shared') arrived();
+          },
+  );
+
+  static (DocumentStore, List<RemoteEntry>) _chosen(List<Object?> picked) {
     final uris = <String, String>{};
     final entries = <RemoteEntry>[];
     for (final (i, item) in picked.indexed) {

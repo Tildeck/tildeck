@@ -10,7 +10,7 @@ import 'command_palette.dart';
 import 'connect_form.dart';
 
 HostEntry quickHost(Vault vault, QuickTarget target) =>
-    _savedHostAt(vault, target) ??
+    savedHostAt(vault, target) ??
     HostEntry(
       id: vault.newId(),
       name: target.host,
@@ -21,7 +21,7 @@ HostEntry quickHost(Vault vault, QuickTarget target) =>
       protocol: target.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
     );
 
-HostEntry? _savedHostAt(Vault vault, QuickTarget target) {
+HostEntry? savedHostAt(Vault vault, QuickTarget target) {
   final matches = [
     for (final host in vault.hosts)
       if ((target.telnet ? host.isTelnet : host.isSsh) && host.host.toLowerCase() == target.host.toLowerCase())
@@ -32,13 +32,23 @@ HostEntry? _savedHostAt(Vault vault, QuickTarget target) {
   return target.username.isEmpty && matches.length > 1 ? null : matches.firstOrNull;
 }
 
-PaletteItem? quickConnectItem(AppLocalizations t, String query, ValueChanged<QuickTarget> connect) {
+List<HostEntry> savedHostsLike(Vault vault, String typed) {
+  final text = (QuickTarget.parse(typed)?.host ?? typed.trim()).toLowerCase();
+  if (text.length < 2) return const [];
+  return [
+    for (final host in vault.hosts)
+      if (host.name.toLowerCase().contains(text) || host.host.toLowerCase().contains(text)) host,
+  ];
+}
+
+PaletteItem? quickConnectItem(AppLocalizations t, Vault vault, String query, ValueChanged<QuickTarget> connect) {
   final target = QuickTarget.parse(query);
   if (target == null) return null;
   return PaletteItem(
     icon: Icons.bolt_rounded,
     title: t.connectTo(target.label),
     kind: target.telnet ? 'Telnet' : 'SSH',
+    target: savedHostAt(vault, target) == null ? PaletteTarget.command : PaletteTarget.server,
     run: () => connect(target),
   );
 }
@@ -48,6 +58,7 @@ Future<void> showQuickConnect(
   Vault vault, {
   required bool asDialog,
   QuickTarget? address,
+  ConnectionProtocol protocol = ConnectionProtocol.ssh,
   required ValueChanged<ConnectionTarget> onConnect,
 }) {
   Widget page(BuildContext context) => Scaffold(
@@ -66,6 +77,7 @@ Future<void> showQuickConnect(
     body: ConnectForm(
       vault: vault,
       address: address,
+      protocol: protocol,
       onConnect: (target) {
         Navigator.pop(context);
         onConnect(target);
@@ -79,7 +91,7 @@ Future<void> showQuickConnect(
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 520,
-        height: (MediaQuery.sizeOf(dialog).height * 0.8).clamp(320, 680),
+        height: (MediaQuery.sizeOf(dialog).height * 0.9).clamp(320, 760),
         child: page(dialog),
       ),
     ),

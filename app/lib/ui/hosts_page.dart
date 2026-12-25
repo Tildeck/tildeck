@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../cloud/cloud_refresher.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
+import '../settings/device_settings.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/ssh_connector.dart';
 import '../theme.dart';
@@ -15,29 +16,25 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'cloud_group_line.dart';
 import 'connect_host.dart';
-import 'draft_editing.dart';
+import 'editor_panel.dart';
 import 'group_dialogs.dart';
 import 'group_editor_page.dart';
 import 'host_actions.dart';
 import 'host_card.dart';
 import 'host_editor_page.dart';
 import 'import_hosts.dart';
+import 'item_selection.dart';
+import 'local_shells.dart';
+import 'mouse_drag.dart';
 import 'quick_connect.dart';
+import 'scroll_into_view.dart';
 import 'tags.dart';
-import 'undo.dart';
+import 'workspace_chip.dart';
 
 export '../vault/host_list.dart' show hostMatches;
 export '../vault/host_settings.dart' show jumpCandidatesFor, jumpChainOf;
 export 'connect_host.dart' show connectionTargetFor;
 export 'host_editor_page.dart' show HostEditorPage, defaultPortOf, terminalTypes;
-
-String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kind) {
-  LocalShellKind.pwsh => 'PowerShell',
-  LocalShellKind.windowsPowerShell => 'Windows PowerShell',
-  LocalShellKind.cmd => t.shellCmd,
-  LocalShellKind.wsl => 'WSL',
-  LocalShellKind.posix => t.localTerminal,
-};
 
 class HostsPage extends StatefulWidget {
   const HostsPage({
@@ -49,7 +46,11 @@ class HostsPage extends StatefulWidget {
     this.desktop = false,
     this.searchFocus,
     this.onFiles,
+    this.onLogs,
     this.onOpenWorkspace,
+    this.settings,
+    this.onConnectAll,
+    this.onOpenSideBySide,
   });
 
   final Vault vault;
@@ -68,41 +69,41 @@ class HostsPage extends StatefulWidget {
   final FocusNode? searchFocus;
 
   final ValueChanged<HostEntry>? onFiles;
+  final ValueChanged<HostEntry>? onLogs;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
+  final DeviceSettingsStore? settings;
+  final ValueChanged<List<HostEntry>>? onConnectAll;
+  final ValueChanged<List<HostEntry>>? onOpenSideBySide;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
 }
 
-class _Panel {
-  const _Panel({this.host, this.template, this.group});
+class DraggedGroup {
+  const DraggedGroup(this.path);
 
-  final HostEntry? host;
-  final HostEntry? template;
-  final String? group;
+  final String path;
 }
 
-class _HostsPageState extends State<HostsPage> {
+class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   final _search = TextEditingController();
-  final _scroll = ScrollController();
-  final _guard = EditorGuard();
-  final _listKey = GlobalKey();
+  final _dragScroll = DragScroll();
+  final _doubleClick = DoubleClick();
 
   final _collapsed = <String>{};
   var _filterTags = const <String>{};
-  var _selected = const <String>{};
-  String? _anchor;
-  _Panel? _panel;
   bool _dragging = false;
   String? _dropGroup;
-  double _scrollStep = 0;
-  Timer? _dragScroll;
+  int _highlighted = 0;
 
   Vault get vault => widget.vault;
 
-  List<LocalShell> get _shells => widget.localShells ?? _found;
+  late final _found = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
 
-  late final List<LocalShell> _found = localTerminalsSupported ? findLocalShells() : const [];
+  List<LocalShell> get _shells => switch (widget.localShells ?? _found) {
+    [] => const [],
+    final found => shellsFor(widget.settings?.value ?? const DeviceSettings(), found),
+  };
 
   String get _query => _search.text;
   bool get _filtered => _query.trim().isNotEmpty || _filterTags.isNotEmpty;
@@ -127,84 +128,42 @@ class _HostsPageState extends State<HostsPage> {
 
   List<HostEntry> get _selectedHosts => [
     for (final host in vault.hosts)
-      if (_selected.contains(host.id)) host,
+      if (selected.contains(host.id)) host,
   ];
+
+  @override
+  bool get selectsWithKeyboard => widget.desktop;
+
+  @override
+  bool get editsInPanel => widget.desktop;
+
+  @override
+  List<String> get shownIds => [for (final host in _visibleHosts()) host.id];
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
     CloudRefresher.of(vault).refreshOnStart().ignore();
     if (widget.desktop && unfinishedHost(vault) != null) {
-      _panel = _Panel(host: vault.entry<HostEntry>(unfinishedHost(vault)!.id));
+      final id = unfinishedHost(vault)!.id;
+      showEditorFirst(id, _hostEditor(host: vault.entry<HostEntry>(id)));
     }
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    _dragScroll?.cancel();
+    _dragScroll.dispose();
     _search.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
-  bool get _onTop => mounted && Visibility.of(context) && (ModalRoute.of(context)?.isCurrent ?? true);
-
-  static bool get _typing =>
-      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null;
-
-  bool _onKey(KeyEvent event) {
-    if (!widget.desktop || event is! KeyDownEvent || !_onTop || _typing) return false;
-    if (const SingleActivator(LogicalKeyboardKey.keyA, control: true).accepts(event, HardwareKeyboard.instance)) {
-      setState(() => _selected = {for (final host in _visibleHosts()) host.id});
-      return true;
-    }
-    if (_selected.isEmpty) return false;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      _clearSelection();
-      return true;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.delete) {
-      _deleteSelected();
-      return true;
-    }
-    return false;
-  }
-
-  void _clearSelection() => setState(() => _selected = const {});
-
-  void _toggle(HostEntry host) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _anchor = host.id;
-      _selected = _selected.contains(host.id)
-          ? {
-              for (final id in _selected)
-                if (id != host.id) id,
-            }
-          : {..._selected, host.id};
-    });
-  }
-
-  void _selectUpTo(HostEntry host) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final ids = [for (final h in _visibleHosts()) h.id];
-    final from = _anchor == null ? -1 : ids.indexOf(_anchor!);
-    final to = ids.indexOf(host.id);
-    if (from < 0 || to < 0) return _toggle(host);
-    setState(() => _selected = {..._selected, ...ids.sublist(from < to ? from : to, (from < to ? to : from) + 1)});
-  }
-
   void _tap(HostEntry host) {
-    final keys = HardwareKeyboard.instance;
-    if (widget.desktop && keys.isShiftPressed) {
-      _selectUpTo(host);
-    } else if (_selected.isNotEmpty || (widget.desktop && (keys.isControlPressed || keys.isMetaPressed))) {
-      _toggle(host);
-    } else {
-      _connect(host);
-    }
+    final waitsForDouble = widget.desktop && (vault.preferences.connectOnDoubleClick ?? false);
+    final withEnter = HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.enter);
+    if (tapSelects(host.id, addsToSelection: !waitsForDouble)) return;
+    if (waitsForDouble && !withEnter && !_doubleClick.completes(host.id)) return selectOnly(host.id);
+    if (waitsForDouble) clearSelection();
+    _connect(host);
   }
 
   Future<void> _connect(HostEntry host, {ConnectionProtocol? protocol}) async {
@@ -213,11 +172,8 @@ class _HostsPageState extends State<HostsPage> {
   }
 
   Future<void> _connectAll(List<HostEntry> hosts) async {
-    if (hosts.isEmpty || !await _confirmOpening(hosts.length)) return;
-    for (final host in hosts) {
-      if (!mounted) return;
-      await _connect(host);
-    }
+    if (hosts.isEmpty || !await _confirmOpening(hosts.length) || !mounted) return;
+    widget.onConnectAll!(hosts);
   }
 
   Future<bool> _confirmOpening(int count) async {
@@ -241,40 +197,44 @@ class _HostsPageState extends State<HostsPage> {
     return confirmed ?? false;
   }
 
-  void _closePanel() => setState(() => _panel = null);
-
-  Future<void> _open(_Panel panel) async {
-    if (widget.desktop) {
-      if (await _guard.mayLeave() && mounted) setState(() => _panel = panel);
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => panel.group != null
-            ? GroupEditorPage(vault: vault, name: panel.group!)
-            : HostEditorPage(vault: vault, host: panel.host, template: panel.template),
-      ),
-    );
+  void _openSideBySide(List<HostEntry> hosts) async {
+    if (!await _confirmOpening(hosts.length) || !mounted) return;
+    clearSelection();
+    widget.onOpenSideBySide!(hosts);
   }
 
-  void _addHost({String group = ''}) => _open(
-    _Panel(
+  EditorBuilder _hostEditor({HostEntry? host, HostEntry? template}) =>
+      ({onDone, guard}) => HostEditorPage(vault: vault, host: host, template: template, onDone: onDone, guard: guard);
+
+  Future<void> _edit(HostEntry host) => openEditor(host.id, _hostEditor(host: host));
+
+  void _addHost({String group = ''}) => openEditor(
+    '',
+    _hostEditor(
       template: group.isEmpty ? null : HostEntry(id: vault.newId(), name: '', group: group, host: '', username: ''),
     ),
   );
+
+  Future<void> _editGroup(String group) => openEditor(
+    _groupId(group),
+    ({onDone, guard}) => GroupEditorPage(vault: vault, name: group, onDone: onDone, guard: guard),
+  );
+
+  static String _groupId(String group) => 'group:$group';
 
   Future<void> _duplicate(List<HostEntry> hosts) async {
     final copies = await duplicateHosts(context, vault, hosts);
     if (!mounted) return;
     if (copies.length == 1) {
-      await _open(_Panel(host: copies.single));
+      await _edit(copies.single);
     } else {
-      setState(() => _selected = {for (final copy in copies) copy.id});
+      select([for (final copy in copies) copy.id]);
     }
   }
 
-  Future<void> _deleteSelected() async {
-    if (await deleteHosts(context, vault, _selectedHosts) && mounted) _clearSelection();
+  @override
+  Future<void> deleteSelected() async {
+    if (await deleteHosts(context, vault, _selectedHosts) && mounted) clearSelection();
   }
 
   Future<void> _onAction(HostAction action, HostEntry host) async {
@@ -287,10 +247,12 @@ class _HostsPageState extends State<HostsPage> {
         await _connect(host, protocol: ConnectionProtocol.telnet);
       case HostAction.files:
         widget.onFiles?.call(host);
+      case HostAction.logs:
+        widget.onLogs?.call(host);
       case HostAction.edit:
-        await _open(_Panel(host: host));
+        await _edit(host);
       case HostAction.select:
-        _toggle(host);
+        toggleSelected(host.id);
       case HostAction.move:
         await moveHostsWithDialog(context, vault, [host]);
       case HostAction.duplicate:
@@ -320,14 +282,57 @@ class _HostsPageState extends State<HostsPage> {
 
   Future<void> _connectQuickly(QuickTarget target) => _connect(quickHost(vault, target));
 
-  void _submitSearch(String text) {
-    final target = QuickTarget.parse(text);
-    if (target != null) {
-      _connectQuickly(target);
-      return;
-    }
+  QuickTarget? _quickTarget() {
+    final target = QuickTarget.parse(_query);
+    if (target == null || !target.mayBeSearch) return target;
+    final saved = savedHostAt(vault, target);
+    return saved != null && _visibleHosts().any((host) => host.id == saved.id) ? null : target;
+  }
+
+  List<Object> _results() {
+    if (_query.trim().isEmpty) return const [];
+    final target = _quickTarget();
     final hosts = _visibleHosts();
-    if (text.trim().isNotEmpty && hosts.length == 1) _connect(hosts.single);
+    return target == null
+        ? hosts
+        : target.mayBeSearch
+        ? [...hosts, target]
+        : [target, ...hosts];
+  }
+
+  Object? get _marked {
+    final found = _results();
+    return found.isEmpty ? null : found[_highlighted.clamp(0, found.length - 1)];
+  }
+
+  void _searched() {
+    if (_dragScroll.controller.hasClients) _dragScroll.controller.jumpTo(0);
+    final typed = _query.trim().toLowerCase();
+    final whole = _results().indexWhere(
+      (found) => found is HostEntry && (found.host.toLowerCase() == typed || found.name.toLowerCase() == typed),
+    );
+    setState(() => _highlighted = max(whole, 0));
+  }
+
+  KeyEventResult _onSearchKey(FocusNode _, KeyEvent event) {
+    final step = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    final found = step == 0 ? 0 : _results().length;
+    if (found == 0 || event is KeyUpEvent) return KeyEventResult.ignored;
+    setState(() => _highlighted = (_highlighted + step).clamp(0, found - 1));
+    return KeyEventResult.handled;
+  }
+
+  void _submitSearch(String _) {
+    switch (_marked) {
+      case final HostEntry host:
+        _connect(host);
+      case final QuickTarget target:
+        _connectQuickly(target);
+    }
   }
 
   List<HostEntry> _recent() {
@@ -343,69 +348,24 @@ class _HostsPageState extends State<HostsPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: vault,
+    listenable: Listenable.merge([vault, widget.settings]),
     builder: (context, _) {
-      if (_selected.any((id) => vault.entry<HostEntry>(id) == null)) {
-        _selected = {
-          for (final id in _selected)
-            if (vault.entry<HostEntry>(id) != null) id,
-        };
-      }
-      return PopScope(
-        canPop: _selected.isEmpty || !Visibility.of(context),
-        onPopInvokedWithResult: (popped, _) {
-          if (!popped && _selected.isNotEmpty) _clearSelection();
-        },
-        child: widget.desktop ? _desktop(context) : _phone(context),
-      );
+      forgetMissing((id) => vault.entry<HostEntry>(id) != null);
+      return endsSelectionFirst(widget.desktop ? besideEditor(_desktop(context)) : _phone(context));
     },
   );
 
-  static const _panelWidth = 460.0;
-  static const _narrowestList = 400.0;
-
-  Widget _desktop(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final panel = _panel;
-      final both = box.maxWidth >= _panelWidth + _narrowestList;
-      return Row(
-        children: [
-          if (panel == null || both)
-            Expanded(
-              child: Column(
-                children: [
-                  _desktopHeader(context),
-                  Expanded(
-                    child: _hostLines(
-                      context,
-                      padding: const EdgeInsetsDirectional.fromSTEB(28, 0, 28, 32),
-                      above: [..._notices(context), if (!_filtered) ..._shortcuts(context)],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (panel != null) _PanelEntrance(child: _editorPanel(context, panel, both ? _panelWidth : box.maxWidth)),
-        ],
-      );
-    },
-  );
-
-  Widget _editorPanel(BuildContext context, _Panel panel, double width) => Container(
-    width: width,
-    decoration: BoxDecoration(
-      border: BorderDirectional(start: BorderSide(color: context.colors.line)),
-    ),
-    child: panel.group != null
-        ? GroupEditorPage(key: ObjectKey(panel), vault: vault, name: panel.group!, onDone: _closePanel, guard: _guard)
-        : HostEditorPage(
-            key: ObjectKey(panel),
-            vault: vault,
-            host: panel.host,
-            template: panel.template,
-            onDone: _closePanel,
-            guard: _guard,
-          ),
+  Widget _desktop(BuildContext context) => Column(
+    children: [
+      _desktopHeader(context),
+      Expanded(
+        child: _hostLines(
+          context,
+          padding: const EdgeInsetsDirectional.fromSTEB(28, 0, 28, 32),
+          above: [..._notices(context), if (!_filtered) ..._shortcuts(context)],
+        ),
+      ),
+    ],
   );
 
   Widget _phone(BuildContext context) => Center(
@@ -429,7 +389,7 @@ class _HostsPageState extends State<HostsPage> {
               ],
             ),
           ),
-          if (_selected.isNotEmpty)
+          if (selecting)
             Material(
               color: context.colors.surface,
               elevation: 8,
@@ -442,23 +402,55 @@ class _HostsPageState extends State<HostsPage> {
 
   Widget _searchField(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return TextField(
-      key: const ValueKey('hostSearch'),
-      focusNode: widget.searchFocus,
-      controller: _search,
-      onChanged: (_) => setState(() {}),
-      onSubmitted: _submitSearch,
-      decoration: InputDecoration(
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-        hintText: t.searchOrConnect,
-        isDense: true,
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                tooltip: t.clearSearch,
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () => setState(_search.clear),
-              ),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onSearchKey,
+      child: TextField(
+        key: const ValueKey('hostSearch'),
+        focusNode: widget.searchFocus,
+        controller: _search,
+        onChanged: (_) => _searched(),
+        onSubmitted: _submitSearch,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          hintText: t.searchOrConnect,
+          isDense: true,
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: t.clearSearch,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(_search.clear),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickTile(BuildContext context, QuickTarget target) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final marked = _marked is QuickTarget;
+    return ScrollIntoView(
+      when: marked,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 2),
+        child: Material(
+          color: c.brand.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          child: ListTile(
+            key: const ValueKey('quickTarget'),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: marked ? BorderSide(color: c.brand, width: 1.5) : BorderSide.none,
+            ),
+            leading: Icon(Icons.bolt_rounded, color: c.brand),
+            title: Text(t.connectTo(target.label), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(target.telnet ? 'Telnet' : 'SSH', style: TextStyle(color: c.muted)),
+            onTap: () => _connectQuickly(target),
+          ),
+        ),
       ),
     );
   }
@@ -466,28 +458,11 @@ class _HostsPageState extends State<HostsPage> {
   List<Widget> _notices(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final quick = QuickTarget.parse(_query);
     return [
       if (vault.damaged.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 4),
           child: Text(t.damagedRecords, style: TextStyle(color: c.danger)),
-        ),
-      if (quick != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 2),
-          child: Material(
-            color: c.brand.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            child: ListTile(
-              key: const ValueKey('quickTarget'),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              leading: Icon(Icons.bolt_rounded, color: c.brand),
-              title: Text(t.connectTo(quick.label), style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(quick.telnet ? 'Telnet' : 'SSH', style: TextStyle(color: c.muted)),
-              onTap: () => _connectQuickly(quick),
-            ),
-          ),
         ),
       if (_filterTags.isNotEmpty)
         Padding(
@@ -535,14 +510,7 @@ class _HostsPageState extends State<HostsPage> {
           runSpacing: 8,
           children: [
             for (final workspace in vault.workspaces)
-              InputChip(
-                key: ValueKey('workspace-${workspace.id}'),
-                avatar: Icon(Icons.dashboard_outlined, size: 18, color: c.brand),
-                label: Text(t.workspaceChip(workspace.name, workspace.hostIds.length)),
-                onPressed: () => widget.onOpenWorkspace?.call(workspace),
-                deleteButtonTooltipMessage: t.deleteWorkspace,
-                onDeleted: () => _deleteWorkspace(workspace),
-              ),
+              WorkspaceChip(vault: vault, workspace: workspace, onOpen: () => widget.onOpenWorkspace?.call(workspace)),
           ],
         ),
       ],
@@ -565,25 +533,7 @@ class _HostsPageState extends State<HostsPage> {
     ];
   }
 
-  Future<void> _deleteWorkspace(WorkspaceEntry workspace) async {
-    final t = AppLocalizations.of(context);
-    await deleteWithUndo(context, vault, workspace, t.workspaceDeleted(workspace.name));
-  }
-
-  Widget _localTerminalButton(AppLocalizations t) => PopupMenuButton<LocalShell>(
-    key: const ValueKey('openLocalTerminal'),
-    tooltip: t.localTerminal,
-    icon: const Icon(Icons.terminal_rounded),
-    onSelected: (shell) => widget.onConnect(ConnectionTarget.local(shell, localShellName(t, shell))),
-    itemBuilder: (_) => [
-      for (final shell in _shells)
-        PopupMenuItem(
-          key: ValueKey('localShell-${shell.kind.name}'),
-          value: shell,
-          child: Text(localShellName(t, shell)),
-        ),
-    ],
-  );
+  Widget _localTerminalButton() => LocalTerminalButton(shells: _shells, onOpen: widget.onConnect);
 
   void _quickConnect() => showQuickConnect(context, vault, asDialog: widget.desktop, onConnect: widget.onConnect);
 
@@ -600,7 +550,7 @@ class _HostsPageState extends State<HostsPage> {
         final twoRows = width < 760;
         final iconsOnly = width < 520;
         final actions = [
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           IconButton(
             key: const ValueKey('importHosts'),
             tooltip: t.importExportTitle,
@@ -665,9 +615,9 @@ class _HostsPageState extends State<HostsPage> {
               const SizedBox(height: 10),
               SizedBox(
                 height: 40,
-                child: _selected.isEmpty
+                child: !selecting
                     ? _viewBar(context, iconsOnly: iconsOnly)
-                    : _selectionBar(context, iconsOnly: width < 900),
+                    : _selectionBar(context, iconsOnly: width < 1180),
               ),
             ],
           ),
@@ -739,78 +689,63 @@ class _HostsPageState extends State<HostsPage> {
 
   Widget _selectionBar(BuildContext context, {required bool iconsOnly}) {
     final t = AppLocalizations.of(context);
-    final c = context.colors;
-    Widget action(String key, IconData icon, String label, VoidCallback run, {Color? color}) => iconsOnly
-        ? IconButton(
-            key: ValueKey(key),
-            tooltip: label,
-            icon: Icon(icon, size: 21, color: color ?? c.brand),
-            onPressed: run,
-          )
-        : TextButton.icon(
-            key: ValueKey(key),
-            style: TextButton.styleFrom(foregroundColor: color ?? c.brand),
-            icon: Icon(icon, size: 18),
-            label: Text(label),
-            onPressed: run,
-          );
-    return Row(
-      key: const ValueKey('selectionBar'),
-      children: [
-        IconButton(
-          key: const ValueKey('clearSelection'),
-          tooltip: t.clearSelection,
-          icon: Icon(Icons.close_rounded, size: 20, color: c.muted),
-          onPressed: _clearSelection,
+    final duplicate = SelectionAction(
+      'duplicateSelected',
+      Icons.copy_rounded,
+      t.duplicateAction,
+      () => _duplicate(_selectedHosts),
+    );
+    final delete = SelectionAction(
+      'deleteSelected',
+      Icons.delete_outline_rounded,
+      t.deleteAction,
+      deleteSelected,
+      danger: true,
+    );
+    return SelectionBar(
+      count: selected.length,
+      onClear: clearSelection,
+      iconsOnly: iconsOnly,
+      actions: [
+        SelectionAction(
+          'connectSelected',
+          Icons.play_arrow_rounded,
+          t.connectButton,
+          () => _connectAll(_selectedHosts),
         ),
-        Expanded(
-          child: Text(
-            t.selectedCount(_selected.length),
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+        if (widget.desktop && widget.onOpenSideBySide != null && selected.length > 1)
+          SelectionAction(
+            'openSideBySide',
+            Icons.vertical_split_outlined,
+            t.openSideBySide,
+            () => _openSideBySide(_selectedHosts),
           ),
-        ),
-        action('connectSelected', Icons.play_arrow_rounded, t.connectButton, () => _connectAll(_selectedHosts)),
-        action(
+        SelectionAction(
           'moveSelected',
           Icons.drive_file_move_outlined,
           t.moveToGroup,
           () => moveHostsWithDialog(context, vault, _selectedHosts),
         ),
-        action('tagSelected', Icons.sell_outlined, t.addTags, () => addTagsWithDialog(context, vault, _selectedHosts)),
-        action(
+        SelectionAction(
+          'tagSelected',
+          Icons.sell_outlined,
+          t.addTags,
+          () => addTagsWithDialog(context, vault, _selectedHosts),
+        ),
+        SelectionAction(
           'signInSelected',
           Icons.key_rounded,
           t.setSignIn,
           () => setSignInWithDialog(context, vault, _selectedHosts),
         ),
-        if (!iconsOnly || widget.desktop)
-          action('duplicateSelected', Icons.copy_rounded, t.duplicateAction, () => _duplicate(_selectedHosts)),
-        if (!iconsOnly || widget.desktop)
-          action('deleteSelected', Icons.delete_outline_rounded, t.deleteAction, _deleteSelected, color: c.danger)
-        else
-          PopupMenuButton<VoidCallback>(
-            key: const ValueKey('moreSelected'),
-            tooltip: t.moreActions,
-            onSelected: (run) => run(),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                key: const ValueKey('selectAll'),
-                value: () => setState(() => _selected = {for (final host in _visibleHosts()) host.id}),
-                child: Text(t.selectAll),
-              ),
-              PopupMenuItem(
-                key: const ValueKey('duplicateSelected'),
-                value: () => _duplicate(_selectedHosts),
-                child: Text(t.duplicateAction),
-              ),
-              PopupMenuItem(
-                key: const ValueKey('deleteSelected'),
-                value: _deleteSelected,
-                child: Text(t.deleteAction, style: TextStyle(color: c.danger)),
-              ),
-            ],
-          ),
+        if (widget.desktop) ...[duplicate, delete],
+      ],
+      more: [
+        if (!widget.desktop) ...[
+          SelectionAction('selectAll', Icons.select_all_rounded, t.selectAll, selectAll),
+          duplicate,
+          delete,
+        ],
       ],
     );
   }
@@ -822,7 +757,7 @@ class _HostsPageState extends State<HostsPage> {
       child: Row(
         children: [
           Expanded(child: _searchField(context)),
-          if (_shells.isNotEmpty) _localTerminalButton(t),
+          if (_shells.isNotEmpty) _localTerminalButton(),
           PopupMenuButton<HostSort>(
             key: const ValueKey('sortHosts'),
             tooltip: t.sortHosts,
@@ -877,6 +812,12 @@ class _HostsPageState extends State<HostsPage> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final list = _hostList();
+    final quick = _quickTarget();
+    final markedId = switch (_marked) {
+      HostEntry(:final id) => id,
+      _ => null,
+    };
+    final quickFirst = quick != null && (!quick.mayBeSearch || list.isEmpty);
     final groups = [..._shownGroups(list), if (_dragging && !list.byGroup.containsKey('')) ''];
     final asCards = widget.desktop && !(vault.preferences.hostsAsList ?? false);
     final nothing = vault.hosts.isEmpty
@@ -891,7 +832,8 @@ class _HostsPageState extends State<HostsPage> {
         final columns = asCards ? ((width + gap) / (280 + gap)).floor().clamp(1, 6) : 1;
         final lines = <Widget Function()>[
           for (final widget in above) () => widget,
-          if (nothing != null && (QuickTarget.parse(_query) == null || vault.hosts.isEmpty))
+          if (quickFirst) () => _quickTile(context, quick),
+          if (nothing != null && (quick == null || vault.hosts.isEmpty))
             () => Padding(
               padding: const EdgeInsets.only(top: 24, bottom: 12),
               child: Text(nothing, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
@@ -914,13 +856,16 @@ class _HostsPageState extends State<HostsPage> {
               for (var i = 0; i < list.hostsIn(group).length; i += columns)
                 () => _dropsInto(
                   group,
-                  asCards ? _cards(list.hostsIn(group), i, columns, gap) : _rowInList(list.hostsIn(group), i),
+                  asCards
+                      ? _cards(list.hostsIn(group), i, columns, gap, markedId)
+                      : _rowInList(list.hostsIn(group), i, markedId),
                 ),
           ],
+          if (quick != null && !quickFirst) () => _quickTile(context, quick),
         ];
         return ListView.builder(
-          key: _listKey,
-          controller: _scroll,
+          key: _dragScroll.listKey,
+          controller: _dragScroll.controller,
           padding: padding,
           itemCount: lines.length,
           itemBuilder: (_, i) => lines[i](),
@@ -929,20 +874,20 @@ class _HostsPageState extends State<HostsPage> {
     );
   }
 
-  Widget _cards(List<HostEntry> hosts, int first, int columns, double gap) => Padding(
+  Widget _cards(List<HostEntry> hosts, int first, int columns, double gap, String? markedId) => Padding(
     padding: EdgeInsets.only(bottom: gap),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = first; i < first + columns; i++) ...[
           if (i > first) SizedBox(width: gap),
-          Expanded(child: i < hosts.length ? _hostCard(hosts[i], HostCardShape.card) : const SizedBox()),
+          Expanded(child: i < hosts.length ? _hostCard(hosts[i], HostCardShape.card, markedId) : const SizedBox()),
         ],
       ],
     ),
   );
 
-  Widget _rowInList(List<HostEntry> hosts, int i) {
+  Widget _rowInList(List<HostEntry> hosts, int i, String? markedId) {
     final c = context.colors;
     const round = Radius.circular(12);
     final border = BorderSide(color: c.line);
@@ -956,7 +901,7 @@ class _HostsPageState extends State<HostsPage> {
         color: c.raised,
         borderRadius: _roundedEnds(first: i == 0, last: i == hosts.length - 1, round: round),
       ),
-      child: _hostCard(hosts[i], HostCardShape.row),
+      child: _hostCard(hosts[i], HostCardShape.row, markedId),
     );
   }
 
@@ -964,43 +909,34 @@ class _HostsPageState extends State<HostsPage> {
       ? null
       : BorderRadius.vertical(top: first ? round : Radius.zero, bottom: last ? round : Radius.zero);
 
-  Widget _hostCard(HostEntry host, HostCardShape shape) => HostCard(
-    vault: vault,
-    host: host,
-    shape: shape,
-    selected: _selected.contains(host.id),
-    open: _panel?.host?.id == host.id,
-    activeTags: _filterTags,
-    files: widget.onFiles != null,
-    onTap: () => _tap(host),
-    onLongPress: () => _toggle(host),
-    onAction: (action) => _onAction(action, host),
-    onTag: widget.desktop ? _toggleTag : null,
-    dragged: widget.desktop ? () => _selected.contains(host.id) ? _selectedHosts : [host] : null,
-    onDragUpdate: _dragTo,
-    onDragEnd: _endDrag,
+  Widget _hostCard(HostEntry host, HostCardShape shape, String? markedId) => ScrollIntoView(
+    when: markedId == host.id,
+    child: HostCard(
+      vault: vault,
+      host: host,
+      shape: shape,
+      selected: selected.contains(host.id),
+      open: idInPanel == host.id || markedId == host.id,
+      activeTags: _filterTags,
+      files: widget.onFiles != null,
+      logs: widget.onLogs != null,
+      onTap: () => _tap(host),
+      onLongPress: () => toggleSelected(host.id),
+      onAction: (action) => _onAction(action, host),
+      onTag: widget.desktop ? _toggleTag : null,
+      dragged: widget.desktop ? () => selected.contains(host.id) ? _selectedHosts : [host] : null,
+      onDragUpdate: _dragTo,
+      onDragEnd: _endDrag,
+    ),
   );
 
   void _dragTo(Offset position) {
-    final box = _listKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    const edge = 48.0;
-    final y = box.globalToLocal(position).dy;
-    _scrollStep = y < edge
-        ? -12
-        : y > box.size.height - edge
-        ? 12
-        : 0;
-    if (_dragging) return;
-    setState(() => _dragging = true);
-    _dragScroll = Timer.periodic(const Duration(milliseconds: 16), (_) {
-      if (_scrollStep == 0 || !_scroll.hasClients) return;
-      _scroll.jumpTo((_scroll.offset + _scrollStep).clamp(0, _scroll.position.maxScrollExtent));
-    });
+    _dragScroll.follow(position);
+    if (!_dragging) setState(() => _dragging = true);
   }
 
   void _endDrag() {
-    _dragScroll?.cancel();
+    _dragScroll.stop();
     if (!mounted) return;
     setState(() {
       _dragging = false;
@@ -1008,18 +944,32 @@ class _HostsPageState extends State<HostsPage> {
     });
   }
 
+  bool _accepts(Object dragged, String group) => switch (dragged) {
+    DraggedHosts(:final hosts) => hosts.any((h) => canonicalGroup(h.group) != group),
+    DraggedGroup(:final path) => canMoveGroup(vault, path, group),
+    _ => false,
+  };
+
+  Future<void> _drop(Object dragged, String group) async {
+    switch (dragged) {
+      case DraggedHosts(:final hosts):
+        moveHosts(context, vault, hosts, group);
+        clearSelection();
+      case DraggedGroup(:final path):
+        await _changeGroup(() => dropGroup(context, vault, path, group));
+    }
+  }
+
   Widget _dropsInto(String group, Widget child) => !widget.desktop
       ? child
-      : DragTarget<DraggedHosts>(
+      : DragTarget<Object>(
           onWillAcceptWithDetails: (d) {
-            final accepts = d.data.hosts.any((h) => canonicalGroup(h.group) != group);
-            if (_dropGroup != group) setState(() => _dropGroup = group);
+            final accepts = _accepts(d.data, group);
+            final lit = accepts || d.data is DraggedHosts ? group : null;
+            if (_dropGroup != lit) setState(() => _dropGroup = lit);
             return accepts;
           },
-          onAcceptWithDetails: (d) {
-            moveHosts(context, vault, d.data.hosts, group);
-            _clearSelection();
-          },
+          onAcceptWithDetails: (d) => _drop(d.data, group),
           builder: (_, _, _) => child,
         );
 
@@ -1032,7 +982,7 @@ class _HostsPageState extends State<HostsPage> {
     final settings = vault.groupNamed(group)?.hasSettings ?? false;
     final collapsed = _collapsed.contains(group);
     final droppable = _dragging && _dropGroup == group;
-    return Container(
+    final header = Container(
       key: ValueKey('group-$group'),
       margin: EdgeInsetsDirectional.only(top: 10, bottom: 4, start: depthOf(group) * (widget.desktop ? 22.0 : 14.0)),
       decoration: BoxDecoration(
@@ -1086,13 +1036,46 @@ class _HostsPageState extends State<HostsPage> {
               tooltip: t.groupSettings,
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.tune_rounded, size: 18, color: settings ? c.brand : c.muted),
-              onPressed: () => _open(_Panel(group: group)),
+              onPressed: () => _editGroup(group),
             ),
             _groupMenu(t, group),
           ],
         ],
       ),
     );
+    if (!widget.desktop || group.isEmpty) return header;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapUp: (tap) => _groupMenuAt(tap.globalPosition, group, list.hostsUnder(group)),
+      child: MouseDrag(
+        data: DraggedGroup(group),
+        icon: Icons.folder_outlined,
+        label: name,
+        onMove: _dragTo,
+        onEnd: _endDrag,
+        child: header,
+      ),
+    );
+  }
+
+  Future<void> _groupMenuAt(Offset at, String group, List<HostEntry> hosts) async {
+    final t = AppLocalizations.of(context);
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final run = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(
+          key: const ValueKey('groupOpenAll'),
+          enabled: hosts.isNotEmpty,
+          value: () => _connectAll(hosts),
+          child: Text(t.openFolderHosts),
+        ),
+        PopupMenuItem(key: const ValueKey('groupEdit'), value: () => _editGroup(group), child: Text(t.groupSettings)),
+        ..._groupActions(t, group),
+      ],
+    );
+    run?.call();
   }
 
   Widget _groupMenu(AppLocalizations t, String group) => PopupMenuButton<VoidCallback>(
@@ -1101,62 +1084,42 @@ class _HostsPageState extends State<HostsPage> {
     iconSize: 18,
     iconColor: context.colors.muted,
     onSelected: (run) => run(),
-    itemBuilder: (_) => [
-      PopupMenuItem(
-        key: const ValueKey('groupAddHost'),
-        value: () => _addHost(group: group),
-        child: Text(t.addHostHere),
-      ),
-      PopupMenuItem(
-        key: const ValueKey('groupAddGroup'),
-        value: () => createGroupWithDialog(context, vault, parent: group),
-        child: Text(t.newSubgroup),
-      ),
-      const PopupMenuDivider(),
-      PopupMenuItem(
-        key: const ValueKey('groupRename'),
-        value: () => _changeGroup(() => renameGroupWithDialog(context, vault, group)),
-        child: Text(t.renameAction),
-      ),
-      PopupMenuItem(
-        key: const ValueKey('groupMove'),
-        value: () => _changeGroup(() => moveGroupWithDialog(context, vault, group)),
-        child: Text(t.moveAction),
-      ),
-      PopupMenuItem(
-        key: const ValueKey('groupDelete'),
-        value: () => _changeGroup(() => deleteGroupWithDialog(context, vault, group)),
-        child: Text(t.deleteAction),
-      ),
-    ],
+    itemBuilder: (_) => _groupActions(t, group),
   );
 
+  List<PopupMenuEntry<VoidCallback>> _groupActions(AppLocalizations t, String group) => [
+    PopupMenuItem(
+      key: const ValueKey('groupAddHost'),
+      value: () => _addHost(group: group),
+      child: Text(t.addHostHere),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('groupAddGroup'),
+      value: () => createGroupWithDialog(context, vault, parent: group),
+      child: Text(t.newSubgroup),
+    ),
+    const PopupMenuDivider(),
+    PopupMenuItem(
+      key: const ValueKey('groupRename'),
+      value: () => _changeGroup(() => renameGroupWithDialog(context, vault, group)),
+      child: Text(t.renameAction),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('groupMove'),
+      value: () => _changeGroup(() => moveGroupWithDialog(context, vault, group)),
+      child: Text(t.moveAction),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('groupDelete'),
+      value: () => _changeGroup(() => deleteGroupWithDialog(context, vault, group)),
+      child: Text(t.deleteAction),
+    ),
+  ];
+
   Future<void> _changeGroup(Future<Object?> Function() change) async {
-    if (_panel?.group != null) {
-      if (!await _guard.mayLeave() || !mounted) return;
-      _closePanel();
+    if (idInPanel?.startsWith(_groupId('')) ?? false) {
+      if (!await leaveEditor()) return;
     }
     await change();
   }
-}
-
-class _PanelEntrance extends StatelessWidget {
-  const _PanelEntrance({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 180),
-    curve: Curves.easeOutCubic,
-    child: child,
-    builder: (context, v, child) => ClipRect(
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        widthFactor: v,
-        child: Opacity(opacity: v, child: child),
-      ),
-    ),
-  );
 }

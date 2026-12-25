@@ -319,7 +319,8 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 | 4 | SFTP: side-by-side local and remote panes, rename, delete, permissions, drag and drop, editing a file in place | Done: rename, delete, permissions, editing in place, folders, copying between servers, and a transfer queue; side-by-side panes and drag and drop on the desktop |
 | Later | Mosh, cloud imports, Ansible, serial connections, FIDO2 keys (not in `dartssh2`), AI autocomplete (needs a provider and a privacy decision), SAML SSO | Done: Mosh, linked AWS, DigitalOcean, Azure, and Hetzner Cloud accounts, Ansible inventories (2026-12-24), and serial connections on Windows (2026-10-02). Not started: FIDO2 keys, AI autocomplete, SAML SSO |
 | Parity wave 1 (2026-12-24) | The gaps that an audit of 306 documented Termius capabilities found in the shell, terminal, vault, hosts, files, and keys | Done in code and tests; see the changelog and [decisions.md](decisions.md). Cloud accounts were tried only against fakes, and Mosh was not tried through a real network change |
-| Parity wave 2 | Hardware security keys, serial over USB on Android, editable keyboard shortcuts, a second window, reading saved session logs, a font per host, sharing into a terminal, a PIN lock, a widget | Not started |
+| Parity wave 2 (2026-12-24) | Workspaces as tabs, editable shortcuts, suggestions at the cursor, a font per host, lasting reconnection, links on Windows, files and pictures into a terminal, forms that keep what was typed, more imports, a page of session logs, and the Windows update | Done in code and tests; see the changelog and [decisions.md](decisions.md). |
+| After the first release | Hardware security keys, serial over USB on Android, a second window, a PIN lock, a widget | Not started; most need a decision by Shlomi |
 | Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later). The design for teams and shared vaults is approved ([teams-design.md](teams-design.md), 2026-12-17); building it starts after the first release | Deferred |
 
 ### Snippets (2026-10-01)
@@ -488,16 +489,16 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Session logs (2026-10-02)
 
-- On the desktop, Settings, Terminal has Save session logs, off by default, kept on this device (not in the vault): each session's output is then saved as text in `Documents\Tildeck\logs`, one file per session named by when it started and what it connects to (`2026-10-02 09-05-07 ops@web.example.com.log`). On Windows a button opens the folder.
+- Settings, Terminal has Save session logs, off by default, kept on this device (not in the vault): each session's output is then saved as text, on the desktop in `Documents\Tildeck\logs` and on Android in the app's private storage, one file per session named by when it started and what it connects to (`2026-10-02 09-05-07 ops@web.example.com.log`). A page lists, searches, opens, and deletes them, and a limit for their age is a setting.
 - A log is what the screen showed as plain text: colors, cursor movement, titles, and other escape sequences and control characters are left out, and lines end with a line feed. What is typed and not echoed (a password at a prompt) is not in it; everything shown is.
 - Logs are not encrypted, and the setting says so. A log that cannot be written does not stop the session.
 - Tests: the cleaning; the setting off by default and kept; a Telnet session's output in its file, under its name.
 
 ### Workspaces (2026-10-02)
 
-- A workspace is saved hosts opened together, each in its tab, in order: a vault record (`workspace`: a name and host ids), encrypted and synced like hosts. Save tabs as a workspace, in a tab's right-click menu, saves the saved hosts open in terminal tabs (local terminals and quick connections are not saved hosts), asking only for a name.
-- The hosts page lists workspaces above the recent hosts; a tap opens each host as Connect does (a host that asks for its password asks), and a host deleted since is skipped. Removing one is a click on its chip, with Undo. The command palette finds them too.
-- Tests: the record read back the same; a workspace opening its hosts in order without a deleted one; removing and undoing. Saving from the tab menu is not covered by a test.
+- A workspace is one tab that holds terminals side by side. Saved, it is a vault record (`workspace`: a name, the hosts and local terminals, their tab names, and the layout), encrypted and synced like hosts. Connections that are not saved hosts are left out, and the message says so.
+- The hosts page lists saved workspaces above the recent hosts; opening one connects its hosts and restores the layout, and says which hosts no longer exist. Its menu renames or removes it, with Undo. The command palette finds them too.
+- Tests: `workspace_tabs_test.dart`.
 
 ### Transfer queue (2026-10-02)
 
@@ -591,9 +592,9 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Desktop layout: keys and mouse (2026-10-02)
 
-- Shortcuts, as Windows Terminal has them (with Shift, so the shell's own Ctrl keys stay the shell's; Ctrl+W deletes a word there): Ctrl+Shift+T for a new connection (the hosts, typing into their search), Ctrl+Shift+W to close the tab, Ctrl+Tab and Ctrl+Shift+Tab to go round the tabs (the hosts counted as the first), Ctrl+Shift+L to lock, and Ctrl+/ to list them all with the terminal's own. They work in both layouts wherever the focus is, taken by a keyboard handler before the focused widget and without taking the focus (typing must reach the shell), and only while the main screen is on top.
+- Shortcuts, as Windows Terminal has them (with Shift, so the shell's own Ctrl keys stay the shell's; Ctrl+W deletes a word there). They are declared once in `app/lib/settings/shortcuts.dart`, listed and changed in Settings, Keyboard shortcuts, for this device. They work in both layouts wherever the focus is, taken by a keyboard handler before the focused widget and without taking the focus (typing must reach the shell), and only while the main screen is on top.
 - A tab closes on a middle click, as in a browser, and its right-click menu renames it, closes it, or closes the others.
-- The sidebar has a button for the list of shortcuts.
+- The sidebar has a button that opens the shortcuts in the settings.
 - Test: on three real tabs, going round both ways, closing by keys, by a middle click, and the others from the menu; a new connection focusing the search; the list; and the lock.
 
 ### Desktop layout: files (2026-10-02)
@@ -719,7 +720,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 ### Find anything (2026-10-02)
 
 - Termius's command palette (Ctrl+K there). Here Ctrl+Shift+P, as in VS Code: Ctrl+K belongs to the shell (it deletes to the end of the line in bash), and the app's keys keep Shift so the terminal gets the plain ones. Listed among the keyboard shortcuts.
-- One field finds the open tabs, the saved hosts (connecting, with the password asked when not saved), the desktop's sections, and the lock and the shortcuts list. Every word typed must appear in the name, the address, or the kind; arrows choose, Enter runs.
+- One field finds the open tabs, the saved hosts (connecting, with the password asked when not saved), saved workspaces, every command with its keys, the settings pages, and, in a connected terminal, the snippets. Letters may be missing, except for snippets, which must match by whole parts because Enter runs them; arrows choose, Enter runs.
 - Tests: matching by words; on the desktop, Ctrl+Shift+P, typing a host's name and Enter opening its tab, arrows moving the choice, and a section opening in place.
 
 ### Encrypted backup (2026-10-02)
@@ -744,9 +745,9 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 ### Reconnecting on its own (2026-10-02)
 
 - From the Termius research. A session tells a drop from an exit: an SSH shell that ends without an exit status or signal dropped (`ConnectProblem.disconnected`); one that exits is a normal close; one the user closes is neither.
-- After a drop, or a failed attempt to come back (unreachable, timeout), the session's panel counts down and replaces the session with a new one: 2, 5, 10, 20, then 30 seconds, five tries, then the user decides. The banner shows the wait and the attempt, with "Reconnect now" and "Cancel". A refused sign-in or a host key question never repeats on its own. An automatic reconnection of a tab in the background does not switch to it.
+- After a drop, or a failed attempt to come back (unreachable, timeout), the session's panel counts down and replaces the session with a new one: 2, 5, 10, 20, then every 30 seconds, until it is back or the user cancels, and at once when the network returns. The banner shows the wait and the attempt, with "Reconnect now" and "Cancel". A refused sign-in or a host key question never repeats on its own. An automatic reconnection of a tab in the background does not switch to it.
 - A vault preference (Settings, Terminal, "Reconnect when the connection drops"), on by default.
-- Tests: against OpenSSH, killing the server's process for the connection is a drop while `exit` is not; the panel counting down and reconnecting, waiting longer after a failed attempt, stopping after five, and not reconnecting after an exit, a refused sign-in, a cancel, or with the preference off.
+- Tests: against OpenSSH, killing the server's process for the connection is a drop while `exit` is not; the panel counting down and reconnecting, waiting longer after a failed attempt, and not reconnecting after an exit, a refused sign-in, a cancel, or with the preference off.
 
 ### Importing from CSV and PuTTY, exporting CSV (2026-10-02)
 

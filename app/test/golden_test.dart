@@ -32,12 +32,14 @@ import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/sync/recovery_key.dart';
+import 'package:tildeck/terminal/pane_tree.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/connect_form.dart';
 import 'package:tildeck/ui/file_editor_page.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/history_page.dart';
+import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/key_bar_editor.dart';
@@ -59,8 +61,10 @@ import 'package:xterm/xterm.dart' show TerminalView;
 import 'fake_certificates.dart';
 import 'fake_files.dart';
 import 'fake_sync_server.dart';
+import 'log_support.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 Future<void> loadFonts() async {
   Future<void> load(String family, List<String> files) async {
@@ -885,6 +889,30 @@ void main() {
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/history_${locale}_${mode.name}.png'));
     });
 
+    testWidgets('session logs $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final (vault, logs) = (await tester.runAsync(() async {
+        final (logs, dir) = await newLogs();
+        final at = DateTime(2026, 9, 30, 9);
+        await saveLog(dir, 'deploy@prod-web-01.example.com', at, 'uptime\n' * 900);
+        await saveLog(dir, 'postgres@db.internal.example.com:2222', at.add(const Duration(hours: 3)), 'vacuum\n');
+        await saveLog(dir, 'root@10.0.0.7', at.subtract(const Duration(days: 1)), 'reboot\n');
+        return (await sampleVault(unlocked: true), logs);
+      }))!;
+      await tester.pumpWidget(
+        screen(locale, mode, LogsPage(logs: logs, vault: vault, settings: DeviceSettingsStore())),
+      );
+      await tester.until(
+        () => find
+            .byKey(const ValueKey('log-2026-09-30 09-00-00 deploy@prod-web-01.example.com.log'))
+            .evaluate()
+            .isNotEmpty,
+        'the logs',
+      );
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/logs_${locale}_${mode.name}.png'));
+    });
+
     testWidgets('waiting for approval $locale ${mode.name}', (tester) async {
       phone(tester);
       final server = FakeSyncServer();
@@ -993,9 +1021,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.tap(find.byType(PopupMenuButton<VoidCallback>).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(PopupMenuItem<String>).first);
+      await tester.tap(find.byKey(const ValueKey('editForward')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),
@@ -1085,6 +1113,76 @@ void main() {
   }
 
   for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
+    testWidgets('a workspace on the desktop $locale ${mode.name}', (tester) async {
+      final names = {'web': 'Web 01', 'db': 'Database', 'cache': 'Cache', 'edge': 'Edge router'};
+      final shell = await Shell.start(
+        tester,
+        locale: locale,
+        mode: mode,
+        hosts: [
+          for (final (i, MapEntry(key: id, value: name)) in names.entries.indexed)
+            HostEntry(
+              id: id,
+              name: name,
+              host: '$id.example.com',
+              port: 23,
+              username: '',
+              protocol: ConnectionProtocol.telnet,
+              tint: HostTint.values[i],
+            ),
+        ],
+      );
+      shell.vault
+          .put(
+            WorkspaceEntry(
+              id: 'w',
+              name: 'Morning checks',
+              hostIds: const ['web', 'db', 'cache'],
+              layout: PaneNode.fromJson(const {
+                'axis': 'row',
+                'panes': [
+                  0,
+                  {
+                    'axis': 'column',
+                    'panes': [1, 2],
+                    'shares': [0.4, 0.6],
+                  },
+                ],
+                'shares': [0.55, 0.45],
+              }),
+            ),
+          )
+          .ignore();
+      await shell.settle();
+      await shell.tap('host-edge');
+      await shell.tap('nav-hosts');
+      await shell.tap('workspace-w');
+      for (final id in names.keys) {
+        shell.connector.last('$id.example.com').send('Welcome to $id\r\nops@$id:~\$ ');
+      }
+      shell.connector.last('web.example.com').send('\x1b]0;ops@web: ~/releases\x07');
+      shell.connector.last('db.example.com').send('\r\nDo you want to continue? [Y/n] ');
+      await shell.tap('broadcast');
+      await shell.tap('paneReceives-2');
+      await shell.settle(30);
+      Future<void> look(String name) async =>
+          expectLater(find.byType(TildeckApp), matchesGoldenFile('goldens/${name}_${locale}_${mode.name}.png'));
+      await look('workspace_split');
+      await shell.tap('splitView');
+      await shell.settle(30);
+      await look('workspace_focus');
+      EditableText.debugDeterministicCursor = true;
+      addTearDown(() => EditableText.debugDeterministicCursor = false);
+      await shell.tap('openPalette');
+      await shell.settle(30);
+      await look('palette');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await shell.settle();
+      await shell.tap('showShortcuts');
+      await shell.settle(30);
+      await look('settings_shortcuts');
+    });
+
     testWidgets('open sessions on a phone $locale ${mode.name}', (tester) async {
       HostEntry device(String id, String name, HostTint? tint) => HostEntry(
         id: id,

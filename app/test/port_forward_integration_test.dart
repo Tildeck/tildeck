@@ -136,6 +136,96 @@ void main() {
       expect(text, contains('SSH-2.0-'));
     });
 
+    for (final kind in [ForwardKind.local, ForwardKind.dynamic]) {
+      Future<Socket> openThrough(ActiveForward active, int serverPort) async {
+        final socket = await Socket.connect('127.0.0.1', active.boundPort);
+        if (kind == ForwardKind.local) return socket;
+        socket.add([5, 1, 0]);
+        socket.add([5, 1, 0, 1, 127, 0, 0, 1, serverPort >> 8, serverPort & 0xff]);
+        return socket;
+      }
+
+      final greeting = kind == ForwardKind.dynamic ? 12 : 0;
+
+      test('${kind.name}: a slow reader gets the whole download', () async {
+        const size = 48 * 1024 * 1024;
+        final serverPort = 18110 + kind.index;
+        final server = await connect();
+        addTearDown(server.close);
+        server.run('head -c $size /dev/zero | nc -lN 127.0.0.1 $serverPort').ignore();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final active = await startForward(
+          PortForwardEntry(
+            id: 'slow',
+            name: 'slow',
+            hostId: 'h',
+            kind: kind,
+            bindPort: 0,
+            destHost: '127.0.0.1',
+            destPort: serverPort,
+          ),
+          await connect(),
+        );
+        addTearDown(active.stop);
+        final socket = await openThrough(active, serverPort);
+        addTearDown(socket.destroy);
+        var received = 0;
+        final reader = StreamIterator(socket);
+        while (await reader.moveNext().timeout(const Duration(seconds: 20))) {
+          if (received == 0) await Future<void>.delayed(const Duration(seconds: 5));
+          received += reader.current.length;
+        }
+        expect(received - greeting, size);
+      });
+
+      test('${kind.name}: a program that has sent everything still gets the answer', () async {
+        final counter = await ServerSocket.bind('127.0.0.1', 0);
+        addTearDown(counter.close);
+        counter.listen((client) async {
+          final received = await client.fold(0, (total, bytes) => total + bytes.length);
+          client.write(received);
+          await client.close();
+        });
+        final onTheServer = await startForward(
+          PortForwardEntry(
+            id: 'counter',
+            name: 'counter',
+            hostId: 'h',
+            kind: ForwardKind.remote,
+            bindPort: 0,
+            destHost: '127.0.0.1',
+            destPort: counter.port,
+          ),
+          await connect(),
+        );
+        addTearDown(onTheServer.stop);
+        final active = await startForward(
+          PortForwardEntry(
+            id: 'half',
+            name: 'half',
+            hostId: 'h',
+            kind: kind,
+            bindPort: 0,
+            destHost: '127.0.0.1',
+            destPort: onTheServer.boundPort,
+          ),
+          await connect(),
+        );
+        addTearDown(active.stop);
+        final socket = await openThrough(active, onTheServer.boundPort);
+        addTearDown(socket.destroy);
+        final received = <int>[];
+        final ended = socket.listen(received.addAll).asFuture<void>();
+        for (var i = 0; i < 100 && received.length < greeting; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        socket.add(List.filled(300000, 0x61));
+        await socket.close();
+        await ended.timeout(const Duration(seconds: 20));
+        expect(utf8.decode(received.sublist(greeting)), '300000');
+      });
+    }
+
     test('a port that is taken is reported', () async {
       final taken = await ServerSocket.bind('127.0.0.1', 0);
       addTearDown(taken.close);
@@ -180,6 +270,38 @@ void main() {
         startForward(taken, await connect()),
         throwsA(isA<ForwardException>().having((e) => e.problem, 'problem', ForwardProblem.refusedByServer)),
       );
+    });
+
+    test('a rule stopped while its connections are open ends them, and starts again on the same port', () async {
+      final target = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+      addTearDown(target.close);
+      target.listen((socket) => socket.write('here'));
+      for (final kind in [ForwardKind.local, ForwardKind.remote]) {
+        final rule = PortForwardEntry(
+          id: kind.name,
+          name: 'x',
+          hostId: 'h',
+          kind: kind,
+          bindPort: await freePort(),
+          destHost: '127.0.0.1',
+          destPort: kind == ForwardKind.local ? 2222 : target.port,
+        );
+        for (var round = 0; round < 2; round++) {
+          final active = await startForward(rule, await connect());
+          final Stream<List<int>> stream;
+          if (kind == ForwardKind.local) {
+            stream = (await Socket.connect('127.0.0.1', rule.bindPort)).asBroadcastStream();
+          } else {
+            final through = await connect();
+            addTearDown(through.close);
+            stream = (await through.forwardLocal('127.0.0.1', rule.bindPort)).stream.asBroadcastStream();
+          }
+          final ended = stream.handleError((_) {}).drain<void>();
+          await stream.first.timeout(const Duration(seconds: 10));
+          await active.stop().timeout(const Duration(seconds: 3));
+          await ended.timeout(const Duration(seconds: 5));
+        }
+      }
     });
 
     test('a rule that drops connects again on its own, and one that is stopped does not', () async {

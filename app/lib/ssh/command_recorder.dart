@@ -45,6 +45,11 @@ class CommandRecorder {
     _line.feed(data);
   }
 
+  void skipLine() {
+    _forget();
+    _behind = true;
+  }
+
   void reset() {
     _forget();
     _waiting?.start.dispose();

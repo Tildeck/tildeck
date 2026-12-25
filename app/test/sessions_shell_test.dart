@@ -75,7 +75,7 @@ void main() {
     testWidgets('the key bar opens the snippets, the commands, and the appearance of the session', (tester) async {
       final shell = await Shell.start(tester, size: phone, keyBar: true);
       await tester.runAsync(
-        () => shell.vault.put(const SnippetEntry(id: 's', name: 'Two steps', command: 'cd /srv\nls')),
+        () => shell.vault.put(const SnippetEntry(id: 's', name: 'Two steps', command: 'cd /srv\nls\n\n')),
       );
       await open(shell, 'alpha');
       final alpha = shell.connector.last('alpha.test');
@@ -318,26 +318,65 @@ void main() {
     expect(shell.vault.preferences.terminalTheme, isNull);
   });
 
-  testWidgets('a workspace brings back its tabs, their names, and the split view', (tester) async {
+  testWidgets('a host shows its own font and size, and suggests the commands that were run on it', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: desktop,
+      hosts: [
+        HostEntry.fromJson('alpha', {
+          ...telnetHost('alpha').dataJson(),
+          'terminal_font': 'FiraCode',
+          'terminal_font_size': 19,
+        }),
+        telnetHost('beta'),
+      ],
+    );
+    TerminalPanel panel() => tester.widget<TerminalPanel>(find.byType(TerminalPanel).last);
+    (String, double) shown() => (panel().options.fontFamily, panel().fontSize);
+
+    Future<void> atPrompt(String host) async {
+      shell.connector.last(host).send(r'ops@web:~$ ');
+      await shell.settle();
+    }
+
+    await open(shell, 'beta');
+    expect(shown(), ('JetBrainsMono', 14.0));
+    await open(shell, 'alpha');
+    expect(shown(), ('FiraCode', 19.0));
+
+    await atPrompt('alpha.test');
+    panel().session.terminal.textInput('uptime -p');
+    shell.connector.last('alpha.test').send('uptime -p');
+    await shell.settle();
+    panel().session.terminal.textInput('\r');
+    await shell.settle();
+    await open(shell, 'alpha');
+    await atPrompt('alpha.test');
+    expect(panel().session.commands, isEmpty);
+    panel().session.terminal.textInput('upt');
+    shell.connector.last('alpha.test').send('upt');
+    await shell.settle();
+    expect(find.descendant(of: shell.key('suggestion-0'), matching: find.text('uptime -p')), findsOneWidget);
+
+    await shell.tap('terminalMenu');
+    await shell.tap('terminal-appearance');
+    await shell.tap('sessionSuggestions');
+    expect(panel().session.suggestionsPaused, isTrue);
+  });
+
+  testWidgets('all open tabs are saved as one workspace, which lists them beside the one shown', (tester) async {
     final shell = await Shell.start(tester, size: desktop);
     for (final host in ['alpha', 'beta', 'beta']) {
       await open(shell, host);
     }
     tester.widget<TerminalPanel>(find.byType(TerminalPanel).last).session.rename('logs');
     await shell.settle();
-    await shell.tap('splitView');
-    expect(find.byKey(const ValueKey('pane-2')), findsOneWidget);
     await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
     await shell.settle();
     await shell.tap('tabSaveWorkspace');
     await tester.enterText(shell.key('workspaceName'), 'Morning');
     await shell.tap('saveWorkspaceConfirm');
-    final names = tabNames(tester);
-    final split = [
-      for (var i = 0; i < 3; i++)
-        if (shell.shows('pane-$i')) i,
-    ];
-    expect(split, hasLength(2));
+    expect(tabNames(tester), ['alpha', 'beta', 'logs']);
 
     for (var i = 0; i < 3; i++) {
       await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
@@ -347,11 +386,15 @@ void main() {
     expect(shell.shows('tab-0'), isFalse);
     await tester.tap(find.text('Morning \u00b7 3'));
     await shell.settle();
-    expect(tabNames(tester), names);
-    expect([
-      for (var i = 0; i < 3; i++)
-        if (shell.shows('pane-$i')) i,
-    ], split);
+    expect(tabNames(tester), ['Morning']);
+    expect(find.byType(TerminalPanel), findsOneWidget);
+    expect(
+      [
+        for (var i = 0; i < 3; i++)
+          tester.widgetList<Text>(find.descendant(of: shell.key('paneRow-$i'), matching: find.byType(Text))).first.data,
+      ],
+      ['alpha', 'beta', 'logs'],
+    );
   });
 
   testWidgets('an ssh link fills the quick connect form, after the unlock, and connects to nothing', (tester) async {
@@ -377,6 +420,27 @@ void main() {
     expect(shell.connector.opened, isEmpty);
     await shell.back();
     expect(shell.shows('host-alpha'), isTrue);
+  });
+
+  testWidgets('on Windows a link reaches the window that is open, and only a link does', (tester) async {
+    final shell = await Shell.start(tester);
+    Future<void> handOver(String argument) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tildeck/link',
+        const StandardMethodCodec().encodeMethodCall(MethodCall('open', argument)),
+        (_) {},
+      );
+      await shell.settle();
+    }
+
+    await handOver('ssh -p 22 new.test');
+    await handOver('file:///C:/new.test');
+    expect(shell.shows('quickProtocol'), isFalse);
+    await handOver('telnet://switch.test:2300');
+    expect(find.text('switch.test'), findsOneWidget);
+    expect(find.text('2300'), findsOneWidget);
+    expect(shell.shows('username'), isFalse, reason: 'Telnet has no sign-in of its own');
+    expect(shell.connector.opened, isEmpty);
   });
 
   testWidgets('no text is cut or broken inside a word on a narrow phone', (tester) async {
@@ -503,7 +567,7 @@ void main() {
     await shell.lock();
     await shell.unlock();
     await shell.resize(const Size(1000, 700));
-    await shell.tap('tab-2');
+    await shell.tap('tab-1');
     expect(find.byType(FilesPage), findsOneWidget);
     await shell.tap('tab-0');
     await shell.tap('splitView');
@@ -563,14 +627,11 @@ void main() {
     await type(shell, 'a1');
     expect((alpha.typed, beta.typed), ('a1', 'b1'));
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.slash);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.slash);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.tap('openPalette');
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await shell.settle();
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await shell.settle();
+    expect(find.byType(Dialog), findsNothing);
     await type(shell, 'a2');
     expect(alpha.typed, 'a1a2');
 
@@ -596,7 +657,9 @@ void main() {
       ([ctrl, shift], LogicalKeyboardKey.keyS),
       ([ctrl], LogicalKeyboardKey.tab),
       ([ctrl, shift], LogicalKeyboardKey.tab),
-      ([ctrl], LogicalKeyboardKey.slash),
+      ([ctrl], LogicalKeyboardKey.comma),
+      ([ctrl, shift], LogicalKeyboardKey.keyJ),
+      ([ctrl, shift], LogicalKeyboardKey.keyB),
       ([ctrl, LogicalKeyboardKey.altLeft], LogicalKeyboardKey.digit1),
       ([ctrl, shift], LogicalKeyboardKey.keyW),
     ]) {
@@ -615,6 +678,33 @@ void main() {
       expect(alpha.typed, before, reason: '$key');
       Navigator.of(tester.element(find.byType(TerminalPanel, skipOffstage: false))).popUntil((route) => route.isFirst);
       await shell.settle();
+    }
+  });
+
+  testWidgets('the keys of the shell and of other programs reach it', (tester) async {
+    final shell = await Shell.start(tester);
+    await open(shell, 'alpha');
+    final alpha = shell.connector.last('alpha.test');
+    const ctrl = LogicalKeyboardKey.controlLeft, alt = LogicalKeyboardKey.altLeft;
+    for (final (held, key, sent) in [
+      ([ctrl], LogicalKeyboardKey.slash, '\x1f'),
+      ([ctrl], LogicalKeyboardKey.keyK, '\x0b'),
+      ([ctrl], LogicalKeyboardKey.keyL, '\x0c'),
+      ([ctrl], LogicalKeyboardKey.keyR, '\x12'),
+      ([ctrl], LogicalKeyboardKey.keyW, '\x17'),
+      ([alt], LogicalKeyboardKey.keyB, '\x1bb'),
+      ([ctrl, alt], LogicalKeyboardKey.arrowLeft, '\x1b[1;7D'),
+    ]) {
+      final before = alpha.typed;
+      for (final modifier in held) {
+        await tester.sendKeyDownEvent(modifier);
+      }
+      await tester.sendKeyEvent(key);
+      for (final modifier in held) {
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await shell.settle();
+      expect(alpha.typed.substring(before.length), sent, reason: '$held $key');
     }
   });
 
@@ -948,8 +1038,9 @@ void main() {
     expect(find.descendant(of: row, matching: find.textContaining('Reconnecting in')), findsOneWidget);
     expect(find.descendant(of: row, matching: find.textContaining('Could not reach the server')), findsOneWidget);
     expect(knownHosts.held, isNotEmpty, reason: 'its host key stays known while the vault is locked');
-    await shell.tap('stopForward-db');
-    expect(shell.shows('connectionForward-db'), isFalse);
+    await tester.runAsync(() => shell.vault.delete('f1'));
+    await shell.settle();
+    expect(shell.shows('connectionForward-db'), isFalse, reason: 'a rule deleted on another device ends here too');
     expect(knownHosts.held, isEmpty);
   });
 
@@ -1063,6 +1154,17 @@ void main() {
     expect(find.textContaining('1 connection is open'), findsOneWidget);
     await shell.tap('keepOpen');
     expect(await response, AppExitResponse.cancel);
+  });
+
+  testWidgets('the app can be quit when its last commands cannot be saved', (tester) async {
+    final shell = await Shell.start(tester, device: const DeviceSettings(confirmClose: false));
+    await shell.tap('host-alpha');
+    tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.onCommand!('uptime');
+    await tester.runAsync(() async => Directory('${(await shell.vault.resolveFile()).path}.$pid.tmp').create());
+    Object? answer;
+    tester.binding.handleRequestAppExit().then((response) => answer = response, onError: (Object e) => answer = e);
+    await shell.until(() => answer != null, 'the end');
+    expect(answer, AppExitResponse.exit);
   });
 
   testWidgets('erasing the vault ends its transfers, and the next vault does not list them', (tester) async {

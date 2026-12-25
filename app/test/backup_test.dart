@@ -13,7 +13,9 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'hosts_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final password = testSecret();
 final other = testSecret();
@@ -168,4 +170,54 @@ void main() {
     expect(find.byKey(const ValueKey('backupError')), findsNothing);
     expect(vault.entry<HostEntry>('h1')?.name, 'Database');
   });
+
+  test('a restore that cannot be written adds nothing, and works when tried again', () async {
+    final vault = await vaultNamed('c', password);
+    await vault.put(const HostEntry(id: 'h1', name: 'Mine', host: 'mine', username: 'ops'));
+    const entries = [
+      HostEntry(id: 'h1', name: 'Older', host: 'old', username: 'ops'),
+      HostEntry(id: 'h2', name: 'Database', host: 'db', username: 'ops'),
+    ];
+    final fullDisk = Directory('${dir.path}/c.json.$pid.tmp')..createSync();
+    await expectLater(importBackup(vault, entries), throwsA(isA<FileSystemException>()));
+    expect(vault.hosts.map((host) => host.name), ['Mine']);
+    fullDisk.deleteSync();
+    final result = await importBackup(vault, entries);
+    expect((result.added, result.kept), (1, 1), reason: 'the first try left nothing behind');
+    expect(vault.hosts.map((host) => host.name).toSet(), {'Mine', 'Database'});
+  });
+
+  testWidgets('a backup or a restore that fails says so on the panel', (tester) async {
+    tester.window(const Size(900, 1200));
+    final vault = (await tester.runAsync(() => vaultNamed('a', password)))!;
+    final files = _BrokenFiles();
+    await tester.pumpWidget(
+      localized(
+        Scaffold(
+          body: BackupPanel(vault: vault, files: files),
+        ),
+      ),
+    );
+    await tester.tapKey('backupImport');
+    await tester.until(() => byKey('backupError').evaluate().isNotEmpty, 'the error');
+    expect(find.textContaining('could not be read'), findsOneWidget);
+    await tester.tap(byKey('backupExport'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('backupPassword'), password);
+    await tester.tap(byKey('backupPasswordContinue'));
+    await tester.until(() => find.textContaining('could not be saved').evaluate().isNotEmpty, 'the error');
+  });
+}
+
+class _BrokenFiles implements LocalFiles {
+  @override
+  Future<File> downloadTarget(String name) async => throw const FileSystemException('disk full');
+
+  @override
+  Future<String?> keep(File downloaded, String name) async => downloaded.path;
+
+  @override
+  Future<List<PickedFile>> pickToUpload() async => [
+    PickedFile('backup.json', 1, () => Stream.error(const FileSystemException('gone'))),
+  ];
 }

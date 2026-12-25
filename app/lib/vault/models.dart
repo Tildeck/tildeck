@@ -1,6 +1,8 @@
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
+import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
+import '../terminal/pane_tree.dart';
 
 part 'cloud_link.dart';
 
@@ -134,14 +136,18 @@ class HostEntry extends VaultEntry {
     this.notes = '',
     this.terminalType,
     this.charset = TerminalCharset.utf8,
+    this.backspaceIsCtrlH = false,
     this.os,
     this.tint,
     this.terminalTheme,
+    this.terminalFont,
+    this.terminalFontSize,
     this.createdAt,
     this.allowOldAlgorithms = false,
     this.cloud,
     this.mosh = false,
     this.moshCommand,
+    this.serial = SerialSettings.usual,
   });
 
   static const recordType = 'host';
@@ -209,6 +215,7 @@ class HostEntry extends VaultEntry {
   /// The terminal type to announce (TERM); null is the default.
   final String? terminalType;
   final TerminalCharset charset;
+  final bool backspaceIsCtrlH;
 
   /// The system it runs, for its icon; null until detected or chosen.
   final HostOs? os;
@@ -216,6 +223,8 @@ class HostEntry extends VaultEntry {
   /// A colour the user gave it, to tell it apart at a glance.
   final HostTint? tint;
   final String? terminalTheme;
+  final String? terminalFont;
+  final double? terminalFontSize;
 
   final DateTime? createdAt;
 
@@ -279,6 +288,8 @@ class HostEntry extends VaultEntry {
 
   final String? moshCommand;
 
+  final SerialSettings serial;
+
   bool get isTelnet => protocol == ConnectionProtocol.telnet;
   bool get isSerial => protocol == ConnectionProtocol.serial;
 
@@ -316,14 +327,18 @@ class HostEntry extends VaultEntry {
     'notes': notes,
     'terminal_type': terminalType,
     'charset': charset.name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH,
     'os': os?.name,
     'tint': tint?.name,
     'terminal_theme': terminalTheme,
+    'terminal_font': terminalFont,
+    'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
     'allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
     'mosh': mosh,
     'mosh_command': moshCommand,
+    'serial': ?serial.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -354,14 +369,18 @@ class HostEntry extends VaultEntry {
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
     charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
+    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool? ?? false,
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     terminalTheme: d['terminal_theme'] as String?,
+    terminalFont: d['terminal_font'] as String?,
+    terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
     allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
     mosh: d['mosh'] as bool? ?? false,
     moshCommand: d['mosh_command'] as String?,
+    serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
 
   String get label {
@@ -569,7 +588,6 @@ class CommandHistoryEntry extends VaultEntry {
   );
 }
 
-/// Saved hosts opened together, each in its tab, in this order.
 class WorkspaceEntry extends VaultEntry {
   const WorkspaceEntry({
     required super.id,
@@ -577,14 +595,24 @@ class WorkspaceEntry extends VaultEntry {
     required this.hostIds,
     this.tabNames = const [],
     this.splitTabs = const [],
+    this.layout,
+    this.focusMode = false,
   });
 
   static const recordType = 'workspace';
+  static const _localShellMark = 'local:';
+
+  static String idOfLocalShell(String shell) => '$_localShellMark$shell';
+
+  static String? localShellOf(String hostId) =>
+      hostId.startsWith(_localShellMark) ? hostId.substring(_localShellMark.length) : null;
 
   final String name;
   final List<String> hostIds;
   final List<String?> tabNames;
   final List<int> splitTabs;
+  final PaneNode<int>? layout;
+  final bool focusMode;
 
   @override
   String get type => recordType;
@@ -595,15 +623,28 @@ class WorkspaceEntry extends VaultEntry {
     'host_ids': hostIds,
     'tab_names': tabNames,
     'split_tabs': splitTabs,
+    'layout': layout?.toJson((pane) => pane),
+    'focus_mode': focusMode,
   };
 
-  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) => WorkspaceEntry(
-    id: id,
-    name: d['name'] as String,
-    hostIds: [...?(d['host_ids'] as List?)?.cast<String>()],
-    tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
-    splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
-  );
+  static WorkspaceEntry fromJson(String id, Map<String, dynamic> d) {
+    final hostIds = [...?(d['host_ids'] as List?)?.cast<String>()];
+    final layout = PaneNode.fromJson(d['layout']);
+    final panes = layout?.panes ?? const [];
+    final fits =
+        panes.length <= PaneNode.most &&
+        panes.toSet().length == panes.length &&
+        panes.every((pane) => pane >= 0 && pane < hostIds.length);
+    return WorkspaceEntry(
+      id: id,
+      name: d['name'] as String,
+      hostIds: hostIds,
+      tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
+      splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
+      layout: fits ? layout : null,
+      focusMode: d['focus_mode'] == true,
+    );
+  }
 }
 
 class FavoriteFolderEntry extends VaultEntry {
@@ -641,6 +682,8 @@ class GroupEntry extends VaultEntry {
     this.proxyId,
     this.identityId,
     this.terminalTheme,
+    this.terminalFont,
+    this.terminalFontSize,
   });
 
   static const recordType = 'group';
@@ -669,6 +712,8 @@ class GroupEntry extends VaultEntry {
   /// their own.
   final String? identityId;
   final String? terminalTheme;
+  final String? terminalFont;
+  final double? terminalFontSize;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -680,7 +725,9 @@ class GroupEntry extends VaultEntry {
       jumpHostId != null ||
       proxyId != null ||
       identityId != null ||
-      terminalTheme != null;
+      terminalTheme != null ||
+      terminalFont != null ||
+      terminalFontSize != null;
 
   bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
@@ -705,6 +752,8 @@ class GroupEntry extends VaultEntry {
     'proxy_id': proxyId,
     'identity_id': identityId,
     'terminal_theme': terminalTheme,
+    'terminal_font': terminalFont,
+    'terminal_font_size': terminalFontSize,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -721,6 +770,8 @@ class GroupEntry extends VaultEntry {
     proxyId: d['proxy_id'] as String?,
     identityId: d['identity_id'] as String?,
     terminalTheme: d['terminal_theme'] as String?,
+    terminalFont: d['terminal_font'] as String?,
+    terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
   );
 }
 
@@ -832,7 +883,10 @@ class PreferencesEntry extends VaultEntry {
   const PreferencesEntry({
     this.terminalTheme,
     this.fontSize,
+    this.terminalType,
     this.autocomplete,
+    this.detectSystem,
+    this.serverHistory,
     this.autoLockMinutes,
     this.fontFamily,
     this.lineHeight,
@@ -849,6 +903,7 @@ class PreferencesEntry extends VaultEntry {
     this.highlightSuccess,
     this.hostSort,
     this.hostsAsList,
+    this.connectOnDoubleClick,
     this.rightClickPaste,
     this.confirmMultilinePaste,
     this.programClipboard,
@@ -866,9 +921,13 @@ class PreferencesEntry extends VaultEntry {
   /// A theme id from lib/terminal/terminal_themes.dart; null is the default.
   final String? terminalTheme;
   final double? fontSize;
+  final String? terminalType;
 
-  /// Suggestions from the server's history and from snippets; null is on.
   final bool? autocomplete;
+  final bool? detectSystem;
+  final bool? serverHistory;
+
+  bool get readsServerHistory => serverHistory ?? autocomplete ?? true;
 
   /// Minutes without activity before the vault locks; null is
   /// [defaultAutoLockMinutes].
@@ -910,6 +969,7 @@ class PreferencesEntry extends VaultEntry {
   final HostSort? hostSort;
 
   final bool? hostsAsList;
+  final bool? connectOnDoubleClick;
   final bool? rightClickPaste;
   final bool? confirmMultilinePaste;
   final bool? programClipboard;
@@ -923,7 +983,10 @@ class PreferencesEntry extends VaultEntry {
   PreferencesEntry copyWith({
     String? terminalTheme,
     double? fontSize,
+    String? terminalType,
     bool? autocomplete,
+    bool? detectSystem,
+    bool? serverHistory,
     int? autoLockMinutes,
     String? fontFamily,
     double? lineHeight,
@@ -940,6 +1003,7 @@ class PreferencesEntry extends VaultEntry {
     List<String>? highlightSuccess,
     HostSort? hostSort,
     bool? hostsAsList,
+    bool? connectOnDoubleClick,
     bool? rightClickPaste,
     bool? confirmMultilinePaste,
     bool? programClipboard,
@@ -952,7 +1016,10 @@ class PreferencesEntry extends VaultEntry {
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
+    terminalType: terminalType ?? this.terminalType,
     autocomplete: autocomplete ?? this.autocomplete,
+    detectSystem: detectSystem ?? this.detectSystem,
+    serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     fontFamily: fontFamily ?? this.fontFamily,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -969,6 +1036,7 @@ class PreferencesEntry extends VaultEntry {
     highlightSuccess: highlightSuccess ?? this.highlightSuccess,
     hostSort: hostSort ?? this.hostSort,
     hostsAsList: hostsAsList ?? this.hostsAsList,
+    connectOnDoubleClick: connectOnDoubleClick ?? this.connectOnDoubleClick,
     rightClickPaste: rightClickPaste ?? this.rightClickPaste,
     confirmMultilinePaste: confirmMultilinePaste ?? this.confirmMultilinePaste,
     programClipboard: programClipboard ?? this.programClipboard,
@@ -987,7 +1055,10 @@ class PreferencesEntry extends VaultEntry {
   Map<String, Object?> dataJson() => {
     'terminal_theme': terminalTheme,
     'font_size': fontSize,
+    'terminal_type': terminalType,
     'autocomplete': autocomplete,
+    'detect_system': detectSystem,
+    'server_history': serverHistory,
     'auto_lock_minutes': autoLockMinutes,
     'font_family': fontFamily,
     'line_height': lineHeight,
@@ -1004,6 +1075,7 @@ class PreferencesEntry extends VaultEntry {
     'highlight_success': highlightSuccess,
     'host_sort': hostSort?.name,
     'hosts_as_list': hostsAsList,
+    'connect_on_double_click': connectOnDoubleClick,
     'right_click_paste': rightClickPaste,
     'confirm_multiline_paste': confirmMultilinePaste,
     'program_clipboard': programClipboard,
@@ -1018,7 +1090,10 @@ class PreferencesEntry extends VaultEntry {
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
+    terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
+    detectSystem: d['detect_system'] as bool?,
+    serverHistory: d['server_history'] as bool?,
     // Only a listed choice: a synced value cannot make the lock wait for
     // hours, or never come.
     autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,
@@ -1037,6 +1112,7 @@ class PreferencesEntry extends VaultEntry {
     highlightSuccess: (d['highlight_success'] as List?)?.cast<String>().toList(),
     hostSort: HostSort.values.asNameMap()[d['host_sort']],
     hostsAsList: d['hosts_as_list'] as bool?,
+    connectOnDoubleClick: d['connect_on_double_click'] as bool?,
     rightClickPaste: d['right_click_paste'] as bool?,
     confirmMultilinePaste: d['confirm_multiline_paste'] as bool?,
     programClipboard: d['program_clipboard'] as bool?,

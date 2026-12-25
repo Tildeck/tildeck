@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
+import 'serial_settings.dart';
 import 'ssh_connector.dart';
 
 /// An open serial line: what a serial terminal reads and writes.
@@ -20,8 +21,7 @@ class SerialLine {
   final void Function() close;
 }
 
-/// Opens a serial port by name at a baud rate.
-typedef SerialOpener = SerialLine Function(String port, int baudRate);
+typedef SerialOpener = SerialLine Function(String port, int baudRate, SerialSettings settings);
 
 /// Serial ports open on Windows, the desktop Tildeck ships on; tests turn
 /// the choice on elsewhere.
@@ -38,12 +38,10 @@ List<String> serialPortNames() {
   }
 }
 
-/// Opens [name] at [baudRate] with 8 data bits, no parity, one stop bit and
-/// no flow control, the settings nearly every console uses.
-SerialLine openSerialPort(String name, int baudRate) {
+SerialLine openSerialPort(String name, int baudRate, SerialSettings settings) {
   if (!Platform.isWindows) throw const ConnectException(ConnectProblem.serialFailed);
   final kernel = _Kernel32();
-  final handle = kernel.open(name, baudRate);
+  final handle = kernel.open(name, baudRate, settings);
   if (handle == null) throw const ConnectException(ConnectProblem.serialFailed);
 
   final output = StreamController<Uint8List>();
@@ -76,7 +74,7 @@ SerialLine openSerialPort(String name, int baudRate) {
   });
   Isolate.spawn(
     _serialWorker,
-    (handle, fromWorker.sendPort),
+    (handle, settings.flow != SerialFlow.none, fromWorker.sendPort),
     onExit: exited.sendPort,
     debugName: 'serial $name',
   ).then<void>((_) {}, onError: (Object _) => exited.sendPort.send(null));
@@ -95,10 +93,8 @@ SerialLine openSerialPort(String name, int baudRate) {
   );
 }
 
-/// Owns the open port: writes what it is sent and reads what arrives, in
-/// turn, until told to stop (false) or the device goes away.
-Future<void> _serialWorker((int, SendPort) args) async {
-  final (handle, out) = args;
+Future<void> _serialWorker((int, bool, SendPort) args) async {
+  final (handle, deviceMayHoldBack, out) = args;
   final kernel = _Kernel32();
   final inbox = ReceivePort();
   out.send(inbox.sendPort);
@@ -115,8 +111,18 @@ Future<void> _serialWorker((int, SendPort) args) async {
   final count = calloc<Uint32>();
   try {
     while (!stop) {
-      while (writes.isNotEmpty && !stop) {
-        if (!kernel.writeAll(handle, writes.removeAt(0))) stop = true;
+      while (writes.isNotEmpty) {
+        final next = writes.first;
+        final sent = kernel.write(handle, next);
+        if (sent == null || (sent == 0 && !deviceMayHoldBack)) {
+          stop = true;
+          break;
+        }
+        if (sent < next.length) {
+          writes[0] = Uint8List.sublistView(next, sent);
+          break;
+        }
+        writes.removeAt(0);
       }
       if (stop) break;
       // Returns after at most the read timeout, with or without data.
@@ -172,8 +178,7 @@ class _Kernel32 {
   static const _invalidHandle = -1;
   static const _maxDword = 0xFFFFFFFF;
 
-  /// Opens and sets up the port, or null when it cannot be.
-  int? open(String name, int baudRate) {
+  int? open(String name, int baudRate, SerialSettings settings) {
     // The device path works for COM10 and above too.
     final path = (r'\\.\' + name).toNativeUtf16();
     final handle = _createFile(path, _genericReadWrite, 0, nullptr, _openExisting, 0, 0);
@@ -185,20 +190,13 @@ class _Kernel32 {
       final bytes = ByteData.sublistView(dcb.asTypedList(28));
       bytes.setUint32(0, 28, Endian.little); // DCBlength
       if (_getCommState(handle, dcb) == 0) throw StateError('GetCommState');
-      bytes.setUint32(4, baudRate, Endian.little);
-      // fBinary, DTR and RTS on, no flow control, parity, or error handling.
-      bytes.setUint32(8, 0x1 | (1 << 4) | (1 << 12), Endian.little);
-      bytes.setUint8(18, 8); // ByteSize
-      bytes.setUint8(19, 0); // NOPARITY
-      bytes.setUint8(20, 0); // ONESTOPBIT
+      settings.writeTo(bytes, baudRate);
       if (_setCommState(handle, dcb) == 0) throw StateError('SetCommState');
-      // A read returns as soon as bytes arrive, or after 50 ms without; a
-      // write gives up after two seconds.
       timeouts[0] = _maxDword;
       timeouts[1] = _maxDword;
       timeouts[2] = 50;
       timeouts[3] = 0;
-      timeouts[4] = 2000;
+      timeouts[4] = settings.flow == SerialFlow.none ? 2000 : 200;
       if (_setCommTimeouts(handle, timeouts) == 0) throw StateError('SetCommTimeouts');
       return handle;
     } catch (_) {
@@ -216,18 +214,12 @@ class _Kernel32 {
   bool read(int handle, Pointer<Uint8> buffer, int size, Pointer<Uint32> count) =>
       _readFile(handle, buffer, size, count, nullptr) != 0;
 
-  bool writeAll(int handle, Uint8List data) {
+  int? write(int handle, Uint8List data) {
     final buffer = calloc<Uint8>(data.length);
     final written = calloc<Uint32>();
     try {
       buffer.asTypedList(data.length).setAll(0, data);
-      var offset = 0;
-      while (offset < data.length) {
-        if (_writeFile(handle, buffer + offset, data.length - offset, written, nullptr) == 0) return false;
-        if (written.value == 0) return false;
-        offset += written.value;
-      }
-      return true;
+      return _writeFile(handle, buffer, data.length, written, nullptr) == 0 ? null : written.value;
     } finally {
       calloc
         ..free(buffer)

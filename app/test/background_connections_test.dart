@@ -43,6 +43,35 @@ void main() {
     expect(calls, hasLength(2));
   });
 
+  test('a session that begins to wait in the background is told once, and no longer once it is answered', () async {
+    final background = BackgroundConnections(supported: true);
+    Future<void> tell(Map<String, String> sessions, {bool inFront = false}) =>
+        background.tellWaiting(t, sessions, inFront: inFront);
+    await tell({'a': 'web'}, inFront: true);
+    await tell({'a': 'web'});
+    expect(calls, isEmpty, reason: 'the user saw it before leaving');
+    await tell({'a': 'web', 'b': 'db'});
+    await tell({'a': 'web', 'b': 'db'});
+    expect(calls.single.method, 'waiting');
+    expect(calls.single.arguments, containsPair('text', 'db'));
+    await tell({'a': 'web'});
+    expect(calls.last.method, 'stopWaiting');
+    await tell({'a': 'web', 'b': 'db'});
+    await tell({'a': 'web', 'b': 'db'}, inFront: true);
+    expect([for (final call in calls.skip(2)) call.method], ['waiting', 'stopWaiting']);
+  });
+
+  test('the notification says what was tapped', () async {
+    final asked = <Object>[];
+    final background = BackgroundConnections(supported: true)
+      ..listen(onDisconnectAll: () => asked.add('disconnect'), onOpen: ({required waiting}) => asked.add(waiting));
+    for (final call in const [MethodCall('open', 'open'), MethodCall('open', 'waiting'), MethodCall('disconnectAll')]) {
+      await messenger.handlePlatformMessage('tildeck/background', channel.codec.encodeMethodCall(call), (_) {});
+    }
+    expect(asked, [false, true, 'disconnect']);
+    background.stopListening();
+  });
+
   test('does nothing where the app keeps running anyway', () async {
     await BackgroundConnections(supported: false).update(t, sessions: const ['web'], forwards: 0);
     expect(calls, isEmpty);

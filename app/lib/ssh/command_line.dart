@@ -33,14 +33,39 @@ class CommandLine {
     return typed.line ?? _onScreen()?.text;
   }
 
+  bool get echoes {
+    final text = typed.line, prompt = _prompt;
+    final shown = _aroundCursor()?.before;
+    if (text == null || shown == null) return text == null;
+    return shown.endsWith(text) || (prompt != null && shown.startsWith(prompt) && shown.length > prompt.length);
+  }
+
+  bool get isEchoed {
+    final text = typed.line;
+    if (text == null) return _onScreen() != null;
+    return _aroundCursor()?.before.endsWith(text) ?? false;
+  }
+
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
-  bool get awaitsPassword {
+  bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);
+
+  bool get awaitsUsername => _awaitsAnswerTo(isLoginPrompt);
+
+  bool _awaitsAnswerTo(bool Function(String line) prompt) {
     final line = _aroundCursor();
-    if (line == null || line.after.trim().isNotEmpty || !isPasswordPrompt(line.before)) return false;
+    if (line == null || line.after.trim().isNotEmpty || !prompt(line.before)) return false;
     _forgetFullScreenTyping();
     final text = typed.line;
     return text != null && (text.isEmpty || !line.before.trimRight().endsWith(text.trimRight()));
+  }
+
+  bool get asksYesOrNo {
+    if (_fullScreen()) return false;
+    final line = _aroundCursor();
+    if (line == null || line.after.trim().isNotEmpty || !isYesNoQuestion(line.before)) return false;
+    final text = typed.line?.trimRight() ?? '';
+    return text.isEmpty || !line.before.trimRight().endsWith(text);
   }
 
   String? inputFor(String command) {

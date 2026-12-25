@@ -128,6 +128,8 @@ public static class Window {
     try {
         $install = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$folder`"" -PassThru -Wait
         if ($install.ExitCode -ne 0) { Stop-WithError "The installer failed (exit $($install.ExitCode))." }
+        $linkCommand = (Get-ItemProperty 'HKCU:\Software\Classes\Tildeck.Url\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+        if ($linkCommand -notlike '*\tildeck.exe" "%1"') { Stop-WithError "ssh:// links are not registered: $linkCommand" }
         $app = Start-Process (Join-Path $folder 'tildeck.exe') -PassThru
         $colours = @{}
         foreach ($try in 1..30) {
@@ -147,6 +149,11 @@ public static class Window {
         $picture.Save((Join-Path $Root 'out\windows-smoke.png'))
         if ($colours.Count -le 8) { Stop-WithError 'The installed app started but its window stayed empty.' }
         Write-Step 'The installed app starts and draws its window: out\windows-smoke.png'
+        $second = Start-Process (Join-Path $folder 'tildeck.exe') -ArgumentList 'ssh://ops@web.example.com' -PassThru
+        if (-not $second.WaitForExit(15000)) { $second.Kill(); Stop-WithError 'A second start did not hand its link to the open window.' }
+        $app.Refresh()
+        if ($app.HasExited) { Stop-WithError "The open window closed when it was handed a link (exit $($app.ExitCode))." }
+        Write-Step 'A second start hands its link to the open window and ends'
     }
     finally {
         if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }

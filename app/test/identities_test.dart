@@ -144,7 +144,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('signInConnect')));
       await tester.pumpAndSettle();
-      await tester.runAsync(() async => chosen!.login.onSignedIn!());
+      await tester.runAsync(() {
+        chosen!.login.onSignedIn!();
+        return vault.flush();
+      });
       final saved = vault.entry<HostEntry>('h')!;
       expect((saved.username, saved.password == password), (kept, true));
     });
@@ -175,13 +178,66 @@ void main() {
     expect(vault.identities.map((x) => x.name), ['Admin', 'Backup', 'Deploy']);
     expect(find.text('backup, password asked each time · no hosts'), findsOneWidget);
 
-    // Deploy is the group's identity: it stays.
-    await tester.tap(find.byKey(const ValueKey('deleteIdentity-Deploy')));
+    await tester.tap(find.byKey(const ValueKey('identityMenu-Deploy')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deleteIdentity')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('usedBy')), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(vault.identities.length, 3);
+  });
+
+  testWidgets('an identity with a key and a password brings both, also when signing in again', (tester) async {
+    final vault = await openVault(tester);
+    final password = testSecret();
+    await tester.runAsync(
+      () => vault.putAll([
+        const IdentityEntry(id: 'i-pw', name: 'Admin', username: 'admin'),
+        IdentityEntry(id: 'i-key', name: 'Deploy', username: 'deploy', keyId: 'k1', password: password),
+      ]),
+    );
+    await tester.pumpWidget(app(const Scaffold()));
+    final context = tester.element(find.byType(Scaffold));
+    final host = HostEntry.fromJson('h', {
+      ...const HostEntry(id: 'h', name: 'web', host: 'web.test', username: '').dataJson(),
+      'identity_id': 'i-key',
+    });
+    final target = (await connectionTargetFor(context, vault, host))!;
+    expect((target.privateKey == deployKey, target.password == password), (true, true));
+
+    ChosenSignIn? chosen;
+    const plain = ConnectionTarget(host: 'web.test', username: 'deploy');
+    askSignIn(context, vault, plain, refused: 'refused', sameUser: true).then((answer) => chosen = answer).ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Identity'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('signInConnect')));
+    await tester.pumpAndSettle();
+    expect((chosen!.login.privateKey == deployKey, chosen!.login.password == password), (true, true));
+  });
+
+  testWidgets('typing a username suggests the identities, and choosing one uses it', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final vault = await openVault(tester);
+    await tester.pumpWidget(app(HostEditorPage(vault: vault)));
+    await tester.pumpAndSettle();
+    final username = find.byKey(const ValueKey('username'));
+    await tester.tap(username);
+    await tester.enterText(username, 'dep');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('suggestIdentity-Admin')), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(username, findsOneWidget, reason: 'Enter keeps what was typed');
+    await tester.enterText(username, 'depl');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('suggestIdentity-Deploy')));
+    await tester.pumpAndSettle();
+    expect(username, findsNothing);
+    expect(find.text('deploy, key Deploy key'), findsOneWidget);
   });
 
   testWidgets('a host that chooses an identity hides its own credentials and saves the choice', (tester) async {

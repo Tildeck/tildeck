@@ -11,6 +11,7 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
+import 'package:tildeck/ui/key_passphrase_dialog.dart';
 import 'package:tildeck/ui/keys_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -151,6 +152,36 @@ void main() {
     expect(byKey('askKeyPassphrase'), findsOneWidget, reason: 'locking forgets it');
   });
 
+  testWidgets('a passphrase whose check ends after the vault locked is not kept for the next unlock', (tester) async {
+    final vault = await openVault(tester);
+    final key = await protectedKey(tester, vault, save: false);
+    await tester.runAsync(() async {
+      vault.lock();
+      await vault.unlock(masterPassword);
+    });
+    String? answer;
+    await tester.pumpWidget(
+      screen(
+        'en',
+        ThemeMode.light,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answer = await askKeyPassphrase(context, vault, key),
+            child: const Text('ask'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('ask'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('askKeyPassphrase'), passphrase);
+    await tester.tap(byKey('useKeyPassphrase'));
+    vault.lock();
+    await waitFor(tester, () => answer != null);
+    await tester.runAsync(() => vault.unlock(masterPassword));
+    expect(knownKeyPassphrase(vault, key) == null, isTrue);
+  });
+
   testWidgets('deleting a key names who uses it, and is undone', (tester) async {
     final vault = await openVault(tester);
     final key = await protectedKey(tester, vault, save: true);
@@ -177,7 +208,9 @@ void main() {
 
     await tester.pumpWidget(screen('en', ThemeMode.light, IdentitiesPage(vault: vault)));
     await tester.pumpAndSettle();
-    await tester.tap(byKey('deleteIdentity-Deploy'));
+    await tester.tap(byKey('identityMenu-Deploy'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('deleteIdentity'));
     await tester.pumpAndSettle();
     expect(find.textContaining('web-01', findRichText: true), findsOneWidget);
     await tester.tap(byKey('deleteUsed'));

@@ -7,7 +7,6 @@ import '../files/entry.dart';
 import '../files/transfers.dart';
 import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectProblem;
-import '../terminal/terminal_options.dart' show reconnectDelays;
 import 'terminal_panel.dart' show connectProblemText;
 
 String fileProblemText(AppLocalizations t, FileProblem problem) => switch (problem) {
@@ -35,7 +34,7 @@ String reconnectionText(AppLocalizations t, Reconnection reconnection) => switch
   null => t.statusConnecting,
   final seconds =>
     '${connectProblemText(t, reconnection.problem ?? ConnectProblem.disconnected)} '
-        '${t.reconnectingIn(seconds, reconnection.attempt, reconnectDelays.length)}',
+        '${t.reconnectingIn(seconds, reconnection.attempt)}',
 };
 
 String reconnectingShort(AppLocalizations t, Reconnection reconnection) => switch (reconnection.waiting) {

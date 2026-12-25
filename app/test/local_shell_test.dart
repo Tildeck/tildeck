@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/local/local_shell.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -15,8 +16,11 @@ import 'test_secrets.dart';
 
 void main() {
   group('shells on Windows', () {
-    List<LocalShell> find(Map<String, String> env, Set<String> files) =>
-        findLocalShells(windows: true, environment: env, exists: files.contains);
+    List<LocalShell> find(
+      Map<String, String> env,
+      Set<String> files, {
+      List<String> distributions = const ['Ubuntu'],
+    }) => findLocalShells(windows: true, environment: env, exists: files.contains, distributions: () => distributions);
 
     test('PowerShell 7 from PATH first, then Windows PowerShell, Command Prompt, and WSL', () {
       final shells = find(
@@ -49,6 +53,48 @@ void main() {
       );
       expect(shells.map((s) => s.executable), [r'D:\Programs\PowerShell\7\pwsh.exe', r'D:\Win\System32\cmd.exe']);
     });
+  });
+
+  test(
+    'Git Bash is found beside git in PATH or where it installs, and every WSL distribution is a shell of its own',
+    () {
+      const wsl = r'C:\Windows\System32\wsl.exe';
+      List<LocalShell> find(Map<String, String> env, Set<String> files) => findLocalShells(
+        windows: true,
+        environment: env,
+        exists: files.contains,
+        distributions: () => ['Ubuntu', 'docker-desktop', 'Debian'],
+      );
+      final beside = find({'Path': r'E:\Git\cmd'}, {r'E:\Git\cmd\git.exe', r'E:\Git\cmd\..\bin\bash.exe', wsl});
+      expect([for (final shell in beside) shell.id], ['gitBash', 'wsl:Ubuntu', 'wsl:Debian']);
+      expect(beside.last.arguments, ['-d', 'Debian']);
+      final installed = find({'LocalAppData': r'C:\Me'}, {r'C:\Me\Programs\Git\bin\bash.exe'});
+      expect(installed.single.executable, r'C:\Me\Programs\Git\bin\bash.exe');
+    },
+  );
+
+  test('the chosen shell comes first, with the program of its own path, and one that is gone gives way', () {
+    const found = [LocalShell(LocalShellKind.pwsh, 'pwsh.exe'), LocalShell(LocalShellKind.cmd, 'cmd.exe')];
+    List<String> ids(DeviceSettings settings) => [for (final shell in shellsFor(settings, found)) shell.id];
+    expect(ids(const DeviceSettings()), ['pwsh', 'cmd']);
+    expect(ids(const DeviceSettings(localShell: 'cmd')), ['cmd', 'pwsh']);
+    expect(ids(const DeviceSettings(localShell: 'wsl:Gone')), ['pwsh', 'cmd']);
+    const own = DeviceSettings(
+      localShell: 'custom',
+      localShellProgram: r'C:\nu\nu.exe',
+      localShellArguments: r'--config "C:\My Files\nu.toml" -l',
+    );
+    expect(shellsFor(DeviceSettings.fromJson(own.toJson()), found).first.arguments, [
+      '--config',
+      r'C:\My Files\nu.toml',
+      '-l',
+    ]);
+    expect(DeviceSettings.fromJson(own.toJson()), own);
+  });
+
+  test('a program path pasted with the quotes that Windows copies around it still starts', () {
+    const settings = DeviceSettings(localShell: 'custom', localShellProgram: r'"C:\My Tools\nu.exe"');
+    expect(shellsFor(settings, const []).single.executable, r'C:\My Tools\nu.exe');
   });
 
   test('elsewhere, the login shell, or sh', () {
@@ -94,6 +140,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('openLocalTerminal')));
+    expect(opened?.localShell?.executable, r'C:\ps.exe', reason: 'the first one opens at once');
+    await tester.tap(find.byKey(const ValueKey('chooseLocalTerminal')));
     await tester.pumpAndSettle();
     expect(find.text('Windows PowerShell'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('localShell-cmd')));

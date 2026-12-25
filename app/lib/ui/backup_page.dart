@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -65,10 +66,10 @@ class _BackupPanelState extends State<BackupPanel> {
       }
       keys.dispose();
       final name = backupFileName(widget.clock());
-      final file = await widget.files.downloadTarget(name);
-      await file.writeAsString(exportBackup(widget.vault), flush: true);
-      final kept = await widget.files.keep(file, name);
+      final kept = await saveTextFile(widget.files, name, exportBackup(widget.vault));
       if (kept != null && mounted) _message(t.backupSaved(kept));
+    } on Exception {
+      if (mounted) setState(() => _error = t.fileNotSaved);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -78,7 +79,14 @@ class _BackupPanelState extends State<BackupPanel> {
     final t = AppLocalizations.of(context);
     final picked = await widget.files.pickToUpload();
     if (picked.isEmpty || !mounted) return;
-    final text = await readPickedText(picked.first);
+    setState(() => _error = null);
+    final String text;
+    try {
+      text = await readPickedText(picked.first);
+    } on Exception {
+      if (mounted) setState(() => _error = t.importNotRead);
+      return;
+    }
     if (!mounted) return;
     final password = await _askPassword(t.backupImportPasswordTitle, t.backupImportPasswordBody);
     if (password == null || !mounted) return;
@@ -94,6 +102,8 @@ class _BackupPanelState extends State<BackupPanel> {
       if (mounted) {
         setState(() => _error = backupProblemText(t, e.problem));
       }
+    } on FileSystemException {
+      if (mounted) setState(() => _error = t.backupNotRestored);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

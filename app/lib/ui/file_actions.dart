@@ -9,6 +9,7 @@ import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
+import '../ssh/shell_quote.dart';
 import '../vault/models.dart';
 import '../vault/when_unlocked.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -219,6 +220,13 @@ class FileActions {
     if (file != null) await _editor(browser, file);
   }
 
+  Future<void> editInTerminal(FileBrowser browser, RemoteEntry entry) async {
+    final target = await browser.terminalTarget!();
+    if (target != null && _mounted) {
+      places!.runInTerminal!(target, editorCommand(settings.value.terminalEditor, entry.path));
+    }
+  }
+
   Future<void> _editor(FileBrowser browser, EditedFile file) async {
     if (!_mounted) return;
     final page = FileEditorPage(browser: browser, file: file);
@@ -327,6 +335,13 @@ class FileActions {
         (id: 'open', label: t.open, icon: Icons.visibility_outlined, run: () => open(side, one)),
       if (server != null && file != null)
         (id: 'edit', label: t.editFile, icon: Icons.edit_outlined, run: () => edit(server, file)),
+      if (server?.terminalTarget != null && places?.runInTerminal != null && file != null)
+        (
+          id: 'editTerminal',
+          label: t.editInTerminal,
+          icon: Icons.terminal_rounded,
+          run: () => editInTerminal(server!, file),
+        ),
       if (server != null && programs) ...[
         if (!isRunnable(file.name))
           (

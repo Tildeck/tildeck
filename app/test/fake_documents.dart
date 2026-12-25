@@ -60,6 +60,18 @@ class FakeDocuments {
     switch (call.method) {
       case 'pickFiles':
         return [for (final uri in contents.keys) describe(uri)];
+      case 'clipboard':
+        return {
+          'files': [for (final uri in contents.keys) describe(uri)],
+          'pictures': true,
+        };
+      case 'takeShared':
+        return [
+          {
+            'files': [for (final uri in contents.keys) describe(uri)],
+            'text': 'a caption',
+          },
+        ];
       case 'list':
         listings++;
         return [

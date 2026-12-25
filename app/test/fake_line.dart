@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/serial.dart';
+import 'package:tildeck/ssh/serial_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 
@@ -21,7 +22,7 @@ class FakeLines {
   ConnectProblem? failure;
   var attempts = 0;
 
-  SerialLine open(String port, int baudRate) {
+  SerialLine open(String port, int baudRate, SerialSettings settings) {
     attempts++;
     if (failure case final problem?) throw ConnectException(problem);
     final line = FakeOpenLine();

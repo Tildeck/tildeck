@@ -11,6 +11,8 @@ import '../activity.dart';
 import '../local/local_shell.dart';
 import '../mosh/session.dart';
 import '../mosh/start.dart';
+import '../settings/shortcuts.dart' show AppCommand;
+import '../terminal/reported_folder.dart';
 import '../terminal/session_log.dart';
 import '../terminal/session_marks.dart';
 import '../terminal/sticky_modifiers.dart';
@@ -20,13 +22,16 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'autocomplete.dart';
 import 'command_line.dart';
+import 'command_options.dart';
 import 'command_recorder.dart';
 import 'connection_log.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
+import 'path_completion.dart';
 import 'reconnection.dart';
 import 'serial.dart';
 import 'shared_connection.dart';
+import 'shell_words.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 import 'watched_socket.dart';
@@ -40,10 +45,11 @@ class TerminalSession extends ChangeNotifier {
     _recorder = CommandRecorder(terminal, _ran);
     commandLine = CommandLine(terminal, line, fullScreen: _inFullScreen);
     terminal.onTitleChange = _titled;
+    terminal.onFolderChange = _folderReported;
     _keyboard.onPasted = (text) {
       if (state != SessionState.connected) return;
       for (final other in alsoTypedIn) {
-        other._pasteHere(text);
+        other.pasteHere(text);
       }
     };
   }
@@ -91,10 +97,65 @@ class TerminalSession extends ChangeNotifier {
   /// separate exec channel after connecting, and never stored.
   List<String> history = const [];
 
-  /// Whether to read the history and follow typing for suggestions.
+  bool readsServerHistory = true;
+
   bool autocomplete = true;
 
-  /// The line being typed, followed in memory to filter suggestions.
+  bool _suggestionsPaused = false;
+  bool get suggestionsPaused => _suggestionsPaused;
+  set suggestionsPaused(bool paused) {
+    if (paused == _suggestionsPaused) return;
+    _suggestionsPaused = paused;
+    notifyListeners();
+  }
+
+  PathCompletion? _paths;
+  bool _ranCommand = false;
+  bool _awaitsEcho = false;
+
+  final _passwordsInCommands = <String>{};
+  int? _lineWithPassword;
+
+  bool _showsPassword(String command) => _passwordsInCommands.any(command.contains);
+
+  String? lineToComplete() {
+    _awaitsEcho = !commandLine.echoes;
+    if (_awaitsEcho || _lineWithPassword == line.number) return null;
+    final text = commandLine.text;
+    return text == null || _showsPassword(text) ? null : text;
+  }
+
+  List<Suggestion> wordSuggestions(String typed) {
+    if (typed.trimLeft().length < shortestTyped) return const [];
+    final word = ShellWord.last(typed);
+    if (word == null) return const [];
+    return [
+      for (final option in optionsFor(word))
+        Suggestion('$typed${option.substring(word.text.length)}', kind: SuggestionKind.option, wordLabel: option),
+      ..._pathSuggestions(word),
+    ];
+  }
+
+  List<Suggestion> _pathSuggestions(ShellWord word) {
+    final client = this.client;
+    final serverRunsCommands = _ranCommand || os != null;
+    if (client == null || state != SessionState.connected || !serverRunsCommands) return const [];
+    if (!commandLine.isEchoed) {
+      _awaitsEcho = true;
+      return const [];
+    }
+    final paths = _paths ??= PathCompletion(
+      run: (command, input) async {
+        final lookup = await client.execute(command);
+        lookup.write(_charset.encode(input));
+        lookup.stdin.close().ignore();
+        return _charset.decode(lookup.stdout.cast()).join();
+      },
+      changed: notifyListeners,
+    );
+    return paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number);
+  }
+
   final line = LineTracker();
   late final CommandLine commandLine;
 
@@ -109,11 +170,30 @@ class TerminalSession extends ChangeNotifier {
     programTitle.value = plain.isEmpty ? null : plain;
   }
 
+  String? _reportedFolder;
+
+  String? get reportedFolder => _reportedFolder;
+
+  void _folderReported(String address) {
+    final folder = folderFromAddress(address);
+    if (folder == _reportedFolder) return;
+    _reportedFolder = folder;
+    notifyListeners();
+  }
+
   void followTyping(bool on) {
     if (autocomplete == on) return;
     autocomplete = on;
-    final client = _client;
-    if (on && history.isEmpty && client != null && state == SessionState.connected) {
+    notifyListeners();
+  }
+
+  void readServerHistory(bool on) {
+    if (readsServerHistory == on) return;
+    readsServerHistory = on;
+    final client = this.client;
+    if (!on) {
+      history = const [];
+    } else if (client != null && state == SessionState.connected) {
       unawaited(_loadHistory(_run, client));
     }
     notifyListeners();
@@ -126,9 +206,10 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  ({void Function() focus, void Function() find, void Function() clear})? panel;
+  ({void Function() focus, void Function(AppCommand command) run})? panel;
 
   void _ran(String command) {
+    if (_showsPassword(command)) return;
     commands
       ..remove(command)
       ..add(command);
@@ -139,6 +220,13 @@ class TerminalSession extends ChangeNotifier {
 
   /// The cursor's line asks for a password.
   bool atPasswordPrompt = false;
+  bool _atYesNoQuestion = false;
+  bool _atLoginPrompt = false;
+
+  String? get offeredUsername {
+    final offers = target.protocol == ConnectionProtocol.telnet && target.username.isNotEmpty;
+    return offers && _atLoginPrompt && line.line == '' ? target.username : null;
+  }
 
   void rename(String? name) {
     final trimmed = name?.trim();
@@ -181,7 +269,7 @@ class TerminalSession extends ChangeNotifier {
 
   bool _asking = false;
 
-  bool get waitsForUser => _asking || (state == SessionState.connected && atPasswordPrompt);
+  bool get waitsForUser => _asking || (state == SessionState.connected && (atPasswordPrompt || _atYesNoQuestion));
 
   SshConnector? _connector;
   late HostKeyPrompt _promptHostKey;
@@ -212,17 +300,8 @@ class TerminalSession extends ChangeNotifier {
   SessionLog? log;
   final _subscriptions = <StreamSubscription<String>>[];
 
-  /// The session's bytes as text, in the host's charset.
-  Stream<String> _decode(Stream<List<int>> bytes) => switch (_charset) {
-    TerminalCharset.utf8 => bytes.transform(const Utf8Decoder(allowMalformed: true)),
-    TerminalCharset.latin1 => bytes.map(latin1.decode),
-  };
-
-  /// Text as the host's charset; a character Latin-1 lacks is sent as ?.
-  Uint8List _encode(String text) => switch (_charset) {
-    TerminalCharset.utf8 => utf8.encode(text),
-    TerminalCharset.latin1 => Uint8List.fromList([for (final c in text.runes) c > 0xff ? 0x3f : c]),
-  };
+  Uint8List _keyboardBytes(String input) =>
+      _charset.encode(target.backspaceIsCtrlH ? input.replaceAll('\x7f', '\b') : input);
 
   TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
 
@@ -276,7 +355,7 @@ class TerminalSession extends ChangeNotifier {
       }
 
       _subscriptions.add(
-        _decode(link.output).listen((data) {
+        _charset.decode(link.output).listen((data) {
           terminal.write(data);
           _wrote(data);
         }),
@@ -287,9 +366,9 @@ class TerminalSession extends ChangeNotifier {
           userActivity.ping();
           _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
           commandLine.feed(input);
-          if (autocomplete || atPasswordPrompt) notifyListeners();
+          if (autocomplete || atPasswordPrompt || _atLoginPrompt) notifyListeners();
         }
-        link.write(_encode(input));
+        link.write(_keyboard.receiving ? _keyboardBytes(input) : _charset.encode(input));
         if (!_keyboard.typing) return;
         for (final other in alsoTypedIn) {
           other._receive(input);
@@ -312,7 +391,7 @@ class TerminalSession extends ChangeNotifier {
       final client = _client;
       if (client != null) {
         final asked = Future.wait([
-          if (autocomplete) _loadHistory(run, client),
+          if (readsServerHistory) _loadHistory(run, client),
           if (onOsDetected != null) _detectOs(run, client),
         ]);
         unawaited(
@@ -336,13 +415,18 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       problemVia = e.via;
       if (e.problem.isMosh) connectionLog.fail(target.label, e.problem, e.detail);
-      _close(e.problem);
+      _close(e.problem, repeatable: e.repeatable);
     } catch (e) {
       if (run != _run) return;
-      if (state == SessionState.connecting) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
-      _close(ConnectProblem.disconnected);
+      final opening = state == SessionState.connecting;
+      if (opening) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
+      final repeatable = !opening || !(connectionLog.interactive || _isAnswer(e));
+      _close(ConnectProblem.disconnected, repeatable: repeatable);
     }
   }
+
+  bool _isAnswer(Object failure) =>
+      failure is SSHChannelOpenError || failure is SSHChannelRequestError || !(_client?.isClosed ?? true);
 
   void _wrote(String data) {
     log?.add(data);
@@ -354,11 +438,12 @@ class TerminalSession extends ChangeNotifier {
   }
 
   Future<T> _question<T>(int run, T declined, Future<T> Function() ask) async {
-    await vault?.whenUnlocked();
     if (run != _run || state != SessionState.connecting) return declined;
     _asking = true;
     notifyListeners();
     try {
+      await vault?.whenUnlocked();
+      if (run != _run || state != SessionState.connecting) return declined;
       final answer = await ask();
       return run == _run ? answer : declined;
     } finally {
@@ -511,7 +596,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   _Link _openSerial() {
-    final line = openSerial(target.host, target.port);
+    final line = openSerial(target.host, target.port, target.serial);
     return _Link(
       output: line.output.cast<List<int>>(),
       write: line.write,
@@ -536,6 +621,7 @@ class TerminalSession extends ChangeNotifier {
       terminalType: target.terminalType.toUpperCase(),
       width: terminal.viewWidth,
       height: terminal.viewHeight,
+      atPasswordPrompt: () => atPasswordPrompt,
     );
     return _Link(
       output: telnet.output.cast<List<int>>(),
@@ -549,12 +635,11 @@ class TerminalSession extends ChangeNotifier {
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
       final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
-      if (run != _run) return;
+      if (run != _run || !readsServerHistory) return;
+      _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
       notifyListeners();
-    } catch (_) {
-      // A server that refuses exec channels, or no history: no suggestions.
-    }
+    } catch (_) {}
   }
 
   Future<void> _detectOs(int run, SSHClient client) async {
@@ -572,9 +657,14 @@ class TerminalSession extends ChangeNotifier {
 
   void _outputArrived() {
     final prompt = commandLine.awaitsPassword;
-    final changed = prompt != atPasswordPrompt;
+    final question = commandLine.asksYesOrNo;
+    final login = commandLine.awaitsUsername;
+    final changed = prompt != atPasswordPrompt || question != _atYesNoQuestion || login != _atLoginPrompt;
     atPasswordPrompt = prompt;
-    if (changed || (autocomplete && line.line == null)) notifyListeners();
+    _atYesNoQuestion = question;
+    _atLoginPrompt = login;
+    final echoed = _awaitsEcho && commandLine.echoes;
+    if (changed || echoed || (autocomplete && line.line == null)) notifyListeners();
   }
 
   bool get offersPasswords => atPasswordPrompt && line.line == '';
@@ -597,9 +687,12 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput(input));
   }
 
-  void _pasteHere(String text) {
+  void pasteHere(String text) {
     if (state == SessionState.connected) _keyboard.pasteHere(text);
   }
+
+  bool get takesPaste =>
+      state == SessionState.connected && !atPasswordPrompt && (!_inFullScreen() || terminal.bracketedPasteMode);
 
   bool get runsPastedLines =>
       !terminal.bracketedPasteMode ||
@@ -611,19 +704,39 @@ class TerminalSession extends ChangeNotifier {
     userActivity.ping();
     commandLine.feed(data);
     _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
-    link.write(_encode(data));
+    link.write(_keyboardBytes(data));
   }
 
   void fillPassword([String? saved]) {
     final password = saved ?? target.password;
     if (state != SessionState.connected || password == null) return;
     if (!commandLine.awaitsPassword || !offersPasswords) return;
-    _keyboard.fromApp(() => terminal.textInput('$password\r'));
+    _typeSecretly(password, enter: true);
     atPasswordPrompt = false;
     notifyListeners();
   }
 
-  /// Runs a snippet: each line is sent as typed and followed by Enter.
+  void fillUsername() {
+    final username = offeredUsername;
+    if (state != SessionState.connected || username == null) return;
+    _keyboard.fromApp(() => terminal.textInput('$username\r'));
+    _atLoginPrompt = false;
+    notifyListeners();
+  }
+
+  void typePassword(String password) {
+    if (state != SessionState.connected) return;
+    if (!offersPasswords) _passwordsInCommands.add(password);
+    _lineWithPassword = line.number;
+    _typeSecretly(password);
+    _recorder.skipLine();
+  }
+
+  void _typeSecretly(String password, {bool enter = false}) {
+    log?.hide(password);
+    _keyboard.fromApp(() => terminal.textInput(enter ? '$password\r' : password));
+  }
+
   void run(String command) {
     if (state != SessionState.connected) return;
     final lines = command.replaceAll('\r\n', '\n').split('\n');
@@ -632,6 +745,12 @@ class TerminalSession extends ChangeNotifier {
     }
     if (lines.isEmpty) return;
     _keyboard.fromApp(() => terminal.textInput('${lines.join('\r')}\r'));
+  }
+
+  void runTogether(String command) {
+    for (final session in [this, ...alsoTypedIn]) {
+      session.run(command);
+    }
   }
 
   void paste(String text) {
@@ -644,7 +763,7 @@ class TerminalSession extends ChangeNotifier {
     return selection == null ? null : terminal.buffer.getText(selection);
   }
 
-  void _close(ConnectProblem? why) {
+  void _close(ConnectProblem? why, {bool repeatable = true}) {
     if (state == SessionState.closed) return;
     final wasOpen = state == SessionState.connected;
     problem = why;
@@ -652,10 +771,14 @@ class TerminalSession extends ChangeNotifier {
     state = SessionState.closed;
     terminal.onOutput = null;
     terminal.onResize = null;
-    atPasswordPrompt = false;
+    atPasswordPrompt = _atYesNoQuestion = _atLoginPrompt = false;
     _asking = false;
     modifiers.release();
     programTitle.value = null;
+    _reportedFolder = null;
+    _paths?.close();
+    _paths = null;
+    _ranCommand = _awaitsEcho = false;
     commandLine.reset();
     _recorder.reset();
     final mosh = _mosh?..close();
@@ -667,7 +790,7 @@ class TerminalSession extends ChangeNotifier {
     }
     if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
-    reconnection.lost(why);
+    reconnection.lost(why, repeatable: repeatable);
     notifyListeners();
   }
 

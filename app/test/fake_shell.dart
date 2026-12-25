@@ -17,9 +17,21 @@ import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
+class SshLikeSession extends TerminalSession {
+  SshLikeSession(super.target, {super.openSerial});
+
+  String? folder;
+
+  @override
+  bool get isSsh => true;
+
+  @override
+  String? get reportedFolder => folder;
+}
+
 class FakeShell {
-  FakeShell({String? password, String username = 'ops', this.prompt = r'ops@web:~$ '}) {
-    session = TerminalSession(
+  FakeShell({String? password, String username = 'ops', this.prompt = r'ops@web:~$ ', bool ssh = false}) {
+    session = (ssh ? SshLikeSession.new : TerminalSession.new)(
       ConnectionTarget(
         host: 'COM3',
         port: 9600,
@@ -27,7 +39,7 @@ class FakeShell {
         password: password,
         protocol: ConnectionProtocol.serial,
       ),
-      openSerial: (_, _) => SerialLine(output: _output.stream, write: _received, done: _done.future, close: _close),
+      openSerial: (_, _, _) => SerialLine(output: _output.stream, write: _received, done: _done.future, close: _close),
     );
   }
 
@@ -57,7 +69,7 @@ class FakeShell {
     if (!echoes) return;
     for (final character in text.split('')) {
       switch (character) {
-        case '\r':
+        case '\r' || '\n':
           commands.add(_line);
           _line = '';
           print('\r\n$prompt');
@@ -122,6 +134,7 @@ Future<void> showPanel(
   double fontSize = 14,
   List<SnippetEntry> snippets = const [],
   List<IdentityEntry> identities = const [],
+  List<String> Function()? savedCommands,
   OpenLink openLink = openLinkOutside,
 }) async {
   await tester.pumpWidget(
@@ -144,6 +157,7 @@ Future<void> showPanel(
           fontSize: fontSize,
           snippets: snippets,
           identities: identities,
+          savedCommands: savedCommands,
           openLink: openLink,
         ),
       ),

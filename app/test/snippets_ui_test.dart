@@ -148,7 +148,7 @@ void main() {
     final uptime = vault.entry<SnippetEntry>('s2')!;
     await tester.runAsync(() => vault.put(uptime.copyWith(command: 'uptime --pretty')));
     await tester.tap(byKey('saveFolderName'));
-    await until(tester, () => shows('snippetFolder-Daily') && !shows('endChoosing'));
+    await until(tester, () => shows('snippetFolder-Daily') && !shows('selectionBar'));
     expect(vault.snippets.where((s) => s.folder == 'Daily'), hasLength(2));
     expect(
       vault.entry<SnippetEntry>('s2')!.command,
@@ -159,7 +159,8 @@ void main() {
     await tester.longPress(byKey('snippet-Uptime'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('deleteSnippets'));
-    await until(tester, () => vault.entry<SnippetEntry>('s2') == null && !shows('endChoosing'));
+    await until(tester, () => find.byType(SnackBarAction).evaluate().isNotEmpty);
+    expect((vault.entry<SnippetEntry>('s2'), shows('selectionBar')), (null, false));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(SnackBarAction));
     await until(tester, () => vault.entry<SnippetEntry>('s2') != null);

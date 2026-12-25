@@ -41,7 +41,9 @@ class Draft {
 
 final _random = Random.secure();
 
-String draftName() => '.tildeck-${List.generate(12, (_) => _random.nextInt(16).toRadixString(16)).join()}.part';
+String randomHex(int length) => List.generate(length, (_) => _random.nextInt(16).toRadixString(16)).join();
+
+String draftName() => '.tildeck-${randomHex(12)}.part';
 
 bool isDraft(String path) => _draft.hasMatch(path);
 

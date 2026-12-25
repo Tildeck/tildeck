@@ -8,7 +8,11 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  if (!ClaimSingleInstance()) {
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+  if (!ClaimSingleInstance(command_line_arguments.empty()
+                               ? std::string()
+                               : command_line_arguments.front())) {
     return EXIT_SUCCESS;
   }
 
@@ -23,9 +27,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
-
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

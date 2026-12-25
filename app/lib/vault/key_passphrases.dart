@@ -1,15 +1,27 @@
 import 'models.dart';
 import 'vault.dart';
 
-class KeyPassphrases {
-  KeyPassphrases._(Vault vault) {
-    vault.addListener(() {
-      if (vault.status != VaultStatus.unlocked) _typed.clear();
-    });
-  }
+typedef KeyUnlock = ({String passphrase, bool save});
 
-  static final _byVault = Expando<KeyPassphrases>();
-  static KeyPassphrases of(Vault vault) => _byVault[vault] ??= KeyPassphrases._(vault);
+class KeyPassphrases {
+  KeyPassphrases._();
+
+  static final _ofThisUnlock = Expando<KeyPassphrases>();
+
+  static KeyPassphrases of(Vault vault) {
+    final current = _ofThisUnlock[vault];
+    if (current != null) return current;
+    final started = KeyPassphrases._();
+    void changed() {
+      if (vault.status == VaultStatus.unlocked) return;
+      vault.removeListener(changed);
+      started._typed.clear();
+      _ofThisUnlock[vault] = null;
+    }
+
+    vault.addListener(changed);
+    return _ofThisUnlock[vault] = started;
+  }
 
   final _typed = <String, String>{};
 

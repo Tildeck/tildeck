@@ -2,16 +2,20 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/history_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'hosts_support.dart' hide newVault;
+import 'log_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 late Directory dir;
 
@@ -108,6 +112,92 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.saved();
     expect(vault.history, hasLength(5));
+  });
+
+  testWidgets('the history is searched by name, address, and device, and a line opens its log', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web', name: 'Shop front')]);
+    final at = DateTime(2026, 10, 1, 9);
+    final logs = (await tester.runAsync(() async {
+      final (logs, dir) = await newLogs();
+      await saveLog(dir, 'ops@web.example.com', at, 'uptime\n 09:00 up 12 days\n');
+      await vault.putAll([
+        for (final (i, hostId, label, device) in [
+          (0, 'web', 'ops@web.example.com', 'Office PC'),
+          (1, null, 'root@10.0.0.7', 'Pixel 9'),
+        ])
+          ConnectionLogEntry(
+            id: 'l$i',
+            hostId: hostId,
+            label: label,
+            device: device,
+            startedAt: at.add(Duration(seconds: 2 - i)).toUtc(),
+          ),
+      ]);
+      return logs;
+    }))!;
+    final settings = DeviceSettingsStore();
+    tester.window(phoneScreen);
+    await tester.pumpWidget(localized(HistoryPage(vault: vault, onReconnect: (_) {}, logs: logs, settings: settings)));
+    await tester.until(() => byKey('historyLog-0').evaluate().isNotEmpty, 'the logs');
+    expect(byKey('historyLog-1'), findsNothing);
+    for (final (query, found) in [
+      ('shop', [0]),
+      ('10.0.0', [1]),
+      ('pixel', [1]),
+      ('OPS office', [0]),
+      ('nothing', <int>[]),
+    ]) {
+      await tester.type('searchHistory', query);
+      expect(
+        [
+          for (final i in [0, 1])
+            if (byKey('history-$i').evaluate().isNotEmpty) i,
+        ],
+        found,
+        reason: query,
+      );
+    }
+    expect(find.text('No matches'), findsOneWidget);
+    await tester.type('searchHistory', 'shop');
+    await tester.tap(byKey('historyLog-0'));
+    await tester.until(() => byKey('logText').evaluate().isNotEmpty, 'the log');
+    expect(find.text('Shop front'), findsWidgets);
+  });
+
+  test('two sessions to one address in the same second lead to their own logs, also after a reconnection', () async {
+    final vault = await newVault();
+    final (logs, _) = await newLogs();
+    final at = DateTime(2026, 10, 1, 9);
+    var clock = at.add(const Duration(seconds: 1));
+    const target = ConnectionTarget(host: 'web.example.com', username: 'ops');
+    final sessions = [TerminalSession(target), TerminalSession(target)];
+    for (final (i, session) in sessions.indexed) {
+      final log = session.log = await logs.start(target.label, at);
+      log.add('session $i');
+      recordHistory(vault, session, now: () => clock);
+      moveTo(session, SessionState.connected);
+    }
+    clock = clock.add(const Duration(seconds: 1));
+    moveTo(sessions.last, SessionState.closed, problem: ConnectProblem.disconnected);
+    moveTo(sessions.last, SessionState.connected);
+    for (final session in sessions) {
+      await session.log!.close();
+    }
+    final elsewhere = ConnectionLogEntry(id: 'elsewhere', label: target.label, startedAt: clock.toUtc());
+    await vault.put(elsewhere);
+
+    final saved = await logs.saved();
+    final owners = LogOwners(vault);
+    Future<String?> textOf(ConnectionLogEntry entry) async => switch (owners.logOf(entry, saved)) {
+      final log? => (await logs.read(log)).text,
+      null => null,
+    };
+    final here = [
+      for (final entry in vault.history)
+        if (entry.id != elsewhere.id) await textOf(entry),
+    ];
+    expect(here..sort(), ['session 0', 'session 1', 'session 1']);
+    expect(await textOf(elsewhere), isNull, reason: 'another device wrote it');
   });
 
   test('a connection that never opened is logged as failed', () async {

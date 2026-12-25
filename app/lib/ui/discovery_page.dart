@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../discovery/network_search.dart';
 import '../l10n/app_localizations.dart';
+import '../ssh/quick_target.dart';
 import '../theme.dart';
 import '../vault/host_folders.dart';
 import '../vault/host_settings.dart';
@@ -10,21 +11,26 @@ import '../vault/vault.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
 import 'page_or_dialog.dart';
+import 'quick_connect.dart' show quickHost;
 
-Future<void> showDiscovery(BuildContext context, Vault vault) =>
-    showPageOrDialog(context, ({required asDialog}) => DiscoveryPage(vault: vault, asDialog: asDialog));
+Future<void> showDiscovery(BuildContext context, Vault vault, {ValueChanged<HostEntry>? onConnect}) => showPageOrDialog(
+  context,
+  ({required asDialog}) => DiscoveryPage(vault: vault, asDialog: asDialog, onConnect: onConnect),
+);
 
 class DiscoveryPage extends StatefulWidget {
   const DiscoveryPage({
     super.key,
     required this.vault,
     this.asDialog = false,
+    this.onConnect,
     this.findNetworks = findLocalNetworks,
     this.searchIn = NetworkSearch.new,
   });
 
   final Vault vault;
   final bool asDialog;
+  final ValueChanged<HostEntry>? onConnect;
   final Future<List<LocalNetwork>> Function() findNetworks;
   final NetworkSearch Function(LocalNetwork network) searchIn;
 
@@ -100,6 +106,17 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
     await widget.vault.putAll(hosts);
     messenger.showSnackBar(SnackBar(content: Text(t.importAddedHosts(hosts.length))));
     navigator.pop();
+  }
+
+  void _connect(NetworkSearch search, FoundServer server) {
+    final name = search.nameOf(server);
+    final host = quickHost(
+      widget.vault,
+      QuickTarget(host: server.address, port: server.port, username: _username.text.trim()),
+    );
+    final saved = widget.vault.entry<HostEntry>(host.id) != null;
+    Navigator.of(context).pop();
+    widget.onConnect!(saved || name.isEmpty ? host : host.copyWith(name: name));
   }
 
   @override
@@ -234,6 +251,13 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
       value: _chosen.contains(server.id),
+      secondary: widget.onConnect == null
+          ? null
+          : TextButton(
+              key: ValueKey('connect-${server.id}'),
+              onPressed: () => _connect(search, server),
+              child: Text(t.connectButton),
+            ),
       onChanged: saved ? null : (on) => setState(() => on == true ? _chosen.add(server.id) : _chosen.remove(server.id)),
       title: latin(name.isEmpty ? address : name, const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Column(
