@@ -154,6 +154,7 @@ class _SessionsPageState extends State<SessionsPage> {
   SidePanelView? _side;
 
   final _forwards = ForwardManager();
+  var _disconnects = 0;
   final _connectedAddresses = <String>{};
   late final _commands = CommandStore(widget.vault);
   final _background = BackgroundConnections();
@@ -588,6 +589,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _windDown() async {
     await _commands.save();
+    _forwards.stopAll().ignore();
     await TransferCenter.instance.cancelAll().timeout(const Duration(seconds: 3), onTimeout: () {});
     await Future.wait([
       for (final tab in _terminals) tab.session.endMosh(),
@@ -694,6 +696,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _disconnectAll() {
+    _disconnects++;
     _forwards.stopAll().ignore();
     for (final tab in _terminals.where((tab) => tab.open)) {
       tab.session.disconnect();
@@ -900,12 +903,11 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _startForwards() async {
     await widget.vault.whenUnlocked();
     if (!mounted) return;
-    for (final rule in widget.vault.forwards.where((rule) => rule.autoStart)) {
-      final host = widget.vault.entry<HostEntry>(rule.hostId);
-      if (host == null || !host.isSsh) continue;
-      await _forwards.start(rule, _connectRule(context, host), keepTrying: true);
-      if (!mounted) return;
-    }
+    await _forwards.startAll([
+      for (final rule in widget.vault.forwards.where((rule) => rule.autoStart))
+        if (widget.vault.entry<HostEntry>(rule.hostId) case final host? when host.isSsh)
+          (rule, _connectRule(context, host)),
+    ], keepTrying: true);
   }
 
   Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
@@ -1255,15 +1257,18 @@ class _SessionsPageState extends State<SessionsPage> {
     List<HostEntry> hosts,
     Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
     String? runOnce,
+    bool sideBySide = true,
   }) async {
+    final disconnects = _disconnects;
     final opened = <TerminalTab>[];
     for (final host in hosts) {
+      if (_disconnects != disconnects) break;
       final target = await targetOf(host);
       if (!mounted) return;
       if (target != null) opened.add(_open(target, runOnce: runOnce));
     }
     final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
-    if (panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
+    if (sideBySide && panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
   }
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
@@ -1380,9 +1385,11 @@ class _SessionsPageState extends State<SessionsPage> {
   void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _openWorkspace(WorkspaceEntry saved) async {
+    final disconnects = _disconnects;
     final opened = <int, TerminalTab>{};
     var missing = 0;
     for (final (i, id) in saved.hostIds.indexed) {
+      if (_disconnects != disconnects) break;
       final host = widget.vault.entry<HostEntry>(id);
       final local = host == null ? _localTarget(id) : null;
       if (host == null && local == null) {
@@ -2104,6 +2111,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
+      onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
       onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),

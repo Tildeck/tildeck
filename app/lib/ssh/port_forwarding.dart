@@ -111,8 +111,20 @@ class ForwardManager extends ChangeNotifier {
   ForwardProblem? problemOf(String id) => _problems[id]?.$1;
   ConnectException? causeOf(String id) => _problems[id]?.$2;
 
-  Future<void> start(PortForwardEntry rule, RuleConnect connect, {bool keepTrying = false}) async {
-    if (isOn(rule.id)) return;
+  Future<void> start(PortForwardEntry rule, RuleConnect connect) => startAll([(rule, connect)]);
+
+  Future<void> startAll(Iterable<(PortForwardEntry, RuleConnect)> rules, {bool keepTrying = false}) async {
+    final runs = [
+      for (final (rule, connect) in rules)
+        if (!isOn(rule.id)) _begin(rule, connect, keepTrying: keepTrying),
+    ];
+    _changed();
+    for (final run in runs) {
+      if (_current(run)) await _open(run, attended: true);
+    }
+  }
+
+  _Run _begin(PortForwardEntry rule, RuleConnect connect, {required bool keepTrying}) {
     final run = _runs[rule.id] = _Run(rule, connect, keepTrying: keepTrying);
     run.reconnection = Reconnection(
       allowed: () => run.keepTrying,
@@ -124,8 +136,7 @@ class ForwardManager extends ChangeNotifier {
       now: now,
     );
     _problems.remove(rule.id);
-    _changed();
-    await _open(run, attended: true);
+    return run;
   }
 
   bool _current(_Run run) => _runs[run.rule.id] == run;

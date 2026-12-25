@@ -137,11 +137,10 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
 
   Future<void> _start(List<PortForwardEntry> rules) async {
     clearSelection();
-    for (final rule in rules) {
-      final host = _hostOf(rule);
-      if (host == null || !mounted) continue;
-      await _manager.start(rule, widget.connect(context, host));
-    }
+    await _manager.startAll([
+      for (final rule in rules)
+        if (_hostOf(rule) case final host?) (rule, widget.connect(context, host)),
+    ]);
   }
 
   Future<void> _stop(List<PortForwardEntry> rules) async {

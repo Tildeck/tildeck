@@ -32,7 +32,8 @@ void main() {
 
   testWidgets('Ctrl, Shift and Ctrl+A select hosts, and Escape lets go', (tester) async {
     final vault = await tester.vaultWith(hosts());
-    final opened = await tester.showHosts(vault);
+    final together = <HostEntry>[];
+    final opened = await tester.showHosts(vault, onConnectAll: together.addAll);
     await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-a');
     await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
     expect(selected(tester), {'a', 'c'});
@@ -52,7 +53,7 @@ void main() {
     expect(selected(tester), {'a', 'b', 'c', 'd'});
     expect(opened, isEmpty, reason: 'selecting never connects');
     await tester.tapKey('connectSelected');
-    expect(opened.map((t) => t.hostId), unorderedEquals(['a', 'b', 'c', 'd']));
+    expect(together.map((host) => host.id), unorderedEquals(['a', 'b', 'c', 'd']));
   });
 
   testWidgets('on the phone a long press starts selecting and taps add to it', (tester) async {

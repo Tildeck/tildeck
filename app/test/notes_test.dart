@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
-import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/vault/models.dart';
@@ -51,7 +50,11 @@ void main() {
           GlobalCupertinoLocalizations.delegate,
         ],
         home: Scaffold(
-          body: HostsPage(vault: vault, onConnect: (ConnectionTarget target) => opened.add(target.host)),
+          body: HostsPage(
+            vault: vault,
+            onConnect: (_) {},
+            onConnectAll: (hosts) => opened.addAll(hosts.map((host) => host.host)),
+          ),
         ),
       ),
     );
