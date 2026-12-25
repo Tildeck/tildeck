@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../local/local_names.dart';
 import '../local/windows_shell.dart';
 import '../settings/device_settings.dart';
 import 'document_store.dart';
@@ -37,8 +38,8 @@ class FilesPlatform {
       final picked = await DocumentStore.pickFolder();
       return picked == null ? null : (store: picked.$1, entries: [picked.$2]);
     }
-    final path = await FilePicker.getDirectoryPath();
-    return path == null ? null : localChoice([path]);
+    final folder = await FilePicker.pickDirectory();
+    return folder == null ? null : localChoice([folderPathOf(folder)]);
   }
 
   Future<DownloadPlace?> downloadPlace(DeviceSettingsStore settings, {bool choose = false}) async {
@@ -74,8 +75,10 @@ class FilesPlatform {
       final folder = await DocumentStore.chooseDownloadFolder();
       return folder == null ? null : (address: folder.uri, name: folder.name);
     }
-    final path = await FilePicker.getDirectoryPath(initialDirectory: from);
-    return path == null ? null : (address: path, name: path);
+    final folder = await FilePicker.pickDirectory(initialDirectory: from);
+    if (folder == null) return null;
+    final path = folderPathOf(folder);
+    return (address: path, name: path);
   }
 
   static Future<String> localDownloads(DeviceSettings settings) async {
