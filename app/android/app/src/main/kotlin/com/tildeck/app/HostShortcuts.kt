@@ -8,6 +8,7 @@ import androidx.core.graphics.drawable.IconCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
+import kotlin.concurrent.thread
 
 class HostShortcuts(private val activity: Activity, messenger: BinaryMessenger) {
     companion object {
@@ -21,7 +22,12 @@ class HostShortcuts(private val activity: Activity, messenger: BinaryMessenger) 
                 "available" -> result.success(ShortcutManagerCompat.isRequestPinShortcutSupported(activity))
                 "pin" -> {
                     val shortcut = shortcut(call.argument("host")!!, call.argument("name")!!)
-                    result.success(ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null))
+                    thread {
+                        val asked = runCatching { ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null) }
+                        activity.runOnUiThread {
+                            asked.fold(result::success) { result.error("failed", it.message, null) }
+                        }
+                    }
                 }
                 "takeOpened" -> {
                     result.success(opened)

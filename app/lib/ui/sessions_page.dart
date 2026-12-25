@@ -764,14 +764,15 @@ class _SessionsPageState extends State<SessionsPage> {
     if (!isDesktopLayout(context)) _showSection(DeskSection.connections);
   }
 
+  String? _tappedHost;
+
   Future<void> _openFromShortcut() async {
     if (!hostShortcutsSupported) return;
+    _tappedHost = await HostShortcuts.takeOpened() ?? _tappedHost;
     await widget.vault.whenUnlocked();
-    if (!mounted) return;
-    final id = await HostShortcuts.takeOpened();
-    if (id == null) return;
-    await widget.vault.whenUnlocked();
-    if (!mounted) return;
+    final id = _tappedHost;
+    _tappedHost = null;
+    if (id == null || !mounted) return;
     _leavePages();
     final host = widget.vault.entry<HostEntry>(id);
     if (host == null) return _say(AppLocalizations.of(context).homeScreenHostGone);

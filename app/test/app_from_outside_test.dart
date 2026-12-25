@@ -407,6 +407,25 @@ void main() {
       expect(connections(shell, 'alpha'), 1);
     });
 
+    testWidgets('counts alone when it is the last of several before the unlock', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      final answer = Completer<String?>();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_shortcuts, (_) => answer.future);
+      leave(shell);
+      await comeBack(shell);
+      await shell.lock();
+      answer.complete('gamma');
+      await shell.settle();
+      messenger.setMockMethodCallHandler(_shortcuts, (_) async => 'alpha');
+      leave(shell);
+      await comeBack(shell);
+      messenger.setMockMethodCallHandler(_shortcuts, (_) async => null);
+      await shell.unlock();
+      expect(shell.connector.opened.keys, ['alpha.test']);
+      expect(connections(shell, 'alpha'), 1);
+    });
+
     testWidgets('of a host that is gone says so and connects to nothing', (tester) async {
       opened = 'deleted';
       final shell = await Shell.start(tester, size: const Size(360, 740));
