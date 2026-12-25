@@ -66,6 +66,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
+- A post-quantum key exchange (ML-KEM with X25519) with servers that support it, so that a connection recorded today stays secret. A switch in Settings, Terminal turns it off on all your devices.
 - A switch in Settings, Terminal that stops the command that detects the system of a new host. Amazon Linux is a system of its own.
 - A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
 - When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.

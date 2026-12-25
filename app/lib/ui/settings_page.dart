@@ -1075,6 +1075,14 @@ class _TerminalSettings extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         SwitchListTile(
+          key: const ValueKey('postQuantumSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.postQuantum ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(postQuantum: v)),
+          title: Text(t.postQuantumLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.postQuantumHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
           key: const ValueKey('confirmCloseSwitch'),
           contentPadding: EdgeInsets.zero,
           value: draft.device.confirmClose,

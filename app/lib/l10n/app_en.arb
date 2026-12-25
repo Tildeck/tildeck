@@ -2866,6 +2866,8 @@
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
+  "postQuantumLabel": "Post-quantum key exchange",
+  "postQuantumHelp": "Protects connections against being recorded now and broken by a future quantum computer, on servers that support it. Turn it off if a server drops the connection. The same on all your devices.",
   "keepAliveSeconds": "{count} seconds",
   "@keepAliveSeconds": {
     "placeholders": {

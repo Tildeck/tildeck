@@ -221,7 +221,8 @@ class _SessionsPageState extends State<SessionsPage> {
     _background.listen(onDisconnectAll: _disconnectAll, onOpen: _openFromNotification);
     widget.connector
       ..askLogin = _askLogin
-      ..keepAlive = _keepAlive;
+      ..keepAlive = _keepAlive
+      ..postQuantum = () => _prefs.postQuantum ?? true;
     _readVault();
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
     widget.openedLink.addListener(_fillFromLink);

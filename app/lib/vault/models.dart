@@ -956,6 +956,7 @@ class PreferencesEntry extends VaultEntry {
     this.copyOnSelect,
     this.autoReconnect,
     this.keepAliveSeconds,
+    this.postQuantum,
     this.saveCommands,
     this.highlight,
     this.highlightErrors,
@@ -1022,6 +1023,8 @@ class PreferencesEntry extends VaultEntry {
   static const defaultKeepAliveSeconds = 10;
   static const keepAliveChoices = [0, 10, 30, 60, 300];
 
+  final bool? postQuantum;
+
   final bool? saveCommands;
 
   /// Keywords that stand out in the terminal; null lists are the defaults.
@@ -1064,6 +1067,7 @@ class PreferencesEntry extends VaultEntry {
     bool? copyOnSelect,
     bool? autoReconnect,
     int? keepAliveSeconds,
+    bool? postQuantum,
     bool? saveCommands,
     bool? highlight,
     List<String>? highlightErrors,
@@ -1101,6 +1105,7 @@ class PreferencesEntry extends VaultEntry {
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
     autoReconnect: autoReconnect ?? this.autoReconnect,
     keepAliveSeconds: keepAliveSeconds ?? this.keepAliveSeconds,
+    postQuantum: postQuantum ?? this.postQuantum,
     saveCommands: saveCommands ?? this.saveCommands,
     highlight: highlight ?? this.highlight,
     highlightErrors: highlightErrors ?? this.highlightErrors,
@@ -1147,6 +1152,7 @@ class PreferencesEntry extends VaultEntry {
     'copy_on_select': copyOnSelect,
     'auto_reconnect': autoReconnect,
     'keep_alive_seconds': keepAliveSeconds,
+    'post_quantum_kex': postQuantum,
     'save_commands': saveCommands,
     'highlight': highlight,
     'highlight_errors': highlightErrors,
@@ -1192,6 +1198,7 @@ class PreferencesEntry extends VaultEntry {
     copyOnSelect: d['copy_on_select'] as bool?,
     autoReconnect: d['auto_reconnect'] as bool?,
     keepAliveSeconds: keepAliveChoices.contains(d['keep_alive_seconds']) ? d['keep_alive_seconds'] as int : null,
+    postQuantum: d['post_quantum_kex'] as bool?,
     saveCommands: d['save_commands'] as bool?,
     highlight: d['highlight'] as bool?,
     highlightErrors: (d['highlight_errors'] as List?)?.cast<String>().toList(),

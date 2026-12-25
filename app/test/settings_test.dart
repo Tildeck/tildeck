@@ -241,6 +241,27 @@ void main() {
     expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
   });
 
+  testWidgets('the post-quantum key exchange is on, and can be turned off for all devices', (tester) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('postQuantumSwitch'));
+    await tester.scrollUntilVisible(toggle, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    expect(vault.preferences.postQuantum, isFalse);
+    final stored = vault.preferences.dataJson();
+    expect(PreferencesEntry.fromJson(PreferencesEntry.fixedId, stored).postQuantum, isFalse);
+  });
+
   test('logs turned on from the logs page stay on when other changes are saved', () async {
     final store = DeviceSettingsStore();
     final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 30));
