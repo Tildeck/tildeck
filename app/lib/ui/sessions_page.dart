@@ -361,6 +361,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _vaultChanged() {
+    _noteConnectedHosts();
     setState(() {
       if (!widget.vault.isUnlocked) _typeTogether(const {});
       _readVault();
@@ -746,7 +747,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _noteConnectedHosts() {
     final connected = {
       for (final tab in _terminals)
-        if (tab.state == SessionState.connected) ?tab.session.target.hostId,
+        if (tab.state == SessionState.connected) ?hostIdOf(tab.session.target),
     };
     if (!setEquals(connected, _connectedHosts.value)) _connectedHosts.value = connected;
   }

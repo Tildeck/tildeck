@@ -45,6 +45,9 @@ class UnsavedHost {
 }
 
 final _unsaved = Expando<UnsavedHost>();
+final _savedAs = Expando<String>();
+
+String? hostIdOf(ConnectionTarget target) => target.hostId ?? _savedAs[target];
 
 void rememberUnsaved(ConnectionTarget target, UnsavedHost host) => _unsaved[target] = host;
 
@@ -70,7 +73,10 @@ class SaveOffer extends StatefulWidget {
 class _SaveOfferState extends State<SaveOffer> {
   void _answer({required bool save}) {
     final target = widget.session.target;
-    if (save) _unsaved[target]?.save(widget.vault);
+    if (_unsaved[target] case final unsaved? when save) {
+      _savedAs[target] = unsaved.host.id;
+      unsaved.save(widget.vault);
+    }
     setState(() => _unsaved[target] = null);
     widget.session.panel?.focus();
   }

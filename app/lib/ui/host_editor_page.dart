@@ -381,7 +381,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
 
   Widget _title(AppLocalizations t) {
     if (widget.host == null) return Text(t.addHost);
-    if (!context.shape.namesEditedHost) return Text(t.editHost);
+    if (!context.shape.layered) return Text(t.editHost);
     final host = draft;
     return Row(
       children: [

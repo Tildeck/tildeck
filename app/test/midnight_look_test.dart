@@ -1,9 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/arrival.dart';
+import 'package:tildeck/ui/choice_field.dart';
 import 'package:tildeck/ui/host_avatar.dart';
 import 'package:tildeck/vault/models.dart';
 
@@ -24,6 +26,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(Brightness.dark, palette: ThemePalette.midnight),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: Scaffold(
             body: Column(
               children: [
@@ -45,6 +48,7 @@ void main() {
                   key: ValueKey('search'),
                   decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'),
                 ),
+                ChoiceField(label: 'Key', value: null, options: const {}, emptyLabel: 'No key', onChanged: (_) {}),
               ],
             ),
           ),
@@ -59,6 +63,7 @@ void main() {
         find.byType(SegmentedButton<int>),
         find.byKey(const ValueKey('plain')),
         find.byKey(const ValueKey('search')),
+        find.byType(ChoiceField),
       ]) {
         expect(tester.getSize(control).height, moreOrLessEquals(height, epsilon: 0.5), reason: '$control');
       }
@@ -75,6 +80,24 @@ void main() {
     shell.connector.last('alpha.test').hangUp();
     await shell.settle();
     expect(shell.shows('connected-alpha'), isFalse);
+  });
+
+  testWidgets('a host that is saved from its open connection has a dot', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      size: const Size(1280, 800),
+      device: const DeviceSettings(palette: ThemePalette.midnight),
+      hosts: [],
+    );
+    await tester.enterText(shell.key('hostSearch'), 'telnet 10.0.0.9');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await shell.settle();
+    await shell.tap('saveOffered');
+    await shell.settle(30);
+    await shell.tap('nav-hosts');
+    await tester.enterText(shell.key('hostSearch'), '');
+    await shell.settle();
+    expect(shell.shows('connected-${shell.vault.hosts.single.id}'), isTrue);
   });
 
   testWidgets('a host has no dot once its tab is closed', (tester) async {

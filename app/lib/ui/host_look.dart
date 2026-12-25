@@ -111,7 +111,7 @@ class HostLook extends StatelessWidget {
           key: const ValueKey('hostOs'),
           initialValue: os,
           isExpanded: true,
-          decoration: InputDecoration(labelText: t.hostOsLabel),
+          decoration: InputDecoration(labelText: t.hostOsLabel, contentPadding: context.shape.choicePadding),
           items: [
             DropdownMenuItem(value: null, child: Text(ssh ? t.hostOsDetect : t.noneOption)),
             for (final value in HostOs.values)

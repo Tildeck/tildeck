@@ -707,7 +707,12 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     key: ValueKey(key),
     initialValue: value,
     isExpanded: true,
-    decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: help,
+      helperMaxLines: 3,
+      contentPadding: context.shape.choicePadding,
+    ),
     items: [
       for (final MapEntry(key: value, value: name) in names.entries)
         DropdownMenuItem(

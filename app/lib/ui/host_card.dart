@@ -187,7 +187,7 @@ class _HostCardState extends State<HostCard> {
 
   Widget _connectedDot(BuildContext context) {
     final connected = widget.connected;
-    if (connected == null || !context.shape.marksConnected) return const SizedBox.shrink();
+    if (connected == null || !context.shape.layered) return const SizedBox.shrink();
     return ValueListenableBuilder(
       valueListenable: connected,
       builder: (context, hosts, _) => !hosts.contains(_host.id)

@@ -277,8 +277,7 @@ class LookShape extends ThemeExtension<LookShape> {
   double get groupGap => layered ? 14 : 10;
   double get contentCorner => layered ? 10 : 0;
   double get navIcon => _dense ? 18 : 19;
-  bool get marksConnected => layered;
-  bool get namesEditedHost => layered;
+  EdgeInsets? get choicePadding => _dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10) : null;
   Duration get arrival => layered ? const Duration(milliseconds: 140) : Duration.zero;
 
   double text(double usual) => _dense ? min(usual, usual >= 15 ? 13.5 : 13) : usual;
