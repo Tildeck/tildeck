@@ -13,8 +13,7 @@ class NetworkReturn {
   static const channel = MethodChannel('tildeck/network');
 
   final Future<Set<String>> Function() _addresses;
-  static const _answerWait = Duration(seconds: 5);
-  static const _networkBackAfterSleep = Duration(seconds: 10);
+  static final _answerWait = Duration(seconds: Platform.isAndroid ? 5 : 10);
 
   Timer? _timer;
   late DateTime _lookedAt;
@@ -44,7 +43,7 @@ class NetworkReturn {
     final now = clock.now();
     final slept = now.difference(_lookedAt) >= Reconnection.computerSlept;
     _lookedAt = now;
-    if (slept) SilenceWatch.closeSilent(within: _networkBackAfterSleep).ignore();
+    if (slept) SilenceWatch.closeSilent(within: _answerWait).ignore();
     final Set<String> found;
     try {
       found = await _addresses();

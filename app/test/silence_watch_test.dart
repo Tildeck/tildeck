@@ -125,7 +125,13 @@ void main() {
     expect(line.closed, isFalse, reason: 'the network is the same');
     addresses = {'198.51.100.7'};
     await tester.pump(const Duration(seconds: 3));
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
+    line.heard = true;
+    await tester.pump(const Duration(seconds: 1));
+    expect(line.closed, isFalse, reason: 'a VPN needs a moment to follow');
+    addresses = {'203.0.113.7'};
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 10));
     expect(line.closed, isTrue);
     network.dispose();
   });
