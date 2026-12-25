@@ -454,8 +454,8 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
                 ...logNoteItems(
                   context,
                   log.note,
-                  onBookmark: () => _note(() => toggleLogBookmark(context, log, log.note)),
-                  onComment: () => _note(() => editLogComment(context, log, log.note)),
+                  onBookmark: () => _note(() => setLogBookmark(context, log, on: !log.note.bookmarked)),
+                  onComment: () => _note(() => editLogComment(context, log)),
                 ),
                 logExportItem(context, log, platform: widget.platform, files: widget.files),
                 PopupMenuItem(

@@ -7,6 +7,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:tildeck/files/files_platform.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/local_files.dart';
+import 'package:tildeck/terminal/log_note.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -157,7 +158,7 @@ void main() {
     await tester.tap(byKey('logViewMenu'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('commentLog'));
-    await tester.pumpAndSettle();
+    await tester.until(() => byKey('logComment').evaluate().isNotEmpty, 'the question');
     await tester.enterText(byKey('logComment'), 'The night the disk filled up');
     await tester.tap(byKey('saveLogComment'));
     await tester.until(() => byKey('logNote').evaluate().isNotEmpty, 'the comment');
@@ -174,6 +175,22 @@ void main() {
     await tester.tap(byKey('bookmarkedLogs'));
     await tester.type('searchLogs', 'night filled');
     expect(shown(), [db]);
+  });
+
+  testWidgets('a comment and a bookmark made in two places are both kept', (tester) async {
+    await show(tester);
+    final file = File('${dir.path}/$web');
+    await tester.runAsync(() => writeLogNote(file, (bookmarked: true, comment: 'The first words')));
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('commentLog'));
+    await tester.until(() => byKey('logComment').evaluate().isNotEmpty, 'the question');
+    expect(tester.widget<TextField>(byKey('logComment')).controller!.text, 'The first words');
+    await tester.enterText(byKey('logComment'), 'The first words, and more');
+    await tester.tap(byKey('saveLogComment'));
+    await tester.pumpAndSettle();
+    await tester.until(() => find.text('The first words, and more').evaluate().isNotEmpty, 'the comment');
+    expect(await tester.runAsync(() => readLogNote(file)), (bookmarked: true, comment: 'The first words, and more'));
   });
 
   testWidgets('a bookmark that cannot be saved is not shown', (tester) async {

@@ -22,6 +22,13 @@ Future<LogNote> readLogNote(File log) async {
   }
 }
 
+Future<LogNote> changeLogNote(File log, {bool? bookmarked, String? comment}) async {
+  final now = await readLogNote(log);
+  final note = (bookmarked: bookmarked ?? now.bookmarked, comment: comment ?? now.comment);
+  await writeLogNote(log, note);
+  return note;
+}
+
 Future<void> writeLogNote(File log, LogNote note) async {
   if (!await log.exists()) throw PathNotFoundException(log.path, const OSError());
   final file = logNoteFile(log);

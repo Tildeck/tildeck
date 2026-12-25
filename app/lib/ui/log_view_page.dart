@@ -208,8 +208,8 @@ class _LogViewPageState extends State<LogViewPage> {
               ...logNoteItems(
                 context,
                 _note,
-                onBookmark: () => _change(() => toggleLogBookmark(context, widget.log, _note)),
-                onComment: () => _change(() => editLogComment(context, widget.log, _note)),
+                onBookmark: () => _change(() => setLogBookmark(context, widget.log, on: !_note.bookmarked)),
+                onComment: () => _change(() => editLogComment(context, widget.log)),
               ),
               logExportItem(context, widget.log, platform: widget.platform, files: widget.files),
               PopupMenuItem(
