@@ -277,6 +277,24 @@ async def test_the_words_of_a_server_stay_in_one_line_of_the_log(caplog):
     assert told.isprintable() and "two" in told
 
 
+async def test_the_words_of_a_refused_stream_stay_in_one_line_of_the_log(caplog):
+    answer = Response(403, "Forbidden", Headers(), json.dumps({"error": "one\ntwo\x1b[2J"}).encode())
+
+    def refuse_streams(_, request):
+        return answer if "/streams/" in request.path else None
+
+    listener = await asyncio.start_server(lambda *_: None, "127.0.0.1", 0)
+    port = listener.sockets[0].getsockname()[1]
+    server = Server()
+    async with listener, listening(server.serve, process_request=refuse_streams) as address:
+        async with running(settings(TILDECK_SERVER=address, TILDECK_ALLOW=f"127.0.0.1:{port}")):
+            await until(lambda: server.lines)
+            await server.ask("127.0.0.1", port)
+            await until(lambda: any("one" in message for message in caplog.messages))
+    told = next(message for message in caplog.messages if "one" in message)
+    assert told.isprintable() and "two" in told
+
+
 async def test_a_request_beyond_the_most_is_dropped(monkeypatch):
     monkeypatch.setattr(tildeck_agent, "MOST_REQUESTS", 1)
     accepted = []

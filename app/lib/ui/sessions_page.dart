@@ -43,7 +43,7 @@ import '../terminal/terminal_options.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
-import '../vault/host_settings.dart' show agentIdOf;
+import '../vault/host_settings.dart' show agentOf;
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
@@ -1388,7 +1388,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final opened = session.target;
     return FilesTab(
       _browserOf(session),
-      address: opened.label,
+      address: labelAtSite(opened.label, opened.site?.name),
       hostName: session.hostName,
       origin: (session: session, target: opened),
       terminalTarget: () async => _onTheServerOf(opened, session.target),
@@ -1410,8 +1410,9 @@ class _SessionsPageState extends State<SessionsPage> {
         hostName: saved ? host.name : null,
         terminalTarget: () => _targetOf(host),
       ),
+      address: _places.addressOf(host),
       hostId: saved ? host.id : null,
-      agentId: agentIdOf(widget.vault, host),
+      agentId: agentOf(widget.vault, host)?.agentId,
     );
   }
 
@@ -1421,16 +1422,17 @@ class _SessionsPageState extends State<SessionsPage> {
       FilesTab(
         filesOver(_keptOnItsServer(({required asks}) => same()), autoReconnect: _reconnectsFiles)
           ..terminalTarget = same,
-        address: target.label,
+        address: labelAtSite(target.label, target.site?.name),
         terminalTarget: same,
       ),
+      address: target.label,
       hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
       agentId: target.site?.agentId,
     );
   }
 
-  void _addFiles(FilesTab tab, {required String? hostId, required String? agentId}) {
-    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: tab.address, hostId: hostId, agentId: agentId);
+  void _addFiles(FilesTab tab, {required String address, required String? hostId, required String? agentId}) {
+    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: address, hostId: hostId, agentId: agentId);
     _add(tab);
   }
 

@@ -54,7 +54,9 @@ FileBrowser filesOver(
   );
 }
 
-typedef OpenServer = ({String label, String address, FileBrowser Function() files});
+String labelAtSite(String address, String? agentName) => [address, ?agentName].join(' · ');
+
+typedef OpenServer = ({String label, FileBrowser Function() files});
 
 List<OpenServer> openServersOf(
   Iterable<TerminalSession> sessions,
@@ -63,11 +65,11 @@ List<OpenServer> openServersOf(
   final byLabel = {
     for (final session in sessions)
       if (session.isSsh && session.state == SessionState.connected)
-        [session.target.label, ?session.target.site?.name].join(' · '): session,
+        labelAtSite(session.target.label, session.target.site?.name): session,
   };
   return [
     for (final MapEntry(key: label, value: session) in byLabel.entries)
-      (label: label, address: session.target.label, files: () => filesOf(session)),
+      (label: label, files: () => filesOf(session)),
   ];
 }
 
@@ -96,7 +98,7 @@ class ServerPlaces {
         final targetOf? => () => targetOf(host),
         null => null,
       },
-    title: addressOf(host),
+    title: labelAtSite(addressOf(host), agentOf(vault, host)?.name),
   );
 
   String addressOf(HostEntry host) => _addressIn(vault, host);
@@ -105,7 +107,7 @@ class ServerPlaces {
     context: context,
     builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
   )) {
-    final OpenServer server => (browser: server.files(), title: server.address),
+    final OpenServer server => (browser: server.files(), title: server.label),
     final HostEntry host => filesOf(host),
     _ => null,
   };

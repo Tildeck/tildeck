@@ -76,6 +76,7 @@ void main() {
       expect(of({'group': 'Site', 'no_proxy': true}).isNone, isTrue);
       expect(of({'proxy_id': 'relay-gone'}).broken, isTrue);
       expect(isReachedDirectly(vault, machine('h', also: {'group': 'Site'})), isFalse);
+      expect(isReachedDirectly(vault, machine('h', also: {'proxy_id': 'relay-gone'})), isFalse);
       expect(SessionSettings.of(vault, machine('h', also: {'group': 'Site'})).mosh, isFalse);
     });
 
@@ -291,9 +292,16 @@ void main() {
       ]);
       expect(
         [
-          for (final id in ['jump', 'inside', 'plain']) agentIdOf(vault, vault.entry<HostEntry>(id)!),
+          for (final id in ['jump', 'inside', 'plain']) agentOf(vault, vault.entry<HostEntry>(id)!)?.agentId,
         ],
         ['agent-office', 'agent-office', null],
+      );
+      final places = ServerPlaces(vault: vault, connect: (_) => (_, {required attended}) => throw UnimplementedError());
+      expect(
+        [
+          for (final id in ['inside', 'plain']) places.filesOf(vault.entry<HostEntry>(id)!).title,
+        ],
+        ['ops@10.0.0.5 · Office', 'ops@10.0.0.5'],
       );
     });
   });
@@ -321,7 +329,6 @@ void main() {
       [for (final server in servers) server.label],
       ['ops@10.0.0.5 · Office', 'ops@10.0.0.5 · Home', 'ops@10.0.0.5'],
     );
-    expect({for (final server in servers) server.address}, {'ops@10.0.0.5'});
     servers[1].files();
     expect(asked.single, same(sessions[1]));
   });
