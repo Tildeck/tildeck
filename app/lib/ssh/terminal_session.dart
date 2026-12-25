@@ -96,9 +96,9 @@ class TerminalSession extends ChangeNotifier {
   /// Whether [displayName] is the address, which reads left to right.
   bool get namedByAddress => title == null && hostName == null;
 
-  /// The server's own command history, for suggestions; read over a
-  /// separate exec channel after connecting, and never stored.
-  List<String> history = const [];
+  List<String> _history = const [];
+  List<String> get history => _withoutPasswords(_history);
+  set history(List<String> commands) => _history = commands;
 
   bool readsServerHistory = true;
 
@@ -120,7 +120,21 @@ class TerminalSession extends ChangeNotifier {
   final _passwordsInCommands = <String>{};
   int? _lineWithPassword;
 
-  bool _showsPassword(String command) => _passwordsInCommands.any(command.contains);
+  static const _shortestToldFromAWord = 8;
+
+  List<String> _withoutPasswords(List<String> texts) {
+    final passwords = {
+      ..._passwordsInCommands,
+      for (final saved in [target.password, ...?vault?.identities.map((identity) => identity.password)])
+        if (saved != null && saved.length >= _shortestToldFromAWord) saved,
+    };
+    return [
+      for (final text in texts)
+        if (!passwords.any(text.contains)) text,
+    ];
+  }
+
+  bool _showsPassword(String text) => _withoutPasswords([text]).isEmpty;
 
   String? lineToComplete() {
     _awaitsEcho = !commandLine.echoes;
@@ -197,7 +211,7 @@ class TerminalSession extends ChangeNotifier {
   void _titled(String title) {
     final plain = withoutControls(title);
     _titledWhileRunning = true;
-    programTitle.value = plain.isEmpty ? null : plain;
+    programTitle.value = plain.isEmpty || _showsPassword(plain) ? null : plain;
   }
 
   String? _running;
