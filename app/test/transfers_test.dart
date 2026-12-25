@@ -414,6 +414,88 @@ void main() {
       expect(server.textOf('/home/deploy/app.db') == contents, isTrue);
     });
   }
+  for (final (how, isLocal) in [
+    ('an upload', (from: true, to: false)),
+    ('a download', (from: false, to: true)),
+    ('a copy between servers', (from: false, to: false)),
+  ]) {
+    for (final inFolder in [false, true]) {
+      final what = '$how of ${inFolder ? 'a folder' : 'a file'}';
+      late MemoryFiles from, to;
+      late String target;
+
+      Future<Transfer> replacing() async {
+        from = isLocal.from ? here : FakeServer();
+        to = isLocal.to ? here : server;
+        target = inFolder ? '/there/site/a.txt' : '/there/a.txt';
+        from.addFile('/mine/site/a.txt', 'a' * 4000);
+        to
+          ..addFile(target, 'the version that was approved')
+          ..addFolder('/there');
+        final source = inFolder ? '/mine/site' : '/mine/site/a.txt';
+        final transfer = center.copy([from.entries[source]!], from: from, to: to, folder: '/there').single;
+        if (inFolder) (await question()).answer(ConflictAnswer.replace);
+        await question();
+        return transfer;
+      }
+
+      Future<void> expectAskedAgain(Transfer transfer) async {
+        center.resume(transfer);
+        while (transfer.active && transfer.question == null) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(to.textOf(target), 'a newer version');
+        expect(transfer.question?.existing?.size, 'a newer version'.length);
+        transfer.question!.answer(ConflictAnswer.replace);
+        expect((await transfer.finished).state, TransferState.done);
+        expect(to.textOf(target), 'a' * 4000);
+      }
+
+      test('$what that failed asks again when the file to replace changed before the retry', () async {
+        final transfer = await replacing();
+        to.refuses[target] = FileProblem.denied;
+        transfer.question!.answer(ConflictAnswer.replace, forRest: true);
+        expect((await transfer.finished).state, TransferState.failed);
+        to
+          ..refuses.clear()
+          ..addFile(target, 'a newer version');
+        await expectAskedAgain(transfer);
+      });
+
+      test('$what that goes on from its partial file asks again when the file to replace changed', () async {
+        final transfer = await replacing();
+        to
+          ..writesWaitFor = Completer()
+          ..writesUntilGate = 2;
+        transfer.question!.answer(ConflictAnswer.replace, forRest: true);
+        while (transfer.done < 2048) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        center.pause(transfer);
+        while (transfer.state != TransferState.paused) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        to
+          ..writesWaitFor = null
+          ..addFile(target, 'a newer version');
+        await expectAskedAgain(transfer);
+      });
+
+      test('$what that failed asks nothing more when the file to replace is still the same', () async {
+        final transfer = await replacing();
+        to.refuses[target] = FileProblem.denied;
+        transfer.question!.answer(ConflictAnswer.replace);
+        await transfer.finished;
+        to.refuses.clear();
+        center.resume(transfer);
+        while (transfer.active && transfer.question == null) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect((transfer.state, transfer.question), (TransferState.done, null));
+        expect(to.textOf(target), 'a' * 4000);
+      });
+    }
+  }
 }
 
 class _SlowToFinish extends FakeServer {
@@ -421,9 +503,9 @@ class _SlowToFinish extends FakeServer {
   final mayFinish = Completer<void>();
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     finishing.add(draft);
     await mayFinish.future;
-    return super.commit(draft, length, replace: replace);
+    return super.commit(draft, length);
   }
 }

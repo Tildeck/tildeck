@@ -14,6 +14,7 @@ typedef Json = Map<String, Object?>;
 class FakeClouds extends http.BaseClient {
   final awsKey = AwsKey(id: testSecret(), secret: testSecret(), sessionToken: testSecret());
   final token = testSecret();
+  final tokenOfOtherAccount = testSecret();
   final azureSecret = testSecret();
   final _azureToken = testSecret();
 
@@ -41,6 +42,7 @@ class FakeClouds extends http.BaseClient {
   final lightsail = <String, List<Json>>{};
   final images = <String, String>{};
   final droplets = <Json>[];
+  final dropletsOfOtherAccount = <Json>[];
   final servers = <Json>[];
   final subscriptions = {subscription: 'Enabled'};
   final virtualMachines = <Json>[];
@@ -85,7 +87,9 @@ class FakeClouds extends http.BaseClient {
       return (429, '{"id": "too_many_requests", "error": {"code": "rate_limit_exceeded"}}');
     }
     final wanted = host == 'management.azure.com' ? _azureToken : token;
-    if (request.headers['authorization'] != 'Bearer $wanted') {
+    final isOtherAccount =
+        host == 'api.digitalocean.com' && request.headers['authorization'] == 'Bearer $tokenOfOtherAccount';
+    if (!isOtherAccount && request.headers['authorization'] != 'Bearer $wanted') {
       return (401, '{"id": "unauthorized", "message": "no", "error": {"code": "unauthorized", "message": "no"}}');
     }
     if (forbiddenHere) return (403, '{"id": "forbidden", "error": {"code": "AuthorizationFailed"}}');
@@ -93,7 +97,7 @@ class FakeClouds extends http.BaseClient {
       'api.digitalocean.com' => _numbered(
         request,
         'droplets',
-        droplets,
+        isOtherAccount ? dropletsOfOtherAccount : droplets,
         (page, more) => {
           'meta': {'total': droplets.length},
           'links': {

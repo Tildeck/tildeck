@@ -252,16 +252,14 @@ mixin MemoryFiles on FileStore {
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
     _check(target);
     await draftsWaitFor?.future;
-    return Draft(join(parent(target), draftName()), target);
+    return Draft(join(parent(target), draftName()), target, replaces: replaces);
   }
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     _check(draft.target);
-    if (entries.containsKey(draft.target)) {
-      if (!replace) throw const FileProblemException(FileProblem.exists);
-      await removeFile(draft.target);
-    }
+    draft.mustNotCost(entries[draft.target]);
+    if (entries.containsKey(draft.target)) await removeFile(draft.target);
     await rename(draft.path, draft.target);
     return draft.target;
   }

@@ -280,9 +280,10 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       _problems = const [];
       _startedReading = true;
     });
+    final read = draft;
     final CloudListing listing;
     try {
-      listing = await _refresher.list(draft);
+      listing = await _refresher.list(read);
     } on CloudCancelled {
       return;
     } finally {
@@ -294,7 +295,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       return;
     }
     if (!await saveDraft()) return;
-    await _refresher.apply(entryId, listing);
+    await _refresher.apply(read, listing);
     await saveAndClose();
   }
 

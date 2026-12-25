@@ -300,8 +300,7 @@ class DocumentStore extends FileStore {
     if (replaces != null) {
       final now = await _now(target);
       if (now != null) {
-        if (!now.isStill(replaces)) throw const FileProblemException(FileProblem.exists);
-        return Draft(target, target, inPlace: true);
+        return Draft(target, target, inPlace: true, replaces: replaces)..mustNotCost(now);
       }
     }
     await _create(target, isFolder: false);
@@ -311,15 +310,15 @@ class DocumentStore extends FileStore {
   static String _beside(String target) => joinRemote(parentOf(target), draftName().substring(1));
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     if (draft.path == draft.target) return draft.target;
-    final mayHaveMoved = replace || _uris.containsKey(draft.target);
+    final mayHaveMoved = draft.replaces != null || _uris.containsKey(draft.target);
     final existing = mayHaveMoved ? await _now(draft.target) : await info(draft.target);
     if (existing == null) {
       await rename(draft.path, draft.target);
       return draft.target;
     }
-    if (!replace || !existing.isStill(draft.replaces)) throw const FileProblemException(FileProblem.exists);
+    draft.mustNotCost(existing);
     final old = _beside(draft.target);
     await rename(draft.target, old);
     try {
@@ -373,8 +372,8 @@ class PhoneDownloads extends DocumentStore {
   }
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
-    final path = await super.commit(draft, length, replace: replace);
+  Future<String> commit(Draft draft, int length) async {
+    final path = await super.commit(draft, length);
     final uri = _uris[path]!;
     final name = await DocumentStore.nameOf(uri);
     if (name == null || path.endsWith('/$name')) return path;

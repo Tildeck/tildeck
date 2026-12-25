@@ -127,14 +127,14 @@ class _SlowStore extends LocalStore {
 
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
-    final draft = await super.draft(target);
+    final draft = await super.draft(target, replaces: replaces);
     await File(draft.path).writeAsString('half');
     return draft;
   }
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     await _gate;
-    return super.commit(draft, length, replace: replace);
+    return super.commit(draft, length);
   }
 }

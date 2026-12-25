@@ -249,7 +249,7 @@ class FileBrowser extends FolderBrowser {
     var length = 0;
     try {
       await store.write(draft, contents(), offset: 0, onProgress: (written) => length = written, stop: StopSignal());
-      await store.commit(draft, length, replace: true);
+      await store.commit(draft, length);
     } catch (_) {
       if (store.connected) await store.discard(draft).catchError((Object _) {});
       rethrow;

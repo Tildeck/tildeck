@@ -126,25 +126,38 @@ class CloudRefresher extends ChangeNotifier {
   Future<CloudResult?> _refresh(String linkId, {bool bringBackDeleted = false, Future<bool> Function()? after}) async {
     if (isRunning(linkId)) return null;
     try {
-      final listing = await _whileRunning(linkId, (client) async {
+      final read = await _whileRunning(linkId, (client) async {
         if (after != null) await client.untilCancelled(after());
-        final link = vault.entry<CloudLinkEntry>(linkId);
-        return link == null ? null : await _list(client, link);
+        return _listLatest(client, linkId);
       });
-      return listing == null ? null : await apply(linkId, listing, bringBackDeleted: bringBackDeleted);
+      return read == null ? null : await apply(read.link, read.listing, bringBackDeleted: bringBackDeleted);
     } on CloudCancelled {
       return null;
     }
   }
 
-  Future<CloudResult?> apply(String linkId, CloudListing listing, {bool bringBackDeleted = false}) async {
+  Future<({CloudLinkEntry link, CloudListing listing})?> _listLatest(CloudClient client, String linkId) async {
+    while (true) {
+      final link = vault.entry<CloudLinkEntry>(linkId);
+      if (link == null) return null;
+      final listing = await _list(client, link);
+      if (_latestReadingLike(link) != null) return (link: link, listing: listing);
+    }
+  }
+
+  CloudLinkEntry? _latestReadingLike(CloudLinkEntry read) => switch (vault.entry<CloudLinkEntry>(read.id)) {
+    final latest? when latest.readsTheSameAs(read) => latest,
+    _ => null,
+  };
+
+  Future<CloudResult?> apply(CloudLinkEntry read, CloudListing listing, {bool bringBackDeleted = false}) async {
     if (vault.status != VaultStatus.unlocked) return null;
-    final link = vault.entry<CloudLinkEntry>(linkId);
+    final link = _latestReadingLike(read);
     if (link == null) return null;
     final merge = mergeMachines(vault, link, listing, bringBackDeleted: bringBackDeleted, now: _now());
     if (merge == null) return null;
-    final id = vault.lastCloudRefresh(linkId)?.id ?? hostIdFor(link.hostIdSeed, 'last refresh');
-    final refresh = CloudRefreshEntry(id: id, linkId: linkId, at: _now(), result: merge.result);
+    final id = vault.lastCloudRefresh(link.id)?.id ?? hostIdFor(link.hostIdSeed, 'last refresh');
+    final refresh = CloudRefreshEntry(id: id, linkId: link.id, at: _now(), result: merge.result);
     await vault.putAll([refresh], refreshed: merge.hosts);
     return merge.result;
   }
