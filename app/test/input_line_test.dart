@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/terminal/key_bar_layout.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/vault/models.dart';
 
@@ -17,9 +18,14 @@ void main() {
 
   Future<void> settle(WidgetTester tester) => tester.pump(const Duration(milliseconds: 200));
 
-  Future<FakeShell> open(WidgetTester tester, {TerminalOptions options = _on, bool phone = false}) async {
+  Future<FakeShell> open(
+    WidgetTester tester, {
+    TerminalOptions options = _on,
+    bool phone = false,
+    List<String> Function()? savedCommands,
+  }) async {
     final shell = FakeShell();
-    await showPanel(tester, shell, options: options, phone: phone);
+    await showPanel(tester, shell, options: options, phone: phone, savedCommands: savedCommands);
     await settle(tester);
     await tester.pump();
     shell.forget();
@@ -159,5 +165,75 @@ void main() {
     await tester.enterText(field, 'lsz');
     await tester.pump();
     expect((held(tester), shell.sent), ('ls', '\x1a'));
+  });
+
+  testWidgets('the same command comes back once, and then the text that was there', (tester) async {
+    final shell = await open(tester, savedCommands: () => ['pwd', 'ls', 'df']);
+    shell.session.commands.addAll(['ls', 'pwd']);
+    await tester.enterText(field, 'half a com');
+    final seen = <String>[];
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      seen.add(held(tester));
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+    expect(seen, ['pwd', 'ls', 'df']);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+    expect(held(tester), 'half a com');
+  });
+
+  testWidgets('is back after Ctrl+L and Ctrl+C, also with the keys of fish', (tester) async {
+    final shell = await open(tester);
+    shell.echoes = false;
+    for (final asked in ['', '\x1b[>5u']) {
+      shell.print(asked);
+      await tester.pump();
+      for (final (key, screen) in [(LogicalKeyboardKey.keyL, '\x1b[H\x1b[2J'), (LogicalKeyboardKey.keyC, '^C\r\n')]) {
+        await tester.enterText(field, 'half');
+        await press(tester, key, ctrl: true);
+        final keeps = key == LogicalKeyboardKey.keyL;
+        expect(held(tester), keeps ? 'half' : '', reason: '$key after $asked');
+        shell.print('$screen${shell.prompt}');
+        await settle(tester);
+        await tester.pump();
+        expect(field, findsOneWidget, reason: '$key after $asked');
+      }
+    }
+  });
+
+  testWidgets('text that the app types comes after the text in the line', (tester) async {
+    final shell = await open(tester);
+    await tester.enterText(field, 'cat ');
+    shell.session.pasteHere('/tmp/a.png');
+    await settle(tester);
+    expect(shell.sent, 'cat /tmp/a.png');
+    expect(field, findsNothing);
+    await press(tester, LogicalKeyboardKey.enter);
+    await settle(tester);
+    shell.forget();
+
+    final secret = testSecret();
+    await tester.enterText(field, 'mysql -p');
+    shell.session.typePassword(secret);
+    expect(shell.sent == 'mysql -p$secret', isTrue);
+  });
+
+  testWidgets('the Ctrl keys of the phone act on the line as those of a keyboard', (tester) async {
+    final shell = await open(
+      tester,
+      phone: true,
+      options: TerminalOptions(inputLine: true, volumeUp: BarKey.parse('ctrl+d'), volumeDown: BarKey.parse('ctrl+c')),
+    );
+    await tester.tap(field);
+    await tester.pump();
+    await tester.enterText(field, 'ls');
+    await press(tester, LogicalKeyboardKey.audioVolumeUp);
+    expect((held(tester), shell.sent), ('ls', ''), reason: 'it would close the shell');
+    await press(tester, LogicalKeyboardKey.audioVolumeDown);
+    expect(shell.sent, '\x03');
+    expect(field.evaluate().isEmpty || held(tester).isEmpty, isTrue);
   });
 }

@@ -465,6 +465,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(byKey('volumeUpKey'));
     await tester.pumpAndSettle();
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(scrollback: 5000)));
     await tester.tap(byKey('keypad-control'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('pad-ctrl+b'));
@@ -518,6 +519,7 @@ void main() {
       (vault.preferences.volumeUpKey, vault.preferences.volumeDownKey, vault.preferences.shakeKey),
       ('ctrl+b', '', 'text:uptime'),
     );
+    expect(vault.preferences.scrollback, 5000, reason: 'another device saved it while the keys were shown');
     final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
     expect(vault.preferences.gestureDoubleTapTab, isFalse);
     expect(layout.groups.first.id, 'symbols');

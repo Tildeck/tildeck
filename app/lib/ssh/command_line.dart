@@ -4,6 +4,17 @@ import '../terminal/terminal_text.dart';
 import 'autocomplete.dart';
 import 'password_prompt.dart';
 
+final _enhancedKey = RegExp(r'\x1b\[(\d{1,5})(?:;(\d+)(?::\d)?)?u');
+
+String withUsualKeys(String input) => input.replaceAllMapped(_enhancedKey, (key) {
+  const numpadEnter = 57414, noModifier = '1', ctrl = '5';
+  return switch ((int.parse(key[1]!), key[2] ?? noModifier)) {
+    (numpadEnter, noModifier) => '\r',
+    (final letter && >= 97 && <= 122, ctrl) => String.fromCharCode(letter & 0x1f),
+    _ => key[0]!,
+  };
+});
+
 class CommandLine {
   CommandLine(this.terminal, this.typed, {bool Function()? fullScreen})
     : _fullScreen = fullScreen ?? (() => terminal.isUsingAltBuffer);

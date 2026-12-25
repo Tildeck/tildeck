@@ -35,6 +35,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private var background: MethodChannel? = null
     private var network: NetworkChannel? = null
+    private var shake: ShakeChannel? = null
     private var documents: DocumentsChannel? = null
     private var startedNow = false
 
@@ -76,7 +77,7 @@ class MainActivity : FlutterFragmentActivity() {
         BiometricChannel(this, messenger)
         documents = DocumentsChannel(this, messenger).also { if (startedNow) takeShared(it, intent) }
         network = NetworkChannel(this, messenger)
-        ShakeChannel(this, messenger)
+        shake = ShakeChannel(this, messenger)
         background = MethodChannel(messenger, "tildeck/background").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -142,6 +143,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         ConnectionService.hide(this)
         network?.close()
+        shake?.close()
         super.onDestroy()
     }
 

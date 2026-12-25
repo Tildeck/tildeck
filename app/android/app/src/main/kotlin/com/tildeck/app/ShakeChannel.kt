@@ -25,7 +25,9 @@ class ShakeChannel(context: Context, messenger: BinaryMessenger) : EventChannel.
         sensors.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
     }
 
-    override fun onCancel(arguments: Any?) {
+    override fun onCancel(arguments: Any?) = close()
+
+    fun close() {
         sensors.unregisterListener(this)
         listener = null
         jolts.clear()

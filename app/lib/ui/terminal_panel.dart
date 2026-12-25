@@ -151,7 +151,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     _terminalFocus.addListener(_focusMoved);
     _input.focus.addListener(_followShakes);
     _input.on = widget.options.inputLine;
-    session.panel = (focus: _focus, run: (command) => _actionOf(command)?.call());
+    session.panel = (focus: _focus, run: (command) => _actionOf(command)?.call(), takeLine: _input.take);
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -458,6 +458,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     } else if (key.text case final text? when _input.hasFocus && !ctrl && !alt) {
       _input.insert(text);
     } else if (key.text case final text?) {
+      if (ctrl && !alt && _input.ctrlWith(text)) return;
       final typed = ctrl ? controlCharacter(text) ?? text : text;
       session.terminal.textInput(alt ? '\x1b$typed' : typed);
       _toEnd();

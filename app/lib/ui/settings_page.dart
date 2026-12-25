@@ -884,16 +884,16 @@ class _TerminalSettings extends StatelessWidget {
               t.volumeUpLabel,
               options.volumeUp,
               t.volumeKeyOff,
-              (String id) => prefs.copyWith(volumeUpKey: id),
+              (String id) => draft.prefs.copyWith(volumeUpKey: id),
             ),
             (
               'volumeDownKey',
               t.volumeDownLabel,
               options.volumeDown,
               t.volumeKeyOff,
-              (String id) => prefs.copyWith(volumeDownKey: id),
+              (String id) => draft.prefs.copyWith(volumeDownKey: id),
             ),
-            ('shakeKey', t.shakeLabel, options.shake, t.shakeOff, (String id) => prefs.copyWith(shakeKey: id)),
+            ('shakeKey', t.shakeLabel, options.shake, t.shakeOff, (String id) => draft.prefs.copyWith(shakeKey: id)),
           ]) ...[
             KeyChoiceField(
               key: ValueKey(name),

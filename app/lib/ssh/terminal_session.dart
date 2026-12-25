@@ -232,7 +232,7 @@ class TerminalSession extends ChangeNotifier {
 
   String? runOnce;
 
-  ({void Function() focus, void Function(AppCommand command) run})? panel;
+  ({void Function() focus, void Function(AppCommand command) run, String Function() takeLine})? panel;
 
   void _ran(String command) {
     if (_showsPassword(command)) return;
@@ -390,8 +390,7 @@ class TerminalSession extends ChangeNotifier {
         final input = _keyboard.typing ? modifiers.applyTo(data) : data;
         if (_keyboard.receiving) {
           userActivity.ping();
-          _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
-          commandLine.feed(input);
+          _followTyped(input);
           _startup?.typed();
           if (autocomplete || atPasswordPrompt || _atLoginPrompt) notifyListeners();
         }
@@ -723,8 +722,12 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void pasteHere(String text) {
-    if (state == SessionState.connected) _keyboard.pasteHere(text);
+    if (state != SessionState.connected) return;
+    _enterHere(_heldLine());
+    _keyboard.pasteHere(text);
   }
+
+  String _heldLine() => panel?.takeLine() ?? '';
 
   bool get takesPaste =>
       state == SessionState.connected && !atPasswordPrompt && (!_inFullScreen() || terminal.bracketedPasteMode);
@@ -737,9 +740,14 @@ class TerminalSession extends ChangeNotifier {
     final link = _link;
     if (state != SessionState.connected || link == null) return;
     userActivity.ping();
-    commandLine.feed(data);
-    _recorder.typed(data, atPasswordPrompt: atPasswordPrompt);
+    _followTyped(data);
     link.write(_keyboardBytes(data));
+  }
+
+  void _followTyped(String input) {
+    final keys = withUsualKeys(input);
+    _recorder.typed(keys, atPasswordPrompt: atPasswordPrompt);
+    commandLine.feed(keys);
   }
 
   void fillPassword([String? saved]) {
@@ -761,6 +769,7 @@ class TerminalSession extends ChangeNotifier {
 
   void typePassword(String password) {
     if (state != SessionState.connected) return;
+    _enterHere(_heldLine());
     if (!offersPasswords) _passwordsInCommands.add(password);
     _lineWithPassword = line.number;
     _typeSecretly(password);
@@ -789,7 +798,10 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void paste(String text) {
-    if (state == SessionState.connected) terminal.paste(text);
+    if (state != SessionState.connected) return;
+    final held = _heldLine();
+    if (held.isNotEmpty) complete(held);
+    terminal.paste(text);
   }
 
   /// The selected text, for copying.

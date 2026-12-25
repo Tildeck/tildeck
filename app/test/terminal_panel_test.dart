@@ -787,6 +787,19 @@ void main() {
       expect(shell.sent == '$root\r', isTrue, reason: 'once per prompt');
     });
 
+    testWidgets('are offered after the Enter of the number pad in a shell with enhanced keys', (tester) async {
+      final shell = FakeShell(password: own)..echoes = false;
+      await showPanel(tester, shell);
+      shell.print('\x1b[>5usudo id');
+      await tester.pump();
+      shell.session.terminal.textInput('sudo id');
+      await press(tester, LogicalKeyboardKey.numpadEnter);
+      expect(shell.sent, 'sudo id\x1b[57414u');
+      shell.print('\x1b[<u\r\n[sudo] password for ops: ');
+      await tester.pumpAndSettle();
+      expect(byKey('fillPassword'), findsOneWidget);
+    });
+
     testWidgets('are not offered where typing shows', (tester) async {
       final shell = FakeShell(password: own);
       await showPanel(tester, shell);

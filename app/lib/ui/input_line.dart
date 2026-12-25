@@ -31,6 +31,7 @@ class InputLineControl extends ChangeNotifier {
   bool _awaitsOutput = false;
   Timer? _settles;
   int _recalled = 0;
+  String _draft = '';
 
   bool get isShown => _on && session.state == SessionState.connected && !session.inFullScreen;
 
@@ -87,7 +88,14 @@ class InputLineControl extends ChangeNotifier {
 
   void _forgetText() {
     _recalled = 0;
+    _draft = '';
     if (text.text.isNotEmpty) text.clear();
+  }
+
+  String take() {
+    final held = text.text;
+    _forgetText();
+    return held;
   }
 
   void replace(String command) => text.value = TextEditingValue(
@@ -109,8 +117,7 @@ class InputLineControl extends ChangeNotifier {
 
   void send() {
     if (!isReady) return;
-    final command = text.text;
-    _forgetText();
+    final command = take();
     _awaitsOutput = true;
     if (command.trim().isEmpty) {
       session.terminal.keyInput(TerminalKey.enter);
@@ -120,14 +127,8 @@ class InputLineControl extends ChangeNotifier {
     _follow();
   }
 
-  void sendKey(TerminalKey key, {bool ctrl = false}) {
-    _forgetText();
-    session.terminal.keyInput(key, ctrl: ctrl);
-  }
-
   void handToShell(TerminalKey key, {bool ctrl = false}) {
-    final typed = text.text;
-    _forgetText();
+    final typed = take();
     if (typed.isNotEmpty) session.complete(typed);
     session.terminal.keyInput(key, ctrl: ctrl);
   }
@@ -163,12 +164,20 @@ class InputLineControl extends ChangeNotifier {
     return true;
   }
 
+  bool ctrlWith(String character) {
+    final typed = charToTerminalKey(latinKeyOf(character));
+    return typed != null && key(typed, ctrl: true);
+  }
+
   bool _controlKey(TerminalKey key) {
     switch (key) {
-      case TerminalKey.keyC || TerminalKey.keyL:
-        sendKey(key, ctrl: true);
+      case TerminalKey.keyC:
+        _forgetText();
+        session.terminal.keyInput(key, ctrl: true);
+      case TerminalKey.keyL:
+        session.terminal.keyInput(key, ctrl: true);
       case TerminalKey.keyD:
-        if (text.text.isEmpty) sendKey(key, ctrl: true);
+        if (text.text.isEmpty) session.terminal.keyInput(key, ctrl: true);
       case TerminalKey.keyR:
         handToShell(key, ctrl: true);
       case TerminalKey.keyU:
@@ -193,10 +202,11 @@ class InputLineControl extends ChangeNotifier {
   }
 
   void _recall(int by) {
-    final commands = earlierCommands().reversed.toList();
+    final commands = {...earlierCommands().reversed}.toList();
     final at = (_recalled + by).clamp(0, commands.length);
     if (at == _recalled) return;
-    replace(at == 0 ? '' : commands[at - 1]);
+    if (_recalled == 0) _draft = text.text;
+    replace(at == 0 ? _draft : commands[at - 1]);
     _recalled = at;
   }
 
@@ -323,8 +333,7 @@ class _HeldKeys extends TextInputFormatter {
     if (typed != 1 || end < 1) return newValue;
     final character = newValue.text.substring(end - 1, end);
     scheduleMicrotask(() {
-      final key = modifiers.ctrl == Latch.off ? null : charToTerminalKey(latinKeyOf(character));
-      if (key != null && control.key(key, ctrl: true)) {
+      if (modifiers.ctrl != Latch.off && control.ctrlWith(character)) {
         modifiers.take();
       } else {
         control.session.terminal.textInput(character);
