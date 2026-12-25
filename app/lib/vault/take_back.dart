@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show FileSystemException;
 
+import '../terminal/keyword_highlighter.dart';
 import 'models.dart';
 import 'vault.dart';
 
@@ -25,18 +26,18 @@ Map<String, Object?> editsOnto(
 }) => {
   for (final MapEntry(:key, :value) in after.entries)
     if (!sameData(value, before[key]))
-      key: _editedInParts.contains(key) ? _partsOnto(latest[key], before[key], value) : value,
+      key: _editedInParts.contains(key)
+          ? _partsOnto(latest[key] ?? _usualWords[key], before[key] ?? _usualWords[key], value)
+          : value,
 };
 
-const _editedInParts = {
-  'env',
-  'telnet',
-  'tags',
-  'targets',
-  'highlight_errors',
-  'highlight_warnings',
-  'highlight_success',
+const _usualWords = {
+  'highlight_errors': KeywordRules.defaultErrors,
+  'highlight_warnings': KeywordRules.defaultWarnings,
+  'highlight_success': KeywordRules.defaultSuccess,
 };
+
+final _editedInParts = {'env', 'telnet', 'tags', 'targets', ..._usualWords.keys};
 
 Object? _partsOnto(Object? latest, Object? before, Object? after) => switch ((latest, before, after)) {
   _ when sameData(latest, before) => after,

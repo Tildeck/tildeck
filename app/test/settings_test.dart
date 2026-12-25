@@ -14,6 +14,7 @@ import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/terminal/key_bar_layout.dart';
+import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
@@ -326,6 +327,17 @@ void main() {
       },
     );
   }
+
+  test('words added to the same colour on two devices are both kept, also when neither had words of its own', () async {
+    final vault = await newVault([]);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    addTearDown(draft.dispose);
+    const usual = KeywordRules.defaultErrors;
+    draft.setPrefs(draft.prefs.copyWith(highlightErrors: [...usual.skip(1), 'broken']));
+    await vault.put(vault.preferences.copyWith(highlightErrors: [...usual, 'lost']));
+    await draft.save();
+    expect(vault.preferences.highlightErrors, [...usual.skip(1), 'lost', 'broken']);
+  });
 
   testWidgets('the editor in the terminal is a text that is saved or put back with the page', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
