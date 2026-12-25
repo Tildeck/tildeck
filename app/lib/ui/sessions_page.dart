@@ -988,10 +988,14 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<Uint8List> _useSecurityKey(SecurityKeyPair key, SignRequest request) => _questions.run(() async {
     var closed = false;
     final closing = request.closed.then((_) => closed = true);
-    await Future.any([widget.vault.whenUnlocked(), closing]);
     final keys = mounted ? SecurityKeysScope.of(context) : null;
-    final answer = keys == null || closed || !mounted ? null : await askSecurityKeyToSign(context, keys, key, request);
-    if (answer == null || closed) throw const SignerException(ConnectProblem.keyNotConfirmed);
+    final answer = await keys?.prompts.run(() async {
+      await Future.any([widget.vault.whenUnlocked(), closing]);
+      return closed || !mounted ? null : askSecurityKeyToSign(context, keys, key, request);
+    });
+    if (answer == null || closed || !widget.vault.isUnlocked) {
+      throw const SignerException(ConnectProblem.keyNotConfirmed);
+    }
     return key.signature(authenticatorData: answer.authenticatorData, signature: answer.signature);
   });
 
