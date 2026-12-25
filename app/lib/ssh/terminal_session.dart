@@ -55,6 +55,13 @@ class TerminalSession extends ChangeNotifier {
         other.pasteHere(text);
       }
     };
+    _keyboard.onReleased = (encodedFor) {
+      if (state != SessionState.connected) return;
+      for (final other in alsoTypedIn) {
+        final release = encodedFor(other.terminal);
+        if (release != null && other.state == SessionState.connected) other._link?.write(other._keyboardBytes(release));
+      }
+    };
   }
 
   ConnectionTarget target;
@@ -1024,6 +1031,8 @@ class _KeyboardTerminal extends Terminal {
 
   String? Function(Terminal terminal)? pressed;
 
+  void Function(String? Function(Terminal terminal) encodedFor)? onReleased;
+
   @override
   bool keyInput(
     TerminalKey key, {
@@ -1033,8 +1042,13 @@ class _KeyboardTerminal extends Terminal {
     TerminalKeyAction action = TerminalKeyAction.press,
   }) {
     bool send() => super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
-    if (action == TerminalKeyAction.release) return send();
-    pressed = (terminal) => terminal.keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    String? encodedFor(Terminal terminal) =>
+        terminal.keyOutput(key, shift: shift, alt: alt, ctrl: ctrl, action: action);
+    if (action == TerminalKeyAction.release) {
+      onReleased?.call(encodedFor);
+      return send();
+    }
+    pressed = encodedFor;
     try {
       return _typed(send);
     } finally {
