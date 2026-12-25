@@ -27,7 +27,7 @@ class StopSignal {
 }
 
 class Draft {
-  const Draft(this.path, this.target, {this.inPlace = false, this.permissions, this.replaces});
+  const Draft(this.path, this.target, {this.inPlace = false, this.permissions, this.replaces, this.hasRightsOf});
 
   final String path;
   final String target;
@@ -35,6 +35,7 @@ class Draft {
 
   final int? permissions;
   final RemoteEntry? replaces;
+  final RemoteEntry? hasRightsOf;
 
   Draft goingTo(String other, {RemoteEntry? replaces}) =>
       Draft(path, other, inPlace: inPlace, permissions: permissions, replaces: replaces);

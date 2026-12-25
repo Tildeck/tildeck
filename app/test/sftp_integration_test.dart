@@ -302,6 +302,28 @@ void main() {
       });
     }
 
+    for (final (what, before, meanwhile, changed) in [
+      ('a newer file', 'printf approved > big.bin', 'printf private > new && chmod 600 new && mv new big.bin', true),
+      ('a file that was not there', 'true', 'printf private > big.bin && chmod 600 big.bin', true),
+      ('the same file, made private', 'printf approved > big.bin', 'chmod 600 big.bin', false),
+    ]) {
+      test('$what that is replaced after a pause keeps its permissions', () async {
+        await run(before);
+        final browser = await browse();
+        final transfer = upload(browser, (File('${local.path}/big.bin')..writeAsBytesSync(Uint8List(40000000))).path);
+        if (browser.entries.isNotEmpty) (await question()).answer(ConflictAnswer.replace);
+        await until(() => center.transfers.firstOrNull != null && center.transfers.single.done > 1 << 20);
+        final going = center.transfers.single;
+        center.pause(going);
+        await until(() => going.state == TransferState.paused);
+        await run(meanwhile);
+        center.resume(going);
+        if (changed) (await question()).answer(ConflictAnswer.replace);
+        expect((await transfer).state, TransferState.done);
+        expect(await run('stat -c "%s %a" big.bin && ls -A | wc -l'), '40000000 600\n1');
+      });
+    }
+
     test('folders merge, and one answer serves the rest', () async {
       await run(
         'mkdir -p site/css && printf old > site/index.html && printf old > site/css/app.css && printf x > site/extra',
@@ -624,7 +646,8 @@ void main() {
         expect(await browser.saveText(file, 'mine\n'), isFalse);
         expect(browser.problem, FileProblem.changed);
         expect(await run('cat win.conf'), contains('theirs'));
-        expect(await browser.saveText(file, 'mine\n', overwrite: true), isTrue);
+        file.approveFound();
+        expect(await browser.saveText(file, 'mine\n'), isTrue);
         expect(await run('cat win.conf'), 'mine');
 
         expect(await browser.openText(entry('big.txt')), isNull);
@@ -884,6 +907,34 @@ void main() {
       await run('chmod 755 closed');
     });
 
+    test('a save that was cut off in place asks before it replaces what is there', () async {
+      await run('mkdir closed && printf 123456 > closed/app.conf && chmod 555 closed');
+      final browser = await browse('/closed');
+      final file = (await browser.openText(browser.entries.single))!;
+      Stream<Uint8List> cutOff() async* {
+        yield utf8.encode('half of what is saved');
+        throw const FileProblemException(FileProblem.noSpace);
+      }
+
+      await expectLater(browser.replaceContents(file, cutOff), throwsA(isA<FileProblemException>()));
+      expect((file.halfWritten, await run('cat closed/app.conf')), (true, 'half of what is saved'));
+
+      await run('printf "by someone else" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse);
+      expect(browser.problem, FileProblem.changed);
+      expect(await run('cat closed/app.conf'), 'by someone else');
+
+      file.approveFound();
+      await run('printf "by someone else again" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse, reason: 'only the version the user saw is approved');
+      expect(await run('cat closed/app.conf'), 'by someone else again');
+
+      file.approveFound();
+      expect(await browser.saveText(file, 'mine'), isTrue);
+      expect((file.halfWritten, await run('cat closed/app.conf')), (false, 'mine'));
+      await run('chmod 755 closed');
+    });
+
     test('an open file is still saved after the connection dropped', () async {
       await run('printf one > app.conf');
       final signedIn = <SSHClient>[];
@@ -920,7 +971,7 @@ void main() {
       await copy.check();
       expect(copy.state, CopyState.changedOnServer);
       expect(await run('cat notes.txt'), 'changed elsewhere');
-      await copy.upload(overwrite: true);
+      await copy.upload(approved: true);
       expect(await run('cat notes.txt'), 'three');
 
       await copy.file.writeAsString('four at last');

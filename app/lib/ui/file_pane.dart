@@ -800,7 +800,7 @@ class _OpenedCopy extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final locale = localeOf(context);
-    String opening() => switch (copy.version.size) {
+    String opening() => switch (copy.version.mayReplace?.size) {
       final size? =>
         '${t.copyOpening}  ·  ${t.sizeProgress(formatSize(copy.arrived, locale), formatSize(size, locale))}',
       null => t.copyOpening,
@@ -813,7 +813,10 @@ class _OpenedCopy extends StatelessWidget {
           CopyState.watching => (t.copyWatching, c.muted),
           CopyState.uploading => (t.copyUploading, c.muted),
           CopyState.uploaded => (t.copyUploaded(TimeOfDay.fromDateTime(copy.uploadedAt!).format(context)), c.success),
-          CopyState.changedOnServer => (t.copyChangedOnServer, c.danger),
+          CopyState.changedOnServer => (
+            copy.version.halfWritten ? t.changedAfterCutOff : t.copyChangedOnServer,
+            c.danger,
+          ),
           CopyState.failed => (
             [
               t.copyFailed(fileProblemText(t, copy.problem ?? FileProblem.failed)),
@@ -850,11 +853,15 @@ class _OpenedCopy extends StatelessWidget {
               if (copy.state == CopyState.changedOnServer)
                 TextButton(
                   key: ValueKey('copyReplace-${copy.name}'),
-                  onPressed: () => copy.upload(overwrite: true),
+                  onPressed: () => copy.upload(approved: true),
                   child: Text(t.replaceOnServer),
                 ),
               if (copy.state == CopyState.failed)
-                TextButton(key: ValueKey('copyRetry-${copy.name}'), onPressed: copy.upload, child: Text(t.tryAgain)),
+                TextButton(
+                  key: ValueKey('copyRetry-${copy.name}'),
+                  onPressed: () => copy.upload(approved: copy.problem == FileProblem.notFound),
+                  child: Text(t.tryAgain),
+                ),
               IconButton(
                 key: ValueKey('copyClose-${copy.name}'),
                 tooltip: copy.state == CopyState.opening ? t.cancel : t.stopFollowing,

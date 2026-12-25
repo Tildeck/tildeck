@@ -112,7 +112,7 @@ class FileEditorPageState extends State<FileEditorPage> {
     widget.browser.openedChanged();
   }
 
-  Future<void> _save({bool overwrite = false}) async {
+  Future<void> _save() async {
     if (_saving) return;
     final t = AppLocalizations.of(context);
     final lines = text.codeLines;
@@ -120,7 +120,7 @@ class FileEditorPageState extends State<FileEditorPage> {
       _saving = true;
       _problem = null;
     });
-    final ok = await widget.browser.saveText(widget.file, text.text, overwrite: overwrite);
+    final ok = await widget.browser.saveText(widget.file, text.text);
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
@@ -131,17 +131,16 @@ class FileEditorPageState extends State<FileEditorPage> {
     }
     switch (widget.browser.problem) {
       case FileProblem.changed:
-        if (await _ask(t.changedOnServerTitle, t.changedOnServerBody(widget.file.name), t.saveAnyway, 'saveAnyway')) {
-          await _save(overwrite: true);
-        }
+        final body = widget.file.halfWritten ? t.changedAfterCutOff : t.changedOnServerBody(widget.file.name);
+        if (await _ask(t.changedOnServerTitle, body, t.saveAnyway, 'saveAnyway')) await _saveApproved();
       case FileProblem.notFound:
         if (await _ask(t.goneFromServerTitle, t.goneFromServerBody(widget.file.name), t.saveAnyway, 'saveAnyway')) {
-          await _save(overwrite: true);
+          await _saveApproved();
         }
       case FileProblem.notEncodable:
         if (await _ask(t.saveUtf8Title, t.saveUtf8Body, t.saveUtf8, 'saveUtf8')) {
           widget.file.encoding = TextEncoding.utf8;
-          await _save(overwrite: overwrite);
+          await _save();
         }
       case final problem:
         setState(() {
@@ -149,6 +148,11 @@ class FileEditorPageState extends State<FileEditorPage> {
           _problem = [?browserProblemText(t, widget.browser), if (widget.file.halfWritten) t.fileHalfWritten].join(' ');
         });
     }
+  }
+
+  Future<void> _saveApproved() {
+    widget.file.approveFound();
+    return _save();
   }
 
   Future<bool> _ask(String title, String body, String action, String key) async {

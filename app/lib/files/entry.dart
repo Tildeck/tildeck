@@ -99,6 +99,9 @@ class RemoteEntry {
   bool isStill(RemoteEntry? before) =>
       before != null && address == before.address && size == before.size && modified == before.modified;
 
+  bool sharesRightsWith(RemoteEntry? other) =>
+      other != null && permissions == other.permissions && ownerId == other.ownerId && groupId == other.groupId;
+
   bool get isHidden => markedHidden || name.startsWith('.');
 
   String get extension => extensionOf(name);
