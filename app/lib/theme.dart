@@ -257,6 +257,8 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   TildeckColors lerp(TildeckColors? other, double t) => t < 0.5 || other == null ? this : other;
 }
 
+const everyCharacterApart = [FontFeature.disable('calt')];
+
 const _materialSegmentHeight = 40.0;
 
 @immutable

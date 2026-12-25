@@ -434,15 +434,22 @@ class _SaveBarState extends State<SaveBar> {
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
+    final draft = widget.draft;
+    void makeRoom() {
+      if (draft.dirty) messenger.hideCurrentSnackBar();
+    }
+
     setState(() {
       _busy = true;
       _notSaved = false;
     });
     try {
-      await widget.draft.save();
-      messenger.showSnackBar(
+      await draft.save();
+      final message = messenger.showSnackBar(
         SnackBar(content: Builder(builder: (context) => Text(AppLocalizations.of(context).settingsSaved))),
       );
+      draft.addListener(makeRoom);
+      message.closed.whenComplete(() => draft.removeListener(makeRoom)).ignore();
     } on FileSystemException {
       if (mounted) setState(() => _notSaved = true);
     } finally {
