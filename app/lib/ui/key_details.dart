@@ -191,7 +191,12 @@ class _Detail extends StatelessWidget {
                   textAlign: rtl ? TextAlign.right : TextAlign.left,
                   maxLines: lines,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, height: 1.4),
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 12,
+                    height: 1.4,
+                    fontFeatures: everyCharacterApart,
+                  ),
                 ),
               ],
             ),
