@@ -379,6 +379,26 @@ void main() {
     expect(vault.keys.single.fingerprint, readKey(next)!.fingerprint);
   });
 
+  testWidgets('a key that was made but could not be written says so, and is made again', (tester) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('addKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('generateKey'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('keyName'), 'Laptop');
+    dir.deleteSync(recursive: true);
+    final inTheWay = File(dir.path)..createSync();
+    await tester.tap(byKey('generate'));
+    await waitFor(tester, () => find.textContaining('Check that there is free space').evaluate().isNotEmpty);
+    expect(vault.keys, isEmpty);
+
+    inTheWay.deleteSync();
+    await tester.tap(byKey('generate'));
+    await waitFor(tester, () => byKey('generate').evaluate().isEmpty);
+    expect(vault.keys.single.name, 'Laptop');
+  });
+
   testWidgets('a certificate file that is not text says so', (tester) async {
     final vault = await openVault(tester);
     await protectedKey(tester, vault, save: true);
@@ -446,7 +466,7 @@ void main() {
       await tester.tap(byKey('importKey'));
       await tester.pumpAndSettle();
       await tester.tap(byKey('keyFromFile'));
-      await waitFor(tester, () => byKey('keyProblem').evaluate().isNotEmpty);
+      await waitFor(tester, () => byKey('dialogProblem').evaluate().isNotEmpty);
     }
 
     await open(PickOne('photo.jpg', [0xff, 0xd8, 0xff, 0xe0, 0]));
@@ -458,7 +478,7 @@ void main() {
 
     await tester.tap(byKey('keyFromClipboard'));
     await tester.pumpAndSettle();
-    expect(byKey('keyProblem'), findsNothing);
+    expect(byKey('dialogProblem'), findsNothing);
     await tester.tap(byKey('saveKey'));
     await waitFor(tester, () => vault.keys.isNotEmpty);
     expect(vault.keys.single.fingerprint, readKey(pem)!.fingerprint);
