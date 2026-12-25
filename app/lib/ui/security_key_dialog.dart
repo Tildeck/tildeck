@@ -9,6 +9,7 @@ import '../platform/security_keys.dart';
 import '../ssh/security_key_pair.dart';
 import '../ssh/signer.dart';
 import '../theme.dart';
+import '../vault/when_unlocked.dart';
 import 'asks_before_closing.dart' show closeRouteOf;
 import 'file_texts.dart' show ltr;
 import 'key_editor.dart' show dialogProblem;
@@ -31,7 +32,7 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
   SecurityKeys keys,
   SecurityKeyPair key,
   SignRequest request, {
-  required Future<void> ended,
+  required UnlockedSpan during,
 }) {
   final t = AppLocalizations.of(context);
   final server = ltr(request.server);
@@ -41,7 +42,7 @@ Future<SecurityKeyAnswer?> askSecurityKeyToSign(
     purpose: request.forwarded ? t.securityKeyForwarded(server) : t.securityKeyToSignIn(server),
     asksFirst: request.forwarded,
     needsPin: key.needsPin,
-    ended: ended,
+    during: during,
     use: (pin) => keys.sign(key, request.data, pin: pin),
   );
 }
@@ -84,7 +85,7 @@ Future<T?> _show<T>(
   required bool needsPin,
   required UseWithPin<T> use,
   bool asksFirst = false,
-  Future<void>? ended,
+  UnlockedSpan? during,
 }) async {
   SecurityKeyOperation<T>? latest;
   final answer = await showDialog<T>(
@@ -95,7 +96,7 @@ Future<T?> _show<T>(
       purpose: purpose,
       asksFirst: asksFirst,
       needsPin: needsPin,
-      ended: ended,
+      during: during,
       use: (pin) => latest = use(pin),
     ),
   );
@@ -109,7 +110,7 @@ class _SecurityKeyDialog<T> extends StatefulWidget {
     required this.purpose,
     required this.asksFirst,
     required this.needsPin,
-    required this.ended,
+    required this.during,
     required this.use,
   });
 
@@ -117,7 +118,7 @@ class _SecurityKeyDialog<T> extends StatefulWidget {
   final String purpose;
   final bool asksFirst;
   final bool needsPin;
-  final Future<void>? ended;
+  final UnlockedSpan? during;
   final UseWithPin<T> use;
 
   @override
@@ -141,8 +142,9 @@ class _SecurityKeyDialogState<T> extends State<_SecurityKeyDialog<T>> {
     super.initState();
     _lifecycle;
     _lookAtNfc();
-    widget.ended?.then((_) => _leave()).ignore();
-    if (!_asksPin && !widget.asksFirst) _start();
+    widget.during?.over.then((_) => _leave()).ignore();
+    final tooLate = widget.during?.isOver ?? false;
+    if (!_asksPin && !widget.asksFirst && !tooLate) _start();
   }
 
   @override

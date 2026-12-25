@@ -985,7 +985,7 @@ class _SessionsPageState extends State<SessionsPage> {
         final answer = await _questions.run(
           () async => keys?.prompts.run(
             () async =>
-                span.isOver || !mounted ? null : askSecurityKeyToSign(context, keys, key, request, ended: span.over),
+                span.isOver || !mounted ? null : askSecurityKeyToSign(context, keys, key, request, during: span),
           ),
         );
         if (answer == null || span.isOver) throw const SignerException(ConnectProblem.keyNotConfirmed);
