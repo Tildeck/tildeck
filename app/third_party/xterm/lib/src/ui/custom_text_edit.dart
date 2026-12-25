@@ -51,7 +51,10 @@ class CustomTextEdit extends StatefulWidget {
   CustomTextEditState createState() => CustomTextEditState();
 }
 
-class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
+typedef _HeldText = ({String keyboardText, String deliveredText, String text});
+
+class CustomTextEditState extends State<CustomTextEdit>
+    with TextInputClient, DeltaTextInputClient {
   TextInputConnection? _connection;
 
   @override
@@ -106,14 +109,15 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   }
 
   void closeKeyboard() {
-    if (hasInputConnection) {
-      _connection?.close();
-    }
+    endComposing();
+    _closeInputConnectionIfNeeded();
   }
 
   void setEditingState(TextEditingValue value) {
     _currentEditingState = value;
-    _connection?.setEditingState(value);
+    if (hasInputConnection) {
+      _connection!.setEditingState(value);
+    }
   }
 
   void setEditableRect(Rect rect, Rect caretRect) {
@@ -134,7 +138,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   }
 
   KeyEventResult _onKeyEvent(FocusNode focusNode, KeyEvent event) {
-    if (_heldText != null) return KeyEventResult.skipRemainingHandlers;
+    if (_held != null) return KeyEventResult.skipRemainingHandlers;
 
     final result = widget.onKeyEvent(focusNode, event);
     if (event is KeyDownEvent && result == KeyEventResult.handled) {
@@ -147,6 +151,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
     if (widget.focusNode.hasFocus && widget.focusNode.consumeKeyboardToken()) {
       _openInputConnection();
     } else if (!widget.focusNode.hasFocus) {
+      endComposing();
       _closeInputConnectionIfNeeded();
     }
   }
@@ -169,6 +174,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
         autocorrect: false,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
+        enableDeltaModel: _isAndroid,
       );
 
       _connection = TextInput.attach(this, config);
@@ -182,10 +188,10 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   }
 
   void _closeInputConnectionIfNeeded() {
-    if (_connection != null && _connection!.attached) {
+    if (hasInputConnection) {
       _connection!.close();
-      _connection = null;
     }
+    _connection = null;
   }
 
   TextEditingValue get _initEditingState => widget.deleteDetection
@@ -200,25 +206,31 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
 
   late var _currentEditingState = _initEditingState.copyWith();
 
-  late var _deliveredText = _initEditingState.text;
+  _HeldText? _held;
 
-  String? _heldText;
+  bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
   static final _spelledCharacters = RegExp(
     '[\u1100-\u11ff\u3040-\u318f\u31a0-\u31bf\uac00-\ud7ff\uff66-\uff9f]',
   );
 
   bool _waitsForChoice(String composingText) =>
-      defaultTargetPlatform != TargetPlatform.android ||
-      _spelledCharacters.hasMatch(composingText);
+      !_isAndroid || _spelledCharacters.hasMatch(composingText);
 
   void endComposing() {
     if (_currentEditingState.text == _initEditingState.text) return;
-    if (_heldText != null) {
-      _heldText = null;
-      widget.onComposing(null);
-    }
+    _releaseHeldText();
     _startOver();
+  }
+
+  void _releaseHeldText() {
+    final held = _held;
+    if (held == null) return;
+    _held = null;
+    widget.onComposing(null);
+    if (_isAndroid) {
+      widget.onInsert(held.text);
+    }
   }
 
   bool get _isAtStart =>
@@ -228,14 +240,12 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
           _initEditingState.selection.baseOffset;
 
   void _startOver() {
-    _heldText = null;
-    _currentEditingState = _initEditingState;
-    _deliveredText = _initEditingState.text;
-    _connection?.setEditingState(_initEditingState);
+    _held = null;
+    setEditingState(_initEditingState);
   }
 
-  void _deliver(String text) {
-    final before = _deliveredText.runes.toList();
+  void _deliver(String deliveredText, String text) {
+    final before = deliveredText.runes.toList();
     final now = text.runes.toList();
     var same = 0;
     while (same < before.length &&
@@ -243,7 +253,6 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
         before[same] == now[same]) {
       same++;
     }
-    _deliveredText = text;
     for (var i = same; i < before.length; i++) {
       widget.onDelete();
     }
@@ -264,22 +273,42 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
 
   @override
   void updateEditingValue(TextEditingValue value) {
+    _update(_currentEditingState.text, value);
+  }
+
+  @override
+  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
+    if (deltas.isEmpty) {
+      return updateEditingValue(
+        _currentEditingState.copyWith(composing: TextRange.empty),
+      );
+    }
+    _update(deltas.first.oldText, deltas.last.apply(TextEditingValue.empty));
+  }
+
+  void _update(String oldText, TextEditingValue value) {
+    if (_held != null && _held!.keyboardText != oldText) {
+      _releaseHeldText();
+    }
+    final deliveredText = _held?.deliveredText ?? oldText;
+
     _currentEditingState = value;
 
     final text = value.text;
     final composing = value.composing;
     final composingText =
         composing.isCollapsed ? null : composing.textInside(text);
-    _heldText = composingText != null && _waitsForChoice(composingText)
-        ? composingText
+    final held = composingText != null && _waitsForChoice(composingText)
+        ? (
+            keyboardText: text,
+            deliveredText: composing.textBefore(text) + composing.textAfter(text),
+            text: composingText,
+          )
         : null;
-    widget.onComposing(_heldText);
+    _held = held;
+    widget.onComposing(held?.text);
 
-    _deliver(
-      _heldText == null
-          ? text
-          : composing.textBefore(text) + composing.textAfter(text),
-    );
+    _deliver(deliveredText, held?.deliveredText ?? text);
 
     if (_currentEditingState.composing.isCollapsed && !_isAtStart) {
       _startOver();

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
@@ -476,7 +476,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     if (_terminal.buffer.absoluteCursorY >= effectFirstLine &&
         _terminal.buffer.absoluteCursorY <= effectLastLine) {
       final cursor = _isComposingText
-          ? _paintComposingText(canvas, offset + cursorOffset)
+          ? _paintComposingText(canvas, offset)
           : offset + cursorOffset;
 
       if (_shouldShowCursor && !_isBlinkedOff) {
@@ -507,10 +507,11 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   }
 
   /// Paints the text that is currently being composed in IME to [canvas] at
-  /// [offset]. [offset] is usually the cursor position. Returns where the
-  /// text ends.
+  /// the cursor, or higher when its last line would not be visible there.
+  /// Returns where the text ends.
   Offset _paintComposingText(Canvas canvas, Offset offset) {
     final composingText = _composingText!;
+    final cursor = offset + cursorOffset;
 
     final style = _painter.textStyle.toTextStyle(
       color: _painter.resolveForegroundColor(_terminal.cursor.foreground),
@@ -520,7 +521,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
     final builder = ParagraphBuilder(style.getParagraphStyle());
     builder.addPlaceholder(
-      offset.dx,
+      cursor.dx,
       _painter.cellSize.height,
       PlaceholderAlignment.middle,
     );
@@ -532,10 +533,16 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     final paragraph = builder.build();
     paragraph.layout(ParagraphConstraints(width: size.width));
 
-    canvas.drawParagraph(paragraph, Offset(0, offset.dy));
-
     final end = paragraph.getBoxesForRange(1, 1 + composingText.length).last;
-    return Offset(end.right, offset.dy + end.top);
+    final height = max(end.bottom, end.top + _painter.cellSize.height);
+    final visibleBottom = offset.dy + size.height - _padding.bottom;
+    final top = paragraph.numberOfLines > 1
+        ? min(cursor.dy, visibleBottom - height)
+        : cursor.dy;
+
+    canvas.drawParagraph(paragraph, Offset(0, top));
+
+    return Offset(end.right, top + end.top);
   }
 
   void _paintSelection(

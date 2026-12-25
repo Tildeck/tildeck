@@ -54,11 +54,9 @@ class StickyModifiers extends ChangeNotifier {
 
   ({bool ctrl, bool alt}) take() {
     final held = (ctrl: _ctrl != Latch.off, alt: _alt != Latch.off);
-    if (_ctrl == Latch.once || _alt == Latch.once) {
-      if (_ctrl == Latch.once) _ctrl = Latch.off;
-      if (_alt == Latch.once) _alt = Latch.off;
-      notifyListeners();
-    }
+    if (_ctrl == Latch.once) _ctrl = Latch.off;
+    if (_alt == Latch.once) _alt = Latch.off;
+    if (held.ctrl || held.alt) notifyListeners();
     return held;
   }
 

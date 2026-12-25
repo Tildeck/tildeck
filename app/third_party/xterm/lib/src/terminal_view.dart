@@ -107,7 +107,6 @@ class TerminalView extends StatefulWidget {
   final MouseCursor mouseCursor;
 
   /// The type of information for which to optimize the text input control.
-  /// [TextInputType.emailAddress] by default.
   final TextInputType keyboardType;
 
   /// The appearance of the keyboard. [Brightness.dark] by default.
@@ -289,7 +288,9 @@ class TerminalViewState extends State<TerminalView> {
         onComposing: _onComposing,
         onAction: (action) {
           _scrollToBottom();
-          if (action == TextInputAction.done) {
+          if (action == TextInputAction.done ||
+              action == TextInputAction.newline &&
+                  defaultTargetPlatform == TargetPlatform.android) {
             widget.terminal.keyInput(TerminalKey.enter);
           }
         },
@@ -410,7 +411,7 @@ class TerminalViewState extends State<TerminalView> {
 
   void _onInsert(String inserted) {
     if (inserted.isEmpty) return;
-    final text = inserted.replaceAll('\n', '\r');
+    final text = inserted.replaceAll(RegExp('\r?\n'), '\r');
     final key = charToTerminalKey(text.trim());
 
     // On mobile platforms there is no guarantee that virtual keyboard will
