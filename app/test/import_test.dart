@@ -499,6 +499,27 @@ void main() {
     expect((vault.entry<KeyEntry>(web.keyId)!.name, web.agentForwarding), ('id_ecdsa', true));
   });
 
+  test('an imported host that refuses agent forwarding does not get it from a group that has it', () async {
+    final vault = await newVault([const GroupEntry(id: 'g', name: 'Work', agentForwarding: true)]);
+    ImportedHost inWork(String alias, {bool? agentForwarding, List<String> jumps = const []}) =>
+        ImportedHost(alias: alias, group: 'Work', agentForwarding: agentForwarding, jumps: jumps);
+    await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          inWork('refuses', agentForwarding: false, jumps: ['gate']),
+          inWork('silent'),
+          inWork('gate', agentForwarding: false),
+        ],
+      ),
+      only: const {'refuses', 'silent'},
+    );
+    expect(
+      {for (final host in vault.hosts) host.name: SessionSettings.of(vault, host).agentForwarding},
+      {'refuses': false, 'silent': true, 'gate': false},
+    );
+  });
+
   test('a protected key is asked about once, and is kept with or without its passphrase', () async {
     final vault = await newVault([]);
     final passphrase = testSecret();

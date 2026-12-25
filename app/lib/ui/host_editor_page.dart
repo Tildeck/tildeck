@@ -178,7 +178,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     if (prefilled != null) fillFrom(prefilled);
     if (unfinished != null) {
       if (prefilled?.port == _notAPort) _port.text = unfinished.port;
-      if (sameData(prefilled?.env, unreadableEnv)) _env.text = unfinished.env;
+      if (prefilled?.env.containsKey(unreadableEnv.keys.single) ?? false) _env.text = unfinished.env;
       _unfinishedHosts[vault] = null;
     }
     for (final text in _texts) {

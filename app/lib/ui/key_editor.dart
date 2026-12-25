@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/new_key.dart';
+import '../vault/take_back.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'asks_before_closing.dart';
@@ -23,6 +24,10 @@ import 'form_section.dart';
 export '../vault/new_key.dart' show newKeyEntry;
 
 typedef KeyFile = ({String name, String? text});
+
+class KeyChangedElsewhere implements Exception {
+  const KeyChangedElsewhere();
+}
 
 const _largestKeyFile = 256 * 1024;
 
@@ -41,7 +46,7 @@ Future<KeyEntry> addKey(
   required FutureOr<String> pem,
   String passphrase = '',
   bool savePassphrase = true,
-  String? replacing,
+  KeyEntry? replacing,
 }) async {
   final passphrases = KeyPassphrases.of(vault);
   final entry = await newKeyEntry(
@@ -50,14 +55,13 @@ Future<KeyEntry> addKey(
     pem: await pem,
     passphrase: passphrase,
     savePassphrase: savePassphrase,
-    id: replacing,
+    id: replacing?.id,
   );
-  final before = vault.entry<KeyEntry>(entry.id);
-  try {
-    await vault.put(entry);
-  } on FileSystemException {
-    if (before != null) vault.put(before).ignore();
-    rethrow;
+  if (replacing == null) {
+    await changeForNow(vault, entries: [entry]);
+  } else {
+    final change = entry.dataJson()..removeWhere((field, value) => field == 'name' && value == replacing.name);
+    if (!await changeUnlessReplaced(vault, replacing, change)) throw const KeyChangedElsewhere();
   }
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
     passphrases.remember(entry.privateKey, passphrase);
@@ -88,6 +92,12 @@ Future<String?> showKeyEditor(
   builder: (_) => _ImportKey(vault: vault, files: files, file: file, replacing: replacing),
 );
 
+Widget dialogProblem(BuildContext context, String problem) => Padding(
+  key: const ValueKey('dialogProblem'),
+  padding: const EdgeInsets.only(top: 10),
+  child: Text(problem, style: TextStyle(color: context.colors.danger)),
+);
+
 Future<String?> showKeyGenerator(BuildContext context, Vault vault) => showDialog<String>(
   context: context,
   builder: (_) => _GenerateKey(vault: vault),
@@ -111,6 +121,7 @@ class _GenerateKeyState extends State<_GenerateKey> {
   var _kind = KeyKind.ed25519;
   var _save = true;
   var _working = false;
+  var _notSaved = false;
 
   @override
   void dispose() {
@@ -122,17 +133,26 @@ class _GenerateKeyState extends State<_GenerateKey> {
 
   Future<void> _generate() async {
     if (!_form.currentState!.validate()) return;
-    setState(() => _working = true);
+    setState(() {
+      _working = true;
+      _notSaved = false;
+    });
     final name = _name.text.trim();
     final passphrase = _passphrase.text;
-    final entry = await addKey(
-      widget.vault,
-      name: name,
-      pem: generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase),
-      passphrase: passphrase,
-      savePassphrase: _save,
-    );
-    if (mounted) Navigator.pop(context, entry.id);
+    try {
+      final entry = await addKey(
+        widget.vault,
+        name: name,
+        pem: generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase),
+        passphrase: passphrase,
+        savePassphrase: _save,
+      );
+      if (mounted) Navigator.pop(context, entry.id);
+    } on FileSystemException {
+      if (mounted) setState(() => _notSaved = true);
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
   }
 
   @override
@@ -224,6 +244,7 @@ class _GenerateKeyState extends State<_GenerateKey> {
                     ),
                     _SavePassphrase(value: _save, onChanged: (v) => setState(() => _save = v)),
                   ],
+                  if (_notSaved) dialogProblem(context, t.vaultNotCreated),
                 ],
               ),
             ),
@@ -360,13 +381,15 @@ class _ImportKeyState extends State<_ImportKey> {
         pem: _pem.text,
         passphrase: _protected ? _passphrase.text : '',
         savePassphrase: _savePassphrase,
-        replacing: widget.replacing?.id,
+        replacing: widget.replacing,
       );
       if (mounted) Navigator.pop(context, entry.id);
     } on PrivateKeyException catch (e) {
       if (mounted) {
         setState(() => _problem = privateKeyProblemText(t, e.problem, putty: looksLikePpk(_pem.text)));
       }
+    } on KeyChangedElsewhere {
+      if (mounted) setState(() => _problem = t.keyChangedElsewhere);
     } on FileSystemException {
       if (mounted) setState(() => _problem = t.vaultNotCreated);
     } finally {
@@ -459,14 +482,7 @@ class _ImportKeyState extends State<_ImportKey> {
                     ),
                     _SavePassphrase(value: _savePassphrase, onChanged: (v) => setState(() => _savePassphrase = v)),
                   ],
-                  if (_problem != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      _problem!,
-                      key: const ValueKey('keyProblem'),
-                      style: TextStyle(color: c.danger),
-                    ),
-                  ],
+                  if (_problem case final problem?) dialogProblem(context, problem),
                 ],
               ),
             ),

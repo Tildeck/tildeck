@@ -10,6 +10,7 @@ import '../ssh/keys.dart';
 import '../ssh/local_files.dart';
 import '../ssh/private_keys.dart';
 import '../theme.dart';
+import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -305,7 +306,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                               builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
                             );
                           case 'removeCertificate':
-                            await vault.put(key.withCertificate(null));
+                            await changeUnlessReplaced(vault, key, {'certificate': null});
                           case 'delete':
                             await _delete([key]);
                           case 'select':
@@ -461,7 +462,7 @@ class _AddCertificateState extends State<_AddCertificate> {
       setState(() => _problem = t.certificateOtherKey);
       return;
     }
-    await widget.vault.put(key.withCertificate(_text.text.trim()));
+    await changeUnlessReplaced(widget.vault, key, {'certificate': _text.text.trim()});
     if (mounted) Navigator.pop(context);
   }
 

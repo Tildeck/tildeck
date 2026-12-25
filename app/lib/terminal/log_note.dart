@@ -15,7 +15,7 @@ Future<LogNote> readLogNote(File log) async {
     final saved = jsonDecode(await logNoteFile(log).readAsString());
     if (saved is! Map) return _unreadableLogNote;
     final comment = saved['comment'];
-    return (bookmarked: saved['bookmarked'] == true, comment: comment is String ? comment : '');
+    return (bookmarked: saved['bookmarked'] != false, comment: comment is String ? comment : '');
   } on PathNotFoundException {
     return noLogNote;
   } on FileSystemException {

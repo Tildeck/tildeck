@@ -112,7 +112,10 @@ class _SessionReader {
             ? ''
             : folder,
         telnet: protocol == 'telnet',
-        agentForwarding: settings['AgentFwd'] == '1',
+        agentForwarding: switch (settings['AgentFwd']) {
+          null => null,
+          final value => value == '1',
+        },
       ),
     );
   }

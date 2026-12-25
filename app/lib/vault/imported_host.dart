@@ -20,7 +20,7 @@ class ImportedHost {
     this.group = '',
     this.tags = const [],
     this.telnet = false,
-    this.agentForwarding = false,
+    this.agentForwarding,
   });
 
   final String alias;
@@ -37,7 +37,7 @@ class ImportedHost {
   final String group;
   final List<String> tags;
   final bool telnet;
-  final bool agentForwarding;
+  final bool? agentForwarding;
 
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);

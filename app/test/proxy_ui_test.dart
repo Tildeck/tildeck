@@ -7,6 +7,7 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/ui/proxy_editor.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -23,6 +24,39 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
 }
 
 void main() {
+  testWidgets('a proxy that could not be written says so, and Cancel leaves the one before', (tester) async {
+    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-proxy')))!;
+    addTearDown(() => dir.delete(recursive: true));
+    const before = ProxyEntry(id: 'p', name: 'Office', host: 'proxy.example.com', port: 1080);
+    final file = File('${dir.path}/vault.json');
+    final vault = (await tester.runAsync(() async {
+      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+      await v.load();
+      await v.create(testSecret(), entries: const [before]);
+      return v;
+    }))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(),
+      ),
+    );
+    showProxyEditor(tester.element(find.byType(Scaffold)), vault, proxy: before).ignore();
+    await tester.pumpAndSettle();
+    final inTheWay = Directory('${file.path}.$pid.tmp')..createSync();
+    await tester.enterText(find.byKey(const ValueKey('proxyHost')), 'other.example.com');
+    await tester.tap(find.byKey(const ValueKey('saveProxy')));
+    await waitFor(tester, () => find.textContaining('Check that there is free space').evaluate().isNotEmpty);
+    expect(vault.proxies.single.host, 'proxy.example.com');
+
+    inTheWay.deleteSync();
+    await tester.tap(find.byKey(const ValueKey('saveProxy')));
+    await waitFor(tester, () => find.byKey(const ValueKey('saveProxy')).evaluate().isEmpty);
+    expect(vault.proxies.single.host, 'other.example.com');
+  });
+
   testWidgets('a proxy is added from the host editor, chosen, and used to connect', (tester) async {
     tester.view.physicalSize = const Size(1000, 2400);
     tester.view.devicePixelRatio = 1;

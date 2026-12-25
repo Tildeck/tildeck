@@ -183,6 +183,47 @@ void main() {
     expect((stored['mosh'], stored['charset']), (false, 'utf8'), reason: 'what an older version understands');
   });
 
+  test('an older version that changes a host keeps what the host takes from its group and what it refuses', () async {
+    Map<String, Object?> savedByOlderVersion(HostEntry host, [Map<String, Object?> changed = const {}]) => {
+      ...{...host.dataJson()}..removeWhere((_, value) => value == null),
+      ...changed,
+    };
+    HostEntry refusing({required bool? mosh}) => HostEntry(
+      id: 'h',
+      name: 'h',
+      host: 'h.example.com',
+      username: '',
+      agentForwarding: false,
+      charset: TerminalCharset.utf8,
+      mosh: mosh,
+    );
+    List<Object?> own(Map<String, Object?> stored) {
+      final host = HostEntry.fromJson('h', stored);
+      return [host.agentForwarding, host.allowOldAlgorithms, host.mosh, host.charset, host.backspaceIsCtrlH];
+    }
+
+    final stored = savedByOlderVersion(refusing(mosh: null), {'os': 'debian'});
+    for (final setting in ['agent_forwarding', 'allow_old_algorithms', 'mosh', 'backspace_is_ctrl_h']) {
+      expect(stored[setting], isFalse, reason: 'an older version reads and writes $setting as a plain switch');
+    }
+    expect(stored['charset'], 'utf8');
+    expect(own(stored), [false, null, null, TerminalCharset.utf8, null]);
+    expect(own(savedByOlderVersion(refusing(mosh: null), {'mosh': true})), [
+      false,
+      null,
+      true,
+      TerminalCharset.utf8,
+      null,
+    ]);
+    expect(own(savedByOlderVersion(refusing(mosh: true), {'mosh': false, 'charset': 'cp437'})), [
+      false,
+      null,
+      false,
+      TerminalCharset.utf8,
+      null,
+    ]);
+  });
+
   test('a group signs its Telnet hosts in with its Telnet sign-in, never with the one of SSH', () async {
     final telnetPassword = testSecret();
     final vault = await newVault([

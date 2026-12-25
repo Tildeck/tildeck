@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/host_os.dart';
+import 'package:tildeck/ssh/serial_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/host_editor_page.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/take_back.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
@@ -612,6 +614,108 @@ void main() {
     await tester.tapKey('saveHost');
     expect((host().mosh, host().allowOldAlgorithms, host().charset), (false, null, TerminalCharset.utf8));
     expect(portOf(vault, host().overTelnet), 2023);
+  });
+
+  testWidgets('a setting changed here leaves what another device chose for another setting of the group', (
+    tester,
+  ) async {
+    tester.window(const Size(1000, 3200));
+    const web = HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: 'ops', group: 'Lab');
+    const refusing = HostEntry(
+      id: 'web',
+      name: 'web',
+      host: 'web.example.com',
+      username: 'ops',
+      group: 'Lab',
+      agentForwarding: false,
+      mosh: true,
+    );
+    final vault = await tester.vaultWith([
+      web,
+      const GroupEntry(id: 'g', name: 'Lab', agentForwarding: true, backspaceIsCtrlH: true, mosh: true),
+    ]);
+    await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: web)));
+    await tester.pumpAndSettle();
+    await tester.openPart('part-protocol');
+    await tester.openPart('part-session');
+    await tester.runAsync(() => vault.put(refusing));
+    await tester.pumpAndSettle();
+    await tester.tapKey('backspaceIsCtrlH');
+    await tester.tapKey('mosh');
+    await tester.tapKey('saveHost');
+    final host = vault.entry<HostEntry>('web')!;
+    expect((host.agentForwarding, host.backspaceIsCtrlH), (false, false));
+    expect(host.mosh, isFalse, reason: 'the last choice for one setting is the one saved here');
+  });
+
+  testWidgets('variables and tags added here join those another device added, and undo leaves those', (tester) async {
+    HostEntry web(Map<String, String> env, List<String> tags) =>
+        HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: 'ops', env: env, tags: tags);
+    final vault = await tester.vaultWith([
+      web({'A': '1', 'OLD': '1'}, ['prod']),
+    ]);
+    Map<String, String> env() => vault.entry<HostEntry>('web')!.env;
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+    await tester.openPart('part-session');
+    await tester.runAsync(() => vault.put(web({'A': '2', 'OLD': '1', 'C': '3'}, ['prod', 'db'])));
+    await tester.type('hostEnv', 'A=1\nB=2');
+    await tester.pump(pause);
+    await tester.saved();
+    expect(env(), {'A': '2', 'C': '3', 'B': '2'});
+    await tester.type('hostEnv', 'A=1\nB=22');
+    await tester.pump(pause);
+    await tester.saved();
+    expect(env(), {'A': '2', 'C': '3', 'B': '22'});
+    expect(vault.entry<HostEntry>('web')!.tags, ['prod', 'db']);
+    await tester.tapKey('undoChanges');
+    expect(env(), {'A': '2', 'OLD': '1', 'C': '3'});
+  });
+
+  test('an edit joins what changed meanwhile part by part, and an ordered choice is replaced whole', () async {
+    final telnetPassword = testSecret();
+    HostEntry switchWith({
+      List<String> tags = const [],
+      List<String> jumps = const [],
+      TelnetAccess? telnet,
+      SerialSettings serial = SerialSettings.usual,
+    }) => HostEntry(
+      id: 'switch',
+      name: 'switch',
+      host: 'switch',
+      username: '',
+      tags: tags,
+      jumpHostId: jumps.lastOrNull,
+      earlierJumpHostIds: jumps.isEmpty ? const [] : jumps.sublist(0, jumps.length - 1),
+      telnet: telnet,
+      serial: serial,
+    );
+    const evenParity = SerialSettings(parity: SerialParity.even);
+    final opened = switchWith(
+      tags: ['lab', 'old'],
+      jumps: ['a', 'b', 'c'],
+      telnet: const TelnetAccess(),
+      serial: evenParity,
+    );
+    final vault = await newVault([
+      switchWith(
+        tags: ['lab', 'old', 'core'],
+        jumps: ['x', 'a', 'b', 'c'],
+        telnet: TelnetAccess(password: telnetPassword),
+        serial: evenParity,
+      ),
+    ]);
+    final edited = switchWith(
+      tags: ['mine', 'lab'],
+      jumps: ['b', 'a', 'c'],
+      telnet: const TelnetAccess(port: 2023, ownPort: true),
+    );
+    final joined = onLatest(vault, edited, opened: opened);
+    expect(joined.tags, ['lab', 'core', 'mine']);
+    expect(joined.jumpHostIds, ['b', 'a', 'c']);
+    expect((joined.telnet!.port, joined.telnet!.password == telnetPassword), (2023, true));
+    expect(joined.serial, SerialSettings.usual);
+    expect(onLatest(vault, switchWith(), opened: opened).telnet, isNull);
   });
 
   testWidgets('a group sets how its hosts connect, over SSH and over Telnet', (tester) async {

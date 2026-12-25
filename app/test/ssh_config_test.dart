@@ -62,10 +62,11 @@ Host b
   IdentityFile none
 Host c
   IdentityFile ~/.ssh/c
+  ForwardAgent no
 ''', defaultKeyFile: '~/.ssh/id_rsa');
     expect(
       [for (final h in found.hosts) (h.alias, h.agentForwarding, h.identityFiles.join())],
-      [('a', true, '~/.ssh/id_rsa'), ('b', false, ''), ('c', false, '~/.ssh/c')],
+      [('a', true, '~/.ssh/id_rsa'), ('b', null, ''), ('c', false, '~/.ssh/c')],
     );
   });
 
