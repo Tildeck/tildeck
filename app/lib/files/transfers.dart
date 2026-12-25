@@ -71,7 +71,6 @@ class _Job {
   final bool mayExist;
 
   bool settled = false;
-  bool replace = false;
   RemoteEntry? existing;
   Draft? draft;
   int offset = 0;
@@ -728,15 +727,15 @@ class TransferCenter extends ChangeNotifier {
       try {
         return await work();
       } on FileProblemException catch (e) {
-        if (e.problem != FileProblem.exists) rethrow;
+        if (e.problem != FileProblem.exists && e.problem != FileProblem.changed) rethrow;
       }
       if (!await _settle(t, job, changedMeanwhile: true)) return null;
       job.draft = job.draft?.goingTo(job.target, replaces: job.existing);
     }
   }
 
-  Future<T> _alone<T>(Transfer t, Draft draft, Future<T> Function() work) async {
-    final place = (t.to.isLocal ? null : t.to.connection, draft.target.toLowerCase());
+  Future<T> _alone<T>(Transfer t, String target, Future<T> Function() work) async {
+    final place = (t.to.isLocal ? null : t.to.connection, target.toLowerCase());
     for (var other = _taken[place]; other != null; other = _taken[place]) {
       await _unlessStopped(t._stop, other);
     }
@@ -752,9 +751,7 @@ class TransferCenter extends ChangeNotifier {
 
   Future<bool> _settle(Transfer t, _Job job, {bool changedMeanwhile = false}) async {
     final to = t.to;
-    job
-      ..replace = false
-      ..existing = null;
+    job.existing = null;
     final existing = await to.info(job.target);
     if (existing != null) {
       final name = to.safeName(job.source.name);
@@ -780,9 +777,7 @@ class TransferCenter extends ChangeNotifier {
         case ConflictAnswer.keepBoth:
           job.target = await _unused(to, to.parent(job.target), name);
         case ConflictAnswer.replace:
-          job
-            ..replace = true
-            ..existing = existing;
+          job.existing = existing;
       }
     }
     return true;
@@ -796,8 +791,9 @@ class TransferCenter extends ChangeNotifier {
     }
     _checkStopped(t);
 
-    var draft = job.draft;
-    if (draft != null && !draft.inPlace) {
+    Future<String> commit() => to.commit(job.draft!, job.offset);
+    String? result;
+    if (job.draft case final draft? when !draft.inPlace) {
       final now = await from.info(job.source.path);
       if (now == null) throw const FileProblemException(FileProblem.notFound);
       _checkStopped(t);
@@ -809,24 +805,27 @@ class TransferCenter extends ChangeNotifier {
         ..offset = max(sure, 0);
     } else {
       job.offset = 0;
-      draft = job.draft = await _unlessTaken(
+      final started = await _unlessTaken(
         t,
         job,
-        () => to.draft(job.target, replaces: job.existing, permissions: _permissionsFor(t, job.source)),
+        () => _alone(t, job.target, () async {
+          final draft = job.draft = await to.draft(
+            job.target,
+            replaces: job.existing,
+            permissions: _permissionsFor(t, job.source),
+          );
+          if (draft.inPlace) {
+            await _writeWhole(t, job, draft);
+            result = await commit();
+          }
+          return draft;
+        }),
       );
-      if (draft == null) return;
+      if (started == null) return;
     }
-
-    Future<String> commit() => to.commit(job.draft!, job.offset, replace: job.replace);
-    final String? result;
-    if (draft.inPlace) {
-      result = await _alone(t, draft, () async {
-        await _writeWhole(t, job, draft!);
-        return commit();
-      });
-    } else {
-      await _writeWhole(t, job, draft);
-      result = await _unlessTaken(t, job, () => _alone(t, job.draft!, commit));
+    if (result == null) {
+      await _writeWhole(t, job, job.draft!);
+      result = await _unlessTaken(t, job, () => _alone(t, job.draft!.target, commit));
     }
     if (result == null) return _discard(t, job);
     job.done = true;
