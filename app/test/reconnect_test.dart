@@ -338,6 +338,25 @@ void main() {
     },
   );
 
+  testWidgets("a server's history stays with a reconnection to its address, and is not offered at another", (
+    tester,
+  ) async {
+    final session = await connected(tester);
+    session.history = ['systemctl restart app'];
+    unawaited(session.reconnect(serialTarget.withStartupCommand('uptime')));
+    await tester.pump();
+    expect(session.state, SessionState.connected);
+    expect(session.history, ['systemctl restart app']);
+    unawaited(
+      session.reconnect(
+        ConnectionTarget(host: 'COM4', port: serialTarget.port, username: '', protocol: ConnectionProtocol.serial),
+      ),
+    );
+    await tester.pump();
+    expect(session.state, SessionState.connected);
+    expect(session.history, isEmpty);
+  });
+
   testWidgets('output that arrives out of sight marks the session until it is shown', (tester) async {
     final session = await connected(tester)
       ..shown = false;

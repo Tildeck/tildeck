@@ -411,7 +411,10 @@ class TerminalSession extends ChangeNotifier {
     reconnection.attempt = 0;
     final portFreed = target.protocol == ConnectionProtocol.serial ? _link?.done : null;
     if (next != null) {
-      if (!next.reachesSameAddress(target)) runOnce = typeOnce = null;
+      if (!next.reachesSameAddress(target)) {
+        runOnce = typeOnce = null;
+        history = const [];
+      }
       target = next;
       _readPasswords();
     }
