@@ -48,6 +48,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippets: search on the page and in the terminal's list, which now shows the folders and a preview, and can paste a command without running it, edit it, or add a new one.
 - Port forwarding: a rule connects again on its own after a drop, with the terminals' waits and a countdown; can start with the app; is duplicated from its menu; starts and stops with a double click; and a local rule's page opens in the browser.
 - Save a host's username with its password or key as an identity, from its editor, and use it at once for the other hosts that sign in the same way. The identities can be searched.
+- Settings marks Account and sync while a new device waits for approval.
 - Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.

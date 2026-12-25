@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
@@ -36,6 +37,25 @@ Future<PendingDevice?> signIn(Device device, {String as = email, bool restore = 
 
 void main() {
   useFakeServerForEachTest();
+
+  test('a device that waits for approval is noticed within minutes, and no longer once it was approved', () async {
+    var now = DateTime.now();
+    await withClock(Clock(() => now), () async {
+      final (a, _) = await registered();
+      await a.engine.sync();
+      expect(a.engine.details!.hasWaitingDevice, isFalse);
+      final waiting = await signIn(await Device('phone').load());
+      await a.engine.sync();
+      expect(a.engine.details!.hasWaitingDevice, isFalse, reason: 'the account is not read at every sync');
+      now = now.add(const Duration(minutes: 2));
+      await a.engine.sync();
+      expect(a.engine.details!.hasWaitingDevice, isTrue);
+      server.devices[waiting!.pending.deviceId]!['status'] = 'active';
+      now = now.add(const Duration(minutes: 2));
+      await a.engine.sync();
+      expect(a.engine.details!.hasWaitingDevice, isFalse);
+    });
+  });
 
   group('a new recovery key', () {
     test('replaces the old one on the server', () async {

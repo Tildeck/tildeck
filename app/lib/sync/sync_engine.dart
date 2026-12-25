@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show FileSystemException;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../vault/vault.dart';
@@ -91,7 +92,7 @@ class SyncEngine extends ChangeNotifier {
   /// the next round, so one round is rarely followed by more than one.
   static const _pushRounds = 3;
 
-  static const detailsLifetime = Duration(hours: 1);
+  static const detailsLifetime = Duration(minutes: 2);
 
   bool _confirmRevision = true;
 
@@ -188,7 +189,7 @@ class SyncEngine extends ChangeNotifier {
       final details = await _answer(account, serverFor(account.server).account(account.token));
       if (request != _latestDetailsRequest) return;
       _details = details;
-      _detailsAt = DateTime.now();
+      _detailsAt = clock.now();
       final now = vault.account!;
       final email = details.email.isEmpty ? now.email : details.email;
       if (email != now.email || now.eraseAt != null) {
@@ -216,7 +217,7 @@ class SyncEngine extends ChangeNotifier {
 
   Future<void> _keepDetailsFresh() async {
     final at = _detailsAt;
-    if (at != null && DateTime.now().difference(at) < detailsLifetime) return;
+    if (at != null && clock.now().difference(at) < detailsLifetime) return;
     try {
       await loadDetails();
     } on SyncFailure {
