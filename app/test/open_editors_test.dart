@@ -148,6 +148,11 @@ void main() {
   testWidgets('Back on a tablet returns from a file to the folder, and keeps the file open', (tester) async {
     await open(tester, on: TargetPlatform.android);
     await edit(tester, 'app.conf');
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      isNot('fileEditor'),
+      reason: 'the keyboard on the screen waits for a tap',
+    );
     editor(tester).text.text = 'port=8080\n';
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
@@ -155,6 +160,20 @@ void main() {
     expect(byKey('serverPane'), findsOneWidget);
     await tap(tester, 'openEditor-app.conf');
     expect(editor(tester).text.text, 'port=8080\n');
+  });
+
+  testWidgets('the tab of the shown file scrolls into view', (tester) async {
+    final names = [for (var i = 0; i < 6; i++) 'a-service-with-a-long-name-$i.conf'];
+    for (final name in names) {
+      server.addFile('/home/deploy/$name', 'x');
+    }
+    await open(tester);
+    for (final name in names) {
+      await edit(tester, name);
+      final strip = tester.getRect(byKey('editorStrip')), tab = tester.getRect(byKey('openEditor-$name'));
+      expect((tab.left >= strip.left, tab.right <= strip.right), (true, true), reason: name);
+      await tap(tester, 'editorStripFiles');
+    }
   });
 
   testWidgets('a window made narrow keeps the open files', (tester) async {

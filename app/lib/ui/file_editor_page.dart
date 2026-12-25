@@ -99,7 +99,9 @@ class FileEditorPageState extends State<FileEditorPage> {
     super.dispose();
   }
 
-  void takeKeyboard() => _keyboard.requestFocus();
+  void takeKeyboard() {
+    if (isDesktop(context)) _keyboard.requestFocus();
+  }
 
   void _changed() {
     final lines = text.codeLines;

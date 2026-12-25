@@ -6,6 +6,7 @@ import '../theme.dart';
 import 'file_dialogs.dart';
 import 'file_editor_page.dart';
 import 'file_texts.dart';
+import 'tab_strip.dart' show revealInStrip;
 
 class OpenEditor {
   OpenEditor(this.browser, this.file);
@@ -13,6 +14,7 @@ class OpenEditor {
   final FileBrowser browser;
   final EditedFile file;
   final page = GlobalKey<FileEditorPageState>();
+  final tab = GlobalKey();
 
   bool get unsaved => browser.editing.contains(file);
 }
@@ -25,7 +27,10 @@ class OpenEditors extends ChangeNotifier {
   void show(OpenEditor? editor) {
     _shown = editor;
     notifyListeners();
-    WidgetsBinding.instance.addPostFrameCallback((_) => editor?.page.currentState?.takeKeyboard());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      editor?.page.currentState?.takeKeyboard();
+      if (editor?.tab.currentContext case final tab? when tab.mounted) revealInStrip(tab);
+    });
   }
 
   bool showKnown(FileBrowser browser, String path) {
@@ -129,8 +134,7 @@ class EditorsOverFiles extends StatelessWidget {
       key: const ValueKey('editorStrip'),
       color: c.page,
       shape: Border(bottom: BorderSide(color: c.line)),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           children: [
@@ -141,28 +145,38 @@ class EditorsOverFiles extends StatelessWidget {
               on: editors.shown == null,
               onTap: onFiles,
             ),
-            for (final editor in editors.editors)
-              Tooltip(
-                message: ltr('${titleOf(editor.browser)}:${editor.file.path}'),
-                waitDuration: const Duration(milliseconds: 600),
-                child: _StripItem(
-                  key: ValueKey('openEditor-${editor.file.name}'),
-                  icon: Icons.edit_note_rounded,
-                  label: '${editor.file.name}${editor.unsaved ? ' *' : ''}',
-                  isName: true,
-                  on: editors.shown == editor,
-                  onTap: () => editors.show(editor),
-                  close: IconButton(
-                    key: ValueKey('closeEditor-${editor.file.name}'),
-                    tooltip: t.close,
-                    iconSize: 15,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 26, height: 26),
-                    onPressed: () => editors.close(context, [editor]),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final editor in editors.editors)
+                      Tooltip(
+                        key: editor.tab,
+                        message: ltr('${titleOf(editor.browser)}:${editor.file.path}'),
+                        waitDuration: const Duration(milliseconds: 600),
+                        child: _StripItem(
+                          key: ValueKey('openEditor-${editor.file.name}'),
+                          icon: Icons.edit_note_rounded,
+                          label: '${editor.file.name}${editor.unsaved ? ' *' : ''}',
+                          isName: true,
+                          on: editors.shown == editor,
+                          onTap: () => editors.show(editor),
+                          close: IconButton(
+                            key: ValueKey('closeEditor-${editor.file.name}'),
+                            tooltip: t.close,
+                            iconSize: 15,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+                            onPressed: () => editors.close(context, [editor]),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+            ),
           ],
         ),
       ),
