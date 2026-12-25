@@ -76,9 +76,11 @@ List<Suggestion> suggest(
   }
 
   bool starts(String text) => text.toLowerCase().startsWith(lower);
-  addCommands(starts, words.isEmpty ? limit : max(limit ~/ 2, limit - words.length));
-  for (final word in words) {
-    add(word, limit);
+  if (words.isNotEmpty) {
+    addCommands(starts, max(limit ~/ 2, limit - words.length));
+    for (final word in words) {
+      add(word, limit);
+    }
   }
   addCommands(starts, limit);
   addCommands((text) => text.toLowerCase().contains(lower), limit);
