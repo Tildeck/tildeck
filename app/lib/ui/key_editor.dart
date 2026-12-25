@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -33,14 +34,21 @@ Future<KeyFile> readKeyFile(PickedFile file) async {
 Future<KeyEntry> addKey(
   Vault vault, {
   required String name,
-  required String pem,
+  required FutureOr<String> pem,
   String passphrase = '',
   bool savePassphrase = true,
 }) async {
-  final entry = await newKeyEntry(vault, name: name, pem: pem, passphrase: passphrase, savePassphrase: savePassphrase);
+  final passphrases = KeyPassphrases.of(vault);
+  final entry = await newKeyEntry(
+    vault,
+    name: name,
+    pem: await pem,
+    passphrase: passphrase,
+    savePassphrase: savePassphrase,
+  );
   await vault.put(entry);
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
-    KeyPassphrases.of(vault).remember(entry.id, passphrase);
+    passphrases.remember(entry.id, passphrase);
   }
   return entry;
 }
@@ -104,8 +112,13 @@ class _GenerateKeyState extends State<_GenerateKey> {
     setState(() => _working = true);
     final name = _name.text.trim();
     final passphrase = _passphrase.text;
-    final pem = await generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase);
-    final entry = await addKey(widget.vault, name: name, pem: pem, passphrase: passphrase, savePassphrase: _save);
+    final entry = await addKey(
+      widget.vault,
+      name: name,
+      pem: generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase),
+      passphrase: passphrase,
+      savePassphrase: _save,
+    );
     if (mounted) Navigator.pop(context, entry.id);
   }
 

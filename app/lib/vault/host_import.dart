@@ -25,7 +25,10 @@ class ImportResult {
 
 String _userOf(ImportedHost host, String defaultUser) => host.user ?? (host.telnet ? '' : defaultUser);
 
-HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) {
+HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) =>
+    _savedHostsLike(vault, host, defaultUser).firstOrNull;
+
+Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String defaultUser) {
   final imported = withInheritedAddress(
     vault,
     HostEntry(
@@ -43,7 +46,7 @@ HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) {
     if (saved.protocol != imported.protocol || saved.host.toLowerCase() != imported.host.toLowerCase()) return false;
     final h = withInheritedAddress(vault, saved);
     return h.port == imported.port && h.username == imported.username;
-  }).firstOrNull;
+  });
 }
 
 List<ServerKey> newServerKeys(Vault vault, ImportFound found) {
@@ -80,6 +83,7 @@ Future<ImportResult> importFound(
   required String defaultUser,
   UnlockKey unlockKey = _noPassphrase,
 }) async {
+  final passphrases = KeyPassphrases.of(vault);
   final import = _Import(
     vault,
     found,
@@ -99,7 +103,7 @@ Future<ImportResult> importFound(
   if (serverKeys) import.addServerKeys();
   import.result.unusable.addAll(found.unusable);
   await vault.putAllOrNone(import.entries);
-  import.passphrasesNotSaved.forEach(KeyPassphrases.of(vault).remember);
+  import.passphrasesNotSaved.forEach(passphrases.remember);
   return import.result;
 }
 
@@ -127,6 +131,8 @@ class _Import {
   final _keyFiles = <String, String?>{};
   final _keyIds = <String, String?>{};
   final _hostIds = <String, String>{};
+  final _jumpHostIds = <Object, String>{};
+  final _jumpHostNames = UniqueNames();
 
   late final _byAlias = {for (final host in found.hosts) host.alias: host};
 
@@ -177,12 +183,19 @@ class _Import {
     return text == null ? null : addKey(path.split(RegExp(r'[\\/]')).last, text);
   }
 
+  Future<String?> _firstKeyIn(List<String> paths) async {
+    for (final path in paths) {
+      if (await _keyIn(path) case final id?) return id;
+    }
+    return null;
+  }
+
   Future<void> addHosts(List<ImportedHost> chosen) async {
     for (final host in chosen) {
       _hostIds[host.alias] = vault.newId();
     }
     for (final host in chosen) {
-      await _addHost(host);
+      await _addHost(host, id: _hostIds[host.alias]!, name: host.alias);
       result.hosts.add(host.alias);
     }
     for (final host in found.hosts) {
@@ -192,8 +205,7 @@ class _Import {
     }
   }
 
-  Future<void> _addHost(ImportedHost host) async {
-    final id = _hostIds[host.alias]!;
+  Future<void> _addHost(ImportedHost host, {required String id, required String name}) async {
     String? keyId;
     for (final path in host.identityFiles) {
       final id = await _keyIn(path);
@@ -203,7 +215,7 @@ class _Import {
     entries.add(
       HostEntry(
         id: id,
-        name: host.alias,
+        name: name,
         host: host.address,
         port: host.portOrUsual,
         ownPort: host.port != null,
@@ -222,11 +234,11 @@ class _Import {
       ),
     );
     for (final forward in host.forwards) {
-      final name = '${host.alias}: ${forward.bindPort}';
+      final rule = '${host.alias}: ${forward.bindPort}';
       entries.add(
         PortForwardEntry(
           id: vault.newId(),
-          name: name,
+          name: rule,
           hostId: id,
           kind: forward.kind,
           bindHost: forward.bindHost,
@@ -235,7 +247,7 @@ class _Import {
           destPort: forward.destPort,
         ),
       );
-      result.forwards.add(name);
+      result.forwards.add(rule);
     }
   }
 
@@ -247,48 +259,42 @@ class _Import {
     final name = written?[2] ?? written?[3] ?? written?[4] ?? hop;
     final port = int.tryParse(written?[5] ?? '');
     final known = _byAlias[name];
-    final described = ImportedHost(
+    final jump = ImportedHost(
       alias: name,
       hostName: known?.address ?? name,
-      user: user ?? known?.user,
+      user: user ?? known?.user ?? defaultUser,
       port: port ?? known?.port,
       password: known?.password,
-      identityFiles: known?.identityFiles ?? [?keyFile],
+      identityFiles: keyFile == null ? known?.identityFiles ?? const [] : [keyFile],
       jumps: known?.jumps ?? const [],
+      jumpKeyFile: known?.jumpKeyFile,
       proxy: known?.proxy,
       group: known?.group ?? '',
     );
     final sameAsKnown =
-        known != null &&
-        known.portOrUsual == described.portOrUsual &&
-        _userOf(known, defaultUser) == _userOf(described, defaultUser);
-    if (sameAsKnown) {
-      if (_hostIds[name] case final id?) return id;
-    }
-    final saved =
-        savedHostLike(vault, described, defaultUser) ??
-        vault.hosts
-            .where((h) => known == null && h.isSsh && h.name == name)
+        known != null && known.portOrUsual == jump.portOrUsual && _userOf(known, defaultUser) == jump.user;
+    final chosenId = sameAsKnown ? _hostIds[name] : null;
+    if (chosenId != null && keyFile == null) return chosenId;
+    final savedLike = [
+      ..._savedHostsLike(vault, jump, defaultUser),
+      if (known == null)
+        ...vault.hosts
+            .where((h) => h.isSsh && h.name == name)
             .map((h) => withInheritedAddress(vault, h))
-            .where((h) => (user == null || h.username == user) && (port == null || h.port == port))
-            .firstOrNull;
+            .where((h) => (user == null || h.username == user) && (port == null || h.port == port)),
+    ];
+    if (savedLike.length == 1 && keyFile == null) return savedLike.single.id;
+    final keyId = await _firstKeyIn(jump.identityFiles);
+    if (chosenId != null && await _firstKeyIn(known!.identityFiles) == keyId) return chosenId;
+    final saved =
+        savedLike.where((h) => keyId == null || SignIn.of(vault, h).keyId == keyId).firstOrNull ??
+        (keyFile == null ? savedLike.firstOrNull : null);
     if (saved != null) return saved.id;
-    final alias = sameAsKnown ? name : hop;
-    if (_hostIds[alias] case final id?) return id;
-    final id = _hostIds[alias] = vault.newId();
-    await _addHost(
-      ImportedHost(
-        alias: alias,
-        hostName: described.address,
-        user: described.user,
-        port: described.port,
-        password: described.password,
-        identityFiles: described.identityFiles,
-        jumps: described.jumps,
-        proxy: described.proxy,
-        group: described.group,
-      ),
-    );
+    final connection = (jump.connection, keyId ?? keyFile);
+    if (_jumpHostIds[connection] case final id?) return id;
+    final id = _jumpHostIds[connection] = vault.newId();
+    final alias = _jumpHostNames.of(sameAsKnown && keyFile == null ? name : hop);
+    await _addHost(jump, id: id, name: alias);
     result.jumpHosts.add(alias);
     return id;
   }

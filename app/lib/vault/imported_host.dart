@@ -42,7 +42,7 @@ class ImportedHost {
 
   static final _hopHost = RegExp(r'^(ssh://)?(.+@)?([^@:]+)(:\d+)?$');
 
-  Object get _connection => (
+  Object get connection => (
     address,
     portOrUsual,
     user,
@@ -132,7 +132,7 @@ class ImportFound {
           final jump = byAlias[hop] ?? byAlias[ImportedHost._hopHost.firstMatch(hop)?[3]];
           if (jump != null) nameAfterItsJumps(jump);
         }
-        names[host.alias] = taken.putIfAbsent((host.alias, host.renamed(names)._connection), () {
+        names[host.alias] = taken.putIfAbsent((host.alias, host.renamed(names).connection), () {
           fresh.add(host);
           return hostNames.of(host.alias);
         });

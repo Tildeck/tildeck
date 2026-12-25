@@ -144,7 +144,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('signInConnect')));
       await tester.pumpAndSettle();
-      await tester.runAsync(() async => chosen!.login.onSignedIn!());
+      await tester.runAsync(() {
+        chosen!.login.onSignedIn!();
+        return vault.flush();
+      });
       final saved = vault.entry<HostEntry>('h')!;
       expect((saved.username, saved.password == password), (kept, true));
     });

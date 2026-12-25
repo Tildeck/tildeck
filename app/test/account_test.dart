@@ -300,6 +300,8 @@ void main() {
     final file = File('${dir.path}/b.json');
     final before = file.readAsStringSync();
     final ownId = b.vault.vaultId;
+    const unfinished = HostEntry(id: 'unfinished', name: '', host: 'half.example.com', username: 'me');
+    b.vault.keepUnfinished(unfinished);
     final choice = await signInElsewhere(b);
     expect(file.readAsStringSync(), before, reason: 'nothing changed until the user chooses');
 
@@ -309,6 +311,7 @@ void main() {
     expect(b.vault.vaultId, ownId);
     expect(b.vault.hosts.single.name, 'Only here');
     expect(b.vault.account, isNull);
+    expect(b.vault.unfinished<HostEntry>().single.draft.host, unfinished.host);
     blocked.deleteSync();
 
     await choice.replaceVault();
@@ -359,8 +362,8 @@ void main() {
     expect(b.vault.damaged, isEmpty);
   });
 
-  Future<void> untilTheSwitchIsBeingWritten(Device b, String ownId) async {
-    while (b.vault.vaultId == ownId) {
+  Future<void> untilTheSwitchIsBeingWritten(OtherVault choice) async {
+    while (!choice.switching) {
       await Future<void>.delayed(Duration.zero);
     }
   }
@@ -368,10 +371,9 @@ void main() {
   test('leaving while the joined vault is being written does not take its key or sign the device out', () async {
     await registered();
     final b = await withOwnVault();
-    final ownId = b.vault.vaultId;
     final choice = await signInElsewhere(b);
     final joining = choice.bringEntries();
-    await untilTheSwitchIsBeingWritten(b, ownId);
+    await untilTheSwitchIsBeingWritten(choice);
     await choice.abandon();
     await joining;
     expect(server.devices.values.firstWhere((d) => d['name'] == 'Phone')['status'], 'active');
@@ -381,6 +383,22 @@ void main() {
     expect(server.records, hasLength(2));
     expect(await b.opensWith(password), isTrue);
     expect(b.vault.hosts.map((h) => h.name), ['After', 'Database']);
+  });
+
+  test("a lock while the account's vault is written leaves it locked under the account's password", () async {
+    await registered();
+    final b = await withOwnVault();
+    await b.vault.put(HostEntry(id: b.vault.newId(), name: 'Only here', host: 'lab.example.com', username: 'me'));
+    final choice = await signInElsewhere(b);
+    final joining = choice.bringEntries();
+    await untilTheSwitchIsBeingWritten(choice);
+    b.vault.lock();
+    await joining;
+    expect((b.vault.status, b.vault.account), (VaultStatus.locked, null));
+    expect(b.vault.hosts, isEmpty);
+    expect(await b.vault.unlock(ownPassword), isFalse);
+    expect(await b.vault.unlock(password), isTrue);
+    expect(b.vault.hosts.map((h) => h.name), ['Database', 'Only here']);
   });
 
   for (final locks in [false, true]) {
@@ -394,7 +412,7 @@ void main() {
         final choice = await signInElsewhere(b);
         final blocked = Directory('${dir.path}/b.json.$pid.tmp')..createSync();
         final joining = expectLater(choice.bringEntries(), throwsA(isA<FileSystemException>()));
-        await untilTheSwitchIsBeingWritten(b, ownId);
+        await untilTheSwitchIsBeingWritten(choice);
         if (locks) b.vault.lock();
         await choice.abandon();
         await joining;

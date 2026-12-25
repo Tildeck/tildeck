@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/ssh_config.dart';
 import 'package:tildeck/ui/file_drop.dart';
 import 'package:tildeck/ui/import_hosts.dart';
+import 'package:tildeck/ui/key_editor.dart' show addKey;
 import 'package:tildeck/vault/host_import.dart';
 import 'package:tildeck/vault/import_source.dart';
 import 'package:tildeck/vault/imported_host.dart';
@@ -223,6 +225,118 @@ void main() {
     expect(byName(vault)['mail']!.jumpHostId, 'j1');
   });
 
+  test('hosts through the same gateway with different key files each get a jump host with their own key', () async {
+    final vault = await newVault([]);
+    final north = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'north');
+    final south = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'south');
+    ImportedHost through(String alias, String? keyFile) =>
+        ImportedHost(alias: alias, jumps: const ['jump@gate.test:22'], jumpKeyFile: keyFile);
+    Future<ImportResult> import(List<ImportedHost> hosts) => importAll(
+      vault,
+      ImportFound(hosts: hosts),
+      readKeyFile: (path) async => switch (path) {
+        'north.pem' || 'copy of north.pem' => north,
+        'south.pem' => south,
+        _ => null,
+      },
+    );
+    HostEntry gateOf(String name) => vault.entry<HostEntry>(byName(vault)[name]!.jumpHostId)!;
+    String? keyOf(String name) => vault.entry<KeyEntry>(gateOf(name).keyId)?.name;
+
+    final first = await import([
+      through('a', 'north.pem'),
+      through('b', 'south.pem'),
+      through('c', 'copy of north.pem'),
+      through('d', 'gone.pem'),
+    ]);
+    expect(
+      [
+        for (final name in ['a', 'b', 'c', 'd']) keyOf(name),
+      ],
+      ['north.pem', 'south.pem', 'north.pem', null],
+    );
+    expect(gateOf('c').id, gateOf('a').id);
+    expect([
+      for (final name in ['a', 'b', 'd']) (gateOf(name).host, gateOf(name).username),
+    ], List.filled(3, ('gate.test', 'jump')));
+    expect(first.jumpHosts, ['jump@gate.test:22', 'jump@gate.test:22 (2)', 'jump@gate.test:22 (3)']);
+
+    final again = await import([through('e', 'south.pem'), through('f', 'north.pem')]);
+    expect([...again.jumpHosts, ...again.keys], isEmpty, reason: 'both are saved already');
+    expect((gateOf('e').id, gateOf('f').id), (gateOf('b').id, gateOf('a').id));
+  });
+
+  test('a saved jump host with another key does not stand in for a gateway with its own key file', () async {
+    final vault = await newVault([
+      const KeyEntry(id: 'k', name: 'Old', privateKey: 'x', fingerprint: 'SHA256:old'),
+      const HostEntry(id: 'g', name: 'Gate', host: 'gate.test', username: 'jump', auth: HostAuth.key, keyId: 'k'),
+    ]);
+    final pem = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'new');
+    final result = await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'db', jumps: const ['jump@gate.test:22'], jumpKeyFile: 'new.pem'),
+          ImportedHost(alias: 'web', jumps: const ['jump@gate.test:22']),
+          ImportedHost(alias: 'mail', jumps: const ['jump@gate.test:22'], jumpKeyFile: 'gone.pem'),
+        ],
+      ),
+      readKeyFile: (path) async => path == 'new.pem' ? pem : null,
+    );
+    final hosts = byName(vault);
+    expect(result.jumpHosts, ['jump@gate.test:22']);
+    final newGate = vault.entry<HostEntry>(hosts['db']!.jumpHostId)!;
+    expect(vault.entry<KeyEntry>(newGate.keyId)!.name, 'new.pem');
+    expect((hosts['web']!.jumpHostId, hosts['mail']!.jumpHostId), ('g', 'g'));
+  });
+
+  test('of two saved jump hosts at one address, the one with the key of the configuration is used', () async {
+    final vault = await newVault([]);
+    final keys = {
+      for (final name in ['a', 'b']) name: await generateKey(KeyKind.ed25519, vault.crypto.sodium, name),
+    };
+    final gates = [
+      for (final name in keys.keys)
+        ImportedHost(alias: 'gate-$name', hostName: 'gate.test', user: 'jump', identityFiles: [name]),
+    ];
+    Future<String?> readKeyFile(String path) async => keys[path];
+    await importAll(vault, ImportFound(hosts: gates), readKeyFile: readKeyFile);
+    await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ...gates,
+          ImportedHost(alias: 'web', jumps: const ['gate-b']),
+        ],
+      ),
+      only: {'web'},
+      readKeyFile: readKeyFile,
+    );
+    expect(byName(vault)['web']!.jumpHostId, byName(vault)['gate-b']!.id);
+  });
+
+  test('a host that is imported itself is the jump host only when the key is the same', () async {
+    final vault = await newVault([]);
+    final own = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'own');
+    final other = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'other');
+    await importAll(
+      vault,
+      ImportFound(
+        hosts: [
+          ImportedHost(alias: 'gate', user: 'jump', identityFiles: const ['own.pem']),
+          ImportedHost(alias: 'a', jumps: const ['jump@gate:22'], jumpKeyFile: 'copy.pem'),
+          ImportedHost(alias: 'b', jumps: const ['jump@gate:22'], jumpKeyFile: 'other.pem'),
+          ImportedHost(alias: 'c', jumps: const ['gate']),
+        ],
+      ),
+      readKeyFile: (path) async => path == 'other.pem' ? other : own,
+    );
+    final hosts = byName(vault), gate = hosts['gate']!;
+    expect((hosts['a']!.jumpHostId, hosts['c']!.jumpHostId), (gate.id, gate.id));
+    final otherGate = vault.entry<HostEntry>(hosts['b']!.jumpHostId)!;
+    expect((otherGate.host, vault.entry<KeyEntry>(otherGate.keyId)!.name), ('gate', 'other.pem'));
+  });
+
   test('proxies and tunnels come with their host', () async {
     final vault = await newVault([]);
     final password = testSecret();
@@ -317,6 +431,41 @@ void main() {
       expect(KeyPassphrases.of(vault)[key] == passphrase, isTrue, reason: 'not asked again until the vault locks');
     }
   });
+
+  for (final (name, add) in <(String, Future<Object> Function(Vault vault, String pem, String passphrase))>[
+    (
+      'an import',
+      (vault, pem, passphrase) => importFound(
+        vault,
+        ImportFound(keys: [ImportedKey('work', pem)]),
+        hosts: {},
+        keys: {'work'},
+        readKeyFile: (_) async => null,
+        defaultUser: 'me',
+        unlockKey: (_, _) async => (passphrase: passphrase, save: false),
+      ),
+    ),
+    (
+      'adding a key',
+      (vault, pem, passphrase) => addKey(vault, name: 'work', pem: pem, passphrase: passphrase, savePassphrase: false),
+    ),
+  ]) {
+    test('a passphrase that is not saved is forgotten when the vault locks while $name is written', () async {
+      final password = testSecret(), passphrase = testSecret();
+      final vault = await newVault([], password: password);
+      final pem = await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'k', passphrase: passphrase);
+      await IOOverrides.runZoned(
+        () => add(vault, pem, passphrase),
+        createFile: (path) {
+          if (path.endsWith('.tmp')) vault.lock();
+          return Zone.root.run(() => File(path));
+        },
+      );
+      expect(vault.status, VaultStatus.locked);
+      expect(await vault.unlock(password), isTrue);
+      expect(KeyPassphrases.of(vault)[vault.keys.single] == null, isTrue);
+    });
+  }
 
   test('a protected key that is left out is asked about once, also when a host uses it', () async {
     final home = await Directory.systemTemp.createTemp('tildeck-home');
