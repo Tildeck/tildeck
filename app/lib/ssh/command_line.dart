@@ -59,8 +59,10 @@ class CommandLine {
 
   bool get isAtPrompt {
     final prompt = _prompt?.trimRight() ?? '';
-    final shown = _aroundCursor()?.before.trimRight() ?? '';
-    if (prompt.isEmpty || shown.isEmpty || _fullScreen()) return false;
+    final line = _aroundCursor();
+    final shown = line?.before.trimRight() ?? '';
+    if (line == null || prompt.isEmpty || shown.isEmpty || _fullScreen()) return false;
+    if (_beforeRightPrompt(line.after).isNotEmpty) return false;
     return shown == prompt || (!shown.startsWith(prompt) && _looksLike(prompt, shown));
   }
 
@@ -70,6 +72,8 @@ class CommandLine {
       prompt.length >= _sameStart &&
       shown.startsWith(prompt.substring(0, _sameStart)) &&
       shown[shown.length - 1] == prompt[prompt.length - 1];
+
+  static String _beforeRightPrompt(String after) => after.split('  ').first.trimRight();
 
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
@@ -125,7 +129,7 @@ class CommandLine {
     final line = _aroundCursor();
     if (prompt == null || prompt.trim().isEmpty || line == null || !line.before.startsWith(prompt)) return null;
     final before = line.before.substring(prompt.length);
-    final after = line.after.split('  ').first.trimRight();
+    final after = _beforeRightPrompt(line.after);
     return (text: before + after, cursorAtEnd: after.isEmpty);
   }
 
