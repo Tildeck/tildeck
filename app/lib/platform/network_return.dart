@@ -23,13 +23,16 @@ class NetworkReturn {
   void listen() {
     if (Platform.isAndroid) {
       channel.setMethodCallHandler((call) async {
-        if (call.method != 'available') return;
-        Reconnection.tryAllNow();
-        SilenceWatch.closeSilent(within: _answerWait).ignore();
+        if (call.method == 'available') _cameBack();
       });
     } else {
       watchAddresses();
     }
+  }
+
+  static void _cameBack() {
+    Reconnection.tryAllNow();
+    SilenceWatch.closeSilent(within: _answerWait).ignore();
   }
 
   void watchAddresses() {
@@ -42,10 +45,6 @@ class NetworkReturn {
     final slept = now.difference(_lookedAt) >= Reconnection.computerSlept;
     _lookedAt = now;
     if (slept) SilenceWatch.closeSilent(within: _networkBackAfterSleep).ignore();
-    if (!Reconnection.anyWaiting) {
-      _last = null;
-      return;
-    }
     final Set<String> found;
     try {
       found = await _addresses();
@@ -54,7 +53,7 @@ class NetworkReturn {
     }
     final last = _last;
     _last = found;
-    if (last != null && found.difference(last).isNotEmpty) Reconnection.tryAllNow();
+    if (last != null && found.difference(last).isNotEmpty) _cameBack();
   }
 
   static Future<Set<String>> _ownAddresses() async => {
