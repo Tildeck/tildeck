@@ -2505,37 +2505,42 @@ class _SessionsPageState extends State<SessionsPage> {
               bottom: 0,
               end: 0,
               width: width,
-              child: _sidePanel(current.session, view, width, over: !beside),
+              child: _sidePanel(current.session, view, width, room: room, over: !beside),
             ),
         ],
       );
     },
   );
 
-  Widget _sidePanel(TerminalSession session, SidePanelView view, double width, {required bool over}) =>
-      TerminalSidePanel(
-        vault: widget.vault,
-        store: _commands,
-        session: session,
-        view: view,
-        over: over,
-        hasKeypad: widget.showKeyBar,
-        logs: widget.settings.value.sessionLogs || view == SidePanelView.logs
-            ? _logsOf(widget.vault.entry<HostEntry>(session.target.hostId))
-            : null,
-        onView: (view) => setState(() => _side = view),
-        onSnippet: (choice) => _useSnippet(session, choice),
-        onKeyBar: widget.showKeyBar ? _editKeyBar : null,
-        onClose: () => setState(() => _side = null),
-        onResize: (delta) => setState(
-          () => _draggedSideWidth = (width - delta).clamp(
-            DeviceSettings.narrowestSidePanel,
-            DeviceSettings.widestSidePanel,
-          ),
-        ),
-        onResized: () => _keepSideWidth(_draggedSideWidth),
-        onUsualWidth: () => _keepSideWidth(DeviceSettings.usualSidePanelWidth),
-      );
+  Widget _sidePanel(
+    TerminalSession session,
+    SidePanelView view,
+    double width, {
+    required double room,
+    required bool over,
+  }) => TerminalSidePanel(
+    vault: widget.vault,
+    store: _commands,
+    session: session,
+    view: view,
+    over: over,
+    hasKeypad: widget.showKeyBar,
+    logs: widget.settings.value.sessionLogs || view == SidePanelView.logs
+        ? _logsOf(widget.vault.entry<HostEntry>(session.target.hostId))
+        : null,
+    onView: (view) => setState(() => _side = view),
+    onSnippet: (choice) => _useSnippet(session, choice),
+    onKeyBar: widget.showKeyBar ? _editKeyBar : null,
+    onClose: () => setState(() => _side = null),
+    onResize: (delta) => setState(
+      () => _draggedSideWidth = (min(_draggedSideWidth ?? width, room) - delta).clamp(
+        DeviceSettings.narrowestSidePanel,
+        DeviceSettings.widestSidePanel,
+      ),
+    ),
+    onResized: () => _keepSideWidth(_draggedSideWidth),
+    onUsualWidth: () => _keepSideWidth(DeviceSettings.usualSidePanelWidth),
+  );
 
   void _keepSideWidth(double? width) {
     setState(() => _draggedSideWidth = null);

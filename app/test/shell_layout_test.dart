@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,6 +114,27 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final (locale, wider) in [('en', -1.0), ('he', 1.0)]) {
+    testWidgets('the edge of the side panel stays under the mouse ($locale)', (tester) async {
+      final shell = await Shell.start(tester, locale: locale);
+      await shell.tap('host-alpha');
+      await shell.tap('openSnippetPicker');
+      final edge = tester.getCenter(shell.key('sidePanelEdge'));
+      final mouse = await tester.startGesture(edge, kind: PointerDeviceKind.mouse);
+      await mouse.moveBy(Offset(wider * 40, 0));
+      await tester.pump();
+      final before = tester.getCenter(shell.key('sidePanelEdge')).dx;
+      for (var i = 0; i < 5; i++) {
+        await mouse.moveBy(Offset(wider * 10, 0));
+      }
+      await tester.pump();
+      expect(tester.getCenter(shell.key('sidePanelEdge')).dx, before + wider * 50);
+      await mouse.up();
+      await shell.settle();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('the keypad opens beside the terminal where there is room, and types', (tester) async {
     final shell = await Shell.start(tester, keyBar: true);
