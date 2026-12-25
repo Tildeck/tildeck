@@ -38,7 +38,7 @@ class ReleaseSetup {
   final String sha256;
 }
 
-enum UpdateProblem { download, mismatch, notStarted }
+enum UpdateProblem { download, mismatch, notSaved, notStarted }
 
 class UpdateException implements Exception {
   const UpdateException(this.problem);

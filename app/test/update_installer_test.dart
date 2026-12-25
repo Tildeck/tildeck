@@ -220,10 +220,12 @@ void main() {
 
   group('the update', () {
     var closed = 0;
+    var saves = true;
     late OpenWork open;
 
     Future<void> show(WidgetTester tester) async {
       closed = 0;
+      saves = true;
       open = (connections: const [], unsaved: const []);
       await tester.pumpWidget(localized(const Scaffold()));
     }
@@ -232,7 +234,14 @@ void main() {
       tester.element(find.byType(Scaffold)),
       installer: using ?? installer(),
       setup: releases.setup,
-      closing: (openWork: () => open, close: () async => closed++),
+      closing: (
+        openWork: () => open,
+        windDown: () async {
+          expect(started, isEmpty, reason: 'the installer waits for the app to end');
+          if (!saves) throw const FileSystemException('full');
+        },
+        leave: () async => closed++,
+      ),
     );
 
     testWidgets('goes on by itself when nothing is open', (tester) async {
@@ -304,6 +313,21 @@ void main() {
       releases.file = published;
       await tester.tap(byKey('retryUpdate'));
       await tester.until(() => closed == 1, 'the app to close');
+    });
+
+    testWidgets('does not start the installer when the work cannot be saved, and can be tried again', (tester) async {
+      await show(tester);
+      saves = false;
+      begin(tester);
+      await tester.until(() => byKey('updateProblem').evaluate().isNotEmpty, 'the problem');
+      expect(find.textContaining('Check that there is free space'), findsOneWidget);
+      expect(started, isEmpty);
+      expect(closed, 0);
+      await tester.until(() => leftovers().isEmpty, 'the file to be deleted');
+      saves = true;
+      await tester.tap(byKey('retryUpdate'));
+      await tester.until(() => closed == 1, 'the app to close');
+      expect(started, hasLength(1));
     });
 
     testWidgets('leaves the app open when Windows does not start the installer', (tester) async {

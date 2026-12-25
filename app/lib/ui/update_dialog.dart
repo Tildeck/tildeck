@@ -11,7 +11,7 @@ import 'file_texts.dart';
 
 typedef OpenWork = ({List<String> connections, List<String> unsaved});
 
-typedef AppClosing = ({OpenWork Function() openWork, Future<void> Function() close});
+typedef AppClosing = ({OpenWork Function() openWork, Future<void> Function() windDown, Future<void> Function() leave});
 
 Future<void> showUpdateDialog(
   BuildContext context, {
@@ -84,9 +84,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
   Future<void> _install() async {
     setState(() => _starting = true);
+    final file = _file!;
     try {
-      await widget.installer.start(_file!, widget.setup);
-      await widget.closing.close();
+      await _windDown(file);
+      await widget.installer.start(file, widget.setup);
+      await widget.closing.leave();
     } on UpdateException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -95,6 +97,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         _starting = false;
         _problem = e.problem;
       });
+    }
+  }
+
+  Future<void> _windDown(File file) async {
+    try {
+      await widget.closing.windDown();
+    } catch (_) {
+      await widget.installer.discard(file);
+      throw const UpdateException(UpdateProblem.notSaved);
     }
   }
 
@@ -138,6 +149,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     switch (problem) {
                       UpdateProblem.download => t.updateDownloadFailed,
                       UpdateProblem.mismatch => t.updateMismatch,
+                      UpdateProblem.notSaved => t.fileNotSaved,
                       UpdateProblem.notStarted => t.updateNotStarted,
                     },
                     key: const ValueKey('updateProblem'),

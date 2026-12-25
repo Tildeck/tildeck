@@ -608,10 +608,7 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<void> _closeApp() async {
-    await _windDown();
-    await ServicesBinding.instance.exitApplication(AppExitType.required);
-  }
+  static Future<void> _leaveApp() => ServicesBinding.instance.exitApplication(AppExitType.required);
 
   Future<bool> _confirmDiscard(Set<String> names) async {
     if (_confirming) return false;
@@ -2133,7 +2130,7 @@ class _SessionsPageState extends State<SessionsPage> {
       biometrics: widget.biometrics,
       commands: _commands,
       logs: widget.logs,
-      closing: (openWork: _openWork, close: _closeApp),
+      closing: (openWork: _openWork, windDown: _windDown, leave: _leaveApp),
     ),
   };
 
