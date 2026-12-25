@@ -46,6 +46,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   final _alongsideOnDisk = <String, ({VaultEntry? entry, VaultEntry replacement})>{};
   Future<bool>? _writing;
   bool _onThisDeviceBefore = false;
+  bool? _onThisDeviceOnDisk;
   bool _waitsForDisk = false;
   bool _savedSinceOpened = false;
   bool _saveFailed = false;
@@ -110,6 +111,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
         replacement: entry,
       );
     }
+    _onThisDeviceOnDisk ??= savedOnThisDevice;
     final entries = [if (changes.isNotEmpty) _withLatest(changes), ...alongside];
     _givenToVault = draft.dataJson();
     if (!await _reachesDisk(Future.wait([vault.putAll(entries), saveForThisDevice()]))) return false;
@@ -137,6 +139,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     _waitsForDisk = false;
     _onDisk.clear();
     _alongsideOnDisk.clear();
+    _onThisDeviceOnDisk = null;
   }
 
   bool _isStillOurs(String key, Map<String, Object?>? latest) => sameData(latest?[key], _givenToVault[key]);
@@ -179,6 +182,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     for (final key in undone.keys) {
       _onDisk.putIfAbsent(key, () => latest?[key]);
     }
+    _onThisDeviceOnDisk ??= savedOnThisDevice;
     final writing = _isOnlyOurs ? vault.delete(entryId) : vault.putAll([if (undone.isNotEmpty) _withLatest(undone)]);
     _beforeEditing.clear();
     _savedSinceOpened = _wroteAllOfIt = false;
@@ -234,19 +238,22 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     final alongside = _alongsideOnDisk.values.where((e) => _holds(e.replacement)).toList();
     final neverSaved = _onDisk.containsValue(_noEntry) && _isOnlyOurs;
     _givenToVault = draft.dataJson();
-    onThisDevice = savedOnThisDevice;
+    onThisDevice = _onThisDeviceOnDisk ?? savedOnThisDevice;
     if (!_waitsForDisk) return;
     _forgetWhatIsOnDisk();
     _saveFailed = false;
     try {
-      await vault.putAll(
-        [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
-        deleting: [
-          if (neverSaved) entryId,
-          for (final e in alongside)
-            if (e.entry == null) e.replacement.id,
-        ],
-      );
+      await Future.wait([
+        vault.putAll(
+          [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
+          deleting: [
+            if (neverSaved) entryId,
+            for (final e in alongside)
+              if (e.entry == null) e.replacement.id,
+          ],
+        ),
+        saveForThisDevice(),
+      ]);
     } on FileSystemException {
       return;
     }
