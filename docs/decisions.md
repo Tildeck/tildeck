@@ -288,3 +288,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | On Android the security key is reached with Yubico's open source library, and the app asks for the NFC permission | Android's own interface for security keys accepts only web domains | Agent |
 | Reading `sk` keys uses internal files of `dartssh2` | Its public interface cannot read them, and the version is pinned | Agent |
 | A connection that such a key signed does not open again by itself, and a forward that starts by itself does not use a security key | It would ask the user for something they did not start | Agent |
+
+## Encrypted session logs (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| Session logs are encrypted with the vault, recorded by default, and the last one of each saved host syncs | It is what Termius does, and a plain log on the disk undid part of what the vault protects | Shlomi for the feature, Agent for the details |
+| Recording is on for existing installations too. One that had already turned the logs on without a limit keeps them without one; all others delete them after 30 days, except bookmarked ones | The settings file cannot tell "turned off" from "never chosen", and deleting cannot be undone | Agent |
+| Plain logs are encrypted at the next unlock, and each plain file is deleted after its encrypted copy was read back and compared. Their age counts from that day | No log is lost, and none stays readable outside the vault | Agent |
+| The encrypted logs are no longer in the documents folder. A copy can be saved as text from the menu of a log | An encrypted file is of no use to other programs | Agent |
+| One log per host syncs, at most its last 256 KiB. A bookmarked log keeps a record of its own. Logs of servers that are not saved, of local terminals, and from before the update stay on their device | It keeps the vault small and the sync fast | Agent |
+| Deleting a host deletes its synced log unless it is bookmarked | A log should not stay behind a host that is gone, and a bookmark says that it matters | Agent |
+| There is no separate switch to record without syncing. Open for Shlomi | One switch is simpler | Agent |
+| Erasing the vault, or using only the account's vault, deletes the logs on the device | Nothing could open them afterwards | Agent |
