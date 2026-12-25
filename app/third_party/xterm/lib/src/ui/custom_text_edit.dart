@@ -326,7 +326,10 @@ class CustomTextEditState extends State<CustomTextEdit>
     final composing = value.composing;
     final composingText =
         composing.isCollapsed ? null : composing.textInside(text);
-    final held = composingText != null && _waitsForChoice(composingText)
+    final marksDeliveredText = _held == null && text == oldText;
+    final held = composingText != null &&
+            !marksDeliveredText &&
+            _waitsForChoice(composingText)
         ? (
             keyboardText: text,
             deliveredText: composing.textBefore(text) + composing.textAfter(text),

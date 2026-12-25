@@ -161,6 +161,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       press: _press,
       arrows: () => _arrows,
       draft: _input,
+      endWord: _endWord,
     );
     session.controller.addListener(_selectionChanged);
     session.modifiers.addListener(_endWord);

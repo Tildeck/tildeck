@@ -51,6 +51,11 @@ class AndroidKeyboard {
     return _send([]);
   }
 
+  Future<void> composeAgain(int start) {
+    _composing = TextRange(start: start, end: text.length);
+    return _send([_delta(text, const TextRange(start: -1, end: -1), '')]);
+  }
+
   Future<void> moveCursor(int offset) {
     _selection = TextSelection.collapsed(offset: offset);
     return _send([_delta(text, const TextRange(start: -1, end: -1), '')]);
@@ -354,6 +359,46 @@ void main() {
     await keyboard.compose('ls');
     await keyboard.commitAndCompose('ls ', 'x');
     expect(shell.sent, 'ls x');
+  });
+
+  testWidgets('a syllable that was sent is not erased when the keyboard composes it again', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    await keyboard.compose('\ud55c');
+    await keyboard.commit('\ud55c ');
+    await keyboard.erase();
+    shell.forget();
+    await keyboard.composeAgain(erasable.length);
+    await keyboard.finishComposing();
+    expect(shell.sent, isEmpty);
+    await keyboard.composeAgain(erasable.length);
+    await keyboard.compose('\ud558');
+    await keyboard.commit('\ud558');
+    expect(shell.sent, '\x7f\ud558');
+  });
+
+  testWidgets('text that the app puts on the line ends the word of the keyboard', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    for (final change in [
+      () => shell.session.complete('git status'),
+      () => shell.session.paste('git status'),
+      () => shell.session.run('git status'),
+    ]) {
+      await keyboard.commit('git');
+      change();
+      keyboard.takeResets();
+      expect(keyboard.text, erasable);
+    }
+  });
+
+  testWidgets('waiting text of a lost connection is dropped', (tester) async {
+    final (shell, keyboard) = await phone(tester);
+    await keyboard.compose('\ud55c');
+    shell.hangUp();
+    await tester.pump();
+    shell.session.reconnection.stop();
+    keyboard.takeResets();
+    expect(keyboard.text, erasable);
+    expect(shell.sent, isEmpty);
   });
 
   testWidgets('the field does not grow without end', (tester) async {
