@@ -152,6 +152,24 @@ void main() {
       expect(icons(), Brightness.dark, reason: 'the unlock screen is light');
     });
 
+    testWidgets('on a tablet the status bar lies on one colour from side to side', (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 24);
+      final shell = await Shell.start(tester, size: const Size(1280, 800));
+      await open(shell, 'alpha');
+      final sidebar = tester.element(shell.key('content')).colors.desk;
+      Color behind(double x) => tester
+          .widgetList<ColoredBox>(
+            find.byWidgetPredicate(
+              (widget) => widget is ColoredBox && tester.getRect(find.byWidget(widget).first).contains(Offset(x, 12)),
+            ),
+          )
+          .last
+          .color;
+
+      expect([behind(300), behind(700), behind(1270)], everyElement(sidebar));
+      expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.light);
+    });
+
     testWidgets('a long press on a session, in Connections and in the switcher, has its actions', (tester) async {
       final shell = await Shell.start(tester, size: const Size(360, 740));
       await shell.tap('host-alpha');

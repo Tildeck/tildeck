@@ -80,6 +80,7 @@ import 'settings_page.dart';
 import 'share_target.dart';
 import 'sign_in_form.dart';
 import 'snippets_page.dart';
+import 'status_bar_style.dart';
 import 'tab_strip.dart';
 import 'terminal_appearance.dart';
 import 'terminal_chooser.dart';
@@ -2477,36 +2478,50 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _desktop() {
     final c = context.colors;
     final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
-    return Scaffold(
-      body: Row(
-        children: [
-          _sidebar(context, collapsed: _sidebarCollapsed),
-          Expanded(
-            child: ColoredBox(
-              color: _tabs.isEmpty ? c.page : tabBarColor(c),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: sidebarOnLeft,
-                removeRight: !sidebarOnLeft,
-                child: SafeArea(
-                  child: ColoredBox(
-                    color: c.page,
-                    child: Column(
-                      children: [
-                        if (_tabs.isNotEmpty) _desktopBar(),
-                        Expanded(
-                          key: const ValueKey('content'),
-                          child: _besideSidePanel(_content(_sections(_deskSection))),
+    return StatusBarStyle(
+      over: c.desk,
+      child: Scaffold(
+        body: Row(
+          children: [
+            _sidebar(context, collapsed: _sidebarCollapsed),
+            Expanded(
+              child: Column(
+                children: [
+                  ColoredBox(
+                    color: c.desk,
+                    child: SizedBox(width: double.infinity, height: MediaQuery.paddingOf(context).top),
+                  ),
+                  Expanded(
+                    child: ColoredBox(
+                      color: _tabs.isEmpty ? c.page : tabBarColor(c),
+                      child: MediaQuery.removePadding(
+                        context: context,
+                        removeTop: true,
+                        removeLeft: sidebarOnLeft,
+                        removeRight: !sidebarOnLeft,
+                        child: SafeArea(
+                          child: ColoredBox(
+                            color: c.page,
+                            child: Column(
+                              children: [
+                                if (_tabs.isNotEmpty) _desktopBar(),
+                                Expanded(
+                                  key: const ValueKey('content'),
+                                  child: _besideSidePanel(_content(_sections(_deskSection))),
+                                ),
+                                if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
+                              ],
+                            ),
+                          ),
                         ),
-                        if (_current is! FilesTab) TransferStrip(center: TransferCenter.instance),
-                      ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
