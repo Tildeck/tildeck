@@ -18,9 +18,10 @@ final _loginArrow = _questionBeforeArrow(_loginWords);
 
 const _addressAndFolder = r'\[?[^\s(]+@\S+\s+\S+$';
 const _restOfQuestion = r'(?:[),]|:?\s+(?![\s~/])).*';
+const _askedFor = '(?:$_passwordWords|$_loginWords|[ht]?otp|$_oneTimeWords|code|pin|mfa)';
 final _questionArrow = _anyCase(
   '^(?!$_addressAndFolder)(?:[^\\\\/]*\\s)?'
-  '(?:$_passwordWords|$_loginWords|[ht]?otp|$_oneTimeWords|code|pin|mfa)(?:$_restOfQuestion)?\\s*>\$',
+  '$_askedFor(?:[-/]$_askedFor)*(?:$_restOfQuestion)?:?\\s*>\$',
 );
 
 final _shellPrompt = _anyCase(r'^\u279c\s|(?<![0-9#=])[$#%>\p{S}\p{Co}\u00bb\u203a\u03bb\u276f\u2771]$');
