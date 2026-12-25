@@ -451,7 +451,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 - A disconnected terminal's banner puts its buttons under the text in a narrow pane (under 420 pixels), where they overflowed.
 - The design proposal is design-plans/ui-polish-proposal.html (published to YAAPS); this is its phase 1. Next: the window frame (tabs in the title bar, a status bar), host cards with an identity per host, forms, and the phone.
 - Tests: every golden regenerated; new ones for the main screen in Midnight and Daylight, light and dark, in both languages, and for the Look choice in Settings.
-- A new installation starts with Midnight since 2026-12-25 (`initial` in `app/lib/app.dart`); a settings file without a look means Tildeck.
+- A new installation starts with Midnight since 2026-12-25 (`_startNewDevice` in `app/lib/app.dart`); one that has a vault keeps its look.
 - Midnight since 2026-12-25: `LookShape.layered` in `app/lib/theme.dart` turns on what only it has (parts separated by tone, denser desktop controls of 36 pixels, the dot of a connected host, the header of the host editor, and a short fade between sections). The other looks keep the default values, so a change to Midnight does not reach them.
 
 ### PuTTY keys (2026-10-04)

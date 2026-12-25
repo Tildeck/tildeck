@@ -216,9 +216,8 @@ Widget app(Vault vault, String locale, ThemeMode mode) => TildeckApp(
   checker: ServerChecker(client: readyServer),
   connector: SshConnector(knownHosts: MemoryKnownHosts()),
   showKeyBar: false,
-  settings: DeviceSettingsStore(
-    initial: DeviceSettings(locale: Locale(locale), themeMode: mode),
-  ),
+  initialLocale: Locale(locale),
+  initialThemeMode: mode,
 );
 
 FakeLocalStore sampleComputer() => FakeLocalStore()
