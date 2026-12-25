@@ -80,6 +80,8 @@ flutter:
     - assets/fonts/source-code-pro/OFL.txt
     - assets/fonts/ubuntu-mono/UFL.txt
     - assets/fonts/dejavu-sans-mono/LICENSE.txt
+    - assets/fonts/meslo-lg-s/LICENSE.txt
+    - assets/fonts/cascadia-code/OFL.txt
     - assets/fonts/nerd-symbols/LICENSE.txt
     # This build's version (lib/updates.dart).
     - pubspec.yaml
@@ -132,6 +134,29 @@ flutter:
         - asset: assets/fonts/dejavu-sans-mono/DejaVuSansMono.ttf
           weight: 400
         - asset: assets/fonts/dejavu-sans-mono/DejaVuSansMono-Bold.ttf
+          weight: 700
+    # Meslo LG S 1.2.1, Apache License 2.0
+    # (assets/fonts/meslo-lg-s/LICENSE.txt), from dist/v1.2.1/Meslo LG v1.2.1.zip
+    # of github.com/andreberg/Meslo-Font. SHA-256:
+    #   Regular 9f142c57ab4fd32f0af16b750e42fe3421013ac83d384439aff9eed0f89b884a
+    #   Bold    7ff31389389b91d9b7055fd16bb19ae3f27c182adef0a022b30e45d0363faea1
+    - family: MesloLGS
+      fonts:
+        - asset: assets/fonts/meslo-lg-s/MesloLGS-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/meslo-lg-s/MesloLGS-Bold.ttf
+          weight: 700
+    # Cascadia Code 2407.24, SIL Open Font License 1.1
+    # (assets/fonts/cascadia-code/OFL.txt), ttf/static of
+    # CascadiaCode-2407.24.zip, the release v2407.24 of
+    # github.com/microsoft/cascadia-code. SHA-256:
+    #   Regular c33ef522cdfeff99907fb54f3e97152bb18bfb9b56ec2fef4d4ceec51c8974a4
+    #   Bold    58197c5c3ba2967d4780b0ef8aee72d0cbbfa42885ddede9ec96fa7a1df5aead
+    - family: CascadiaCode
+      fonts:
+        - asset: assets/fonts/cascadia-code/CascadiaCode-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/cascadia-code/CascadiaCode-Bold.ttf
           weight: 700
     # Symbols Nerd Font Mono, MIT and the licenses of its icon sets
     # (assets/fonts/nerd-symbols/LICENSE.txt): the icons that prompts such

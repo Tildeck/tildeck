@@ -311,7 +311,25 @@ void main() {
     expect(shown(), 'monokai');
     await shell.tap('terminalMenu');
     await shell.tap('terminal-appearance');
-    expect(find.text('Only for alpha'), findsOneWidget);
+    expect(find.text('Only for alpha'), findsNWidgets(2), reason: 'the font and the colours');
+    Future<void> chooseFont(String label) async {
+      await shell.tap('terminalFont');
+      await tester.tap(find.text(label).last);
+      await shell.settle();
+    }
+
+    String font() => tester.widget<TerminalPanel>(find.byType(TerminalPanel).last).options.fontFamily;
+    await chooseFont('Meslo LG S');
+    expect(font(), 'MesloLGS');
+    expect(shell.vault.entry<HostEntry>('alpha')!.terminalFont, 'MesloLGS');
+    expect(shell.vault.preferences.fontFamily, isNull);
+    await open(shell, 'beta');
+    expect(find.text('The same on all your devices.'), findsNWidgets(2));
+    await chooseFont('Cascadia Code');
+    expect(font(), 'CascadiaCode');
+    expect(shell.vault.preferences.fontFamily, 'CascadiaCode');
+
+    await open(shell, 'alpha');
     await shell.tap('theme-nord');
     expect(shown(), 'nord');
     expect(shell.vault.entry<HostEntry>('alpha')!.terminalTheme, 'nord');

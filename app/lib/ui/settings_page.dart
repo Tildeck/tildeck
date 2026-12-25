@@ -32,6 +32,7 @@ import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'host_editor_page.dart' show terminalTypes;
 import 'key_bar_editor.dart';
+import 'font_choice.dart';
 import 'key_chooser.dart';
 import 'local_shells.dart';
 import 'logs_page.dart';
@@ -679,7 +680,6 @@ class _TerminalSettings extends StatelessWidget {
     final current = themeById(prefs.terminalTheme);
     final size = prefs.fontSize ?? defaultFontSize;
     final options = TerminalOptions.of(prefs);
-    final fonts = terminalFonts();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -691,17 +691,8 @@ class _TerminalSettings extends StatelessWidget {
           lineHeight: options.lineHeight,
         ),
         _Label(t.terminalFontLabel),
-        DropdownButtonFormField<String>(
-          key: const ValueKey('terminalFont'),
-          initialValue: fonts.any((f) => f.family == options.fontFamily) ? options.fontFamily : fonts.first.family,
-          isExpanded: true,
-          items: [
-            for (final f in fonts)
-              DropdownMenuItem(
-                value: f.family,
-                child: Text(f.label, style: TextStyle(fontFamily: f.family)),
-              ),
-          ],
+        FontDropdown(
+          value: options.fontFamily,
           onChanged: (v) => draft.setPrefs(prefs.copyWith(fontFamily: v)),
         ),
         _Label(t.fontSizeLabel, t.fontSizeHelp),

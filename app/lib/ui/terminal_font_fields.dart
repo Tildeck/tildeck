@@ -5,6 +5,7 @@ import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../vault/host_settings.dart';
 import 'choice_field.dart';
+import 'font_choice.dart';
 
 class TerminalFontFields extends StatelessWidget {
   const TerminalFontFields({
@@ -27,20 +28,21 @@ class TerminalFontFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final fontField = ChoiceField(
-      fieldKey: const ValueKey('terminalFont'),
-      label: t.terminalFontLabel,
+    final fontField = FontChoice(
       value: font,
-      options: {
-        for (final f in terminalFonts()) f.family: f.label,
-        for (final own in [?font]) own: fontLabel(own),
-      },
-      emptyLabel: t.themeOfSettings,
-      inherited: switch (inheritedFont) {
-        null => null,
-        final from => t.choiceFromGroup(fontLabel(from.value), from.group),
-      },
       onChanged: onFont,
+      builder: (fonts, choose) => ChoiceField(
+        fieldKey: const ValueKey('terminalFont'),
+        label: t.terminalFontLabel,
+        value: font,
+        options: {for (final f in fonts) f.family: f.label},
+        emptyLabel: t.themeOfSettings,
+        inherited: switch (inheritedFont) {
+          null => null,
+          final from => t.choiceFromGroup(fontLabel(from.value), from.group),
+        },
+        onChanged: choose,
+      ),
     );
     final sizeField = ChoiceField(
       fieldKey: const ValueKey('terminalFontSize'),

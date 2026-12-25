@@ -26,6 +26,8 @@ const bundledFonts = <TerminalFont>[
   (family: 'SourceCodePro', label: 'Source Code Pro'),
   (family: 'UbuntuMono', label: 'Ubuntu Mono'),
   (family: 'DejaVuSansMono', label: 'DejaVu Sans Mono'),
+  (family: 'MesloLGS', label: 'Meslo LG S'),
+  (family: 'CascadiaCode', label: 'Cascadia Code'),
 ];
 
 List<TerminalFont> terminalFonts({bool? windows, bool? android}) => [

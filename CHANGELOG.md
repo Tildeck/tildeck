@@ -186,6 +186,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, a tap with three fingers pastes, sliding from an arrow of the key bar moves the cursor without covering the text, and the speed of the arrows can be chosen. Settings, Terminal has all of it.
 - Each volume button can type any key, any text, or run an action such as Paste or Snippets, and so can shaking the phone, which does nothing until you choose.
 - Attach files and saved passwords are also in the terminal's menu, and with a hardware keyboard on Android in the menu of a long press.
+- Two more terminal fonts in the app, Meslo LG S and Cascadia Code, and on Windows any other installed font by its name. The font can also be changed from the look of an open session.
 
 ### Changed
 
