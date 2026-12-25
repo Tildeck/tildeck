@@ -1,106 +1,271 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
-import '../vault/host_settings.dart';
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals, visibleForTesting;
+import 'package:path_provider/path_provider.dart';
+import 'package:sodium/sodium_sumo.dart' show SecureKey;
+
+import '../one_at_a_time.dart';
+import '../sync/sync_engine.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/vault_crypto.dart';
+import '../vault/when_unlocked.dart';
+import 'log_file.dart';
+import 'log_info.dart';
 import 'log_note.dart';
+import 'plain_logs.dart';
 import 'session_log.dart';
+import 'synced_logs.dart';
 
-bool logsEndWithVault = Platform.isAndroid;
-
-class SavedLog {
-  const SavedLog({
-    required this.file,
-    required this.address,
-    required this.startedAt,
-    required this.writtenAt,
-    required this.size,
-    this.connections,
-    this.note = noLogNote,
-  });
-
-  static final _name = RegExp(r'^(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d) ([A-Za-z0-9._@-]*)(?: \(\d+\))?\.log$');
-
-  static Future<SavedLog?> of(File file) async {
-    final parts = _name.firstMatch(nameOf(file));
-    if (parts == null) return null;
-    final FileStat(:type, :modified, :size) = await file.stat();
-    if (type != FileSystemEntityType.file || (size == 0 && !SessionLog.isRecording(file))) return null;
-    int part(int i) => int.parse(parts.group(i)!);
-    return SavedLog(
-      file: file,
-      address: parts.group(7)!,
-      startedAt: DateTime(part(1), part(2), part(3), part(4), part(5), part(6)),
-      writtenAt: modified,
-      size: size,
-      connections: await _connectionsOf(file),
-      note: await readLogNote(file),
-    );
-  }
-
-  static Future<Set<String>?> _connectionsOf(File file) async {
-    try {
-      return {...await SessionLog.connectionsOf(file).readAsLines()};
-    } on FileSystemException {
-      return null;
-    }
-  }
-
-  static String nameOf(File file) => file.path.substring(file.path.lastIndexOf(Platform.pathSeparator) + 1);
-
-  final File file;
-  final String address;
-  final DateTime startedAt;
-  final DateTime writtenAt;
-  final int size;
-  final Set<String>? connections;
-  final LogNote note;
-
-  String get name => nameOf(file);
-  bool get recording => SessionLog.isRecording(file);
-
-  static const _clockSlack = Duration(seconds: 2);
-
-  bool covers(DateTime at) => !at.isBefore(startedAt) && (recording || !at.isAfter(writtenAt.add(_clockSlack)));
+Future<Directory> sessionLogsDirectory() async {
+  final separator = Platform.pathSeparator;
+  final parent = Platform.isAndroid
+      ? '${(await getApplicationSupportDirectory()).parent.path}${separator}no_backup'
+      : (Platform.isWindows ? await getApplicationCacheDirectory() : await getApplicationSupportDirectory()).path;
+  return Directory('$parent${separator}session_logs');
 }
 
-class SessionLogs {
-  const SessionLogs({this.folder = sessionLogsDirectory});
+class SavedLog {
+  const SavedLog(this.id, this._info, {required this.size, required this.writtenAt, this.recording = false})
+    : isHere = true,
+      isOnlyTheEnd = false;
 
-  final Future<Directory> Function() folder;
+  SavedLog._synced(SessionLogEntry log, {required String vaultId})
+    : id = log.logId,
+      _info = LogInfo(
+        vaultId: vaultId,
+        label: log.label,
+        hostId: log.hostId,
+        startedAt: log.startedAt,
+        endedAt: log.endedAt,
+        device: log.device,
+        connections: log.connections,
+        note: log.note,
+      ),
+      size = log.textBytes,
+      writtenAt = log.endedAt,
+      recording = false,
+      isHere = false,
+      isOnlyTheEnd = log.cut;
+
+  final String id;
+  final LogInfo? _info;
+  final int size;
+  final DateTime writtenAt;
+  final bool recording;
+  final bool isHere;
+  final bool isOnlyTheEnd;
+
+  String? get otherDevice => isHere ? null : _info?.device;
+  bool get readable => _info != null;
+  String get address => _info?.label ?? '';
+  String? get hostId => _info?.hostId;
+  List<String> get connections => _info?.connections ?? const [];
+  LogNote get note => _info?.note ?? noLogNote;
+  DateTime get startedAt => _info?.startedAt ?? writtenAt;
+
+  String get fileName {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final at = startedAt;
+    final time = '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}-${two(at.minute)}-${two(at.second)}';
+    return '$time ${address.replaceAll(RegExp(r'[^A-Za-z0-9._@-]+'), '_')}.log';
+  }
+}
+
+typedef _MovedIds = Map<String, Map<String, String>>;
+typedef _LogsKeys = ({List<SecureKey> keys, _MovedIds movedIds});
+
+class SessionLogs extends ChangeNotifier {
+  SessionLogs(
+    this.vault, {
+    this.folder = sessionLogsDirectory,
+    this.plainFolder = plainLogsDirectory,
+    this.keepDays = _forever,
+    bool? plainLogsEndWithVault,
+  }) : _status = vault.status,
+       plainLogsEndWithVault = plainLogsEndWithVault ?? Platform.isAndroid {
+    vault
+      ..addListener(_onVault)
+      ..beforeNewVault = _beforeNewVault
+      ..beforeMoving = _sealKeyFor
+      ..afterMoving = _moved;
+  }
+
+  final Vault vault;
+
+  final Future<Directory> Function()? folder;
+  final Future<Directory> Function() plainFolder;
+  final Future<int?> Function() keepDays;
+  final bool plainLogsEndWithVault;
+
+  static Future<int?> _forever() async => null;
 
   static const shownAtMost = 5 * 1024 * 1024;
   static const _longestShownLine = 2000;
 
-  Future<SessionLog> start(String label, DateTime at) async => SessionLog.open(await folder(), label, at);
+  VaultStatus _status;
+  _LogsKeys? _logsKeys;
+  File? _formerKeyFile;
+  final _open = <String, SessionLog?>{};
+  late final _synced = SyncedLogs(vault);
+  var _shownRecords = const <SessionLogEntry>[];
+  SyncEngine? _engine;
+  DateTime? _lastSync;
+  SyncAccount? _caughtUp;
 
-  Future<List<SavedLog>> saved() async {
-    final dir = await folder();
-    if (!await dir.exists()) return const [];
-    return [
-      await for (final entry in dir.list(followLinks: false))
-        if (entry is File) ?await SavedLog.of(entry),
-    ]..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  final _keyFile = OneAtATime();
+  final _infoFiles = OneAtATime();
+  final _upkeep = OneAtATime();
+  final _sharing = OneAtATime();
+  Future<void> _erasing = Future.value();
+
+  @override
+  void dispose() {
+    _disposed = true;
+    vault.removeListener(_onVault);
+    _engine?.removeListener(_onSync);
+    _forgetKey();
+    super.dispose();
   }
 
-  Future<int> delete(Iterable<SavedLog> logs) async {
-    var left = 0;
-    for (final log in logs) {
-      try {
-        if (log.recording) {
-          left++;
-          continue;
-        }
-        await _deleteIfThere(log.file);
-        await _deleteIfThere(SessionLog.connectionsOf(log.file));
-        await _deleteIfThere(logNoteFile(log.file));
-      } on FileSystemException {
-        left++;
-      }
+  var _disposed = false;
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _onVault() {
+    final before = _status;
+    _status = vault.status;
+    if (_status != VaultStatus.unlocked) {
+      _forgetKey();
+      _caughtUp = null;
     }
-    return left;
+    if (before == VaultStatus.locked && _status == VaultStatus.unlocked) _afterUnlock().ignore();
+    final existed = before == VaultStatus.locked || before == VaultStatus.unlocked;
+    if (existed && _status == VaultStatus.missing) erase();
+    final records = vault.sessionLogs;
+    if (listEquals(records, _shownRecords)) return;
+    _shownRecords = records;
+    _changed();
+  }
+
+  void shareAfterEachSyncOf(SyncEngine engine) {
+    _engine = engine..addListener(_onSync);
+    _onSync();
+  }
+
+  @visibleForTesting
+  Future<void> get shared => _sharing.run(() async {});
+
+  void _onSync() {
+    final engine = _engine!;
+    if (engine.running || engine.problem != null || engine.lastSynced == _lastSync) return;
+    _lastSync = engine.lastSynced;
+    if (_lastSync != null) _sharing.run(_afterSync).ignore();
+  }
+
+  Future<void> _afterSync() async {
+    final account = vault.account;
+    if (account == null || folder == null) return;
+    await _synced.deleteReplaced();
+    if (account.isSameSignIn(_caughtUp)) return;
+    await _shareLastOfEachHost();
+    if (account.isSameSignIn(vault.account)) _caughtUp = account;
+  }
+
+  Future<void> _shareLastOfEachHost() async {
+    await _openKey();
+    final owners = LogOwners(vault), last = <String, SavedLog>{};
+    for (final id in await _savedIds()) {
+      final log = await _savedLog(id);
+      if (log == null || !log.readable || log.recording) continue;
+      if (_synced.find(id) != null) {
+        await _agreeWithSynced(id).onError<FileSystemException>((_, _) {});
+        continue;
+      }
+      if (log._info!.convertedAt != null) continue;
+      final host = owners.hostOf(log)?.id;
+      if (host != null && !(last[host]?.writtenAt.isAfter(log.writtenAt) ?? false)) last[host] = log;
+    }
+    for (final log in last.values) {
+      await _share(log.id).onError<FileSystemException>((_, _) {});
+    }
+  }
+
+  Future<void> _agreeWithSynced(String id) async {
+    final info = await _infoOf(id);
+    if (info.synced && info.note == _synced.find(id)?.note) return;
+    await _changeInfo(id, (info) => info.copyWith(note: _synced.find(id)?.note, synced: true));
+  }
+
+  Future<void> _share(String id) async {
+    final vaultId = vault.vaultId;
+    await _openKey();
+    final log = await _savedLog(id);
+    final info = log?._info;
+    if (log == null || info == null || log.recording || info.synced || info.convertedAt != null) return;
+    if (!_isLastOfItsHost(log)) return;
+    final end = await _endOf(id, atLeast: SyncedLogs.longestText);
+    final text = SyncedLogs.endOf(end.text);
+    final note = (await _infoOf(id)).note;
+    final account = vault.account;
+    if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return;
+    await _synced.putLast(
+      SessionLogEntry(
+        id: vault.newId(),
+        logId: id,
+        hostId: LogOwners(vault).hostOf(log)!.id,
+        label: info.label,
+        startedAt: info.startedAt,
+        endedAt: log.writtenAt,
+        device: info.device ?? account.deviceName,
+        connections: [
+          for (final connection in info.connections)
+            if (vault.entry<ConnectionLogEntry>(connection) != null) connection,
+        ],
+        note: note,
+        textBytes: text.bytes,
+        cut: end.cut || text.cut,
+        damaged: end.damaged,
+        gzippedText: text.gzipped,
+      ),
+    );
+    if (_synced.find(id) != null) await _agreeWithSynced(id);
+  }
+
+  bool _isLastOfItsHost(SavedLog log) => switch (LogOwners(vault).hostOf(log)) {
+    final host? => _synced.wouldBeLast(host.id, log.writtenAt),
+    null => false,
+  };
+
+  Future<void> _afterUnlock() async {
+    if (folder == null) return;
+    _upkeep.run(_catchUp).ignore();
+    await deleteOld();
+  }
+
+  Future<void> _catchUp() async {
+    await _finishErasing();
+    await _deleteHalves().then((_) {}, onError: (_) {});
+    await _encryptPlainLogs();
+  }
+
+  Future<File> _fileOf(String name) async => File('${(await folder!()).path}${Platform.pathSeparator}$name');
+  Future<File> _keyFileOf(String vaultId) => _fileOf('key-$vaultId.json');
+  Future<File> _infoFileOf(String id) => _fileOf('$id.json');
+  Future<File> _textFileOf(String id) => _fileOf('$id.log');
+
+  static Future<void> _writeWhole(File file, Map<String, Object?> json) async {
+    await file.parent.create(recursive: true);
+    final fresh = File('${file.path}.tmp');
+    await fresh.writeAsString(jsonEncode(json), flush: true);
+    await fresh.rename(file.path);
   }
 
   static Future<void> _deleteIfThere(File file) async {
@@ -111,17 +276,485 @@ class SessionLogs {
     }
   }
 
-  Future<void> deleteOlderThan(int? days, DateTime now) async {
-    if (days == null) return;
-    final oldest = now.subtract(Duration(days: days));
-    await delete(
-      (await saved()).where((log) => !log.recording && !log.note.bookmarked && log.writtenAt.isBefore(oldest)),
+  static void _dispose(_LogsKeys? logsKeys) {
+    for (final key in logsKeys?.keys ?? const <SecureKey>[]) {
+      key.dispose();
+    }
+  }
+
+  void _forgetKey() {
+    _dispose(_logsKeys);
+    _logsKeys = null;
+  }
+
+  _LogsKeys get _held => _logsKeys ?? (throw StateError('the logs key is not open'));
+
+  Future<void> _openKey({bool create = false}) => _keyFile.run(() async {
+    if (_logsKeys != null) return;
+    if (!vault.isUnlocked) throw StateError('the vault is locked');
+    final vaultId = vault.vaultId;
+    final file = await _keyFileOf(vaultId);
+    final exists = await file.exists();
+    if (exists) {
+      final text = await file.readAsBytes();
+      if (!_isOpen(vaultId)) throw StateError('the vault is locked');
+      if ((_logsKeys = _keysIn(text, vault)) != null) return;
+    }
+    if (!create) return;
+    if (exists) await _setAside(file);
+    final _LogsKeys made = (keys: [vault.crypto.newLogKey()], movedIds: const {});
+    try {
+      await _writeKeys(file, vault, made);
+      if (!_isOpen(vaultId)) throw StateError('the vault is locked');
+    } catch (_) {
+      _dispose(made);
+      rethrow;
+    }
+    _logsKeys = made;
+  });
+
+  bool _isOpen(String vaultId) => vault.isUnlocked && vault.vaultId == vaultId;
+
+  static _LogsKeys? _keysIn(Uint8List text, Vault vault) {
+    final keys = <SecureKey>[];
+    try {
+      final json = jsonDecode(utf8.decode(text)) as Map<String, dynamic>;
+      final movedIds = {
+        for (final MapEntry(:key, :value) in (json['moved_ids'] as Map<String, dynamic>? ?? const {}).entries)
+          key: (value as Map<String, dynamic>).cast<String, String>(),
+      };
+      for (final sealed in [json['key'], ...json['more_keys'] as List? ?? const []]) {
+        keys.add(vault.openLogsKey(Sealed.fromJson(sealed as Map<String, dynamic>)));
+      }
+      return (keys: keys, movedIds: movedIds);
+    } catch (_) {
+      _dispose((keys: keys, movedIds: const {}));
+      return null;
+    }
+  }
+
+  static Future<void> _writeKeys(File file, Vault vault, _LogsKeys logsKeys) {
+    final [key, ...more] = [for (final key in logsKeys.keys) vault.sealLogsKey(key).toJson()];
+    return _writeWhole(file, {
+      'v': 1,
+      'key': key,
+      if (more.isNotEmpty) 'more_keys': more,
+      if (logsKeys.movedIds.isNotEmpty) 'moved_ids': logsKeys.movedIds,
+    });
+  }
+
+  static Future<void> _setAside(File file) => file.rename('${file.path}.${VaultCrypto.newId()}');
+
+  Future<void> _sealKeyFor(Vault next, Map<String, String> movedIds) async {
+    if (folder == null) return;
+    await _openKey();
+    if (_logsKeys == null) return;
+    final file = await _keyFileOf(next.vaultId);
+    final exists = await file.exists();
+    final there = exists ? _keysIn(await file.readAsBytes(), next) : null;
+    try {
+      if (exists && there == null) await _setAside(file);
+      await _writeKeys(file, next, (
+        keys: [..._held.keys, ...?there?.keys],
+        movedIds: {
+          ...?there?.movedIds,
+          for (final MapEntry(key: former, value: ids) in _held.movedIds.entries)
+            former: {...movedIds, for (final MapEntry(:key, :value) in ids.entries) key: movedIds[value] ?? value},
+          vault.vaultId: movedIds,
+        },
+      ));
+    } finally {
+      _dispose(there);
+    }
+    _formerKeyFile = await _keyFileOf(vault.vaultId);
+  }
+
+  void _moved({required bool brought}) {
+    _forgetKey();
+    if (!brought) erase();
+    if (_formerKeyFile case final file?) _deleteIfThere(file).ignore();
+    _formerKeyFile = null;
+  }
+
+  Future<SessionLog> start({required String label, String? hostId, DateTime? at}) async {
+    if (folder == null) throw StateError('nowhere to keep logs');
+    await _erasing;
+    await _finishErasing();
+    await _openKey(create: true);
+    final id = VaultCrypto.newId();
+    final info = LogInfo(
+      vaultId: vault.vaultId,
+      label: label,
+      hostId: hostId,
+      startedAt: at ?? clock.now(),
+      device: vault.account?.deviceName,
+    );
+    final (:key, :wrapped) = _newLogKey(id);
+    void forget() {
+      _open.remove(id);
+      key.dispose();
+      _changed();
+    }
+
+    _open[id] = null;
+    final SessionLog log;
+    try {
+      log = SessionLog(
+        await LogWriter.create(await _textFileOf(id), vault.crypto, key, id),
+        info,
+        save: (info) => _saveInfo(id, key, wrapped, info),
+        discard: () => _deleteFiles(id),
+        onClosed: () {
+          forget();
+          _shareClosed(id).ignore();
+        },
+      );
+    } catch (_) {
+      forget();
+      rethrow;
+    }
+    _open[id] = log;
+    try {
+      await _saveInfo(id, key, wrapped, info);
+      if (!_isOpen(info.vaultId)) throw StateError('the vault is locked');
+    } catch (_) {
+      await log.close();
+      rethrow;
+    }
+    deleteOld().ignore();
+    _changed();
+    return log;
+  }
+
+  Future<void> _shareClosed(String id) => _sharing.run(() async {
+    if (vault.account != null) await _share(id);
+  });
+
+  Future<void> closeAll() async {
+    await Future.wait([for (final log in _open.values.nonNulls.toList()) log.close()]);
+  }
+
+  ({SecureKey key, Sealed wrapped}) _newLogKey(String id) {
+    final logsKey = _held.keys.first, key = vault.crypto.newLogKey();
+    return (key: key, wrapped: vault.crypto.wrapLogKey(logsKey, key, id));
+  }
+
+  Future<void> _saveInfo(String id, SecureKey key, Sealed wrapped, LogInfo info) {
+    final json = _sealedInfo(id, key, wrapped, info);
+    return _infoFiles.run(() async => _writeWhole(await _infoFileOf(id), json));
+  }
+
+  Map<String, Object?> _sealedInfo(String id, SecureKey key, Sealed wrapped, LogInfo info) => {
+    'v': 1,
+    'key': wrapped.toJson(),
+    'info': vault.crypto.sealLogInfo(key, id, utf8.encode(jsonEncode(info.toJson()))).toJson(),
+  };
+
+  Future<T> _withLog<T>(String id, T Function(SecureKey key, Sealed wrapped, LogInfo info) use) async {
+    final json = jsonDecode(await (await _infoFileOf(id)).readAsString()) as Map<String, dynamic>;
+    final wrapped = Sealed.fromJson(json['key'] as Map<String, dynamic>);
+    final key = _unwrapped(wrapped, id);
+    try {
+      final info = vault.crypto.openLogInfo(key, id, Sealed.fromJson(json['info'] as Map<String, dynamic>));
+      return use(key, wrapped, _here(LogInfo.fromJson(jsonDecode(utf8.decode(info)) as Map<String, dynamic>)));
+    } finally {
+      key.dispose();
+    }
+  }
+
+  SecureKey _unwrapped(Sealed wrapped, String id) {
+    for (final logsKey in _held.keys) {
+      try {
+        return vault.crypto.unwrapLogKey(logsKey, wrapped, id);
+      } on DecryptionFailed {
+        continue;
+      }
+    }
+    throw const DecryptionFailed();
+  }
+
+  LogInfo _here(LogInfo info) => switch (_logsKeys?.movedIds[info.vaultId]) {
+    final ids? => info.movedTo(vault.vaultId, ids),
+    null => info,
+  };
+
+  Future<LogInfo> _infoOf(String id) => _infoFiles.run(() => _withLog(id, (_, _, info) => info));
+
+  Future<SecureKey> _keyOf(String id) async {
+    await _openKey();
+    return _infoFiles.run(() => _withLog(id, (key, _, _) => key.copy()));
+  }
+
+  static final _infoName = RegExp(r'^([0-9a-f-]{36})\.json$');
+
+  Future<List<String>> _namesIn(Directory dir) async => [
+    if (await dir.exists())
+      await for (final entry in dir.list(followLinks: false))
+        entry.path.substring(entry.path.lastIndexOf(Platform.pathSeparator) + 1),
+  ];
+
+  Future<List<String>> _savedIds() async => [
+    for (final name in await _namesIn(await folder!())) ?_infoName.firstMatch(name)?.group(1),
+  ];
+
+  Future<List<SavedLog>> saved() async {
+    if (folder == null) return const [];
+    await _openKey();
+    final here = [for (final id in await _savedIds()) ?await _savedLog(id)];
+    final idsHere = {for (final log in here) log.id};
+    return [
+      ...here,
+      for (final log in _synced.all)
+        if (!idsHere.contains(log.logId)) SavedLog._synced(log, vaultId: vault.vaultId),
+    ]..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  }
+
+  Future<SavedLog?> _savedLog(String id) async {
+    final file = await (await _textFileOf(id)).stat();
+    if (file.type != FileSystemEntityType.file) return null;
+    if (_open[id] case final log?) {
+      return SavedLog(id, _here(log.info), size: file.size, writtenAt: log.lastOutput, recording: true);
+    }
+    if (!vault.isUnlocked) throw StateError('the vault is locked');
+    LogInfo? info;
+    try {
+      info = await _infoOf(id);
+    } on PathNotFoundException {
+      return null;
+    } catch (_) {
+      if (!vault.isUnlocked) rethrow;
+    }
+    final inVault = _synced.find(id)?.note;
+    return SavedLog(
+      id,
+      info?.copyWith(note: inVault),
+      size: file.size,
+      writtenAt: info?.endedAt ?? file.modified,
     );
   }
 
-  Future<void> deleteFolder() async {
-    final dir = await folder();
-    if (await dir.exists()) await dir.delete(recursive: true);
+  Future<LogNote> noteOf(SavedLog log) async =>
+      _open[log.id]?.info.note ?? _synced.find(log.id)?.note ?? (await _infoOf(log.id)).note;
+
+  Future<LogNote> changeNote(SavedLog log, {bool? bookmarked, String? comment}) async {
+    if (_open[log.id] case final open?) return open.changeNote(bookmarked: bookmarked, comment: comment);
+    LogNote changed(LogNote now) => (bookmarked: bookmarked ?? now.bookmarked, comment: comment ?? now.comment);
+    final id = log.id;
+    if (log.isHere) {
+      final here = await _changeInfo(id, (info) => info.copyWith(note: changed(_synced.find(id)?.note ?? info.note)));
+      if (_synced.find(id) == null) return here.note;
+    }
+    final inVault = _synced.find(id) ?? (throw StateError('the log is gone'));
+    final note = changed(inVault.note);
+    await _synced.changeNote(id, note);
+    return note;
+  }
+
+  Future<LogInfo> _changeInfo(String id, LogInfo Function(LogInfo info) change) async {
+    await _openKey();
+    return _infoFiles.run(() async {
+      final (info, json) = await _withLog(id, (key, wrapped, info) {
+        final changed = change(info);
+        return (changed, _sealedInfo(id, key, wrapped, changed));
+      });
+      await _writeWhole(await _infoFileOf(id), json);
+      return info;
+    });
+  }
+
+  Future<int> delete(Iterable<SavedLog> logs) async {
+    final gone = <String>{};
+    for (final log in logs) {
+      if (_open.containsKey(log.id)) continue;
+      await _deleteFiles(log.id).then((_) => gone.add(log.id), onError: (_) => false);
+    }
+    var left = logs.length - gone.length;
+    try {
+      await _synced.delete(gone);
+    } catch (_) {
+      left = logs.length;
+    }
+    _changed();
+    return left;
+  }
+
+  Future<void> _deleteFiles(String id) => _infoFiles.run(() => _deleteFilesNow(id));
+
+  Future<void> _deleteFilesNow(String id) async {
+    await _deleteIfThere(await _infoFileOf(id));
+    await _deleteIfThere(await _textFileOf(id)).then((_) {}, onError: (_) {});
+  }
+
+  Future<void> deleteOld() => _upkeep.run(() async {
+    var deleted = false;
+    final days = await keepDays();
+    if (folder == null || days == null || !vault.isUnlocked) return;
+    final oldest = clock.now().subtract(Duration(days: days));
+    await _openKey();
+    for (final id in await _savedIds()) {
+      final file = await (await _textFileOf(id)).stat();
+      await _infoFiles
+          .run(() async {
+            if (_open.containsKey(id)) return;
+            final info = await _withLog(id, (_, _, info) => info);
+            final keptFrom = info.convertedAt ?? info.endedAt ?? file.modified;
+            final note = _synced.find(id)?.note ?? info.note;
+            if (note.bookmarked || !keptFrom.isBefore(oldest)) return;
+            await _deleteFilesNow(id);
+            deleted = true;
+          })
+          .then((_) {}, onError: (_) {});
+    }
+    if (deleted) _changed();
+  });
+
+  Future<void> _deleteHalves() async {
+    for (final name in await _namesIn(await folder!())) {
+      final id = name.split('.').first;
+      if (id.startsWith('key-')) continue;
+      if (name.endsWith('.tmp')) {
+        if (!_open.containsKey(id)) await _infoFiles.run(() async => _deleteIfThere(await _fileOf(name)));
+      } else if (_isLogFile(name)) {
+        await _infoFiles.run(() async {
+          if (_open.containsKey(id)) return;
+          final text = await (await _textFileOf(id)).stat();
+          final whole = text.type == FileSystemEntityType.file && text.size > 0;
+          if (!whole || !await (await _infoFileOf(id)).exists()) await _deleteFilesNow(id);
+        });
+      }
+    }
+  }
+
+  static bool _isLogFile(String name) => RegExp(r'^[0-9a-f-]{36}\.(json|log)$').hasMatch(name);
+
+  Future<void> _encryptPlainLogs() async {
+    if (await (await _plainLogsOfFormerVault).exists()) return;
+    final logs = await PlainLog.allIn(await plainFolder());
+    if (logs.isEmpty) return;
+    await _openKey(create: true);
+    final vaultId = vault.vaultId, owners = PlainLogOwners(vault);
+    for (final log in logs) {
+      if (!_isOpen(vaultId)) return;
+      await _encrypt(log, owners, vaultId).then((_) {}, onError: (_) {});
+    }
+  }
+
+  Future<void> _encrypt(PlainLog plain, PlainLogOwners owners, String vaultId) async {
+    final id = VaultCrypto.newId();
+    final info = LogInfo(
+      vaultId: vaultId,
+      label: owners.addressOf(plain),
+      hostId: owners.hostOf(plain),
+      startedAt: plain.startedAt,
+      endedAt: plain.writtenAt,
+      connections: owners.connectionsOf(plain),
+      note: plain.note,
+      convertedAt: clock.now(),
+    );
+    final (:key, :wrapped) = _newLogKey(id);
+    try {
+      final writer = await LogWriter.create(await _textFileOf(id), vault.crypto, key, id);
+      try {
+        await for (final piece in plain.file.openRead()) {
+          if (!_isOpen(vaultId)) throw StateError('the vault is locked');
+          await writer.add(Uint8List.fromList(piece));
+        }
+      } finally {
+        await writer.close(flush: true);
+      }
+      if (writer.isEmpty) {
+        await plain.delete();
+        return await _deleteFiles(id);
+      }
+      await _saveInfo(id, key, wrapped, info);
+      if (!await _holds(id, plain.file)) throw const DamagedLog();
+      await plain.delete();
+      _changed();
+    } catch (_) {
+      await _deleteFiles(id);
+      rethrow;
+    } finally {
+      key.dispose();
+    }
+  }
+
+  Future<bool> _holds(String id, File plain) async {
+    final original = await plain.open();
+    try {
+      await for (final piece in _bytesOf(id)) {
+        if (!listEquals(piece, await original.read(piece.length))) return false;
+      }
+      return (await original.read(1)).isEmpty;
+    } finally {
+      await original.close();
+    }
+  }
+
+  Future<void> erase() => _erasing = _erase().then((_) {}, onError: (_) {});
+
+  Future<void> _erase() async {
+    if (folder == null) return;
+    final marker = await _eraseMarker;
+    await marker.create(recursive: true).then((_) {}, onError: (_) {});
+    await closeAll();
+    await _upkeep.run(_deleteEverything);
+    _changed();
+  }
+
+  Future<File> get _eraseMarker => _fileOf('erasing');
+
+  Future<void> _beforeNewVault() async {
+    if (folder == null) return;
+    await _erasing;
+    await _upkeep.run(() async {
+      await _finishErasing();
+      await _keepPlainLogsOutOfNewVault();
+    });
+  }
+
+  Future<File> get _plainLogsOfFormerVault => _fileOf('plain-logs-of-a-former-vault');
+
+  Future<void> _keepPlainLogsOutOfNewVault() async {
+    final plain = await _plainLogsWithinReach();
+    if (plain.isEmpty) return;
+    if (!plainLogsEndWithVault) return _neverEncryptPlainLogs();
+    for (final log in plain) {
+      await log.delete();
+    }
+  }
+
+  Future<List<PlainLog>> _plainLogsWithinReach() async {
+    try {
+      return await PlainLog.allIn(await plainFolder());
+    } on Exception {
+      if (plainLogsEndWithVault) rethrow;
+      await _neverEncryptPlainLogs();
+      return const [];
+    }
+  }
+
+  Future<void> _neverEncryptPlainLogs() async => (await _plainLogsOfFormerVault).create(recursive: true);
+
+  Future<void> _finishErasing() async {
+    if (await (await _eraseMarker).exists()) await _deleteEverything();
+  }
+
+  Future<void> _deleteEverything() async {
+    final marker = await _eraseMarker;
+    final names = await _namesIn(marker.parent);
+    names.sort((a, b) => (b.startsWith('key-') ? 1 : 0) - (a.startsWith('key-') ? 1 : 0));
+    try {
+      for (final name in names) {
+        final file = await _fileOf(name);
+        if (file.path != marker.path) await _infoFiles.run(() => _deleteIfThere(file));
+      }
+    } finally {
+      _forgetKey();
+    }
+    for (final log in await _plainLogsWithinReach()) {
+      await log.delete();
+    }
+    await _deleteIfThere(marker);
   }
 
   Stream<(SavedLog, String)> containing(String text, List<SavedLog> logs) =>
@@ -129,12 +762,12 @@ class SessionLogs {
 
   static const _before = 60, _after = 160;
 
-  static Stream<(SavedLog, String)?> _matchAfterEachPiece(String wanted, List<SavedLog> logs) async* {
+  Stream<(SavedLog, String)?> _matchAfterEachPiece(String wanted, List<SavedLog> logs) async* {
     if (wanted.isEmpty) return;
     for (final log in logs) {
       try {
         var earlier = '';
-        await for (final piece in _textOf(log.file)) {
+        await for (final piece in const Utf8Decoder(allowMalformed: true).bind(_bytesOf(log.id))) {
           final text = earlier + piece;
           final folded = text.toLowerCase();
           final at = folded.indexOf(wanted);
@@ -145,7 +778,7 @@ class SessionLogs {
           earlier = text.substring(max(0, text.length - wanted.length - _before));
           yield null;
         }
-      } on FileSystemException {
+      } catch (_) {
         continue;
       }
     }
@@ -160,16 +793,51 @@ class SessionLogs {
 
   static String _withoutHalfCharacters(String text) => utf8.decode(utf8.encode(text));
 
-  static Stream<String> _textOf(File file, [int from = 0]) =>
-      file.openRead(from).transform(const Utf8Decoder(allowMalformed: true));
+  Future<SessionLogEntry?> _onlySynced(String id) async =>
+      _open.containsKey(id) || await (await _textFileOf(id)).exists() ? null : _synced.find(id);
 
-  Future<({String text, bool cut})> read(SavedLog log) async {
-    final size = await log.file.length();
-    final cut = size > shownAtMost;
-    var text = await _textOf(log.file, cut ? size - shownAtMost : 0).join();
-    if (cut) text = text.substring(text.indexOf('\n') + 1);
-    return (text: text.split('\n').map(_folded).join('\n'), cut: cut);
+  Stream<Uint8List> _bytesOf(String id) async* {
+    if (await _onlySynced(id) case final log?) {
+      yield SyncedLogs.textOf(log);
+      if (log.damaged) throw const DamagedLog();
+      return;
+    }
+    await _open[id]?.flush();
+    final key = await _keyOf(id);
+    try {
+      yield* openLogFile(await _textFileOf(id), vault.crypto, key, id);
+    } finally {
+      key.dispose();
+    }
   }
+
+  Stream<List<int>> copyOf(SavedLog log, {void Function()? onDamaged}) =>
+      _bytesOf(log.id).handleError((Object _) => onDamaged?.call(), test: (e) => e is DamagedLog);
+
+  Future<({String text, bool cut, bool onlySynced, bool damaged})> read(SavedLog log) async {
+    if (await _onlySynced(log.id) case final synced?) {
+      return (text: _shown(SyncedLogs.textOf(synced)), cut: synced.cut, onlySynced: true, damaged: synced.damaged);
+    }
+    final end = await _endOf(log.id, atLeast: shownAtMost);
+    return (
+      text: _shown(end.cut ? fromWholeLine(end.text) : end.text),
+      cut: end.cut,
+      onlySynced: false,
+      damaged: end.damaged,
+    );
+  }
+
+  Future<({Uint8List text, bool cut, bool damaged})> _endOf(String id, {required int atLeast}) async {
+    await _open[id]?.flush();
+    final key = await _keyOf(id);
+    try {
+      return await openEndOfLogFile(await _textFileOf(id), vault.crypto, key, id, atLeast: atLeast);
+    } finally {
+      key.dispose();
+    }
+  }
+
+  static String _shown(Uint8List text) => utf8.decode(text, allowMalformed: true).split('\n').map(_folded).join('\n');
 
   static String _folded(String line) {
     if (line.length <= _longestShownLine) return line;
@@ -182,50 +850,17 @@ class SessionLogs {
 }
 
 class LogOwners {
-  LogOwners(this._vault) {
-    void known(HostEntry host, String label) =>
-        _hosts.putIfAbsent(SessionLog.addressInName(label), () => (host, label));
-    for (final host in _vault.hosts) {
-      known(host, withInheritedAddress(_vault, host).label);
-      if (host.telnet != null) known(host, withInheritedAddress(_vault, host.overTelnet).label);
-    }
-    for (final connection in _vault.history) {
-      final host = _vault.entry<HostEntry>(connection.hostId);
-      if (host != null) known(host, connection.label);
-      (_connections[SessionLog.addressInName(connection.label)] ??= []).add(connection);
-    }
-  }
+  const LogOwners(this._vault);
 
   final Vault _vault;
-  final _hosts = <String, (HostEntry, String)>{};
-  final _connections = <String, List<ConnectionLogEntry>>{};
-  final _found = <String, HostEntry?>{};
 
-  HostEntry? hostOf(SavedLog log) => _found.putIfAbsent(log.name, () {
-    final during = (_connections[log.address] ?? const []).where(
-      (connection) => log.connections?.contains(connection.id) ?? log.covers(connection.startedAt),
-    );
-    return during.map((connection) => _vault.entry<HostEntry>(connection.hostId)).nonNulls.firstOrNull ??
-        _hosts[log.address]?.$1;
-  });
+  HostEntry? hostOf(SavedLog log) =>
+      _vault.entry<HostEntry>(log.hostId) ??
+      log.connections
+          .map((id) => _vault.entry<HostEntry>(_vault.entry<ConnectionLogEntry>(id)?.hostId))
+          .nonNulls
+          .firstOrNull;
 
-  String addressOf(SavedLog log) => _connections[log.address]?.first.label ?? _hosts[log.address]?.$2 ?? log.address;
-
-  SavedLog? logOf(ConnectionLogEntry connection, List<SavedLog> newestFirst) {
-    final own = newestFirst.where((log) => log.connections?.contains(connection.id) ?? false).firstOrNull;
-    if (own != null || _wasElsewhere(connection) || _neverOpened(connection)) return own;
-    final address = SessionLog.addressInName(connection.label);
-    return newestFirst
-        .where((log) => log.connections == null && log.address == address && log.covers(connection.startedAt))
-        .firstOrNull;
-  }
-
-  bool _wasElsewhere(ConnectionLogEntry connection) {
-    final here = _vault.account?.deviceName;
-    return connection.device != null && here != null && connection.device != here;
-  }
-
-  static bool _neverOpened(ConnectionLogEntry connection) =>
-      connection.failed &&
-      (connection.endedAt?.difference(connection.startedAt) ?? Duration.zero) < const Duration(milliseconds: 100);
+  SavedLog? logOf(ConnectionLogEntry connection, List<SavedLog> newestFirst) =>
+      newestFirst.where((log) => log.connections.contains(connection.id)).firstOrNull;
 }

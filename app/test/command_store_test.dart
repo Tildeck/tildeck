@@ -25,6 +25,7 @@ void main() {
     file = File('${dir.path}/vault.json');
     password = testSecret();
     vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+    addTearDown(() => vault.flush());
     await vault.load();
     await vault.create(password);
     for (final name in ['web', 'db']) {
@@ -188,7 +189,8 @@ void main() {
       vault.entry<HostEntry>('db')!.copyWith(password: () => elsewhere),
       HostEntry(id: 'root', name: 'web as root', host: 'Web.Example.com ', username: 'root', password: secret),
     ]);
-    final log = await (await newLogs()).$1.start('web', DateTime(2026));
+    final (logs, _) = await newLogs();
+    final log = await logs.start(label: 'web');
     final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web'))
       ..vault = vault
       ..history = [command, other]
@@ -200,7 +202,7 @@ void main() {
     expect(tab.program == null, isTrue);
     log.add('$command;');
     await log.close();
-    expect(await log.file.readAsString() == 'mysql -p********;', isTrue);
+    expect(await onlyTextIn(logs) == 'mysql -p********;', isTrue);
     store
       ..add('web', command)
       ..add('web', other);
@@ -208,7 +210,8 @@ void main() {
   });
 
   test('a password saved while a session is recorded stays out of its log, also after the vault locks', () async {
-    final log = await (await newLogs()).$1.start('web', DateTime(2026));
+    final (logs, _) = await newLogs();
+    final log = await logs.start(label: 'web');
     final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web'))
       ..vault = vault
       ..log = log;
@@ -219,7 +222,7 @@ void main() {
     vault.lock();
     log.add('$identity and $host.');
     await log.close();
-    expect(await log.file.readAsString() == '******** and ********.', isTrue);
+    expect(await onlyTextIn(logs) == '******** and ********.', isTrue);
   });
 
   test('a title with the password of an identity that came while the vault was locked is not shown after it', () async {

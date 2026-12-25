@@ -894,23 +894,34 @@ void main() {
     testWidgets('session logs $locale ${mode.name}', (tester) async {
       phone(tester);
       final (vault, logs) = (await tester.runAsync(() async {
-        final (logs, dir) = await newLogs();
+        final vault = await sampleVault(unlocked: true);
+        final (logs, _) = await newLogs(vault: vault);
         final at = DateTime(2026, 9, 30, 9);
-        await saveLog(dir, 'deploy@prod-web-01.example.com', at, 'uptime\n' * 900);
-        await saveLog(dir, 'postgres@db.internal.example.com:2222', at.add(const Duration(hours: 3)), 'vacuum\n');
-        await saveLog(dir, 'root@10.0.0.7', at.subtract(const Duration(days: 1)), 'reboot\n');
-        return (await sampleVault(unlocked: true), logs);
+        await saveLog(logs, 'deploy@prod-web-01.example.com', at, 'uptime\n' * 900, hostId: 'h1');
+        await saveLog(
+          logs,
+          'postgres@db.internal.example.com:2222',
+          at.add(const Duration(hours: 3)),
+          'vacuum\n',
+          hostId: 'h2',
+        );
+        await saveLog(logs, 'root@10.0.0.7', at.subtract(const Duration(days: 1)), 'reboot\n');
+        await vault.put(
+          logFromAnotherDevice(
+            'there',
+            'uptime\n' * 40,
+            hostId: 'h2',
+            label: 'postgres@db.internal.example.com:2222',
+            at: at.add(const Duration(hours: 5)),
+            note: (bookmarked: true, comment: 'Before the upgrade'),
+          ),
+        );
+        return (vault, logs);
       }))!;
       await tester.pumpWidget(
         screen(locale, mode, LogsPage(logs: logs, vault: vault, settings: DeviceSettingsStore())),
       );
-      await tester.until(
-        () => find
-            .byKey(const ValueKey('log-2026-09-30 09-00-00 deploy@prod-web-01.example.com.log'))
-            .evaluate()
-            .isNotEmpty,
-        'the logs',
-      );
+      await tester.until(() => find.byKey(const ValueKey('logsCount')).evaluate().isNotEmpty, 'the logs');
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/logs_${locale}_${mode.name}.png'));
     });

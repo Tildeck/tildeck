@@ -656,6 +656,7 @@ class _SessionsPageState extends State<SessionsPage> {
     if (!sure) return AppExitResponse.cancel;
     await _commands.save().onError<FileSystemException>((_, _) {});
     await _endConnections();
+    await _endLogs();
     return AppExitResponse.exit;
   }
 
@@ -689,7 +690,12 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  static Future<void> _leaveApp() => ServicesBinding.instance.exitApplication(AppExitType.required);
+  Future<void> _endLogs() => widget.logs.closeAll().timeout(const Duration(seconds: 1), onTimeout: () {});
+
+  Future<void> _leaveApp() async {
+    await _endLogs();
+    await ServicesBinding.instance.exitApplication(AppExitType.required);
+  }
 
   Future<bool> _confirmDiscard(Set<String> names) async {
     if (_confirming) return false;
@@ -1170,10 +1176,8 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<SessionLog?> _startLog(ConnectionTarget target) async {
-    final now = DateTime.now();
-    widget.logs.deleteOlderThan(widget.settings.value.sessionLogDays, now).ignore();
     try {
-      return await widget.logs.start(target.label, now);
+      return await widget.logs.start(label: target.label, hostId: target.hostId);
     } catch (_) {
       return null;
     }

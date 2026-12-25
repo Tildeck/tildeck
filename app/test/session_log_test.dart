@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,6 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
-import 'package:tildeck/terminal/session_log.dart';
 
 import 'log_support.dart';
 import 'test_secrets.dart';
@@ -27,9 +27,8 @@ Future<void> _until(bool Function() condition) async {
 
 void main() {
   test('an escape sequence that arrives in pieces leaves nothing in the log', () async {
-    final dir = await Directory.systemTemp.createTemp('tildeck-logs');
-    addTearDown(() => dir.delete(recursive: true));
-    final log = await SessionLog.open(dir, 'x', DateTime(2026));
+    final (logs, _) = await newLogs();
+    final log = await logs.start(label: 'x');
     const output = 'a\x1b[1;31mred\x1b[0m\x1b]0;title\x1b\\ b\x1b]0;web: ~\x07\x1b(Bc\x07\r\n\x1b[2Kd';
     output.split('').forEach(log.add);
     log
@@ -38,14 +37,14 @@ void main() {
       ..add('never ends ' * 1000)
       ..add('still here');
     await log.close();
-    final text = await log.file.readAsString();
+    final text = await utf8.decodeStream(logs.copyOf((await logs.saved()).single));
     expect(text, startsWith('ared bc\nd\n'));
     expect(text, endsWith('still here'));
   });
 
   test('what a program copies to the clipboard is not in the log, however long it is', () async {
     final (logs, _) = await newLogs();
-    final log = await logs.start('x', DateTime(2026));
+    final log = await logs.start(label: 'x');
     log.add('before \x1b]52;c;');
     for (var i = 0; i < 20; i++) {
       log.add('c2VjcmV0' * 100);
@@ -54,17 +53,17 @@ void main() {
       ..add('\x1b')
       ..add('\\after');
     await log.close();
-    expect(await log.file.readAsString(), 'before after');
+    expect(await onlyTextIn(logs), 'before after');
   });
 
   group('a password the app typed', () {
     Future<String> logged(List<String> passwords, Iterable<String> output) async {
       final (logs, _) = await newLogs();
-      final log = await logs.start('x', DateTime(2026));
+      final log = await logs.start(label: 'x');
       log.hide(passwords);
       output.forEach(log.add);
       await log.close();
-      return log.file.readAsString();
+      return onlyTextIn(logs);
     }
 
     final secret = testSecret();
@@ -112,10 +111,36 @@ void main() {
     });
   });
 
-  test('logs are off by default and kept in the settings', () {
-    expect(const DeviceSettings().sessionLogs, isFalse);
-    final on = const DeviceSettings().copyWith(sessionLogs: true);
-    expect(DeviceSettings.fromJson(on.toJson()), on);
+  group('the settings of a device', () {
+    test('save sessions and keep them for a month, until the user chooses otherwise', () {
+      const fresh = DeviceSettings();
+      expect((fresh.sessionLogs, fresh.sessionLogDays), (true, 30));
+      expect(DeviceSettings.fromJson(fresh.toJson()), fresh);
+      final chosen = fresh.copyWith(sessionLogs: false, sessionLogDays: () => null);
+      expect(DeviceSettings.fromJson(chosen.toJson()), chosen);
+    });
+
+    test('from before turn saving on, and keep the time limit the user had', () {
+      (bool, int?) after(Map<String, Object?> saved) {
+        final settings = DeviceSettings.fromJson(saved);
+        return (settings.sessionLogs, settings.sessionLogDays);
+      }
+
+      expect(after({'session_logs': false}), (true, 30));
+      expect(after({'session_logs': true}), (true, null), reason: 'it kept logs for ever');
+      expect(after({'session_logs': true, 'session_log_days': 7}), (true, 7));
+      expect(after({'session_logs': false, 'session_log_days': 365}), (true, 365));
+    });
+
+    test('that cannot be read delete no logs', () async {
+      final dir = await Directory.systemTemp.createTemp('tildeck-settings');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = DeviceSettingsStore(
+        resolveFile: () async => File('${dir.path}/settings.json')..writeAsStringSync('{"sess'),
+      );
+      await store.loaded;
+      expect((store.value.sessionLogs, store.value.sessionLogDays), (true, null));
+    });
   });
 
   test('a file from before the question about closing keeps asking', () {
@@ -124,9 +149,8 @@ void main() {
     expect(DeviceSettings.fromJson(off.toJson()), off);
   });
 
-  test("a session's output goes to its log file, named by time and target", () async {
-    final dir = await Directory.systemTemp.createTemp('tildeck-logs');
-    addTearDown(() => dir.delete(recursive: true));
+  test("a session's output goes to its log, which has its own name when it is copied", () async {
+    final (logs, _) = await newLogs();
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     Socket? device;
     server.listen((s) => device = s);
@@ -137,17 +161,18 @@ void main() {
       protocol: ConnectionProtocol.telnet,
     );
     final session = TerminalSession(target);
-    session.log = await SessionLog.open(dir, target.label, DateTime(2026, 10, 2, 9, 5, 7));
-    final file = session.log!.file;
+    final log = session.log = await logs.start(label: target.label, at: DateTime(2026, 10, 2, 9, 5, 7));
     unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), _trust));
     await _until(() => session.state == SessionState.connected && device != null);
     device!.add('\x1b[31mrouter>\x1b[0m show ver\r\nIOS 15\r\n'.codeUnits);
     await _until(() => session.terminal.buffer.getText().contains('IOS 15'));
     session.disconnect();
     await server.close();
-    await _until(() => file.existsSync() && file.readAsStringSync().contains('IOS 15'));
+    await log.close();
 
-    expect(file.uri.pathSegments.last, '2026-10-02 09-05-07 127.0.0.1_${server.port}.log');
-    expect(file.readAsStringSync(), 'router> show ver\nIOS 15\n');
+    final saved = (await logs.saved()).single;
+    expect(saved.address, target.label);
+    expect(saved.fileName, '2026-10-02 09-05-07 127.0.0.1_${server.port}.log');
+    expect((await logs.read(saved)).text, 'router> show ver\nIOS 15\n');
   });
 }

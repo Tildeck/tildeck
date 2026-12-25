@@ -5,10 +5,11 @@ import 'host_folders.dart';
 import 'models.dart';
 
 class EntryMerge {
-  const EntryMerge(this.add, this.already);
+  const EntryMerge(this.add, this.already, this.movedIds);
 
   final List<VaultEntry> add;
   final int already;
+  final Map<String, String> movedIds;
 }
 
 EntryMerge mergeEntries({
@@ -55,7 +56,14 @@ class _Joining {
       groupPathsOf(add).where(_standsBesideTheirs).toSet(),
       taken: groupPathsOf(mine.followedBy(theirs)),
     );
-    return EntryMerge([for (final e in add) _referringTo(regrouped(e, names), _ids)], mine.length - add.length);
+    return EntryMerge(
+      [for (final e in add) _referringTo(regrouped(e, names), _ids)],
+      mine.length - add.length,
+      {
+        for (final MapEntry(key: before, value: now) in _ids.entries)
+          if (now != before) before: now,
+      },
+    );
   }
 
   List<VaultEntry> _knownToTheirLinks(List<VaultEntry> add) {

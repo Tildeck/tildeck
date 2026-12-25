@@ -108,7 +108,7 @@ class _FullDisk extends Fake implements File {
   }
 
   @override
-  Future<File> writeAsString(String contents, {FileMode? mode, Encoding? encoding, bool? flush}) async {
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async {
     await _answered.future;
     throw const FileSystemException('disk full');
   }

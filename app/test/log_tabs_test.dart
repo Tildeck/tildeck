@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ui/log_view_page.dart';
 import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -13,12 +12,18 @@ import 'log_support.dart';
 import 'shell_harness.dart';
 
 void main() {
-  const old = '2026-10-01 09-05-00 alpha.test.log';
+  late String old;
 
   Future<Shell> start(WidgetTester tester, {Size size = const Size(1280, 800)}) async {
-    final (logs, dir) = (await tester.runAsync(newLogs))!;
-    await tester.runAsync(() => saveLog(dir, 'alpha.test', DateTime(2026, 10, 1, 9, 5), 'uptime\nload 0.10\n'));
-    return Shell.start(tester, logs: logs, size: size, device: const DeviceSettings(sessionLogs: true));
+    return Shell.start(
+      tester,
+      size: size,
+      logFolder: (await tester.runAsync(newLogs))!.$2,
+      withLogs: (logs) async {
+        final at = DateTime(2026, 10, 1, 9, 5);
+        old = (await saveLog(logs, 'alpha.test', at, 'uptime\nload 0.10\n', hostId: 'alpha')).id;
+      },
+    );
   }
 
   Future<void> ctrl(WidgetTester tester, LogicalKeyboardKey key) async {
@@ -70,6 +75,7 @@ void main() {
     expect(panel.contains(tester.getCenter(find.byType(LogViewPage))), isTrue);
     expect(terminal.right, lessThanOrEqualTo(panel.left + 1));
 
+    await shell.until(() => shell.connector.opened['alpha.test'] != null, 'the connection');
     await tester.tap(find.byType(TerminalPanel));
     await shell.settle();
     await typeWithKeyboard(tester, 'ls');
@@ -109,6 +115,8 @@ void main() {
   testWidgets('a deleted log takes its tab with it', (tester) async {
     final shell = await start(tester);
     await shell.tap('host-alpha');
+    await shell.until(() => shell.connector.opened['alpha.test'] != null, 'the connection');
+    await shell.settle();
     shell.connector.last('alpha.test').send('hello\r\n');
     await shell.settle();
     await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);

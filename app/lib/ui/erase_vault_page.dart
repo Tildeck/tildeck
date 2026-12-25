@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -102,10 +100,8 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
           Text(t.eraseDeviceStays, style: TextStyle(color: c.muted, height: 1.5)),
           const SizedBox(height: 16),
         ],
-        if (Platform.isAndroid) ...[
-          Text(t.eraseLogsToo, style: TextStyle(color: c.muted, height: 1.5)),
-          const SizedBox(height: 16),
-        ],
+        Text(t.eraseLogsToo, style: TextStyle(color: c.muted, height: 1.5)),
+        const SizedBox(height: 16),
         TextField(
           key: const ValueKey('eraseWord'),
           controller: _word,

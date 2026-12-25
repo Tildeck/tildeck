@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -15,11 +16,31 @@ class PickedFile {
 }
 
 abstract class LocalFiles {
+  const LocalFiles();
+
   Future<List<PickedFile>> pickToUpload();
 
   Future<File> downloadTarget(String name);
 
   Future<String?> keep(File downloaded, String name);
+
+  Future<String?> save(String name, Stream<List<int>> contents) async {
+    final file = await downloadTarget(name);
+    try {
+      final copy = await file.open(mode: FileMode.write);
+      try {
+        await for (final piece in contents) {
+          await copy.writeFrom(piece);
+        }
+      } finally {
+        await copy.close();
+      }
+    } catch (_) {
+      if (file.existsSync()) await file.delete().catchError((_) => file);
+      rethrow;
+    }
+    return keep(file, name);
+  }
 }
 
 Future<String?> saveTextFile(LocalFiles files, String name, String text) async {
@@ -33,7 +54,7 @@ Future<String?> saveTextFile(LocalFiles files, String name, String text) async {
   return files.keep(file, name);
 }
 
-class DeviceFiles implements LocalFiles {
+class DeviceFiles extends LocalFiles {
   const DeviceFiles();
 
   @override
@@ -66,6 +87,19 @@ class DeviceFiles implements LocalFiles {
     } finally {
       await downloaded.parent.delete(recursive: true);
     }
+  }
+
+  @override
+  Future<String?> save(String name, Stream<List<int>> contents) async {
+    if (!Platform.isAndroid) return super.save(name, contents);
+    final bytes = BytesBuilder(copy: false);
+    await contents.forEach(bytes.add);
+    final uri = await FilePicker.saveFile(
+      fileName: name,
+      bytes: bytes.takeBytes(),
+      mimeType: 'application/octet-stream',
+    );
+    return uri == null ? null : name;
   }
 
   static File _unused(Directory dir, String name) {

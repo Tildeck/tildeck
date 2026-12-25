@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ui/command_history.dart';
@@ -9,6 +7,7 @@ import 'package:tildeck/vault/models.dart';
 import 'fake_shell.dart';
 import 'log_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey(key));
@@ -70,18 +69,13 @@ void main() {
   });
 
   Future<Future<String> Function()> record(WidgetTester tester, FakeShell shell) async {
-    final log = (await tester.runAsync(() async => (await newLogs()).$1.start('web', DateTime(2026))))!;
+    final (logs, _) = (await tester.runAsync(newLogs))!;
+    final log = (await tester.runAsync(() => logs.start(label: 'web')))!;
     shell.session.log = log;
-    return () async {
-      var closed = false;
-      unawaited(log.close().whenComplete(() => closed = true));
-      for (var i = 0; i < 200 && !closed; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await tester.pump();
-      }
-      expect(closed, isTrue);
-      return (await tester.runAsync(log.file.readAsString))!;
-    };
+    return () => tester.resultOf(() async {
+      await log.close();
+      return onlyTextIn(logs);
+    });
   }
 
   testWidgets('a password typed where the terminal echoes is not in the session log, nor when the shell repeats it', (

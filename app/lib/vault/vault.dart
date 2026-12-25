@@ -360,6 +360,8 @@ class Vault extends ChangeNotifier {
   }
 
   Future<void> Function()? beforeNewVault;
+  Future<void> Function(Vault next, Map<String, String> movedIds)? beforeMoving;
+  void Function({required bool brought})? afterMoving;
 
   Future<void> _saveNew() async {
     await beforeNewVault?.call();
@@ -470,9 +472,11 @@ class Vault extends ChangeNotifier {
         next._records[entry.id] = next._sealEntry(entry, 1);
         next._entries[entry.id] = entry;
       }
+      if (bringEntries) await beforeMoving?.call(next, merge.movedIds);
       await next._write();
       if (_vaultId != ownVaultId) throw StateError('another vault');
       _becomes(next);
+      afterMoving?.call(brought: bringEntries);
     });
     return (added: merge.add.length, already: merge.already);
   }
@@ -751,6 +755,10 @@ class Vault extends ChangeNotifier {
       _of<SnippetEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   List<SnippetFolderEntry> get snippetFolders => _of<SnippetFolderEntry>().toList();
   List<CommandHistoryEntry> get commandHistories => _of<CommandHistoryEntry>().toList();
+
+  List<SessionLogEntry> get sessionLogs =>
+      _of<SessionLogEntry>().toList()
+        ..sort((a, b) => a.endedAt == b.endedAt ? a.id.compareTo(b.id) : b.endedAt.compareTo(a.endedAt));
 
   T? entry<T extends VaultEntry>(String? id) {
     final found = _entries[id];
@@ -1042,6 +1050,12 @@ class Vault extends ChangeNotifier {
   Sealed wrapForRecovery(SecureKey recoveryWrapKey) =>
       crypto.wrapVaultKeyForRecovery(recoveryWrapKey, _requireUnlocked(), _vaultId!);
 
+  Sealed sealLogsKey(SecureKey logsKey) => crypto.wrapLogsKey(_heldKey, logsKey, _vaultId!);
+
+  SecureKey openLogsKey(Sealed wrapped) => crypto.unwrapLogsKey(_heldKey, wrapped, _vaultId!);
+
+  SecureKey get _heldKey => _vaultKey ?? (throw StateError('the vault is locked'));
+
   /// Every record changed here and not yet accepted by the server.
   List<StoredRecord> get dirtyRecords => [
     for (final r in _records.values)
@@ -1198,10 +1212,19 @@ class Vault extends ChangeNotifier {
       uneditedCopy.version == 1 || deletion.version > uneditedCopy.version;
 
   static bool _editedAfter(Map<String, dynamic>? doc, Map<String, dynamic>? other) {
-    final time = DateTime.tryParse(doc?['modified_at'] as String? ?? '');
-    final otherTime = DateTime.tryParse(other?['modified_at'] as String? ?? '');
+    final (log, otherLog) = (_sessionLogIn(doc), _sessionLogIn(other));
+    final differentLogs = log != null && otherLog != null && log['log_id'] != otherLog['log_id'];
+    final (at, otherAt) = differentLogs
+        ? (log['ended_at'], otherLog['ended_at'])
+        : (doc?['modified_at'], other?['modified_at']);
+    final time = DateTime.tryParse('$at'), otherTime = DateTime.tryParse('$otherAt');
     return time != null && (otherTime == null || time.isAfter(otherTime));
   }
+
+  static Map<String, dynamic>? _sessionLogIn(Map<String, dynamic>? doc) => switch (doc) {
+    {'type': SessionLogEntry.recordType, 'data': final Map<String, dynamic> data} => data,
+    _ => null,
+  };
 
   /// A dirty record moved to [version]: re-encrypted, since the version is
   /// bound into the ciphertext. Its content and `modified_at` are unchanged.
@@ -1277,8 +1300,11 @@ class Vault extends ChangeNotifier {
     if (_vaultId != null) await _write();
   });
 
+  static const _writtenAtOnce = 64 * 1024;
+
   Future<void> _write({Iterable<StoredRecord> adding = const []}) async {
-    final contents = jsonEncode({
+    final records = {..._records, for (final r in adding) r.id: r}.values.toList();
+    final beforeRecords = jsonEncode({
       'format': formatVersion,
       'vault_id': _vaultId,
       'kdf': _kdf!.toJson(),
@@ -1292,14 +1318,26 @@ class Vault extends ChangeNotifier {
           'protected_key': ?_protectedBio?.toJson(),
           if (_bioTakesScreenLock) 'screen_lock': true,
         },
-      'records': [
-        for (final r in {..._records, for (final r in adding) r.id: r}.values) r.toJson(),
-      ],
     });
     final file = await _vaultFile;
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.$pid.tmp');
-    await tmp.writeAsString(contents, flush: true);
+    final out = await tmp.open(mode: FileMode.write);
+    try {
+      final text = StringBuffer(beforeRecords.substring(0, beforeRecords.length - 1))..write(',"records":[');
+      for (final (i, record) in records.indexed) {
+        if (i > 0) text.write(',');
+        text.write(jsonEncode(record.toJson()));
+        if (text.length < _writtenAtOnce) continue;
+        await out.writeString('$text');
+        text.clear();
+      }
+      text.write(']}');
+      await out.writeString('$text');
+      await out.flush();
+    } finally {
+      await out.close();
+    }
     await tmp.rename(file.path);
   }
 

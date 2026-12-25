@@ -13,9 +13,10 @@ import 'file_editor_page.dart' show EditorFindBar, isDesktop;
 import 'file_texts.dart';
 import 'item_card.dart' show EmptyPage;
 import 'log_notes.dart';
-import 'logs_page.dart' show deleteLogs, logExportItem;
+import 'logs_page.dart' show deleteLogs, logCopyItem, logSyncedPart;
+import 'while_unlocked.dart';
 
-class LogViewPage extends StatefulWidget {
+class LogViewPage extends StatelessWidget {
   const LogViewPage({
     super.key,
     required this.logs,
@@ -38,14 +39,25 @@ class LogViewPage extends StatefulWidget {
   final LocalFiles files;
 
   @override
-  State<LogViewPage> createState() => _LogViewPageState();
+  Widget build(BuildContext context) => WhileUnlocked(vault: logs.vault, child: _OpenLogView(this));
 }
 
-class _LogViewPageState extends State<LogViewPage> {
+class _OpenLogView extends StatefulWidget {
+  const _OpenLogView(this.page);
+
+  final LogViewPage page;
+
+  @override
+  State<_OpenLogView> createState() => _OpenLogViewState();
+}
+
+class _OpenLogViewState extends State<_OpenLogView> {
   CodeLineEditingController? _text;
   CodeFindController? _find;
-  late LogNote _note = widget.log.note;
+  late LogNote _note = widget.page.log.note;
   var _cut = false;
+  var _onlySynced = false;
+  var _damaged = false;
   var _gone = false;
 
   final _toolbar = MobileSelectionToolbarController(
@@ -81,18 +93,22 @@ class _LogViewPageState extends State<LogViewPage> {
 
   Future<void> _read() async {
     try {
-      final (:text, :cut) = await widget.logs.read(widget.log);
+      final (:text, :cut, :onlySynced, :damaged) = await widget.page.logs.read(widget.page.log);
+      final note = await widget.page.logs.noteOf(widget.page.log).onError<Object>((_, _) => widget.page.log.note);
       if (!mounted) return;
       final controller = CodeLineEditingController.fromText(text)..addListener(userActivity.ping);
       final find = CodeFindController(controller);
-      if (widget.find case final wanted?) {
+      if (widget.page.find case final wanted?) {
         find.findInputController.text = wanted;
         find.findMode();
       }
       setState(() {
         _text = controller;
         _find = find;
+        _note = note;
         _cut = cut;
+        _onlySynced = onlySynced;
+        _damaged = damaged;
       });
     } catch (_) {
       if (mounted) setState(() => _gone = true);
@@ -111,7 +127,7 @@ class _LogViewPageState extends State<LogViewPage> {
   Future<void> _copy() async {
     final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    if (!widget.platform.hasLocalFiles && _text!.text.length > _mostInPhoneClipboard) {
+    if (!widget.page.platform.hasLocalFiles && _text!.text.length > _mostInPhoneClipboard) {
       messenger.showSnackBar(SnackBar(content: Text(t.logTooLongToCopy)));
       return;
     }
@@ -120,8 +136,8 @@ class _LogViewPageState extends State<LogViewPage> {
   }
 
   Future<void> _delete() async {
-    if (await deleteLogs(context, widget.logs, [widget.log]) != 0 || !mounted) return;
-    widget.onDeleted == null ? Navigator.pop(context) : widget.onDeleted!();
+    if (await deleteLogs(context, widget.page.logs, [widget.page.log]) != 0 || !mounted) return;
+    widget.page.onDeleted == null ? Navigator.pop(context) : widget.page.onDeleted!();
   }
 
   Future<void> _change(Future<LogNote?> Function() change) async {
@@ -140,7 +156,7 @@ class _LogViewPageState extends State<LogViewPage> {
         toolbarController: _toolbar,
         readOnly: true,
         showCursorWhenReadOnly: false,
-        autofocus: isDesktop(context) && widget.find == null,
+        autofocus: isDesktop(context) && widget.page.find == null,
         wordWrap: true,
         chunkAnalyzer: const NonCodeChunkAnalyzer(),
         padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
@@ -170,15 +186,16 @@ class _LogViewPageState extends State<LogViewPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.title,
-              textDirection: widget.title == widget.address ? TextDirection.ltr : null,
+              widget.page.title,
+              textDirection: widget.page.title == widget.page.address ? TextDirection.ltr : null,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             Text(
               [
-                formatDate(widget.log.startedAt, locale),
-                if (widget.title != widget.address) ltr(widget.address),
+                formatDate(widget.page.log.startedAt, locale),
+                if (widget.page.log.otherDevice case final device?) t.logFromDevice(joinedNames([device])),
+                if (widget.page.title != widget.page.address) ltr(widget.page.address),
               ].join('  ·  '),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: c.muted),
@@ -208,13 +225,14 @@ class _LogViewPageState extends State<LogViewPage> {
               ...logNoteItems(
                 context,
                 _note,
-                onBookmark: () => _change(() => setLogBookmark(context, widget.log, on: !_note.bookmarked)),
-                onComment: () => _change(() => editLogComment(context, widget.log)),
+                onBookmark: () =>
+                    _change(() => setLogBookmark(context, widget.page.logs, widget.page.log, on: !_note.bookmarked)),
+                onComment: () => _change(() => editLogComment(context, widget.page.logs, widget.page.log)),
               ),
-              logExportItem(context, widget.log, platform: widget.platform, files: widget.files),
+              logCopyItem(context, widget.page.logs, widget.page.log, files: widget.page.files),
               PopupMenuItem(
                 key: const ValueKey('deleteLog'),
-                enabled: !widget.log.recording,
+                enabled: !widget.page.log.recording,
                 value: _delete,
                 child: Text(t.deleteAction),
               ),
@@ -238,12 +256,18 @@ class _LogViewPageState extends State<LogViewPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       child: LogNoteText(note: _note),
                     ),
-                  if (_cut)
+                  for (final (key, text) in [
+                    if (_cut)
+                      _onlySynced
+                          ? ('logSyncedPart', logSyncedPart(t, locale))
+                          : ('logCut', t.logCut(ltr(formatSize(SessionLogs.shownAtMost, locale)))),
+                    if (_damaged) ('logDamaged', t.logDamaged),
+                  ])
                     Container(
-                      key: const ValueKey('logCut'),
+                      key: ValueKey(key),
                       color: c.brand.withValues(alpha: 0.1),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Text(t.logCut(ltr(formatSize(SessionLogs.shownAtMost, locale)))),
+                      child: Text(text),
                     ),
                   Expanded(child: _reader(text, find)),
                 ],

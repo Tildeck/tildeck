@@ -146,8 +146,8 @@ void main() {
     final vault = await tester.vaultWith([sampleHost('web', name: 'Shop front')]);
     final at = DateTime(2026, 10, 1, 9);
     final logs = (await tester.runAsync(() async {
-      final (logs, dir) = await newLogs();
-      await saveLog(dir, 'ops@web.example.com', at, 'uptime\n 09:00 up 12 days\n');
+      final (logs, _) = await newLogs(vault: vault);
+      await saveLog(logs, 'ops@web.example.com', at, 'uptime\n 09:00 up 12 days\n', connection: 'l0');
       await vault.putAll([
         for (final (i, hostId, label, device) in [
           (0, 'web', 'ops@web.example.com', 'Office PC'),
@@ -194,13 +194,13 @@ void main() {
 
   test('two sessions to one address in the same second lead to their own logs, also after a reconnection', () async {
     final vault = await newVault();
-    final (logs, _) = await newLogs();
+    final (logs, _) = await newLogs(vault: vault);
     final at = DateTime(2026, 10, 1, 9);
     var clock = at.add(const Duration(seconds: 1));
     const target = ConnectionTarget(host: 'web.example.com', username: 'ops');
     final sessions = [TerminalSession(target), TerminalSession(target)];
     for (final (i, session) in sessions.indexed) {
-      final log = session.log = await logs.start(target.label, at);
+      final log = session.log = await logs.start(label: target.label, at: at);
       log.add('session $i');
       recordHistory(vault, session, now: () => clock);
       moveTo(session, SessionState.connected);

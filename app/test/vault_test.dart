@@ -337,6 +337,21 @@ Future<void> main(List<String> args) async {
     expect(vaultFile.existsSync(), isTrue);
   });
 
+  test('a large vault that changes while it is written ends up on disk as it is in memory', () async {
+    final vault = await newVault();
+    SnippetEntry long(int i, String mark) => SnippetEntry(id: 's$i', name: '$mark $i', command: '$i' * 90000);
+    vault.putAll([for (var i = 0; i < 8; i++) long(i, 'first')]).ignore();
+    await vault.putAll([long(3, 'later')], deleting: ['s5']);
+    final again = await reopen();
+    expect(await again.unlock(password), isTrue);
+    expect(again.damaged, isEmpty);
+    expect(
+      {for (final s in again.snippets) (s.name, s.command)},
+      {for (final s in vault.snippets) (s.name, s.command)},
+    );
+    expect(again.snippets, hasLength(7));
+  });
+
   test('erasing deletes the vault here, locked or not, and a new one can be made', () async {
     for (final locked in [true, false]) {
       final vault = await newVault();

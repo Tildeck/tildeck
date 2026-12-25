@@ -72,7 +72,7 @@ class TildeckApp extends StatefulWidget {
     this.securityKeys,
     this.updates,
     this.link,
-    this.logs = const SessionLogs(),
+    this.logs,
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -107,7 +107,7 @@ class TildeckApp extends StatefulWidget {
   final SecurityKeys? securityKeys;
 
   final UpdateChecker? updates;
-  final SessionLogs logs;
+  final SessionLogs? logs;
 
   final String? link;
 
@@ -160,6 +160,16 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   late final UnfinishedDownloads? _unfinished = widget.vault == null
       ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
       : null;
+  late final SessionLogs _logs =
+      widget.logs ??
+      SessionLogs(
+        _vault,
+        folder: widget.vault == null ? sessionLogsDirectory : null,
+        keepDays: () async {
+          await _settings.loaded;
+          return _settings.value.sessionLogDays;
+        },
+      );
   final _networkReturn = NetworkReturn();
   static const _links = MethodChannel('tildeck/link');
   late final VaultKnownHosts _knownHosts = VaultKnownHosts(_vault);
@@ -168,7 +178,6 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       ? Future.value(widget.commonPasswords)
       : CommonPasswords.load(rootBundle);
   bool _importedLegacyKnownHosts = false;
-  late VaultStatus _vaultStatus = _vault.status;
   int? _logDays;
   ({DateTime at, int drops})? _left;
 
@@ -182,8 +191,9 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     };
     CloudRefresher.of(_vault).start();
     _deviceKeys;
+    _logs.shareAfterEachSyncOf(_engine);
+    _logDays = _settings.value.sessionLogDays;
     if (_vault.status == VaultStatus.loading) _vault.load();
-    if (logsEndWithVault) _vault.beforeNewVault = widget.logs.deleteFolder;
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
@@ -284,7 +294,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     final days = _settings.value.sessionLogDays;
     if (days == _logDays) return;
     _logDays = days;
-    widget.logs.deleteOlderThan(days, DateTime.now()).ignore();
+    _logs.deleteOld().ignore();
   }
 
   @override
@@ -300,6 +310,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _links.setMethodCallHandler(null);
     _openedLink.dispose();
     _wantsUpdate.dispose();
+    if (widget.logs == null) _logs.dispose();
     if (widget.vault == null) _vault.dispose();
     super.dispose();
   }
@@ -317,12 +328,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   }
 
   void _onVault() {
-    final before = _vaultStatus;
-    _vaultStatus = _vault.status;
-    final erased =
-        _vaultStatus == VaultStatus.missing && (before == VaultStatus.locked || before == VaultStatus.unlocked);
-    if (erased && logsEndWithVault) widget.logs.deleteFolder().ignore();
-    if (_vaultStatus == VaultStatus.missing) _startNewDevice().ignore();
+    if (_vault.status == VaultStatus.missing) _startNewDevice().ignore();
     if (_vault.status == VaultStatus.locked) {
       _messenger.currentState
         ?..clearSnackBars()
@@ -380,7 +386,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
                 biometrics: _biometrics,
                 openedLink: _openedLink,
                 wantsUpdate: _wantsUpdate,
-                logs: widget.logs,
+                logs: _logs,
                 onToggleLocale: () => _settings.update(
                   _settings.value.copyWith(
                     locale: () => current.languageCode == 'he' ? const Locale('en') : const Locale('he'),

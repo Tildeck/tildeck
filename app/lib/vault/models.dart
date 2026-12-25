@@ -4,9 +4,11 @@ import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
+import '../terminal/log_note.dart';
 import '../terminal/pane_tree.dart';
 
 part 'cloud_link.dart';
+part 'session_log_entry.dart';
 
 /// What the vault stores. Each entry is one encrypted record; the record type
 /// is inside the ciphertext, so storage (and later the sync server) cannot
@@ -66,6 +68,7 @@ sealed class VaultEntry {
     FavoriteFolderEntry.recordType => FavoriteFolderEntry.fromJson(id, data),
     CloudLinkEntry.recordType => CloudLinkEntry.fromJson(id, data),
     CloudRefreshEntry.recordType => CloudRefreshEntry.fromJson(id, data),
+    SessionLogEntry.recordType => SessionLogEntry.fromJson(id, data),
     _ => null,
   };
 }

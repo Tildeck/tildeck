@@ -19,7 +19,7 @@ import 'generated_keys.dart';
 import 'test_secrets.dart';
 
 /// Files in a temporary folder, and one file to pick for import.
-class TempFiles implements LocalFiles {
+class TempFiles extends LocalFiles {
   TempFiles(this.dir, {this.toPick});
   final Directory dir;
   final (String, String)? toPick;
