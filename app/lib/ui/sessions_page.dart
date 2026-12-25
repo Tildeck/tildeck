@@ -148,6 +148,7 @@ enum _TabAction {
 
 class _SessionsPageState extends State<SessionsPage> {
   static const _labelledActionsMinWidth = 948.0;
+  static const _everyActionMinWidth = 800.0;
   static const _narrowestTerminal = 400.0;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
@@ -2322,6 +2323,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final typing = _broadcast.contains(tab);
     if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
     final labelled = _contentWidth >= _labelledActionsMinWidth;
+    final crowded = _contentWidth < _everyActionMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
       child: labelled
@@ -2362,7 +2364,7 @@ class _SessionsPageState extends State<SessionsPage> {
               selectedIcon: const Icon(Icons.vertical_split),
               onPressed: () => _toggleLayout(tab),
             ),
-          if (workspace != null && workspace.panes.length < PaneNode.most)
+          if (!crowded && workspace != null && workspace.panes.length < PaneNode.most)
             IconButton(
               key: const ValueKey('addHostBeside'),
               tooltip: t.addHostBeside,
@@ -2372,14 +2374,14 @@ class _SessionsPageState extends State<SessionsPage> {
           if (workspace != null || typing)
             IconButton(
               key: const ValueKey('broadcast'),
-              tooltip: t.broadcastInput,
+              tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
               isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
               icon: const Icon(Icons.cell_tower_outlined),
               selectedIcon: Icon(Icons.cell_tower, color: c.danger),
               onPressed: () =>
                   workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
             ),
-          if (typing)
+          if (typing && !crowded)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
               child: Text(
@@ -2387,7 +2389,7 @@ class _SessionsPageState extends State<SessionsPage> {
                 style: TextStyle(color: c.danger, fontWeight: FontWeight.w700, fontSize: 13),
               ),
             ),
-          if (workspace != null && _isUnsaved(workspace))
+          if (!crowded && workspace != null && _isUnsaved(workspace))
             IconButton(
               key: const ValueKey('saveWorkspace'),
               tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
@@ -2397,7 +2399,7 @@ class _SessionsPageState extends State<SessionsPage> {
           if (connected) ...[
             action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
             action('openCommands', Icons.history_rounded, t.commandsTitle, () => _showSide(SidePanelView.commands)),
-            if (session.isSsh)
+            if (session.isSsh && !(crowded && workspace != null))
               action('openFiles', Icons.folder_open_rounded, t.filesTitle, () => _openFilesOf(session)),
           ],
         ],

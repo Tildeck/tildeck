@@ -1,5 +1,5 @@
-import 'dart:ui' show PointerDeviceKind;
-
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +84,38 @@ void main() {
     expect(inSight(shell, 8), isTrue);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('the arrows leave with the tabs that did not fit', (tester) async {
+    final shell = await start(tester, [for (var i = 0; i < 9; i++) 'server-number-$i'], size: const Size(1000, 700));
+    expect(shell.shows('allTabs'), isTrue);
+    await tester.tap(shell.key('tab-8'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('tabCloseOthers');
+    if (shell.shows('confirmClose')) await shell.tap('confirmClose');
+    expect(shell.shows('tab-1'), isFalse);
+    expect((shell.shows('tabsBack'), shell.shows('allTabs')), (false, false));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (locale, size) in [
+    for (final locale in ['en', 'he'])
+      for (final size in const [Size(480, 400), Size(640, 720), Size(1180, 720)]) (locale, size),
+  ]) {
+    testWidgets('the open tab has room beside every button (${size.width.toInt()} $locale)', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final shell = await start(tester, ['alpha', 'beta', 'gamma'], size: size, locale: locale);
+        await shell.tap('splitView');
+        await shell.tap('broadcast');
+        expect(tester.takeException(), isNull);
+        final shown = tester.getRect(shell.key('shownTab')).intersect(area(shell));
+        expect(shown.width, greaterThanOrEqualTo(120));
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 
   testWidgets('tabs that fit have no arrows', (tester) async {
     final shell = await start(tester, ['alpha', 'beta']);

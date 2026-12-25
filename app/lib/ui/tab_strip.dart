@@ -58,6 +58,7 @@ enum _Drop { before, onto, after }
 class _TabStripState extends State<TabStrip> {
   static const _holdToOpen = Duration(milliseconds: 500);
   static const _buttonsRoom = 48.0;
+  static const _roomForArrows = 360.0;
 
   final _tabKeys = <StripTab, GlobalKey>{};
   final _scroll = ScrollController();
@@ -113,7 +114,7 @@ class _TabStripState extends State<TabStrip> {
 
   bool _onMetrics(ScrollMetricsNotification notification) {
     final width = notification.metrics.maxScrollExtent + notification.metrics.viewportDimension;
-    if (notification.metrics.maxScrollExtent > 0 && width != _tabsWidth) setState(() => _tabsWidth = width);
+    if (width != _tabsWidth) setState(() => _tabsWidth = width);
     if (notification.metrics.viewportDimension != _shownWidth) {
       _shownWidth = notification.metrics.viewportDimension;
       _revealed = null;
@@ -301,9 +302,10 @@ class _TabStripState extends State<TabStrip> {
       child: LayoutBuilder(
         builder: (context, box) {
           final overflows = _tabsWidth > box.maxWidth - _buttonsRoom;
+          final withArrows = overflows && box.maxWidth >= _roomForArrows;
           return Row(
             children: [
-              if (overflows)
+              if (withArrows)
                 ListenableBuilder(
                   listenable: _scroll,
                   builder: (context, _) => button(
@@ -314,7 +316,7 @@ class _TabStripState extends State<TabStrip> {
                   ),
                 ),
               Flexible(key: const ValueKey('tabsArea'), child: tabs),
-              if (overflows) ...[
+              if (withArrows)
                 ListenableBuilder(
                   listenable: _scroll,
                   builder: (context, _) => button(
@@ -324,8 +326,7 @@ class _TabStripState extends State<TabStrip> {
                     _canScroll(1) ? () => _page(1) : null,
                   ),
                 ),
-                button('allTabs', Icons.expand_more_rounded, t.allTabs, widget.onAll),
-              ],
+              if (overflows) button('allTabs', Icons.expand_more_rounded, t.allTabs, widget.onAll),
               button('newTab', Icons.add_rounded, t.newConnection, widget.onNew),
             ],
           );
