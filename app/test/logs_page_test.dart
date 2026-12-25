@@ -4,14 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:tildeck/app.dart';
 import 'package:tildeck/files/files_platform.dart';
+import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/local_files.dart';
 import 'package:tildeck/terminal/log_note.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/logs_page.dart';
+import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
@@ -329,6 +333,37 @@ void main() {
     _StuckLogs.stuck = false;
     await tester.runAsync(() => app.vault.create(app.secret));
     expect(dir.existsSync(), isFalse);
+  });
+
+  testWidgets('a shorter time to keep logs that could not be saved deletes none', (tester) async {
+    final (logs, dir) = (await tester.runAsync(newLogs))!;
+    await tester.runAsync(() => saveLog(dir, 'ops@web', DateTime(2024), 'old'));
+    final vault = await tester.vaultWith([]);
+    final file = File('${dir.path}/settings/settings.json');
+    var full = true;
+    final store = DeviceSettingsStore(
+      resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+    );
+    await tester.pumpWidget(
+      TildeckApp(
+        vault: vault,
+        commonPasswords: CommonPasswords({}),
+        checker: ServerChecker(),
+        settings: store,
+        logs: logs,
+      ),
+    );
+    final draft = SettingsDraft(vault, store)..setDevice(store.value.copyWith(sessionLogDays: () => 7));
+    addTearDown(draft.dispose);
+    Object? problem;
+    draft.save().catchError((Object e) => problem = e).ignore();
+    await tester.until(() => problem != null, 'the failure');
+    await tester.saved();
+    expect(problem, isA<FileSystemException>());
+    expect(await tester.runAsync(logs.saved), hasLength(1));
+    full = false;
+    draft.save().ignore();
+    await tester.until(() => dir.listSync().whereType<File>().isEmpty, 'the old log to be deleted');
   });
 
   testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {

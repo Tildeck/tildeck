@@ -43,7 +43,7 @@ sealed class VaultEntry {
     final known = dataJson();
     final newer = {
       for (final MapEntry(:key, :value) in data.entries)
-        if (value != null && !known.containsKey(key)) key: value,
+        if (value != null && !known.containsKey(key) && !known.containsKey('own_$key')) key: value,
     };
     if (newer.isNotEmpty) _newerFields[this] = newer;
   }
@@ -321,7 +321,6 @@ class HostEntry extends VaultEntry {
     'jump_host_id': jumpHostId,
     'earlier_jump_host_ids': earlierJumpHostIds,
     'no_jump_host': noJumpHost,
-    'agent_forwarding': agentForwarding ?? false,
     'own_agent_forwarding': agentForwarding,
     'proxy_id': proxyId,
     'no_proxy': noProxy,
@@ -332,9 +331,7 @@ class HostEntry extends VaultEntry {
     'identity_id': identityId,
     'notes': notes,
     'terminal_type': terminalType,
-    'charset': (charset ?? TerminalCharset.utf8).name,
     'own_charset': charset?.name,
-    'backspace_is_ctrl_h': backspaceIsCtrlH ?? false,
     'own_backspace_is_ctrl_h': backspaceIsCtrlH,
     'os': os?.name,
     'tint': tint?.name,
@@ -342,10 +339,8 @@ class HostEntry extends VaultEntry {
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
-    'allow_old_algorithms': allowOldAlgorithms ?? false,
     'own_allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
-    'mosh': mosh ?? false,
     'own_mosh': mosh,
     'mosh_command': moshCommand,
     'serial': serial.toJson(),
@@ -378,11 +373,7 @@ class HostEntry extends VaultEntry {
     identityId: d['identity_id'] as String?,
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
-    charset: _own(
-      _charsets[d['own_charset']],
-      asOlderVersionsSee: _charsets[d['charset']],
-      usual: TerminalCharset.utf8,
-    ),
+    charset: d.containsKey('own_charset') ? _charsets[d['own_charset']] : _unlessUsual(_charsets[d['charset']]),
     backspaceIsCtrlH: _ownSwitch(d, 'backspace_is_ctrl_h'),
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
@@ -399,13 +390,10 @@ class HostEntry extends VaultEntry {
 
   static final _charsets = TerminalCharset.values.asNameMap();
 
-  static bool? _ownSwitch(Map<String, dynamic> d, String setting) =>
-      _own(d['own_$setting'] as bool?, asOlderVersionsSee: d[setting] as bool?, usual: false);
+  static TerminalCharset? _unlessUsual(TerminalCharset? charset) => charset == TerminalCharset.utf8 ? null : charset;
 
-  static T? _own<T>(T? own, {required T? asOlderVersionsSee, required T usual}) {
-    if (own == usual) return own;
-    return own == null && asOlderVersionsSee == usual ? null : asOlderVersionsSee;
-  }
+  static bool? _ownSwitch(Map<String, dynamic> d, String setting) =>
+      d.containsKey('own_$setting') ? d['own_$setting'] as bool? : (d[setting] == true ? true : null);
 
   String get label {
     if (isSerial) return port == defaultBaudRate ? host : '$host $port';

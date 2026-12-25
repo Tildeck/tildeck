@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/settings/forwards_at_start.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
+import 'package:tildeck/ui/editor_panel.dart';
 import 'package:tildeck/ui/identities_page.dart';
+import 'package:tildeck/ui/identity_editor.dart';
 import 'package:tildeck/ui/key_editor.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/ui/proxy_editor.dart';
+import 'package:tildeck/ui/snippet_editor.dart';
 import 'package:tildeck/ui/snippets_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -24,6 +27,7 @@ typedef _Form = ({
   Map<String, String> unfinished,
   Map<String, String> rest,
   List<VaultEntry> Function(Vault vault) saved,
+  Future<void> Function(BuildContext context, Vault vault, VaultEntry entry) edit,
 });
 
 void main() {
@@ -36,6 +40,7 @@ void main() {
       unfinished: {'snippetCommand': 'df -h'},
       rest: {'snippetName': 'Disk'},
       saved: (vault) => vault.snippets,
+      edit: (context, vault, entry) => showEditor(context, snippetEditor(vault, snippet: entry as SnippetEntry).$2),
     ),
     (
       name: 'identity',
@@ -44,6 +49,7 @@ void main() {
       unfinished: {'identityName': 'Deploy'},
       rest: {'identityUsername': 'deploy'},
       saved: (vault) => vault.identities,
+      edit: (context, vault, entry) => showEditor(context, identityEditor(vault, entry.id).$2),
     ),
     (
       name: 'forwarding rule',
@@ -58,6 +64,8 @@ void main() {
       unfinished: {'forwardName': 'Database', 'forwardBindPort': '5433'},
       rest: {'forwardDestPort': '5432'},
       saved: (vault) => vault.forwards,
+      edit: (context, vault, entry) =>
+          showForwardEditor(context, vault, DeviceSettingsStore(), rule: entry as PortForwardEntry),
     ),
   ];
 
@@ -118,6 +126,41 @@ void main() {
       expect(form.saved(vault), hasLength(1));
     });
 
+    testWidgets('the ${form.name} open on the phone closes when it is deleted elsewhere, and stays deleted', (
+      tester,
+    ) async {
+      final (vault, password) = await open(tester, phoneScreen);
+      for (final MapEntry(key: field, value: text) in {...form.unfinished, ...form.rest}.entries) {
+        await tester.type(field, text);
+      }
+      vault.lock();
+      tester.state<NavigatorState>(find.byType(Navigator)).popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      await tester.untilUnlocked(vault, password);
+      for (final question in [false, true]) {
+        final entry = form.saved(vault).single;
+        form.edit(tester.element(find.byType(Scaffold)), vault, entry).ignore();
+        await tester.pumpAndSettle();
+        final MapEntry(key: field, value: text) = form.unfinished.entries.last;
+        await tester.type(field, '${text}1');
+        if (question) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        await tester.untilSaved(vault);
+        await tester.runAsync(() => vault.delete(entry.id));
+        await tester.pump();
+        vault.lock();
+        await tester.untilUnlocked(vault, password);
+        expect(byKey(field), findsNothing);
+        if (question) await tester.tapKey('saveDraft');
+        expect(form.saved(vault), isEmpty);
+        expect(byKey(form.add), findsOneWidget, reason: 'the list is still open');
+        await tester.untilDone(() => vault.put(entry), 'the entry to be back');
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('leaving a typed ${form.name} on the phone asks first', (tester) async {
       final (vault, _) = await open(tester, phoneScreen);
       final MapEntry(key: field, value: text) = form.unfinished.entries.first;
@@ -154,6 +197,33 @@ void main() {
     await tester.tapKey('saveSnippet');
     final now = vault.snippets.single;
     expect((now.name, now.folder), ('Disk use', 'Work'));
+  });
+
+  testWidgets('what was unfinished in an entry that is deleted elsewhere is not offered as a new one', (tester) async {
+    tester.window(phoneScreen);
+    final password = testSecret(), secret = testSecret();
+    final saved = IdentityEntry(id: 'i', name: 'Deploy', username: 'deploy', password: secret);
+    final vault = (await tester.runAsync(() => newVault([saved], password: password)))!;
+    vault.keepUnfinished(IdentityEntry(id: 'i', name: 'Deploy', username: '', password: secret));
+    await tester.runAsync(() => vault.delete('i'));
+    await tester.pumpWidget(localized(IdentitiesPage(vault: vault)));
+    await tester.pumpAndSettle();
+    await tester.tapKey('addIdentity');
+    expect((textIn(tester, 'identityName'), textIn(tester, 'identityPassword')), ('', ''));
+  });
+
+  testWidgets('a proxy that was deleted elsewhere does not come back when its open form is saved', (tester) async {
+    tester.window(desktopWindow);
+    final proxy = ProxyEntry(id: 'p', name: 'Office', host: 'proxy.test', port: 1080, password: testSecret());
+    final vault = await tester.vaultWith([proxy]);
+    await tester.pumpWidget(localized(const Scaffold()));
+    showProxyEditor(tester.element(find.byType(Scaffold)), vault, proxy: proxy).ignore();
+    await tester.pumpAndSettle();
+    await tester.type('proxyHost', 'other.test');
+    await tester.runAsync(() => vault.delete('p'));
+    await tester.tapKey('saveProxy');
+    expect(vault.proxies, isEmpty);
+    expect(byKey('proxyHost'), findsNothing);
   });
 
   testWidgets('a password typed beside the list leaves the screen while the vault is locked', (tester) async {

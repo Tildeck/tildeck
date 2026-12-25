@@ -28,7 +28,7 @@ void main() {
   test('a host saved before Mosh opens as it was, and one with Mosh is still SSH to an older version', () {
     const plain = HostEntry(id: 'h', name: 'Web', host: 'web.example.com', username: 'ops');
     final old = {...plain.dataJson()}
-      ..remove('mosh')
+      ..remove('own_mosh')
       ..remove('mosh_command');
     expect(HostEntry.fromJson('h', old).mosh, isNull);
 
@@ -144,8 +144,8 @@ void main() {
     final web = sampleHost('web', group: 'prod').dataJson();
     final vault = await tester.vaultWith([
       sampleHost('gate'),
-      HostEntry.fromJson('web', {...web, 'mosh': true}),
-      HostEntry.fromJson('direct', {...web, 'mosh': true, 'no_jump_host': true}),
+      HostEntry.fromJson('web', {...web, 'own_mosh': true}),
+      HostEntry.fromJson('direct', {...web, 'own_mosh': true, 'no_jump_host': true}),
       const GroupEntry(id: 'g', name: 'prod', jumpHostId: 'gate'),
     ]);
     final warning = find.textContaining('so its terminal cannot open with Mosh');

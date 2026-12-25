@@ -14,6 +14,7 @@ import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/terminal/key_bar_layout.dart';
+import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
@@ -326,6 +327,74 @@ void main() {
       },
     );
   }
+
+  for (final failing in ['the vault', 'the settings of this device']) {
+    test('a preference that could not be saved to $failing is not in use after a lock in the middle', () async {
+      final vault = await newVault([], password: password);
+      final atVault = failing == 'the vault';
+      final store = DeviceSettingsStore(
+        resolveFile: () async => atVault ? File('${dir.path}/settings.json') : throw const FileSystemException('full'),
+      );
+      if (atVault) await Directory('${(await vault.resolveFile()).path}.$pid.tmp').create();
+      final draft = SettingsDraft(vault, store);
+      addTearDown(draft.dispose);
+      draft
+        ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+        ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
+      final saving = expectLater(draft.save(), throwsA(isA<FileSystemException>()));
+      vault.lock();
+      await saving;
+      await vault.unlock(password);
+      expect((vault.preferences.autoLockMinutes, store.value.themeMode), (null, ThemeMode.system));
+    });
+  }
+
+  test('settings that were saved while the vault locked are in use after it opens', () async {
+    final vault = await newVault([], password: password);
+    final store = DeviceSettingsStore(resolveFile: () async => File('${dir.path}/settings.json'));
+    final draft = SettingsDraft(vault, store);
+    addTearDown(draft.dispose);
+    draft
+      ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+      ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
+    final saving = draft.save();
+    vault.lock();
+    await saving;
+    await vault.unlock(password);
+    expect((vault.preferences.autoLockMinutes, store.value.themeMode), (60, ThemeMode.dark));
+  });
+
+  test(
+    'a setting of this device changed while others are written is kept, and none is told before it is saved',
+    () async {
+      final file = File('${dir.path}/settings.json');
+      final store = DeviceSettingsStore(resolveFile: () async => file);
+      final onDisk = <bool>[];
+      final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 30));
+      addTearDown(draft.dispose);
+      final saving = draft.save();
+      final other = store.update(store.value.copyWith(sessionLogs: true));
+      store.addListener(() => onDisk.add(file.readAsStringSync().contains('"session_log_days":30')));
+      await Future.wait([saving, other]);
+      expect(onDisk, [true]);
+      final again = DeviceSettingsStore(resolveFile: () async => file);
+      await again.load();
+      for (final value in [store.value, again.value]) {
+        expect((value.sessionLogs, value.sessionLogDays), (true, 30));
+      }
+    },
+  );
+
+  test('words added to the same colour on two devices are both kept, also when neither had words of its own', () async {
+    final vault = await newVault([]);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    addTearDown(draft.dispose);
+    const usual = KeywordRules.defaultErrors;
+    draft.setPrefs(draft.prefs.copyWith(highlightErrors: [...usual.skip(1), 'broken']));
+    await vault.put(vault.preferences.copyWith(highlightErrors: [...usual, 'lost']));
+    await draft.save();
+    expect(vault.preferences.highlightErrors, [...usual.skip(1), 'lost', 'broken']);
+  });
 
   testWidgets('the editor in the terminal is a text that is saved or put back with the page', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);

@@ -164,7 +164,7 @@ void main() {
     expect(target.jump?.password == bastionPassword, isTrue, reason: "the jump host's password");
     expect(target.jump?.jump, isNull);
     expect(target.agentKeys, isNull, reason: 'agent forwarding is off unless chosen');
-    await tester.runAsync(() => vault.put(HostEntry.fromJson('d', {...db.dataJson(), 'agent_forwarding': true})));
+    await tester.runAsync(() => vault.put(HostEntry.fromJson('d', {...db.dataJson(), 'own_agent_forwarding': true})));
     final (agentKey, agentPassphrase) = (testSecret(), testSecret());
     await tester.runAsync(
       () => vault.put(KeyEntry(id: 'k', name: 'Git', privateKey: agentKey, passphrase: agentPassphrase)),

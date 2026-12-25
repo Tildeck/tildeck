@@ -7,6 +7,7 @@ import 'package:sodium/sodium_sumo.dart';
 
 import 'entry_merge.dart';
 import 'models.dart';
+import 'take_back.dart';
 import 'vault_crypto.dart';
 import 'vault_lock_file.dart';
 
@@ -195,7 +196,7 @@ class SyncAccount {
   );
 }
 
-typedef _Staged = ({StoredRecord? before, StoredRecord record, VaultEntry entry});
+typedef _Staged = ({StoredRecord? before, VaultEntry? opened, StoredRecord record, VaultEntry? entry});
 
 /// The local vault (docs/security-model.md, "The vault on a device"). It
 /// stores only the wrapped vault key and encrypted records; the vault key
@@ -758,27 +759,61 @@ class Vault extends ChangeNotifier {
 
   Future<int> addAllOrNone(Iterable<VaultEntry> entries) async {
     _requireUnlocked();
-    final vaultId = _vaultId;
     _Staged stage(VaultEntry entry) => _staged(entry, editedAt: _lastEditOf(entry.id));
-    var staged = [
+    bool isHere(_Staged one) => _records[one.record.id]?.deleted == false;
+    final added = await _showOnceWritten([
       for (final entry in entries)
         if (!_entries.containsKey(entry.id)) stage(entry),
-    ];
+    ], again: (one) => isHere(one) ? null : stage(one.entry!));
+    return added.length;
+  }
+
+  Future<void> putAllOrNone(
+    Iterable<VaultEntry> entries, {
+    Iterable<String> deleting = const [],
+    Future<void> Function()? togetherWith,
+  }) async {
+    _requireUnlocked();
+    await _showOnceWritten(
+      [for (final entry in entries) _staged(entry, editedAt: _now), for (final id in deleting) ?_stagedDeletion(id)],
+      again: _onWhatIsHere,
+      togetherWith: togetherWith,
+    );
+  }
+
+  _Staged? _onWhatIsHere(_Staged one) {
+    _requireUnlocked();
+    final entry = one.entry, id = one.record.id;
+    if (entry == null) return _stagedDeletion(id);
+    if (one.opened != null && !_entries.containsKey(id)) return null;
+    return _staged(onLatest(this, entry, opened: one.opened), editedAt: _now);
+  }
+
+  Future<List<_Staged>> _showOnceWritten(
+    List<_Staged> staged, {
+    required _Staged? Function(_Staged one) again,
+    Future<void> Function()? togetherWith,
+  }) async {
+    final vaultId = _vaultId;
     bool isCurrent(_Staged one) => identical(_records[one.record.id], one.before);
-    bool isHere(_Staged one) => _records[one.record.id]?.deleted == false;
     await _inTurn(() async {
+      var other = togetherWith;
       do {
         if (_vaultId != vaultId) throw StateError('another vault');
-        staged = [
-          for (final one in staged)
-            if (isCurrent(one)) one else if (!isHere(one)) stage(one.entry),
-        ];
+        staged = [for (final one in staged) ?(isCurrent(one) ? one : again(one))];
         await _write(adding: staged.map((one) => one.record));
+        try {
+          await other?.call();
+          other = null;
+        } catch (_) {
+          await _write().then((_) {}, onError: (_) {});
+          rethrow;
+        }
       } while (_vaultId != vaultId || !staged.every(isCurrent));
       staged.forEach(_show);
       notifyListeners();
     });
-    return staged.length;
+    return staged;
   }
 
   final _unfinished = <String, ({StoredRecord draft, StoredRecord? changes})>{};
@@ -791,7 +826,10 @@ class Vault extends ChangeNotifier {
   Iterable<({E draft, E? changes})> unfinished<E extends VaultEntry>() => [
     if (status == VaultStatus.unlocked)
       for (final kept in _unfinished.values)
-        if ((_opened(kept.draft), _opened(kept.changes)) case (final E draft, final before))
+        if ((_opened(kept.draft), _opened(kept.changes)) case (
+          final E draft,
+          final before,
+        ) when before == null || _entries.containsKey(draft.id))
           (draft: draft, changes: before is E ? before : null),
   ];
 
@@ -812,12 +850,29 @@ class Vault extends ChangeNotifier {
     _requireUnlocked();
     final whole = _withStoredNewerFields(entry);
     final before = _records[entry.id];
-    return (before: before, record: _sealEntry(whole, _nextVersion(before), editedAt: editedAt), entry: whole);
+    return (
+      before: before,
+      opened: _entries[entry.id],
+      record: _sealEntry(whole, _nextVersion(before), editedAt: editedAt),
+      entry: whole,
+    );
+  }
+
+  _Staged? _stagedDeletion(String id) {
+    final current = _records[id];
+    if (current == null || current.deleted) return null;
+    final tombstone = _tombstone(id, _nextVersion(current)).inPlaceOf(current);
+    return (before: current, opened: _entries[id], record: tombstone, entry: null);
   }
 
   void _show(_Staged staged) {
-    _records[staged.record.id] = staged.record;
-    if (status == VaultStatus.unlocked) _entries[staged.record.id] = staged.entry;
+    final id = staged.record.id, entry = staged.entry;
+    _records[id] = staged.record;
+    if (entry == null) {
+      _entries.remove(id);
+    } else if (status == VaultStatus.unlocked) {
+      _entries[id] = entry;
+    }
   }
 
   StoredRecord _sealEntry(VaultEntry entry, int version, {String? editedAt}) {
@@ -850,10 +905,7 @@ class Vault extends ChangeNotifier {
   Future<void> delete(String id) => putAll(const [], deleting: [id]);
 
   void _markDeleted(String id) {
-    final current = _records[id];
-    if (current == null || current.deleted) return;
-    _records[id] = _tombstone(id, _nextVersion(current)).inPlaceOf(current);
-    _entries.remove(id);
+    if (_stagedDeletion(id) case final deletion?) _show(deletion);
   }
 
   /// A clean record's change is its next version; a dirty one's stays at

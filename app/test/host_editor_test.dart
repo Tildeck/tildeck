@@ -76,6 +76,48 @@ void main() {
     expect(vault.entry<HostEntry>('web')!.dataJson(), web.dataJson());
   });
 
+  testWidgets('a host open on the phone closes when it is deleted elsewhere, also under the form of a new key', (
+    tester,
+  ) async {
+    final vault = await tester.vaultWith([sampleHost('web'), sampleHost('db')]);
+    await tester.showHosts(vault, desktop: false);
+    for (final (id, withNewKey) in [('web', false), ('db', true)]) {
+      await openEditor(tester, id);
+      await tester.type('hostName', 'Front end');
+      if (withNewKey) {
+        await tester.ensureVisible(byKey('hostAddKey'));
+        await tester.pumpAndSettle();
+        await tester.tapKey('hostAddKey');
+        await tester.tapKey('hostGenerateKey');
+      }
+      await tester.runAsync(() => vault.delete(id));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('hostName'), skipOffstage: false), findsNothing);
+      if (withNewKey) await tester.tap(find.text('Cancel'));
+      await tester.saved();
+      expect(vault.entry<HostEntry>(id), isNull);
+      expect(byKey('addHost'), findsOneWidget);
+    }
+  });
+
+  testWidgets('a new host on the phone that could not be saved is discarded and leaves the list open', (tester) async {
+    final vault = await tester.vaultWith([]);
+    await tester.showHosts(vault, desktop: false);
+    await tester.tapKey('addHost');
+    await tester.type('host', 'web.example.com');
+    final full = (await tester.runAsync(
+      () async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create(),
+    ))!;
+    await tester.tap(byKey('saveHost'));
+    await tester.until(() => byKey('saveFailure').evaluate().isNotEmpty, 'the failure');
+    await tester.runAsync(full.delete);
+    await goBack(tester);
+    await tester.tapKey('discardDraft');
+    expect(vault.hosts, isEmpty);
+    expect(byKey('host'), findsNothing);
+    expect(byKey('addHost'), findsOneWidget);
+  });
+
   testWidgets('undo in the group editor keeps what another device changed meanwhile', (tester) async {
     final vault = await tester.vaultWith([
       sampleHost('web', group: 'Office'),
@@ -468,6 +510,21 @@ void main() {
     await tester.tapKey('saveHost');
     final now = vault.entry<HostEntry>('web')!;
     expect((now.port, now.env['A'], now.notes, now.username), (2200, '1', 'rack 4', 'root'));
+  });
+
+  testWidgets('what was unfinished in a host that is deleted elsewhere is not offered as a new one', (tester) async {
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.showHosts(vault);
+    await openEditor(tester, 'web');
+    await tester.type('port', 'none');
+    await tester.pumpWidget(const SizedBox());
+    expect(unfinishedHost(vault), isNotNull);
+    await tester.runAsync(() => vault.delete('web'));
+    await tester.showHosts(vault);
+    expect(byKey('host'), findsNothing);
+    await tester.tapKey('addHost');
+    String shown(String key) => tester.widget<TextFormField>(byKey(key)).controller!.text;
+    expect([shown('host'), shown('port'), shown('password')], everyElement(isEmpty));
   });
 
   testWidgets('an unfinished host does not outlive the vault it was typed in', (tester) async {

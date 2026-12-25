@@ -150,7 +150,6 @@ class SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// What a group shows: its settings, or the page of an action.
   Widget _content(SettingsCategory c) => switch (c) {
     SettingsCategory.general => _SettingsForm(
       title: settingsTitle(AppLocalizations.of(context), c),
@@ -310,8 +309,6 @@ class SettingsPageState extends State<SettingsPage> {
   }
 }
 
-/// The settings being edited, before they are saved: this device's and
-/// the vault's preferences, compared with what is stored.
 class SettingsDraft extends ChangeNotifier {
   SettingsDraft(this.vault, this.store)
     : device = store.value,
@@ -361,24 +358,18 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   Future<void> save() async {
-    final takeBackPrefs = _samePrefs(prefs, _prefsBefore)
-        ? null
-        : await changeForNow(vault, entries: [onLatest(vault, prefs, opened: _prefsBefore)]);
-    final now = store.value;
-    final programsKept = identical(device.openWith, _deviceBefore.openWith);
-    final edited = device;
-    final wanted = edited.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null);
-    try {
-      await store.update(wanted);
-    } on FileSystemException {
-      if (store.value == wanted) await store.update(now).then((_) {}, onError: (_) {});
-      _deviceBefore = store.value;
-      setDevice(edited);
-      takeBackPrefs?.call().ignore();
-      rethrow;
+    if (_samePrefs(prefs, _prefsBefore)) {
+      await _saveDevice();
+    } else {
+      await vault.putAllOrNone([onLatest(vault, prefs, opened: _prefsBefore)], togetherWith: _saveDevice);
     }
     reset();
   }
+
+  Future<void> _saveDevice() => store.updateOnceWritten((now) {
+    final programsKept = identical(device.openWith, _deviceBefore.openWith);
+    return device.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null);
+  });
 
   @override
   void dispose() {
@@ -388,15 +379,11 @@ class SettingsDraft extends ChangeNotifier {
   }
 }
 
-/// A group of settings on its page, with the save bar at the bottom while
-/// something changed.
 class _SettingsForm extends StatelessWidget {
   const _SettingsForm({required this.title, required this.draft, required this.content});
 
   final String title;
   final SettingsDraft draft;
-
-  /// Built again at every change of the draft.
   final Widget Function() content;
 
   @override
@@ -427,7 +414,6 @@ class _SettingsForm extends StatelessWidget {
   }
 }
 
-/// One bar for the whole settings area: shown while something changed.
 class SaveBar extends StatefulWidget {
   const SaveBar({super.key, required this.draft});
 

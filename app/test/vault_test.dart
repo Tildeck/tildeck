@@ -497,6 +497,28 @@ Future<void> main(List<String> args) async {
       expect(names(await fromDisk()), ['Database', 'Production web', 'Web']);
     });
 
+    test('join what changed or was deleted after they were written and before they are shown', () async {
+      final vault = await newVault();
+      await vault.putAll([web, db, host]);
+      var turns = 0;
+      await vault.putAllOrNone(
+        [web.copyWith(group: 'Live'), db.copyWith(group: 'Live')],
+        deleting: [host.id],
+        togetherWith: () async {
+          turns++;
+          vault
+            ..put(web.copyWith(username: 'root')).ignore()
+            ..delete('db').ignore()
+            ..put(host.copyWith(name: 'Renamed')).ignore();
+        },
+      );
+      await vault.flush();
+      for (final seen in [vault, await fromDisk()]) {
+        expect([for (final h in seen.hosts) (h.id, h.group, h.username)], [('web', 'Live', 'root')]);
+      }
+      expect(turns, 1);
+    });
+
     test('go with a vault that is erased in the middle', () async {
       final vault = await newVault();
       final writing = expectLater(vault.addAllOrNone([web, db]), throwsStateError);
