@@ -157,7 +157,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Reconnecting goes on until it succeeds or the user cancels, at most every 30 seconds, and at once when the network returns. An attempt is not repeated when a sign-in was cut off, when a server asked something on the way, or when the server refused the terminal. A target that is down behind a jump host that let us in silently is tried again | A sleeping laptop or a server that restarts needs longer than five tries, but repeated sign-ins could lock an account or send approval requests without end |
 | A remote port that is refused after a reconnection is asked for again on the same connection | The dropped connection may still hold the port, and a new sign-in would not help | Agent | Agent |
 | Port forwarding uses the SSH library's own forwarding. The number of connections is no longer shown on a rule | The library's documented feature replaced our own socket code, and it gives no count | Agent |
-| The key exchange list stays as it was, without the library's new post-quantum method | A change of the connection's cryptography is the owner's decision. Open for Shlomi | Agent |
 | An ssh or telnet link fills in the quick connect form and never connects by itself. The Windows installer registers Tildeck for these links without taking them from another program | A web page must not open a connection | Agent |
 | Serial over USB on Android is not built | The maintained library for it is published only on JitPack, which builds packages on request. Open for Shlomi | Agent |
 
@@ -245,7 +244,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Folded groups are synced in a record of their own | Folding a group must not overwrite settings of another device | Agent |
 | A key is replaced only by one that is pasted or read from a file, and without undo | Servers do not know a newly generated key, and undo would have to keep the old private key | Agent |
 | An imported session that turns agent forwarding off keeps it off, also in a group that turns it on | Lending the keys to a server is never the result of an import | Agent |
-| The vault can wait up to 12 hours before it locks. There is no choice of never | Never needs a change of the approved security model. Open for Shlomi | Agent |
+| The vault can wait up to 12 hours before it locks | A working day fits into it | Agent |
 | Saved passwords in MobaXterm and SecureCRT files are not imported, and the page says so | It needs code for their encryption, which the cryptography rule does not allow. Open for Shlomi | Agent |
 | Cloud accounts that refresh by themselves are read at the start, after an unlock, and every half hour while the app is open | Cloud machines come and go during the day | Agent |
 | The account's details are read every 2 minutes instead of every hour while sync runs | The mark for a device that waits for approval is useful only when it is fresh | Agent |
+
+## Opening and locking the vault, and the key exchange (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| From Android 11 the phone's own code opens the vault as well as a fingerprint or face. Android 7 to 10 stay with biometrics | Android cannot release a key for a single use with the phone's code before version 11 | Shlomi |
+| Where biometric unlock was already on, it accepts only biometrics until it is turned off and on, and Settings says so | The rules of a key in the Android Keystore cannot be changed | Agent |
+| On Windows the vault can be set never to lock by itself. The choice stays on that computer and does not sync | A phone that is lost must not stay open because of a choice made for a computer | Shlomi |
+| The post-quantum key exchange `mlkem768x25519-sha256` is offered first, with one synced switch that is on by default. A connection that fails is never repeated without it | OpenSSH does the same since version 10.0. A silent repeat would let someone on the network force the older exchange | Shlomi for the method, Agent for the rest |
