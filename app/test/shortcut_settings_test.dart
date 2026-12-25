@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/vault/vault.dart';
 
@@ -80,8 +81,64 @@ void main() {
     expect(canUse(shell), isTrue);
     await shell.tap('useShortcut');
     expect(keysOf(shell, 'files', 'No keys'), findsOneWidget);
-    await shell.tap('restoreShortcuts');
+    await tester.ensureVisible(shell.key('shortcutSets'));
+    await shell.settle();
+    await tester.tap(find.descendant(of: shell.key('shortcutSets'), matching: find.text('Tildeck')));
+    await shell.settle();
     expect(keysOf(shell, 'files', 'Ctrl+Shift+O'), findsOneWidget);
+    expect(shell.shows('saveBar'), isFalse);
+  });
+
+  testWidgets('a set of keys is chosen at once, and a set without any leaves them to the terminal', (tester) async {
+    final shell = await Shell.start(tester);
+    await shell.tap('host-alpha');
+    Future<void> choose(String name) async {
+      await shell.tap('showShortcuts');
+      await tester.tap(find.descendant(of: shell.key('shortcutSets'), matching: find.text(name)));
+      await shell.settle();
+      await shell.tap('saveSettings');
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).removeCurrentSnackBar();
+      await shell.tap('tab-0');
+    }
+
+    await choose('Termius');
+    await press(shell, [_ctrl], LogicalKeyboardKey.keyK);
+    expect(shell.shows('paletteQuery'), isTrue);
+    await shell.back();
+    await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyP);
+    expect(shell.shows('paletteQuery'), isFalse);
+    final reloaded = DeviceSettings.fromJson(shell.settings.value.toJson());
+    expect(reloaded.shortcuts, AppShortcuts.termius);
+
+    await choose('No keys');
+    await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyL);
+    expect(shell.vault.status, VaultStatus.unlocked);
+  });
+
+  testWidgets('paste gets Ctrl+V beside its usual keys, and one of them is removed alone', (tester) async {
+    final shell = await Shell.start(tester);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.getData' ? {'text': 'uptime'} : null,
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await shell.tap('host-alpha');
+    await shell.tap('showShortcuts');
+    await shell.tap('shortcut-paste');
+    await shell.tap('addShortcutKey');
+    await press(shell, [_ctrl], LogicalKeyboardKey.keyV);
+    expect(shell.shows('shortcutFromPrograms'), isTrue);
+    await shell.tap('removeKey-Shift+Ins');
+    await shell.tap('useShortcut');
+    expect(keysOf(shell, 'paste', 'Ctrl+V'), findsOneWidget);
+    expect(keysOf(shell, 'paste', 'Ctrl+Shift+V'), findsOneWidget);
+    expect(keysOf(shell, 'paste', 'Shift+Ins'), findsNothing);
+    await shell.tap('saveSettings');
+    await shell.tap('tab-0');
+    await press(shell, [_ctrl], LogicalKeyboardKey.keyV);
+    expect(shell.connector.last('alpha.test').typed, 'uptime');
+    await press(shell, [_ctrl, _shift], LogicalKeyboardKey.keyV);
+    expect(shell.connector.last('alpha.test').typed, 'uptimeuptime');
   });
 
   testWidgets('the keys of the tabs are changed with any digit', (tester) async {

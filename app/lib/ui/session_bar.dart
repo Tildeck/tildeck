@@ -137,55 +137,65 @@ class SessionBar extends StatelessWidget {
 }
 
 class SessionRow extends StatelessWidget {
-  const SessionRow({super.key, required this.tab, required this.onTap, required this.onClose, this.selected = false});
+  const SessionRow({
+    super.key,
+    required this.tab,
+    required this.onTap,
+    required this.onClose,
+    required this.onMenu,
+    this.selected = false,
+  });
 
   final SessionTab tab;
   final VoidCallback onTap;
   final VoidCallback onClose;
+  final ValueChanged<Offset> onMenu;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    return ListenableBuilder(
-      listenable: tab.changes,
-      builder: (context, _) => ListTile(
-        selected: selected,
-        selectedColor: c.ink,
-        selectedTileColor: c.brand.withValues(alpha: 0.12),
-        contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
-        leading: TabMark(tab: tab, ring: c.surface, size: 34),
-        title: Row(
-          children: [
-            Flexible(
-              child: TabTitle(
-                tab: tab,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (TabAttention.needed(tab)) ...[const SizedBox(width: 8), TabAttention(tab: tab)],
-          ],
-        ),
-        subtitle: Text(
-          [
-            if (tab is FilesTab) t.filesTitle,
-            tabStatus(t, tab),
-            if (tab.program case final program?) ltr(program),
-          ].join('  ·  '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: tab.failed && tab.reconnectIn == null ? c.danger : c.muted, fontSize: 13),
-        ),
-        trailing: IconButton(
-          tooltip: t.closeSession,
-          icon: const Icon(Icons.close_rounded, size: 20),
-          onPressed: onClose,
-        ),
-        onTap: onTap,
-      ),
+    return GestureDetector(
+      onLongPressStart: (press) {
+        Feedback.forLongPress(context);
+        onMenu(press.globalPosition);
+      },
+      onSecondaryTapUp: (tap) => onMenu(tap.globalPosition),
+      child: ListenableBuilder(listenable: tab.changes, builder: (context, _) => _row(t, c)),
     );
   }
+
+  Widget _row(AppLocalizations t, TildeckColors c) => ListTile(
+    selected: selected,
+    selectedColor: c.ink,
+    selectedTileColor: c.brand.withValues(alpha: 0.12),
+    contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+    leading: TabMark(tab: tab, ring: c.surface, size: 34),
+    title: Row(
+      children: [
+        Flexible(
+          child: TabTitle(
+            tab: tab,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (TabAttention.needed(tab)) ...[const SizedBox(width: 8), TabAttention(tab: tab)],
+      ],
+    ),
+    subtitle: Text(
+      [
+        if (tab is FilesTab) t.filesTitle,
+        tabStatus(t, tab),
+        if (tab.program case final program?) ltr(program),
+      ].join('  ·  '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: tab.failed && tab.reconnectIn == null ? c.danger : c.muted, fontSize: 13),
+    ),
+    trailing: IconButton(tooltip: t.closeSession, icon: const Icon(Icons.close_rounded, size: 20), onPressed: onClose),
+    onTap: onTap,
+  );
 }
 
 Future<void> showSessionSwitcher(
@@ -195,6 +205,7 @@ Future<void> showSessionSwitcher(
   required SessionTab? Function() current,
   required ValueChanged<SessionTab> onSelect,
   required Future<void> Function(SessionTab tab) onClose,
+  required void Function(SessionTab tab, Offset at) onMenu,
   required VoidCallback onNew,
 }) => showModalBottomSheet<void>(
   context: context,
@@ -231,6 +242,10 @@ Future<void> showSessionSwitcher(
                         onTap: () {
                           Navigator.pop(sheet);
                           onSelect(tab);
+                        },
+                        onMenu: (at) {
+                          Navigator.pop(sheet);
+                          onMenu(tab, at);
                         },
                         onClose: () async {
                           await onClose(tab);

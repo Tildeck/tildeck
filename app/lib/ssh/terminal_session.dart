@@ -241,6 +241,8 @@ class TerminalSession extends ChangeNotifier {
   /// failure to connect.
   bool wasConnected = false;
 
+  bool answered = false;
+
   bool failedToConnect = false;
 
   late final Reconnection reconnection = Reconnection(
@@ -336,6 +338,7 @@ class TerminalSession extends ChangeNotifier {
     problemVia = null;
     failedToConnect = false;
     connectionLog = ConnectionLog();
+    answered = false;
     state = SessionState.connecting;
     notifyListeners();
     try {
@@ -433,7 +436,12 @@ class TerminalSession extends ChangeNotifier {
     log?.add(data);
     _recorder.written();
     _outputArrived();
-    if (_shown || unread) return;
+    final first = !answered;
+    answered = true;
+    if (_shown || unread) {
+      if (first) notifyListeners();
+      return;
+    }
     unread = true;
     notifyListeners();
   }

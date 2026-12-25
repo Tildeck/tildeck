@@ -192,10 +192,27 @@ void main() {
       expect(find.textContaining('This device refused'), findsOneWidget);
     });
 
-    testWidgets('says what to do when no terminal is open', (tester) async {
+    testWidgets('goes to a saved host once it is connected, also when the vault locked meanwhile', (tester) async {
       final shell = await Shell.start(tester, size: const Size(360, 740));
       await share(shell, 'uptime');
-      expect(find.textContaining('No open terminal can take this.'), findsOneWidget);
+      await share(shell, 'later');
+      await shell.tap('shareToHost-beta');
+      expect(tester.widget<Text>(shell.key('sharedWhat')).data, 'later', reason: 'the next one does not wait');
+      await shell.back();
+      final beta = shell.connector.last('beta.test');
+      expect(beta.typed, isNot(contains('uptime')), reason: 'the server has not said anything yet');
+      await shell.lock();
+      beta.send('ops@beta:~\$ ');
+      await shell.settle();
+      expect(beta.typed, isNot(contains('uptime')));
+      await shell.unlock();
+      expect(beta.typed, endsWith('uptime'));
+    });
+
+    testWidgets('says what to do when there is no host', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740), hosts: const []);
+      await share(shell, 'uptime');
+      expect(find.textContaining('No saved host can take this.'), findsOneWidget);
     });
   });
 

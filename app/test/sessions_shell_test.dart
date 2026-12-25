@@ -152,6 +152,29 @@ void main() {
       expect(icons(), Brightness.dark, reason: 'the unlock screen is light');
     });
 
+    testWidgets('a long press on a session, in Connections and in the switcher, has its actions', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await shell.tap('host-alpha');
+      await shell.tap('sessionBack');
+      await shell.tap('host-beta');
+      await shell.tap('sessionSwitcher');
+      await tester.longPress(shell.key('switch-0'));
+      await shell.settle();
+      expect(shell.shows('switch-0'), isFalse);
+      await shell.tap('tabRename');
+      await tester.enterText(shell.key('tabName'), 'Morning');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shell.settle();
+      await shell.tap('sessionBack');
+      await shell.tap('placeConnections');
+      expect(find.descendant(of: shell.key('connection-0'), matching: find.text('Morning')), findsOneWidget);
+      await tester.longPress(shell.key('connection-0'));
+      await shell.settle();
+      await shell.tap('tabDuplicate');
+      expect(shell.connector.opened['alpha.test'], hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('open sessions are switched from the bar, by a swipe on it, and closed from the list', (tester) async {
       final shell = await Shell.start(tester, size: phone);
       for (final host in ['alpha', 'beta', 'gamma']) {

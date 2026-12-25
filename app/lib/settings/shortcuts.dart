@@ -248,9 +248,20 @@ enum AppCommand {
 class AppShortcuts {
   const AppShortcuts([this._own = const {}]);
 
-  final Map<AppCommand, List<KeyChord>> _own;
+  static const termius = AppShortcuts({
+    AppCommand.commandPalette: [KeyChord(LogicalKeyboardKey.keyK, ctrl: true)],
+    AppCommand.switchTab: [KeyChord(LogicalKeyboardKey.keyJ, ctrl: true)],
+    AppCommand.newConnection: [KeyChord(LogicalKeyboardKey.keyT, ctrl: true)],
+    AppCommand.localTerminal: [KeyChord(LogicalKeyboardKey.keyL, ctrl: true)],
+    AppCommand.serialConnection: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyS)],
+    AppCommand.saveWorkspace: [KeyChord(LogicalKeyboardKey.keyS, ctrl: true)],
+    AppCommand.broadcast: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyB)],
+    AppCommand.snippets: [KeyChord(LogicalKeyboardKey.period, ctrl: true)],
+  });
 
-  bool get changed => _own.isNotEmpty;
+  static final none = AppShortcuts({for (final command in AppCommand.values) command: const []});
+
+  final Map<AppCommand, List<KeyChord>> _own;
 
   static bool _uses(AppCommand command, List<KeyChord> chords, KeyChord press) =>
       chords.any((chord) => command._presses(chord).contains(press));

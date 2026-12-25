@@ -1999,13 +1999,26 @@
   "keyboardShortcuts": "Keyboard shortcuts",
   "shortcutsHelp": "Choose a line to change its keys. On this device only.",
   "shortcutsHelpPhone": "These keys work with a keyboard connected to this device. Tap a line to change its keys. On this device only.",
-  "shortcutsRestoreAll": "Back to all the default keys",
+  "shortcutsNoKeys": "No keys",
+  "shortcutsTermiusNote": "The keys of Termius. Ctrl+K, Ctrl+L, Ctrl+S and others stop reaching the shell and vim.",
+  "shortcutsNoKeysNote": "Every key goes to the terminal. Copy and paste are in the menu of the terminal.",
+  "shortcutsOwnNote": "Your own keys. Choosing a set replaces them.",
   "shortcutsTabs": "Tabs",
   "shortcutsSplit": "Workspaces",
   "shortcutsFixed": "Always the same",
   "shortcutRestore": "Back to the default keys",
   "shortcutNone": "No keys",
   "shortcutPress": "Press the new keys.",
+  "shortcutPressAnother": "Press the keys to add.",
+  "shortcutAddKey": "Add another key",
+  "shortcutRemoveKey": "Remove {keys}",
+  "@shortcutRemoveKey": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
   "shortcutPressDigit": "Press the new keys with any digit from 1 to 9.",
   "shortcutRefused": "Press another key together with Ctrl or the left Alt, or one of F1 to F12.",
   "shortcutConflict": "Already used for: {commands}. If you take these keys, it loses them.",
@@ -2026,7 +2039,7 @@
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
   "shortcutGoToTab": "Go to tab 1 to 8, or the last",
-  "shortcutFiles": "Files of this server",
+  "shortcutFiles": "Files of this server, or of another",
   "shortcutSplitBeside": "Split: a new terminal beside this one",
   "shortcutSplitBelow": "Split: a new terminal below this one",
   "shortcutPaneLeft": "Go to the terminal on the left",
@@ -3076,7 +3089,8 @@
     }
   },
   "shareWhichTerminal": "Send to which terminal?",
-  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
+  "shareConnectTo": "Connect to a host",
+  "shareNoTerminal": "No saved host can take this. Add a host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",

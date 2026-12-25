@@ -6,6 +6,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Keyboard shortcuts: use the keys of Termius, or no keys at all, in one choice; and a command can have more than one key, such as Ctrl+V beside Ctrl+Shift+V to paste.
+- A long press on a session in Connections, or in the list of open sessions, has all its actions: rename, duplicate, files, reconnect, and close.
 - SFTP as a connection of its own: the Files shortcut opens a list of servers, the command palette has the files of every host, and quick connect has an Open files button. History lists these connections too.
 - Drop a tab on the middle of another to put them in one workspace; hold a dragged tab or file over a tab to open it.
 - Open another host beside a terminal, from its menu or the + button of a workspace; and hosts opened side by side can join a workspace that is already open.
@@ -190,6 +192,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- What is shared into the app on a phone can go to a saved host too: it connects, and then the file is uploaded or the text is typed.
 - A narrow window on Windows, a tablet held upright, and an open foldable keep the tabs, the splits, and the sidebar. The panel beside the terminal lies over it when there is no room for both.
 - The panel beside the terminal and the line under it use the terminal's own colors.
 - Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.

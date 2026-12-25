@@ -248,11 +248,40 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<bool> _give(Shared shared) async {
-    final tab = await askShareTarget(context, shared, _terminals);
-    if (tab == null || !mounted || !_tabs.contains(tab)) return false;
-    _leavePages();
-    _select(tab);
-    return _attachments.give(tab.session, shared);
+    final chosen = await askShareTarget(context, shared, tabs: _terminals, hosts: _recentHostsFirst);
+    if (chosen == null || !mounted || !widget.vault.isUnlocked) return false;
+    switch (chosen) {
+      case OpenTerminal(:final tab):
+        if (!_tabs.contains(tab)) return false;
+        _leavePages();
+        _select(tab);
+        return _attachments.give(tab.session, shared);
+      case HostToConnect(:final host):
+        final target = await _targetOf(host);
+        if (target == null || !mounted || !widget.vault.isUnlocked) return false;
+        _leavePages();
+        _giveOnceConnected(_open(target), shared).ignore();
+        return true;
+    }
+  }
+
+  Future<void> _giveOnceConnected(TerminalTab tab, Shared shared) async {
+    final session = tab.session;
+    final ready = Completer<void>();
+    void look() {
+      if (session.state == SessionState.connected && session.answered && !ready.isCompleted) ready.complete();
+    }
+
+    session.addListener(look);
+    look();
+    await ready.future;
+    session.removeListener(look);
+    bool given;
+    do {
+      await widget.vault.whenUnlocked();
+      if (!mounted || !_tabs.contains(tab) || session.state != SessionState.connected) return;
+      given = await _attachments.give(session, shared);
+    } while (!given && !widget.vault.isUnlocked);
   }
 
   Future<void> _fillFromLink() async {
@@ -2524,6 +2553,7 @@ class _SessionsPageState extends State<SessionsPage> {
               transferring: () => _transferringBesides(_tabs),
               onSelect: _select,
               onClose: (tab) => _close([tab]),
+              onMenu: _tabMenu,
               onNew: _newConnection,
               onOpenForwards: () => _pushSection(DeskSection.forwards),
             ),
@@ -2604,6 +2634,7 @@ class _SessionsPageState extends State<SessionsPage> {
         current: () => _current,
         onSelect: _select,
         onClose: (tab) => _close([tab]),
+        onMenu: _tabMenu,
         onNew: _newConnection,
       ),
       onSwipe: _swipe,

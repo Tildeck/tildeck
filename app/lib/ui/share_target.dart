@@ -4,36 +4,75 @@ import '../files/files_platform.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
+import '../vault/models.dart';
+import 'file_texts.dart' show startOf;
+import 'host_avatar.dart';
 import 'session_tab.dart';
 
 bool _takes(TerminalTab tab, Shared shared) => shared.files.entries.isEmpty
     ? tab.state == SessionState.connected
     : tab.session.isSsh && tab.session.wasConnected && tab.open;
 
-Future<TerminalTab?> askShareTarget(BuildContext context, Shared shared, Iterable<TerminalTab> tabs) async {
+bool _reaches(HostEntry host, Shared shared) => host.isSsh || shared.files.entries.isEmpty;
+
+sealed class ShareTarget {
+  const ShareTarget();
+}
+
+final class OpenTerminal extends ShareTarget {
+  const OpenTerminal(this.tab);
+
+  final TerminalTab tab;
+}
+
+final class HostToConnect extends ShareTarget {
+  const HostToConnect(this.host);
+
+  final HostEntry host;
+}
+
+Future<ShareTarget?> askShareTarget(
+  BuildContext context,
+  Shared shared, {
+  required Iterable<TerminalTab> tabs,
+  required Iterable<HostEntry> hosts,
+}) async {
   final fitting = [
     for (final tab in tabs)
       if (_takes(tab, shared)) tab,
   ];
-  if (fitting.isEmpty) {
+  final reached = [
+    for (final host in hosts)
+      if (_reaches(host, shared)) host,
+  ];
+  if (fitting.isEmpty && reached.isEmpty) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).shareNoTerminal), persist: false));
     return null;
   }
-  return showModalBottomSheet<TerminalTab>(
+  return showModalBottomSheet<ShareTarget>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _TargetSheet(shared: shared, tabs: fitting),
+    builder: (_) => _TargetSheet(shared: shared, tabs: fitting, hosts: reached),
   );
 }
 
 class _TargetSheet extends StatelessWidget {
-  const _TargetSheet({required this.shared, required this.tabs});
+  const _TargetSheet({required this.shared, required this.tabs, required this.hosts});
 
   final Shared shared;
   final List<TerminalTab> tabs;
+  final List<HostEntry> hosts;
+
+  Widget _heading(TildeckColors c, String text) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
+    child: Text(
+      text,
+      style: TextStyle(color: c.muted, fontSize: 13, fontWeight: FontWeight.w700),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +110,7 @@ class _TargetSheet extends StatelessWidget {
               child: ListView(
                 shrinkWrap: true,
                 children: [
+                  if (tabs.isNotEmpty) _heading(c, t.openSessionsTitle),
                   for (final (i, tab) in tabs.indexed)
                     ListTile(
                       key: ValueKey('shareTo-$i'),
@@ -80,7 +120,28 @@ class _TargetSheet extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(tabStatus(t, tab), style: TextStyle(color: c.muted, fontSize: 13)),
-                      onTap: () => Navigator.pop(context, tab),
+                      onTap: () => Navigator.pop(context, OpenTerminal(tab)),
+                    ),
+                  if (hosts.isNotEmpty) _heading(c, t.shareConnectTo),
+                  for (final host in hosts)
+                    ListTile(
+                      key: ValueKey('shareToHost-${host.id}'),
+                      leading: HostAvatar.of(host, size: 34),
+                      title: Text(
+                        host.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        host.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: TextDirection.ltr,
+                        textAlign: startOf(context),
+                        style: TextStyle(color: c.muted, fontSize: 13),
+                      ),
+                      onTap: () => Navigator.pop(context, HostToConnect(host)),
                     ),
                 ],
               ),

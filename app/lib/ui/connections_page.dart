@@ -24,6 +24,7 @@ class ConnectionsPage extends StatelessWidget {
     required this.transferring,
     required this.onSelect,
     required this.onClose,
+    required this.onMenu,
     required this.onNew,
     required this.onOpenForwards,
   });
@@ -35,6 +36,7 @@ class ConnectionsPage extends StatelessWidget {
   final List<TransferConnection> Function() transferring;
   final ValueChanged<SessionTab> onSelect;
   final ValueChanged<SessionTab> onClose;
+  final void Function(SessionTab tab, Offset at) onMenu;
   final VoidCallback onNew;
   final VoidCallback onOpenForwards;
 
@@ -73,6 +75,7 @@ class ConnectionsPage extends StatelessWidget {
                         tab: tab,
                         onTap: () => onSelect(tab),
                         onClose: () => onClose(tab),
+                        onMenu: (at) => onMenu(tab, at),
                       ),
                   ]),
                 if (transferring.isNotEmpty) ...[
