@@ -520,8 +520,8 @@ async def test_bodies_over_the_cap_are_refused_before_they_are_read(client):
     assert (streamed.status_code, streamed.json()) == (413, {"error": "invalid_request"})
 
     # A sync push may be larger: it carries records.
-    push = await client.post("/api/sync/push", content=big, headers=H)
-    assert push.status_code != 413
+    push = await client.post("/api/sync/records", content=big, headers=H)
+    assert push.status_code == 401
 
 
 def test_email_link_tokens_stay_out_of_the_access_log():

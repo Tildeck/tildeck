@@ -6,21 +6,45 @@ change is exactly the next version of its record and stamps it with the
 next revision of the account, which is the cursor clients pull from.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app import accounts, clock
-from app.db import get_db
+from app.db import async_session, get_db
 from app.models import Record
-from app.protocol import ApiError, ErrorCode, require_protocol
-from app.routers.account import Caller, current_device, locked_account, signed_in_errors
+from app.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION, ApiError, ErrorCode, require_protocol
+from app.routers.account import Caller, current_device, locked_account, signed_in_device, signed_in_errors
 
-router = APIRouter(prefix="/api/sync", tags=["sync"], dependencies=[Depends(require_protocol)])
+
+class SignedInBeforeTheBody(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handle = super().get_route_handler()
+        if self.body_field is None:
+            return handle
+
+        async def signed_in_first(request: Request) -> Response:
+            speaks_ours = request.headers.get(PROTOCOL_HEADER) == str(PROTOCOL_VERSION)
+            require_protocol(PROTOCOL_VERSION if speaks_ours else None)
+            async with async_session() as session:
+                await signed_in_device(request.headers.get("authorization"), session)
+            return await handle(request)
+
+        return signed_in_first
+
+
+router = APIRouter(
+    prefix="/api/sync",
+    tags=["sync"],
+    dependencies=[Depends(require_protocol)],
+    route_class=SignedInBeforeTheBody,
+)
 
 MAX_CHANGES = 500
 MAX_CIPHERTEXT = 1024 * 1024  # base64 characters of one record
