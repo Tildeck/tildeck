@@ -128,6 +128,12 @@ class CloudLinkEntry extends VaultEntry {
 
   List<String> get seeds => [hostIdSeed, ...formerSeeds];
 
+  bool readsTheSameAs(CloudLinkEntry other) =>
+      provider == other.provider &&
+      mapEquals(credentials, other.credentials) &&
+      listEquals(regions, other.regions) &&
+      setEquals(services, other.services);
+
   @override
   String get type => recordType;
 

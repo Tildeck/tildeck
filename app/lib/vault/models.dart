@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
+
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';

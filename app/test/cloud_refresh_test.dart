@@ -30,13 +30,14 @@ void main() {
     bool refreshOnStart = false,
     List<String> formerSeeds = const [],
     List<String> regions = const [],
+    String? token,
   }) => CloudLinkEntry(
     id: id,
     provider: provider,
     groupId: 'group',
     hostIdSeed: 'seed of $id',
     formerSeeds: formerSeeds,
-    credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': clouds.token},
+    credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': token ?? clouds.token},
     tags: tags,
     subgroups: subgroups,
     subgroupTag: 'env',
@@ -156,7 +157,7 @@ void main() {
     clouds.ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1')];
     final aws = link(provider: CloudProvider.aws, regions: ['eu-west-1']);
     await refresh(aws);
-    await refresher.apply(aws.id, const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]));
+    await refresher.apply(aws, const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]));
     expect(absentHosts(vault, aws), isEmpty);
   });
 
@@ -429,6 +430,47 @@ void main() {
       expect(await refreshing, isNull);
       expect(vault.hosts, isEmpty);
     }
+  });
+
+  Future<void> changeWhileReading(Future<void> Function() change, Future<Object?> Function() refreshing) async {
+    clouds
+      ..droplets.add(droplet(1, 'of the former account', publicIp: '203.0.113.1'))
+      ..dropletsOfOtherAccount.add(droplet(7, 'of the new account', publicIp: '203.0.113.7'));
+    clouds.answersWhen = Completer();
+    final refreshed = refreshing();
+    await pumpEventQueue();
+    expect(clouds.requests, hasLength(1));
+    await change();
+    clouds.answersWhen!.complete();
+    clouds.answersWhen = null;
+    await refreshed;
+  }
+
+  for (final (how, start) in [
+    ('that started by itself', () => refresher.refreshDue()),
+    ('of the button', () => refresher.refresh(vault.cloudLinks.single)),
+  ]) {
+    test('a refresh $how whose account changes meanwhile reads the new account and none of the former', () async {
+      await vault.put(link(refreshOnStart: true));
+      await changeWhileReading(() => vault.put(link(token: clouds.tokenOfOtherAccount, refreshOnStart: true)), start);
+      expect(vault.hosts.map((h) => h.name), ['of the new account']);
+      expect(vault.lastCloudRefresh('link')!.result.added, 1);
+    });
+
+    test('a refresh $how whose account is deleted meanwhile leaves nothing', () async {
+      await vault.put(link(refreshOnStart: true));
+      await changeWhileReading(() => vault.delete('link'), start);
+      expect((vault.hosts.length, clouds.requests.length, vault.lastCloudRefresh('link')), (0, 1, null));
+    });
+  }
+
+  test('a refresh keeps what it read when only the way hosts are kept changes meanwhile', () async {
+    await vault.put(link());
+    await changeWhileReading(
+      () => vault.put(link(tags: const {CloudTagSource.region})),
+      () => refresher.refresh(vault.cloudLinks.single),
+    );
+    expect((vault.hosts.single.tags.join(), clouds.requests.length), ('fra1', 1));
   });
 
   test('an entry of a provider this version does not know stays closed, not damaged', () {
