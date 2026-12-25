@@ -233,7 +233,7 @@ class _FilePaneState extends State<FilePane> {
             const SizedBox(width: 8),
             Flexible(
               child: Text(
-                _local ? t.thisComputer : widget.side.title,
+                _local ? t.thisComputer : widget.side.shownTitle,
                 textDirection: _local ? null : TextDirection.ltr,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -536,7 +536,7 @@ class _FilePaneState extends State<FilePane> {
                       if (other != null)
                         _button(
                           'CopyOver',
-                          t.copyToSide(other.title.isEmpty ? t.thisComputer : other.title),
+                          t.copyToSide(other.shownTitle.isEmpty ? t.thisComputer : other.shownTitle),
                           widget.isFirst ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
                           other.browser.path == null ? null : () => _do.copy(widget.side, chosen, other),
                         ),
@@ -659,7 +659,7 @@ class PathBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    side.title,
+                    side.shownTitle,
                     textDirection: TextDirection.ltr,
                     textAlign: startOf(context),
                     overflow: TextOverflow.ellipsis,
@@ -696,7 +696,7 @@ class PlacesMenu extends StatelessWidget {
     final c = context.colors;
     final browser = side.browser;
     final local = browser.store.isLocal;
-    final favorites = local ? null : actions.places?.vault.favoriteFolders(side.title);
+    final favorites = local ? null : actions.places?.vault.favoriteFolders(side.shownTitle);
     final here = favorites == null ? null : actions.favorite(side);
     final recent = browser.recent.where((path) => path != browser.path).take(8).toList();
 

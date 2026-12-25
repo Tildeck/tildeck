@@ -163,19 +163,24 @@ void main() {
     expect(vault.relays, hasLength(1));
 
     server.offline = false;
-    for (final status in [404, 405]) {
-      server.notRemovedWith = status;
-      await tester.tap(keyed('confirmRemoveRelay'));
-      await tester.until(() => find.text(t.errorUnreachable).evaluate().isEmpty, 'the answer of a proxy');
-      expect(keyed('dialogProblem'), findsOneWidget);
-      expect(vault.relays, hasLength(1));
-    }
-
-    server.notRemovedWith = null;
     await tester.tap(keyed('confirmRemoveRelay'));
     await tester.until(() => find.text(t.relayNone).evaluate().isNotEmpty, 'the empty list');
     expect((server.relays.length, vault.relays.length), (0, 0));
   });
+
+  for (final status in [404, 405]) {
+    testWidgets('an agent stays when something before the server answers its removal with $status', (tester) async {
+      final vault = await signedInVault(tester, const [RelayEntry(id: 'r1', name: 'Office', agentId: 'agent-1')]);
+      server
+        ..relays.add(agent('agent-1', 'Office'))
+        ..notRemovedWith = status;
+      await openPage(tester, vault);
+      await tap(tester, 'removeRelay-agent-1');
+      await tester.tap(keyed('confirmRemoveRelay'));
+      await tester.until(() => keyed('dialogProblem').evaluate().isNotEmpty, 'the answer');
+      expect((server.relays.length, vault.relays.length), (1, 1));
+    });
+  }
 
   testWidgets('an agent that the server did not remove, because the device is signed out, stays', (tester) async {
     final vault = await signedInVault(tester, const [RelayEntry(id: 'r1', name: 'Office', agentId: 'agent-1')]);

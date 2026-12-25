@@ -40,12 +40,6 @@ Future<bool> refuse({
 void main() {
   final t = lookupAppLocalizations(const Locale('en'));
 
-  void useRealSockets() {
-    final before = HttpOverrides.current;
-    HttpOverrides.global = null;
-    addTearDown(() => HttpOverrides.global = before);
-  }
-
   SyncAccount account({String server = 'https://sync.example.test'}) => SyncAccount(
     server: server,
     email: 'user@example.test',
@@ -281,7 +275,7 @@ void main() {
     test('keeps the agent of files', () async {
       final vault = await newVault(const []);
       final browser = FakeServerBrowser(FakeServer());
-      final closed = recordFilesHistory(vault, browser, label: 'ops@10.0.0.5', agentId: 'agent-office');
+      final closed = recordFilesHistory(vault, browser, server: () => (label: 'ops@10.0.0.5', agentId: 'agent-office'));
       await browser.start();
       closed();
       await vault.flush();

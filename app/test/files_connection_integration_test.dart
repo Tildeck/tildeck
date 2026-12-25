@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
+import 'fake_relay.dart' show useRealSockets;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
@@ -35,13 +37,19 @@ void main() {
     'files are opened without a terminal, for an address that is not saved and for a host',
     skip: skip != null,
     (tester) async {
+      useRealSockets();
       final shell = await Shell.start(
         tester,
         connector: SshConnector(knownHosts: MemoryKnownHosts()),
+        entries: const [
+          RelayEntry(id: 'other', name: 'Other site', agentId: 'agent-other'),
+          GroupEntry(id: 'site', name: 'Site'),
+        ],
         hosts: [
           HostEntry(
             id: 'server',
             name: 'Server',
+            group: 'Site',
             host: _host!,
             port: int.parse(_port),
             username: _user,
@@ -75,12 +83,8 @@ void main() {
       expect((entry.files, entry.hostId), (true, 'server'));
       expect(find.byType(TerminalPanel), findsNothing);
 
-      final host = shell.vault.entry<HostEntry>('server')!;
       await tester.untilDone(() async {
-        await shell.vault.putAll([
-          const RelayEntry(id: 'other', name: 'Other site', agentId: 'agent-other'),
-          HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': 'other'}.cast()),
-        ]);
+        await shell.vault.put(const GroupEntry(id: 'site', name: 'Site', proxyId: 'other'));
         await shell.vault.setAccount(
           SyncAccount(
             server: 'http://127.0.0.1:1',
@@ -98,8 +102,29 @@ void main() {
       await shell.settle();
       await shell.tap('tabTerminal');
       await shell.until(() => find.byType(TerminalPanel).evaluate().isNotEmpty, 'the terminal');
-      final beside = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.target;
-      expect((beside.host, beside.site), (_host, null));
+      final beside = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;
+      expect((beside.target.host, beside.target.site), (_host, null));
+      await shell.until(() => beside.state == SessionState.connected, 'the connection of the terminal');
+      await shell.tap('tab-0');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await shell.settle();
+      await shell.tap('paletteItem-1');
+      await shell.until(() => shell.shows('filesRetry'), 'the agent that does not answer');
+      expect(find.textContaining('· Other site'), findsWidgets);
+      await tester.untilDone(
+        () => shell.vault.put(const GroupEntry(id: 'site', name: 'Site')),
+        'the group without the agent',
+      );
+      await shell.tap('filesRetry');
+      await files(shell, () => shell.vault.history.length == 4);
+      await shell.settle();
+      expect(find.textContaining('· Other site'), findsNothing);
+      expect(shell.vault.history.first.agentId, isNull);
       await tester.pumpWidget(const SizedBox());
       await shell.settle();
     },

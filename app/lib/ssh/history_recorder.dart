@@ -37,9 +37,8 @@ class _HistoryWriter {
 VoidCallback recordFilesHistory(
   Vault vault,
   FileBrowser browser, {
-  required String label,
+  required ({String label, String? agentId}) Function() server,
   String? hostId,
-  String? agentId,
   DateTime Function() now = DateTime.now,
 }) {
   final write = _HistoryWriter(vault).write;
@@ -54,6 +53,7 @@ VoidCallback recordFilesHistory(
     final connected = browser.store.connected;
     if (connected == (open != null)) return;
     if (!connected) return end(failed: browser.store.reconnection.problem != null);
+    final (:label, :agentId) = server();
     final entry = open = ConnectionLogEntry(
       id: vault.newId(),
       hostId: hostId,

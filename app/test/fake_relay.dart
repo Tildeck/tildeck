@@ -3,10 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/relay.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'test_secrets.dart';
+
+void useRealSockets() {
+  final before = HttpOverrides.current;
+  HttpOverrides.global = null;
+  addTearDown(() => HttpOverrides.global = before);
+}
 
 class FakeRelay {
   FakeRelay._(this._server) {

@@ -99,6 +99,7 @@ import 'vault_sections.dart';
 import 'workspace_chip.dart' show renameWorkspace;
 
 typedef _Place = ({String? folder, String? command});
+typedef _FilesServer = ({String label, String? agentId});
 typedef _SavedTab = ({String id, String? name, _Place place});
 
 class SessionsPage extends StatefulWidget {
@@ -1301,23 +1302,35 @@ class _SessionsPageState extends State<SessionsPage> {
 
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
 
-  ({FileBrowser browser, ConnectionTarget? Function() opened}) _browse(HostEntry host) {
+  ({FileBrowser browser, ConnectionTarget? Function() opened, _FilesServer Function() server}) _browse(HostEntry host) {
     ConnectionTarget? opened;
-    Future<ConnectionTarget?> latest({required bool asks}) => !mounted
-        ? Future.value()
-        : connectionTargetFor(
-            context,
-            widget.vault,
-            widget.vault.entry<HostEntry>(host.id) ?? host,
-            protocol: ConnectionProtocol.ssh,
-            startup: StartupSnippet.none,
-            asks: asks,
-          );
-    final browser = filesOver(
+    late final FileBrowser browser;
+    late _FilesServer server;
+    void follow(HostEntry host) {
+      server = (label: _places.addressOf(host), agentId: agentOf(widget.vault, host)?.agentId);
+      browser.serverTitle = _places.titleOf(host);
+    }
+
+    Future<ConnectionTarget?> latest({required bool asks}) {
+      if (!mounted) return Future.value();
+      final saved = widget.vault.entry<HostEntry>(host.id) ?? host;
+      if (opened == null) follow(saved);
+      return connectionTargetFor(
+        context,
+        widget.vault,
+        saved,
+        protocol: ConnectionProtocol.ssh,
+        startup: StartupSnippet.none,
+        asks: asks,
+      );
+    }
+
+    browser = filesOver(
       _keptOnItsServer(latest, onOpened: (target) => opened = target),
       autoReconnect: _reconnectsFiles,
     )..terminalTarget = () async => opened ?? await latest(asks: true);
-    return (browser: browser, opened: () => opened);
+    follow(host);
+    return (browser: browser, opened: () => opened, server: () => server);
   }
 
   OpenConnection _keptOnItsServer(
@@ -1409,7 +1422,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _openHostFiles(HostEntry host) {
-    final (:browser, :opened) = _browse(host);
+    final (:browser, :opened, :server) = _browse(host);
     final saved = widget.vault.entry<HostEntry>(host.id) != null;
     _addFiles(
       FilesTab(
@@ -1418,9 +1431,8 @@ class _SessionsPageState extends State<SessionsPage> {
         hostName: saved ? host.name : null,
         terminalTarget: () => _terminalOf(host, opened()),
       ),
-      address: _places.addressOf(host),
+      server: server,
       hostId: saved ? host.id : null,
-      agentId: agentOf(widget.vault, host)?.agentId,
     );
   }
 
@@ -1440,14 +1452,13 @@ class _SessionsPageState extends State<SessionsPage> {
         address: labelAtSite(target.label, target.site?.name),
         terminalTarget: same,
       ),
-      address: target.label,
+      server: () => (label: target.label, agentId: target.site?.agentId),
       hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
-      agentId: target.site?.agentId,
     );
   }
 
-  void _addFiles(FilesTab tab, {required String address, required String? hostId, required String? agentId}) {
-    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: address, hostId: hostId, agentId: agentId);
+  void _addFiles(FilesTab tab, {required _FilesServer Function() server, required String? hostId}) {
+    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, server: server, hostId: hostId);
     _add(tab);
   }
 

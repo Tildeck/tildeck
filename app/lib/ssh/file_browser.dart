@@ -52,6 +52,13 @@ class EditedFile extends FileVersion {
 
 typedef FilesSide = ({FolderBrowser browser, String title});
 
+extension ShownSide on FilesSide {
+  String get shownTitle => switch (browser) {
+    FileBrowser(:final serverTitle?) => serverTitle,
+    _ => title,
+  };
+}
+
 class FileBrowser extends FolderBrowser {
   FileBrowser(Future<SftpClient> Function() open, {VoidCallback? onClose, bool Function()? autoReconnect})
     : store = SftpStore(open, onClose: onClose, autoReconnect: autoReconnect) {
@@ -63,6 +70,8 @@ class FileBrowser extends FolderBrowser {
   final SftpStore store;
 
   Future<ConnectionTarget?> Function()? terminalTarget;
+
+  String? serverTitle;
 
   bool dropped = false;
 
@@ -79,7 +88,7 @@ class FileBrowser extends FolderBrowser {
   List<String> shownNames(String own) {
     final names = {
       for (final side in sides)
-        if (_server(side) case final server?) server == this ? own : side.title,
+        if (_server(side) case final server?) server == this ? own : side.shownTitle,
     };
     return names.isEmpty ? [own] : names.toList();
   }
