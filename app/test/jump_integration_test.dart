@@ -66,7 +66,6 @@ void main() {
 
     test('closing the connection closes the tunnel under it', () async {
       final client = await connector.connect(inside(jump: direct()), promptHostKey: trust);
-      // Two sshd sessions for this user while connected: the jump and the target.
       Future<int> sessions() async {
         final probe = await SshConnector(knownHosts: MemoryKnownHosts()).connect(direct(), promptHostKey: trust);
         try {

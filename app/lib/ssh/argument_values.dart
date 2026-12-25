@@ -36,8 +36,25 @@ const _branchCommands = {'checkout', 'switch'};
 const _refCommands = {'merge', 'rebase', 'branch', 'log', 'diff', 'reset', 'cherry-pick', 'show'};
 const _remoteCommands = {'push', 'pull', 'fetch'};
 const _unitCommands = {
-  'start', 'stop', 'restart', 'reload', 'try-restart', 'reload-or-restart', 'status', 'show', 'cat', 'edit', //
-  'enable', 'disable', 'mask', 'unmask', 'is-active', 'is-enabled', 'is-failed', 'reset-failed', 'kill',
+  'start',
+  'stop',
+  'restart',
+  'reload',
+  'try-restart',
+  'reload-or-restart',
+  'status',
+  'show',
+  'cat',
+  'edit',
+  'enable',
+  'disable',
+  'mask',
+  'unmask',
+  'is-active',
+  'is-enabled',
+  'is-failed',
+  'reset-failed',
+  'kill',
 };
 const _oneContainer = {'exec', 'logs', 'attach', 'port', 'top', 'rename'};
 const _containers = {
@@ -54,9 +71,37 @@ const _containers = {
   'update',
 };
 const _flagsWithoutValue = {
-  '--now', '--user', '--no-pager', '--no-block', '--runtime', '-l', '--full', '-a', '--all', '-q', '--quiet', //
-  '-f', '--follow', '--force', '-t', '--timestamps', '--details', '-i', '--interactive', '--tty', '-it', '-ti',
-  '-d', '--detach', '-v', '--volumes', '--no-stream', '--no-trunc', '--privileged', '-s', '--size',
+  '--now',
+  '--user',
+  '--no-pager',
+  '--no-block',
+  '--runtime',
+  '-l',
+  '--full',
+  '-a',
+  '--all',
+  '-q',
+  '--quiet',
+  '-f',
+  '--follow',
+  '--force',
+  '-t',
+  '--timestamps',
+  '--details',
+  '-i',
+  '--interactive',
+  '--tty',
+  '-it',
+  '-ti',
+  '-d',
+  '--detach',
+  '-v',
+  '--volumes',
+  '--no-stream',
+  '--no-trunc',
+  '--privileged',
+  '-s',
+  '--size',
 };
 
 class ArgumentValues {

@@ -64,7 +64,6 @@ const maxBaudRate = 4000000;
 /// The terminal type a session announces when the host sets none.
 const defaultTerminalType = 'xterm-256color';
 
-/// Where to connect and how to authenticate.
 class ConnectionTarget {
   const ConnectionTarget({
     required this.host,
@@ -337,7 +336,6 @@ typedef LoginPrompt =
       required List<SSHUserInfoPrompt> prompts,
     });
 
-/// Opens SSH connections with host key verification against [knownHosts].
 class SshConnector {
   SshConnector({required this.knownHosts, this.timeout = const Duration(seconds: 15)});
 

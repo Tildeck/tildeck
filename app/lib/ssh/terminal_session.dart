@@ -109,7 +109,6 @@ class TerminalSession extends ChangeNotifier {
   /// else the address.
   String get displayName => title ?? hostName ?? target.label;
 
-  /// Whether [displayName] is the address, which reads left to right.
   bool get namedByAddress => title == null && hostName == null;
 
   List<String> history = const [];
@@ -139,8 +138,8 @@ class TerminalSession extends ChangeNotifier {
   void _readPasswords() {
     _passwords = KnownPasswords(
       _vault,
-      address: target.host,
       hostId: target.hostId,
+      address: target.host,
       signedInWith: target.password,
       typed: _passwordsInCommands,
     );
@@ -326,8 +325,6 @@ class TerminalSession extends ChangeNotifier {
 
   ConnectProblem? problem;
 
-  /// The session reached the shell once: a later end is a drop, not a
-  /// failure to connect.
   bool wasConnected = false;
 
   bool answered = false;
@@ -763,9 +760,7 @@ class TerminalSession extends ChangeNotifier {
       os = found;
       onOsDetected?.call(found);
       notifyListeners();
-    } catch (_) {
-      // A server that refuses exec channels keeps the plain mark.
-    }
+    } catch (_) {}
   }
 
   void _outputArrived() {
@@ -901,7 +896,6 @@ class TerminalSession extends ChangeNotifier {
     draft == null ? terminal.paste(text) : draft.insert(text);
   }
 
-  /// The selected text, for copying.
   String? get selectedText {
     final selection = controller.selection;
     return selection == null ? null : terminal.buffer.getText(selection);
@@ -1026,9 +1020,6 @@ class _Link {
   final void Function() close;
 }
 
-/// A terminal that knows whether its input comes from the keyboard: typed
-/// or pasted by the user, not the terminal's own replies to the program
-/// (cursor position, mouse reports) or text the app sends.
 class _KeyboardTerminal extends Terminal {
   _KeyboardTerminal({super.maxLines});
 

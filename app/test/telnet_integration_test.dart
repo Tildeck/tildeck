@@ -55,8 +55,6 @@ void main() {
 
     String screen(TerminalSession s) => s.terminal.buffer.getText();
 
-    // BusyBox telnetd asks for the window size but not the terminal type;
-    // telnet_test.dart covers that negotiation.
     test('a shell over Telnet, with the window size it was told', () async {
       final session = await open(
         ConnectionTarget(host: telnetHost!, port: telnetPort, username: '', protocol: ConnectionProtocol.telnet),

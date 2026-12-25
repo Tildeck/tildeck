@@ -50,9 +50,6 @@ String fontLabel(String family) =>
 const scrollbackChoices = [1000, 5000, 10000, 50000];
 const minLineHeight = 1.0, maxLineHeight = 1.6;
 
-/// The terminal's look and behavior from the vault's preferences, with the
-/// defaults for what is not chosen, and only valid values: preferences
-/// sync from other devices and versions.
 class TerminalOptions {
   const TerminalOptions({
     this.fontFamily = 'JetBrainsMono',
@@ -126,7 +123,6 @@ class TerminalOptions {
 
   final bool autoReconnect;
 
-  /// The words that stand out; null marks none.
   final KeywordRules? keywords;
   final bool autocomplete;
   final bool inputLine;
