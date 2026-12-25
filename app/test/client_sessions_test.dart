@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/proxy.dart';
+import 'package:tildeck/ssh/securecrt_sessions.dart';
 import 'package:tildeck/vault/import_file.dart';
 import 'package:tildeck/vault/imported_host.dart';
 import 'package:tildeck/vault/models.dart';
@@ -133,5 +134,63 @@ void main() {
     ]);
     expect([...found.hosts.first.identityFiles, ...found.hosts.first.jumps], [r'C:\keys\web', 'bastion']);
     expect(found.unusable, [(name: 'console', issue: ImportIssue.sessionKind)]);
+  });
+
+  String secureCrt(String sessions, [String rest = '']) =>
+      '<VanDyke version="3.0"><key name="Sessions">$sessions</key>$rest</VanDyke>';
+
+  test('a SecureCRT session goes through the session its path names, not through another of the same name', () {
+    String bastion(String folder) =>
+        '<key name="$folder"><key name="bastion"><string name="Hostname">$folder.test</string></key></key>';
+    String web(String name, String through) =>
+        '<key name="$name"><string name="Hostname">$name.test</string>'
+        '<string name="Firewall Name">Session:$through</string></key>';
+    final found = parseSecureCrt(
+      secureCrt('${bastion('Dev')}${bastion('Prod')}${web('web', 'Prod/bastion')}${web('db', 'Gone/bastion')}'),
+    );
+    final hosts = {for (final host in found.hosts) host.alias: host};
+    expect(hosts[hosts['web']!.jumps.single]!.address, 'Prod.test');
+    expect(hosts['db']!.jumps, isEmpty);
+    expect(found.unusable, [(name: 'db', issue: ImportIssue.proxyKind)]);
+  });
+
+  test("SecureCRT's forwarding rules come with the session; passwords and buttons are named as left out", () {
+    final found = parseSecureCrt(
+      secureCrt(
+        '''
+<key name="web">
+  <string name="Hostname">web.test</string>
+  <string name="Password V2">02:00ff</string>
+  <array name="Port Forward Table V2">
+    <string>intranet|127.0.0.1,3128|1|proxy.test|3128||</string>
+    <string>same|8080|0||80||</string>
+    <string>socks|7.7.7.7,1080|0|socks,|22||</string>
+    <string>broken|x|1|a|b||</string>
+  </array>
+  <array name="Reverse Forward Table V2"><string>back|2222|1|build.test|22||</string></array>
+</key>
+<key name="newer">
+  <string name="Hostname">newer.test</string>
+  <array name="Port Forward Table V3"><string>1|db|5432|1|fd00::5|5432||</string></array>
+</key>''',
+        '<key name="ButtonBarV5"><array name="Tools"><string>SEND,uptime,up,,,0,1,</string></array>'
+            '<array name="Default"/></key>',
+      ),
+    );
+    final [web, newer] = found.hosts;
+    ImportedForward rule(ForwardKind kind, int port, [String host = '', int to = 0, String bind = '127.0.0.1']) =>
+        (kind: kind, bindHost: bind, bindPort: port, destHost: host, destPort: to);
+    expect(web.forwards, [
+      rule(ForwardKind.local, 3128, 'proxy.test', 3128),
+      rule(ForwardKind.local, 8080, 'localhost', 80),
+      rule(ForwardKind.dynamic, 1080, '', 0, '7.7.7.7'),
+      rule(ForwardKind.remote, 2222, 'build.test', 22),
+    ]);
+    expect(newer.forwards, [rule(ForwardKind.local, 5432, 'fd00::5', 5432)]);
+    expect(found.unusable, [
+      (name: 'web', issue: ImportIssue.passwordLeftOut),
+      (name: 'web: broken', issue: ImportIssue.tunnel),
+      (name: 'Tools (1)', issue: ImportIssue.buttons),
+    ]);
   });
 }

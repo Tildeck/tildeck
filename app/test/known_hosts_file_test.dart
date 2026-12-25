@@ -72,14 +72,7 @@ old.example.com ssh-dss $rsa
       knownHosts: KnownHostsFile.parse('web.example.com ssh-ed25519 $ed\ndb.example.com ssh-rsa $rsa\n'),
     );
     expect(newServerKeys(vault, found).map((k) => k.server.host), ['db.example.com']);
-    final result = await importFound(
-      vault,
-      found,
-      hosts: {},
-      keys: {},
-      readKeyFile: (_) async => null,
-      defaultUser: 'me',
-    );
+    final result = await importFound(vault, found, hosts: {}, keys: {}, readKeyFile: (_) async => null);
     expect(result.trustedServers, 1);
     expect(result.unusable, [(name: 'web.example.com', issue: ImportIssue.otherKeyTrusted)]);
     final known = VaultKnownHosts(vault);

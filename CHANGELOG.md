@@ -25,7 +25,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Linked cloud groups: the machines of an AWS (EC2, Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts in a group, with a choice of address, username, tags, subgroups, and which machines. Refresh with a button or when the app opens: your own edits stay, and machines that are gone are marked and removed only when you say so.
 - Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
 - Find SSH servers on the local network and add them as hosts, on Windows and Android. A new connection finds them too, and opens one at once without saving it.
-- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml), and MobaXterm backups without a password.
+- Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml) with its port forwarding rules, and MobaXterm backups, also ones with a password. Saved passwords and button bars that stay behind are named.
 - CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
 - A known server can be added as a host.
 - Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; and drag hosts onto a group on the desktop.
@@ -219,6 +219,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
+- A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.

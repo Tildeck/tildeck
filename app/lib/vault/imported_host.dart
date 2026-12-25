@@ -95,6 +95,7 @@ enum ImportIssue {
   passwordProtected,
   nothingFound,
   tunnel,
+  buttons,
   includeMissing,
   hiddenServerNames,
   otherKeyTrusted,
@@ -112,14 +113,18 @@ class ImportFound {
     this.keys = const [],
     this.knownHosts,
     this.unusable = const [],
-    this.passwordProtected = false,
+    this.unlock,
+    this.usualUser = '',
   });
 
   final List<ImportedHost> hosts;
   final List<ImportedKey> keys;
   final KnownHostsFile? knownHosts;
   final List<Unusable> unusable;
-  final bool passwordProtected;
+  final Future<ImportFound?> Function(String password)? unlock;
+  final String usualUser;
+
+  String userOf(ImportedHost host) => host.user ?? (host.telnet ? '' : usualUser);
 
   static ImportFound all(List<ImportFound> files) {
     final hosts = <ImportedHost>[];
@@ -161,7 +166,7 @@ class ImportFound {
     );
   }
 
-  ImportFound orLeftOut(String fileName) => passwordProtected
+  ImportFound orLeftOut(String fileName) => unlock != null
       ? ImportFound(unusable: [(name: fileName, issue: ImportIssue.passwordProtected)])
       : hosts.isEmpty && keys.isEmpty && knownHosts == null && unusable.isEmpty
       ? ImportFound(unusable: [(name: fileName, issue: ImportIssue.nothingFound)])

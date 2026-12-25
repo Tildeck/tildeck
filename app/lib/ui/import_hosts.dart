@@ -85,8 +85,12 @@ class _ImportPageState extends State<_ImportPage> {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted || (from == _From.file && found == null)) return;
+    _from = from;
+    _show(found);
+  }
+
+  void _show(ImportFound? found) {
     setState(() {
-      _from = from;
       _found = found;
       _saved = null;
       _serverKeys = found == null ? const [] : newServerKeys(widget.vault, found);
@@ -101,7 +105,7 @@ class _ImportPageState extends State<_ImportPage> {
 
   Iterable<ImportedHost> get _newHosts => _hosts.where((host) => !_isSaved(host));
 
-  bool _isSaved(ImportedHost host) => savedHostLike(widget.vault, host, widget.source.defaultUser) != null;
+  bool _isSaved(ImportedHost host) => savedHostLike(widget.vault, host, username: _found!.userOf(host)) != null;
 
   bool get _canImport =>
       _chosenHosts.isNotEmpty || _chosenKeys.isNotEmpty || (_withServerKeys && _serverKeys.isNotEmpty);
@@ -130,7 +134,6 @@ class _ImportPageState extends State<_ImportPage> {
         serverKeys: _withServerKeys,
         passwords: _withPasswords,
         readKeyFile: widget.source.readKeyFile,
-        defaultUser: widget.source.defaultUser,
         unlockKey: _unlockKey,
       );
       if (mounted) setState(() => _result = result);
@@ -314,11 +317,12 @@ class _ImportPageState extends State<_ImportPage> {
     final found = _found;
     final nothing = found == null
         ? t.importNoConfig
-        : found.passwordProtected
-        ? t.importPasswordProtected
         : found.hosts.isEmpty && found.keys.isEmpty && _serverKeys.isEmpty
         ? (_from == _From.computer ? t.importNothingInFolder : t.importNothingFound)
         : null;
+    if (found?.unlock case final unlock?) {
+      return [_ProtectedBackup(key: ObjectKey(found), unlock: unlock, onOpened: _show)];
+    }
     if (found == null || nothing != null) {
       return [
         Padding(
@@ -392,7 +396,7 @@ class _ImportPageState extends State<_ImportPage> {
   Widget _hostTile(AppLocalizations t, ImportedHost host) {
     final c = context.colors;
     final saved = _isSaved(host);
-    final user = host.user ?? (host.telnet ? '' : widget.source.defaultUser);
+    final user = _found!.userOf(host);
     final port = host.portOrUsual == (host.telnet ? 23 : 22) ? '' : ':${host.portOrUsual}';
     final details = [
       if (host.telnet) 'Telnet',
@@ -419,6 +423,78 @@ class _ImportPageState extends State<_ImportPage> {
           ),
           if (saved || details.isNotEmpty)
             Text(saved ? t.importAlreadySaved : details, style: TextStyle(color: c.muted, fontSize: 12.5)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProtectedBackup extends StatefulWidget {
+  const _ProtectedBackup({super.key, required this.unlock, required this.onOpened});
+
+  final Future<ImportFound?> Function(String password) unlock;
+  final void Function(ImportFound found) onOpened;
+
+  @override
+  State<_ProtectedBackup> createState() => _ProtectedBackupState();
+}
+
+class _ProtectedBackupState extends State<_ProtectedBackup> {
+  final _password = TextEditingController();
+  var _opening = false;
+  var _wrong = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    if (_password.text.isEmpty || _opening) return;
+    setState(() => _opening = true);
+    final found = await widget.unlock(_password.text);
+    if (!mounted) return;
+    if (found != null) return widget.onOpened(found);
+    setState(() {
+      _opening = false;
+      _wrong = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(t.importBackupPassword, style: TextStyle(color: context.colors.muted, height: 1.45)),
+          const SizedBox(height: 14),
+          TextField(
+            key: const ValueKey('backupPassword'),
+            controller: _password,
+            obscureText: true,
+            textDirection: TextDirection.ltr,
+            enabled: !_opening,
+            onChanged: (_) => setState(() => _wrong = false),
+            onSubmitted: (_) => _open(),
+            decoration: InputDecoration(
+              labelText: t.passwordLabel,
+              errorText: _wrong ? t.importBackupPasswordWrong : null,
+              errorMaxLines: 3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton.tonal(
+              key: const ValueKey('openBackup'),
+              onPressed: _opening || _password.text.isEmpty ? null : _open,
+              child: Text(t.importOpenBackup),
+            ),
+          ),
         ],
       ),
     );
@@ -504,19 +580,27 @@ class _UnusableItems extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ReportPart(icon: Icons.error_outline_rounded, color: c.danger, title: t.importUnusable(items.length)),
-        for (final (:name, :issue) in items)
+        for (final MapEntry(key: issue, value: names) in _namesByIssue.entries)
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 34, bottom: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(names.join(', '), style: const TextStyle(fontWeight: FontWeight.w600)),
                 Text(_reason(t, issue), style: TextStyle(color: c.muted, height: 1.4)),
               ],
             ),
           ),
       ],
     );
+  }
+
+  Map<ImportIssue, List<String>> get _namesByIssue {
+    final names = <ImportIssue, List<String>>{};
+    for (final (:name, :issue) in items) {
+      (names[issue] ??= []).add(name);
+    }
+    return names;
   }
 
   static String _reason(AppLocalizations t, ImportIssue issue) => switch (issue) {
@@ -528,6 +612,7 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.passwordProtected => t.importPasswordProtected,
     ImportIssue.nothingFound => t.importNothingFound,
     ImportIssue.tunnel => t.importTunnel,
+    ImportIssue.buttons => t.importButtons,
     ImportIssue.includeMissing => t.importIncludeMissing,
     ImportIssue.hiddenServerNames => t.importHiddenNames,
     ImportIssue.otherKeyTrusted => t.importOtherKeyTrusted,

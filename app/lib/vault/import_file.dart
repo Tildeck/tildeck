@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -65,16 +66,21 @@ bool _isZip(List<int> bytes) =>
     bytes.length > 30 && bytes[0] == 0x50 && bytes[1] == 0x4b && bytes[2] == 0x03 && bytes[3] == 0x04;
 
 ImportFound _mobaXtermBackup(List<int> bytes) {
-  const encrypted = 0x01, largestSettings = 16 * 1024 * 1024;
-  if (bytes[6] & encrypted != 0) return const ImportFound(passwordProtected: true);
+  const encrypted = 0x01;
+  if (bytes[6] & encrypted == 0) return _mobaXtermSessionsIn(bytes) ?? const ImportFound();
+  return ImportFound(unlock: (password) => Isolate.run(() => _mobaXtermSessionsIn(bytes, password: password)));
+}
+
+ImportFound? _mobaXtermSessionsIn(List<int> bytes, {String? password}) {
+  const largestSettings = 16 * 1024 * 1024;
   try {
-    for (final file in ZipDecoder().decodeBytes(bytes)) {
+    for (final file in ZipDecoder().decodeBytes(bytes, password: password)) {
       if (!file.isFile || !file.name.toLowerCase().endsWith('.ini') || file.size > largestSettings) continue;
       final text = decodeText(file.readBytes() ?? const []);
       if (looksLikeMobaXterm(text)) return parseMobaXterm(text);
     }
   } catch (_) {
-    return const ImportFound();
+    return null;
   }
-  return const ImportFound();
+  return null;
 }
