@@ -39,24 +39,25 @@ class InTerminalColors extends StatefulWidget {
 }
 
 class _InTerminalColorsState extends State<InTerminalColors> {
+  LookShape? _shape;
   late ThemeData _theme;
 
-  ThemeData _build() => themeOf(
-    colorsOfTerminal(widget.theme),
-    ThemeData.estimateBrightnessForColor(widget.theme.background),
-    context.shape,
-  );
+  ThemeData _build(LookShape shape) =>
+      themeOf(colorsOfTerminal(widget.theme), ThemeData.estimateBrightnessForColor(widget.theme.background), shape);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _theme = _build();
+    final shape = context.shape;
+    if (shape == _shape) return;
+    _shape = shape;
+    _theme = _build(shape);
   }
 
   @override
   void didUpdateWidget(InTerminalColors old) {
     super.didUpdateWidget(old);
-    if (old.theme != widget.theme) _theme = _build();
+    if (old.theme != widget.theme) _theme = _build(context.shape);
   }
 
   @override

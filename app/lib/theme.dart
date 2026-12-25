@@ -263,7 +263,8 @@ const _materialSegmentHeight = 40.0;
 class LookShape extends ThemeExtension<LookShape> {
   const LookShape({required this.layered});
 
-  const LookShape.of(ThemePalette palette) : this(layered: palette == ThemePalette.midnight);
+  static LookShape of(ThemePalette palette) =>
+      palette == ThemePalette.midnight ? const LookShape(layered: true) : const LookShape(layered: false);
 
   final bool layered;
 

@@ -127,6 +127,19 @@ void main() {
     expect(tester.widget<HostAvatar>(above(find.byType(HostAvatar))).tint, HostTint.red);
   });
 
+  testWidgets('an unrelated setting does not build the colours of an open terminal again', (tester) async {
+    final shell = await start(tester, ThemePalette.midnight);
+    await shell.tap('host-alpha');
+    ThemeData inTerminal() => Theme.of(tester.element(shell.key('terminalStatusLine')));
+    final before = inTerminal().extension<TildeckColors>();
+    await shell.settings.update(shell.settings.value.copyWith(toldBackgroundLimits: true));
+    await shell.settle();
+    expect(inTerminal().extension<TildeckColors>(), same(before));
+    await shell.settings.update(shell.settings.value.copyWith(palette: ThemePalette.tildeck));
+    await shell.settle();
+    expect(tester.element(shell.key('terminalStatusLine')).shape.layered, isFalse);
+  });
+
   for (final (palette, fades) in [(ThemePalette.midnight, true), (ThemePalette.tildeck, false)]) {
     testWidgets('a section of ${palette.name} ${fades ? 'fades in' : 'is there at once'}', (tester) async {
       final shell = await start(tester, palette);
