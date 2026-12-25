@@ -54,6 +54,7 @@ class HostKeyDialog extends StatelessWidget {
                 fontFamily: 'JetBrainsMono',
                 fontSize: 12.5,
                 height: 1.4,
+                fontFeatures: everyCharacterApart,
                 color: strike ? c.muted : c.ink,
                 decoration: strike ? TextDecoration.lineThrough : null,
               ),

@@ -192,6 +192,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('program-log')), findsOneWidget);
     expect(find.byKey(const ValueKey('saveBar')), findsNothing);
+    expect(find.text('Settings saved'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('removeProgram-log')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('saveBar')), findsOneWidget);
+    expect(find.text('Settings saved'), findsNothing, reason: 'the message would lie over the save bar');
   });
 
   testWidgets('saving a setting keeps what the files remembered meanwhile', (tester) async {

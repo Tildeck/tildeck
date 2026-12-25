@@ -219,6 +219,17 @@ void main() {
     expect(keys.events, ['sign', 'cancelled', 'sign']);
   });
 
+  testWidgets('a vault that locks before the prompt was drawn never starts the key', (tester) async {
+    final shell = await start(tester);
+    final key = await withKey(shell, const []);
+    connector.sign(ConnectionTarget(host: 'web.test', username: 'deploy', privateKey: key.toPem())).ignore();
+    await tester.idle();
+    shell.vault.lock();
+    await shell.settle();
+    expect(shell.shows('securityKeyDialog'), isFalse);
+    expect(keys.requests, isEmpty);
+  });
+
   testWidgets('locking while the app is in the background stops the wait for a touch at once', (tester) async {
     keys.waitingForTouch = Completer();
     final shell = await start(tester);

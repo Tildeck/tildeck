@@ -56,7 +56,7 @@ class ConnectionLogView extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    const mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12);
+    const mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, fontFeatures: everyCharacterApart);
     return ListenableBuilder(
       listenable: log,
       builder: (context, _) {
