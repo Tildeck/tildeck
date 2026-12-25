@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -11,6 +12,7 @@ import 'cloud/cloud_refresher.dart';
 import 'files/transfers.dart';
 import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
+import 'platform/background_limits.dart';
 import 'platform/biometric.dart';
 import 'platform/network_return.dart';
 import 'platform/open_link.dart';
@@ -20,6 +22,7 @@ import 'settings/device_settings.dart';
 import 'ssh/known_hosts.dart';
 import 'ssh/quick_target.dart';
 import 'ssh/reconnection.dart';
+import 'ssh/silence_watch.dart';
 import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
 import 'sync/sync_engine.dart';
@@ -36,6 +39,7 @@ import 'vault/biometric_unlock.dart';
 import 'vault/password_rules.dart';
 import 'vault/vault.dart';
 import 'vault/vault_crypto.dart';
+import 'vault/when_unlocked.dart';
 
 Future<File> _supportFile(String name) async =>
     File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}$name');
@@ -147,6 +151,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   bool _importedLegacyKnownHosts = false;
   late VaultStatus _vaultStatus = _vault.status;
   int? _logDays;
+  ({DateTime at, int drops})? _left;
 
   @override
   void initState() {
@@ -219,9 +224,34 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _engine.active = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused) _left = (at: clock.now(), drops: Reconnection.drops);
     if (state != AppLifecycleState.resumed) return;
     Reconnection.tryAllNow();
     _checkForUpdate();
+    if (_left case final left?) {
+      _left = null;
+      _cameBack(left.at, dropsBefore: left.drops).ignore();
+    }
+  }
+
+  Future<void> _cameBack(DateTime leftAt, {required int dropsBefore}) async {
+    final keptAlive = clock.now().difference(leftAt) < SshConnector.defaultKeepAlive;
+    final closed = !keptAlive && await SilenceWatch.closeSilent(within: const Duration(seconds: 5));
+    if (!closed && Reconnection.drops == dropsBefore) return;
+    if (_settings.value.toldBackgroundLimits || !await BackgroundLimits.apply()) return;
+    await _vault.whenUnlocked();
+    final context = _messenger.currentContext;
+    if (!mounted || context == null || !context.mounted || _settings.value.toldBackgroundLimits) return;
+    final t = AppLocalizations.of(context);
+    _messenger.currentState?.showSnackBar(
+      SnackBar(
+        content: Text('${t.backgroundLimited}. ${t.backgroundLimitedHelp}'),
+        duration: const Duration(seconds: 30),
+        persist: false,
+        action: SnackBarAction(label: t.open, onPressed: BackgroundLimits.openSettings),
+      ),
+    );
+    await _settings.update(_settings.value.copyWith(toldBackgroundLimits: true));
   }
 
   /// Applies what the app itself does with this device's settings.

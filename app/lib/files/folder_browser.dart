@@ -5,8 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'entry.dart';
 import 'file_store.dart';
+import 'sort_by.dart';
 
-enum SortBy { name, size, modified, kind }
+export 'sort_by.dart';
 
 class Deletion {
   Deletion._();

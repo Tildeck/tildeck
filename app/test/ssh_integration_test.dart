@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/autocomplete.dart';
 import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/silence_watch.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 
@@ -263,6 +264,27 @@ void main() {
       relay.frozen = true;
       await _until(() => session.state == SessionState.closed);
       expect(session.problem, ConnectProblem.disconnected);
+    });
+
+    test('after sleep, a connection that no longer answers closes at once, and a live one stays', () async {
+      final relay = await _Relay.to(host!, port);
+      addTearDown(relay.close);
+      TerminalSession session(String host, int port) {
+        final session = TerminalSession(
+          ConnectionTarget(host: host, port: port, username: user, password: password),
+        )..autoReconnect = false;
+        addTearDown(session.dispose);
+        unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
+        return session;
+      }
+
+      final dead = session('127.0.0.1', relay.port), alive = session(host!, port);
+      await _until(() => dead.state == SessionState.connected && alive.state == SessionState.connected);
+      expect(await SilenceWatch.closeSilent(within: const Duration(seconds: 2)), isFalse);
+      relay.frozen = true;
+      expect(await SilenceWatch.closeSilent(within: const Duration(seconds: 2)), isTrue);
+      await _until(() => dead.state == SessionState.closed);
+      expect((dead.problem, alive.state), (ConnectProblem.disconnected, SessionState.connected));
     });
 
     test('fast output does not hold the app up', () async {

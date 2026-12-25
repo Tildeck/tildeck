@@ -23,13 +23,16 @@ class Reconnection {
   static final _waiting = <Reconnection>{};
   static bool get anyWaiting => _waiting.isNotEmpty;
 
+  static int get drops => _drops;
+  static var _drops = 0;
+
   static const _passing = {
     ConnectProblem.disconnected,
     ConnectProblem.unreachable,
     ConnectProblem.timeout,
     ConnectProblem.serialFailed,
   };
-  static const _computerSlept = Duration(seconds: 10);
+  static const computerSlept = Duration(seconds: 10);
 
   static void tryAllNow() {
     for (final reconnection in _waiting.toList()) {
@@ -46,12 +49,13 @@ class Reconnection {
     if (_since case final since? when now().difference(since) >= steadyConnection) attempt = 0;
     _since = null;
     problem = why;
+    if (why == ConnectProblem.disconnected) _drops++;
     if (!_passing.contains(why) || !repeatable || !allowed()) return;
     waiting = reconnectDelays[min(attempt++, reconnectDelays.length - 1)].inSeconds;
     _waiting.add(this);
     var last = now();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final slept = now().difference(last) >= _computerSlept;
+      final slept = now().difference(last) >= computerSlept;
       last = now();
       if (slept) return _tryNow();
       waiting = waiting! - 1;

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/l10n/app_localizations.dart';
 
 void main() {
   final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
@@ -34,6 +35,18 @@ void main() {
 
   test('ssh and telnet links open Tildeck', () {
     expect(activity('LinkActivity'), allOf(contains('scheme="ssh"'), contains('scheme="telnet"')));
+  });
+
+  test('open connections keep the phone awake', () {
+    expect(manifest, contains('android.permission.WAKE_LOCK'));
+  });
+
+  test('the languages of the app are the ones Android offers for it', () {
+    expect(manifest, contains('android:localeConfig="@xml/locales_config"'));
+    final offered = RegExp(
+      'android:name="([^"]+)"',
+    ).allMatches(File('android/app/src/main/res/xml/locales_config.xml').readAsStringSync()).map((m) => m[1]).toSet();
+    expect(offered, {for (final locale in AppLocalizations.supportedLocales) locale.languageCode});
   });
 
   test('no permission that Google Play restricts is asked for', () {
