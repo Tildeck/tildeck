@@ -343,6 +343,14 @@
       }
     }
   },
+  "switchFromGroup": "As in the group {group}.",
+  "@switchFromGroup": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
   "choiceDeleted": "It was deleted. Choose another one.",
   "deletedEntry": "Deleted",
   "envFromGroup": "One per line, as NAME=value. From the group: {names}",
@@ -1364,6 +1372,10 @@
   "groupSettingsIntro": "Hosts in this group use these settings wherever they leave a field empty. A host's own value always wins.",
   "groupPasswordHelp": "For hosts that have no password or key of their own.",
   "groupPortHelp": "For SSH hosts that name no port of their own.",
+  "groupMoshHelp": "Hosts of this group that connect through a jump host or a proxy keep using SSH.",
+  "groupAgentForwardingHelp": "Lets every server of this group sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on such a server can use them meanwhile: turn it on only for servers you trust.",
+  "groupTelnetHelp": "For hosts of this group that connect with Telnet. The sign-in above is never sent over Telnet, because it is not encrypted.",
+  "groupTelnetPasswordHelp": "For Telnet hosts that have no password of their own.",
   "noneOption": "None",
   "clearGroupSettings": "Remove the group settings",
   "tagsLabel": "Tags",

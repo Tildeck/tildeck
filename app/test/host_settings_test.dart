@@ -64,7 +64,7 @@ void main() {
       'h',
       chosen.dataJson()..removeWhere((key, _) => key.startsWith('terminal_font') || key == 'backspace_is_ctrl_h'),
     );
-    expect((older.backspaceIsCtrlH, older.terminalFont, older.terminalFontSize), (false, null, null));
+    expect((older.backspaceIsCtrlH, older.terminalFont, older.terminalFontSize), (null, null, null));
     expect(const PreferencesEntry(autocomplete: false).readsServerHistory, isFalse, reason: 'it was one switch before');
     expect(const PreferencesEntry(autocomplete: false, serverHistory: true).readsServerHistory, isTrue);
     expect(const PreferencesEntry().readsServerHistory, isTrue);
@@ -121,6 +121,110 @@ void main() {
     int port(String id) => portOf(vault, vault.entry<HostEntry>(id)!);
     expect((port('plain'), port('other'), port('usual'), port('switch')), (2200, 2222, 22, 23));
     expect(SignIn.of(vault, vault.entry<HostEntry>('plain')!).password == groupPassword, isTrue);
+  });
+
+  test('a group gives how its hosts connect, and a host keeps what it chose itself', () async {
+    final vault = await newVault([
+      const GroupEntry(
+        id: 'group',
+        name: 'Office',
+        agentForwarding: true,
+        allowOldAlgorithms: true,
+        mosh: true,
+        moshCommand: 'mosh-server new -p 60000',
+        terminalType: 'vt100',
+        charset: TerminalCharset.cp437,
+        backspaceIsCtrlH: true,
+      ),
+      const GroupEntry(id: 'web', name: 'Office/Web', mosh: false),
+      host('jump'),
+      inOffice('plain', also: {'agent_forwarding': false, 'charset': 'utf8', 'mosh': false}),
+      const HostEntry(
+        id: 'own',
+        name: 'own',
+        host: 'own.example.com',
+        username: '',
+        group: 'Office',
+        agentForwarding: false,
+        allowOldAlgorithms: false,
+        mosh: false,
+        terminalType: 'xterm',
+        charset: TerminalCharset.utf8,
+        backspaceIsCtrlH: false,
+      ),
+      inOffice('behind', also: {'jump_host_id': 'jump'}),
+      inOffice('switch', also: {'protocol': 'telnet', 'port': 23}),
+      host('inner', also: {'group': 'Office/Web'}),
+      host('outside'),
+    ]);
+    SessionSettings session(String id) => SessionSettings.of(vault, vault.entry<HostEntry>(id)!);
+    List<Object?> all(SessionSettings s) => [
+      s.agentForwarding,
+      s.allowOldAlgorithms,
+      s.mosh,
+      s.moshCommand,
+      s.terminalType,
+      s.charset,
+      s.backspaceIsCtrlH,
+    ];
+    const command = 'mosh-server new -p 60000';
+    expect(all(session('plain')), [true, true, true, command, 'vt100', TerminalCharset.cp437, true]);
+    expect(all(session('own')), [false, false, false, command, 'xterm', TerminalCharset.utf8, false]);
+    expect(all(session('outside')), [false, false, false, null, defaultTerminalType, TerminalCharset.utf8, false]);
+    expect((session('behind').mosh, session('behind').agentForwarding), (false, true), reason: 'Mosh cannot jump');
+    expect(
+      (session('switch').mosh, session('switch').agentForwarding, session('switch').backspaceIsCtrlH),
+      (false, false, true),
+    );
+    expect((session('inner').mosh, session('inner').allowOldAlgorithms), (false, true));
+
+    final stored = vault.entry<HostEntry>('own')!.dataJson();
+    expect(all(SessionSettings.of(vault, HostEntry.fromJson('own', stored))), all(session('own')));
+    expect((stored['mosh'], stored['charset']), (false, 'utf8'), reason: 'what an older version understands');
+  });
+
+  test('a group signs its Telnet hosts in with its Telnet sign-in, never with the one of SSH', () async {
+    final telnetPassword = testSecret();
+    final vault = await newVault([
+      GroupEntry(
+        id: 'group',
+        name: 'Office',
+        username: 'ops',
+        password: groupPassword,
+        port: 2200,
+        telnetUsername: 'admin',
+        telnetPassword: telnetPassword,
+        telnetPort: 2023,
+      ),
+      GroupEntry(id: 'other', name: 'Other', username: 'ops', password: groupPassword),
+      inOffice('switch', also: {'port': 23, 'protocol': 'telnet'}),
+      inOffice(
+        'own',
+        also: {'port': 23, 'own_port': true, 'protocol': 'telnet', 'username': 'root', 'password': ownPassword},
+      ),
+      inOffice(
+        'both',
+        also: {
+          'telnet': {'port': 23, 'username': '', 'password': null},
+          'identity_id': 'x',
+        },
+      ),
+      host('elsewhere', also: {'group': 'Other', 'port': 23, 'protocol': 'telnet'}),
+    ]);
+    (String, int, bool) signIn(HostEntry host) {
+      final signIn = SignIn.of(vault, host), address = withInheritedAddress(vault, host);
+      expect(address.username, signIn.username);
+      return (signIn.username, address.port, signIn.password == telnetPassword);
+    }
+
+    HostEntry saved(String id) => vault.entry<HostEntry>(id)!;
+    expect(signIn(saved('switch')), ('admin', 2023, true));
+    expect(signIn(saved('both').overTelnet), ('admin', 2023, true));
+    expect(signIn(saved('own')), ('root', 23, false));
+    expect(SignIn.of(vault, saved('own')).password == ownPassword, isTrue);
+    expect(signIn(saved('elsewhere')), ('', 23, false));
+    expect(SignIn.of(vault, saved('elsewhere')).password, isNull);
+    expect(portOf(vault, saved('both')), 2200, reason: 'over SSH it keeps the port of SSH');
   });
 
   test('a host can refuse the jump host, proxy and snippet of its group; an old entry takes them', () async {
@@ -249,6 +353,28 @@ void main() {
       ('ssh', 2222, 'root'),
       reason: 'an older version reads the SSH part',
     );
+  });
+
+  testWidgets('a Telnet host connects with the port, sign-in and character set of its group', (tester) async {
+    final telnetPassword = testSecret();
+    final vault = await tester.vaultWith([
+      GroupEntry(
+        id: 'group',
+        name: 'Office',
+        telnetUsername: 'admin',
+        telnetPassword: telnetPassword,
+        telnetPort: 2023,
+        charset: TerminalCharset.cp437,
+      ),
+      inOffice('switch', also: {'port': 23, 'protocol': 'telnet'}),
+    ]);
+    final page = await context(tester);
+    final target = (await connectionTargetFor(page, vault, vault.entry<HostEntry>('switch')!))!;
+    expect(
+      (target.protocol, target.port, target.username, target.charset),
+      (ConnectionProtocol.telnet, 2023, 'admin', TerminalCharset.cp437),
+    );
+    expect(target.password == telnetPassword, isTrue);
   });
 
   test('whatever uses an entry is named before it is deleted', () async {

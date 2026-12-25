@@ -6,6 +6,7 @@ import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/group_editor_page.dart';
 import 'package:tildeck/ui/host_editor_page.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
@@ -571,6 +572,71 @@ void main() {
     final host = vault.entry<HostEntry>('switch')!;
     expect((host.protocol, host.username), (ConnectionProtocol.ssh, 'ops'));
     expect((host.telnet?.port, host.telnet?.username, host.opensWith), (2023, 'admin', ConnectionProtocol.ssh));
+  });
+
+  testWidgets('the editor shows what the group gives, and a host can differ from it and go back', (tester) async {
+    tester.window(const Size(1000, 3200));
+    final vault = await tester.vaultWith([
+      sampleHost('switch', group: 'Lab'),
+      const GroupEntry(
+        id: 'g',
+        name: 'Lab',
+        mosh: true,
+        allowOldAlgorithms: true,
+        terminalType: 'vt100',
+        charset: TerminalCharset.cp437,
+        backspaceIsCtrlH: true,
+        telnetPort: 2023,
+      ),
+    ]);
+    HostEntry host() => vault.entry<HostEntry>('switch')!;
+    await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: host())));
+    await tester.pumpAndSettle();
+    expect(find.text('SSH, Mosh'), findsOneWidget);
+    await tester.openPart('part-protocol');
+    await tester.openPart('part-session');
+    bool on(String key) => tester.widget<SwitchListTile>(byKey(key)).value;
+    expect(
+      [on('mosh'), on('allowOldAlgorithms'), on('backspaceIsCtrlH'), on('agentForwarding')],
+      [true, true, true, false],
+    );
+    expect(find.textContaining('As in the group Lab.'), findsNWidgets(3));
+    expect(find.text('vt100 (from Lab)'), findsOneWidget);
+    expect(find.textContaining('(from Lab)'), findsNWidgets(2));
+    await tester.tapKey('mosh');
+    await tester.tapKey('allowOldAlgorithms');
+    await tester.choose('charset', 'UTF-8');
+    expect(find.textContaining('As in the group Lab.'), findsOneWidget);
+    await tester.tapKey('allowOldAlgorithms');
+    await tester.tapKey('alsoTelnet');
+    await tester.tapKey('saveHost');
+    expect((host().mosh, host().allowOldAlgorithms, host().charset), (false, null, TerminalCharset.utf8));
+    expect(portOf(vault, host().overTelnet), 2023);
+  });
+
+  testWidgets('a group sets how its hosts connect, over SSH and over Telnet', (tester) async {
+    tester.window(const Size(1000, 3200));
+    final vault = await tester.vaultWith([]);
+    await tester.pumpWidget(localized(GroupEditorPage(vault: vault, name: 'Lab')));
+    await tester.pumpAndSettle();
+    for (final key in ['mosh', 'agentForwarding', 'allowOldAlgorithms', 'backspaceIsCtrlH']) {
+      await tester.tapKey(key);
+    }
+    await tester.tapKey('backspaceIsCtrlH');
+    await tester.type('telnetUsername', 'admin');
+    await tester.type('telnetPort', '99999');
+    final password = testSecret();
+    await tester.type('telnetPassword', password);
+    await tester.choose('terminalType', 'vt100');
+    await tester.tapKey('saveGroup');
+    expect(vault.groups, isEmpty, reason: 'the port is not a port');
+    await tester.type('telnetPort', '2023');
+    await tester.tapKey('saveGroup');
+    final group = vault.groups.single;
+    expect((group.mosh, group.agentForwarding, group.allowOldAlgorithms), (true, true, true));
+    expect((group.backspaceIsCtrlH, group.moshCommand, group.charset), (null, null, null));
+    expect((group.telnetUsername, group.telnetPort, group.terminalType), ('admin', 2023, 'vt100'));
+    expect(group.telnetPassword == password, isTrue);
   });
 
   testWidgets('old algorithms are allowed for one host from its editor', (tester) async {

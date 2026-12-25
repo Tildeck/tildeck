@@ -28,7 +28,7 @@ void main() {
     final old = {...plain.dataJson()}
       ..remove('mosh')
       ..remove('mosh_command');
-    expect(HostEntry.fromJson('h', old).mosh, isFalse);
+    expect(HostEntry.fromJson('h', old).mosh, isNull);
 
     const mosh = HostEntry(
       id: 'h',

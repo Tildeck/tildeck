@@ -37,6 +37,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Several jump hosts in order for a host or a group.
 - Telnet beside SSH on one host, with its own port, username, and password, and a choice of which one opens.
 - Groups can set a port and a password, and the editors show what a host takes from its group; a host can refuse its group's jump host, proxy, or startup snippet.
+- Groups can also set a port, username, and password for Telnet, and Mosh, agent forwarding, old algorithms, the terminal type, the character set, and Backspace as Ctrl+H. A host can differ from its group in each.
 - Copy a host as an ssh command or as an ssh:// link.
 - The commands you run on saved hosts are kept, encrypted, in the vault, and can be searched and run again on any host. What the server does not show, such as a typed password, is never kept. Settings > Terminal turns this off or clears them.
 - On the desktop, the snippets and the commands can stay open beside the terminal (Ctrl+Shift+S).

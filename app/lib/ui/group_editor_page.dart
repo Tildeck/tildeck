@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/ssh_connector.dart' show TerminalCharset;
 import '../theme.dart';
 import '../vault/groups.dart';
 import '../vault/host_folders.dart';
@@ -11,8 +12,10 @@ import 'choice_field.dart';
 import 'draft_editing.dart';
 import 'form_section.dart';
 import 'identities_page.dart';
+import 'mosh_fields.dart';
 import 'proxy_editor.dart';
 import 'saved_password_field.dart';
+import 'session_fields.dart';
 import 'terminal_font_fields.dart';
 import 'username_field.dart';
 
@@ -34,6 +37,10 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   final _password = TextEditingController();
   final _port = TextEditingController();
   final _env = TextEditingController();
+  final _telnetUsername = TextEditingController();
+  final _telnetPassword = TextEditingController();
+  final _telnetPort = TextEditingController();
+  final _moshCommand = TextEditingController();
   String? _keyId;
   String? _snippetId;
   String? _proxyId;
@@ -41,7 +48,26 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   String? _terminalTheme;
   String? _terminalFont;
   double? _terminalFontSize;
+  bool? _agentForwarding;
+  bool? _allowOldAlgorithms;
+  bool? _mosh;
+  String? _terminalType;
+  TerminalCharset? _charset;
+  bool? _backspaceIsCtrlH;
   var _jumpHostIds = const <String>[];
+
+  List<TextEditingController> get _texts => [
+    _username,
+    _password,
+    _port,
+    _env,
+    _telnetUsername,
+    _telnetPassword,
+    _telnetPort,
+    _moshCommand,
+  ];
+
+  GroupSettings get _above => GroupSettings.of(vault, parentOf(canonicalGroup(widget.name)));
 
   @override
   Vault get vault => widget.vault;
@@ -63,7 +89,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     super.initState();
     fillFrom(vault.entry<GroupEntry>(entryId));
     startEditing();
-    for (final text in [_username, _password, _port, _env]) {
+    for (final text in _texts) {
       text.addListener(draftChanged);
     }
   }
@@ -71,7 +97,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   @override
   void dispose() {
     super.dispose();
-    for (final text in [_username, _password, _port, _env]) {
+    for (final text in _texts) {
       text.dispose();
     }
   }
@@ -90,19 +116,19 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _terminalFont = entry?.terminalFont;
     _terminalFontSize = entry?.terminalFontSize;
     _jumpHostIds = entry?.jumpHostIds ?? const [];
+    _telnetUsername.text = entry?.telnetUsername ?? '';
+    _telnetPassword.text = entry?.telnetPassword ?? '';
+    _telnetPort.text = '${entry?.telnetPort ?? ''}';
+    _agentForwarding = entry?.agentForwarding;
+    _allowOldAlgorithms = entry?.allowOldAlgorithms;
+    _mosh = entry?.mosh;
+    _moshCommand.text = entry?.moshCommand ?? usualMoshCommand(_above);
+    _terminalType = entry?.terminalType;
+    _charset = entry?.charset;
+    _backspaceIsCtrlH = entry?.backspaceIsCtrlH;
   }
 
-  static const _notAPort = -1;
-
-  int? get _typedPort {
-    final text = _port.text.trim();
-    return text.isEmpty ? null : int.tryParse(text) ?? _notAPort;
-  }
-
-  bool get _portIsValid => switch (_typedPort) {
-    null => true,
-    final port => port >= 1 && port <= 65535,
-  };
+  bool get _portsAreValid => isPortOrEmpty(_port) && isPortOrEmpty(_telnetPort);
 
   @override
   GroupEntry get draft => GroupEntry(
@@ -110,7 +136,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     name: canonicalGroup(widget.name),
     username: _username.text.trim().isEmpty ? null : _username.text.trim(),
     password: _password.text.isEmpty ? null : _password.text,
-    port: _typedPort,
+    port: portIn(_port),
     keyId: _keyId,
     startupSnippetId: _snippetId,
     env: parseEnv(_env.text) ?? unreadableEnv,
@@ -121,10 +147,20 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     terminalTheme: _terminalTheme,
     terminalFont: _terminalFont,
     terminalFontSize: _terminalFontSize,
+    telnetUsername: _telnetUsername.text.trim().isEmpty ? null : _telnetUsername.text.trim(),
+    telnetPassword: _telnetPassword.text.isEmpty ? null : _telnetPassword.text,
+    telnetPort: portIn(_telnetPort),
+    agentForwarding: _agentForwarding,
+    allowOldAlgorithms: _allowOldAlgorithms,
+    mosh: _mosh,
+    moshCommand: moshCommandOf(_moshCommand.text, _above),
+    terminalType: _terminalType,
+    charset: _charset,
+    backspaceIsCtrlH: _backspaceIsCtrlH,
   );
 
   @override
-  bool get draftIsValid => _portIsValid && parseEnv(_env.text) != null;
+  bool get draftIsValid => _portsAreValid && parseEnv(_env.text) != null;
 
   @override
   void showInvalidFields() => _form.currentState?.validate();
@@ -158,7 +194,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         body: ListenableBuilder(
           listenable: vault,
           builder: (context, _) {
-            final above = GroupSettings.of(vault, parentOf(canonicalGroup(widget.name)));
+            final above = _above;
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -174,6 +210,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
                         const SizedBox(height: 20),
                         ..._signIn(t, above),
                         ..._connection(t, above),
+                        ..._telnet(t, above),
                         ..._terminal(t, above),
                       ],
                     ),
@@ -185,7 +222,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         ),
         bottomNavigationBar: editorFooter(
           saveKey: const ValueKey('saveGroup'),
-          missing: _portIsValid ? t.envInvalid : t.portMissing,
+          missing: _portsAreValid ? t.envInvalid : t.portMissing,
           leading: [
             if (vault.entry<GroupEntry>(entryId)?.hasSettings ?? false)
               Flexible(
@@ -269,7 +306,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
       controller: _port,
       textDirection: TextDirection.ltr,
       keyboardType: TextInputType.number,
-      validator: (_) => _portIsValid ? null : t.portInvalid,
+      validator: (_) => isPortOrEmpty(_port) ? null : t.portInvalid,
       decoration: InputDecoration(
         labelText: t.portLabel,
         hintText: '${above.port?.value ?? 22}',
@@ -296,6 +333,50 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
       inherited: above.proxyId,
       canRefuse: false,
       onChanged: (v) => change(() => _proxyId = v),
+    ),
+    MoshFields(
+      value: _mosh,
+      inherited: above,
+      onChanged: (v) => change(() => _mosh = v),
+      command: _moshCommand,
+      note: t.groupMoshHelp,
+    ),
+    InheritedSwitch(
+      fieldKey: const ValueKey('agentForwarding'),
+      title: t.agentForwarding,
+      help: t.groupAgentForwardingHelp,
+      value: _agentForwarding,
+      inherited: above.agentForwarding,
+      onChanged: (v) => change(() => _agentForwarding = v),
+    ),
+    InheritedSwitch(
+      fieldKey: const ValueKey('allowOldAlgorithms'),
+      title: t.allowOldAlgorithms,
+      help: t.allowOldAlgorithmsHelp,
+      value: _allowOldAlgorithms,
+      inherited: above.allowOldAlgorithms,
+      dangerous: true,
+      onChanged: (v) => change(() => _allowOldAlgorithms = v),
+    ),
+  ];
+
+  List<Widget> _telnet(AppLocalizations t, GroupSettings above) => [
+    const FormSectionTitle('Telnet'),
+    Text(t.groupTelnetHelp, style: TextStyle(color: context.colors.muted, height: 1.45)),
+    const SizedBox(height: 14),
+    TelnetSignInFields(
+      username: _telnetUsername,
+      port: _telnetPort,
+      password: SavedPasswordField(
+        name: 'telnetPassword',
+        controller: _telnetPassword,
+        whenEmpty: switch (above.telnetPassword) {
+          null => t.groupTelnetPasswordHelp,
+          final from => t.passwordFromGroup(from.group),
+        },
+      ),
+      inherited: above,
+      portIsValid: isPortOrEmpty(_telnetPort),
     ),
   ];
 
@@ -345,6 +426,17 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
         helperMaxLines: 3,
         alignLabelWithHint: true,
       ),
+    ),
+    const SizedBox(height: 14),
+    SessionTextFields(
+      vault: vault,
+      terminalType: _terminalType,
+      charset: _charset,
+      backspaceIsCtrlH: _backspaceIsCtrlH,
+      inherited: above,
+      onTerminalType: (v) => change(() => _terminalType = v),
+      onCharset: (v) => change(() => _charset = v),
+      onBackspace: (v) => change(() => _backspaceIsCtrlH = v),
     ),
   ];
 }

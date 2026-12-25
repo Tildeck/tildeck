@@ -212,7 +212,7 @@ class _Import {
         group: host.group,
         tags: host.tags,
         protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
-        agentForwarding: host.agentForwarding,
+        agentForwarding: host.agentForwarding ? true : null,
         createdAt: _added,
       ),
     );

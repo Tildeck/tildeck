@@ -87,16 +87,18 @@ class UnknownEntry extends VaultEntry {
 enum HostAuth { password, key }
 
 class TelnetAccess {
-  const TelnetAccess({this.port = 23, this.username = '', this.password});
+  const TelnetAccess({this.port = 23, this.ownPort = false, this.username = '', this.password});
 
   final int port;
+  final bool ownPort;
   final String username;
   final String? password;
 
-  Map<String, Object?> toJson() => {'port': port, 'username': username, 'password': password};
+  Map<String, Object?> toJson() => {'port': port, 'own_port': ownPort, 'username': username, 'password': password};
 
   static TelnetAccess fromJson(Map<String, dynamic> d) => TelnetAccess(
     port: d['port'] as int? ?? 23,
+    ownPort: d['own_port'] as bool? ?? false,
     username: d['username'] as String? ?? '',
     password: d['password'] as String?,
   );
@@ -125,7 +127,7 @@ class HostEntry extends VaultEntry {
     this.jumpHostId,
     this.earlierJumpHostIds = const [],
     this.noJumpHost = false,
-    this.agentForwarding = false,
+    this.agentForwarding,
     this.proxyId,
     this.noProxy = false,
     this.noStartupSnippet = false,
@@ -135,17 +137,17 @@ class HostEntry extends VaultEntry {
     this.identityId,
     this.notes = '',
     this.terminalType,
-    this.charset = TerminalCharset.utf8,
-    this.backspaceIsCtrlH = false,
+    this.charset,
+    this.backspaceIsCtrlH,
     this.os,
     this.tint,
     this.terminalTheme,
     this.terminalFont,
     this.terminalFontSize,
     this.createdAt,
-    this.allowOldAlgorithms = false,
+    this.allowOldAlgorithms,
     this.cloud,
-    this.mosh = false,
+    this.mosh,
     this.moshCommand,
     this.serial = SerialSettings.usual,
   });
@@ -188,7 +190,7 @@ class HostEntry extends VaultEntry {
 
   /// Lets the server use the vault's keys while connected (like ssh -A),
   /// for signing in from it onward. The keys never leave this device.
-  final bool agentForwarding;
+  final bool? agentForwarding;
 
   /// A [ProxyEntry] id: the proxy this host is reached through when it
   /// connects directly (not through a jump host).
@@ -214,8 +216,8 @@ class HostEntry extends VaultEntry {
 
   /// The terminal type to announce (TERM); null is the default.
   final String? terminalType;
-  final TerminalCharset charset;
-  final bool backspaceIsCtrlH;
+  final TerminalCharset? charset;
+  final bool? backspaceIsCtrlH;
 
   /// The system it runs, for its icon; null until detected or chosen.
   final HostOs? os;
@@ -228,7 +230,7 @@ class HostEntry extends VaultEntry {
 
   final DateTime? createdAt;
 
-  final bool allowOldAlgorithms;
+  final bool? allowOldAlgorithms;
 
   final CloudOrigin? cloud;
 
@@ -239,7 +241,7 @@ class HostEntry extends VaultEntry {
     final access => copyWith(
       protocol: ConnectionProtocol.telnet,
       port: access.port,
-      ownPort: true,
+      ownPort: access.ownPort,
       username: access.username,
       password: () => access.password,
       auth: HostAuth.password,
@@ -284,7 +286,7 @@ class HostEntry extends VaultEntry {
     'created_at': ?createdAt?.toUtc().toIso8601String(),
     if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
   });
-  final bool mosh;
+  final bool? mosh;
 
   final String? moshCommand;
 
@@ -316,7 +318,7 @@ class HostEntry extends VaultEntry {
     'jump_host_id': jumpHostId,
     'earlier_jump_host_ids': earlierJumpHostIds,
     'no_jump_host': noJumpHost,
-    'agent_forwarding': agentForwarding,
+    'agent_forwarding': agentForwarding ?? false,
     'proxy_id': proxyId,
     'no_proxy': noProxy,
     'no_startup_snippet': noStartupSnippet,
@@ -326,18 +328,25 @@ class HostEntry extends VaultEntry {
     'identity_id': identityId,
     'notes': notes,
     'terminal_type': terminalType,
-    'charset': charset.name,
-    'backspace_is_ctrl_h': backspaceIsCtrlH,
+    'charset': (charset ?? TerminalCharset.utf8).name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH ?? false,
     'os': os?.name,
     'tint': tint?.name,
     'terminal_theme': terminalTheme,
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
-    'allow_old_algorithms': allowOldAlgorithms,
+    'allow_old_algorithms': allowOldAlgorithms ?? false,
     'cloud': cloud?.toJson(),
-    'mosh': mosh,
+    'mosh': mosh ?? false,
     'mosh_command': moshCommand,
+    'not_from_group': [
+      if (agentForwarding == false) 'agent_forwarding',
+      if (allowOldAlgorithms == false) 'allow_old_algorithms',
+      if (mosh == false) 'mosh',
+      if (backspaceIsCtrlH == false) 'backspace_is_ctrl_h',
+      if (charset == TerminalCharset.utf8) 'charset',
+    ],
     'serial': ?serial.toJson(),
   };
 
@@ -358,7 +367,7 @@ class HostEntry extends VaultEntry {
     jumpHostId: d['jump_host_id'] as String?,
     earlierJumpHostIds: [...?(d['earlier_jump_host_ids'] as List?)?.cast<String>()],
     noJumpHost: d['no_jump_host'] as bool? ?? false,
-    agentForwarding: d['agent_forwarding'] as bool? ?? false,
+    agentForwarding: _ownSwitch(d, 'agent_forwarding'),
     proxyId: d['proxy_id'] as String?,
     noProxy: d['no_proxy'] as bool? ?? false,
     noStartupSnippet: d['no_startup_snippet'] as bool? ?? false,
@@ -368,20 +377,29 @@ class HostEntry extends VaultEntry {
     identityId: d['identity_id'] as String?,
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
-    charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
-    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool? ?? false,
+    charset: switch (TerminalCharset.values.asNameMap()[d['charset']]) {
+      TerminalCharset.utf8 => _refusesGroup(d, 'charset') ? TerminalCharset.utf8 : null,
+      final own => own,
+    },
+    backspaceIsCtrlH: _ownSwitch(d, 'backspace_is_ctrl_h'),
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     terminalTheme: d['terminal_theme'] as String?,
     terminalFont: d['terminal_font'] as String?,
     terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
-    allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
+    allowOldAlgorithms: _ownSwitch(d, 'allow_old_algorithms'),
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
-    mosh: d['mosh'] as bool? ?? false,
+    mosh: _ownSwitch(d, 'mosh'),
     moshCommand: d['mosh_command'] as String?,
     serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
+
+  static bool _refusesGroup(Map<String, dynamic> d, String setting) =>
+      (d['not_from_group'] as List?)?.contains(setting) ?? false;
+
+  static bool? _ownSwitch(Map<String, dynamic> d, String setting) =>
+      d[setting] == true ? true : (_refusesGroup(d, setting) ? false : null);
 
   String get label {
     if (isSerial) return port == defaultBaudRate ? host : '$host $port';
@@ -684,6 +702,16 @@ class GroupEntry extends VaultEntry {
     this.terminalTheme,
     this.terminalFont,
     this.terminalFontSize,
+    this.telnetUsername,
+    this.telnetPassword,
+    this.telnetPort,
+    this.agentForwarding,
+    this.allowOldAlgorithms,
+    this.mosh,
+    this.moshCommand,
+    this.terminalType,
+    this.charset,
+    this.backspaceIsCtrlH,
   });
 
   static const recordType = 'group';
@@ -714,6 +742,16 @@ class GroupEntry extends VaultEntry {
   final String? terminalTheme;
   final String? terminalFont;
   final double? terminalFontSize;
+  final String? telnetUsername;
+  final String? telnetPassword;
+  final int? telnetPort;
+  final bool? agentForwarding;
+  final bool? allowOldAlgorithms;
+  final bool? mosh;
+  final String? moshCommand;
+  final String? terminalType;
+  final TerminalCharset? charset;
+  final bool? backspaceIsCtrlH;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -727,7 +765,17 @@ class GroupEntry extends VaultEntry {
       identityId != null ||
       terminalTheme != null ||
       terminalFont != null ||
-      terminalFontSize != null;
+      terminalFontSize != null ||
+      telnetUsername != null ||
+      telnetPassword != null ||
+      telnetPort != null ||
+      agentForwarding != null ||
+      allowOldAlgorithms != null ||
+      mosh != null ||
+      moshCommand != null ||
+      terminalType != null ||
+      charset != null ||
+      backspaceIsCtrlH != null;
 
   bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
@@ -754,6 +802,16 @@ class GroupEntry extends VaultEntry {
     'terminal_theme': terminalTheme,
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
+    'telnet_username': telnetUsername,
+    'telnet_password': telnetPassword,
+    'telnet_port': telnetPort,
+    'agent_forwarding': agentForwarding,
+    'allow_old_algorithms': allowOldAlgorithms,
+    'mosh': mosh,
+    'mosh_command': moshCommand,
+    'terminal_type': terminalType,
+    'charset': charset?.name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -772,6 +830,16 @@ class GroupEntry extends VaultEntry {
     terminalTheme: d['terminal_theme'] as String?,
     terminalFont: d['terminal_font'] as String?,
     terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
+    telnetUsername: d['telnet_username'] as String?,
+    telnetPassword: d['telnet_password'] as String?,
+    telnetPort: d['telnet_port'] as int?,
+    agentForwarding: d['agent_forwarding'] as bool?,
+    allowOldAlgorithms: d['allow_old_algorithms'] as bool?,
+    mosh: d['mosh'] as bool?,
+    moshCommand: d['mosh_command'] as String?,
+    terminalType: d['terminal_type'] as String?,
+    charset: TerminalCharset.values.asNameMap()[d['charset']],
+    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool?,
   );
 }
 

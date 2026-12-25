@@ -174,7 +174,7 @@ class LogOwners {
         _hosts.putIfAbsent(SessionLog.addressInName(label), () => (host, label));
     for (final host in _vault.hosts) {
       known(host, withInheritedAddress(_vault, host).label);
-      if (host.telnet != null) known(host, host.overTelnet.label);
+      if (host.telnet != null) known(host, withInheritedAddress(_vault, host.overTelnet).label);
     }
     for (final connection in _vault.history) {
       final host = _vault.entry<HostEntry>(connection.hostId);
