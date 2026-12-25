@@ -30,6 +30,8 @@ class BiometricException implements Exception {
   String toString() => 'BiometricException(${failure.name}${message == null ? '' : ': $message'})';
 }
 
+enum UnlockSupport { none, biometric, screenLock }
+
 /// The words of the Android prompt; Windows Hello shows its own.
 class BiometricPromptText {
   const BiometricPromptText({required this.title, required this.subtitle, required this.cancel});
@@ -41,6 +43,8 @@ class BiometricPromptText {
   Map<String, String> toMap() => {'title': title, 'subtitle': subtitle, 'cancel': cancel};
 }
 
+typedef ProtectedKey = ({Uint8List nonce, Uint8List ciphertext, bool screenLock});
+
 /// What the operating system does for biometric unlock
 /// (docs/security-model.md, "Biometric unlock").
 abstract class BiometricPlatform {
@@ -48,14 +52,13 @@ abstract class BiometricPlatform {
   /// it from a Windows Hello signature.
   bool get keepsKey;
 
-  Future<bool> available();
+  Future<UnlockSupport> supportForNewKey();
 
-  /// Android: encrypts [key] with a new Keystore key, after a biometric
-  /// check; returns its nonce and ciphertext.
-  Future<(Uint8List, Uint8List)> protect(String vaultId, Uint8List key, BiometricPromptText text);
+  Future<bool> canUseKey({required bool screenLock});
 
-  /// Android: decrypts what [protect] returned, after a biometric check.
-  Future<Uint8List> release(String vaultId, Uint8List nonce, Uint8List ciphertext, BiometricPromptText text);
+  Future<ProtectedKey> protect(String vaultId, Uint8List key, BiometricPromptText text);
+
+  Future<Uint8List> release(String vaultId, ProtectedKey protected, BiometricPromptText text);
 
   /// Windows: creates the vault's Hello key and signs [challenge] with it.
   Future<Uint8List> enrollSigner(String vaultId, Uint8List challenge);
@@ -100,23 +103,43 @@ class ChannelBiometricPlatform implements BiometricPlatform {
   }
 
   @override
-  Future<bool> available() async {
+  Future<UnlockSupport> supportForNewKey() => _support();
+
+  @override
+  Future<bool> canUseKey({required bool screenLock}) async =>
+      await _support({'screenLock': screenLock}) != UnlockSupport.none;
+
+  Future<UnlockSupport> _support([Map<String, Object?>? key]) async {
     try {
-      return await _call<String>('support') == 'available';
+      return switch (await _call<String>('support', key)) {
+        'available' => UnlockSupport.biometric,
+        'screen_lock' => UnlockSupport.screenLock,
+        _ => UnlockSupport.none,
+      };
     } on BiometricException {
-      return false;
+      return UnlockSupport.none;
     }
   }
 
   @override
-  Future<(Uint8List, Uint8List)> protect(String vaultId, Uint8List key, BiometricPromptText text) async {
+  Future<ProtectedKey> protect(String vaultId, Uint8List key, BiometricPromptText text) async {
     final result = await _call<Map<Object?, Object?>>('enroll', {'vaultId': vaultId, 'key': key, ...text.toMap()});
-    return (result['nonce']! as Uint8List, result['ciphertext']! as Uint8List);
+    return (
+      nonce: result['nonce']! as Uint8List,
+      ciphertext: result['ciphertext']! as Uint8List,
+      screenLock: result['screenLock'] == true,
+    );
   }
 
   @override
-  Future<Uint8List> release(String vaultId, Uint8List nonce, Uint8List ciphertext, BiometricPromptText text) =>
-      _call<Uint8List>('obtain', {'vaultId': vaultId, 'nonce': nonce, 'ciphertext': ciphertext, ...text.toMap()});
+  Future<Uint8List> release(String vaultId, ProtectedKey protected, BiometricPromptText text) =>
+      _call<Uint8List>('obtain', {
+        'vaultId': vaultId,
+        'nonce': protected.nonce,
+        'ciphertext': protected.ciphertext,
+        'screenLock': protected.screenLock,
+        ...text.toMap(),
+      });
 
   @override
   Future<Uint8List> enrollSigner(String vaultId, Uint8List challenge) =>

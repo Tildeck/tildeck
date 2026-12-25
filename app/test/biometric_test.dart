@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
@@ -22,15 +22,14 @@ import 'test_secrets.dart';
 final password = testSecret();
 const text = BiometricPromptText(title: 'Unlock', subtitle: 'Tildeck', cancel: 'Use the master password');
 
-/// The operating system, in memory. Android-like: keeps `BK` encrypted by a
-/// key only it has. Windows-like: signs deterministically with a key only it
-/// has.
 class FakeBiometrics implements BiometricPlatform {
-  FakeBiometrics({required this.keepsKey});
+  FakeBiometrics({required this.keepsKey, this.newKeysTakeScreenLock = false});
 
   @override
   final bool keepsKey;
   bool enrolled = true;
+  bool newKeysTakeScreenLock;
+  ProtectedKey? released;
 
   /// What the user does at the next prompt.
   BiometricFailure? next;
@@ -57,21 +56,29 @@ class FakeBiometrics implements BiometricPlatform {
   }
 
   @override
-  Future<bool> available() async => enrolled;
+  Future<UnlockSupport> supportForNewKey() async => newKeysTakeScreenLock
+      ? UnlockSupport.screenLock
+      : enrolled
+      ? UnlockSupport.biometric
+      : UnlockSupport.none;
 
   @override
-  Future<(Uint8List, Uint8List)> protect(String vaultId, Uint8List key, BiometricPromptText text) async {
+  Future<bool> canUseKey({required bool screenLock}) async => screenLock || enrolled;
+
+  @override
+  Future<ProtectedKey> protect(String vaultId, Uint8List key, BiometricPromptText text) async {
     _check();
     final secret = _secrets[vaultId] = _newKey();
-    return (Uint8List(12), _xor(key, secret));
+    return (nonce: Uint8List(12), ciphertext: _xor(key, secret), screenLock: newKeysTakeScreenLock);
   }
 
   @override
-  Future<Uint8List> release(String vaultId, Uint8List nonce, Uint8List ciphertext, BiometricPromptText text) async {
+  Future<Uint8List> release(String vaultId, ProtectedKey protected, BiometricPromptText text) async {
+    released = protected;
     _check();
     final secret = _secrets[vaultId];
     if (secret == null) throw const BiometricException(BiometricFailure.invalidated);
-    return _xor(ciphertext, secret);
+    return _xor(protected.ciphertext, secret);
   }
 
   @override
@@ -181,9 +188,75 @@ void main() {
     await bio.disable();
     expect(vault.biometricEnabled, isFalse);
     await expectLater(
-      platform.release(vault.vaultId, Uint8List(12), Uint8List(32), text),
+      platform.release(vault.vaultId, (nonce: Uint8List(12), ciphertext: Uint8List(32), screenLock: false), text),
       throwsA(isA<BiometricException>()),
     );
+  });
+
+  test('the vault file remembers that a key takes the screen lock, and a file without it is biometrics only', () async {
+    final vault = await open();
+    await vault.create(password);
+    final platform = FakeBiometrics(keepsKey: true, newKeysTakeScreenLock: true)..enrolled = false;
+    await BiometricUnlock(vault, platform).enable(password, text);
+    expect(vault.biometricTakesScreenLock, isTrue);
+
+    final again = await open();
+    final bioAgain = BiometricUnlock(again, platform);
+    expect(await bioAgain.offered(), isTrue);
+    expect(await bioAgain.unlock(text), isTrue);
+    expect(platform.released!.screenLock, isTrue);
+
+    final stored = jsonDecode(await file().readAsString()) as Map<String, dynamic>;
+    (stored['biometric'] as Map).remove('screen_lock');
+    await file().writeAsString(jsonEncode(stored));
+    final old = await open();
+    expect(old.biometricTakesScreenLock, isFalse);
+    platform.enrolled = true;
+    expect(await BiometricUnlock(old, platform).unlock(text), isTrue);
+    expect(platform.released!.screenLock, isFalse);
+  });
+
+  test('a change that is not written leaves the kind of key as it was', () async {
+    final vault = await open();
+    await vault.create(password);
+    final bio = BiometricUnlock(vault, FakeBiometrics(keepsKey: true, newKeysTakeScreenLock: true));
+    await bio.enable(password, text);
+    final blocked = Directory('${file().path}.$pid.tmp')..createSync();
+    await expectLater(bio.disable(), throwsA(isA<FileSystemException>()));
+    blocked.deleteSync();
+    expect((vault.biometricEnabled, vault.biometricTakesScreenLock), (true, true));
+    await bio.disable();
+    expect((vault.biometricEnabled, vault.biometricTakesScreenLock), (false, false));
+  });
+
+  test('the platform channel says which key it asks about, and what a new one would accept', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('tildeck/biometric');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    const platform = ChannelBiometricPlatform();
+    for (final (answer, support) in [
+      ('available', UnlockSupport.biometric),
+      ('screen_lock', UnlockSupport.screenLock),
+      ('none', UnlockSupport.none),
+    ]) {
+      messenger.setMockMethodCallHandler(channel, (call) async => answer);
+      expect(await platform.supportForNewKey(), support);
+    }
+
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'support' => (call.arguments as Map)['screenLock'] == true ? 'screen_lock' : 'none',
+        'enroll' => {'nonce': Uint8List(12), 'ciphertext': Uint8List(48), 'screenLock': true},
+        _ => Uint8List.fromList([if ((call.arguments as Map)['screenLock'] == true) 1 else 0]),
+      },
+    );
+    expect(await platform.canUseKey(screenLock: true), isTrue);
+    expect(await platform.canUseKey(screenLock: false), isFalse);
+    final protected = await platform.protect('v', Uint8List(32), text);
+    expect(protected.screenLock, isTrue);
+    expect(await platform.release('v', protected, text), [1]);
   });
 
   Widget app(Widget home) => MaterialApp(
@@ -396,6 +469,101 @@ void main() {
     await waitFor(tester, () => failed() && idle(), 'the second failure');
     expect(switchTile().value, isTrue);
     blocked.deleteSync();
+  });
+
+  testWidgets('a phone with only a code can open the vault with it, and says when the lock of the screen changed', (
+    tester,
+  ) async {
+    final platform = FakeBiometrics(keepsKey: true, newKeysTakeScreenLock: true)..enrolled = false;
+    final vault = (await tester.runAsync(() async {
+      final v = await open();
+      await v.create(password);
+      return v;
+    }))!;
+    final biometrics = BiometricUnlock(vault, platform);
+    await tester.pumpWidget(app(Scaffold(body: BiometricSettings(biometrics: biometrics))));
+    await waitFor(tester, () => find.byKey(const ValueKey('biometricSwitch')).evaluate().isNotEmpty, 'the switch');
+    expect(find.text('Unlock with biometrics or screen lock'), findsOneWidget);
+    expect(find.textContaining("Anyone who knows the phone's code can open it."), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('biometricSwitch')));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn on unlocking with biometrics or screen lock'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('biometricPassword')), password);
+    await tester.tap(find.byKey(const ValueKey('biometricConfirm')));
+    await waitFor(tester, () => vault.biometricEnabled, 'on');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('biometricOnlyHint')), findsNothing);
+
+    platform.next = BiometricFailure.cancelled;
+    vault.lock();
+    await tester.pumpWidget(app(UnlockPage(vault: vault, biometrics: biometrics)));
+    final button = find.widgetWithText(OutlinedButton, 'Unlock with biometrics or screen lock');
+    await waitFor(tester, () => button.evaluate().isNotEmpty, 'the button');
+    platform.invalidate();
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    final reason = find.textContaining('the screen lock or the biometrics of this phone changed');
+    await waitFor(tester, () => reason.evaluate().isNotEmpty, 'the reason');
+    expect(button, findsNothing);
+    expect(vault.biometricEnabled, isFalse);
+  });
+
+  testWidgets('where it was turned on for biometrics only, the settings say how to use the code of the phone', (
+    tester,
+  ) async {
+    final platform = FakeBiometrics(keepsKey: true);
+    final vault = (await tester.runAsync(() async {
+      final v = await open();
+      await v.create(password);
+      await BiometricUnlock(v, platform).enable(password, text);
+      return v;
+    }))!;
+    final hint = find.byKey(const ValueKey('biometricOnlyHint'));
+    Future<void> showSettings() async {
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: BiometricSettings(key: UniqueKey(), biometrics: BiometricUnlock(vault, platform)),
+          ),
+        ),
+      );
+      await waitFor(tester, () => find.byKey(const ValueKey('biometricSwitch')).evaluate().isNotEmpty, 'the switch');
+    }
+
+    await showSettings();
+    expect(hint, findsNothing, reason: 'this phone has nothing more to offer');
+    platform.newKeysTakeScreenLock = true;
+    await showSettings();
+    expect(hint, findsOneWidget);
+    expect(find.text('Unlock with biometrics'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('biometricSwitch')));
+    await waitFor(tester, () => !vault.biometricEnabled, 'off');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+    expect(find.text('Unlock with biometrics or screen lock'), findsOneWidget);
+  });
+
+  testWidgets('a key for biometrics only is not asked for when they are off, though the phone has a code', (
+    tester,
+  ) async {
+    final platform = FakeBiometrics(keepsKey: true);
+    final vault = (await tester.runAsync(() async {
+      final v = await open();
+      await v.create(password);
+      await BiometricUnlock(v, platform).enable(password, text);
+      v.lock();
+      return v;
+    }))!;
+    platform
+      ..prompts = 0
+      ..enrolled = false
+      ..newKeysTakeScreenLock = true;
+    await tester.pumpWidget(app(UnlockPage(vault: vault, biometrics: BiometricUnlock(vault, platform))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(platform.prompts, 0);
+    expect(find.byKey(const ValueKey('unlockBiometric')), findsNothing);
+    expect(find.byKey(const ValueKey('biometricProblem')), findsNothing);
   });
 
   testWidgets('without biometrics on the device, the setting is not shown', (tester) async {

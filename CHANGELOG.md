@@ -146,6 +146,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Encrypted backup: save the vault to one file, opened only with the master password, and restore what it has into a vault, without a sync server.
 - Snippet folders: a snippet can be put in a folder, and the snippets page lists them by folder.
 - Biometric unlock: a fingerprint or face on Android, Windows Hello on Windows, turned on per device in Settings, Security with the master password, which always keeps working too.
+- From Android 11 the phone's own PIN, pattern, or password opens the vault as well as a fingerprint or face, also on a phone that has only a code. Where biometric unlock is already on, turn it off and on again to use the code.
 - Identities: a username with a key or a password, saved once and chosen by any number of hosts or groups; changing it changes all of them.
 - Import hosts from an SSH configuration (~/.ssh/config, or a chosen file): names, addresses, users, ports, key files, and jump hosts, with the hosts already saved left out.
 - Settings in one place: general, terminal, security, master password, account and sync, and keyboard shortcuts, saved together with one bar. The language and theme are now remembered, the lock time can be chosen, and on Android the vault can lock when the app goes to the background and the app can be kept out of screenshots.
