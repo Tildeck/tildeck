@@ -234,7 +234,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Snippets leave the templates of other programs alone, such as `{{.Names}}` for docker or `{{range .Items}}{{end}}` for kubectl. To send braces with a name as they are, write `{{!name}}`.
 - Files and folders that Windows hides are hidden on This computer too, until hidden files are shown.
 - A copied recovery key or two-factor secret is no longer shown in Android's clipboard preview.
-- The icons in the + menu of the files on a phone can be seen in the light theme.
+- The icons in the + menu and in the menu of selected files on a phone can be seen in the light theme.
+- Settings changed right after each other are all kept, and a setting that could not be written to the disk is written when it is saved again.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.
