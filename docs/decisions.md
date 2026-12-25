@@ -167,7 +167,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Files dropped on, pasted into, or shared to an SSH terminal upload over its own connection, and their quoted paths are typed without Enter | The terminal stays in view, and nothing runs until the user says so | Agent |
 | What another Android app shares waits for the unlock and for the choice of a terminal. Text loses its control characters and its last line break, and text of several lines always asks first | Another app must not type or run a command | Agent |
 | The battery row opens the app's page in the system settings | The direct request needs a permission that Google Play restricts | Agent |
-| No launcher shortcuts to hosts | The host names would be readable outside the vault. Open for Shlomi | Agent |
 
 ## Parity wave 2: forms and imports (2026-12-24)
 
@@ -257,3 +256,12 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Where biometric unlock was already on, it accepts only biometrics until it is turned off and on, and Settings says so | The rules of a key in the Android Keystore cannot be changed | Agent |
 | On Windows the vault can be set never to lock by itself. The choice stays on that computer and does not sync | A phone that is lost must not stay open because of a choice made for a computer | Shlomi |
 | The post-quantum key exchange `mlkem768x25519-sha256` is offered first, with one synced switch that is on by default. A connection that fails is never repeated without it | OpenSSH does the same since version 10.0. A silent repeat would let someone on the network force the older exchange | Shlomi for the method, Agent for the rest |
+
+## Shortcuts on the Android home screen (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| A host can have a shortcut on the phone's home screen, under a name that the user writes for it | Everyone who sees the home screen can read the name, so the user chooses it | Shlomi |
+| The shortcut holds that name and the random id of the host, and the activity that opens it is closed to other apps | Another app must not be able to start a connection | Agent |
+| A tap waits for the unlock and opens a new session. When several shortcuts were tapped before it, the last one counts | It does what a tap in the list of hosts does | Agent |
+| A deleted host leaves its shortcut, and a tap then says that the host is not in the vault | Android lets only the user remove a shortcut from the home screen | Agent |
