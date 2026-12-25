@@ -62,6 +62,7 @@ class _TabStripState extends State<TabStrip> {
   final _tabKeys = <StripTab, GlobalKey>{};
   final _scroll = ScrollController();
   var _tabsWidth = 0.0;
+  var _shownWidth = 0.0;
   ({StripTab tab, _Drop at})? _dropAt;
   ({StripTab tab, Timer timer})? _heldOver;
   StripTab? _revealed;
@@ -113,6 +114,11 @@ class _TabStripState extends State<TabStrip> {
   bool _onMetrics(ScrollMetricsNotification notification) {
     final width = notification.metrics.maxScrollExtent + notification.metrics.viewportDimension;
     if (notification.metrics.maxScrollExtent > 0 && width != _tabsWidth) setState(() => _tabsWidth = width);
+    if (notification.metrics.viewportDimension != _shownWidth) {
+      _shownWidth = notification.metrics.viewportDimension;
+      _revealed = null;
+      _revealCurrent();
+    }
     return false;
   }
 

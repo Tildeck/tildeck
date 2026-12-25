@@ -76,6 +76,15 @@ void main() {
     });
   }
 
+  testWidgets('the open tab stays in sight when the window or its buttons leave less room', (tester) async {
+    final names = [for (var i = 0; i < 9; i++) 'server-number-$i'];
+    final shell = await start(tester, names, size: const Size(1400, 800));
+    expect(inSight(shell, 8), isTrue);
+    await shell.resize(const Size(1000, 800));
+    expect(inSight(shell, 8), isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('tabs that fit have no arrows', (tester) async {
     final shell = await start(tester, ['alpha', 'beta']);
     expect((shell.shows('tabsBack'), shell.shows('allTabs'), shell.shows('newTab')), (false, false, true));
