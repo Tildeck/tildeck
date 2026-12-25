@@ -747,7 +747,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _noteConnectedHosts() {
     final connected = {
       for (final tab in _terminals)
-        if (tab.state == SessionState.connected) ?hostIdOf(tab.session.target),
+        if (tab.state == SessionState.connected) ?hostIdOf(tab.session),
     };
     if (!setEquals(connected, _connectedHosts.value)) _connectedHosts.value = connected;
   }
