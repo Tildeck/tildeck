@@ -174,3 +174,20 @@ async def test_a_revoked_device_cannot_sync(client, mail):  # noqa: F811
     me = (await client.get("/api/account", headers=auth)).json()
     await client.post(f"/api/devices/{me['devices'][0]['id']}/revoke", headers=auth)
     assert (await client.get("/api/sync/records", headers=auth)).status_code == 401
+
+
+@pytest.mark.parametrize("authorization", ["", "Bearer unknown"])
+async def test_the_body_of_a_push_is_read_only_from_a_device_that_is_signed_in(client, mail, authorization):  # noqa: F811
+    auth = await signed_up(client, mail) | {"Content-Type": "application/json"}
+    pieces_read = 0
+
+    async def body():
+        nonlocal pieces_read
+        for piece in (b'{"changes"', b": []}"):
+            pieces_read += 1
+            yield piece
+
+    refused = await client.post("/api/sync/records", content=body(), headers=auth | {"Authorization": authorization})
+    assert (refused.status_code, refused.json(), pieces_read) == (401, {"error": "unauthorized"}, 0)
+    accepted = await client.post("/api/sync/records", content=body(), headers=auth)
+    assert (accepted.status_code, pieces_read) == (200, 2)

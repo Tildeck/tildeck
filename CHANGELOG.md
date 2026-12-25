@@ -272,6 +272,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- The sync server reads the records of a push only after it recognized the device that sends them, so a request without a sign-in can no longer make it hold a large body in memory.
 - On Android, letters reach the terminal as they are typed, also from keyboards that hold a word until it ends, such as many with predictive text. Before, Ctrl from the key bar and commands of one letter, such as `q`, did nothing there, and the cursor stood at the start of the word. Backspace also works on keyboards that erase text rather than press a key, which did nothing after a space.
 - Biometric unlock works: turning on Windows Hello, and opening the vault with a fingerprint on Android, failed without a message. A failure now says so.
 - On Windows, the second Windows Hello window while turning it on also comes to the front.
