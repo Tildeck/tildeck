@@ -473,6 +473,20 @@ void main() {
     expect((vault.hosts.single.tags.join(), clouds.requests.length), ('fra1', 1));
   });
 
+  test('a refresh reads the images as well when the user names of the hosts are wanted meanwhile', () async {
+    CloudLinkEntry aws({required bool userFromGroup}) =>
+        link(provider: CloudProvider.aws, regions: ['eu-west-1'], userFromGroup: userFromGroup);
+    clouds
+      ..images['ami-1'] = 'ubuntu-noble-24.04'
+      ..ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1', image: 'ami-1')];
+    await vault.put(aws(userFromGroup: true));
+    await changeWhileReading(
+      () => vault.put(aws(userFromGroup: false)),
+      () => refresher.refresh(vault.cloudLinks.single),
+    );
+    expect(named('web').username, 'ubuntu');
+  });
+
   test('an entry of a provider this version does not know stays closed, not damaged', () {
     final link = VaultEntry.fromJson('x', CloudLinkEntry.recordType, {'provider': 'later', 'credentials': 'new kind'});
     expect(link, isA<UnknownEntry>());

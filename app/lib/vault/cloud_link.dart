@@ -132,7 +132,8 @@ class CloudLinkEntry extends VaultEntry {
       provider == other.provider &&
       mapEquals(credentials, other.credentials) &&
       listEquals(regions, other.regions) &&
-      setEquals(services, other.services);
+      setEquals(services, other.services) &&
+      userFromGroup == other.userFromGroup;
 
   @override
   String get type => recordType;
