@@ -221,6 +221,12 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
     _startOver();
   }
 
+  bool get _isAtStart =>
+      _currentEditingState.text == _initEditingState.text &&
+      _currentEditingState.selection.isCollapsed &&
+      _currentEditingState.selection.baseOffset ==
+          _initEditingState.selection.baseOffset;
+
   void _startOver() {
     _heldText = null;
     _currentEditingState = _initEditingState;
@@ -275,8 +281,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
           : composing.textBefore(text) + composing.textAfter(text),
     );
 
-    if (_currentEditingState.composing.isCollapsed &&
-        _currentEditingState.text != _initEditingState.text) {
+    if (_currentEditingState.composing.isCollapsed && !_isAtStart) {
       _startOver();
     }
   }

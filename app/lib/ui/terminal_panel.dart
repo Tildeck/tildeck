@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -825,6 +826,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
             mouseCursor: _linkUnderPointer == null ? SystemMouseCursors.text : SystemMouseCursors.click,
             padding: const EdgeInsets.all(_padding),
             autofocus: true,
+            deleteDetection: defaultTargetPlatform == TargetPlatform.android,
             shortcuts: const {},
             onKeyEvent: _keyPressed,
             onTapUp: (_, _) {

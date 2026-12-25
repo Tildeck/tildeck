@@ -8,18 +8,22 @@ import 'fake_shell.dart';
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey(key));
 
-  Future<void> compose(WidgetTester tester, String text) async {
+  const erasable = '  ';
+
+  Future<void> compose(WidgetTester tester, String word, {String before = erasable}) async {
+    final text = '$before$word';
     tester.testTextInput.updateEditingValue(
       TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
-        composing: TextRange(start: 0, end: text.length),
+        composing: TextRange(start: before.length, end: text.length),
       ),
     );
     await tester.pump();
   }
 
-  Future<void> commit(WidgetTester tester, String text) async {
+  Future<void> commit(WidgetTester tester, String word, {String before = erasable}) async {
+    final text = '$before$word';
     tester.testTextInput.updateEditingValue(
       TextEditingValue(
         text: text,
@@ -47,7 +51,7 @@ void main() {
     await tester.pump();
     await compose(tester, 'x');
     expect(shell.sent, '\x18');
-    expect(keyboardText(tester), isEmpty, reason: 'the next letter must not continue the word of a control key');
+    expect(keyboardText(tester), erasable, reason: 'the next letter must not continue the word of a control key');
     await compose(tester, 'q');
     expect(shell.sent, '\x18q');
   });
@@ -60,7 +64,7 @@ void main() {
     }
     await commit(tester, 'htop ');
     expect(shell.sent, 'htop ');
-    expect(keyboardText(tester), isEmpty);
+    expect(keyboardText(tester), erasable);
     shell.forget();
 
     await compose(tester, 'ls');
@@ -83,12 +87,34 @@ void main() {
     expect(shell.sent, 'a\x7f');
   });
 
+  testWidgets('erasing goes on past what the keyboard typed', (tester) async {
+    final shell = await phone(tester);
+    await commit(tester, 'ls ');
+    shell.forget();
+    for (var i = 0; i < 3; i++) {
+      await commit(tester, '', before: ' ');
+      expect(keyboardText(tester), erasable);
+    }
+    expect(shell.sent, '\x7f\x7f\x7f');
+  });
+
+  testWidgets('moving the cursor in the keyboard sends nothing, and the next letter arrives whole', (tester) async {
+    final shell = await phone(tester);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(text: erasable, selection: TextSelection.collapsed(offset: 0)),
+    );
+    await tester.pump();
+    expect(tester.testTextInput.editingState!['selectionBase'], erasable.length);
+    await commit(tester, 'x');
+    expect(shell.sent, 'x');
+  });
+
   testWidgets('a key of the bar ends the word', (tester) async {
     final shell = await phone(tester);
     await compose(tester, 'ab');
     await tester.tap(byKey('key-esc'));
     await tester.pump();
-    expect(keyboardText(tester), isEmpty);
+    expect(keyboardText(tester), erasable);
     await compose(tester, 'c');
     expect(shell.sent, 'ab\x1bc');
   });
@@ -141,16 +167,16 @@ void main() {
     await tester.pump();
     await tester.tap(byKey('key-ctrl'));
     await tester.pump();
-    await compose(tester, 'x');
+    await compose(tester, 'x', before: '');
     expect(shell.sent, '\x18');
   });
 
   testWidgets('on a computer a word waits until it is composed', (tester) async {
     final shell = FakeShell()..echoes = false;
     await showPanel(tester, shell);
-    await compose(tester, 'ni');
+    await compose(tester, 'ni', before: '');
     expect(shell.sent, isEmpty);
-    await commit(tester, '\u4f60');
+    await commit(tester, '\u4f60', before: '');
     expect(shell.sent, '\u4f60');
   }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 }
