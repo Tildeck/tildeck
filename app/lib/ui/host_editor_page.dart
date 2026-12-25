@@ -50,7 +50,12 @@ class _UnfinishedHost {
 
 final _unfinishedHosts = Expando<_UnfinishedHost>();
 
-HostEntry? unfinishedHost(Vault vault) => _unfinishedHosts[vault]?.draft;
+_UnfinishedHost? _unfinishedIn(Vault vault) => switch (_unfinishedHosts[vault]) {
+  final kept? when kept.madeOver == null || vault.entry<HostEntry>(kept.draft.id) != null => kept,
+  _ => null,
+};
+
+HostEntry? unfinishedHost(Vault vault) => _unfinishedIn(vault)?.draft;
 
 void _keepUntilClosed(Vault vault, _UnfinishedHost unfinished) {
   late final VoidCallback forget;
@@ -149,7 +154,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   late final String entryId = widget.host?.id ?? widget.template?.id ?? _unfinished?.draft.id ?? vault.newId();
 
   late final _UnfinishedHost? _unfinished = widget.template == null
-      ? switch (_unfinishedHosts[vault]) {
+      ? switch (_unfinishedIn(vault)) {
           final kept? when widget.host == null || widget.host!.id == kept.draft.id => kept,
           _ => null,
         }
