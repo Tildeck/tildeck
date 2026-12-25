@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/history_recorder.dart';
@@ -15,6 +17,7 @@ import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/quick_connect.dart';
 import 'package:tildeck/ui/server_picker.dart';
+import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -22,7 +25,9 @@ import 'package:tildeck/vault/vault.dart';
 import 'fake_files.dart' show FakeServer, FakeServerBrowser;
 import 'fake_relay.dart';
 import 'hosts_support.dart';
+import 'shell_harness.dart' show Shell;
 import 'test_secrets.dart';
+import 'waits.dart';
 
 const office = RelayEntry(id: 'relay-office', name: 'Office', agentId: 'agent-office');
 const home = RelayEntry(id: 'relay-home', name: 'Home', agentId: 'agent-home');
@@ -304,6 +309,39 @@ void main() {
         ['ops@10.0.0.5 · Office', 'ops@10.0.0.5'],
       );
     });
+  });
+
+  testWidgets('the terminal of files that never opened reaches the host as it is saved now', (tester) async {
+    useRealSockets();
+    final closed = (await tester.runAsync(() => ServerSocket.bind(InternetAddress.loopbackIPv4, 0)))!;
+    final host = machine('machine', at: '127.0.0.1', also: {'port': closed.port});
+    await tester.runAsync(closed.close);
+    final shell = await Shell.start(
+      tester,
+      connector: SshConnector(knownHosts: MemoryKnownHosts()),
+      entries: const [office],
+      hosts: [host],
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.settle();
+    await shell.tap('paletteItem-0');
+    await shell.until(() => shell.shows('filesRetry'), 'the server that does not answer');
+    await tester.untilDone(() async {
+      await shell.vault.setAccount(account(server: 'http://127.0.0.1:1'));
+      await shell.vault.put(HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': office.id}));
+    }, 'the host behind the agent');
+    await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
+    await shell.settle();
+    await shell.tap('tabTerminal');
+    await shell.until(() => find.byType(TerminalPanel).evaluate().isNotEmpty, 'the terminal');
+    final opened = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.target;
+    expect((opened.host, opened.site?.agentId), ('127.0.0.1', office.agentId));
+    await tester.pumpWidget(const SizedBox());
+    await shell.settle();
   });
 
   test('two sites with one address are two servers to copy files with', () {

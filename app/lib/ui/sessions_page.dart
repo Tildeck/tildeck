@@ -1436,7 +1436,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<ConnectionTarget?> _terminalOf(HostEntry host, ConnectionTarget? files) async {
-    final target = await _targetOf(host);
+    final target = await _targetOf(widget.vault.entry<HostEntry>(host.id) ?? host);
     final leadsElsewhere =
         files != null && target?.protocol == ConnectionProtocol.ssh && !target!.reachesSameAddress(files);
     return leadsElsewhere ? files : target;
