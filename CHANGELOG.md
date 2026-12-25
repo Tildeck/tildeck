@@ -197,7 +197,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
-- What is shared into the app on a phone can go to a saved host too: it connects, and then the file is uploaded or the text is typed.
+- What is shared into the app on a phone can go to a saved SSH host too: it connects, and then the file is uploaded or the text is typed.
 - A narrow window on Windows, a tablet held upright, and an open foldable keep the tabs, the splits, and the sidebar. The panel beside the terminal lies over it when there is no room for both.
 - The panel beside the terminal and the line under it use the terminal's own colors.
 - Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.

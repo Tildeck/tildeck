@@ -13,8 +13,6 @@ bool _takes(TerminalTab tab, Shared shared) => shared.files.entries.isEmpty
     ? tab.state == SessionState.connected
     : tab.session.isSsh && tab.session.wasConnected && tab.open;
 
-bool _reaches(HostEntry host, Shared shared) => host.isSsh || shared.files.entries.isEmpty;
-
 sealed class ShareTarget {
   const ShareTarget();
 }
@@ -43,7 +41,7 @@ Future<ShareTarget?> askShareTarget(
   ];
   final reached = [
     for (final host in hosts)
-      if (_reaches(host, shared)) host,
+      if (host.isSsh) host,
   ];
   if (fitting.isEmpty && reached.isEmpty) {
     ScaffoldMessenger.of(
