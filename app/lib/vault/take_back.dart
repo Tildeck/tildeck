@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io' show FileSystemException;
 
 import '../terminal/keyword_highlighter.dart';
 import 'models.dart';
@@ -75,12 +74,10 @@ Future<TakeBack> changeForNow(
         if (before == null && sameData(vault.entry<VaultEntry>(after.id)?.dataJson(), after.dataJson())) after.id,
     ],
   );
-  try {
-    await vault.putAll([for (final change in changed) change.after], deleting: [for (final entry in deleted) entry.id]);
-  } on FileSystemException {
-    takeBack().ignore();
-    rethrow;
-  }
+  await vault.putAllOrNone(
+    [for (final change in changed) change.after],
+    deleting: [for (final entry in deleted) entry.id],
+  );
   return takeBack;
 }
 

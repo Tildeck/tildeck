@@ -349,11 +349,27 @@ class DeviceSettingsStore extends ChangeNotifier {
       notifyListeners();
     }
     final resolve = resolveFile;
-    if (resolve != null && _notOnDisk != null) await _writes.run(() => _write(resolve));
+    if (resolve != null && _notOnDisk != null) await _writes.run(() => _write(resolve, _notOnDisk));
   }
 
-  Future<void> _write(Future<File> Function() resolve) async {
-    final value = _notOnDisk;
+  Future<void> updateOnceWritten(DeviceSettings Function(DeviceSettings now) change) async {
+    final resolve = resolveFile;
+    if (resolve == null) return update(change(_value));
+    await _writes.run(() async {
+      DeviceSettings now, changed;
+      do {
+        now = _value;
+        changed = change(now);
+        if (changed == now && _notOnDisk == null) return;
+        await _write(resolve, changed);
+      } while (_value != now);
+      _notOnDisk = null;
+      _value = changed;
+      notifyListeners();
+    });
+  }
+
+  Future<void> _write(Future<File> Function() resolve, DeviceSettings? value) async {
     if (value == null) return;
     final file = await resolve();
     await file.parent.create(recursive: true);
