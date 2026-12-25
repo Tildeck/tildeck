@@ -108,6 +108,15 @@ void main() {
     session.reconnect(session.target.signingInWith(const LoginDetails(username: 'ops'))).ignore();
     await shell.settle();
     expect(shell.shows(dot), isTrue);
+    await tester.tap(shell.key('tab-0'), buttons: kSecondaryMouseButton);
+    await shell.settle();
+    await shell.tap('tabDuplicate');
+    await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);
+    await shell.settle();
+    if (shell.shows('confirmClose')) await shell.tap('confirmClose');
+    expect(shell.connector.opened['10.0.0.9'], hasLength(3));
+    await shell.tap('nav-hosts');
+    expect(shell.shows(dot), isTrue);
   });
 
   testWidgets('a host has no dot once its tab is closed', (tester) async {
