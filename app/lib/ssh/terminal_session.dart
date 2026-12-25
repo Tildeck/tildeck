@@ -351,7 +351,7 @@ class TerminalSession extends ChangeNotifier {
         _charset.decode(link.output).listen((data) {
           terminal.write(data);
           _wrote(data);
-        }, onDone: () => log?.forgetPasswords()),
+        }),
       );
       terminal.onOutput = (data) {
         final input = _keyboard.typing ? modifiers.applyTo(data) : data;
@@ -782,10 +782,7 @@ class TerminalSession extends ChangeNotifier {
       terminal.write(terminalModesReset);
       if (why != null) _mark(SessionMark.dropped);
     }
-    if (mosh != null) {
-      _recorder = CommandRecorder(terminal, _ran);
-      log?.forgetPasswords();
-    }
+    if (mosh != null) _recorder = CommandRecorder(terminal, _ran);
     _closeClients();
     reconnection.lost(why, repeatable: repeatable);
     notifyListeners();
@@ -826,7 +823,6 @@ class TerminalSession extends ChangeNotifier {
       subscription.cancel();
     }
     _subscriptions.clear();
-    log?.forgetPasswords();
     _link?.close();
     _link = null;
     _mosh?.close();

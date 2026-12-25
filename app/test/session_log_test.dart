@@ -116,17 +116,6 @@ void main() {
     test('is not written in part when its echo is never finished', () async {
       expect((await logged([secret], ['\$ $start'])).trim(), '\$');
     });
-
-    test('is not remembered once the log forgets the passwords or ends', () async {
-      final (logs, _) = await newLogs();
-      final log = await logs.start('x', DateTime(2026));
-      log
-        ..hide('typed-by-the-app')
-        ..forgetPasswords()
-        ..add('typed-by-the-app');
-      await log.close();
-      expect(await log.file.readAsString(), 'typed-by-the-app');
-    });
   });
 
   test('logs are off by default and kept in the settings', () {

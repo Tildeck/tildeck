@@ -94,12 +94,6 @@ class SessionLog {
     _password = _anyOf(_passwords);
   }
 
-  void forgetPasswords() {
-    _passwords.clear();
-    _password = null;
-    _startOfPassword = '';
-  }
-
   String _withoutPasswords(String text) {
     final password = _password;
     if (password == null) return text;
@@ -134,7 +128,6 @@ class SessionLog {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    forgetPasswords();
     try {
       await _sink.close();
       await _connections.close();

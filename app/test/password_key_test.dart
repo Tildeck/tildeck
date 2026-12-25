@@ -117,15 +117,19 @@ void main() {
     expect(text, contains('Password: '));
   });
 
-  testWidgets('the session log does not remember a typed password after the session', (tester) async {
+  testWidgets('a typed password stays out of the session log also when the server shows it after a new connection', (
+    tester,
+  ) async {
     final shell = FakeShell(password: own);
     final recorded = await record(tester, shell);
     await showPanel(tester, shell);
     shell.session
       ..typePassword(own)
       ..disconnect()
-      ..log!.add(own);
-    expect((await recorded()).contains(own), isTrue);
+      ..log!.add('$own, again');
+    final text = await recorded();
+    expect(text.contains(own), isFalse);
+    expect(text, endsWith('********, again'));
   });
 
   testWidgets('without a saved password it says how to save one', (tester) async {
