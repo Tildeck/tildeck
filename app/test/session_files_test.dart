@@ -137,6 +137,21 @@ void main() {
     }
   });
 
+  test('an MTPuTTY server whose port and kind are left at 0 has the usual ones', () async {
+    final found = await read('servers.xml', [
+      '<Servers><Putty>',
+      for (final (name, arguments) in [('web', '-ssh'), ('switch', '-telnet'), ('odd', '-ssh -P 2200')])
+        '<Node Type="1"><DisplayName>$name</DisplayName><ServerName>$name.test</ServerName>'
+            '<PuttyConType>0</PuttyConType><Port>0</Port><CLParams>$name.test $arguments</CLParams></Node>',
+      '</Putty></Servers>',
+    ]);
+    expect(
+      [for (final host in found.hosts) (host.alias, host.port, host.telnet)],
+      [('web', null, false), ('switch', null, true), ('odd', 2200, false)],
+    );
+    expect(found.unusable, isEmpty);
+  });
+
   test('WinSCP sites with the same name in two folders both come', () async {
     final found = await read('WinSCP.ini', [
       for (final client in ['North', 'South']) ...[

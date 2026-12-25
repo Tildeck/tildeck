@@ -26,7 +26,11 @@ ImportFound parseMtPutty(String text) {
       }
       final session = _text(node, 'SavedSession');
       final host = _text(node, 'ServerName');
-      final kind = _text(node, 'PuttyConType') ?? _ssh;
+      final arguments = _text(node, 'CLParams') ?? '';
+      final kind = switch (_text(node, 'PuttyConType')) {
+        null || '0' => RegExp(r'(^|\s)-telnet(\s|$)').hasMatch(arguments) ? _telnet : _ssh,
+        final chosen => chosen,
+      };
       final name = _text(node, 'DisplayName') ?? host ?? session ?? '';
       if (kind != _ssh && kind != _telnet) {
         unusable.add((name: name, issue: ImportIssue.sessionKind));
@@ -37,7 +41,6 @@ ImportFound parseMtPutty(String text) {
         continue;
       }
       final alias = names.of(name);
-      final arguments = _text(node, 'CLParams') ?? '';
       if (_text(node, 'Password') != null || RegExp(r'(^|\s)-pw(file)?\s').hasMatch(arguments)) {
         unusable.add((name: alias, issue: ImportIssue.passwordLeftOut));
       }
@@ -47,7 +50,7 @@ ImportFound parseMtPutty(String text) {
           alias: alias,
           hostName: host,
           user: _text(node, 'UserName') ?? _argument(arguments, 'l'),
-          port: int.tryParse(_text(node, 'Port') ?? '') ?? int.tryParse(_argument(arguments, 'P') ?? ''),
+          port: _portIn(_text(node, 'Port')) ?? _portIn(_argument(arguments, 'P')),
           identityFiles: [if (!telnet) ?_argument(arguments, 'i')],
           group: group.join('/'),
           telnet: telnet,
@@ -68,6 +71,11 @@ const _ssh = '4';
 String? _text(XmlElement node, String name) => switch (node.getElement(name)?.innerText.trim() ?? '') {
   '' => null,
   final value => value,
+};
+
+int? _portIn(String? text) => switch (int.tryParse(text ?? '')) {
+  null || 0 => null,
+  final port => port,
 };
 
 String? _argument(String arguments, String flag) {
