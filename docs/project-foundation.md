@@ -571,7 +571,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Desktop layout: the shell (2026-10-02)
 
-- From a window 900 pixels wide, the app lays out as a desktop app: a fixed sidebar with the vault's sections (hosts, keys, known hosts, port forwarding, snippets, history) and the app's settings (terminal appearance, sync, master password), with lock, theme, and language at its foot. Each section opens in place, with no page over the sidebar and no way back to take; the session tabs sit above the content. The layout follows the window's width, not the operating system: a wide tablet gets it, a narrow window gets the phone layout, which is unchanged.
+- From a window 600 pixels wide and 480 high (see the decision log, 2026-12-25), the app lays out as a desktop app: a fixed sidebar with the vault's sections (hosts, keys, known hosts, port forwarding, snippets, history) and the app's settings (terminal appearance, sync, master password), with lock, theme, and language at its foot. Each section opens in place, with no page over the sidebar and no way back to take; the session tabs sit above the content. The sidebar can be folded to icons, and is icons below 1000 pixels. The layout follows the window's size, not the operating system: a tablet gets it, a smaller window gets the phone layout, which is unchanged.
 - Pages that closed themselves when done (the history after reconnecting, the password change after saving) now close only when they were opened over another page, so they can sit in a section.
 - Tests: every section opens in place from the sidebar, the hosts list drops the buttons the sidebar has, and a narrow window keeps the phone layout. Goldens: the desktop hosts and keys sections in both languages.
 

@@ -193,3 +193,49 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A small file beside each log, in the folder `connections`, says which history entry it belongs to | Address and time can fit two sessions, or another device's | Agent |
 | Logs stay until deleted, unless the user sets a limit of a week to a year | Nothing is deleted silently | Agent |
 | The installed Windows app can update itself, by a click only, from the project's own GitHub release, after comparing the size and the SHA-256 that GitHub publishes | The checksum protects against a broken or replaced download, not against a stolen GitHub account; a signed installer would, and signing costs money | Agent |
+
+## Parity wave 3: workspaces and logs (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| The tabs, splits, and side panel start at a window 600 wide and 480 high, on Windows, tablets, and open foldables. Below 1000 the sidebar is icons and opens over the page | Termius stays a tabbed app in half a screen. A phone on its side stays a phone | Agent |
+| A saved workspace returns to its folders and types the command that was running, without Enter | Running a command is always the user's own Enter. It is saved only while the command history is on | Agent |
+| A log beside a terminal opens in the side panel, and otherwise in a tab. It is not a pane of a workspace | It covers reading an old log while working, without a second kind of pane | Agent |
+| Bookmarks and comments of session logs are files beside the logs, unencrypted like them, and are deleted with them | They say no more than the log itself | Agent |
+| Text shared from another Android app is offered to saved SSH hosts, not to telnet hosts that are not connected | It could be typed into the telnet server's sign-in question | Agent |
+| The shortcut set of Termius is a choice, and Tildeck's own stays the default. Ctrl+V can be added as a second key for paste | Shells, vim, and tmux use the plain Ctrl letters | Agent |
+| No second window | Flutter 3.44 has it only behind an experimental flag that is not meant for production | Agent |
+
+## Parity wave 3: terminal (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| The input line under the terminal is off by default and shows only at a prompt that is recognised. At any other question the typing goes straight to the server | It must never hold a password that a server asked for | Agent |
+| Of the kitty keyboard protocol, the two parts that programs use most are supported. Images in the terminal are not | The parts are enough for Shift+Enter and similar keys. Images would let a server fill the memory | Agent |
+| The texts that explain command options come from the Fig project (MIT, a fixed commit), corrected for Linux, and are part of the app | Nothing is asked from the network while typing | Agent |
+| Git branches, services, and containers are read for suggestions with fixed commands on a channel of their own, without sudo, and only after the server showed the typed text | The terminal's own shell is never touched, and an unseen password must not reach a command | Agent |
+| A startup snippet on a Telnet host is typed only at a shell prompt that is recognised | It could otherwise land in the sign-in question | Agent |
+| Meslo LG S and Cascadia Code are bundled | Termius offers both, and their licences allow it | Agent |
+
+## Parity wave 3: files, snippets, and staying connected (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| While the notification about open connections shows, the phone's processor stays awake | Termius keeps sessions alive in the background. The price is battery while a connection is open | Agent |
+| After sleep or a change of network, a connection that does not answer within 5 seconds on a phone and 10 on a computer is closed and connects again | A dead session looked open for half a minute | Agent |
+| Starting a forwarding rule with the app is set on each device. A device that already has the vault keeps the rules that start today, and a new one starts none | Every device opened every tunnel, and remote rules collided | Agent |
+| In a snippet only `{{name}}` is a variable. `{{.Name}}` and other templates are sent as they are, and `{{!name}}` sends the braces | Docker, kubectl, and Ansible use the same braces | Agent |
+| Copying a folder follows the links inside it, each target once, and never back up | Termius copies what the links point to. A loop must not fill the disk | Agent |
+| Copied files can be pasted only while their source tab is open | A clipboard must not hold a connection open | Agent |
+
+## Parity wave 3: hosts, keys, and imports (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| The username of this computer is used only for hosts from its own `~/.ssh/config` | Other imports signed in with a name that nobody chose | Agent |
+| Folded groups are synced in a record of their own | Folding a group must not overwrite settings of another device | Agent |
+| A key is replaced only by one that is pasted or read from a file, and without undo | Servers do not know a newly generated key, and undo would have to keep the old private key | Agent |
+| The vault can wait up to 12 hours before it locks. There is no choice of never | Never needs a change of the approved security model. Open for Shlomi | Agent |
+| Saved passwords in MobaXterm and SecureCRT files are not imported, and the page says so | It needs code for their encryption, which the cryptography rule does not allow. Open for Shlomi | Agent |
+| Cloud accounts that refresh by themselves are read at the start, after an unlock, and every half hour while the app is open | Cloud machines come and go during the day | Agent |
+| The account's details are read every 2 minutes instead of every hour while sync runs | The mark for a device that waits for approval is useful only when it is fresh | Agent |
