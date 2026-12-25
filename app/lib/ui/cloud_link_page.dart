@@ -440,7 +440,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
         const SizedBox(height: 10),
         Container(
           decoration: BoxDecoration(
-            color: c.surface,
+            color: c.field,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: c.line),
           ),
@@ -707,7 +707,12 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     key: ValueKey(key),
     initialValue: value,
     isExpanded: true,
-    decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: help,
+      helperMaxLines: 3,
+      contentPadding: context.shape.choicePadding,
+    ),
     items: [
       for (final MapEntry(key: value, value: name) in names.entries)
         DropdownMenuItem(

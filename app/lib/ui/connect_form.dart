@@ -350,7 +350,7 @@ class _ConnectFormState extends State<ConnectForm> {
           title: Text(
             host.name,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: context.shape.text(14)),
           ),
           subtitle: Text(
             withInheritedAddress(_vault, host).label,

@@ -237,7 +237,7 @@ class _HostChooserState extends State<_HostChooser> {
                                 value: _chosen.contains(host.id),
                                 onChanged: (v) =>
                                     setState(() => v == true ? _chosen.add(host.id) : _chosen.remove(host.id)),
-                                title: Text(host.name, style: const TextStyle(fontSize: 14.5)),
+                                title: Text(host.name, style: TextStyle(fontSize: context.shape.text(14.5))),
                                 subtitle: Text(
                                   host.label,
                                   textDirection: TextDirection.ltr,

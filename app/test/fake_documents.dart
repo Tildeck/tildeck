@@ -125,6 +125,7 @@ class FakePhoneDownloads extends FakeDocuments {
   final own = <String>{};
   final pending = <String>{};
   var picked = 0;
+  String? picks;
   void Function(String method)? whenAsked;
 
   String addOwn(String folder, String name, {required String text}) {
@@ -165,7 +166,12 @@ class FakePhoneDownloads extends FakeDocuments {
         return android < 29 ? null : 'root';
       case 'pickFolder':
         picked++;
-        return null;
+        return switch (picks) {
+          final name? => describe(add('elsewhere', name)),
+          null => null,
+        };
+      case 'canUse':
+        return names.containsKey(a['uri']);
       case 'find':
         final uri = _named(a['folder'] as String, a['name'] as String);
         return uri == null ? null : describe(uri);

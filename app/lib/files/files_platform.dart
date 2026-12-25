@@ -55,9 +55,11 @@ class FilesPlatform {
       }
       final folder = await chooseDownloadFolder();
       if (folder == null) return null;
-      await settings.update(
-        settings.value.copyWith(downloadFolder: () => folder.address, downloadFolderName: () => folder.name),
-      );
+      if (!choose) {
+        await settings.update(
+          settings.value.copyWith(downloadFolder: () => folder.address, downloadFolderName: () => folder.name),
+        );
+      }
       return (store: DocumentStore.folder(folder.address), folder: '/', label: folder.name);
     }
     if (choose) {

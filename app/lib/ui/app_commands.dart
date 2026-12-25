@@ -107,7 +107,7 @@ class KeyLabel extends StatelessWidget {
           ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
           : const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: c.page,
+        color: c.well,
         border: Border.all(color: c.line),
         borderRadius: BorderRadius.circular(large ? 9 : 6),
       ),

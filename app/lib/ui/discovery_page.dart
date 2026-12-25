@@ -168,7 +168,7 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
           key: const ValueKey('discoverNetwork'),
           initialValue: _network?.label,
           isExpanded: true,
-          decoration: InputDecoration(labelText: t.discoverNetwork),
+          decoration: InputDecoration(labelText: t.discoverNetwork, contentPadding: context.shape.choicePadding),
           items: [
             for (final network in networks)
               DropdownMenuItem(

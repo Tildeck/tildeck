@@ -52,6 +52,7 @@ class ChoiceField extends StatelessWidget {
         labelText: label,
         helperText: deleted ? null : help,
         errorText: deleted ? t.choiceDeleted : null,
+        contentPadding: context.shape.choicePadding,
       ),
       items: [
         DropdownMenuItem(value: null, child: Text(inherited ?? emptyLabel, overflow: TextOverflow.ellipsis)),

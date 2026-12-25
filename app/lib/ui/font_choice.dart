@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../terminal/terminal_options.dart';
+import '../theme.dart';
 import 'name_dialog.dart';
 
 class FontChoice extends StatefulWidget {
@@ -68,6 +69,7 @@ class FontDropdown extends StatelessWidget {
       key: const ValueKey('terminalFont'),
       initialValue: value,
       isExpanded: true,
+      decoration: InputDecoration(contentPadding: context.shape.choicePadding),
       items: [
         for (final font in fonts)
           DropdownMenuItem(

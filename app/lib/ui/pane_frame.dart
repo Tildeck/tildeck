@@ -84,7 +84,7 @@ class PaneHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final ground = active ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.surface) : tabBarColor(c);
+    final ground = active ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.surface) : c.tabBand;
     return ListenableBuilder(
       listenable: tab.changes,
       builder: (context, _) => Material(
@@ -269,7 +269,7 @@ class PaneList extends StatelessWidget {
       key: const ValueKey('paneList'),
       width: min(width, MediaQuery.sizeOf(context).width * 0.25),
       decoration: BoxDecoration(
-        color: tabBarColor(c),
+        color: c.tabBand,
         border: BorderDirectional(start: BorderSide(color: c.line)),
       ),
       child: ListView(
@@ -286,7 +286,7 @@ class PaneList extends StatelessWidget {
       final c = context.colors;
       final on = tab == current;
       final typed = receiving.contains(tab);
-      final ground = on ? c.raised : tabBarColor(c);
+      final ground = on ? c.raised : c.tabBand;
       return Padding(
         padding: const EdgeInsets.only(bottom: 4),
         child: Material(
@@ -320,7 +320,11 @@ class PaneList extends StatelessWidget {
                       children: [
                         TabTitle(
                           tab: tab,
-                          style: TextStyle(color: c.ink, fontSize: 13.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: c.ink,
+                            fontSize: context.shape.text(13.5),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         Text(
                           tab.program ?? tabStatus(t, tab),

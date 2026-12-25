@@ -78,12 +78,29 @@ void main() {
     expect(times('info'), lessThanOrEqualTo(108));
   });
 
+  test('a folder chosen with Download to is for that download only', () async {
+    phone.picks = 'Trip';
+    expect((await platform.downloadPlace(settings, choose: true))!.label, 'Trip');
+    expect(settings.value.downloadFolder, isNull);
+    expect((await platform.downloadPlace(settings))!.label, 'Download');
+    expect(phone.picked, 1);
+
+    final work = phone.add('elsewhere', 'Work');
+    await settings.update(settings.value.copyWith(downloadFolder: () => work, downloadFolderName: () => 'Work'));
+    expect((await platform.downloadPlace(settings, choose: true))!.label, 'Trip');
+    expect(settings.value.downloadFolder, work);
+    expect((await platform.downloadPlace(settings))!.label, 'Work');
+    expect(phone.picked, 2);
+  });
+
   test('an older Android, a request for another folder, and a chosen folder that is gone open the picker', () async {
     await platform.downloadPlace(settings, choose: true);
     expect(phone.picked, 1);
     await settings.update(settings.value.copyWith(downloadFolder: () => 'gone', downloadFolderName: () => 'Work'));
+    phone.picks = 'Home';
     await platform.downloadPlace(settings);
     expect(phone.picked, 2);
+    expect(settings.value.downloadFolderName, 'Home', reason: 'it takes the place of the folder that is gone');
 
     final old = FakePhoneDownloads(android: 28);
     expect(await platform.downloadPlace(DeviceSettingsStore()), isNull);

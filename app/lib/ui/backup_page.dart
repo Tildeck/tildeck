@@ -129,7 +129,10 @@ class _BackupPanelState extends State<BackupPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(15)),
+                ),
                 const SizedBox(height: 3),
                 Text(help, style: TextStyle(color: c.muted, fontSize: 13)),
                 const SizedBox(height: 10),

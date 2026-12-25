@@ -13,8 +13,6 @@ import 'session_tab.dart';
 
 const tabBarHeight = 44.0;
 
-Color tabBarColor(TildeckColors c) => Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page);
-
 void revealInStrip(BuildContext tab) {
   for (final policy in const [
     ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -166,7 +164,7 @@ class _TabStripState extends State<TabStrip> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TabMark(tab: tab, ring: on ? c.page : tabBarColor(c)),
+            TabMark(tab: tab, ring: on ? c.page : c.tabBand),
             const SizedBox(width: 9),
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: tab.program == null ? 180 : 240),
@@ -297,8 +295,8 @@ class _TabStripState extends State<TabStrip> {
     final strip = Container(
       height: tabBarHeight,
       decoration: BoxDecoration(
-        color: tabBarColor(c),
-        border: Border(bottom: BorderSide(color: c.line)),
+        color: c.tabBand,
+        border: Border(bottom: BorderSide(color: c.cardLine)),
       ),
       padding: const EdgeInsetsDirectional.only(start: 8, top: 6, end: 8),
       child: LayoutBuilder(

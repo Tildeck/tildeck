@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/serial.dart';
 import '../ssh/serial_settings.dart';
+import '../theme.dart';
 import 'form_section.dart';
 
 class SerialPortsButton extends StatelessWidget {
@@ -62,6 +63,7 @@ class SerialLineFields extends StatelessWidget {
           children: [
             Expanded(
               child: _choice(
+                context,
                 key: 'dataBits',
                 label: t.dataBits,
                 value: settings.dataBits,
@@ -72,6 +74,7 @@ class SerialLineFields extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: _choice(
+                context,
                 key: 'stopBits-${settings.dataBits}',
                 label: t.stopBits,
                 value: settings.stopBits,
@@ -83,6 +86,7 @@ class SerialLineFields extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _choice(
+          context,
           key: 'parity',
           label: t.parity,
           value: settings.parity,
@@ -91,6 +95,7 @@ class SerialLineFields extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _choice(
+          context,
           key: 'flowControl',
           label: t.flowControl,
           value: settings.flow,
@@ -101,7 +106,8 @@ class SerialLineFields extends StatelessWidget {
     );
   }
 
-  Widget _choice<T extends Object>({
+  Widget _choice<T extends Object>(
+    BuildContext context, {
     required String key,
     required String label,
     required T value,
@@ -111,7 +117,7 @@ class SerialLineFields extends StatelessWidget {
     key: ValueKey(key),
     initialValue: value,
     isExpanded: true,
-    decoration: InputDecoration(labelText: label),
+    decoration: InputDecoration(labelText: label, contentPadding: context.shape.choicePadding),
     items: [
       for (final MapEntry(key: value, value: name) in names.entries)
         DropdownMenuItem(

@@ -228,7 +228,7 @@ class _SnippetEditorPageState extends State<SnippetEditorPage>
       decoration: BoxDecoration(
         color: c.raised,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.line),
+        border: Border.all(color: c.cardLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

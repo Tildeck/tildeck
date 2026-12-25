@@ -176,7 +176,7 @@ class _InstallKeyState extends State<_InstallKey> {
         key: const ValueKey('installHost'),
         initialValue: _hostId,
         isExpanded: true,
-        decoration: InputDecoration(labelText: t.installKeyOn),
+        decoration: InputDecoration(labelText: t.installKeyOn, contentPadding: context.shape.choicePadding),
         items: [for (final h in _hosts) DropdownMenuItem(value: h.id, child: Text(h.name))],
         onChanged: _working ? null : (v) => setState(() => _hostId = v),
       ),
