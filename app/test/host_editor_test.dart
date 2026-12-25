@@ -573,6 +573,27 @@ void main() {
     expect((host.telnet?.port, host.telnet?.username, host.opensWith), (2023, 'admin', ConnectionProtocol.ssh));
   });
 
+  testWidgets('a Telnet host has a startup snippet, and none of the choices of SSH', (tester) async {
+    tester.window(phoneScreen);
+    final vault = await tester.vaultWith([
+      const SnippetEntry(id: 's1', name: 'Hello', command: 'echo hi'),
+      const HostEntry(
+        id: 'switch',
+        name: 'switch',
+        host: 'switch.example.com',
+        username: '',
+        protocol: ConnectionProtocol.telnet,
+      ),
+    ]);
+    await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: vault.entry<HostEntry>('switch'))));
+    await tester.pumpAndSettle();
+    await tester.openPart('part-session');
+    await tester.choose('startupSnippet', 'Hello');
+    expect(byKey('hostEnv'), findsNothing);
+    await tester.tapKey('saveHost');
+    expect(vault.entry<HostEntry>('switch')!.startupSnippetId, 's1');
+  });
+
   testWidgets('old algorithms are allowed for one host from its editor', (tester) async {
     tester.window(phoneScreen);
     final vault = await tester.vaultWith([sampleHost('switch')]);

@@ -45,7 +45,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   }
   if (!context.mounted) return null;
   final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey, asks: asks);
-  if (target == null || !chosen.isSsh || startup == StartupSnippet.none) return target;
+  if (target == null || !(chosen.isSsh || chosen.isTelnet) || startup == StartupSnippet.none) return target;
   final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
   if (snippet == null || !context.mounted) return snippet == null ? target : null;
   if (startup == StartupSnippet.onlyWithoutValues && startupAsksForValues(vault, chosen)) return target;

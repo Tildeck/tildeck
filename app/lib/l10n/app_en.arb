@@ -1236,6 +1236,7 @@
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
   "startupSnippetLabel": "Startup snippet",
   "startupSnippetHelp": "Runs in the shell as soon as the session opens.",
+  "startupSnippetTelnetHelp": "Runs once at the first shell prompt after you sign in.",
   "noStartupSnippet": "None",
   "@runOnHostsTitle": {
     "placeholders": {
@@ -2866,6 +2867,11 @@
   "charsetHebrew": "Hebrew",
   "charsetWestern": "Western European",
   "charsetCyrillic": "Cyrillic",
+  "charsetCentralEuropean": "Central European",
+  "charsetGreek": "Greek",
+  "charsetTurkish": "Turkish",
+  "charsetBaltic": "Baltic",
+  "charsetArabic": "Arabic",
   "backspaceIsCtrlH": "Backspace sends Ctrl+H",
   "backspaceIsCtrlHHelp": "For old devices where Backspace prints ^? instead of deleting.",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",

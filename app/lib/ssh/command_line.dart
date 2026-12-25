@@ -54,6 +54,8 @@ class CommandLine {
     return typed.line == '' && isShellPrompt(_aroundCursor()?.before ?? '');
   }
 
+  bool get typesAtShellPrompt => isShellPrompt(_prompt ?? '');
+
   bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);
 
   bool get awaitsUsername => _awaitsAnswerTo(isLoginPrompt);

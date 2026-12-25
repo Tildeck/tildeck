@@ -33,6 +33,7 @@ import 'reconnection.dart';
 import 'serial.dart';
 import 'shared_connection.dart';
 import 'shell_words.dart';
+import 'startup_typing.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
 import 'watched_socket.dart';
@@ -145,6 +146,7 @@ class TerminalSession extends ChangeNotifier {
 
   bool _loadsOptions = false;
   bool _disposed = false;
+  StartupTyping? _startup;
 
   List<CommandOption> _optionsFor(ShellWord word) {
     if (CommandOptions.bundled case final options?) return options.matching(word);
@@ -390,6 +392,7 @@ class TerminalSession extends ChangeNotifier {
           userActivity.ping();
           _recorder.typed(input, atPasswordPrompt: atPasswordPrompt);
           commandLine.feed(input);
+          _startup?.typed();
           if (autocomplete || atPasswordPrompt || _atLoginPrompt) notifyListeners();
         }
         link.write(_keyboard.receiving ? _keyboardBytes(input) : _charset.encode(input));
@@ -427,7 +430,13 @@ class TerminalSession extends ChangeNotifier {
       }
       final command = runOnce ?? target.startupCommand;
       runOnce = null;
-      if (command != null && command.trim().isNotEmpty) this.run(command);
+      if (command != null && command.trim().isNotEmpty) {
+        if (target.protocol == ConnectionProtocol.telnet) {
+          _startup = StartupTyping(commandLine, () => this.run(command))..outputArrived();
+        } else {
+          this.run(command);
+        }
+      }
 
       await link.done;
       if (run != _run) return;
@@ -681,6 +690,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void _outputArrived() {
+    _startup?.outputArrived();
     final prompt = commandLine.awaitsPassword;
     final question = commandLine.asksYesOrNo;
     final login = commandLine.awaitsUsername;
@@ -858,6 +868,8 @@ class TerminalSession extends ChangeNotifier {
       subscription.cancel();
     }
     _subscriptions.clear();
+    _startup?.cancel();
+    _startup = null;
     _link?.close();
     _link = null;
     _mosh?.close();

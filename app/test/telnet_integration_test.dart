@@ -70,6 +70,19 @@ void main() {
       await until(() => screen(session).contains('now:20 90'), 'the new size', session);
     });
 
+    test('the startup snippet is typed once the shell is there', () async {
+      final session = await open(
+        ConnectionTarget(
+          host: telnetHost!,
+          port: telnetPort,
+          username: '',
+          protocol: ConnectionProtocol.telnet,
+          startupCommand: r'echo "started-$((40 + 2))"',
+        ),
+      );
+      await until(() => screen(session).contains('started-42\n'), 'the startup snippet', session);
+    });
+
     test('Telnet through an SSH jump host', () async {
       final jump = ConnectionTarget(host: sshHost!, port: sshPort, username: sshUser, password: sshPassword);
       final session = await open(

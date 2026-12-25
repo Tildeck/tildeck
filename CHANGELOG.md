@@ -192,6 +192,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A line for typing commands under the terminal, for slow connections (Settings, Terminal, off until you turn it on): what you type stays on the device, with suggestions, until you press Enter. It steps aside for programs and for the server's questions, so it never holds a password that the server asked for.
 - Suggestions for options and subcommands say in a few words what each one does, for about 70 common commands and at every level, such as `docker compose up`.
 - Suggestions of values from the server: git branches with their latest commit, systemd units and Docker or Podman containers with their state. They are read over the same SSH connection, and only after the server showed what you typed.
+- A Telnet host can have a startup snippet too. It is typed once, at the first shell prompt after the server's sign-in questions, and never into those questions.
+- More character sets for older servers: KOI8-R and KOI8-U, CP866 and CP852, and the ISO-8859 and Windows sets for Central European, Greek, Turkish, Baltic, and Arabic text.
 
 ### Changed
 

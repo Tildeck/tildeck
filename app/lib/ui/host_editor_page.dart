@@ -755,7 +755,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       icon: Icons.terminal_rounded,
       title: _ssh ? t.partSession : t.formSectionTerminal,
       summary: [
-        if (_ssh) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
+        if (_ssh || _telnet) ?snippetName(ChoiceField.idOf(_startupSnippetId ?? group.startupSnippetId?.value)),
         if (_ssh && _agentForwarding) t.agentForwarding,
         if (_ssh && _allowOldAlgorithms) t.allowOldAlgorithms,
         if (!_serial) _terminalType ?? usualTerminalType(vault),
@@ -776,7 +776,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           onSize: (v) => change(() => _terminalFontSize = v),
         ),
         const SizedBox(height: 14),
-        if (_ssh) ...[
+        if (_ssh || _telnet) ...[
           ChoiceField(
             fieldKey: const ValueKey('startupSnippet'),
             label: t.startupSnippetLabel,
@@ -788,10 +788,12 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
               null => null,
               final from => t.choiceFromGroup(snippetName(from.value) ?? t.deletedEntry, from.group),
             },
-            help: t.startupSnippetHelp,
+            help: _telnet ? t.startupSnippetTelnetHelp : t.startupSnippetHelp,
             onChanged: (v) => change(() => _startupSnippetId = v),
           ),
           const SizedBox(height: 14),
+        ],
+        if (_ssh) ...[
           TextFormField(
             key: const ValueKey('hostEnv'),
             controller: _env,
@@ -862,10 +864,22 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   static String _charsetName(AppLocalizations t, TerminalCharset charset) {
     final language = switch (charset) {
       TerminalCharset.utf8 => null,
-      TerminalCharset.latin1 || TerminalCharset.windows1252 || TerminalCharset.cp850 => t.charsetWestern,
+      TerminalCharset.latin1 ||
+      TerminalCharset.windows1252 ||
+      TerminalCharset.iso8859x15 ||
+      TerminalCharset.cp850 => t.charsetWestern,
       TerminalCharset.cp437 => 'DOS',
       TerminalCharset.windows1255 || TerminalCharset.iso8859x8 => t.charsetHebrew,
-      TerminalCharset.windows1251 => t.charsetCyrillic,
+      TerminalCharset.windows1251 ||
+      TerminalCharset.koi8r ||
+      TerminalCharset.koi8u ||
+      TerminalCharset.iso8859x5 ||
+      TerminalCharset.cp866 => t.charsetCyrillic,
+      TerminalCharset.windows1250 || TerminalCharset.iso8859x2 || TerminalCharset.cp852 => t.charsetCentralEuropean,
+      TerminalCharset.windows1253 || TerminalCharset.iso8859x7 => t.charsetGreek,
+      TerminalCharset.windows1254 || TerminalCharset.iso8859x9 => t.charsetTurkish,
+      TerminalCharset.windows1257 || TerminalCharset.iso8859x13 => t.charsetBaltic,
+      TerminalCharset.windows1256 || TerminalCharset.iso8859x6 => t.charsetArabic,
     };
     return language == null ? charset.label : t.charsetFor(charset.label, language);
   }
