@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/terminal/key_bar_layout.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
+import 'package:tildeck/ui/password_picker.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'fake_shell.dart';
@@ -204,21 +205,58 @@ void main() {
     }
   });
 
-  testWidgets('text that the app types comes after the text in the line', (tester) async {
+  testWidgets('text that the app types joins the text in the line, and a password follows it in the shell', (
+    tester,
+  ) async {
     final shell = await open(tester);
     await tester.enterText(field, 'cat ');
     shell.session.pasteHere('/tmp/a.png');
     await settle(tester);
-    expect(shell.sent, 'cat /tmp/a.png');
-    expect(field, findsNothing);
-    await press(tester, LogicalKeyboardKey.enter);
+    expect((held(tester), shell.sent), ('cat /tmp/a.png', ''));
+    shell.session.complete('uptime');
     await settle(tester);
-    shell.forget();
+    expect((held(tester), shell.sent), ('uptime', ''), reason: 'a command from the history takes its place');
 
     final secret = testSecret();
     await tester.enterText(field, 'mysql -p');
     shell.session.typePassword(secret);
     expect(shell.sent == 'mysql -p$secret', isTrue);
+  });
+
+  testWidgets('several lines stay in the line until they are sent', (tester) async {
+    final shell = FakeShell(password: testSecret());
+    await showPanel(tester, shell, options: _on);
+    await settle(tester);
+    await tester.pump();
+    shell.forget();
+    const lines = 'cd /srv\nrm -r x';
+    await tester.enterText(field, lines);
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+    shell.session.typePassword(testSecret());
+    await settle(tester);
+    expect((held(tester), shell.sent.isEmpty), (lines, true));
+
+    choosePassword(tester.element(field), shell.session, const []);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('holds several commands'), findsOneWidget);
+
+    shell.session
+      ..pasteHere(' /tmp/a')
+      ..paste(' b');
+    await settle(tester);
+    expect((held(tester), shell.sent.isEmpty), ('$lines /tmp/a b', true));
+  });
+
+  testWidgets('what joins the line while several lines are asked about is not sent with them', (tester) async {
+    final shell = await open(tester);
+    await tester.enterText(field, 'ls\nid');
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    shell.session.pasteHere(' /tmp/a');
+    await tester.tap(find.byType(FilledButton).last);
+    await tester.pumpAndSettle();
+    expect((held(tester), shell.sent), ('ls\nid /tmp/a', ''));
   });
 
   testWidgets('the Ctrl keys of the phone act on the line as those of a keyboard', (tester) async {

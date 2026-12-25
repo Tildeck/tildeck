@@ -159,7 +159,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       run: (command) => _actionOf(command)?.call(),
       press: _press,
       arrows: () => _arrows,
-      takeLine: _input.take,
+      draft: _input,
     );
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
@@ -347,7 +347,6 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final text = data?.text;
     if (text == null || text.isEmpty || !mounted || session.state != SessionState.connected) return;
     _pasted();
-    if (_input.hasFocus) return _input.insert(text.replaceAll('\r\n', '\n'));
     final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
     session.paste(text);
@@ -533,7 +532,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final text = _input.text.text;
     final asks = widget.options.confirmMultilinePaste && linesOf(text).length > 1;
     if (asks && !await confirmLines(context, text)) return;
-    if (!mounted) return;
+    if (!mounted || _input.text.text != text) return;
     _input.send();
     _toEnd();
   }
@@ -682,18 +681,16 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
 
   Future<void> _accept(Suggestion suggestion) async {
     final snippet = suggestion.snippet;
-    if (snippet == null) return _complete(suggestion.command);
+    if (snippet == null) return session.complete(suggestion.command);
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
     final command = withoutEnterAtEnd(filled);
-    if (_input.isReady || linesOf(command).length < 2) return _complete(command);
+    if (_input.isReady || linesOf(command).length < 2) return session.complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();
     session.paste(command);
   }
-
-  void _complete(String command) => _input.isReady ? _input.replace(command) : session.complete(command);
 
   TerminalLink? _linkAt(CellOffset cell) => linkAt(session.terminal, cell);
 
