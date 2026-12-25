@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -26,6 +27,7 @@ class HostCard extends StatefulWidget {
     this.shape = HostCardShape.card,
     this.selected = false,
     this.open = false,
+    this.connected,
     this.activeTags = const {},
     required this.files,
     required this.logs,
@@ -43,6 +45,7 @@ class HostCard extends StatefulWidget {
   final HostCardShape shape;
   final bool selected;
   final bool open;
+  final ValueListenable<Set<String>>? connected;
   final Set<String> activeTags;
   final bool files;
   final bool logs;
@@ -129,6 +132,7 @@ class _HostCardState extends State<HostCard> {
                   _avatar(shape.mark),
                   const SizedBox(width: 12),
                   Expanded(child: _about(context)),
+                  _connectedDot(context),
                   _menuButton(context),
                 ],
               ),
@@ -151,6 +155,7 @@ class _HostCardState extends State<HostCard> {
               _avatar(36),
               const SizedBox(width: 14),
               Expanded(child: _about(context)),
+              _connectedDot(context),
               _menuButton(context),
             ],
           ),
@@ -177,6 +182,26 @@ class _HostCardState extends State<HostCard> {
       height: size,
       decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(size * 0.27)),
       child: Icon(Icons.check_rounded, color: c.brandContrast, size: size * 0.6),
+    );
+  }
+
+  Widget _connectedDot(BuildContext context) {
+    final connected = widget.connected;
+    if (connected == null || !context.shape.marksConnected) return const SizedBox.shrink();
+    return ValueListenableBuilder(
+      valueListenable: connected,
+      builder: (context, hosts, _) => !hosts.contains(_host.id)
+          ? const SizedBox.shrink()
+          : Tooltip(
+              message: AppLocalizations.of(context).statusConnected,
+              child: Container(
+                key: ValueKey('connected-${_host.id}'),
+                width: 8,
+                height: 8,
+                margin: const EdgeInsetsDirectional.only(start: 8),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.success),
+              ),
+            ),
     );
   }
 

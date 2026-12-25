@@ -6,6 +6,7 @@ import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:dartssh2/dartssh2.dart' show SSHClient, SSHUserInfoPrompt, SftpClient;
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -157,6 +158,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   final _strip = <StripTab>[];
   final _tabCount = ValueNotifier(0);
+  final _connectedHosts = ValueNotifier(const <String>{});
   SessionTab? _current;
   final _lastUsed = <SessionTab>[];
   DeskSection _section = DeskSection.hosts;
@@ -339,6 +341,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _lifecycle.dispose();
     _hostSearch.dispose();
     _tabCount.dispose();
+    _connectedHosts.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
   }
@@ -717,6 +720,7 @@ class _SessionsPageState extends State<SessionsPage> {
     scheduleMicrotask(() {
       _reporting = false;
       if (!mounted) return;
+      _noteConnectedHosts();
       final open = _openTabs;
       _background
           .update(
@@ -736,6 +740,14 @@ class _SessionsPageState extends State<SessionsPage> {
         _background.askForNotifications().ignore();
       }
     });
+  }
+
+  void _noteConnectedHosts() {
+    final connected = {
+      for (final tab in _terminals)
+        if (tab.state == SessionState.connected) ?tab.session.target.hostId,
+    };
+    if (!setEquals(connected, _connectedHosts.value)) _connectedHosts.value = connected;
   }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
@@ -2640,6 +2652,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
       onOpenSideBySide: _openSideBySide,
       onQuickFiles: _openTargetFiles,
+      connected: _connectedHosts,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

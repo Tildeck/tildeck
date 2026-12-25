@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -52,6 +53,7 @@ class HostsPage extends StatefulWidget {
     this.onConnectAll,
     this.onOpenSideBySide,
     this.onQuickFiles,
+    this.connected,
   });
 
   final Vault vault;
@@ -76,6 +78,7 @@ class HostsPage extends StatefulWidget {
   final ValueChanged<List<HostEntry>>? onConnectAll;
   final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
   final ValueChanged<ConnectionTarget>? onQuickFiles;
+  final ValueListenable<Set<String>>? connected;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -958,6 +961,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       shape: shape,
       selected: selected.contains(host.id),
       open: idInPanel == host.id || markedId == host.id,
+      connected: widget.connected,
       activeTags: _filterTags,
       files: widget.onFiles != null,
       logs: widget.onLogs != null,
