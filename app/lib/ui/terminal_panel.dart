@@ -31,6 +31,7 @@ import 'sign_in_form.dart' show canSignInAgain;
 import 'snippet_run.dart' show snippetCommandToRun;
 import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
+import 'terminal_for_readers.dart';
 import 'terminal_key_bar.dart';
 import 'terminal_suggestions.dart';
 import 'touch_selection.dart';
@@ -788,42 +789,47 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         _followPointer();
       },
       child: ClipRect(
-        child: TerminalView(
-          key: _view,
-          session.terminal,
-          controller: session.controller,
-          scrollController: _scroll,
-          focusNode: _terminalFocus,
-          theme: widget.theme,
-          textStyle: TerminalStyle(
-            fontFamily: options.fontFamily,
-            fontFamilyFallback: [...options.fontFallback, ...const TerminalStyle().fontFamilyFallback],
-            fontSize: _fontSize,
-            height: options.lineHeight,
-          ),
-          cursorType: options.cursor,
-          mouseCursor: _linkUnderPointer == null ? SystemMouseCursors.text : SystemMouseCursors.click,
-          padding: const EdgeInsets.all(_padding),
-          autofocus: true,
-          shortcuts: const {},
-          onKeyEvent: _keyPressed,
-          onTapUp: (_, _) {
-            if (_touchedAt != null) setState(() => _touchedAt = null);
-          },
-          onSecondaryTapDown: _rightClicked,
-          isLink: (cell) => _linkAt(cell) != null,
-          onLinkOpen: _openLinkAt,
-          onZoomWheel: (direction) => _resize(_fontSize + direction),
-          touch: TerminalTouchGestures(
-            dragSendsArrows: options.gestureArrows,
-            doubleTapSendsTab: options.gestureDoubleTapTab,
-            twoFingersSendPages: options.gestureTwoFingers,
-            arrowSpeed: options.arrowSpeed.factor,
-            onThreeFingerTap: options.gestureThreeFingers ? _paste : null,
-            onKey: _gestureKey,
-            onZoomStart: () => _pinchedFrom = _fontSize,
-            onZoom: (scale) => _resize((_pinchedFrom * scale * 2).round() / 2),
-            onSelected: (at) => setState(() => _touchedAt = at),
+        child: TerminalForReaders(
+          view: _view,
+          terminal: session.terminal,
+          scroll: _scroll,
+          child: TerminalView(
+            key: _view,
+            session.terminal,
+            controller: session.controller,
+            scrollController: _scroll,
+            focusNode: _terminalFocus,
+            theme: widget.theme,
+            textStyle: TerminalStyle(
+              fontFamily: options.fontFamily,
+              fontFamilyFallback: [...options.fontFallback, ...const TerminalStyle().fontFamilyFallback],
+              fontSize: _fontSize,
+              height: options.lineHeight,
+            ),
+            cursorType: options.cursor,
+            mouseCursor: _linkUnderPointer == null ? SystemMouseCursors.text : SystemMouseCursors.click,
+            padding: const EdgeInsets.all(_padding),
+            autofocus: true,
+            shortcuts: const {},
+            onKeyEvent: _keyPressed,
+            onTapUp: (_, _) {
+              if (_touchedAt != null) setState(() => _touchedAt = null);
+            },
+            onSecondaryTapDown: _rightClicked,
+            isLink: (cell) => _linkAt(cell) != null,
+            onLinkOpen: _openLinkAt,
+            onZoomWheel: (direction) => _resize(_fontSize + direction),
+            touch: TerminalTouchGestures(
+              dragSendsArrows: options.gestureArrows,
+              doubleTapSendsTab: options.gestureDoubleTapTab,
+              twoFingersSendPages: options.gestureTwoFingers,
+              arrowSpeed: options.arrowSpeed.factor,
+              onThreeFingerTap: options.gestureThreeFingers ? _paste : null,
+              onKey: _gestureKey,
+              onZoomStart: () => _pinchedFrom = _fontSize,
+              onZoom: (scale) => _resize((_pinchedFrom * scale * 2).round() / 2),
+              onSelected: (at) => setState(() => _touchedAt = at),
+            ),
           ),
         ),
       ),

@@ -1407,6 +1407,7 @@
     }
   },
   "terminalSettingsTitle": "Terminal appearance",
+  "terminalForReaders": "Terminal",
   "appearanceShort": "Look",
   "fontSizeLabel": "Font size",
   "fontSizeHelp": "The size sessions open with. In a terminal, Ctrl and + or -, Ctrl and the wheel, or a pinch changes only that session, and Ctrl and 0 brings this size back.",

@@ -194,6 +194,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Suggestions of values from the server: git branches with their latest commit, systemd units and Docker or Podman containers with their state. They are read over the same SSH connection, and only after the server showed what you typed.
 - A Telnet host can have a startup snippet too. It is typed once, at the first shell prompt after the server's sign-in questions, and never into those questions.
 - More character sets for older servers: KOI8-R and KOI8-U, CP866 and CP852, and the ISO-8859 and Windows sets for Central European, Greek, Turkish, Baltic, and Arabic text.
+- A screen reader reads the lines that a terminal shows.
 
 ### Changed
 
@@ -365,6 +366,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - With line wrapping turned off by a program (`tput rmam`), long lines are cut at the edge of the terminal instead of going on in the next row.
 - The prompt stays under the text when the terminal gets wider, such as when a phone is turned or a panel closes.
 - Bright white text in the terminal has the bright white of the colour scheme, not its white.
+- The highlighted words in Settings go back to the saved ones after Cancel; the fields kept what was typed.
 
 ### Security
 

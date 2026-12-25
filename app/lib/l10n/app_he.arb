@@ -583,6 +583,7 @@
   "envHelp": "אחד בכל שורה, בצורה NAME=value. השרת מקבל רק שמות שהגדרת AcceptEnv שלו מתירה.",
   "envInvalid": "צריך לכתוב משתנה אחד בכל שורה, בצורה NAME=value.",
   "terminalSettingsTitle": "מראה הטרמינל",
+  "terminalForReaders": "טרמינל",
   "appearanceShort": "מראה",
   "fontSizeLabel": "גודל הגופן",
   "fontSizeHelp": "הגודל שבו חיבורים נפתחים. בתוך טרמינל, Ctrl עם + או -, Ctrl עם הגלגלת או צביטה משנים רק את החיבור הזה, ו-Ctrl ו-0 מחזיר לגודל הזה.",
