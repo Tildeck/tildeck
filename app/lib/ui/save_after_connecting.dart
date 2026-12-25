@@ -28,7 +28,7 @@ class UnsavedHost {
         host.copyWith(username: '', password: () => null, keyId: () => null, identityId: () => identity.id),
       );
     }
-    final withKey = login.privateKey != null;
+    final withKey = login.usesKey;
     return UnsavedHost(
       host.copyWith(
         username: login.username,

@@ -21,6 +21,7 @@ enum LogStep {
   trySavedPassword,
   tryKey,
   tryQuestions,
+  confirmKey,
   refused,
   partlyAccepted,
   signedIn,
@@ -46,7 +47,9 @@ class ConnectionLog extends ChangeNotifier {
 
   List<LogEntry> get entries => List.unmodifiable(_entries);
 
-  bool get interactive => has(LogStep.hostKeyAsked) || has(LogStep.tryQuestions);
+  bool get interactive => has(LogStep.hostKeyAsked) || has(LogStep.tryQuestions) || signedByExternalKey;
+
+  bool get signedByExternalKey => has(LogStep.confirmKey);
 
   bool has(LogStep step) => _entries.any((e) => e.step == step);
 

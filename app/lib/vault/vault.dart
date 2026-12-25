@@ -735,6 +735,11 @@ class Vault extends ChangeNotifier {
 
   bool isDeleted(String id) => _records[id]?.deleted ?? false;
 
+  bool isDeletedForSure(String id) => switch (_records[id]) {
+    final record? => record.deleted && _proven(record),
+    null => false,
+  };
+
   List<WorkspaceEntry> get workspaces =>
       _of<WorkspaceEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 

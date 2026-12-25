@@ -8,16 +8,20 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
+import '../one_at_a_time.dart';
 import 'certificates.dart';
 import 'charsets.dart';
 import 'connection_log.dart';
+import 'forwarded_agent.dart';
 import 'host_key_order.dart';
 import 'keys.dart' show KeyInfo;
 import 'known_hosts.dart';
 import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
+import 'security_key_pair.dart';
 import 'serial_settings.dart';
+import 'signer.dart';
 import 'silence_watch.dart';
 import 'watched_socket.dart';
 
@@ -64,6 +68,7 @@ class ConnectionTarget {
     this.privateKey,
     this.passphrase,
     this.certificate,
+    this.signers = const [],
     this.startupCommand,
     this.environment = const {},
     this.hostId,
@@ -98,6 +103,8 @@ class ConnectionTarget {
 
   /// An OpenSSH certificate for [privateKey]: signs in with it first.
   final String? certificate;
+
+  final List<ExternalSigner> signers;
 
   /// Sent to the shell once it opens: a startup snippet.
   final String? startupCommand;
@@ -181,10 +188,19 @@ class ConnectionTarget {
       privateKey == other.privateKey &&
       passphrase == other.passphrase &&
       certificate == other.certificate &&
+      sameSigners(signers, other.signers) &&
       switch ((jump, other.jump)) {
         (final mine?, final theirs?) => mine.signsInLike(theirs),
         (final mine, final theirs) => mine == theirs,
       };
+
+  bool get usesKey => _login.usesKey;
+
+  bool get _keyIsOnSecurityKey => privateKey != null && isOnSecurityKey(privateKey!);
+
+  bool get usesSecurityKey => _keyIsOnSecurityKey || (jump?.usesSecurityKey ?? false);
+
+  bool get needsConfirmation => password == null && (privateKey == null ? signers.isNotEmpty : _keyIsOnSecurityKey);
 
   ConnectionTarget? hop(String? via) => via == null || via == label ? this : jump?.hop(via);
 
@@ -202,6 +218,7 @@ class ConnectionTarget {
     privateKey: privateKey,
     passphrase: passphrase,
     certificate: certificate,
+    signers: signers,
     onSignedIn: onSignedIn,
   );
 
@@ -218,6 +235,7 @@ class ConnectionTarget {
     privateKey: login.privateKey,
     passphrase: login.passphrase,
     certificate: login.certificate,
+    signers: login.signers,
     startupCommand: startupCommand,
     environment: environment,
     hostId: hostId,
@@ -245,6 +263,7 @@ class LoginDetails {
     this.privateKey,
     this.passphrase,
     this.certificate,
+    this.signers = const [],
     this.onSignedIn,
   });
 
@@ -253,7 +272,10 @@ class LoginDetails {
   final String? privateKey;
   final String? passphrase;
   final String? certificate;
+  final List<ExternalSigner> signers;
   final void Function()? onSignedIn;
+
+  bool get usesKey => privateKey != null || signers.isNotEmpty;
 }
 
 /// Why a connection failed. Each one maps to a localized message.
@@ -265,6 +287,9 @@ enum ConnectProblem {
   keyInvalid,
   keyPassphraseRequired,
   keyPassphraseWrong,
+  keyNotConfirmed,
+  keyUnavailable,
+  keyGone,
   disconnected,
   noCommonAlgorithm,
 
@@ -302,9 +327,13 @@ class ConnectException implements Exception {
 }
 
 final _signedInInteractively = Expando<bool>();
+final _signedByExternalKey = Expando<bool>();
 
 ConnectException lostConnection(SSHClient client) =>
     ConnectException(ConnectProblem.disconnected, null, null, _signedInInteractively[client] != true);
+
+ConnectException droppedConnection(SSHClient? client) =>
+    ConnectException(ConnectProblem.disconnected, null, null, client == null || _signedByExternalKey[client] != true);
 
 /// Asks the user whether to trust a host key. Called only for an unknown or
 /// a changed key; a trusted key connects without asking.
@@ -342,6 +371,10 @@ class SshConnector {
   /// the screen that opens connections. Without it, only the saved password
   /// answers them.
   LoginPrompt? askLogin;
+
+  UseSecurityKey? useSecurityKey;
+
+  final _signing = OneAtATime();
 
   /// The answers to a keyboard-interactive request: the saved [password]
   /// for the first prompt that asks for a password (once per connection,
@@ -383,6 +416,7 @@ class SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,
@@ -390,21 +424,24 @@ class SshConnector {
   }) async {
     final steps = log ?? ConnectionLog();
     final ask = askUser ? askLogin ?? this.askLogin : null;
+    final sign = askUser ? askToSign : null;
     final client = await _throughJump(
       target,
       (jump) => connect(
         jump,
         promptHostKey: promptHostKey,
         askLogin: ask,
+        askToSign: sign,
         onClient: onClient,
         onBanner: onBanner,
         log: steps,
         askUser: askUser,
       ),
-      (via) => _connect(target, promptHostKey, ask, via, onClient, onBanner, steps),
+      (via) => _connect(target, promptHostKey, ask, sign, via, onClient, onBanner, steps),
       (c) => c.done,
     );
     _signedInInteractively[client] = steps.interactive;
+    _signedByExternalKey[client] = steps.signedByExternalKey;
     return client;
   }
 
@@ -414,16 +451,23 @@ class SshConnector {
     void Function(SSHClient client)? onClient,
   }) async {
     final log = ConnectionLog();
+    var signerAccepted = false;
+    Future<Uint8List?> stopOnceAccepted(Future<Uint8List> Function() sign) async {
+      signerAccepted = true;
+      return null;
+    }
+
     try {
       final client = await _throughJump(
         target,
         (jump) => connect(jump, promptHostKey: promptHostKey, onClient: onClient, log: log),
-        (via) => _connect(target, promptHostKey, null, via, onClient, null, log),
+        (via) => _connect(target, promptHostKey, null, stopOnceAccepted, via, onClient, null, log),
         (c) => c.done,
       );
       client.close();
       return true;
     } on ConnectException catch (e) {
+      if (signerAccepted) return true;
       if (e.problem != ConnectProblem.authFailed || e.via != null) rethrow;
       return log.entries.any((entry) => entry.step == LogStep.partlyAccepted && entry.server == target.label);
     }
@@ -433,6 +477,7 @@ class SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,
@@ -444,6 +489,7 @@ class SshConnector {
         jump,
         promptHostKey: promptHostKey,
         askLogin: askLogin,
+        askToSign: askToSign,
         onClient: onClient,
         onBanner: onBanner,
         log: steps,
@@ -481,17 +527,39 @@ class SshConnector {
     ConnectionTarget target,
     HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign,
     SSHClient? via,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog log,
   ) {
     return _logged(target, log, () async {
-      final identities = await _identities(target);
+      final key = await _keyOf(target);
+      final signers = askToSign == null
+          ? const <ExternalSigner>[]
+          : [
+              if ((key, useSecurityKey) case (final SecurityKeyPair key, final use?))
+                SecurityKeySigner(key, use, certificate: target.certificate),
+              ...target.signers,
+            ];
+      if (target.needsConfirmation && signers.isEmpty) throw const ConnectException(ConnectProblem.keyNotConfirmed);
       final agentKeys = await _agentIdentities(target.agentKeys);
       final known = await knownHosts.lookup(target.host, target.port);
       final socket = await _socketFor(target, via, log);
-      return _handshake(target, promptHostKey, askLogin, identities, agentKeys, known, socket, onClient, onBanner, log);
+      return _handshake(
+        target,
+        promptHostKey,
+        askLogin,
+        key == null || key is SecurityKeyPair ? const [] : _identities(target, key),
+        signers,
+        askToSign,
+        agentKeys,
+        known,
+        socket,
+        onClient,
+        onBanner,
+        log,
+      );
     });
   }
 
@@ -500,7 +568,7 @@ class SshConnector {
       return await open();
     } on ConnectException catch (e) {
       log.fail(target.label, e.problem, e.detail);
-      throw ConnectException(e.problem, e.detail, e.via, e.repeatable && !log.interactive);
+      throw ConnectException(e.problem, e.detail, e.via, e.repeatable && !log.interactive && !target.needsConfirmation);
     }
   }
 
@@ -565,8 +633,10 @@ class SshConnector {
     ConnectionTarget target,
     HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
-    List<_Identity> identities,
-    List<SSHKeyPair>? agentKeys,
+    List<LabelledIdentity> fromPrivateKey,
+    List<ExternalSigner> signers,
+    SignPrompt? askToSign,
+    List<OpenSSHKeyPair>? agentKeys,
     KnownHost? known,
     WatchedSocket socket,
     void Function(SSHClient client)? onClient,
@@ -574,6 +644,11 @@ class SshConnector {
     ConnectionLog log,
   ) async {
     final server = target.label;
+    late final Future<Uint8List> Function(ExternalSigner signer, Uint8List data) signed;
+    final identities = [
+      ...fromPrivateKey,
+      for (final signer in signers) ...signerIdentities(signer, (signer, data) => signed(signer, data)),
+    ];
     final watch = HandshakeWatch(log, server, [for (final identity in identities) identity.label]);
     if (target.allowOldAlgorithms) log.add(server, LogStep.oldAlgorithmsAllowed);
     var hostKeyRejected = false;
@@ -581,6 +656,7 @@ class SshConnector {
     var passwordUsed = false;
     var timedOut = false;
     var settled = false;
+    ConnectProblem? signerProblem;
     Timer? serverWait;
     late final SSHClient client;
     void waitForServer() {
@@ -600,6 +676,27 @@ class SshConnector {
         waitForServer();
       }
     }
+
+    Future<Uint8List> inTurn(
+      Uint8List data,
+      Future<Uint8List> Function(SignRequest request) sign, {
+      bool forwarded = false,
+    }) => _signing.run(() async {
+      if (client.isClosed) throw const SignerException(ConnectProblem.disconnected);
+      final closed = client.done.catchError((_) {});
+      return sign(SignRequest(server: server, data: data, closed: closed, forwarded: forwarded));
+    });
+
+    signed = (signer, data) async {
+      log.add(server, LogStep.confirmKey);
+      try {
+        final signature = await waitForUser(() => askToSign!(() => inTurn(data, signer.sign)));
+        return signature ?? (throw const SignerException(ConnectProblem.keyNotConfirmed));
+      } on SignerException catch (e) {
+        if (!client.isClosed) signerProblem = e.problem;
+        rethrow;
+      }
+    };
 
     final algorithms = target.allowOldAlgorithms ? withOldAlgorithms : modernAlgorithms;
     client = SSHClient(
@@ -648,7 +745,12 @@ class SshConnector {
       // Like ssh(1): a refused environment variable, agent forwarding, or pty
       // is skipped, and only a refused shell or command fails the session.
       pipelineChannelRequests: true,
-      agentHandler: agentKeys == null ? null : SSHKeyPairAgent(agentKeys),
+      agentHandler: agentKeys == null
+          ? null
+          : ForwardedAgent(
+              agentKeys,
+              (key, data) => inTurn(data, (request) => useSecurityKey!(key, request), forwarded: true),
+            ),
       onVerifyHostKey: (type, fingerprintBytes) async {
         final presented = KnownHost(type: type, fingerprint: utf8.decode(fingerprintBytes));
         log.add(server, LogStep.hostKey, '${presented.type} ${presented.fingerprint}');
@@ -685,6 +787,7 @@ class SshConnector {
     } catch (e) {
       client.close();
       final repeatable = !watch.triedToSignIn;
+      if (signerProblem case final problem?) throw ConnectException(problem, null, null, false);
       if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
       if (e is SSHAuthAbortError && (!hostKeyAccepted || !watch.triedToSignIn)) {
@@ -704,25 +807,27 @@ class SshConnector {
     }
   }
 
-  static Future<List<SSHKeyPair>?> _agentIdentities(List<({String privateKey, String? passphrase})>? keys) async {
+  Future<List<OpenSSHKeyPair>?> _agentIdentities(List<({String privateKey, String? passphrase})>? keys) async {
     if (keys == null) return null;
     final opened = await Future.wait([
       for (final key in keys)
-        _open(key.privateKey, key.passphrase).then<SSHKeyPair?>((pair) => pair).catchError((_) => null),
+        _open(key.privateKey, key.passphrase).then<OpenSSHKeyPair?>((pair) => pair).catchError((_) => null),
     ]);
-    return opened.nonNulls.toList();
+    return [
+      for (final pair in opened.nonNulls)
+        if (pair is! SecurityKeyPair || useSecurityKey != null) pair,
+    ];
   }
 
   static Future<OpenSSHKeyPair> _open(String key, String? passphrase) => (passphrase?.isEmpty ?? true)
       ? Future.sync(() => openPrivateKey(key))
       : openPrivateKeyInBackground(key, passphrase: passphrase);
 
-  static Future<List<_Identity>> _identities(ConnectionTarget target) async {
+  static Future<OpenSSHKeyPair?> _keyOf(ConnectionTarget target) async {
     final key = target.privateKey?.trim();
-    if (key == null || key.isEmpty) return const [];
-    final OpenSSHKeyPair pair;
+    if (key == null || key.isEmpty) return null;
     try {
-      pair = await _open(key, target.passphrase);
+      return await _open(key, target.passphrase);
     } on PrivateKeyException catch (e) {
       throw ConnectException(switch (e.problem) {
         PrivateKeyProblem.passphraseNeeded => ConnectProblem.keyPassphraseRequired,
@@ -730,6 +835,9 @@ class SshConnector {
         _ => ConnectProblem.keyInvalid,
       });
     }
+  }
+
+  static List<LabelledIdentity> _identities(ConnectionTarget target, OpenSSHKeyPair pair) {
     final info = KeyInfo.of(pair);
     final certificate = target.certificate == null ? null : readCertificate(target.certificate!);
     return [
@@ -751,19 +859,13 @@ class SshConnector {
       final name = ascii.encode('ssh-rsa');
       return SSHRawSignature(
         (BytesBuilder()
-              ..add(_uint32(name.length))
-              ..add(name)
-              ..add(_uint32(signature.length))
-              ..add(signature))
+              ..add(sshString(name))
+              ..add(sshString(signature)))
             .takeBytes(),
       );
     },
   );
 }
-
-Uint8List _uint32(int value) => Uint8List(4)..buffer.asByteData().setUint32(0, value);
-
-typedef _Identity = ({SSHIdentity identity, String label});
 
 /// CSI (7-bit and the C1 form), OSC ended by BEL or ST, and two-character
 /// escape sequences.

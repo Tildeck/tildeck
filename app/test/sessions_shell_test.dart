@@ -15,6 +15,7 @@ import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/terminal_themes.dart';
@@ -1438,6 +1439,7 @@ class _NoSshConnector extends FakeConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,

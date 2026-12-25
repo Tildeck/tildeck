@@ -96,7 +96,7 @@ void main() {
     expect(result.unusable, [(name: 'locked.ppk', issue: ImportIssue.keyUnreadable)]);
     final key = vault.keys.single;
     expect(key.fingerprint, keyFileFingerprint('ed25519-v3-plain').fingerprint);
-    expect(key.privateKey.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'), isTrue, reason: 'kept in OpenSSH form');
+    expect(key.privateKey!.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'), isTrue, reason: 'kept in OpenSSH form');
     expect(byName(vault)['router']!.keyId, key.id);
   });
 

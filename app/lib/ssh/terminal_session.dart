@@ -36,6 +36,7 @@ import 'reconnection.dart';
 import 'serial.dart';
 import 'shared_connection.dart';
 import 'shell_words.dart';
+import 'signer.dart';
 import 'startup_typing.dart';
 import 'ssh_connector.dart';
 import 'telnet.dart';
@@ -337,7 +338,7 @@ class TerminalSession extends ChangeNotifier {
     allowed: () => autoReconnect && wasConnected,
     again: () {
       _release();
-      unawaited(_connect(_connector!));
+      unawaited(_connect(_connector!, attended: false));
     },
     changed: notifyListeners,
     now: now,
@@ -366,6 +367,7 @@ class TerminalSession extends ChangeNotifier {
   late HostKeyPrompt _promptHostKey;
 
   int _run = 0;
+  bool _attended = true;
 
   final _clients = <SSHClient>[];
 
@@ -427,8 +429,9 @@ class TerminalSession extends ChangeNotifier {
     if (run == _run) await _connect(connector);
   }
 
-  Future<void> _connect(SshConnector connector) async {
+  Future<void> _connect(SshConnector connector, {bool attended = true}) async {
     final run = ++_run;
+    _attended = attended;
     connector.knownHosts.hold(this, target.addresses);
     reconnection.stop();
     problem = null;
@@ -520,7 +523,7 @@ class TerminalSession extends ChangeNotifier {
       final dropped = shell != null
           ? client!.isClosed && shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
-      _close(dropped ? ConnectProblem.disconnected : null);
+      _close(dropped ? ConnectProblem.disconnected : null, repeatable: !connectionLog.signedByExternalKey);
     } on ConnectException catch (e) {
       if (run != _run) return;
       problemVia = e.via;
@@ -530,7 +533,7 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       final opening = state == SessionState.connecting;
       if (opening) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
-      final repeatable = !opening || !(connectionLog.interactive || _isAnswer(e));
+      final repeatable = opening ? !(connectionLog.interactive || _isAnswer(e)) : !connectionLog.signedByExternalKey;
       _close(ConnectProblem.disconnected, repeatable: repeatable);
     }
   }
@@ -585,6 +588,8 @@ class TerminalSession extends ChangeNotifier {
         _question(run, null, () => askLogin(target: target, name: name, instruction: instruction, prompts: prompts));
   }
 
+  SignPrompt? _signPromptIn(int run) => _attended ? (sign) => _question(run, null, sign) : null;
+
   void _opened(int run, SSHClient client) => run == _run ? _clients.add(client) : client.close();
 
   void _mark(SessionMark mark) {
@@ -618,6 +623,7 @@ class TerminalSession extends ChangeNotifier {
       target,
       promptHostKey: _hostKeyPromptIn(run),
       askLogin: _loginPromptIn(run, connector),
+      askToSign: _signPromptIn(run),
       onClient: (client) => _opened(run, client),
       onBanner: (banner) => _showBanner(run, banner),
       log: connectionLog,
@@ -727,6 +733,7 @@ class TerminalSession extends ChangeNotifier {
       target,
       promptHostKey: _hostKeyPromptIn(run),
       askLogin: _loginPromptIn(run, connector),
+      askToSign: _signPromptIn(run),
       onClient: (client) => _opened(run, client),
       onBanner: (banner) => _showBanner(run, banner),
       log: connectionLog,

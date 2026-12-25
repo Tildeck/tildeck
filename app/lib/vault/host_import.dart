@@ -141,7 +141,7 @@ class _Import {
     }
     final same = _all(vault.keys).where((k) => k.fingerprint == entry.fingerprint).firstOrNull;
     if (same != null) return same.id;
-    if (unlock != null && !unlock.save) passphrasesNotSaved[entry.privateKey] = unlock.passphrase;
+    if (unlock != null && !unlock.save) passphrasesNotSaved[entry.privateKey!] = unlock.passphrase;
     entries.add(entry);
     result.keys.add(name);
     return entry.id;

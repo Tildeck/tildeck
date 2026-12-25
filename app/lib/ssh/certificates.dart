@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'private_keys.dart' show sshString;
+
 /// What an OpenSSH user certificate (a -cert.pub file) says, as far as the
 /// client shows it. The server checks the rest.
 class CertificateInfo {
@@ -54,22 +56,17 @@ CertificateInfo? readCertificate(String text) {
     final type = utf8.decode(r.string(), allowMalformed: true);
     if (!type.endsWith('-cert-v01@openssh.com')) return null;
     final keyType = type.substring(0, type.length - '-cert-v01@openssh.com'.length);
-    r.string(); // nonce
-    // The certified key's fields, between the nonce and the serial.
+    final fieldsOfKey = switch (keyType) {
+      'ssh-ed25519' => 1,
+      'ssh-rsa' || 'ecdsa-sha2-nistp256' || 'ecdsa-sha2-nistp384' || 'ecdsa-sha2-nistp521' || 'sk-ssh-ed25519' => 2,
+      'sk-ecdsa-sha2-nistp256' => 3,
+      _ => null,
+    };
+    if (fieldsOfKey == null) return null;
+    r.string();
     final keyStart = r.offset;
-    switch (keyType) {
-      case 'ssh-ed25519':
-        r.string();
-      case 'ssh-rsa':
-        r
-          ..string() // e
-          ..string(); // n
-      case 'ecdsa-sha2-nistp256' || 'ecdsa-sha2-nistp384' || 'ecdsa-sha2-nistp521':
-        r
-          ..string() // curve
-          ..string(); // point
-      default:
-        return null;
+    for (var i = 0; i < fieldsOfKey; i++) {
+      r.string();
     }
     final keyFields = Uint8List.sublistView(blob, keyStart, r.offset);
     r.uint64(); // serial
@@ -82,11 +79,10 @@ CertificateInfo? readCertificate(String text) {
     }
     final after = r.uint64();
     final before = r.uint64();
-    final name = utf8.encode(keyType);
+    final name = utf8.encode(keyType.startsWith('sk-') ? '$keyType@openssh.com' : keyType);
     final keyBlob =
         (BytesBuilder()
-              ..add(_uint32(name.length))
-              ..add(name)
+              ..add(sshString(name))
               ..add(keyFields))
             .takeBytes();
     return CertificateInfo(
@@ -115,8 +111,6 @@ SSHIdentity certificateIdentity(CertificateInfo certificate, SSHKeyPair pair) =>
   publicKey: SSHRawHostKey(certificate.blob),
   signer: pair.sign,
 );
-
-Uint8List _uint32(int v) => Uint8List(4)..buffer.asByteData().setUint32(0, v);
 
 class _Reader {
   _Reader(this.bytes);

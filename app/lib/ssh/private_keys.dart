@@ -7,8 +7,9 @@ import 'package:pinenacl/ed25519.dart' as nacl;
 import 'package:pointycastle/export.dart' as pc;
 
 import 'ppk.dart';
+import 'security_key_pair.dart';
 
-enum PrivateKeyProblem { notAKey, publicKey, passphraseNeeded, wrongPassphrase, unsupported, onSecurityKey }
+enum PrivateKeyProblem { notAKey, publicKey, passphraseNeeded, wrongPassphrase, unsupported }
 
 class PrivateKeyException implements Exception {
   const PrivateKeyException(this.problem);
@@ -83,15 +84,21 @@ SSHPem _privatePem(String text) {
   return SSHPem(block[1]!, headers, base64.decode(body.toString()));
 }
 
-final _securityKeyType = RegExp(r'sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com');
+bool isOnSecurityKey(String text) {
+  try {
+    return _onSecurityKey(OpenSSHKeyPairs.decode(_privatePem(text).content));
+  } catch (_) {
+    return false;
+  }
+}
+
+bool _onSecurityKey(OpenSSHKeyPairs pairs) => SecurityKeyKind.ofPublicKey(pairs.publicKeys.first) != null;
 
 OpenSSHKeyPair _openSsh(SSHPem pem, String? passphrase) {
-  if (_securityKeyType.hasMatch(latin1.decode(pem.content))) {
-    throw const PrivateKeyException(PrivateKeyProblem.onSecurityKey);
-  }
   final pairs = OpenSSHKeyPairs.decode(pem.content);
   if (pairs.isEncrypted && passphrase == null) throw const PrivateKeyException(PrivateKeyProblem.passphraseNeeded);
   try {
+    if (_onSecurityKey(pairs)) return SecurityKeyPair.read(pairs, passphrase);
     return pairs.getPrivateKeys(pairs.isEncrypted ? passphrase : null).first as OpenSSHKeyPair;
   } on SSHKeyDecryptError {
     throw PrivateKeyException(pairs.isEncrypted ? PrivateKeyProblem.wrongPassphrase : PrivateKeyProblem.notAKey);
@@ -231,6 +238,50 @@ pc.ECDomainParameters curveNamed(String id) => switch (id) {
 OpenSSHEcdsaKeyPair ecdsaKeyPair(String curveId, BigInt d, String comment) =>
     OpenSSHEcdsaKeyPair(curveId, (curveNamed(curveId).G * d)!.getEncoded(false), d, comment);
 
+Uint8List sshString(Uint8List bytes) =>
+    (BytesBuilder()
+          ..add(Uint8List(4)..buffer.asByteData().setUint32(0, bytes.length))
+          ..add(bytes))
+        .takeBytes();
+
+Uint8List sshKeyBlob(Uint8List subjectPublicKeyInfo) {
+  final info = _Der(subjectPublicKeyInfo).sequence();
+  final algorithm = info.sequence();
+  final kind = algorithm.oid();
+  final key = info.bitString();
+  final fields = BytesBuilder();
+  switch (kind) {
+    case _ecOid:
+      final curve = _curves[algorithm.oid()] ?? (throw const FormatException('unknown curve'));
+      fields
+        ..add(sshString(ascii.encode('ecdsa-sha2-$curve')))
+        ..add(sshString(ascii.encode(curve)))
+        ..add(sshString(key));
+    case _rsaOid:
+      final numbers = _Der(key).sequence();
+      final modulus = numbers.signedInteger();
+      fields
+        ..add(sshString(ascii.encode('ssh-rsa')))
+        ..add(sshString(numbers.signedInteger()))
+        ..add(sshString(modulus));
+    default:
+      throw const FormatException('unknown public key');
+  }
+  return fields.takeBytes();
+}
+
+Uint8List sshSignature(String keyType, Uint8List platformSignature) {
+  if (keyType == 'ssh-rsa') {
+    return Uint8List.fromList([...sshString(ascii.encode('rsa-sha2-256')), ...sshString(platformSignature)]);
+  }
+  return Uint8List.fromList([...sshString(ascii.encode(keyType)), ...sshString(sshEcdsaNumbers(platformSignature))]);
+}
+
+Uint8List sshEcdsaNumbers(Uint8List derSignature) {
+  final numbers = _Der(derSignature).sequence();
+  return Uint8List.fromList([...sshString(numbers.signedInteger()), ...sshString(numbers.signedInteger())]);
+}
+
 Uint8List _hex(String text) =>
     Uint8List.fromList([for (var i = 0; i + 1 < text.length; i += 2) int.parse(text.substring(i, i + 2), radix: 16)]);
 
@@ -263,7 +314,14 @@ class _Der {
 
   _Der sequence() => _Der(_take(0x30));
   Uint8List octets() => _take(0x04);
-  BigInt integer() => _unsigned(_take(0x02));
+  BigInt integer() => _unsigned(signedInteger());
+  Uint8List signedInteger() => _take(0x02);
+
+  Uint8List bitString() {
+    final value = _take(0x03);
+    if (value.isEmpty || value.first != 0) throw const FormatException('unexpected DER bit string');
+    return Uint8List.sublistView(value, 1);
+  }
 
   String oid() {
     final value = _take(0x06);

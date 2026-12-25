@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../sync/sync_server.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/device_keys.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'choice_card.dart';
@@ -27,8 +28,17 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
   final _word = TextEditingController();
   late final bool _hasAccount = widget.vault.hasAccount;
   late final int _unsent = widget.vault.waitingChanges;
+  int _deviceKeys = 0;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    DeviceKeys.of(widget.vault).countHere().then((count) {
+      if (mounted) setState(() => _deviceKeys = count);
+    }).ignore();
+  }
 
   @override
   void dispose() {
@@ -73,6 +83,15 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
       children: [
         if (_hasAccount && _unsent > 0) ...[
           NoticeBox(icon: Icons.warning_amber_rounded, color: c.danger, text: t.eraseUnsynced(_unsent)),
+          const SizedBox(height: 16),
+        ],
+        if (_deviceKeys > 0) ...[
+          NoticeBox(
+            key: const ValueKey('eraseDeviceKeys'),
+            icon: Icons.warning_amber_rounded,
+            color: c.danger,
+            text: t.eraseDeviceKeys(_deviceKeys),
+          ),
           const SizedBox(height: 16),
         ],
         if (_hasAccount && widget.vault.account == null) ...[

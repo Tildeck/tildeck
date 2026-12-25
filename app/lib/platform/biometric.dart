@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../one_at_a_time.dart';
+
 /// Why the system did not give the key.
 enum BiometricFailure {
   /// The user cancelled, or chose the master password instead.
@@ -74,33 +76,35 @@ abstract class BiometricPlatform {
       Platform.isAndroid || Platform.isWindows ? const ChannelBiometricPlatform() : null;
 }
 
+final biometricPrompts = OneAtATime();
+
+const _channel = MethodChannel('tildeck/biometric');
+
+Future<T> callBiometrics<T>(String method, [Map<String, Object?>? args]) async {
+  try {
+    final result = await _channel.invokeMethod<T>(method, args);
+    if (result == null && null is! T) throw const BiometricException(BiometricFailure.failed, 'no result');
+    return result as T;
+  } on PlatformException catch (e) {
+    final failure = switch (e.code) {
+      'cancelled' => BiometricFailure.cancelled,
+      'interrupted' => BiometricFailure.interrupted,
+      'invalidated' || 'not_found' => BiometricFailure.invalidated,
+      'unavailable' => BiometricFailure.unavailable,
+      _ => BiometricFailure.failed,
+    };
+    throw BiometricException(failure, e.message);
+  } on MissingPluginException {
+    throw const BiometricException(BiometricFailure.unavailable);
+  }
+}
+
 /// The native side: MainActivity.kt on Android, the runner on Windows.
 class ChannelBiometricPlatform implements BiometricPlatform {
   const ChannelBiometricPlatform();
 
-  static const _channel = MethodChannel('tildeck/biometric');
-
   @override
   bool get keepsKey => Platform.isAndroid;
-
-  Future<T> _call<T>(String method, [Map<String, Object?>? args]) async {
-    try {
-      final result = await _channel.invokeMethod<T>(method, args);
-      if (result == null && null is! T) throw const BiometricException(BiometricFailure.failed, 'no result');
-      return result as T;
-    } on PlatformException catch (e) {
-      final failure = switch (e.code) {
-        'cancelled' => BiometricFailure.cancelled,
-        'interrupted' => BiometricFailure.interrupted,
-        'invalidated' || 'not_found' => BiometricFailure.invalidated,
-        'unavailable' => BiometricFailure.unavailable,
-        _ => BiometricFailure.failed,
-      };
-      throw BiometricException(failure, e.message);
-    } on MissingPluginException {
-      throw const BiometricException(BiometricFailure.unavailable);
-    }
-  }
 
   @override
   Future<UnlockSupport> supportForNewKey() => _support();
@@ -111,7 +115,7 @@ class ChannelBiometricPlatform implements BiometricPlatform {
 
   Future<UnlockSupport> _support([Map<String, Object?>? key]) async {
     try {
-      return switch (await _call<String>('support', key)) {
+      return switch (await callBiometrics<String>('support', key)) {
         'available' => UnlockSupport.biometric,
         'screen_lock' => UnlockSupport.screenLock,
         _ => UnlockSupport.none,
@@ -123,7 +127,9 @@ class ChannelBiometricPlatform implements BiometricPlatform {
 
   @override
   Future<ProtectedKey> protect(String vaultId, Uint8List key, BiometricPromptText text) async {
-    final result = await _call<Map<Object?, Object?>>('enroll', {'vaultId': vaultId, 'key': key, ...text.toMap()});
+    final result = await biometricPrompts.run(
+      () => callBiometrics<Map<Object?, Object?>>('enroll', {'vaultId': vaultId, 'key': key, ...text.toMap()}),
+    );
     return (
       nonce: result['nonce']! as Uint8List,
       ciphertext: result['ciphertext']! as Uint8List,
@@ -132,23 +138,24 @@ class ChannelBiometricPlatform implements BiometricPlatform {
   }
 
   @override
-  Future<Uint8List> release(String vaultId, ProtectedKey protected, BiometricPromptText text) =>
-      _call<Uint8List>('obtain', {
-        'vaultId': vaultId,
-        'nonce': protected.nonce,
-        'ciphertext': protected.ciphertext,
-        'screenLock': protected.screenLock,
-        ...text.toMap(),
-      });
+  Future<Uint8List> release(String vaultId, ProtectedKey protected, BiometricPromptText text) => biometricPrompts.run(
+    () => callBiometrics<Uint8List>('obtain', {
+      'vaultId': vaultId,
+      'nonce': protected.nonce,
+      'ciphertext': protected.ciphertext,
+      'screenLock': protected.screenLock,
+      ...text.toMap(),
+    }),
+  );
 
   @override
   Future<Uint8List> enrollSigner(String vaultId, Uint8List challenge) =>
-      _call<Uint8List>('enroll', {'vaultId': vaultId, 'challenge': challenge});
+      biometricPrompts.run(() => callBiometrics<Uint8List>('enroll', {'vaultId': vaultId, 'challenge': challenge}));
 
   @override
   Future<Uint8List> sign(String vaultId, Uint8List challenge) =>
-      _call<Uint8List>('obtain', {'vaultId': vaultId, 'challenge': challenge});
+      biometricPrompts.run(() => callBiometrics<Uint8List>('obtain', {'vaultId': vaultId, 'challenge': challenge}));
 
   @override
-  Future<void> remove(String vaultId) => _call<void>('remove', {'vaultId': vaultId});
+  Future<void> remove(String vaultId) => callBiometrics<void>('remove', {'vaultId': vaultId});
 }

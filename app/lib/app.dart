@@ -14,6 +14,8 @@ import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
 import 'platform/background_limits.dart';
 import 'platform/biometric.dart';
+import 'platform/device_key_chips.dart';
+import 'platform/security_keys.dart';
 import 'platform/network_return.dart';
 import 'platform/open_link.dart';
 import 'platform/window_security.dart';
@@ -30,12 +32,14 @@ import 'sync/sync_server.dart';
 import 'terminal/session_logs.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
+import 'ui/security_key_dialog.dart';
 import 'ui/sessions_page.dart';
 import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
 import 'update_installer.dart';
 import 'updates.dart';
 import 'vault/biometric_unlock.dart';
+import 'vault/device_keys.dart';
 import 'vault/password_rules.dart';
 import 'vault/vault.dart';
 import 'vault/vault_crypto.dart';
@@ -64,6 +68,8 @@ class TildeckApp extends StatefulWidget {
     this.initialThemeMode = ThemeMode.system,
     this.settings,
     this.biometricPlatform,
+    this.deviceKeyChips,
+    this.securityKeys,
     this.updates,
     this.link,
     this.logs = const SessionLogs(),
@@ -97,6 +103,8 @@ class TildeckApp extends StatefulWidget {
   /// The system's biometrics. Null uses the device's, except with a given
   /// [vault] (a test), which then has none.
   final BiometricPlatform? biometricPlatform;
+  final DeviceKeyChips? deviceKeyChips;
+  final SecurityKeys? securityKeys;
 
   final UpdateChecker? updates;
   final SessionLogs logs;
@@ -143,6 +151,12 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault,
     widget.biometricPlatform ?? (widget.vault == null ? BiometricPlatform.device : null),
   );
+  late final DeviceKeys _deviceKeys = DeviceKeys.attach(
+    _vault,
+    widget.deviceKeyChips ?? (widget.vault == null ? DeviceKeyChips.device : null),
+    _settings,
+  );
+  late final SecurityKeys? _securityKeys = widget.securityKeys ?? (widget.vault == null ? SecurityKeys.device : null);
   late final UnfinishedDownloads? _unfinished = widget.vault == null
       ? UnfinishedDownloads(TransferCenter.instance, resolveFile: () => _supportFile('unfinished_downloads.json'))
       : null;
@@ -167,6 +181,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       return _engine.problem == null;
     };
     CloudRefresher.of(_vault).start();
+    _deviceKeys;
     if (_vault.status == VaultStatus.loading) _vault.load();
     if (logsEndWithVault) _vault.beforeNewVault = widget.logs.deleteFolder;
     _vault.addListener(_onVault);
@@ -233,6 +248,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) _left = (at: clock.now(), drops: Reconnection.drops);
     if (state != AppLifecycleState.resumed) return;
     Reconnection.tryAllNow();
+    _deviceKeys.checkSupport().ignore();
     CloudRefresher.of(_vault).refreshDue().ignore();
     _checkForUpdate();
     if (_left case final left?) {
@@ -276,6 +292,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
+    _deviceKeys.detach();
     CloudRefresher.of(_vault).stop();
     _engine.dispose();
     _unfinished?.dispose();
@@ -322,7 +339,10 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       scaffoldMessengerKey: _messenger,
       builder: (context, child) => StatusBarStyle(
         over: context.colors.page,
-        child: UpdateScope(updates: _updates, child: child!),
+        child: UpdateScope(
+          updates: _updates,
+          child: SecurityKeysScope(keys: _securityKeys, child: child!),
+        ),
       ),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,

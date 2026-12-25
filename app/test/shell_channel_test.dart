@@ -8,6 +8,7 @@ import 'package:dartssh2/src/ssh_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 
@@ -54,6 +55,7 @@ class ShellConnector extends SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,

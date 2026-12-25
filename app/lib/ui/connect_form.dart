@@ -13,6 +13,7 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
 import 'connect_host.dart';
+import 'device_key.dart' show keyLabel;
 import 'discovery_page.dart';
 import 'file_texts.dart' show startOf;
 import 'form_section.dart';
@@ -424,7 +425,7 @@ class _ConnectFormState extends State<ConnectForm> {
         fieldKey: const ValueKey('quickKey'),
         label: t.keyLabel,
         value: _keyId,
-        options: {for (final k in _vault.keys) k.id: k.name},
+        options: {for (final k in _vault.keys) k.id: keyLabel(t, k)},
         emptyLabel: t.pasteKey,
         onChanged: (v) => setState(() => _keyId = v),
       ),

@@ -180,7 +180,7 @@ class ForwardManager extends ChangeNotifier {
     if (!_current(run)) return;
     run.active?.stop().ignore();
     run.active = null;
-    _failed(run, ForwardProblem.connectFailed, const ConnectException(ConnectProblem.disconnected));
+    _failed(run, ForwardProblem.connectFailed, droppedConnection(run.client));
     _changed();
   }
 

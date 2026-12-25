@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ssh/reconnection.dart';
 import '../ssh/shared_connection.dart';
-import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem, lostConnection;
+import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem, droppedConnection, lostConnection;
 import 'entry.dart';
 import 'file_store.dart';
 import 'pace.dart';
@@ -152,8 +152,12 @@ class SftpStore extends FileStore {
 
   @protected
   void lost() {
+    final drop = droppedConnection(switch (_sftp) {
+      final sftp? => connectionOf(sftp),
+      null => null,
+    });
     disconnect();
-    reconnection.lost(ConnectProblem.disconnected);
+    reconnection.lost(drop.problem, repeatable: drop.repeatable);
     _connectionChanged();
   }
 

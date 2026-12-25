@@ -63,8 +63,9 @@ Future<KeyEntry> addKey(
     final change = entry.dataJson()..removeWhere((field, value) => field == 'name' && value == replacing.name);
     if (!await changeUnlessReplaced(vault, replacing, change)) throw const KeyChangedElsewhere();
   }
-  if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
-    passphrases.remember(entry.privateKey, passphrase);
+  final kept = entry.privateKey!;
+  if (!savePassphrase && privateKeyIsProtected(kept)) {
+    passphrases.remember(kept, passphrase);
   }
   return entry;
 }
@@ -75,7 +76,6 @@ String privateKeyProblemText(AppLocalizations t, PrivateKeyProblem problem, {boo
   PrivateKeyProblem.passphraseNeeded => putty ? t.ppkPassphraseNeeded : t.keyPassphraseNeeded,
   PrivateKeyProblem.wrongPassphrase => putty ? t.ppkWrongPassphrase : t.keyPassphraseWrong,
   PrivateKeyProblem.unsupported => putty ? t.ppkUnsupported : t.keyUnsupported,
-  PrivateKeyProblem.onSecurityKey => t.keyOnSecurityKey,
 };
 
 Widget busyLabel(bool busy, String label) =>

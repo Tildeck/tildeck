@@ -24,6 +24,9 @@ void registerBundledLicences() {
       ('Cascadia Code', 'assets/fonts/cascadia-code/OFL.txt'),
       ('Symbols Nerd Font', 'assets/fonts/nerd-symbols/LICENSE.txt'),
       ('Fig autocomplete', 'assets/commands/LICENSE.txt'),
+      ('YubiKit', 'assets/licences/apache-2.0.txt'),
+      ('JSpecify', 'assets/licences/apache-2.0.txt'),
+      ('SLF4J', 'assets/licences/slf4j.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }

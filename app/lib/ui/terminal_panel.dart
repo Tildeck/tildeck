@@ -28,7 +28,7 @@ import 'input_line.dart';
 import 'mosh_silence.dart';
 import 'password_picker.dart';
 import 'paste_dialog.dart';
-import 'sign_in_form.dart' show canSignInAgain;
+import 'sign_in_form.dart' show canSignInAnotherWay;
 import 'snippet_run.dart' show snippetCommandToRun;
 import 'suggestion_popup.dart';
 import 'terminal_appearance.dart';
@@ -1235,6 +1235,9 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.keyInvalid => t.errConnKeyInvalid,
   ConnectProblem.keyPassphraseRequired => t.errConnKeyPassphraseRequired,
   ConnectProblem.keyPassphraseWrong => t.errConnKeyPassphraseWrong,
+  ConnectProblem.keyNotConfirmed => t.errConnKeyNotConfirmed,
+  ConnectProblem.keyUnavailable => t.errConnKeyUnavailable,
+  ConnectProblem.keyGone => t.errConnKeyGone,
   ConnectProblem.disconnected => t.errConnDisconnected,
   ConnectProblem.noCommonAlgorithm => t.errConnNoCommonAlgorithm,
   ConnectProblem.localShellFailed => t.errLocalShell,
@@ -1339,7 +1342,7 @@ class _StatusBannerState extends State<_StatusBanner> {
                   onPressed: widget.onEditHost,
                   child: Text(t.editHost),
                 ),
-              if (!connecting && widget.onSignInAgain != null && canSignInAgain(session))
+              if (!connecting && widget.onSignInAgain != null && canSignInAnotherWay(session))
                 TextButton(
                   key: const ValueKey('signInAgain'),
                   onPressed: widget.onSignInAgain,

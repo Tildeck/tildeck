@@ -10,10 +10,12 @@ import '../ssh/keys.dart';
 import '../ssh/local_files.dart';
 import '../ssh/private_keys.dart';
 import '../theme.dart';
+import '../vault/device_keys.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'device_key.dart';
 import 'entry_users.dart';
 import 'file_drop.dart';
 import 'item_card.dart';
@@ -22,6 +24,8 @@ import 'key_details.dart';
 import 'key_editor.dart';
 import 'key_install_dialog.dart';
 import 'key_passphrase_dialog.dart';
+import 'security_key_creator.dart';
+import 'security_key_dialog.dart';
 import 'search_box.dart';
 
 export 'key_editor.dart' show showKeyEditor, showKeyGenerator;
@@ -53,7 +57,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     if (key.publicKey != null) {
       return KeyInfo.ofPublicKey(key.publicKey!);
     }
-    return _read.putIfAbsent(key.id, () => readKey(key.privateKey, passphrase: key.passphrase, comment: key.name));
+    return _read.putIfAbsent(key.id, () => readKey(key.privateKey!, passphrase: key.passphrase, comment: key.name));
   }
 
   List<KeyEntry> get _shown => [
@@ -85,6 +89,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
 
   Future<void> _add() async {
     final t = AppLocalizations.of(context);
+    final securityKeys = SecurityKeysScope.of(context);
     // A sheet from the bottom on a phone; a small dialog on the desktop.
     Widget choices(BuildContext context) => SafeArea(
       child: Column(
@@ -102,6 +107,20 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
             title: Text(t.importKey),
             onTap: () => Navigator.pop(context, 'import'),
           ),
+          if (DeviceKeys.of(vault).supported)
+            ListTile(
+              key: const ValueKey('createDeviceKeyChoice'),
+              leading: const Icon(Icons.phonelink_lock_outlined),
+              title: Text(t.deviceKeyCreate),
+              onTap: () => Navigator.pop(context, 'device'),
+            ),
+          if (securityKeys != null)
+            ListTile(
+              key: const ValueKey('createOnSecurityKeyChoice'),
+              leading: const Icon(Icons.usb),
+              title: Text(t.createOnSecurityKey),
+              onTap: () => Navigator.pop(context, 'securityKey'),
+            ),
         ],
       ),
     );
@@ -112,10 +131,15 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
           )
         : await showModalBottomSheet<String>(context: context, builder: choices);
     if (!mounted || choice == null) return;
-    if (choice == 'generate') {
-      await showKeyGenerator(context, vault);
-    } else {
-      await showKeyEditor(context, vault, files: widget.files);
+    switch (choice) {
+      case 'generate':
+        await showKeyGenerator(context, vault);
+      case 'device':
+        await showDeviceKeyCreator(context, vault);
+      case 'securityKey':
+        await showSecurityKeyCreator(context, vault, securityKeys!);
+      default:
+        await showKeyEditor(context, vault, files: widget.files);
     }
   }
 
@@ -139,7 +163,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     final passphrase = await showDialog<String>(context: context, builder: (_) => const _ExportKey());
     if (passphrase == null || !mounted) return;
     try {
-      final pem = await exportKey(key.privateKey, passphrase: current, newPassphrase: passphrase);
+      final pem = await exportKey(key.privateKey!, passphrase: current, newPassphrase: passphrase);
       final name = _fileName(key);
       final file = await widget.files.downloadTarget(name);
       await file.writeAsString('${pem.trim()}\n');
@@ -157,6 +181,8 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     final kind = switch (key.keyType) {
       'ssh-ed25519' => 'ed25519',
       'ssh-rsa' => 'rsa',
+      'sk-ssh-ed25519@openssh.com' => 'ed25519_sk',
+      'sk-ecdsa-sha2-nistp256@openssh.com' => 'ecdsa_sk',
       final other => other?.replaceAll(RegExp('[^a-z0-9]'), '') ?? 'key',
     };
     final name = key.name.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_|_$'), '');
@@ -248,8 +274,11 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
           minWidth: 420,
           children: [
             for (final key in shown)
-              Builder(
-                builder: (context) {
+              DeviceKeyStateBuilder(
+                key: ValueKey(key.id),
+                vault: vault,
+                keyEntry: key,
+                builder: (context, deviceKeyState) {
                   final info = _info(key);
                   return ItemCard(
                     key: ValueKey('key-${key.name}'),
@@ -267,13 +296,24 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                         : _withCertificate(
                             context,
                             key,
-                            Text(
-                              '${info.type}\n${info.fingerprint}',
-                              textDirection: TextDirection.ltr,
-                              textAlign: Directionality.of(context) == TextDirection.rtl
-                                  ? TextAlign.right
-                                  : TextAlign.left,
-                              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  '${info.type}\n${info.fingerprint}',
+                                  textDirection: TextDirection.ltr,
+                                  textAlign: Directionality.of(context) == TextDirection.rtl
+                                      ? TextAlign.right
+                                      : TextAlign.left,
+                                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                                ),
+                                if (key.deviceKey case final deviceKey?)
+                                  DeviceKeyPlace(
+                                    key: ValueKey('deviceKey-${key.name}'),
+                                    device: deviceKey,
+                                    state: deviceKeyState,
+                                  ),
+                              ],
                             ),
                           ),
                     trailing: PopupMenuButton<String>(
@@ -325,13 +365,16 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                             value: 'copy',
                             child: Text(t.copyPublicKey),
                           ),
-                          if (widget.connect != null && widget.check != null)
+                          if (widget.connect != null &&
+                              widget.check != null &&
+                              (key.deviceKey == null || deviceKeyState == DeviceKeyState.here))
                             PopupMenuItem(
                               key: const ValueKey('installKey'),
                               value: 'install',
                               child: Text(t.installKey),
                             ),
-                          PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
+                          if (key.privateKey != null)
+                            PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
                           if (key.certificate == null)
                             PopupMenuItem(
                               key: const ValueKey('addCertificate'),
@@ -345,7 +388,8 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                               child: Text(t.removeCertificate),
                             ),
                         ],
-                        PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
+                        if (key.privateKey != null)
+                          PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
                         PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
                         PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
                       ],
@@ -458,7 +502,7 @@ class _AddCertificateState extends State<_AddCertificate> {
       setState(() => _problem = t.certificateUnreadable);
       return;
     }
-    if (!certificateMatches(certificate, key.publicKey ?? readKey(key.privateKey)?.publicKey ?? '')) {
+    if (!certificateMatches(certificate, key.publicKey ?? readKey(key.privateKey!)?.publicKey ?? '')) {
       setState(() => _problem = t.certificateOtherKey);
       return;
     }

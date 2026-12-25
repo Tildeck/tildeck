@@ -11,6 +11,7 @@ import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/shared_connection.dart';
+import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/files_page.dart';
@@ -54,6 +55,7 @@ class RecordingConnector extends SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,
@@ -62,6 +64,7 @@ class RecordingConnector extends SshConnector {
     target,
     promptHostKey: promptHostKey,
     askLogin: askLogin,
+    askToSign: askToSign,
     onClient: (client) {
       clients.add(client);
       onClient?.call(client);
@@ -115,6 +118,7 @@ class TargetsConnector extends SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,
@@ -136,6 +140,7 @@ class TargetsConnector extends SshConnector {
       target,
       promptHostKey: promptHostKey,
       askLogin: askLogin,
+      askToSign: askToSign,
       onClient: onClient,
       onBanner: onBanner,
       log: log,

@@ -9,6 +9,7 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
+import 'device_key.dart' show keyLabel;
 import 'draft_editing.dart';
 import 'form_section.dart';
 import 'identities_page.dart';
@@ -268,7 +269,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
           fieldKey: const ValueKey('groupKey'),
           label: t.keyLabel,
           value: _keyId,
-          options: {for (final k in vault.keys) k.id: k.name},
+          options: {for (final k in vault.keys) k.id: keyLabel(t, k)},
           emptyLabel: t.noneOption,
           inherited: _password.text.isNotEmpty
               ? null

@@ -402,12 +402,24 @@ class HostEntry extends VaultEntry {
   }
 }
 
-/// A private key, stored only inside the vault.
+class DeviceKey {
+  const DeviceKey({required this.id, required this.device});
+
+  final String id;
+  final String device;
+
+  Map<String, Object?> toJson() => {'id': id, 'device': device};
+
+  static DeviceKey fromJson(Map<String, dynamic> json) =>
+      DeviceKey(id: json['id'] as String, device: json['device'] as String);
+}
+
 class KeyEntry extends VaultEntry {
   const KeyEntry({
     required super.id,
     required this.name,
-    required this.privateKey,
+    this.privateKey,
+    this.deviceKey,
     this.passphrase,
     this.keyType,
     this.fingerprint,
@@ -418,7 +430,8 @@ class KeyEntry extends VaultEntry {
   static const recordType = 'key';
 
   final String name;
-  final String privateKey;
+  final String? privateKey;
+  final DeviceKey? deviceKey;
   final String? passphrase;
 
   /// Read from the private key when it is saved, so the list need not
@@ -440,6 +453,7 @@ class KeyEntry extends VaultEntry {
   Map<String, Object?> dataJson() => {
     'name': name,
     'private_key': privateKey,
+    'device_key': ?deviceKey?.toJson(),
     'passphrase': passphrase,
     'key_type': keyType,
     'fingerprint': fingerprint,
@@ -447,16 +461,27 @@ class KeyEntry extends VaultEntry {
     'certificate': certificate,
   };
 
-  static KeyEntry fromJson(String id, Map<String, dynamic> d) => KeyEntry(
-    id: id,
-    name: d['name'] as String,
-    privateKey: d['private_key'] as String,
-    passphrase: d['passphrase'] as String?,
-    keyType: d['key_type'] as String?,
-    fingerprint: d['fingerprint'] as String?,
-    publicKey: d['public_key'] as String?,
-    certificate: d['certificate'] as String?,
-  );
+  static KeyEntry fromJson(String id, Map<String, dynamic> d) {
+    final key = KeyEntry(
+      id: id,
+      name: d['name'] as String,
+      privateKey: d['private_key'] as String?,
+      deviceKey: switch (d['device_key']) {
+        final Map<String, dynamic> json => DeviceKey.fromJson(json),
+        _ => null,
+      },
+      passphrase: d['passphrase'] as String?,
+      keyType: d['key_type'] as String?,
+      fingerprint: d['fingerprint'] as String?,
+      publicKey: d['public_key'] as String?,
+      certificate: d['certificate'] as String?,
+    );
+    final usable = key.deviceKey == null
+        ? key.privateKey != null
+        : key.keyType != null && key.fingerprint != null && key.publicKey != null;
+    if (!usable) throw const FormatException('key');
+    return key;
+  }
 }
 
 /// A server key the user trusted, for one host and port.

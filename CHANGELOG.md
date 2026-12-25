@@ -226,6 +226,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The hosts a snippet runs on are shown in its editor and can be chosen there.
 - On Android 13 and newer, Tildeck's language can also be chosen in the system's App languages.
 - On Android, a host's menu can put a shortcut to it on the home screen, under a name you write. A tap opens Tildeck and connects, after the unlock when the vault is locked. The name stays readable on the home screen while the vault is locked.
+- SSH keys that never leave the device: created in the phone's secure hardware or the computer's security chip, and confirmed with a fingerprint, a face, or Windows Hello at every connection. A connection signed this way does not open again by itself after it drops.
+- SSH keys on a physical FIDO2 security key, such as a YubiKey, over USB and NFC on Android and through Windows' own prompt on Windows: create one with or without a PIN, or import the `sk` key files of ssh-keygen. Every sign-in asks for a touch, and so does a server that signs in onward through agent forwarding.
 
 ### Changed
 
@@ -427,7 +429,6 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - In a wide window or on a tablet, Back closes an open menu of the files page, or the panel beside the terminal, before it leaves; on a phone, it ends a selection of files without leaving them.
 - Signing in to an account from a device with another vault asks for the account's master password, and a refusal says that the two can differ.
 - Texts and error messages that were cut or broken inside a word on narrow phones.
-- A key made for a hardware security key says so on import.
 - A server that drops the connection while it opens is always reported as a dropped connection.
 - Connecting or disconnecting a hardware keyboard on Android no longer closes the open sessions.
 - An ssh:// link that arrives while the vault locks is no longer lost.

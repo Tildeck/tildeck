@@ -48,6 +48,7 @@ class DeviceSettings {
     this.filesView = const FolderView(),
     this.textEditor,
     this.forwardsAtStart,
+    this.deviceKeys = const {},
     this.toldBackgroundLimits = false,
     this.sidebarCollapsed = false,
     this.sidePanelWidth = usualSidePanelWidth,
@@ -89,6 +90,7 @@ class DeviceSettings {
   final String? textEditor;
 
   final Set<String>? forwardsAtStart;
+  final Map<String, String> deviceKeys;
   final bool toldBackgroundLimits;
 
   final bool sidebarCollapsed;
@@ -123,6 +125,7 @@ class DeviceSettings {
     FolderView? filesView,
     String? Function()? textEditor,
     Set<String>? forwardsAtStart,
+    Map<String, String>? deviceKeys,
     bool? toldBackgroundLimits,
     bool? sidebarCollapsed,
     double? sidePanelWidth,
@@ -150,6 +153,7 @@ class DeviceSettings {
     filesView: filesView ?? this.filesView,
     textEditor: textEditor != null ? textEditor() : this.textEditor,
     forwardsAtStart: forwardsAtStart ?? this.forwardsAtStart,
+    deviceKeys: deviceKeys ?? this.deviceKeys,
     toldBackgroundLimits: toldBackgroundLimits ?? this.toldBackgroundLimits,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
@@ -163,6 +167,7 @@ class DeviceSettings {
     filesOnePane: now.filesOnePane,
     filesView: now.filesView,
     forwardsAtStart: now.forwardsAtStart,
+    deviceKeys: now.deviceKeys,
     toldBackgroundLimits: now.toldBackgroundLimits,
   );
 
@@ -189,6 +194,7 @@ class DeviceSettings {
     'files_reversed': filesView.reversed,
     'text_editor': textEditor,
     'forwards_at_start': ?forwardsAtStart?.toList(),
+    if (deviceKeys.isNotEmpty) 'device_keys': deviceKeys,
     'told_background_limits': toldBackgroundLimits,
     'sidebar_collapsed': sidebarCollapsed,
     'side_panel_width': sidePanelWidth,
@@ -247,6 +253,11 @@ class DeviceSettings {
         final List<dynamic> ids => ids.whereType<String>().toSet(),
         _ => null,
       },
+      deviceKeys: {
+        if (json['device_keys'] case final Map<String, dynamic> keys)
+          for (final MapEntry(:key, :value) in keys.entries)
+            if (value is String) key: value,
+      },
       toldBackgroundLimits: json['told_background_limits'] == true,
       sidebarCollapsed: json['sidebar_collapsed'] == true,
       sidePanelWidth: switch (json['side_panel_width']) {
@@ -282,6 +293,7 @@ class DeviceSettings {
       other.filesView == filesView &&
       other.textEditor == textEditor &&
       setEquals(other.forwardsAtStart, forwardsAtStart) &&
+      mapEquals(other.deviceKeys, deviceKeys) &&
       other.toldBackgroundLimits == toldBackgroundLimits &&
       other.sidebarCollapsed == sidebarCollapsed &&
       other.sidePanelWidth == sidePanelWidth &&
@@ -313,6 +325,7 @@ class DeviceSettings {
     filesView,
     textEditor,
     forwardsAtStart?.length,
+    Object.hashAllUnordered(deviceKeys.keys),
     toldBackgroundLimits,
   ]);
 }

@@ -1,6 +1,6 @@
 # Tildeck Security Model
 
-Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. The paragraphs marked *Approved on 2026-12-24* were added and approved by him on that date. The paragraphs marked *Added on 2026-12-25* describe features he approved on that date: the phone's screen lock, no automatic lock on a Windows computer, the post-quantum key exchange, and shortcuts on the Android home screen. Their text needs his approval before the code merges. A change to this document needs his approval again before code that depends on it merges.
+Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. The paragraphs marked *Approved on 2026-12-24* were added and approved by him on that date. The paragraphs marked *Added on 2026-12-25* describe features he approved on that date: the phone's screen lock, no automatic lock on a Windows computer, the post-quantum key exchange, shortcuts on the Android home screen, keys that never leave the device, and physical security keys. The sections *Device keys* and *Physical security keys (FIDO2)*, and the changes elsewhere that refer to them, are part of this. Their text needs his approval before the code merges. A change to this document needs his approval again before code that depends on it merges.
 
 This document defines how Tildeck protects users' SSH hosts, keys, and credentials: what is encrypted, with which keys, where each key lives, what the sync server and its operator can and cannot learn, and how accounts, devices, recovery, and sync work. For the vault and the account it uses only established primitives through an audited library; SSH connections use `dartssh2` ("SSH connections" below). Nothing here is a new cryptographic construction.
 
@@ -34,6 +34,10 @@ This document defines how Tildeck protects users' SSH hosts, keys, and credentia
 | Administrator and user account second factor | TOTP (RFC 6238: SHA-1, 30 seconds, 6 digits) | `pyotp` |
 | Biometric key protection on Android | AES-256-GCM key in the Android Keystore, released by `BiometricPrompt` after a strong biometric or, from Android 11, the phone's screen lock | Android platform |
 | Biometric key source on Windows | Windows Hello key signature (RSA 2048, PKCS#1 v1.5 with SHA-256) through `KeyCredentialManager` | Windows platform |
+| Device key on Android | ECDSA P-256 with SHA-256, private key in the Android Keystore, released by `BiometricPrompt` | Android platform |
+| Device key on Windows | RSA 2048, PKCS#1 v1.5 with SHA-256, Windows Hello key through `KeyCredentialManager` | Windows platform |
+| Physical security key signatures | Ed25519, or ECDSA P-256 with SHA-256, made inside a FIDO2 security key | The security key, reached through `webauthn.dll` (Windows) or Yubico `yubikit` (Android) |
+| Security key PIN on Android | The CTAP2 PIN protocol (P-256 key agreement, AES-256-CBC, HMAC-SHA-256) | Yubico `yubikit`, with Android's own cryptography |
 | Transport | TLS, terminated by the operator's reverse proxy | Operator infrastructure |
 
 The client uses libsodium through the Dart package `sodium` (4.0.4, the last release that supports Dart 3.12 in the pinned Flutter 3.44; it bundles libsodium for Windows and Android through build hooks). The package is pinned and updated through the lockfile like any other dependency.
@@ -54,6 +58,7 @@ All keys are 32 bytes unless stated otherwise.
 | Recovery wrapping key `RWK` | When the recovery key is used | `crypto_kdf(RK, id 2, context "tdrecv01")` | Memory, only during recovery | Never |
 | Device token | At each sign-in | Random | The local vault file, sealed under `VK` | Yes, on each request; the server stores its SHA-256 |
 | Biometric key `BK` | When biometric unlock is turned on, per device | Android: random, encrypted by a Keystore key that needs a strong biometric or, from Android 11, the phone's screen lock. Windows: derived from a Windows Hello signature (below) | Never on disk in the clear; in memory only during a biometric unlock | Never |
+| SSH device key | When the user creates one, per device | Created by the platform: the Android Keystore, or Windows Hello with a TPM | In that device's secure hardware only. Tildeck never holds the private key, not even in memory | Never. The public half syncs inside an encrypted record |
 
 **Wrapped vault key.** The vault key is stored twice, each copy encrypted with XChaCha20-Poly1305 under a random nonce, and a third time on a device with biometric unlock turned on:
 
@@ -98,7 +103,7 @@ Changing the master password re-wraps the same vault key; records are never re-e
 
 ## Records
 
-Everything the user stores is a record: a host (with its group name), a private key, a known host key, or a synced setting. A record is:
+Everything the user stores is a record: a host (with its group name), a private key, the public half of a device key, a known host key, or a synced setting. A record is:
 
 | Field | Visible to the server | Notes |
 |---|---|---|
@@ -178,10 +183,38 @@ An attacker who controls the running server can additionally withhold or delay r
 ## SSH connections
 
 - Host keys are verified on every connection. The first connection to a host shows its fingerprint (SHA-256) and asks the user to trust it; the trusted key is stored as a record and syncs to every device. A changed host key blocks the connection with a clear warning; the user must explicitly replace the stored key.
-- Private keys are stored as records in the vault, never as files outside it. Passphrase-protected keys are decrypted in memory only for the connection.
+- Private keys are stored as records in the vault, never as files outside it. There are two exceptions (below): the private half of a device key and that of a key on a physical security key never reach Tildeck. Passphrase-protected keys are decrypted in memory only for the connection.
 - Passwords typed for a single connection are not stored unless the user asks.
-- Supported key types follow `dartssh2` 4.1: Ed25519, ECDSA (P-256, P-384, P-521), and RSA with SHA-2 signatures.
+- Supported key types follow `dartssh2`: Ed25519, ECDSA (P-256, P-384, P-521), and RSA with SHA-2 signatures; and keys on a physical security key, `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com` (below).
 - **Key exchange.** (*Added on 2026-12-25*.) The client offers the hybrid method `mlkem768x25519-sha256` first, as OpenSSH does since version 10.0. It combines ML-KEM-768 (FIPS 203) with X25519, so a recorded connection stays secret unless both are broken. A server that does not offer it uses the classical methods that follow in the list. A setting that syncs keeps it in the list; it is on by default, and turning it off removes the method. The client never tries again without it by itself, because someone on the network could use that to force the older exchange. The implementation is that of `dartssh2`, like the rest of the SSH transport, and not of the audited library that protects the vault. It is not constant time, which its authors accept because every key is used for one connection only, and we know of no independent audit of it.
+
+## Device keys
+
+A device key is an SSH key that is created in one device's secure hardware and never leaves it. It is optional and exists next to the ordinary keys, which stay in the vault and sync.
+
+- **Creating it.** The platform creates the key pair and gives Tildeck only the public key. The vault record holds the key's name, the public key, a random identifier of the key in the secure hardware, and the name of the device, encrypted like every record. Other devices see that the key exists and can copy its public half, but cannot sign with it. An encrypted backup holds the same record, and so not the key. The device also keeps a list of the keys it created, in its own settings: the random identifiers of the keys and of their records, and nothing else.
+- **Android.** An EC P-256 key in the Android Keystore with `setUserAuthenticationRequired(true)`, `setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)` (a strong biometric for every use, no device credential), `setInvalidatedByBiometricEnrollment(true)`, and StrongBox when the device has it. Without StrongBox the key is in the phone's trusted execution environment.
+- **Windows.** An RSA 2048 Windows Hello key, separate from the one biometric unlock uses. Tildeck offers device keys only on a computer with a TPM 2.0, because without one Windows protects Hello keys in software. Windows Hello accepts the user's Hello PIN as well as a face or fingerprint, and Tildeck cannot restrict that.
+- **Using it.** At a connection the client first asks the server whether it accepts the public key. Only then does the system ask the user to confirm, and the secure hardware signs the SSH sign-in request of that connection: one confirmation for each sign-in. The user is asked only while the vault is unlocked. When the vault locks or the connection closes, an open question is withdrawn where the system allows it (Android), and a signature that still arrives is discarded. A connection that a device key signed is not opened again by itself after it drops, because that would ask the user for something they did not start.
+- **A host whose key is on another device.** The client offers the server up to three of the device keys that this device does hold, and the server accepts one or none. This shows the public halves of those keys to that server.
+- **Agent forwarding.** Device keys are never offered to a server through agent forwarding.
+- **What destroys it.** Deleting the key, on any device: the device that holds it destroys it when its vault is next unlocked, and only for a deletion that is authenticated under `VK` like every record, so a server cannot cause it. Erasing the vault on that device destroys all of its device keys. Replacing the vault with an account's vault does not. On Android, a new fingerprint or face, removing all of them, removing the screen lock, or uninstalling the app also destroys it. On Windows, resetting a forgotten Hello PIN, or removing Windows Hello. A device key cannot be recovered, not even with the recovery key: the user creates another one and adds it to the servers. Removing a lost device's public key from the servers is the user's task.
+- **What it protects.** Someone who has the vault, the master password, or the recovery key cannot use or copy a device key, and neither can someone who has a backup or the server's database. Malware on the unlocked device cannot copy the key, but it can wait for the user's confirmation and use the connection that follows. It does not protect against someone who can pass the operating system's check on that device (on Windows, the Hello PIN). The sync server learns nothing new: it cannot tell a device key's record from any other.
+
+## Physical security keys (FIDO2)
+
+An SSH key can be created on a physical security key, such as a YubiKey, and used with it. A key file that `ssh-keygen` made for a security key can be imported and used in the same way.
+
+- **What is stored.** The private key is made inside the security key and never leaves it. The vault holds what an OpenSSH `sk` key file holds: the public key, the application name, the flags for touch and PIN, and the key handle. It is an ordinary key record: encrypted under `VK`, synced, included in an encrypted backup, and opaque to the server like any other. Someone who reads it cannot sign in with it without the physical key, and without the PIN when the key asks for one. Nothing is stored on the security key itself that would show there which keys exist.
+- **How it signs.** The client hands the SSH sign-in request to the security key, which signs it together with the SHA-256 of the application name, its own flags (touched, PIN checked), and a counter. This is OpenSSH's format, and the SSH server checks it. Tildeck adds no cryptography of its own. The server is first asked whether it accepts the key, so the user is not asked to touch a key that would be refused.
+- **Only SSH keys.** Tildeck creates keys only for the application `ssh:`, and refuses a key file whose application does not begin with that. A key that signs in to a web site therefore cannot be used through Tildeck, not by a hostile key file and not by a server.
+- **Windows.** Through the system's WebAuthn interface (`webauthn.dll`), without administrator rights. Windows shows its own prompt and asks for the PIN, and Tildeck never sees it.
+- **Android.** Directly over USB or NFC (CTAP2) with Yubico's open source library, because Android's own FIDO interface allows only web domains. When a PIN is needed, the user types it in Tildeck. It is used for that one operation, sent to the security key only through the CTAP2 PIN protocol, and never stored, logged, or synced.
+- **Touch and PIN.** A key created in Tildeck always needs a touch, and also the PIN when the user chose that. An imported key follows the flags in its file. The flags in the file are a request that the client makes; what a server insists on is set in its `authorized_keys` (`verify-required`, `no-touch-required`).
+- **Only while someone is there.** The user is asked only while the vault is unlocked, about one use at a time, in a prompt that names the server. When the vault locks or the connection closes, the prompt closes, the security key or Windows is told to stop, and a signature that still arrives is discarded. A connection that a security key signed is not opened again by itself after it drops, and a port forward that starts by itself, with the app or after a drop, does not use one.
+- **Agent forwarding.** On a connection to a host with agent forwarding turned on, the server is told which security keys the vault has, like the other keys. It can use one only through a prompt that names the server that asks. Nothing reaches the security key before the user presses Continue in that prompt. An imported key that needs neither a touch nor a PIN can sign on Android as soon as the user has pressed Continue and the security key is connected.
+- **Losing the key.** Tildeck cannot restore a lost security key and has no copy of its private part. Another way to sign in to the servers is needed. Removing the lost key's public half from the servers is the user's task.
+- **What it does not protect.** Malware on the device can use the security key for another sign-in at the moment the user touches it, and on Android it can read the PIN while the user types it.
 
 ## Logging
 
@@ -189,7 +222,6 @@ No component logs passwords, keys, tokens, record contents, wrapped keys, or sec
 
 ## Open for later
 
-- Hardware-backed SSH keys (FIDO2).
 - Sharing records between accounts (teams).
 - Raising the Argon2id parameters as hardware improves.
 - An independent security review before the project is promoted beyond early adopters.

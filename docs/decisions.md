@@ -275,3 +275,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The shortcut holds that name and the random id of the host, and the activity that opens it is closed to other apps | Another app must not be able to start a connection | Agent |
 | A tap waits for the unlock and opens a new session. When several shortcuts were tapped before it, the last one counts | It does what a tap in the list of hosts does | Agent |
 | A deleted host leaves its shortcut, and a tap then says that the host is not in the vault | Android lets only the user remove a shortcut from the home screen | Agent |
+
+## Device keys and physical security keys (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| A key can be created in the secure hardware of one device: the Android Keystore, or Windows Hello on a computer with a TPM 2.0. Only its public half syncs, and it asks for a fingerprint, a face, or Windows Hello at every connection | A copy of the vault or the master password is then not enough to use the key | Shlomi for the feature, Agent for the details |
+| Android phones without a separate security chip keep the key in the processor's protected environment and get the feature too | Most phones have no separate chip, and the key still cannot be copied | Agent |
+| Deleting a device key on any device destroys it when the device that holds it is next unlocked. Replacing the vault with an account's vault does not | A deleted key must not stay usable, and a change of vault is not a request to destroy keys | Agent |
+| A host whose key is on another device is offered up to three keys of this device, and its saved password when it has one | Servers limit the number of attempts, and the user keeps a way in | Agent |
+| Keys on a FIDO2 security key work over USB and NFC on Android and through the prompt of Windows. The choice of a PIN is off by default, and a touch is always required | The same defaults as `ssh-keygen` | Shlomi for the feature, Agent for the details |
+| On Android the security key is reached with Yubico's open source library, and the app asks for the NFC permission | Android's own interface for security keys accepts only web domains | Agent |
+| Reading `sk` keys uses internal files of `dartssh2` | Its public interface cannot read them, and the version is pinned | Agent |
+| A connection that such a key signed does not open again by itself, and a forward that starts by itself does not use a security key | It would ask the user for something they did not start | Agent |
