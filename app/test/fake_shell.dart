@@ -69,7 +69,7 @@ class FakeShell {
     if (!echoes) return;
     for (final character in text.split('')) {
       switch (character) {
-        case '\r':
+        case '\r' || '\n':
           commands.add(_line);
           _line = '';
           print('\r\n$prompt');

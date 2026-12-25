@@ -75,7 +75,7 @@ void main() {
     testWidgets('the key bar opens the snippets, the commands, and the appearance of the session', (tester) async {
       final shell = await Shell.start(tester, size: phone, keyBar: true);
       await tester.runAsync(
-        () => shell.vault.put(const SnippetEntry(id: 's', name: 'Two steps', command: 'cd /srv\nls')),
+        () => shell.vault.put(const SnippetEntry(id: 's', name: 'Two steps', command: 'cd /srv\nls\n\n')),
       );
       await open(shell, 'alpha');
       final alpha = shell.connector.last('alpha.test');

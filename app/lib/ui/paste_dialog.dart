@@ -4,9 +4,9 @@ import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 
-String withoutFinalLineBreak(String text) => text.replaceFirst(RegExp(r'(\r\n|\r|\n)$'), '');
+String withoutEnterAtEnd(String command) => command.replaceFirst(RegExp(r'[\r\n]\s*$'), '');
 
-List<String> linesOf(String text) => withoutFinalLineBreak(text).split(RegExp(r'\r\n|\r|\n'));
+List<String> linesOf(String text) => text.replaceFirst(RegExp(r'(\r\n|\r|\n)$'), '').split(RegExp(r'\r\n|\r|\n'));
 
 Future<bool> confirmLines(BuildContext context, String text, {String? title, String? action, bool runs = true}) async =>
     await showDialog<bool>(

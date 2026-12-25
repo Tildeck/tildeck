@@ -20,6 +20,10 @@ void main() {
     expect(history, ['git status', 'docker ps', 'ls -la', 'sudo systemctl restart nginx']);
   });
 
+  test('a command of the history never holds an Enter', () {
+    expect(parseHistory('ls\r\nuptime\rreboot\n\r\ndf\r\r\n'), ['ls', 'uptime', 'reboot', 'df']);
+  });
+
   test('suggestions: snippets first, then commands that start with the text, then ones that contain it', () {
     final history = ['git status', 'git log --oneline', 'tail -f /var/log/git.log', 'git status'];
     const pull = SnippetEntry(id: 's', name: 'git-pull-all', command: 'git pull --all');

@@ -1192,7 +1192,7 @@ class _SessionsPageState extends State<SessionsPage> {
         if (command != null) session.runTogether(command);
       case PasteHere(:final snippet):
         final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
-        final command = filled?.trimRight();
+        final command = filled == null ? null : withoutEnterAtEnd(filled);
         if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
       case RunInTerminals(:final snippet):
         await _runInTerminals(session, snippet);

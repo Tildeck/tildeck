@@ -560,7 +560,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
-    final command = withoutFinalLineBreak(filled);
+    final command = withoutEnterAtEnd(filled);
     if (linesOf(command).length < 2) return session.complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();

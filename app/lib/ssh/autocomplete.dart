@@ -17,7 +17,7 @@ const shortestTyped = 2;
 /// (a repeated command keeps its newest place).
 List<String> parseHistory(String text) {
   final commands = <String>[];
-  for (final raw in text.split(RegExp(r'\r?\n'))) {
+  for (final raw in text.split(RegExp(r'[\r\n]+'))) {
     var line = raw;
     final zsh = RegExp(r'^: \d+:\d+;').firstMatch(line);
     if (zsh != null) line = line.substring(zsh.end);

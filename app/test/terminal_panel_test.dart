@@ -446,6 +446,44 @@ void main() {
       expect(shell.sent, '\x7f\x7f\x7f\x7f\x1b[200~cd /srv\rgit pull\x1b[201~', reason: 'inserted, not run');
     });
 
+    for (final (name, lineEnd) in [('LF', '\n'), ('CRLF', '\r\n'), ('CR', '\r')]) {
+      for (final takesPasteAsOne in [false, true]) {
+        final where = takesPasteAsOne ? 'where a paste arrives as one' : 'where each line would run';
+        testWidgets('a snippet with empty lines after it ($name) only waits at the prompt, $where', (tester) async {
+          for (final (command, typed) in [
+            ('uptime$lineEnd$lineEnd', 'uptime'),
+            ('uptime $lineEnd  $lineEnd$lineEnd', 'uptime '),
+          ]) {
+            final shell = await typing(
+              tester,
+              'upt',
+              snippets: [SnippetEntry(id: 's', name: 'Up', command: command)],
+            );
+            if (takesPasteAsOne) shell.print('\x1b[?2004h');
+            await tester.pump();
+            await tester.tap(byKey('suggestion-0'));
+            await tester.pumpAndSettle();
+            expect(byKey('confirmLines'), findsNothing);
+            expect(shell.commands, isEmpty);
+            expect(shell.line, typed);
+          }
+
+          final steps = SnippetEntry(id: 's', name: 'Steps', command: 'cd /srv${lineEnd}ls$lineEnd$lineEnd');
+          final shell = await typing(tester, 'step', snippets: [steps]);
+          if (takesPasteAsOne) shell.print('\x1b[?2004h');
+          await tester.pump();
+          await tester.tap(byKey('suggestion-0'));
+          await tester.pumpAndSettle();
+          if (!takesPasteAsOne) {
+            expect(find.text('Run 2 lines?'), findsOneWidget);
+            await tester.tap(byKey('confirmLines'));
+            await tester.pumpAndSettle();
+          }
+          expect(shell.sent, endsWith(takesPasteAsOne ? '\x1b[200~cd /srv\rls\x1b[201~' : 'cd /srv\rls'));
+        });
+      }
+    }
+
     testWidgets('the variables of a snippet are asked for', (tester) async {
       const restart = SnippetEntry(id: 's', name: 'Restart', command: 'systemctl restart {{unit}}');
       final shell = await typing(tester, 'rest', snippets: [restart]);
