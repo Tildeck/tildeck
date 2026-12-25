@@ -17,6 +17,7 @@ import 'package:tildeck/vault/device_keys.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
+import 'package:tildeck/vault/when_unlocked.dart';
 
 import 'fake_device_keys.dart';
 import 'test_secrets.dart';
@@ -417,6 +418,15 @@ void main() {
       open.last.complete(Uint8List(32));
       expect(await unlocking, hasLength(32));
     });
+  });
+
+  test('nothing that waited for the end of a request is kept until its connection closes', () async {
+    var released = false;
+    await vault.whileUnlocked(until: Completer<void>().future, (span) async {
+      span.over.then((_) => released = true).ignore();
+    });
+    await pumpEventQueue();
+    expect(released, isTrue);
   });
 }
 

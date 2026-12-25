@@ -32,6 +32,7 @@ extension WhenUnlocked on Vault {
       return await work(span);
     } finally {
       removeListener(changed);
+      span._end();
     }
   }
 }

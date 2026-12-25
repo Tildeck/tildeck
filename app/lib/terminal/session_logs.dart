@@ -233,8 +233,8 @@ class SessionLogs extends ChangeNotifier {
     if (!_isLastOfItsHost(log)) return;
     final end = await _endOf(id, atLeast: SyncedLogs.longestText);
     final text = SyncedLogs.endOf(end.text);
-    final note = (await _infoOf(id)).note;
     await _agreeWithAllSynced();
+    final note = (await _infoOf(id)).note;
     final account = vault.account;
     if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return;
     await _synced.putLast(
