@@ -37,6 +37,10 @@ void main() {
     expect(activity('LinkActivity'), allOf(contains('scheme="ssh"'), contains('scheme="telnet"')));
   });
 
+  test('no other app can start the connection of a home screen shortcut', () {
+    expect(activity('ShortcutActivity'), allOf(contains('exported="false"'), isNot(contains('intent-filter'))));
+  });
+
   test('open connections keep the phone awake', () {
     expect(manifest, contains('android.permission.WAKE_LOCK'));
   });

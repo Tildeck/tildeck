@@ -1373,6 +1373,11 @@
   },
   "copySshCommand": "Copy as an ssh command",
   "copySshLink": "Copy as an ssh:// link",
+  "addToHomeScreen": "Add to home screen",
+  "homeScreenName": "Name on the home screen",
+  "homeScreenNameHelp": "This name shows on the home screen, also while the vault is locked.",
+  "homeScreenTakesNoShortcuts": "The home screen of this device does not take shortcuts.",
+  "homeScreenHostGone": "The host of this shortcut is not in your vault. Remove the shortcut from the home screen.",
   "copiedText": "Copied: {text}",
   "@copiedText": {
     "placeholders": {

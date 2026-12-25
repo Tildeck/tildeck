@@ -18,6 +18,7 @@ import '../logo.dart';
 import '../one_at_a_time.dart';
 import '../platform/background_connections.dart';
 import '../platform/clipboard_files.dart' show clipboardFilesSupported;
+import '../platform/host_shortcuts.dart';
 import '../settings/device_settings.dart';
 import '../settings/forwards_at_start.dart';
 import '../settings/shortcuts.dart';
@@ -213,6 +214,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onHide: () => _commands.save().ignore(),
       onExitRequested: _exitRequested,
       onStateChange: (_) => _reportConnections(),
+      onResume: _openFromShortcut,
     );
     widget.vault.addListener(_vaultChanged);
     widget.settings.addListener(_settingsChanged);
@@ -230,6 +232,7 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.wantsUpdate.addListener(_showUpdate);
     widget.settings.addListener(_stopLogsWhenOff);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openFromShortcut());
     if (sharingSupported) {
       DocumentStore.onShared = _takeSharesInTurn;
       WidgetsBinding.instance.addPostFrameCallback((_) => _takeSharesInTurn());
@@ -761,6 +764,20 @@ class _SessionsPageState extends State<SessionsPage> {
     if (!isDesktopLayout(context)) _showSection(DeskSection.connections);
   }
 
+  Future<void> _openFromShortcut() async {
+    if (!hostShortcutsSupported) return;
+    await widget.vault.whenUnlocked();
+    if (!mounted) return;
+    final id = await HostShortcuts.takeOpened();
+    if (id == null) return;
+    await widget.vault.whenUnlocked();
+    if (!mounted) return;
+    _leavePages();
+    final host = widget.vault.entry<HostEntry>(id);
+    if (host == null) return _say(AppLocalizations.of(context).homeScreenHostGone);
+    await _connectHost(host);
+  }
+
   void _disconnectAll() {
     _disconnects++;
     _forwards.stopAll().ignore();
@@ -1067,7 +1084,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _connectHost(HostEntry host) async {
     final target = await _targetOf(host);
-    if (target != null && mounted) _open(target);
+    if (target != null && mounted && widget.vault.isUnlocked) _open(target);
   }
 
   TerminalTab _open(ConnectionTarget target, {String? runOnce, SessionTab? after}) {

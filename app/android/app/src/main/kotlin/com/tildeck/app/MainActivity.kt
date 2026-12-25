@@ -82,6 +82,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         ConnectionService.hideWaiting(this)
         BiometricChannel(this, messenger)
+        HostShortcuts(this, messenger)
         documents = DocumentsChannel(this, messenger).also { if (startedNow) takeShared(it, intent) }
         network = NetworkChannel(this, messenger)
         shake = ShakeChannel(this, messenger)
