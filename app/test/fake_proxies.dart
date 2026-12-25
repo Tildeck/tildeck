@@ -112,6 +112,7 @@ class FakeProxy {
 /// Buffered reading of a socket, then relaying it once the handshake is done.
 class _Input {
   _Input(this.socket) {
+    socket.done.ignore();
     _subscription = socket.listen(
       (data) {
         final target = _target;
@@ -166,6 +167,7 @@ class _Input {
 
   void relay(Socket target) {
     _target = target;
+    target.done.ignore();
     final early = _buffer.takeBytes();
     if (early.isNotEmpty) target.add(early);
     target.listen(socket.add, onDone: socket.destroy, onError: (_) => socket.destroy());
