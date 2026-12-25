@@ -16,6 +16,7 @@ import 'file_pane.dart';
 import 'file_problem.dart';
 import 'file_table.dart' show FileSelection;
 import 'file_texts.dart';
+import 'open_editors.dart';
 import 'server_picker.dart';
 import 'transfers_view.dart';
 
@@ -55,12 +56,14 @@ class FilesPageState extends State<FilesPage> {
   FilesSide get _mainSide => (browser: _main, title: widget.title);
 
   TransferCenter get _center => widget.center ?? TransferCenter.instance;
+  final _editors = OpenEditors();
   late final _do = FileActions(
     this,
     settings: widget.settings,
     platform: widget.platform,
     center: _center,
     places: widget.places,
+    editors: _editors,
   );
 
   final _focus = <FolderBrowser, FocusNode>{};
@@ -97,6 +100,7 @@ class FilesPageState extends State<FilesPage> {
   void dispose() {
     _main.removeListener(_follow);
     _selection.dispose();
+    _editors.dispose();
     _filter.dispose();
     for (final node in _focus.values) {
       node.dispose();
@@ -124,8 +128,14 @@ class FilesPageState extends State<FilesPage> {
   FocusNode _focusOf(FolderBrowser browser) =>
       _focus[browser] ??= FocusNode(debugLabel: browser.store.isLocal ? 'localFiles' : 'files');
 
-  void _put(int i, FilesSide side) {
-    final old = _sides[i].browser;
+  Future<void> _put(int at, FilesSide side) async {
+    final old = _sides[at].browser;
+    final stays = old == _main || await _editors.closeOf(context, old);
+    final i = _sides.indexWhere((side) => side.browser == old);
+    if (!stays || !mounted || i < 0) {
+      if (side.browser != _main) side.browser.dispose();
+      return;
+    }
     if (side.browser.path == null) side.browser.view = widget.settings.value.filesView;
     setState(() => _sides[i] = side);
     if (old != _main) {
@@ -139,7 +149,7 @@ class FilesPageState extends State<FilesPage> {
     final side = await widget.places!.pick(context, title: AppLocalizations.of(context).chooseServer);
     if (side == null) return;
     if (!mounted) return side.browser.dispose();
-    if (i < _sides.length) return _put(i, side);
+    if (i < _sides.length) return await _put(i, side);
     side.browser.view = widget.settings.value.filesView;
     setState(() => _sides.add(side));
     _main.openedChanged();
@@ -453,7 +463,16 @@ class FilesPageState extends State<FilesPage> {
 
   Future<void> _refresh() => _main.dropped ? _main.reconnect() : _main.refresh();
 
-  bool get stepsBack => !isDesktopLayout(context) && (_filtering || _selection.of(_main.entries).isNotEmpty);
+  bool get stepsBack => _editors.shown != null || _phoneStepsBack;
+
+  bool get _phoneStepsBack => !isDesktopLayout(context) && (_filtering || _selection.of(_main.entries).isNotEmpty);
+
+  void _showFiles() {
+    _editors.show(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isDesktopLayout(context)) _focusOf(_sides[_active].browser).requestFocus();
+    });
+  }
 
   Widget _phone(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -464,9 +483,9 @@ class FilesPageState extends State<FilesPage> {
         final entries = _main.entries;
         final chosen = _selection.of(entries);
         return PopScope(
-          canPop: !stepsBack,
+          canPop: !_phoneStepsBack,
           onPopInvokedWithResult: (popped, _) {
-            if (popped) return;
+            if (popped || _editors.shown != null) return;
             _selection.clear();
             _filter.clear();
             _main.setFilter('');
@@ -541,8 +560,15 @@ class FilesPageState extends State<FilesPage> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ConflictAsker(center: _center, child: isDesktopLayout(context) ? _desktop(context) : _phone(context));
+  Widget build(BuildContext context) => ConflictAsker(
+    center: _center,
+    child: EditorsOverFiles(
+      editors: _editors,
+      titleOf: (browser) => _sides.where((side) => side.browser == browser).firstOrNull?.title ?? widget.title,
+      onFiles: _showFiles,
+      files: isDesktopLayout(context) ? _desktop(context) : _phone(context),
+    ),
+  );
 }
 
 class _SplitView extends StatefulWidget {

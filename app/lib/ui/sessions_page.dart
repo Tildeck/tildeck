@@ -525,8 +525,10 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<void> _close(List<SessionTab> closing) async {
+    final unsaved = _unsavedIn(closing);
+    if (unsaved.isNotEmpty && (!await _confirmDiscard(unsaved) || !mounted)) return;
     final interrupted = closing.where((tab) => tab.closingInterrupts).toList();
-    if (interrupted.isNotEmpty) {
+    if (interrupted.isNotEmpty && unsaved.isEmpty) {
       final t = AppLocalizations.of(context);
       final names = interrupted.take(5).map((tab) => tab.title).join(', ');
       final sure = await _confirm(
@@ -575,7 +577,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<AppExitResponse> _exitRequested() async {
     final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
     final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
-    final unsaved = _unsavedFiles;
+    final unsaved = _unsavedIn(_tabs);
     final t = AppLocalizations.of(context);
     final sure = unsaved.isNotEmpty
         ? await _confirmDiscard(unsaved)
@@ -586,8 +588,8 @@ class _SessionsPageState extends State<SessionsPage> {
     return AppExitResponse.exit;
   }
 
-  Set<String> get _unsavedFiles => {
-    for (final tab in _tabs.whereType<FilesTab>())
+  static Set<String> _unsavedIn(Iterable<SessionTab> tabs) => {
+    for (final tab in tabs.whereType<FilesTab>())
       for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
   };
 
@@ -612,7 +614,7 @@ class _SessionsPageState extends State<SessionsPage> {
         for (final connection in _transferringBesides(open)) connection.label,
         if (_forwards.running > 0) AppLocalizations.of(context).updateForwards(_forwards.running),
       ],
-      unsaved: _unsavedFiles.toList(),
+      unsaved: _unsavedIn(_tabs).toList(),
     );
   }
 

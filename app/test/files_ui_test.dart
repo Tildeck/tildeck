@@ -13,6 +13,7 @@ import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/file_actions.dart';
 import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/open_editors.dart';
 import 'package:tildeck/ui/server_picker.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -333,8 +334,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(byKey('editorText'), findsOneWidget, reason: 'the file below it opened');
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await tap(tester, 'closeEditor-notes.txt');
 
       await click(tester, 'row-notes.txt');
       await tester.pump();
@@ -687,7 +687,14 @@ void main() {
       final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());
       await open(tester, size: phoneSize, places: places);
       final page = tester.state(find.byType(FilesPage));
-      final actions = FileActions(page, settings: settings, platform: platform, center: center, places: places);
+      final actions = FileActions(
+        page,
+        settings: settings,
+        platform: platform,
+        center: center,
+        editors: OpenEditors(),
+        places: places,
+      );
       final chosen = Navigator.of(page.context).push<String>(
         MaterialPageRoute(
           builder: (_) => FolderChooser(side: (browser: target, title: 'my server'), actions: actions),

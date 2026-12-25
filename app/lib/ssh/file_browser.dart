@@ -92,10 +92,10 @@ class FileBrowser extends FolderBrowser {
 
   final opened = <OpenedCopy>[];
 
-  String? editing;
+  final editing = <EditedFile>{};
 
   Iterable<String> get unsaved => [
-    ?editing,
+    for (final file in editing) file.name,
     for (final copy in opened)
       if (copy.unsaved) copy.name,
   ];

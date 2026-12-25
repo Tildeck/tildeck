@@ -18,18 +18,27 @@ import 'file_dialogs.dart';
 import 'file_editor_page.dart';
 import 'file_preview.dart';
 import 'file_texts.dart';
+import 'open_editors.dart';
 import 'server_picker.dart';
 
 typedef FileAction = ({String id, String label, IconData icon, FutureOr<void> Function() run});
 
 class FileActions {
-  FileActions(this._page, {required this.settings, required this.platform, required this.center, this.places});
+  FileActions(
+    this._page, {
+    required this.settings,
+    required this.platform,
+    required this.center,
+    required this.editors,
+    this.places,
+  });
 
   final State _page;
   final DeviceSettingsStore settings;
   final FilesPlatform platform;
   final TransferCenter center;
   final ServerPlaces? places;
+  final OpenEditors editors;
 
   BuildContext get _context => _page.context;
   bool get _mounted => _page.mounted;
@@ -239,6 +248,7 @@ class FileActions {
     final program = platform.opensPrograms ? _programFor(entry) : null;
     if (program != null) return openInProgram(browser, entry, program: program);
     if (isImage(entry.name)) return _preview(side, entry);
+    if (editors.showKnown(browser, entry.path)) return;
     if (!isSurelyNotText(entry.name)) {
       final file = await browser.openText(entry);
       if (file != null) return _editor(browser, file);
@@ -254,6 +264,7 @@ class FileActions {
   }
 
   Future<void> edit(FileBrowser browser, RemoteEntry entry) async {
+    if (editors.showKnown(browser, entry.path)) return;
     final file = await browser.openText(entry);
     if (file != null) await _editor(browser, file);
   }
@@ -267,23 +278,19 @@ class FileActions {
 
   Future<void> _editor(FileBrowser browser, EditedFile file) async {
     if (!_mounted) return;
-    final page = FileEditorPage(browser: browser, file: file);
-    if (isDesktopLayout(_context)) {
-      await showDialog<void>(
-        context: _context,
-        barrierDismissible: false,
-        builder: (_) => Dialog(insetPadding: const EdgeInsets.all(40), clipBehavior: Clip.antiAlias, child: page),
-      );
-    } else {
-      await Navigator.of(_context).push(MaterialPageRoute<void>(builder: (_) => page));
-    }
+    if (isDesktopLayout(_context)) return editors.open(browser, file);
+    await Navigator.of(_context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FileEditorPage(browser: browser, file: file),
+      ),
+    );
     final vault = places?.vault;
     if (file.unsaved == null || vault == null) return;
     await vault.whenUnlocked();
     await WidgetsBinding.instance.endOfFrame;
     if (file.unsaved != file.text) return _editor(browser, file);
     file.unsaved = null;
-    browser.editing = null;
+    browser.editing.remove(file);
   }
 
   Future<void> _preview(FilesSide side, RemoteEntry entry) async {
