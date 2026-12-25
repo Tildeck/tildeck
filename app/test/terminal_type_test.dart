@@ -46,7 +46,7 @@ void main() {
       'h',
       {...host.dataJson()}
         ..remove('terminal_type')
-        ..remove('charset'),
+        ..remove('own_charset'),
     );
     expect(
       (older.terminalType, older.charset),

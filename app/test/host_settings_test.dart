@@ -62,7 +62,7 @@ void main() {
     expect((kept.backspaceIsCtrlH, kept.terminalFont, kept.terminalFontSize), (true, 'FiraCode', 18));
     final older = HostEntry.fromJson(
       'h',
-      chosen.dataJson()..removeWhere((key, _) => key.startsWith('terminal_font') || key == 'backspace_is_ctrl_h'),
+      chosen.dataJson()..removeWhere((key, _) => key.startsWith('terminal_font') || key == 'own_backspace_is_ctrl_h'),
     );
     expect((older.backspaceIsCtrlH, older.terminalFont, older.terminalFontSize), (null, null, null));
     expect(const PreferencesEntry(autocomplete: false).readsServerHistory, isFalse, reason: 'it was one switch before');
@@ -180,46 +180,42 @@ void main() {
 
     final stored = vault.entry<HostEntry>('own')!.dataJson();
     expect(all(SessionSettings.of(vault, HostEntry.fromJson('own', stored))), all(session('own')));
-    expect((stored['mosh'], stored['charset']), (false, 'utf8'), reason: 'what an older version understands');
   });
 
-  test('an older version that changes a host keeps what the host takes from its group and what it refuses', () async {
-    Map<String, Object?> savedByOlderVersion(HostEntry host, [Map<String, Object?> changed = const {}]) => {
-      ...{...host.dataJson()}..removeWhere((_, value) => value == null),
-      ...changed,
+  test('a host saved before groups gave these settings keeps what it had on, and takes the rest from its group', () {
+    final older = {
+      'name': 'h',
+      'host': 'h.example.com',
+      'username': '',
+      'agent_forwarding': true,
+      'allow_old_algorithms': false,
+      'mosh': false,
+      'charset': 'cp437',
+      'backspace_is_ctrl_h': false,
     };
-    HostEntry refusing({required bool? mosh}) => HostEntry(
-      id: 'h',
-      name: 'h',
-      host: 'h.example.com',
-      username: '',
-      agentForwarding: false,
-      charset: TerminalCharset.utf8,
-      mosh: mosh,
-    );
-    List<Object?> own(Map<String, Object?> stored) {
-      final host = HostEntry.fromJson('h', stored);
-      return [host.agentForwarding, host.allowOldAlgorithms, host.mosh, host.charset, host.backspaceIsCtrlH];
-    }
+    List<Object?> own(HostEntry host) => [
+      host.agentForwarding,
+      host.allowOldAlgorithms,
+      host.mosh,
+      host.charset,
+      host.backspaceIsCtrlH,
+    ];
+    final read = HostEntry.fromJson('h', older);
+    expect(own(read), [true, null, null, TerminalCharset.cp437, null]);
+    expect(own(HostEntry.fromJson('h', {...older, 'charset': 'utf8'})).elementAt(3), isNull);
 
-    final stored = savedByOlderVersion(refusing(mosh: null), {'os': 'debian'});
-    for (final setting in ['agent_forwarding', 'allow_old_algorithms', 'mosh', 'backspace_is_ctrl_h']) {
-      expect(stored[setting], isFalse, reason: 'an older version reads and writes $setting as a plain switch');
-    }
-    expect(stored['charset'], 'utf8');
-    expect(own(stored), [false, null, null, TerminalCharset.utf8, null]);
-    expect(own(savedByOlderVersion(refusing(mosh: null), {'mosh': true})), [
-      false,
+    final saved = VaultEntry.fromJson(
+      'h',
+      HostEntry.recordType,
+      older,
+    ).changedBy({'own_agent_forwarding': null, 'own_mosh': false});
+    expect(saved.newerFields, isEmpty);
+    expect(older.keys.where(saved.dataJson().containsKey), ['name', 'host', 'username'], reason: 'each is stored once');
+    expect(own(HostEntry.fromJson('h', {...older, ...saved.dataJson()})), [
       null,
-      true,
-      TerminalCharset.utf8,
-      null,
-    ]);
-    expect(own(savedByOlderVersion(refusing(mosh: true), {'mosh': false, 'charset': 'cp437'})), [
-      false,
       null,
       false,
-      TerminalCharset.utf8,
+      TerminalCharset.cp437,
       null,
     ]);
   });
