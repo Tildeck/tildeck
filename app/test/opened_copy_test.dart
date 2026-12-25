@@ -20,6 +20,7 @@ void main() {
     addTearDown(() => temporary.delete(recursive: true));
     addTearDown(browser.dispose);
     copy = (await OpenedCopy.open(browser, server.entries[_path]!, temporary))!;
+    addTearDown(copy.close);
     await copy.file.writeAsString('port=8080');
 
     final gate = server.writesWaitFor = Completer();
