@@ -27,6 +27,7 @@ mixin MemoryFiles on FileStore {
   final madeWith = <String, int?>{};
   var online = true;
   var writeOnly = false;
+  var takesNoNewFiles = false;
   var homeFolder = '/home/deploy';
   var pieceSize = 1024;
   Completer<void>? writesWaitFor;
@@ -252,12 +253,14 @@ mixin MemoryFiles on FileStore {
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
     _check(target);
     await draftsWaitFor?.future;
+    if (takesNoNewFiles) return Draft(target, target, inPlace: true, replaces: replaces)..mustNotCost(entries[target]);
     return Draft(join(parent(target), draftName()), target, replaces: replaces);
   }
 
   @override
   Future<String> commit(Draft draft, int length) async {
     _check(draft.target);
+    if (draft.inPlace) return draft.target;
     draft.mustNotCost(entries[draft.target]);
     if (entries.containsKey(draft.target)) await removeFile(draft.target);
     await rename(draft.path, draft.target);

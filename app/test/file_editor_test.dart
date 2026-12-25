@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +108,45 @@ void main() {
     await tap(tester, 'saveAgain');
     expect(find.byKey(const ValueKey('editorProblem')), findsNothing);
     expect(server.textOf(_path), 'port=8080\n');
+  });
+
+  testWidgets('the change that the user agreed to replace is the only one that is replaced', (tester) async {
+    await open(tester);
+    await edit(tester, 'port=8080\n');
+    server.addFile(_path, 'someone else');
+    await tap(tester, 'saveFile');
+    server.addFile(_path, 'someone else, later');
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'someone else, later');
+    expect(find.text('Changed on the server'), findsOneWidget);
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'port=8080\n');
+  });
+
+  testWidgets('a save that was cut off half way asks before the next one, which repairs the file', (tester) async {
+    server.takesNoNewFiles = true;
+    await open(tester);
+    await edit(tester, 'port=8080\n');
+    final gate = server.writesWaitFor = Completer();
+    await tester.tap(find.byKey(const ValueKey('saveFile')));
+    await tester.pump();
+    server.drop();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(server.textOf(_path), isEmpty);
+    expect(find.textContaining('only partly written'), findsOneWidget);
+
+    server
+      ..online = true
+      ..writesWaitFor = null;
+    await tap(tester, 'saveAgain');
+    expect(find.textContaining('The last save was cut off.'), findsOneWidget);
+    server.addFile(_path, 'put right by someone else');
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'put right by someone else');
+    await tap(tester, 'saveAnyway');
+    expect(server.textOf(_path), 'port=8080\n');
+    expect(find.byKey(const ValueKey('editorProblem')), findsNothing);
   });
 
   testWidgets('text is found, counted, and stepped through', (tester) async {

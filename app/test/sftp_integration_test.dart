@@ -646,7 +646,8 @@ void main() {
         expect(await browser.saveText(file, 'mine\n'), isFalse);
         expect(browser.problem, FileProblem.changed);
         expect(await run('cat win.conf'), contains('theirs'));
-        expect(await browser.saveText(file, 'mine\n', overwrite: true), isTrue);
+        file.approveFound();
+        expect(await browser.saveText(file, 'mine\n'), isTrue);
         expect(await run('cat win.conf'), 'mine');
 
         expect(await browser.openText(entry('big.txt')), isNull);
@@ -906,6 +907,34 @@ void main() {
       await run('chmod 755 closed');
     });
 
+    test('a save that was cut off in place asks before it replaces what is there', () async {
+      await run('mkdir closed && printf 123456 > closed/app.conf && chmod 555 closed');
+      final browser = await browse('/closed');
+      final file = (await browser.openText(browser.entries.single))!;
+      Stream<Uint8List> cutOff() async* {
+        yield utf8.encode('half of what is saved');
+        throw const FileProblemException(FileProblem.noSpace);
+      }
+
+      await expectLater(browser.replaceContents(file, cutOff), throwsA(isA<FileProblemException>()));
+      expect((file.halfWritten, await run('cat closed/app.conf')), (true, 'half of what is saved'));
+
+      await run('printf "by someone else" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse);
+      expect(browser.problem, FileProblem.changed);
+      expect(await run('cat closed/app.conf'), 'by someone else');
+
+      file.approveFound();
+      await run('printf "by someone else again" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse, reason: 'only the version the user saw is approved');
+      expect(await run('cat closed/app.conf'), 'by someone else again');
+
+      file.approveFound();
+      expect(await browser.saveText(file, 'mine'), isTrue);
+      expect((file.halfWritten, await run('cat closed/app.conf')), (false, 'mine'));
+      await run('chmod 755 closed');
+    });
+
     test('an open file is still saved after the connection dropped', () async {
       await run('printf one > app.conf');
       final signedIn = <SSHClient>[];
@@ -942,7 +971,7 @@ void main() {
       await copy.check();
       expect(copy.state, CopyState.changedOnServer);
       expect(await run('cat notes.txt'), 'changed elsewhere');
-      await copy.upload(overwrite: true);
+      await copy.upload(approved: true);
       expect(await run('cat notes.txt'), 'three');
 
       await copy.file.writeAsString('four at last');

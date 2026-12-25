@@ -1949,6 +1949,7 @@
   "fileErrorChangedMeanwhile": "The file kept changing while it was copied. Try again when nothing writes to it.",
   "fileErrorChanged": "The file changed on the server since it was opened.",
   "fileSavedOnServer": "Saved on the server.",
+  "changedAfterCutOff": "The last save was cut off. The server has only part of it, or someone else's newer change. Saving again replaces that.",
   "fileHalfWritten": "The file on the server is only partly written. Save again to repair it.",
   "mixedLineEnds": "Mixed line ends",
   "goneFromServerTitle": "No longer on the server",

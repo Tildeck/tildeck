@@ -19,30 +19,29 @@ export '../files/folder_browser.dart';
 enum TextEncoding { utf8, utf8WithMark, latin1 }
 
 class FileVersion {
-  FileVersion(this.path, {this.modified, this.size});
+  FileVersion(this.path, this.mayReplace);
 
-  FileVersion.of(RemoteEntry entry) : this(entry.path, modified: entry.modified, size: entry.size);
+  FileVersion.of(RemoteEntry entry) : this(entry.path, entry);
 
   final String path;
-  DateTime? modified;
-  int? size;
+  RemoteEntry? mayReplace;
+  RemoteEntry? _found;
 
   bool halfWritten = false;
 
   String get name => path.substring(path.lastIndexOf('/') + 1);
 
-  bool matches(RemoteEntry now) => now.modified == modified && now.size == size;
+  void approveFound() => mayReplace = _found;
 }
 
 class EditedFile extends FileVersion {
   EditedFile({
     required String path,
     required this.text,
-    super.modified,
-    super.size,
+    RemoteEntry? mayReplace,
     required this.lineEnds,
     this.encoding = TextEncoding.utf8,
-  }) : super(path);
+  }) : super(path, mayReplace);
 
   String text;
   LineEnds lineEnds;
@@ -211,8 +210,7 @@ class FileBrowser extends FolderBrowser {
       opened = EditedFile(
         path: entry.path,
         text: LineEnds.plain(text),
-        modified: now?.modified,
-        size: now?.size,
+        mayReplace: now,
         lineEnds: LineEnds.of(text),
         encoding: encoding,
       );
@@ -220,12 +218,12 @@ class FileBrowser extends FolderBrowser {
     return opened;
   }
 
-  Future<bool> saveText(EditedFile file, String text, {bool overwrite = false}) async {
+  Future<bool> saveText(EditedFile file, String text) async {
     var saved = false;
     await guard(() async {
       final restored = file.lineEnds.restore(text);
       final bytes = encodeText(restored, file.encoding);
-      await replaceContents(file, () => Stream.value(bytes), overwrite: overwrite);
+      await replaceContents(file, () => Stream.value(bytes));
       file
         ..text = text
         ..lineEnds = LineEnds.of(restored);
@@ -234,16 +232,10 @@ class FileBrowser extends FolderBrowser {
     return saved;
   }
 
-  Future<void> replaceContents(
-    FileVersion file,
-    Stream<Uint8List> Function() contents, {
-    bool overwrite = false,
-  }) async {
-    final now = await store.info(file.path);
-    if (!overwrite && !file.halfWritten) {
-      if (now == null) throw FileProblemException(missing(file.path));
-      if (!file.matches(now)) throw const FileProblemException(FileProblem.changed);
-    }
+  Future<void> replaceContents(FileVersion file, Stream<Uint8List> Function() contents) async {
+    final now = file._found = await store.info(file.path);
+    if (now == null && file.mayReplace != null) throw FileProblemException(missing(file.path));
+    if (now != null && !now.isStill(file.mayReplace)) throw const FileProblemException(FileProblem.changed);
     final draft = await store.draft(file.path, replaces: now);
     file.halfWritten = file.halfWritten || draft.inPlace;
     var length = 0;
@@ -255,10 +247,7 @@ class FileBrowser extends FolderBrowser {
       rethrow;
     }
     file.halfWritten = false;
-    final after = await store.info(file.path);
-    file
-      ..modified = after?.modified
-      ..size = after?.size;
+    file.mayReplace = await store.info(file.path);
     store.changed(parentOf(file.path));
   }
 
