@@ -1534,7 +1534,7 @@
     }
   },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, files and folders, and the options of common commands.",
+  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, the server's files, git branches, services, and containers, and the options of common commands.",
   "inputLineLabel": "Line for typing commands",
   "inputLineHelp": "A line under the terminal holds what you type until you press Enter, so a slow connection does not delay you. It steps aside for programs and passwords, which you type in the terminal itself.",
   "inputLineHint": "Type a command",
