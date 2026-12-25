@@ -120,10 +120,12 @@ class Buffer {
         _cursorX == terminal.viewWidth - 1 &&
         terminal.viewWidth > 1;
     if (_cursorX >= terminal.viewWidth || splitsWideChar) {
-      index();
-      setCursorX(0);
       if (terminal.autoWrapMode) {
+        index();
+        setCursorX(0);
         currentLine.isWrapped = true;
+      } else {
+        setCursorX(terminal.viewWidth - max(cellWidth, 1));
       }
     }
 
@@ -514,17 +516,44 @@ class Buffer {
     // 2. Adjust the width.
     if (newWidth != oldWidth) {
       if (terminal.reflowEnabled && !isAltBuffer) {
-        final reflowResult = reflow(lines, oldWidth, newWidth);
-
-        while (reflowResult.length < newHeight) {
-          reflowResult.add(_newEmptyLine(newWidth));
-        }
-
-        lines.replaceWith(reflowResult);
+        _reflow(oldWidth, newWidth, newHeight);
       } else {
         lines.forEach((item) => item.resize(newWidth));
       }
     }
+  }
+
+  /// Joins and splits lines for the new width, and keeps the cursor as many
+  /// rows below the start of its line as the shell believes it is. The shell
+  /// draws that line again, so it is not joined.
+  void _reflow(int oldWidth, int newWidth, int newHeight) {
+    final cursorRow = _cursorY + lines.length - newHeight;
+    var firstOfCursor = cursorRow;
+    while (firstOfCursor > 0 && lines[firstOfCursor].isWrapped) {
+      firstOfCursor--;
+    }
+    final lineOfCursor = lines[firstOfCursor];
+    final rowsBelowStart = cursorRow - firstOfCursor;
+
+    final result = reflow(
+      lines,
+      oldWidth,
+      newWidth,
+      keepWraps: newWidth > oldWidth ? firstOfCursor : null,
+    );
+
+    final newCursorRow = result.indexOf(lineOfCursor) + rowsBelowStart;
+    while (result.length > newHeight &&
+        result.length - 1 > newCursorRow &&
+        result.last.getTrimmedLength(newWidth) == 0) {
+      result.removeLast();
+    }
+    while (result.length < newHeight) {
+      result.add(_newEmptyLine(newWidth));
+    }
+
+    _cursorY = (newCursorRow - (result.length - newHeight)).clamp(0, newHeight - 1);
+    lines.replaceWith(result);
   }
 
   /// Create a new [CellAnchor] at the specified [x] and [y] coordinates.
@@ -550,58 +579,64 @@ class Buffer {
 
   static final defaultWordSeparators = <int>{
     0,
-    r' '.codeUnitAt(0),
-    r'.'.codeUnitAt(0),
-    r':'.codeUnitAt(0),
-    r'-'.codeUnitAt(0),
-    r'\'.codeUnitAt(0),
-    r'"'.codeUnitAt(0),
-    r'*'.codeUnitAt(0),
-    r'+'.codeUnitAt(0),
-    r'/'.codeUnitAt(0),
-    r'\'.codeUnitAt(0),
+    ...' \t\u00a0"\'`,;|()[]{}<>\u2502'.codeUnits,
   };
 
+  static final _wordTail = '.:'.codeUnits;
+
   BufferRangeLine? getWordBoundary(CellOffset position) {
-    var separators = wordSeparators ?? defaultWordSeparators;
+    final separators = wordSeparators ?? defaultWordSeparators;
     if (position.y >= lines.length) {
       return null;
     }
 
-    var line = lines[position.y];
-    var start = position.x;
-    var end = position.x;
+    int charAt(CellOffset cell) => lines[cell.y].getCodePoint(cell.x);
 
-    do {
-      if (start == 0) {
-        break;
-      }
-      final char = line.getCodePoint(start - 1);
-      if (separators.contains(char)) {
-        break;
-      }
-      start--;
-    } while (true);
+    bool separates(CellOffset cell) {
+      final isWideTail = cell.x > 0 && lines[cell.y].getWidth(cell.x - 1) == 2;
+      return !isWideTail && separators.contains(charAt(cell));
+    }
 
-    do {
-      if (end >= viewWidth) {
-        break;
-      }
-      final char = line.getCodePoint(end);
-      if (separators.contains(char)) {
-        break;
-      }
-      end++;
-    } while (true);
+    CellOffset? before(CellOffset cell) {
+      if (cell.x > 0) return CellOffset(cell.x - 1, cell.y);
+      if (cell.y == 0 || !lines[cell.y].isWrapped) return null;
+      return CellOffset(viewWidth - 1, cell.y - 1);
+    }
+
+    CellOffset? cellAt(CellOffset cell) {
+      if (cell.x < viewWidth) return cell;
+      final next = cell.y + 1;
+      if (next >= lines.length || !lines[next].isWrapped) return null;
+      return CellOffset(0, next);
+    }
+
+    var start = position;
+    for (var cell = before(start);
+        cell != null && !separates(cell);
+        cell = before(start)) {
+      start = cell;
+    }
+
+    var end = position;
+    for (var cell = cellAt(end);
+        cell != null && !separates(cell);
+        cell = cellAt(end)) {
+      end = CellOffset(cell.x + 1, cell.y);
+    }
+
+    for (var last = before(end);
+        last != null &&
+            start.isBefore(last) &&
+            _wordTail.contains(charAt(last));
+        last = before(end)) {
+      end = last;
+    }
 
     if (start == end) {
       return null;
     }
 
-    return BufferRangeLine(
-      CellOffset(start, position.y),
-      CellOffset(end, position.y),
-    );
+    return BufferRangeLine(start, end);
   }
 
   /// Get the plain text content of the buffer including the scrollback.

@@ -54,6 +54,108 @@ void main() {
     });
   });
 
+  group('a double click selects', () {
+    String? word(Terminal terminal, int x, [int y = 0]) {
+      final range = terminal.buffer.getWordBoundary(CellOffset(x, y));
+      return range == null ? null : terminal.buffer.getText(range);
+    }
+
+    test('a whole address, path, or name', () {
+      for (final (text, whole) in [
+        ('from 192.168.1.5 port 22', '192.168.1.5'),
+        ('tail /var/log/nginx/access.log now', '/var/log/nginx/access.log'),
+        ('up: my-app_web-1 (healthy)', 'my-app_web-1'),
+        ('ping host.example.com.', 'host.example.com'),
+        ('error in /etc/nginx/nginx.conf: no such file', '/etc/nginx/nginx.conf'),
+        (r'dir C:\Users\me ok', r'C:\Users\me'),
+        ('name="web 01"', 'name='),
+        ("echo 'one-two',three", 'one-two'),
+        ('\u2502left\u2502right\u2502', 'left'),
+        ('see \u6f22\u5b57 here', '\u6f22\u5b57'),
+      ]) {
+        final terminal = Terminal()..write(text);
+        expect(word(terminal, text.indexOf(whole) + 1), whole, reason: text);
+      }
+    });
+
+    test('nothing between words, and dots on their own', () {
+      final terminal = Terminal()..write('a   ..');
+      expect(word(terminal, 2), isNull);
+      expect(word(terminal, 4), isNotNull);
+    });
+
+    test('a path that goes on in the next row', () {
+      final terminal = Terminal()..resize(12, 5);
+      terminal.write('see /var/log/nginx/access.log\r\nnext');
+      expect(word(terminal, 6), '/var/log/nginx/access.log');
+      expect(word(terminal, 3, 1), '/var/log/nginx/access.log');
+      expect(word(terminal, 1, 3), 'next');
+    });
+  });
+
+  group('with automatic wrapping off', () {
+    test('long lines are cut at the edge', () {
+      final terminal = Terminal()..resize(10, 5);
+      terminal.write('\x1b[?7l0123456789abc\r\nnext\x1b[?7h');
+      expect(shown(terminal, 0, 1), '012345678c\nnext');
+      expect(terminal.buffer.cursorY, 1);
+    });
+
+    test('a wide character stays whole', () {
+      final terminal = Terminal()..resize(5, 5);
+      terminal.write('\x1b[?7labcde\u6f22');
+      expect(shown(terminal, 0, 0), 'abc\u6f22');
+    });
+  });
+
+  group('when the width changes, the cursor stays with its line', () {
+    int row(Terminal terminal, String text) => [
+      for (var y = 0; y < terminal.buffer.height; y++) shown(terminal, y, y),
+    ].indexWhere((line) => line.startsWith(text));
+
+    Terminal welcomed(int width, int height) => Terminal()
+      ..resize(width, height)
+      ..write('${'welcome ' * 10}\r\nLast login\r\n\$ ');
+
+    test('after lines above it are joined', () {
+      final terminal = welcomed(20, 24)..resize(80, 24);
+      expect(terminal.buffer.absoluteCursorY, row(terminal, r'$'));
+      terminal.write('\r\$ ls');
+      expect(terminal.buffer.getText().trimRight(), endsWith('Last login\n\$ ls'));
+    });
+
+    test('after lines above it are split, without scrolling text out of an empty screen', () {
+      final terminal = welcomed(80, 24)..resize(20, 24);
+      expect(terminal.buffer.absoluteCursorY, row(terminal, r'$'));
+      expect(terminal.buffer.scrollBack, 0);
+    });
+
+    test('with lines above the screen', () {
+      final terminal = welcomed(20, 24);
+      terminal
+        ..write([for (var i = 0; i < 60; i++) '\r\nline $i'].join())
+        ..write('\r\n# ')
+        ..resize(80, 30);
+      expect(terminal.buffer.absoluteCursorY, row(terminal, '#'));
+      expect(terminal.buffer.cursorY, 29);
+      terminal.resize(15, 10);
+      expect(terminal.buffer.absoluteCursorY, row(terminal, '#'));
+    });
+
+    test('and the shell can draw a long command again in its place', () {
+      for (final (from, to) in [(20, 80), (80, 20), (20, 30), (30, 20)]) {
+        final command = '\$ tar -czf backup.tar.gz /var/www /etc/nginx';
+        final terminal = Terminal()
+          ..resize(from, 24)
+          ..write('before\r\n$command');
+        final up = (command.length - 1) ~/ from;
+        terminal.resize(to, 24);
+        terminal.write('\r${up > 0 ? '\x1b[${up}A' : ''}\x1b[J$command');
+        expect(terminal.buffer.getText().trimRight(), 'before\n$command', reason: '$from to $to');
+      }
+    });
+  });
+
   group('characters without a column of their own', () {
     test('leave the cursor where the shell has it, and are copied', () {
       for (final (name, text, column) in [
@@ -75,7 +177,9 @@ void main() {
       final terminal = Terminal()..resize(4, 5);
       terminal.write('cafe\u0301s');
       expect(terminal.buffer.cursorX, 1);
-      terminal.resize(10, 5);
+      terminal
+        ..write('\r\n')
+        ..resize(10, 5);
       expect(shown(terminal, 0, 0), 'cafe\u0301s');
     });
 
