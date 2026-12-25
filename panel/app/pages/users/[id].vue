@@ -6,6 +6,7 @@ const { date, bytes, count } = useFormat()
 const errorText = useErrorText()
 
 interface DeviceRow { id: string, name: string, status: 'pending' | 'active' | 'revoked', created_at: string, last_seen_at: string | null }
+interface AgentRow { id: string, name: string, created_at: string, last_seen_at: string | null, online: boolean }
 interface UserDetail {
   id: string
   email: string
@@ -20,6 +21,7 @@ interface UserDetail {
   locale: string
   totp_enabled: boolean
   device_list: DeviceRow[]
+  relay_agents: AgentRow[]
 }
 
 const id = computed(() => String(route.params.id))
@@ -30,7 +32,7 @@ const { data: user, error, status, refresh } = useAsyncData(
 )
 useHead({ title: () => user.value?.email ?? t('nav.users') })
 
-type Pending = { kind: 'disable' | 'enable' | 'delete' | 'totp' | 'restore' | 'email' } | { kind: 'revoke', device: DeviceRow }
+type Pending = { kind: 'disable' | 'enable' | 'delete' | 'totp' | 'restore' | 'email' } | { kind: 'revoke', device: DeviceRow } | { kind: 'agent', agent: AgentRow }
 const pending = ref<Pending | null>(null)
 const busy = ref(false)
 const actionError = ref('')
@@ -53,6 +55,7 @@ const dialog = computed(() => {
     case 'email': return { title: t('user.emailTitle'), body: t('user.emailBody', { email }), label: t('user.emailSave'), danger: false }
     case 'totp': return { title: t('user.totpTitle', { email }), body: t('user.totpBody'), label: t('user.totpOff'), danger: true }
     case 'revoke': return { title: t('user.revokeTitle', { device: p.device.name }), body: t('user.revokeBody'), label: t('user.revoke'), danger: true }
+    case 'agent': return { title: t('user.agentRemoveTitle', { agent: p.agent.name }), body: t('user.agentRemoveBody'), label: t('user.revoke'), danger: true }
   }
   return null
 })
@@ -64,6 +67,7 @@ async function run() {
   actionError.value = ''
   try {
     if (p.kind === 'revoke') await call(`/devices/${p.device.id}/revoke`, { method: 'POST' })
+    else if (p.kind === 'agent') await call(`/relay-agents/${p.agent.id}`, { method: 'DELETE' })
     else if (p.kind === 'delete') await call(`/users/${id.value}`, { method: 'DELETE' })
     else if (p.kind === 'email') await call(`/users/${id.value}/email`, { method: 'PUT', body: { email: newEmail.value.trim() } })
     else if (p.kind === 'totp') await call(`/users/${id.value}/totp/disable`, { method: 'POST' })
@@ -252,6 +256,42 @@ const statusClass: Record<DeviceRow['status'], string> = {
               type="button"
               class="btn btn-quiet px-3 py-1.5"
               @click="pending = { kind: 'revoke', device }"
+            >
+              {{ t('user.revoke') }}
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="user.relay_agents.length"
+        class="flex flex-col gap-3"
+      >
+        <h2 class="text-xl font-bold">
+          {{ t('user.agentsTitle') }}
+        </h2>
+        <ul class="card divide-y divide-line">
+          <li
+            v-for="agent in user.relay_agents"
+            :key="agent.id"
+            class="flex flex-wrap items-center gap-3 px-4 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="break-words font-semibold">
+                {{ agent.name }}
+              </div>
+              <div class="text-xs text-muted">
+                {{ t('user.deviceSeen', { created: date(agent.created_at), seen: date(agent.last_seen_at) }) }}
+              </div>
+            </div>
+            <span
+              class="badge"
+              :class="agent.online ? statusClass.active : statusClass.revoked"
+            >{{ agent.online ? t('user.agentOnline') : t('user.agentOffline') }}</span>
+            <button
+              type="button"
+              class="btn btn-quiet px-3 py-1.5"
+              @click="pending = { kind: 'agent', agent }"
             >
               {{ t('user.revoke') }}
             </button>

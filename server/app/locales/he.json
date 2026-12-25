@@ -7,6 +7,8 @@
   "device_added_body": "המכשיר \"{device}\" יכול עכשיו לפתוח את הכספת שלך ב-Tildeck בשרת {server}.\n\nאם לא הוספת אותו, צריך להסיר אותו מאחד המכשירים שלך ולהחליף את הסיסמה הראשית.",
   "device_revoked_subject": "מכשיר הוסר מחשבון Tildeck שלך",
   "device_revoked_body": "המכשיר \"{device}\" הוסר מחשבון Tildeck שלך בשרת {server} ולא יכול יותר להסתנכרן.",
+  "relay_agent_added_subject": "Relay agent נוסף לחשבון Tildeck שלך",
+  "relay_agent_added_body": "ה-Relay agent \"{agent}\" נוסף לחשבון Tildeck שלך בשרת {server} מהמכשיר \"{device}\". המכשירים שלך יכולים להגיע דרכו למכונות שרשומות אצלו.\n\nאם לא הוספת אותו, צריך להסיר אותו ב-Tildeck, להסיר את המכשיר הזה ולהחליף את הסיסמה הראשית.",
   "password_changed_subject": "הסיסמה הראשית שלך ב-Tildeck הוחלפה",
   "password_changed_body": "הסיסמה הראשית של חשבון Tildeck שלך בשרת {server} הוחלפה.\n\nאם לא החלפת אותה, אפשר להשתמש ב-recovery key כדי להחזיר את החשבון לשליטתך. אם המפתח לא עובד, צריך לפנות למנהל השרת.",
   "recovery_used_subject": "נעשה שימוש ב-recovery key שלך ב-Tildeck",

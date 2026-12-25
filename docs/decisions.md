@@ -301,3 +301,17 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Deleting a host deletes its synced log unless it is bookmarked | A log should not stay behind a host that is gone, and a bookmark says that it matters | Agent |
 | There is no separate switch to record without syncing. Open for Shlomi | One switch is simpler | Agent |
 | Erasing the vault, or using only the account's vault, deletes the logs on the device | Nothing could open them afterwards | Agent |
+
+## Relay agents (2026-12-25)
+
+| Decision | Why | Who |
+|---|---|---|
+| A small container next to the machines connects out to the sync server, and the server passes SSH connections to it. No VPN is involved | People who host Tildeck already have the server, and nothing has to be opened in the router | Shlomi for the feature, Agent for the details |
+| The sync server learns the address and port of each connection through an agent and writes them to the activity log. It cannot read the connection | It has to know where to send it, and the operator must be able to see what passed through the server | Agent, announced to Shlomi |
+| The feature is on by default, and one setting in the admin panel turns it off for everyone. An agent works only for the account that added it | It does nothing until a user adds an agent | Agent |
+| An agent opens only the single addresses and ports on its own list. It has no ranges | A stolen token or a hostile server must not open the whole network | Agent |
+| Up to 10 agents and 100 open connections for an account, and 300 new ones in 15 minutes | A limit is needed so that one account cannot use up the server, and these are far above normal use | Agent |
+| A removed device, a removed agent, a changed password, and a disabled account end open connections within about 15 seconds | They have to work on connections that are already open | Agent |
+| SSH, files, and port forwarding go through an agent. Telnet goes through it only behind an SSH jump host, and Mosh not at all | The server would be able to read Telnet, and Mosh needs UDP | Agent |
+| A server behind an agent has a trusted host key of its own for that agent. A key already trusted for the same address is compared first | Two networks can use the same address | Agent |
+| While the vault is locked, an open connection keeps the device token in memory to connect again. No new connection can be opened | A phone that sleeps would otherwise lose the session at each lock | Agent |

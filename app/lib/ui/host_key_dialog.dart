@@ -76,6 +76,8 @@ class HostKeyDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(changed ? t.hostKeyChangedBody(host) : t.hostKeyNewBody(host)),
+            if (target.site case final relay?)
+              Padding(padding: const EdgeInsets.only(top: 10), child: Text(t.hostKeyThroughRelay(relay.name))),
             if (changed && previous != null) fingerprint(t.hostKeyPrevious, previous!, strike: true),
             fingerprint(t.hostKeyFingerprint, presented),
           ],

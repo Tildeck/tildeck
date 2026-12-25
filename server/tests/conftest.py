@@ -63,6 +63,7 @@ for _var in (
     "REQUIRE_TOTP",
     "REQUIRE_TOTP_GRACE_DAYS",
     "UPDATE_CHECK",
+    "RELAY_AGENTS",
 ):
     os.environ.pop(_var, None)
 

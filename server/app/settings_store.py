@@ -112,6 +112,14 @@ REGISTRY: dict[str, SettingSpec] = {
             choices=("off", "on"),
             description="Whether the server asks GitHub if a newer release exists",
         ),
+        SettingSpec(
+            key="relay_agents",
+            env_var="RELAY_AGENTS",
+            default="on",
+            kind="choice",
+            choices=("off", "on"),
+            description="Whether users may reach machines through relay agents and this server",
+        ),
     )
 }
 

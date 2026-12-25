@@ -154,6 +154,11 @@
       "pending": "מחכה לאישור",
       "revoked": "הוסר"
     },
+    "agentsTitle": "Relay agents",
+    "agentOnline": "מחובר",
+    "agentOffline": "לא מחובר",
+    "agentRemoveTitle": "להסיר את {agent}?",
+    "agentRemoveBody": "הוא לא יוכל יותר להתחבר לשרת הזה. חיבורים שעוברים דרכו ייסגרו בתוך כ-15 שניות, וכדי להשתמש שוב ב-Relay agent שם, בעל החשבון יצטרך להוסיף חדש.",
     "totpOn": "אימות דו-שלבי",
     "totpOff": "כיבוי אימות דו-שלבי",
     "totpTitle": "לכבות את האימות הדו-שלבי של {email}?",
@@ -193,6 +198,10 @@
       "update_check": {
         "label": "חיפוש גרסאות חדשות",
         "help": "השרת שואל את GitHub מה הגרסה האחרונה כשפותחים את הסקירה, לכל היותר פעם ב-6 שעות. GitHub רואה את כתובת השרת."
+      },
+      "relay_agents": {
+        "label": "Relay agents",
+        "help": "האם משתמשים יכולים להגיע למכונות ברשתות אחרות דרך Relay agent ודרך השרת הזה. תעבורת ה-SSH שלהם עוברת בשרת הזה מוצפנת, ויומן הפעילות מציג את הכתובת והפורט של כל חיבור."
       },
       "smtp_host": {
         "label": "שרת SMTP",
@@ -253,6 +262,10 @@
         "off": "כבוי",
         "on": "פועל"
       },
+      "relay_agents": {
+        "off": "כבוי",
+        "on": "פועל"
+      },
       "require_totp": {
         "off": "כל משתמש מחליט",
         "on": "חובה לכולם"
@@ -303,6 +316,10 @@
       "device_approved": "מכשיר אושר",
       "device_revoked": "מכשיר הוסר",
       "other_devices_revoked": "שאר המכשירים נותקו",
+      "relay_agent_added": "Relay agent נוסף",
+      "relay_agent_removed": "Relay agent הוסר",
+      "relay_connected": "חיבור דרך Relay agent",
+      "relay_refused": "Relay agent סירב לכתובת",
       "password_changed": "הסיסמה הראשית הוחלפה",
       "recovery_used": "נעשה שימוש ב-recovery key",
       "recovery_failed": "ניסיון שחזור נכשל",

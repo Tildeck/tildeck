@@ -18,7 +18,7 @@ from app import accounts, clock
 from app.db import get_db
 from app.models import Record
 from app.protocol import ApiError, ErrorCode, require_protocol
-from app.routers.account import Caller, current_device, locked_account, signed_in_errors
+from app.routers.account import Caller, current_device, locked_account, refuse_unverified, signed_in_errors
 
 router = APIRouter(prefix="/api/sync", tags=["sync"], dependencies=[Depends(require_protocol)])
 
@@ -138,11 +138,6 @@ async def _page_and_whether_more_wait(session: AsyncSession, account_id: str, si
     return [record for record, _ in rows], bool(rows) and len(rows) < rows[0].total
 
 
-def _verified(caller: Caller) -> None:
-    if caller.account.email_verified_at is None:
-        raise ApiError(403, ErrorCode.email_not_verified)
-
-
 @router.get(
     "/records",
     response_model=PullResponse,
@@ -156,7 +151,7 @@ async def pull(
 ) -> PullResponse:
     """Every record, tombstones included, stored after revision `since`, in
     revision order."""
-    _verified(caller)
+    refuse_unverified(caller)
     page, more = await _page_and_whether_more_wait(session, caller.account.id, since)
     cursor = page[-1].revision if page else max(since, caller.account.revision)
     return PullResponse(records=[_stored(r) for r in page], revision=cursor, more=more)
@@ -177,7 +172,7 @@ async def push(
     account row locked, so they never collide or go backwards. An answer
     carries about 8 MiB of current records at most: a change that is in
     neither list was not stored, and is sent again in a later push."""
-    _verified(caller)
+    refuse_unverified(caller)
     account = await locked_account(session, caller)
     ids = [c.id for c in body.changes]
     # Each record at most once per push: the records are loaded once, below,

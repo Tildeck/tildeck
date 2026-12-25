@@ -523,7 +523,7 @@ class TerminalSession extends ChangeNotifier {
       final dropped = shell != null
           ? client!.isClosed && shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
-      _close(dropped ? ConnectProblem.disconnected : null, repeatable: !connectionLog.signedByExternalKey);
+      dropped ? _closeDropped(repeatable: !connectionLog.signedByExternalKey) : _close(null);
     } on ConnectException catch (e) {
       if (run != _run) return;
       problemVia = e.via;
@@ -534,8 +534,14 @@ class TerminalSession extends ChangeNotifier {
       final opening = state == SessionState.connecting;
       if (opening) connectionLog.fail(target.label, ConnectProblem.disconnected, '$e');
       final repeatable = opening ? !(connectionLog.interactive || _isAnswer(e)) : !connectionLog.signedByExternalKey;
-      _close(ConnectProblem.disconnected, repeatable: repeatable);
+      _closeDropped(repeatable: repeatable);
     }
+  }
+
+  void _closeDropped({bool repeatable = true}) {
+    final end = droppedConnection(_client);
+    problemVia = end.via;
+    _close(end.problem, repeatable: repeatable && end.repeatable);
   }
 
   bool _isAnswer(Object failure) =>
@@ -653,7 +659,9 @@ class TerminalSession extends ChangeNotifier {
   static const _moshAnswer = Duration(seconds: 10);
 
   Future<_Link> _openMosh(int run, SshConnector connector) async {
-    if (target.jump != null || target.proxy != null) throw const ConnectException(ConnectProblem.moshIndirect);
+    if (target.jump != null || target.proxy != null || target.relay != null) {
+      throw const ConnectException(ConnectProblem.moshIndirect);
+    }
     final log = connectionLog;
     final client = await _signIn(run, connector);
     final address = (client.socket as WatchedSocket).address!;

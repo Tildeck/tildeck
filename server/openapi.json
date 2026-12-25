@@ -69,6 +69,12 @@
             "description": "A new address waiting to be confirmed",
             "title": "Pending Email"
           },
+          "relay_agents_available": {
+            "default": false,
+            "description": "This server lets accounts use relay agents",
+            "title": "Relay Agents Available",
+            "type": "boolean"
+          },
           "totp_enabled": {
             "title": "Totp Enabled",
             "type": "boolean"
@@ -101,6 +107,24 @@
           "devices"
         ],
         "title": "AccountView",
+        "type": "object"
+      },
+      "AddedRelayAgent": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/RelayAgentView"
+          },
+          "token": {
+            "description": "Shown this once; the server keeps only a hash of it",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "token"
+        ],
+        "title": "AddedRelayAgent",
         "type": "object"
       },
       "ClaimRequest": {
@@ -381,6 +405,13 @@
           "invalid_request",
           "email_unavailable",
           "email_not_verified",
+          "relay_disabled",
+          "relay_agent_not_found",
+          "relay_agent_offline",
+          "relay_address_not_allowed",
+          "relay_address_unreachable",
+          "relay_too_many_agents",
+          "relay_too_many_connections",
           "setup_not_needed",
           "invalid_setup_token",
           "invalid_totp",
@@ -458,6 +489,21 @@
           "wrap_pw"
         ],
         "title": "NewPassword",
+        "type": "object"
+      },
+      "NewRelayAgent": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewRelayAgent",
         "type": "object"
       },
       "PasswordChange": {
@@ -829,6 +875,49 @@
           "device"
         ],
         "title": "RegisterRequest",
+        "type": "object"
+      },
+      "RelayAgentView": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "online": {
+            "description": "The agent is connected to this server now",
+            "title": "Online",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_seen_at",
+          "online"
+        ],
+        "title": "RelayAgentView",
         "type": "object"
       },
       "Sealed": {
@@ -3228,6 +3317,295 @@
         "summary": "Info",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/relay/agents": {
+      "get": {
+        "operationId": "listRelayAgents",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RelayAgentView"
+                  },
+                  "title": "Response Listrelayagents",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "List Agents",
+        "tags": [
+          "relay"
+        ]
+      },
+      "post": {
+        "operationId": "addRelayAgent",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRelayAgent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedRelayAgent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not allow relay agents"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has the most agents it can have"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Add Agent",
+        "tags": [
+          "relay"
+        ]
+      }
+    },
+    "/api/relay/agents/{agent_id}": {
+      "delete": {
+        "operationId": "removeRelayAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such agent"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Remove Own Agent",
+        "tags": [
+          "relay"
         ]
       }
     },

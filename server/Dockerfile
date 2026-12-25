@@ -5,6 +5,8 @@
 #
 # Build from the repository root with the panel as a named context:
 #   docker build --build-context panel=./panel -f server/Dockerfile ./server
+# The test stage also takes the relay agent as a named context:
+#   docker build --build-context agent=./agent --target test ./server
 #
 # Stages:
 #   panel-deps     npm ci from panel/package-lock.json
@@ -76,12 +78,19 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# The relay tests run a real SSH server and client, as the user below, who
+# therefore needs a shell.
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends openssh-server openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY app ./app
 COPY tests ./tests
+COPY --from=agent tildeck_agent.py ./tests/tildeck_agent.py
 COPY openapi.json ./openapi.json
 
 RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app \
+    && useradd --system --gid app --home-dir /app --shell /bin/sh app \
     && chown -R app:app /app
 USER app
 
@@ -117,4 +126,9 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 # only thing that should reach this port. The application reads the proxy
 # headers itself, believing only TRUSTED_PROXIES (app/config.py), so uvicorn
 # must not rewrite the client address first.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers"]
+#
+# The WebSocket options are for relay connections: SSH bytes do not compress;
+# a small message limit bounds what one connection can make the server hold;
+# and a device that sleeps for less than ten minutes keeps its session.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers", \
+    "--ws-per-message-deflate", "false", "--ws-max-size", "65536", "--ws-ping-timeout", "600"]

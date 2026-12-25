@@ -187,6 +187,8 @@ class ApiClient {
           return Accepted.fromJson(value);
         case 'AccountView':
           return AccountView.fromJson(value);
+        case 'AddedRelayAgent':
+          return AddedRelayAgent.fromJson(value);
         case 'ClaimRequest':
           return ClaimRequest.fromJson(value);
         case 'Conflict':
@@ -213,6 +215,8 @@ class ApiClient {
           return ModelSealed.fromJson(value);
         case 'NewPassword':
           return NewPassword.fromJson(value);
+        case 'NewRelayAgent':
+          return NewRelayAgent.fromJson(value);
         case 'PasswordChange':
           return PasswordChange.fromJson(value);
         case 'PreloginRequest':
@@ -237,6 +241,8 @@ class ApiClient {
           return RecoveryWrap.fromJson(value);
         case 'RegisterRequest':
           return RegisterRequest.fromJson(value);
+        case 'RelayAgentView':
+          return RelayAgentView.fromJson(value);
         case 'ServerInfo':
           return ServerInfo.fromJson(value);
         case 'SignedIn':

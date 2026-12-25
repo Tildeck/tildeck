@@ -29,6 +29,7 @@ import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/sync/account_service.dart';
+import 'package:tildeck/sync/relay_agents.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/sync/recovery_key.dart';
@@ -48,6 +49,7 @@ import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/host_key_dialog.dart';
 import 'package:tildeck/ui/password_pages.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
+import 'package:tildeck/ui/relay_agents_page.dart';
 import 'package:tildeck/ui/snippets_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/account_page.dart';
@@ -506,6 +508,42 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/sync_signed_in_${locale}_${mode.name}.png'),
       );
+    });
+
+    testWidgets('relay agents $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final server = FakeSyncServer()
+        ..relays.addAll([
+          for (final (id, name, online, seen) in [
+            ('office', 'Office', true, '2026-09-30T14:05:00Z'),
+            ('home', 'Home', false, '2026-09-29T21:40:00Z'),
+          ])
+            {'id': id, 'name': name, 'created_at': '2026-09-01T09:00:00Z', 'last_seen_at': seen, 'online': online},
+        ]);
+      server.devices['me'] = {'id': 'me', 'name': 'Office PC', 'status': 'active', 'token': server.tokenA};
+      final vault = (await tester.runAsync(() async {
+        final vault = await sampleVault(unlocked: true);
+        await vault.putAll(const [
+          RelayEntry(id: 'relay-office', name: 'Office', agentId: 'office'),
+          RelayEntry(id: 'relay-home', name: 'Home', agentId: 'home'),
+        ]);
+        await vault.setAccount(
+          SyncAccount(
+            server: 'https://sync.example.com',
+            email: 'shlomi@example.com',
+            deviceId: 'me',
+            deviceName: 'Office PC',
+            token: server.tokenA,
+          ),
+        );
+        return vault;
+      }))!;
+      RelayAgents.of(vault).serverFor = (address) => SyncServer(address, client: server.client);
+      await tester.pumpWidget(screen(locale, mode, RelayAgentsPage(vault: vault)));
+      await tester.until(() => find.byKey(const ValueKey('relay-home')).evaluate().isNotEmpty, 'the agents');
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/relay_agents_${locale}_${mode.name}.png'));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('delete the account $locale ${mode.name}', (tester) async {

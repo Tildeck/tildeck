@@ -247,7 +247,7 @@ async def test_a_migration_keeps_existing_rows_and_refuses_to_go_back(spare_data
     with pytest.raises(NotImplementedError, match="restore the backup"):
         await asyncio.to_thread(migrate, command.downgrade, "0006")
     assert (await run("SELECT length(actor) FROM audit_entries")).scalar() == 333
-    assert (await run("SELECT version_num FROM alembic_version")).scalar() == "0007"
+    assert (await run("SELECT version_num FROM alembic_version")).scalar() == "0008"
     await spare.dispose()
 
 

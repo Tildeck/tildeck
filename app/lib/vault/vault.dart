@@ -697,6 +697,9 @@ class Vault extends ChangeNotifier {
   List<ProxyEntry> get proxies =>
       _of<ProxyEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+  List<RelayEntry> get relays =>
+      _of<RelayEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
   List<PortForwardEntry> get forwards =>
       _of<PortForwardEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 

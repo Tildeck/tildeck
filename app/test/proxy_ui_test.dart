@@ -84,7 +84,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Jump hosts and proxy'));
+    await tester.tap(find.text('Jump hosts, proxy, and relay'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('addProxy')));
     await tester.pumpAndSettle();

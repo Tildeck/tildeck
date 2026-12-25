@@ -27,6 +27,7 @@ import 'ssh/reconnection.dart';
 import 'ssh/silence_watch.dart';
 import 'ssh/ssh_connector.dart';
 import 'sync/account_service.dart';
+import 'sync/relay_agents.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_server.dart';
 import 'terminal/session_logs.dart';
@@ -132,10 +133,8 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   late final ServerChecker _checker = widget.checker ?? ServerChecker();
   late final Vault _vault =
       widget.vault ?? Vault(crypto: VaultCrypto.load(), resolveFile: () => _supportFile('vault.json'));
-  late final SyncEngine _engine = SyncEngine(
-    vault: _vault,
-    serverFor: (address) => SyncServer(address, client: widget.syncClient),
-  );
+  SyncServer _serverFor(String address) => SyncServer(address, client: widget.syncClient);
+  late final SyncEngine _engine = SyncEngine(vault: _vault, serverFor: _serverFor);
   SyncServices? _syncServices;
 
   /// Built once the common password list has loaded: new master passwords
@@ -193,6 +192,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _deviceKeys;
     _logs.shareAfterEachSyncOf(_engine);
     _logDays = _settings.value.sessionLogDays;
+    RelayAgents.of(_vault).serverFor = _serverFor;
     if (_vault.status == VaultStatus.loading) _vault.load();
     _vault.addListener(_onVault);
     _settings.addListener(_onSettings);

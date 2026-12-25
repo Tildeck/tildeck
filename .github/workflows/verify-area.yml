@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       area:
-        description: server, panel, image, app, contract, or guards
+        description: server, agent, panel, image, app, contract, or guards
         required: true
         type: string
 

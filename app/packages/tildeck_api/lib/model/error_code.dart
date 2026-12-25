@@ -41,6 +41,13 @@ enum ErrorCode {
   invalidRequest._(r'invalid_request'),
   emailUnavailable._(r'email_unavailable'),
   emailNotVerified._(r'email_not_verified'),
+  relayDisabled._(r'relay_disabled'),
+  relayAgentNotFound._(r'relay_agent_not_found'),
+  relayAgentOffline._(r'relay_agent_offline'),
+  relayAddressNotAllowed._(r'relay_address_not_allowed'),
+  relayAddressUnreachable._(r'relay_address_unreachable'),
+  relayTooManyAgents._(r'relay_too_many_agents'),
+  relayTooManyConnections._(r'relay_too_many_connections'),
   setupNotNeeded._(r'setup_not_needed'),
   invalidSetupToken._(r'invalid_setup_token'),
   invalidTotp._(r'invalid_totp'),
@@ -135,6 +142,13 @@ class ErrorCodeTypeTransformer {
         case r'invalid_request': return ErrorCode.invalidRequest;
         case r'email_unavailable': return ErrorCode.emailUnavailable;
         case r'email_not_verified': return ErrorCode.emailNotVerified;
+        case r'relay_disabled': return ErrorCode.relayDisabled;
+        case r'relay_agent_not_found': return ErrorCode.relayAgentNotFound;
+        case r'relay_agent_offline': return ErrorCode.relayAgentOffline;
+        case r'relay_address_not_allowed': return ErrorCode.relayAddressNotAllowed;
+        case r'relay_address_unreachable': return ErrorCode.relayAddressUnreachable;
+        case r'relay_too_many_agents': return ErrorCode.relayTooManyAgents;
+        case r'relay_too_many_connections': return ErrorCode.relayTooManyConnections;
         case r'setup_not_needed': return ErrorCode.setupNotNeeded;
         case r'invalid_setup_token': return ErrorCode.invalidSetupToken;
         case r'invalid_totp': return ErrorCode.invalidTotp;

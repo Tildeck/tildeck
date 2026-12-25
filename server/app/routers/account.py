@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, audit, clock, crypto, deletion, settings_store, totp_policy
+from app import accounts, admins, audit, clock, crypto, deletion, relay, settings_store, totp_policy
 from app.accounts import KdfParams, Sealed
 from app.db import get_db
 from app.mailer import email_configured, notify
@@ -132,6 +132,7 @@ class AccountView(BaseModel):
         description="When this device stops syncing unless two-factor sign-in is turned on; absent when it is on",
     )
     email_change_available: bool = Field(default=False, description="This server can send the confirmation link")
+    relay_agents_available: bool = Field(default=False, description="This server lets accounts use relay agents")
     pending_email: str | None = Field(default=None, description="A new address waiting to be confirmed")
     deletion_days: int = Field(default=0, description="Days a deleted account can be restored; 0 erases at once")
     devices: list[DeviceView]
@@ -321,21 +322,25 @@ class Caller:
     device: Device
 
 
-async def signed_in_device(
-    authorization: str | None = Header(default=None),
-    session: AsyncSession = Depends(get_db),
-) -> Caller:
+def presented_hash(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise ApiError(401, ErrorCode.unauthorized)
-    device = await session.scalar(
-        select(Device).where(Device.token_hash == accounts.token_hash(authorization.removeprefix("Bearer ").strip()))
-    )
-    if device is None or device.status != "active":
-        raise ApiError(401, ErrorCode.unauthorized)
-    account = await session.get(Account, device.account_id)
+    return accounts.token_hash(authorization.removeprefix("Bearer ").strip())
+
+
+async def account_in_service(session: AsyncSession, account_id: str) -> Account:
+    account = await session.get(Account, account_id)
     if account is None or account.disabled_at is not None:
         raise ApiError(403, ErrorCode.account_disabled)
     _refuse_scheduled(account)
+    return account
+
+
+async def caller_of(session: AsyncSession, authorization: str | None) -> Caller:
+    device = await session.scalar(select(Device).where(Device.token_hash == presented_hash(authorization)))
+    if device is None or device.status != "active":
+        raise ApiError(401, ErrorCode.unauthorized)
+    account = await account_in_service(session, device.account_id)
     idle_days = int(await settings_store.get_value(session, "device_idle_days") or 90)
     if device.last_seen_at and clock.now() - device.last_seen_at > timedelta(days=idle_days):
         device.token_hash = None
@@ -346,9 +351,32 @@ async def signed_in_device(
     return Caller(account=account, device=device)
 
 
-async def current_device(caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)) -> Caller:
+async def signed_in_device(
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_db),
+) -> Caller:
+    return await caller_of(session, authorization)
+
+
+async def _refuse_without_required_totp(session: AsyncSession, caller: Caller) -> None:
     if await totp_policy.is_blocked(session, caller.account, caller.device):
         raise ApiError(403, ErrorCode.totp_setup_required)
+
+
+async def current_device(caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)) -> Caller:
+    await _refuse_without_required_totp(session, caller)
+    return caller
+
+
+def refuse_unverified(caller: Caller) -> None:
+    if caller.account.email_verified_at is None:
+        raise ApiError(403, ErrorCode.email_not_verified)
+
+
+async def syncing_caller(session: AsyncSession, authorization: str | None) -> Caller:
+    caller = await caller_of(session, authorization)
+    await _refuse_without_required_totp(session, caller)
+    refuse_unverified(caller)
     return caller
 
 
@@ -763,6 +791,7 @@ async def get_account(
         totp_required=await totp_policy.is_required(session),
         totp_required_from=await totp_policy.setup_deadline(session, caller.account, caller.device),
         email_change_available=await email_configured(session),
+        relay_agents_available=await relay.is_on(session),
         pending_email=pending_email,
         deletion_days=(await settings_store.get_days(session, "account_deletion_days")).days,
         devices=[

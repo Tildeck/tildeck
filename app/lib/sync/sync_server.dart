@@ -83,6 +83,7 @@ class AccountDetails {
   bool get twoFactorOn => _view.totpEnabled;
   bool get twoFactorRequired => _view.totpRequired;
   DateTime? get twoFactorDue => _view.totpRequiredFrom;
+  bool get relaysAvailable => _view.relayAgentsAvailable;
 }
 
 class PullPage {
@@ -125,6 +126,7 @@ class SyncServer {
 
   api.AccountApi get _account => api.AccountApi(_client);
   api.SyncApi get _sync => api.SyncApi(_client);
+  api.RelayApi get _relay => api.RelayApi(_client);
 
   static String _bearer(String token) => 'Bearer $token';
 
@@ -304,6 +306,22 @@ class SyncServer {
 
   Future<void> revokeOthers(String token) =>
       _call(() => _account.revokeOtherDevices(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<String> version() async => (await _call(() => api.HealthApi(_client).getServerInfo())).version;
+
+  Future<List<api.RelayAgentView>> relays(String token) =>
+      _call(() => _relay.listRelayAgents(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<api.AddedRelayAgent> addRelay(String token, String name) => _call(
+    () => _relay.addRelayAgent(
+      api.NewRelayAgent(name: name),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> removeRelay(String token, String agentId) =>
+      _call(() => _relay.removeRelayAgent(agentId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
 
   Future<void> replaceRecoveryKey(
     String token, {

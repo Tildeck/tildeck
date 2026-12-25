@@ -90,6 +90,15 @@ jobs:
             uv export --frozen --no-dev --no-emit-project --format requirements-txt >/tmp/requirements.txt &&
             pip-audit --requirement /tmp/requirements.txt'
 
+      - name: Python dependencies (agent/uv.lock)
+        if: ${{ !cancelled() }}
+        run: |
+          python_image="$(awk '$1 == "ARG" && $2 ~ /^PYTHON_IMAGE=/ { sub(/^PYTHON_IMAGE=/, "", $2); print $2 }' agent/Dockerfile)"
+          docker run --rm -e UV_CACHE_DIR=/tmp/uv-cache -v "$PWD/agent:/src:ro" -w /src "$python_image" sh -c '
+            pip install --quiet --disable-pip-version-check --root-user-action=ignore uv pip-audit &&
+            uv export --frozen --no-dev --no-emit-project --format requirements-txt >/tmp/requirements.txt &&
+            pip-audit --requirement /tmp/requirements.txt'
+
       # --omit=dev: the image ships only the built panel, so dev-only
       # advisories are not shipped vulnerabilities. High and critical fail.
       - name: Panel dependencies (panel/package-lock.json)

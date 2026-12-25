@@ -4,7 +4,7 @@ This guide is for the person who runs the sync server. It covers a first start, 
 
 You need a Linux host with Docker Engine and Docker Compose 2.24 or later, `curl`, `openssl`, a DNS name that points to the host, and a reverse proxy that serves HTTPS for that name. The Android app refuses unencrypted connections, and passwords must not cross a network in the clear.
 
-The server is one container that also serves the admin panel. It keeps nothing outside PostgreSQL. Run one server container per database, with one process: sign-in limits and the first setup token live in its memory.
+The server is one container that also serves the admin panel. It keeps nothing outside PostgreSQL. Run one server container per database, with one process: sign-in limits, the first setup token, and the connections of [relay agents](relay-agent.md) live in its memory.
 
 ## 1. Get the files
 
@@ -76,7 +76,8 @@ The server listens on `127.0.0.1:8080`. Give it a host name of its own: it does 
 
 - pass requests of up to 16 MiB, which is how large one upload of changes can be. nginx allows only 1 MiB by default.
 - set `X-Forwarded-For` to the client's address, in place of what the client sent. The limits on sign-in attempts are counted per client address, and the server takes the address from there.
-- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, so nothing needs a longer limit or WebSocket support. A device receives changes in answers of about 8 MiB at most. So does the answer to an upload, which repeats the server's copy of entries it refused: what does not fit is sent again.
+- pass WebSocket connections on under `/api/relay/`. Only [relay agents](relay-agent.md) use them: with these, people reach their SSH servers behind a router. Without it everything else works. Let these connections be silent for 15 minutes: a phone that sleeps answers nothing, and with a limit of 60 seconds its SSH session ends after about 80 seconds. The server itself gives up on a silent device after 10 minutes.
+- wait 60 seconds for an answer, the default of every common proxy. The server keeps no request open to wait for changes, so nothing else needs a longer limit. A device receives changes in answers of about 8 MiB at most. So does the answer to an upload, which repeats the server's copy of entries it refused: what does not fit is sent again.
 
 nginx, inside the `server` block that holds your certificate:
 
@@ -89,9 +90,20 @@ location / {
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
+
+location /api/relay/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 15m;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
 
-Caddy sets the headers and gets the certificate itself:
+Caddy sets the headers, passes WebSocket connections on, and gets the certificate itself:
 
 ```caddyfile
 sync.example.com {
@@ -130,6 +142,8 @@ Each start prints a new token until the first administrator exists, and only the
 Then open **Settings** in the panel and set the public address, `https://` included, and the mail server. The mail server's name, user name, and password come from your mail provider: use a mailbox or an app password made for Tildeck. The panel stores the password encrypted and never shows it again. The same settings can come from the `SMTP_` lines in `.env` instead, which then win over the panel. The **Checks** list on the overview shows what is still missing.
 
 Registration is closed until you change it: choose invitations or open registration, and send people the public address. Without a mail server everything works except the messages: accounts are created by invitation only, a new device is approved from another device, and you change an account's email address for its owner in the panel.
+
+People can run [relay agents](relay-agent.md) to reach SSH servers behind a router through this server. The server passes the encrypted SSH connection on, so the traffic of those connections goes through it, twice. **Relay agents** in **Settings** turns this off for everyone. The page of each user lists their agents, where you can remove one, and the activity log has a line for each connection with its device, agent, and address. The limits, 10 agents and 100 connections at one time for each account, cannot be changed. A restart or an update of the server ends the connections that are open.
 
 ## Backups
 
@@ -353,6 +367,7 @@ The proxy then reaches the server at `http://tildeck-server:8080`.
 | `Can't locate revision identified by` | This release is older than the one that last updated the database. Go forward again, or go back as in [Upgrade](#upgrade) |
 | Everybody gets "too many attempts" at once | The server sees one address for all clients. Fix `X-Forwarded-For` or `TRUSTED_PROXIES` (step 4) |
 | Syncing a large vault fails with status 413 | The proxy's limit on request size is below 16 MiB |
+| Relay agents do not connect, and their log says that the proxy must pass WebSocket connections on | Add the part for `/api/relay/` from step 4 to the proxy |
 | A user lost the authenticator | Turn two-factor sign-in off on the user's page in the panel, after checking that it is really them |
 | You lost the administrator's password or authenticator | Start the setup over with the block below. Accounts, vaults, and settings stay |
 

@@ -19,11 +19,12 @@ from app import accounts, admins, audit, clock, deletion, mailer, release_check,
 from app.accounts import RateLimiter, client_address
 from app.config import get_app_version
 from app.db import get_db
-from app.models import Account, Admin, AdminSession, AuditEntry, Device, Invite, Record
+from app.models import Account, Admin, AdminSession, AuditEntry, Device, Invite, Record, RelayAgent
 from app.protocol import ApiError, ErrorCode
 from app.release_check import ReleaseState
 from app.routers.account import mail_account, revoke_device
 from app.routers.account_changes import set_address
+from app.routers.relay import RelayAgentView, agents_of, remove_agent
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
@@ -262,6 +263,7 @@ class UserDetail(UserRow):
     locale: str
     totp_enabled: bool
     device_list: list[DeviceRow]
+    relay_agents: list[RelayAgentView]
 
 
 async def _accounts_and_rows(session: AsyncSession, account_id: str | None = None) -> list[tuple[Account, UserRow]]:
@@ -349,6 +351,7 @@ async def get_user(
             DeviceRow(id=d.id, name=d.name, status=d.status, created_at=d.created_at, last_seen_at=d.last_seen_at)
             for d in device_list
         ],
+        relay_agents=await agents_of(session, account.id),
     )
 
 
@@ -477,6 +480,17 @@ async def revoke(
         raise ApiError(404, ErrorCode.not_found)
     account = await _account(session, device.account_id)
     await revoke_device(request, session, account, device, actor=caller.name, source="admin")
+    return Response(status_code=204)
+
+
+@router.delete("/relay-agents/{agent_id}", status_code=204)
+async def remove_relay_agent(
+    agent_id: str, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+) -> Response:
+    agent = await session.get(RelayAgent, agent_id)
+    if agent is None:
+        raise ApiError(404, ErrorCode.not_found)
+    await remove_agent(session, agent, actor=caller.name, source="admin")
     return Response(status_code=204)
 
 

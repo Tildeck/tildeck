@@ -154,6 +154,11 @@
       "pending": "Waiting for approval",
       "revoked": "Removed"
     },
+    "agentsTitle": "Relay agents",
+    "agentOnline": "Connected",
+    "agentOffline": "Not connected",
+    "agentRemoveTitle": "Remove {agent}?",
+    "agentRemoveBody": "It can no longer connect to this server. Connections that go through it end within about 15 seconds, and the owner has to add an agent again to use one there.",
     "totpOn": "Two-factor sign-in",
     "totpOff": "Turn off two-factor sign-in",
     "totpTitle": "Turn off two-factor sign-in for {email}?",
@@ -193,6 +198,10 @@
       "update_check": {
         "label": "Look for new versions",
         "help": "The server asks GitHub for the latest release when you open the overview, at most every 6 hours. GitHub sees this server's address."
+      },
+      "relay_agents": {
+        "label": "Relay agents",
+        "help": "Whether users may reach machines on other networks through a relay agent and this server. Their SSH traffic passes through this server encrypted, and the activity log shows the address and port of each connection."
       },
       "smtp_host": {
         "label": "SMTP server",
@@ -253,6 +262,10 @@
         "off": "Off",
         "on": "On"
       },
+      "relay_agents": {
+        "off": "Off",
+        "on": "On"
+      },
       "require_totp": {
         "off": "Each user decides",
         "on": "Required for everyone"
@@ -303,6 +316,10 @@
       "device_approved": "Device approved",
       "device_revoked": "Device removed",
       "other_devices_revoked": "Other devices signed out",
+      "relay_agent_added": "Relay agent added",
+      "relay_agent_removed": "Relay agent removed",
+      "relay_connected": "Connected through a relay agent",
+      "relay_refused": "Relay agent refused an address",
       "password_changed": "Master password changed",
       "recovery_used": "Recovery key used",
       "recovery_failed": "Recovery key attempt failed",

@@ -8,6 +8,7 @@ import 'change_email_page.dart';
 import 'choice_card.dart';
 import 'delete_account_page.dart';
 import 'new_recovery_key_page.dart';
+import 'relay_agents_page.dart';
 
 class AccountActions extends StatelessWidget {
   const AccountActions({
@@ -44,6 +45,14 @@ class AccountActions extends StatelessWidget {
           title: t.changeEmailTitle,
           help: t.changeEmailHelp,
           onTap: () => open(ChangeEmailPage(services: services)),
+        ),
+      if (details.relaysAvailable && !onlyDeletion)
+        ChoiceCard(
+          key: const ValueKey('openRelayAgents'),
+          icon: Icons.lan_outlined,
+          title: t.relayAgentsTitle,
+          help: t.relayAgentsHelp,
+          onTap: () => open(RelayAgentsPage(vault: services.vault)),
         ),
       if (details.changesAccount && !onlyDeletion)
         ChoiceCard(

@@ -203,7 +203,7 @@ class JumpRoute {
 }
 
 bool isReachedDirectly(Vault vault, HostEntry host) =>
-    jumpChainOf(vault, host).isEmpty && ProxyChoice.of(vault, host).proxy == null;
+    jumpChainOf(vault, host).isEmpty && ProxyChoice.of(vault, host).isNone;
 
 List<HostEntry> jumpChainOf(Vault vault, HostEntry host) => JumpRoute.of(vault, host).nearestFirst;
 
@@ -213,14 +213,18 @@ List<HostEntry> jumpCandidatesFor(Vault vault, String? hostId) => [
 ];
 
 class ProxyChoice {
-  const ProxyChoice(this.proxy, {this.broken = false});
+  const ProxyChoice({this.proxy, this.relay, this.broken = false});
 
   factory ProxyChoice.of(Vault vault, HostEntry host) {
     final id = host.noProxy ? null : host.proxyId ?? GroupSettings.of(vault, host.group).proxyId?.value;
     final proxy = vault.entry<ProxyEntry>(id);
-    return ProxyChoice(proxy, broken: id != null && proxy == null);
+    final relay = vault.entry<RelayEntry>(id);
+    return ProxyChoice(proxy: proxy, relay: relay, broken: id != null && proxy == null && relay == null);
   }
 
   final ProxyEntry? proxy;
+  final RelayEntry? relay;
   final bool broken;
+
+  bool get isNone => proxy == null && relay == null;
 }

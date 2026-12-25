@@ -61,6 +61,7 @@ sealed class VaultEntry {
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
+    RelayEntry.recordType => RelayEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     SnippetFolderEntry.recordType => SnippetFolderEntry.fromJson(id, data),
@@ -499,10 +500,15 @@ class KnownHostEntry extends VaultEntry {
 
   static const recordType = 'known_host';
 
+  static String nameAt(String address, String agentId) => '$address/$agentId';
+
   final String host;
   final int port;
   final String keyType;
   final String fingerprint;
+
+  String get address => host.split('/').first;
+  String? get agentId => host.contains('/') ? host.split('/').last : null;
 
   @override
   String get type => recordType;
@@ -940,6 +946,24 @@ class ProxyEntry extends VaultEntry {
   );
 
   ProxyConfig get config => ProxyConfig(kind: kind, host: host, port: port, username: username, password: password);
+}
+
+class RelayEntry extends VaultEntry {
+  const RelayEntry({required super.id, required this.name, required this.agentId});
+
+  static const recordType = 'relay';
+
+  final String name;
+  final String agentId;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'name': name, 'agent_id': agentId};
+
+  static RelayEntry fromJson(String id, Map<String, dynamic> d) =>
+      RelayEntry(id: id, name: d['name'] as String, agentId: d['agent_id'] as String);
 }
 
 /// Environment variables written one per line as NAME=value. Null when a

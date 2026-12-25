@@ -53,7 +53,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
   bool _isSaved(KnownHostEntry entry) => widget.vault.hosts.any(
     (h) =>
         h.isSsh &&
-        h.host.toLowerCase() == entry.host.toLowerCase() &&
+        h.host.toLowerCase() == entry.address.toLowerCase() &&
         withInheritedAddress(widget.vault, h).port == entry.port,
   );
 
@@ -63,9 +63,10 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
         vault: widget.vault,
         template: HostEntry(
           id: widget.vault.newId(),
-          name: entry.host,
-          host: entry.host,
+          name: entry.address,
+          host: entry.address,
           port: entry.port,
+          proxyId: _relayOf(entry)?.id,
           ownPort: entry.port != 22,
           username: '',
         ),
@@ -73,7 +74,12 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
     ),
   );
 
-  static String _address(KnownHostEntry e) => e.port == 22 ? e.host : '${e.host}:${e.port}';
+  static String _address(KnownHostEntry e) => e.port == 22 ? e.address : '${e.address}:${e.port}';
+
+  static String _name(KnownHostEntry e) => e.agentId == null ? _address(e) : '${_address(e)}/${e.agentId}';
+
+  RelayEntry? _relayOf(KnownHostEntry e) =>
+      e.agentId == null ? null : widget.vault.relays.where((relay) => relay.agentId == e.agentId).firstOrNull;
 
   @override
   Widget build(BuildContext context) {
@@ -126,25 +132,38 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
                   children: [
                     for (final e in _shown)
                       ItemCard(
-                        key: ValueKey('knownHost-${_address(e)}'),
+                        key: ValueKey('knownHost-${_name(e)}'),
                         icon: Icons.verified_user_outlined,
                         selected: selected.contains(e.id),
                         onTap: selecting || selectsWithKeyboard ? () => tapSelects(e.id) : null,
                         onLongPress: () => toggleSelected(e.id),
                         title: _address(e),
                         latinTitle: true,
-                        subtitle: Text(
-                          '${e.keyType}\n${e.fingerprint}',
-                          textDirection: TextDirection.ltr,
-                          textAlign: ltrStart,
-                          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (e.agentId != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Text(switch (_relayOf(e)) {
+                                  final relay? => t.knownThroughRelay(relay.name),
+                                  null => t.knownThroughRemovedRelay,
+                                }),
+                              ),
+                            Text(
+                              '${e.keyType}\n${e.fingerprint}',
+                              textDirection: TextDirection.ltr,
+                              textAlign: ltrStart,
+                              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5, height: 1.4),
+                            ),
+                          ],
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (!_isSaved(e))
                               IconButton(
-                                key: ValueKey('addAsHost-${_address(e)}'),
+                                key: ValueKey('addAsHost-${_name(e)}'),
                                 tooltip: t.addAsHost,
                                 iconSize: 19,
                                 color: c.muted,
@@ -152,7 +171,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
                                 onPressed: () => _addAsHost(e),
                               ),
                             IconButton(
-                              key: ValueKey('forget-${_address(e)}'),
+                              key: ValueKey('forget-${_name(e)}'),
                               tooltip: t.forgetKnownHost,
                               iconSize: 19,
                               color: c.muted,

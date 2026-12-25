@@ -14,6 +14,7 @@ import 'asks_before_closing.dart';
 import 'choice_field.dart';
 import 'entry_users.dart';
 import 'key_editor.dart' show dialogProblem;
+import 'relay_agents_page.dart' show confirmRemovingRelay;
 
 /// Adds or edits a proxy; returns its id, or null when cancelled or deleted.
 Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? proxy}) => showDialog<String>(
@@ -21,8 +22,11 @@ Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? 
   builder: (_) => _ProxyEditor(vault: vault, proxy: proxy),
 );
 
-/// A proxy picker for a host or a group, with buttons to add one or edit the
-/// chosen one.
+String? proxyOrRelayName(AppLocalizations t, Vault vault, String? id) => switch (vault.entry<RelayEntry>(id)) {
+  final relay? => t.relayOption(relay.name),
+  null => vault.entry<ProxyEntry>(id)?.name,
+};
+
 class ProxyField extends StatelessWidget {
   const ProxyField({
     super.key,
@@ -43,20 +47,25 @@ class ProxyField extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final proxies = vault.proxies;
+    final relays = vault.relays;
     final chosen = vault.entry<ProxyEntry>(value);
+    final chosenRelay = vault.entry<RelayEntry>(value);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: ChoiceField(
-            key: ValueKey('proxyChoice-${proxies.length}-$value'),
+            key: ValueKey('proxyChoice-${proxies.length + relays.length}-$value'),
             label: t.proxyLabel,
             value: value,
-            options: {for (final p in proxies) p.id: p.name},
+            options: {
+              for (final p in proxies) p.id: p.name,
+              for (final relay in relays) relay.id: t.relayOption(relay.name),
+            },
             emptyLabel: t.noProxy,
             inherited: switch (inherited) {
               null => null,
-              final from => t.choiceFromGroup(vault.entry<ProxyEntry>(from.value)?.name ?? t.deletedEntry, from.group),
+              final from => t.choiceFromGroup(proxyOrRelayName(t, vault, from.value) ?? t.deletedEntry, from.group),
             },
             noneLabel: canRefuse ? t.noProxy : null,
             onChanged: onChanged,
@@ -65,7 +74,22 @@ class ProxyField extends StatelessWidget {
         const SizedBox(width: 4),
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: chosen == null
+          child: chosenRelay != null
+              ? IconButton(
+                  key: const ValueKey('removeRelay'),
+                  tooltip: t.relayRemove,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: () async {
+                    final removed = await confirmRemovingRelay(
+                      context,
+                      vault,
+                      agentId: chosenRelay.agentId,
+                      name: chosenRelay.name,
+                    );
+                    if (removed) onChanged(null);
+                  },
+                )
+              : chosen == null
               ? IconButton(
                   key: const ValueKey('addProxy'),
                   tooltip: t.addProxy,

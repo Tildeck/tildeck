@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/relay.dart';
 import '../ssh/signer.dart';
 import '../ssh/snippet_variables.dart';
 import '../ssh/ssh_connector.dart';
@@ -58,7 +59,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   return command == null ? null : target.withStartupCommand(command);
 }
 
-enum _Missing { jumpHost, proxy, key }
+enum _Missing { jumpHost, proxy, relayAccount, telnetThroughRelay, key }
 
 typedef _BrokenReference = ({_Missing missing, HostEntry host});
 
@@ -66,8 +67,13 @@ _BrokenReference? _brokenReference(Vault vault, HostEntry host, JumpRoute route)
   final stoppedAt = route.brokenAt;
   if (stoppedAt != null) return (missing: _Missing.jumpHost, host: stoppedAt);
   final reachedDirectly = route.nearestFirst.lastOrNull ?? host;
-  if (!reachedDirectly.isSerial && ProxyChoice.of(vault, reachedDirectly).broken) {
-    return (missing: _Missing.proxy, host: reachedDirectly);
+  if (!reachedDirectly.isSerial) {
+    final choice = ProxyChoice.of(vault, reachedDirectly);
+    if (choice.broken) return (missing: _Missing.proxy, host: reachedDirectly);
+    if (choice.relay != null) {
+      if (reachedDirectly.isTelnet) return (missing: _Missing.telnetThroughRelay, host: reachedDirectly);
+      if (vault.account == null) return (missing: _Missing.relayAccount, host: reachedDirectly);
+    }
   }
   for (final h in [host, ...route.nearestFirst]) {
     if (!h.isSsh) continue;
@@ -87,11 +93,16 @@ Future<void> _explain(BuildContext context, Vault vault, _BrokenReference broken
     builder: (context) => AlertDialog(
       key: const ValueKey('brokenReference'),
       title: Text(t.connectionStopped),
-      content: Text(switch (broken.missing) {
-        _Missing.jumpHost => t.missingJumpHost(host.name),
-        _Missing.proxy => t.missingProxy(host.name),
-        _Missing.key => t.missingKey(host.name),
-      }),
+      content: SizedBox(
+        width: 420,
+        child: Text(switch (broken.missing) {
+          _Missing.jumpHost => t.missingJumpHost(host.name),
+          _Missing.proxy => t.missingProxy(host.name),
+          _Missing.relayAccount => t.missingRelayAccount(host.name),
+          _Missing.telnetThroughRelay => t.telnetThroughRelay(host.name),
+          _Missing.key => t.missingKey(host.name),
+        }),
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.close)),
         FilledButton(
@@ -136,7 +147,8 @@ Future<ConnectionTarget?> _targetFor(
   KeyEntry? unsavedKey,
 }) async {
   final saved = vault.entry<HostEntry>(host.id) != null;
-  final proxy = jump == null && !host.isSerial ? ProxyChoice.of(vault, host).proxy?.config : null;
+  final choice = jump == null && !host.isSerial ? ProxyChoice.of(vault, host) : const ProxyChoice();
+  final proxy = choice.proxy?.config;
   final address = withInheritedAddress(vault, host);
   final signIn = SignIn.of(vault, host);
   final session = SessionSettings.of(vault, host);
@@ -187,6 +199,7 @@ Future<ConnectionTarget?> _targetFor(
               if (k.privateKey case final privateKey?) (privateKey: privateKey, passphrase: passphrases[k]),
           ],
     proxy: proxy,
+    relay: choice.relay == null ? null : RelayRoute.of(vault, choice.relay!),
     terminalType: session.terminalType,
     charset: session.charset,
     backspaceIsCtrlH: session.backspaceIsCtrlH,

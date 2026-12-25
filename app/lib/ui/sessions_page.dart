@@ -1031,10 +1031,10 @@ class _SessionsPageState extends State<SessionsPage> {
           : question(
               false,
               () async =>
-                  await _known.check(target.host, target.port, presented) == HostKeyStatus.trusted ||
+                  await _known.checkFor(target, presented) == HostKeyStatus.trusted ||
                   await _askHostKey(target: target, presented: presented, status: status, previous: previous),
               whenAnswered: (trusted) async {
-                if (trusted) await _known.trust(target.host, target.port, presented);
+                if (trusted) await _known.trust(target.knownAs, target.port, presented);
               },
             ),
       askLogin: ({required target, required name, required instruction, required prompts}) =>

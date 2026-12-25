@@ -8,6 +8,7 @@ import 'terminal_panel.dart' show connectProblemText;
 String logStepText(AppLocalizations t, LogEntry entry) => switch (entry.step) {
   LogStep.connecting => t.logConnecting,
   LogStep.throughProxy => t.logThroughProxy,
+  LogStep.throughRelay => t.logThroughRelay,
   LogStep.throughJump => t.logThroughJump,
   LogStep.connected => t.logConnected,
   LogStep.oldAlgorithmsAllowed => t.logOldAlgorithmsAllowed,

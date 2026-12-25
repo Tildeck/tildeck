@@ -5,11 +5,14 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'ssh_connector.dart' show ConnectException;
+
 class WatchedSocket implements SSHSocket {
-  WatchedSocket(this._socket, {this.address});
+  WatchedSocket(this._socket, {this.address, this.refusal});
 
   final SSHSocket _socket;
   final InternetAddress? address;
+  final ConnectException? Function()? refusal;
 
   static const pieceSize = 16 * 1024;
 
