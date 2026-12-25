@@ -463,7 +463,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final alt = key.alt || held.alt;
     if (key.key case final terminalKey?) {
       _sendKey(terminalKey, ctrl: ctrl, alt: alt, shift: key.shift);
-    } else if (key.text case final text? when _input.hasFocus && !ctrl && !alt) {
+    } else if (key.text case final text? when _input.takesKeys && !ctrl && !alt) {
       _input.insert(text);
     } else if (key.text case final text?) {
       if (ctrl && !alt && _input.ctrlWith(text)) return;
@@ -474,7 +474,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _sendKey(TerminalKey key, {bool ctrl = false, bool alt = false, bool shift = false}) {
-    if (key == TerminalKey.enter && !ctrl && !alt && _input.hasFocus) {
+    if (key == TerminalKey.enter && !ctrl && !alt && _input.takesKeys) {
       _sendLine();
       return;
     }

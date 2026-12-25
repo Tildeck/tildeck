@@ -42,6 +42,8 @@ class InputLineControl extends ChangeNotifier implements CommandDraft {
 
   bool get hasFocus => isReady && focus.hasFocus;
 
+  bool get takesKeys => hasFocus || (isReady && text.text.isNotEmpty);
+
   set on(bool value) {
     if (_on == value) return;
     _on = value;
@@ -108,19 +110,21 @@ class InputLineControl extends ChangeNotifier implements CommandDraft {
   }
 
   @override
-  void replace(String command) => text.value = TextEditingValue(
-    text: command,
-    selection: TextSelection.collapsed(offset: command.length),
-  );
+  void replace(String command) => _hold(command, command.length);
+
+  void _hold(String command, int caret) {
+    text.value = TextEditingValue(
+      text: command,
+      selection: TextSelection.collapsed(offset: caret),
+    );
+    takeFocus();
+  }
 
   @override
   void insert(String added) {
     final typed = added.replaceAll('\r\n', '\n');
     final selection = text.selection.isValid ? text.selection : TextSelection.collapsed(offset: text.text.length);
-    text.value = TextEditingValue(
-      text: text.text.replaceRange(selection.start, selection.end, typed),
-      selection: TextSelection.collapsed(offset: selection.start + typed.length),
-    );
+    _hold(text.text.replaceRange(selection.start, selection.end, typed), selection.start + typed.length);
   }
 
   bool get caretAtEnd => text.selection.isCollapsed && text.selection.end == text.text.length;
@@ -147,7 +151,7 @@ class InputLineControl extends ChangeNotifier implements CommandDraft {
   }
 
   bool key(TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) {
-    if (!hasFocus) return false;
+    if (!takesKeys) return false;
     if (ctrl && !alt) return _controlKey(key);
     if (alt || shift) return false;
     switch (key) {

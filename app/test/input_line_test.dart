@@ -259,6 +259,32 @@ void main() {
     expect((held(tester), shell.sent), ('ls\nid /tmp/a', ''));
   });
 
+  testWidgets('what the app adds while the keyboard of the phone is closed is sent by Enter of the keypad', (
+    tester,
+  ) async {
+    final shell = await open(tester, phone: true);
+    void keypad(String key) => shell.session.panel!.press(BarKey.parse(key)!);
+    shell.session.pasteHere('ls /tmp');
+    await tester.pump();
+    keypad('text:/');
+    await tester.pump();
+    expect((held(tester), shell.sent), ('ls /tmp/', ''));
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse, reason: 'the keyboard stays closed');
+    keypad('enter');
+    await tester.pump();
+    expect(shell.sent, 'ls /tmp/\r');
+  });
+
+  testWidgets('a paste from a keyboard that is attached to the phone is sent by its Enter', (tester) async {
+    FakeClipboard(tester).text = 'uptime';
+    final shell = await open(tester, phone: true);
+    await press(tester, LogicalKeyboardKey.keyV, ctrl: true, shift: true);
+    await tester.pump();
+    expect((held(tester), shell.sent), ('uptime', ''));
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(shell.sent, 'uptime\r');
+  });
+
   testWidgets('the Ctrl keys of the phone act on the line as those of a keyboard', (tester) async {
     final shell = await open(
       tester,
