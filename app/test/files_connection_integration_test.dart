@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:tildeck/vault/vault.dart';
 
 import 'shell_harness.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final _env = Platform.environment;
 final _host = _env['TILDECK_TEST_SSH_HOST'];
@@ -74,7 +76,7 @@ void main() {
       expect(find.byType(TerminalPanel), findsNothing);
 
       final host = shell.vault.entry<HostEntry>('server')!;
-      await tester.runAsync(() async {
+      await tester.untilDone(() async {
         await shell.vault.putAll([
           const RelayEntry(id: 'other', name: 'Other site', agentId: 'agent-other'),
           HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': 'other'}.cast()),
@@ -88,10 +90,13 @@ void main() {
             token: testSecret(),
           ),
         );
-      });
-      final forEditor = await tester.runAsync(tester.widget<FilesPage>(find.byType(FilesPage)).browser.terminalTarget!);
+      }, 'the change of the host');
+      final browser = tester.widget<FilesPage>(find.byType(FilesPage)).browser;
+      final forEditor = await tester.resultOf(browser.terminalTarget!);
       expect((forEditor!.host, forEditor.site), (_host, null), reason: 'the files are still those of the first server');
-      await shell.tap('openTerminal');
+      await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
+      await shell.settle();
+      await shell.tap('tabTerminal');
       await shell.until(() => find.byType(TerminalPanel).evaluate().isNotEmpty, 'the terminal');
       final beside = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.target;
       expect((beside.host, beside.site), (_host, null));
