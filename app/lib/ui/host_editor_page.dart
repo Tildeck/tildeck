@@ -19,6 +19,7 @@ import 'editor_panel.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
 import 'host_actions.dart' show offerIdentityToHostsLikeIt;
+import 'host_avatar.dart';
 import 'host_look.dart';
 import 'identities_page.dart';
 import 'key_field.dart';
@@ -378,13 +379,25 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _protocol = protocol;
   }
 
+  Widget _title(AppLocalizations t) {
+    final host = widget.host;
+    if (host == null || !context.shape.namesEditedHost) return Text(host == null ? t.addHost : t.editHost);
+    return Row(
+      children: [
+        HostAvatar.of(host, size: 28),
+        const SizedBox(width: 10),
+        Flexible(child: Text(host.name, overflow: TextOverflow.ellipsis)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return asksBeforeLeaving(
       Scaffold(
         appBar: AppBar(
-          title: Text(widget.host == null ? t.addHost : t.editHost),
+          title: _title(t),
           automaticallyImplyLeading: !savesWhileTyping,
           actions: [
             if (savesWhileTyping)
