@@ -96,6 +96,12 @@ class _ReadLater extends Fake implements File {
     if (mode == FileMode.read) await _first();
     return _file.open(mode: mode);
   }
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) async {
+    await _first();
+    return _file.readAsString(encoding: encoding);
+  }
 }
 
 class _Unreadable extends Fake implements File {
@@ -398,6 +404,38 @@ void main() {
       await a.record('second\n', after(10));
       await a.sync();
       expect((await a.named('first\n')).note.comment, 'Look here');
+    });
+
+    test('on a log that is just being shared is kept', () async {
+      final (a, _) = await twoDevices();
+      final hosts = [for (var i = 0; i < 3; i++) a.vault.newId()];
+      for (final id in hosts) {
+        await a.vault.put(HostEntry(id: id, name: id, host: '$id.example.com', username: 'ops'));
+      }
+      await a.record('one\n', after(1), hostId: hosts[0]);
+      await a.record('two\n', after(2), hostId: hosts[1]);
+      final open = await a.logs.start(label: 'ops@db.example.com', hostId: hosts[2], at: after(3));
+      open.add('three\n');
+      final log = (await a.logs.saved()).singleWhere((log) => log.recording);
+      Future<LogNote>? bookmark;
+      await IOOverrides.runZoned(
+        () async {
+          await open.close();
+          await a.logs.shared;
+        },
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.endsWith('.json') && path.startsWith(encryptedIn(a.home).path) && !path.contains(log.id)
+              ? _ReadLater(file, () async {
+                  bookmark ??= a.logs.changeNote(log, bookmarked: true);
+                })
+              : file;
+        },
+      );
+      expect((await bookmark!).bookmarked, isTrue);
+      await a.sync();
+      expect((await a.named('three\n')).note.bookmarked, isTrue);
+      expect(a.vault.sessionLogs.singleWhere((shared) => shared.logId == log.id).note.bookmarked, isTrue);
     });
 
     for (final syncsFirst in [true, false]) {
