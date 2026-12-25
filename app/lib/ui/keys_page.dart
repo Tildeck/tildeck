@@ -450,7 +450,8 @@ class _AddCertificateState extends State<_AddCertificate> {
 
   Future<void> _save() async {
     final t = AppLocalizations.of(context);
-    final key = widget.keyEntry;
+    final key = widget.vault.entry<KeyEntry>(widget.keyEntry.id);
+    if (key == null) return Navigator.pop(context);
     final certificate = readCertificate(_text.text);
     if (certificate == null) {
       setState(() => _problem = t.certificateUnreadable);
@@ -460,8 +461,7 @@ class _AddCertificateState extends State<_AddCertificate> {
       setState(() => _problem = t.certificateOtherKey);
       return;
     }
-    final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
-    await widget.vault.put(latest.withCertificate(_text.text.trim()));
+    await widget.vault.put(key.withCertificate(_text.text.trim()));
     if (mounted) Navigator.pop(context);
   }
 

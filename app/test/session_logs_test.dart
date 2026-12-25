@@ -96,15 +96,36 @@ void main() {
     expect([for (final log in left) (log.address, log.note)], [('kept', (bookmarked: true, comment: 'the outage'))]);
     expect(Directory('${dir.path}/notes').listSync(), hasLength(1));
 
-    await logNoteFile(kept).writeAsString('[1');
-    expect(await readLogNote(kept), noLogNote);
-    await writeLogNote(kept, (bookmarked: true, comment: ''));
     await writeLogNote(kept, noLogNote);
     expect(Directory('${dir.path}/notes').listSync(), isEmpty);
     await writeLogNote(kept, (bookmarked: true, comment: ''));
     expect(await logs.delete(left), 0);
     expect(Directory('${dir.path}/notes').listSync(), isEmpty);
     await expectLater(writeLogNote(kept, (bookmarked: true, comment: '')), throwsA(isA<FileSystemException>()));
+  });
+
+  test('a log whose note cannot be read or is damaged is kept until its bookmark is removed', () async {
+    final (logs, dir) = await newLogs();
+    final late = at.add(const Duration(days: 40));
+    final damaged = [
+      for (final (name, note) in [('cut', '{"bookm'), ('list', '[1]'), ('empty', '')])
+        (await saveLog(dir, name, at, 'text'), note),
+    ];
+    final locked = await saveLog(dir, 'locked', at, 'text');
+    await saveLog(dir, 'plain', at, 'text');
+    await Directory(logNoteFile(locked).path).create(recursive: true);
+    for (final (log, note) in damaged) {
+      await logNoteFile(log).writeAsString(note);
+    }
+    await logs.deleteOlderThan(30, late);
+    expect({for (final log in await logs.saved()) log.address}, {'cut', 'list', 'empty', 'locked'});
+    expect((await logs.saved()).every((log) => log.note.bookmarked), isTrue);
+
+    for (final (log, _) in damaged) {
+      await changeLogNote(log, bookmarked: false);
+    }
+    await logs.deleteOlderThan(30, late);
+    expect({for (final log in await logs.saved()) log.address}, {'locked'});
   });
 
   test('the text search finds a word across the pieces a file is read in, in any case', () async {

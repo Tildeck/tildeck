@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
@@ -191,10 +193,10 @@ void main() {
   group('starting a rule with the app', () {
     const rule = PortForwardEntry(id: 'r', name: 'Db', hostId: 'web', bindPort: 9000, destHost: 'db', destPort: 1);
 
-    Future<(Vault, DeviceSettingsStore, String)> openRules(WidgetTester tester) async {
+    Future<(Vault, DeviceSettingsStore, String)> openRules(WidgetTester tester, {DeviceSettingsStore? store}) async {
       tester.window(desktopWindow);
       final password = testSecret();
-      final settings = DeviceSettingsStore();
+      final settings = store ?? DeviceSettingsStore();
       final vault = (await tester.runAsync(() => newVault([sampleHost('web'), rule], password: password)))!;
       await tester.pumpWidget(
         localized(
@@ -237,6 +239,45 @@ void main() {
       expect((isOn(tester), settings.value.startsHere(rule)), (false, false));
       expect(byKey('undoChanges'), findsNothing);
     });
+
+    for (final onlyVault in [false, true]) {
+      final what = onlyVault ? 'the vault' : 'the settings of this device';
+      testWidgets('is as before once a save that failed for $what is discarded', (tester) async {
+        final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-settings')))!;
+        addTearDown(() => dir.delete(recursive: true));
+        final file = File('${dir.path}/settings.json');
+        var full = !onlyVault;
+        final store = DeviceSettingsStore(
+          resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+        );
+        final (vault, settings, _) = await openRules(tester, store: store);
+        final inTheWay = onlyVault
+            ? await tester.runAsync(() async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create())
+            : null;
+        await tester.tapKey('forwardMenu-Db');
+        await tester.tapKey('editForward');
+        await tester.type('forwardName', 'Database');
+        await tester.tapKey('forwardAutoStart');
+        await tester.pump(const Duration(seconds: 1));
+        await tester.until(() => byKey('saveFailure').evaluate().isNotEmpty, 'the failure to be shown');
+        await tester.tapKey('closePanel');
+        await tester.until(() => byKey('discardDraft').evaluate().isNotEmpty, 'the question');
+        await tester.pumpAndSettle();
+        await tester.tapKey('discardDraft');
+        await tester.until(() => byKey('forwardName').evaluate().isEmpty, 'the panel to close');
+
+        full = false;
+        await tester.runAsync(() async => inTheWay?.delete());
+        await tester.untilDone(
+          () => settings.update(settings.value.copyWith(filesOnePane: true)),
+          'another setting to be saved',
+        );
+        final next = DeviceSettingsStore(resolveFile: () async => file);
+        await tester.runAsync(next.load);
+        expect((next.value.filesOnePane, next.value.startsHere(rule)), (true, false));
+        expect(vault.entry<PortForwardEntry>('r')!.name, 'Db');
+      });
+    }
 
     testWidgets('stays chosen in an unfinished rule after a lock', (tester) async {
       final (vault, _, password) = await openRules(tester);

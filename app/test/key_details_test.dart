@@ -186,6 +186,84 @@ void main() {
     expect(knownKeyPassphrase(vault, key) == null, isTrue);
   });
 
+  Future<KeyEntry> replacedElsewhere(WidgetTester tester, Vault vault, KeyEntry key) async =>
+      (await tester.runAsync(() async {
+        final other = testSecret();
+        final replacement = await newKeyEntry(
+          vault,
+          name: key.name,
+          pem: await generateKey(KeyKind.ecdsa256, vault.crypto.sodium, 'rotated', passphrase: other),
+          passphrase: other,
+          savePassphrase: false,
+          id: key.id,
+        );
+        await vault.put(replacement);
+        return replacement;
+      }))!;
+
+  testWidgets('a remembered passphrase is not used for the key that replaced it on another device', (tester) async {
+    final vault = await openVault(tester);
+    final key = await protectedKey(tester, vault, save: false);
+    expect(knownKeyPassphrase(vault, key) == passphrase, isTrue);
+    final replacement = await replacedElsewhere(tester, vault, key);
+    expect(knownKeyPassphrase(vault, replacement) == null, isTrue);
+  });
+
+  testWidgets('a key that is replaced on another device while its passphrase is typed stays as replaced', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final key = await protectedKey(tester, vault, save: false);
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('openKey-Work'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(byKey('changePassphrase'));
+    await tester.pumpAndSettle();
+    final second = await replacedElsewhere(tester, vault, key);
+    final next = testSecret();
+    await tester.enterText(byKey('nextPassphrase'), next);
+    await tester.enterText(byKey('repeatPassphrase'), next);
+    await tester.tap(byKey('savePassphraseChange'));
+    await waitFor(tester, () => byKey('savePassphraseChange').evaluate().isEmpty);
+    expect(vault.keys.single.privateKey == second.privateKey, isTrue);
+    expect(find.text('\u2068Work\u2069 was replaced.'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await vault.put(key);
+      vault.lock();
+      await vault.unlock(masterPassword);
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('passphraseSaved'));
+    await tester.pumpAndSettle();
+    await replacedElsewhere(tester, vault, key);
+    await tester.enterText(byKey('askKeyPassphrase'), passphrase);
+    await tester.tap(byKey('useKeyPassphrase'));
+    await waitFor(tester, () => byKey('useKeyPassphrase').evaluate().isEmpty);
+    expect(vault.keys.single.passphrase == null, isTrue, reason: 'it does not open the new key');
+  });
+
+  testWidgets('a certificate of a key that is replaced on another device meanwhile is not given to the new key', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final key = (await tester.runAsync(
+      () async => addKey(vault, name: 'Work', pem: await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'me@work')),
+    ))!;
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('addCertificate'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('certificateText'), certificateFor(key.publicKey!));
+    await replacedElsewhere(tester, vault, key);
+    await tester.tap(byKey('saveCertificate'));
+    await tester.pumpAndSettle();
+    expect(vault.keys.single.certificate, isNull);
+    expect(find.text('This certificate is for a different key.'), findsOneWidget);
+  });
+
   testWidgets('a key is replaced in place: its users keep it, and nothing of the old one stays', (tester) async {
     final vault = await openVault(tester);
     final old = await protectedKey(tester, vault, save: false);
@@ -195,7 +273,7 @@ void main() {
       HostEntry(id: 'h', name: 'web-01', host: 'web', username: 'ops', auth: HostAuth.key, keyId: old.id),
     ];
     await tester.runAsync(() => vault.putAll([...users, old.withCertificate(certificateFor(old.publicKey!))]));
-    KeyPassphrases.of(vault).remember(old.id, passphrase);
+    KeyPassphrases.of(vault).remember(old.privateKey, passphrase);
     final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
 
     await tester.pumpWidget(

@@ -59,9 +59,8 @@ Future<KeyEntry> addKey(
     if (before != null) vault.put(before).ignore();
     rethrow;
   }
-  passphrases.forget(entry.id);
   if (!savePassphrase && privateKeyIsProtected(entry.privateKey)) {
-    passphrases.remember(entry.id, passphrase);
+    passphrases.remember(entry.privateKey, passphrase);
   }
   return entry;
 }

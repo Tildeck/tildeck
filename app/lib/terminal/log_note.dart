@@ -4,6 +4,7 @@ import 'dart:io';
 typedef LogNote = ({bool bookmarked, String comment});
 
 const noLogNote = (bookmarked: false, comment: '');
+const _unreadableLogNote = (bookmarked: true, comment: '');
 const longestLogComment = 500;
 
 File logNoteFile(File log) =>
@@ -12,13 +13,15 @@ File logNoteFile(File log) =>
 Future<LogNote> readLogNote(File log) async {
   try {
     final saved = jsonDecode(await logNoteFile(log).readAsString());
-    if (saved is! Map) return noLogNote;
+    if (saved is! Map) return _unreadableLogNote;
     final comment = saved['comment'];
     return (bookmarked: saved['bookmarked'] == true, comment: comment is String ? comment : '');
+  } on PathNotFoundException {
+    return noLogNote;
   } on FileSystemException {
-    return noLogNote;
+    return _unreadableLogNote;
   } on FormatException {
-    return noLogNote;
+    return _unreadableLogNote;
   }
 }
 

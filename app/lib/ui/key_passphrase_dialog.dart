@@ -21,10 +21,9 @@ Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key
   final typed = await askPassphraseOf(context, name: key.name, privateKey: key.privateKey, alwaysSaves: save);
   if (typed == null) return null;
   if (typed.save) {
-    final latest = vault.entry<KeyEntry>(key.id) ?? key;
-    await vault.put(KeyEntry.fromJson(key.id, {...latest.dataJson(), 'passphrase': typed.passphrase}));
+    await changeUnlessReplaced(vault, key, {'passphrase': typed.passphrase});
   } else {
-    passphrases.remember(key.id, typed.passphrase);
+    passphrases.remember(key.privateKey, typed.passphrase);
   }
   return typed.passphrase;
 }

@@ -40,26 +40,25 @@ class _KeyDetailsState extends State<_KeyDetails> {
     super.dispose();
   }
 
-  Future<void> _put(Map<String, Object?> change) async {
-    final key = _key;
-    if (key != null) await widget.vault.put(KeyEntry.fromJson(key.id, {...key.dataJson(), ...change}));
-  }
-
   Future<void> _rename() async {
     final name = _name.text.trim();
     if (name.isEmpty) return;
-    if (name != _key?.name) await _put({'name': name});
+    final key = _key;
+    if (key != null && name != key.name) await changeUnlessReplaced(widget.vault, key, {'name': name});
     if (mounted) Navigator.pop(context);
   }
 
   Future<void> _setSaved(KeyEntry key, bool save) async {
     if (save) {
       final typed = KeyPassphrases.of(widget.vault)[key];
-      if (typed != null) return _put({'passphrase': typed});
-      await askKeyPassphrase(context, widget.vault, key, save: true);
+      if (typed == null) {
+        await askKeyPassphrase(context, widget.vault, key, save: true);
+      } else {
+        await changeUnlessReplaced(widget.vault, key, {'passphrase': typed});
+      }
     } else {
-      KeyPassphrases.of(widget.vault).remember(key.id, key.passphrase!);
-      await _put({'passphrase': null});
+      KeyPassphrases.of(widget.vault).remember(key.privateKey, key.passphrase!);
+      await changeUnlessReplaced(widget.vault, key, {'passphrase': null});
     }
   }
 
@@ -230,19 +229,19 @@ class _ChangePassphraseState extends State<_ChangePassphrase> {
     if (next != _repeat.text && next.isNotEmpty) return setState(() => _differ = true);
     setState(() => _working = true);
     final key = widget.keyEntry;
+    final replaced = AppLocalizations.of(context).keyReplaced(key.name);
+    final messenger = ScaffoldMessenger.of(context);
     final typed = KeyPassphrases.of(widget.vault);
-    final pem = await exportKey(key.privateKey, passphrase: widget.current, newPassphrase: next);
+    final pem = (await exportKey(key.privateKey, passphrase: widget.current, newPassphrase: next)).trim();
     final saved = key.passphrase != null || !privateKeyIsProtected(key.privateKey);
-    typed.forget(key.id);
-    if (!saved && next.isNotEmpty) typed.remember(key.id, next);
-    final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
-    await widget.vault.put(
-      KeyEntry.fromJson(key.id, {
-        ...latest.dataJson(),
-        'private_key': pem.trim(),
-        'passphrase': saved && next.isNotEmpty ? next : null,
-      }),
-    );
+    if (!saved && next.isNotEmpty) typed.remember(pem, next);
+    final changed = await changeUnlessReplaced(widget.vault, key, {
+      'private_key': pem,
+      'passphrase': saved && next.isNotEmpty ? next : null,
+    });
+    if (!changed && widget.vault.entry<KeyEntry>(key.id) != null) {
+      messenger.showSnackBar(SnackBar(content: Text(replaced)));
+    }
     if (mounted) Navigator.pop(context);
   }
 
