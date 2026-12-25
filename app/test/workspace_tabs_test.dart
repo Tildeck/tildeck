@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import 'package:xterm/xterm.dart' show TerminalView;
 
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
+import 'test_secrets.dart';
 
 const _names = ['alpha', 'beta', 'delta', 'gamma'];
 
@@ -400,6 +402,22 @@ void main() {
       await shell.tap('workspace-Tabs');
       expect(shell.shows('paneList'), isTrue);
       expect(shell.shows('paneRow-1'), isTrue);
+    });
+
+    testWidgets('a command with a saved password that an older one kept is not typed again', (tester) async {
+      HostEntry ssh(String name) =>
+          HostEntry(id: name, name: name, host: '$name.test', username: 'ops', password: testSecret());
+      final shell = await Shell.start(tester, hosts: [ssh('alpha'), ssh('beta')]);
+      shell.connector.gate = Completer();
+      final secret = testSecret();
+      shell.vault.putAll([
+        IdentityEntry(id: 'db', name: 'Database', username: 'root', password: secret),
+        WorkspaceEntry(id: 'w', name: 'Work', hostIds: const ['alpha', 'beta'], commands: ['mysql -p$secret', 'top']),
+      ]).ignore();
+      await shell.settle();
+      await shell.tap('workspace-w');
+      expect(sessionOf(tester, 'alpha').typeOnce == null, isTrue);
+      expect(sessionOf(tester, 'beta').typeOnce, 'top');
     });
 
     testWidgets('local terminals are part of a workspace', (tester) async {

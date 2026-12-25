@@ -1750,7 +1750,8 @@ class _SessionsPageState extends State<SessionsPage> {
     final startup = target.startupCommand?.trim() ?? '';
     final goBack = folder == null ? null : goToFolder(folder, localShell: target.localShell?.kind);
     final tab = _open(target, runOnce: goBack == null ? null : [goBack, if (startup.isNotEmpty) startup].join('\n'));
-    if (startup.isEmpty && command != null && !_controls.hasMatch(command)) tab.session.typeOnce = command;
+    final canType = command != null && !_controls.hasMatch(command) && !tab.session.showsPassword(command);
+    if (startup.isEmpty && canType) tab.session.typeOnce = command;
     return tab;
   }
 
