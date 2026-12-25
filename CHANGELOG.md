@@ -6,6 +6,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Drop a tab on the middle of another to put them in one workspace; hold a dragged tab or file over a tab to open it.
+- Open another host beside a terminal, from its menu or the + button of a workspace; and hosts opened side by side can join a workspace that is already open.
 - The sidebar can be collapsed to icons, with its button or Ctrl+Shift+Y.
 - The panel beside the terminal can be made wider or narrower by dragging its edge, and on a tablet it also holds the keypad.
 - On a phone, a bar at the bottom for Hosts, Connections, and Settings. Connections lists every open terminal, files tab, transfer, and running forward with its state, to open or close.
@@ -223,6 +225,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Tabs that do not fit in the window are reached with the mouse wheel, arrows at both ends, or a list of all tabs.
 - On a tablet, the terminal and the tabs are no longer under the system's bars.
 - Changes in Settings that were not saved yet are kept when another page is opened.
 - Scrolling with the wheel or a touchpad counts as activity, so the vault does not lock while a long output is read.

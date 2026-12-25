@@ -73,7 +73,7 @@ class HostsPage extends StatefulWidget {
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
   final DeviceSettingsStore? settings;
   final ValueChanged<List<HostEntry>>? onConnectAll;
-  final ValueChanged<List<HostEntry>>? onOpenSideBySide;
+  final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
@@ -199,8 +199,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   void _openSideBySide(List<HostEntry> hosts) async {
     if (!await _confirmOpening(hosts.length) || !mounted) return;
-    clearSelection();
-    widget.onOpenSideBySide!(hosts);
+    if (await widget.onOpenSideBySide!(hosts) && mounted) clearSelection();
   }
 
   EditorBuilder _hostEditor({HostEntry? host, HostEntry? template}) =>

@@ -121,6 +121,7 @@ class SessionsPage extends StatefulWidget {
 enum _TabAction {
   rename,
   duplicate,
+  addHost,
   reconnect,
   files,
   terminal,
@@ -449,6 +450,10 @@ class _SessionsPageState extends State<SessionsPage> {
     return panes.length < PaneNode.most || panes.contains(dragged);
   }
 
+  static bool _isIn(StripTab place, StripTab tab) => tab is SessionTab && _sessionsIn(place).contains(tab);
+
+  PaneSide _roomierSide(TerminalTab tab) => _workspaceOf(tab)?.root.roomierSide(tab) ?? PaneSide.end;
+
   void _dropBeside(TerminalTab target, PaneSide side, TerminalTab dragged) {
     if (!_acceptsBeside(target, dragged)) return;
     setState(() {
@@ -468,6 +473,17 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = WorkspaceTab(root, active: panes.first);
     _strip.add(workspace);
     return workspace;
+  }
+
+  void _addTo(WorkspaceTab workspace, List<TerminalTab> tabs) {
+    final added = tabs.take(PaneNode.most - workspace.panes.length).toList();
+    if (added.isEmpty) return;
+    added.forEach(_lift);
+    workspace
+      ..root = added.fold(workspace.root, (root, tab) => root.withAdded(tab))
+      ..active = added.first
+      ..focusMode = false;
+    _current = added.first;
   }
 
   void _toggleLayout(TerminalTab tab) => setState(() {
@@ -1274,11 +1290,66 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  Future<bool> _openSideBySide(List<HostEntry> hosts) async {
+    WorkspaceTab? into;
+    if (isDesktopLayout(context) && _workspaces.isNotEmpty) {
+      final chosen = await askWhichWorkspace(context, _workspaces.toList());
+      if (chosen == null || !mounted || !widget.vault.isUnlocked) return false;
+      into = chosen.workspace;
+    }
+    _openTogether(hosts, _targetOf, into: into).ignore();
+    return true;
+  }
+
+  Future<void> _addHostBeside(TerminalTab tab) async {
+    final t = AppLocalizations.of(context);
+    Future<void> beside(FutureOr<ConnectionTarget?> target) async {
+      final opening = await target;
+      if (opening == null || !mounted || !widget.vault.isUnlocked) return;
+      final added = _open(opening, after: _tabs.contains(tab) ? tab : null);
+      if (_tabs.contains(tab)) _dropBeside(tab, _roomierSide(tab), added);
+    }
+
+    await showCommandPalette(
+      context,
+      [
+        for (final host in _recentHostsFirst)
+          PaletteItem(
+            icon: Icons.dns_outlined,
+            title: host.name,
+            detail: ltr(host.label),
+            kind: t.paletteConnect,
+            target: PaletteTarget.server,
+            run: () => beside(_targetOf(host)),
+          ),
+        for (final shell in _shells)
+          PaletteItem(
+            icon: Icons.terminal_rounded,
+            title: localShellName(t, shell),
+            kind: t.localTerminal,
+            run: () => beside(ConnectionTarget.local(shell, localShellName(t, shell))),
+          ),
+      ],
+      hint: t.addHostBeside,
+      quick: (query) =>
+          quickConnectItem(t, widget.vault, query, (target) => beside(_targetOf(quickHost(widget.vault, target)))),
+    );
+  }
+
+  List<HostEntry> get _recentHostsFirst {
+    final used = {for (final entry in widget.vault.history) ?entry.hostId};
+    return [
+      for (final id in used) ?widget.vault.entry<HostEntry>(id),
+      ...widget.vault.hosts.where((host) => !used.contains(host.id)),
+    ];
+  }
+
   Future<void> _openTogether(
     List<HostEntry> hosts,
     Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
     String? runOnce,
     bool sideBySide = true,
+    WorkspaceTab? into,
   }) async {
     final disconnects = _disconnects;
     final opened = <TerminalTab>[];
@@ -1289,7 +1360,8 @@ class _SessionsPageState extends State<SessionsPage> {
       if (target != null) opened.add(_open(target, runOnce: runOnce));
     }
     final panes = opened.where(_tabs.contains).take(PaneNode.most).toList();
-    if (sideBySide && panes.isNotEmpty && isDesktopLayout(context)) setState(() => _group(PaneNode.grid(panes)));
+    if (!sideBySide || panes.isEmpty || !isDesktopLayout(context)) return;
+    setState(() => into != null && _strip.contains(into) ? _addTo(into, panes) : _group(PaneNode.grid(panes)));
   }
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
@@ -1587,6 +1659,8 @@ class _SessionsPageState extends State<SessionsPage> {
     return [
       if (tab is! FilesTab) _TabAction.rename,
       if (tab is TerminalTab && _canDuplicate(tab)) _TabAction.duplicate,
+      if (tab is! FilesTab && isDesktopLayout(context) && (workspace?.panes.length ?? 1) < PaneNode.most)
+        _TabAction.addHost,
       if (tab is SessionTab) _TabAction.reconnect,
       if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
       if (tab is FilesTab) _TabAction.terminal,
@@ -1603,6 +1677,7 @@ class _SessionsPageState extends State<SessionsPage> {
   (String, IconData, String) _describe(AppLocalizations t, _TabAction action, StripTab tab) => switch (action) {
     _TabAction.rename => ('tabRename', Icons.edit_outlined, tab is WorkspaceTab ? t.renameWorkspace : t.renameTab),
     _TabAction.duplicate => ('tabDuplicate', Icons.control_point_duplicate_rounded, t.duplicateAction),
+    _TabAction.addHost => ('tabAddHost', Icons.add_to_queue_rounded, t.addHostBeside),
     _TabAction.reconnect => ('tabReconnect', Icons.refresh_rounded, t.reconnect),
     _TabAction.files => ('tabFiles', Icons.folder_open_rounded, t.openFiles),
     _TabAction.terminal => ('tabTerminal', Icons.terminal_rounded, t.openTerminal),
@@ -1668,6 +1743,8 @@ class _SessionsPageState extends State<SessionsPage> {
         await _rename(tab);
       case _TabAction.duplicate:
         await _duplicate(tab as TerminalTab);
+      case _TabAction.addHost:
+        await _addHostBeside(_shownIn(tab) as TerminalTab);
       case _TabAction.reconnect:
         await _reconnect(tab as SessionTab);
       case _TabAction.files:
@@ -1975,7 +2052,17 @@ class _SessionsPageState extends State<SessionsPage> {
             onRename: _rename,
             onMenu: _tabMenu,
             onMove: _move,
+            canGroup: (dragged, onto) =>
+                _shownIn(onto) is TerminalTab &&
+                _acceptsBeside(_shownIn(onto) as TerminalTab, dragged) &&
+                !_isIn(onto, dragged),
+            onGroup: (dragged, onto) {
+              final beside = _shownIn(onto) as TerminalTab;
+              _dropBeside(beside, _roomierSide(beside), dragged);
+            },
             onNew: _newConnection,
+            onAll: _openSwitcher,
+            takesFiles: _dropSupported && _onTop,
           ),
         ),
         if (current is TerminalTab)
@@ -2032,6 +2119,13 @@ class _SessionsPageState extends State<SessionsPage> {
               icon: const Icon(Icons.vertical_split_outlined),
               selectedIcon: const Icon(Icons.vertical_split),
               onPressed: () => _toggleLayout(tab),
+            ),
+          if (workspace != null && workspace.panes.length < PaneNode.most)
+            IconButton(
+              key: const ValueKey('addHostBeside'),
+              tooltip: t.addHostBeside,
+              icon: const Icon(Icons.add_to_queue_rounded),
+              onPressed: () => _addHostBeside(tab),
             ),
           if (workspace != null || typing)
             IconButton(
@@ -2215,7 +2309,7 @@ class _SessionsPageState extends State<SessionsPage> {
       onOpenWorkspace: _openWorkspace,
       settings: widget.settings,
       onConnectAll: (hosts) => _openTogether(hosts, _targetOf, sideBySide: false),
-      onOpenSideBySide: (hosts) => _openTogether(hosts, _targetOf),
+      onOpenSideBySide: _openSideBySide,
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

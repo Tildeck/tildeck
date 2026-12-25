@@ -253,6 +253,7 @@ void main() {
         for (final name in ['gamma', 'delta', 'alpha']) shell.vault.entry<HostEntry>(name)!,
       ]);
       await shell.settle();
+      await shell.tap('newWorkspace');
       expect(strip(tester), ['beta, alpha', 'gamma, delta, alpha']);
       expect(find.byType(TerminalPanel), findsNWidgets(3));
 

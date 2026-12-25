@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kMiddleMouseButton;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent, kDoubleTapTimeout, kMiddleMouseButton;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -23,7 +27,11 @@ class TabStrip extends StatefulWidget {
     required this.onRename,
     required this.onMenu,
     required this.onMove,
+    required this.canGroup,
+    required this.onGroup,
     required this.onNew,
+    required this.onAll,
+    this.takesFiles = false,
   });
 
   final List<StripTab> tabs;
@@ -35,16 +43,78 @@ class TabStrip extends StatefulWidget {
   final ValueChanged<StripTab> onRename;
   final void Function(StripTab tab, Offset at) onMenu;
   final void Function(StripTab tab, StripTab beside, {required bool after}) onMove;
+  final bool Function(StripTab dragged, StripTab onto) canGroup;
+  final void Function(TerminalTab dragged, StripTab onto) onGroup;
   final VoidCallback onNew;
+  final VoidCallback onAll;
+  final bool takesFiles;
 
   @override
   State<TabStrip> createState() => _TabStripState();
 }
 
+enum _Drop { before, onto, after }
+
 class _TabStripState extends State<TabStrip> {
+  static const _holdToOpen = Duration(milliseconds: 500);
+  static const _buttonsRoom = 48.0;
+
   final _tabKeys = <StripTab, GlobalKey>{};
-  ({StripTab tab, bool after})? _dropAt;
+  final _scroll = ScrollController();
+  var _tabsWidth = 0.0;
+  ({StripTab tab, _Drop at})? _dropAt;
+  ({StripTab tab, Timer timer})? _heldOver;
   StripTab? _revealed;
+
+  @override
+  void dispose() {
+    _heldOver?.timer.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _holdOver(StripTab? tab) {
+    if (tab == _heldOver?.tab) return;
+    _heldOver?.timer.cancel();
+    _heldOver = tab == null
+        ? null
+        : (
+            tab: tab,
+            timer: Timer(_holdToOpen, () {
+              if (widget.tabs.contains(tab) && tab != widget.current) widget.onSelect(tab);
+            }),
+          );
+  }
+
+  void _holdFilesOver(Offset pointer) => _holdOver(
+    widget.tabs.where((tab) {
+      final box = _tabKeys[tab]?.currentContext?.findRenderObject() as RenderBox?;
+      return box != null && box.size.contains(box.globalToLocal(pointer));
+    }).firstOrNull,
+  );
+
+  void _scrollBy(double distance, {bool animate = false}) {
+    final position = _scroll.position;
+    final to = (position.pixels + distance).clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (to == position.pixels) return;
+    animate
+        ? _scroll.animateTo(to, duration: const Duration(milliseconds: 200), curve: Curves.easeOut)
+        : _scroll.jumpTo(to);
+  }
+
+  void _onWheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (event) => _scrollBy((event as PointerScrollEvent).scrollDelta.dy),
+    );
+  }
+
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    final width = notification.metrics.maxScrollExtent + notification.metrics.viewportDimension;
+    if (notification.metrics.maxScrollExtent > 0 && width != _tabsWidth) setState(() => _tabsWidth = width);
+    return false;
+  }
 
   GlobalKey _keyOf(StripTab tab) => _tabKeys.putIfAbsent(tab, GlobalKey.new);
 
@@ -65,10 +135,11 @@ class _TabStripState extends State<TabStrip> {
     });
   }
 
-  bool _isAfter(StripTab tab, Offset pointer) {
+  _Drop _dropOf(StripTab dragged, StripTab tab, Offset pointer) {
     final box = _keyOf(tab).currentContext!.findRenderObject()! as RenderBox;
-    final right = box.globalToLocal(pointer).dx > box.size.width / 2;
-    return right == (Directionality.of(context) == TextDirection.ltr);
+    final across = box.globalToLocal(pointer).dx / box.size.width;
+    if (across > 0.3 && across < 0.7 && widget.canGroup(dragged, tab)) return _Drop.onto;
+    return across > 0.5 == (Directionality.of(context) == TextDirection.ltr) ? _Drop.after : _Drop.before;
   }
 
   Widget _tab(int i, StripTab tab) => ListenableBuilder(
@@ -128,28 +199,51 @@ class _TabStripState extends State<TabStrip> {
       key: _keyOf(tab),
       onWillAcceptWithDetails: (drag) => _accepts(drag.data, tab),
       onMove: (drag) {
+        _holdOver(tab);
         if (!_accepts(drag.data, tab)) return;
-        final at = (tab: tab, after: _isAfter(tab, drag.offset));
+        final at = (tab: tab, at: _dropOf(drag.data, tab, drag.offset));
         if (at != _dropAt) setState(() => _dropAt = at);
       },
-      onLeave: (_) => setState(() => _dropAt = null),
-      onAcceptWithDetails: (drag) {
-        final after = _isAfter(tab, drag.offset);
+      onLeave: (_) {
+        _holdOver(null);
         setState(() => _dropAt = null);
-        widget.onMove(drag.data, tab, after: after);
+      },
+      onAcceptWithDetails: (drag) {
+        final dragged = drag.data;
+        final at = _dropOf(dragged, tab, drag.offset);
+        _holdOver(null);
+        setState(() => _dropAt = null);
+        at == _Drop.onto && dragged is TerminalTab
+            ? widget.onGroup(dragged, tab)
+            : widget.onMove(dragged, tab, after: at == _Drop.after);
       },
       builder: (context, _, _) {
         final at = _dropAt;
         return Stack(
           children: [
             _tab(i, tab),
-            if (at != null && at.tab == tab)
+            if (at != null && at.tab == tab && at.at == _Drop.onto)
+              Positioned.fill(
+                key: const ValueKey('tabGroupHint'),
+                right: 2,
+                left: 2,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.brand.withValues(alpha: 0.18),
+                      border: Border.all(color: c.brand, width: 2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              )
+            else if (at != null && at.tab == tab)
               PositionedDirectional(
                 key: const ValueKey('tabDropLine'),
                 top: 4,
                 bottom: 4,
-                start: at.after ? null : 0,
-                end: at.after ? 0 : null,
+                start: at.at == _Drop.after ? null : 0,
+                end: at.at == _Drop.after ? 0 : null,
                 width: 3,
                 child: IgnorePointer(
                   child: DecoratedBox(
@@ -169,36 +263,85 @@ class _TabStripState extends State<TabStrip> {
     final c = context.colors;
     _tabKeys.removeWhere((tab, _) => !widget.tabs.contains(tab));
     _revealCurrent();
-    return Container(
+    Widget button(String key, IconData icon, String tooltip, VoidCallback? onPressed) => Padding(
+      padding: const EdgeInsetsDirectional.only(start: 2, bottom: 4),
+      child: IconButton(
+        key: ValueKey(key),
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        iconSize: 20,
+        icon: Icon(icon),
+        onPressed: onPressed,
+      ),
+    );
+    final tabs = Listener(
+      onPointerSignal: _onWheel,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [for (final (i, tab) in widget.tabs.indexed) _reorderable(i, tab)]),
+        ),
+      ),
+    );
+    final strip = Container(
       height: tabBarHeight,
       decoration: BoxDecoration(
         color: tabBarColor(c),
         border: Border(bottom: BorderSide(color: c.line)),
       ),
-      padding: const EdgeInsetsDirectional.only(start: 8, top: 6),
-      child: Row(
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [for (final (i, tab) in widget.tabs.indexed) _reorderable(i, tab)]),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 2, end: 8, bottom: 4),
-            child: IconButton(
-              key: const ValueKey('newTab'),
-              tooltip: t.newConnection,
-              visualDensity: VisualDensity.compact,
-              iconSize: 20,
-              icon: const Icon(Icons.add_rounded),
-              onPressed: widget.onNew,
-            ),
-          ),
-        ],
+      padding: const EdgeInsetsDirectional.only(start: 8, top: 6, end: 8),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final overflows = _tabsWidth > box.maxWidth - _buttonsRoom;
+          return Row(
+            children: [
+              if (overflows)
+                ListenableBuilder(
+                  listenable: _scroll,
+                  builder: (context, _) => button(
+                    'tabsBack',
+                    Icons.chevron_left_rounded,
+                    t.earlierTabs,
+                    _canScroll(-1) ? () => _page(-1) : null,
+                  ),
+                ),
+              Flexible(key: const ValueKey('tabsArea'), child: tabs),
+              if (overflows) ...[
+                ListenableBuilder(
+                  listenable: _scroll,
+                  builder: (context, _) => button(
+                    'tabsForward',
+                    Icons.chevron_right_rounded,
+                    t.laterTabs,
+                    _canScroll(1) ? () => _page(1) : null,
+                  ),
+                ),
+                button('allTabs', Icons.expand_more_rounded, t.allTabs, widget.onAll),
+              ],
+              button('newTab', Icons.add_rounded, t.newConnection, widget.onNew),
+            ],
+          );
+        },
       ),
     );
+    return DropTarget(
+      enable: widget.takesFiles,
+      onDragUpdated: (detail) => _holdFilesOver(detail.globalPosition),
+      onDragExited: (_) => _holdOver(null),
+      onDragDone: (_) => _holdOver(null),
+      child: strip,
+    );
   }
+
+  bool _canScroll(int way) {
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return true;
+    final position = _scroll.position;
+    return way < 0 ? position.pixels > position.minScrollExtent : position.pixels < position.maxScrollExtent;
+  }
+
+  void _page(int way) => _scrollBy(way * _scroll.position.viewportDimension * 0.7, animate: true);
 }
 
 class _UnsavedDot extends StatelessWidget {
