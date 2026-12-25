@@ -50,6 +50,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
+- Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
 - A switch in Settings, Terminal that stops the command that detects the system of a new host. Amazon Linux is a system of its own.
 - A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
@@ -228,6 +229,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.
+- The lock after inactivity counts the time the computer slept, and changes that arrive from another device no longer start the wait again.
 - An unfinished edit of a host no longer overwrites what another device changed meanwhile, and a port forwarding rule that is deleted on another device also stops on this one.
 - Adding a certificate from a file that is not text says so instead of doing nothing.
 - What is typed in the forms of a snippet, an identity, or a port forwarding rule is no longer lost when the form closes or the vault locks; the forms of keys and proxies, which hold secrets, ask before they close with text in them.

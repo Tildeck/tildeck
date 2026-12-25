@@ -2130,6 +2130,14 @@
     }
   },
   "backgroundLockLabel": "Lock when the app goes to the background",
+  "hoursCount": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@hoursCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backgroundLockImmediately": "Immediately",
   "backgroundLockOneMinute": "After 1 minute",
   "backgroundLockFiveMinutes": "After 5 minutes",

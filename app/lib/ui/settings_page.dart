@@ -1105,7 +1105,7 @@ class _SecuritySettings extends StatelessWidget {
             for (final minutes in PreferencesEntry.autoLockChoices)
               ChoiceChip(
                 key: ValueKey('autoLock-$minutes'),
-                label: Text(t.minutesCount(minutes)),
+                label: Text(minutes > 60 ? t.hoursCount(minutes ~/ 60) : t.minutesCount(minutes)),
                 selected: (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
                 onSelected: (_) => draft.setPrefs(prefs.copyWith(autoLockMinutes: minutes)),
               ),

@@ -998,12 +998,12 @@ class PreferencesEntry extends VaultEntry {
 
   bool get readsServerHistory => serverHistory ?? autocomplete ?? true;
 
-  /// Minutes without activity before the vault locks; null is
-  /// [defaultAutoLockMinutes].
   final int? autoLockMinutes;
 
   static const defaultAutoLockMinutes = 15;
-  static const autoLockChoices = [1, 5, 15, 30, 60];
+  static const _longestLockOfOlderVersions = 60;
+  static const _longerAutoLockChoices = [240, 480, 720];
+  static const autoLockChoices = [1, 5, 15, 30, _longestLockOfOlderVersions, ..._longerAutoLockChoices];
 
   Duration get autoLock => Duration(minutes: autoLockMinutes ?? defaultAutoLockMinutes);
 
@@ -1131,7 +1131,10 @@ class PreferencesEntry extends VaultEntry {
     'autocomplete': autocomplete,
     'detect_system': detectSystem,
     'server_history': serverHistory,
-    'auto_lock_minutes': autoLockMinutes,
+    'auto_lock_minutes': _longerAutoLockChoices.contains(autoLockMinutes)
+        ? _longestLockOfOlderVersions
+        : autoLockMinutes,
+    'auto_lock_longer_minutes': _longerAutoLockChoices.contains(autoLockMinutes) ? autoLockMinutes : null,
     'font_family': fontFamily,
     'line_height': lineHeight,
     'cursor_style': cursorStyle,
@@ -1157,19 +1160,23 @@ class PreferencesEntry extends VaultEntry {
     'volume_up_key': volumeUpKey,
     'volume_down_key': volumeDownKey,
     'key_bar': keyBar,
+    'folded_groups': foldedGroups,
   };
 
+  static int? _autoLockIn(Map<String, dynamic> d) {
+    final minutes = d['auto_lock_minutes'], longer = d['auto_lock_longer_minutes'];
+    if (minutes == _longestLockOfOlderVersions && _longerAutoLockChoices.contains(longer)) return longer as int;
+    return autoLockChoices.contains(minutes) && !_longerAutoLockChoices.contains(minutes) ? minutes as int : null;
+  }
+
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
-    'folded_groups': foldedGroups,
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
     terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
     detectSystem: d['detect_system'] as bool?,
     serverHistory: d['server_history'] as bool?,
-    // Only a listed choice: a synced value cannot make the lock wait for
-    // hours, or never come.
-    autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,
+    autoLockMinutes: _autoLockIn(d),
     fontFamily: d['font_family'] as String?,
     lineHeight: (d['line_height'] as num?)?.toDouble(),
     cursorStyle: d['cursor_style'] as String?,
@@ -1195,6 +1202,7 @@ class PreferencesEntry extends VaultEntry {
     volumeUpKey: d['volume_up_key'] as String?,
     volumeDownKey: d['volume_down_key'] as String?,
     keyBar: d['key_bar'] as List?,
+    foldedGroups: (d['folded_groups'] as List?)?.cast<String>().toList(),
   );
 }
 
@@ -1202,7 +1210,6 @@ class PreferencesEntry extends VaultEntry {
 /// how it ended. Encrypted and synced like every record.
 class ConnectionLogEntry extends VaultEntry {
   const ConnectionLogEntry({
-    foldedGroups: (d['folded_groups'] as List?)?.cast<String>().toList(),
     required super.id,
     required this.label,
     required this.startedAt,

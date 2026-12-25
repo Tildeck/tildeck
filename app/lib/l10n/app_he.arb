@@ -951,6 +951,7 @@
   "autoLockHelp": "הכספת ננעלת אחרי הזמן הזה בלי הקשה או נגיעה. אותו דבר בכל המכשירים שלך.",
   "minutesCount": "{count, plural, =1{דקה} other{{count} דקות}}",
   "backgroundLockLabel": "נעילה כשהאפליקציה עוברת לרקע",
+  "hoursCount": "{count, plural, =1{שעה} =2{שעתיים} other{{count} שעות}}",
   "backgroundLockImmediately": "מיד",
   "backgroundLockOneMinute": "אחרי דקה",
   "backgroundLockFiveMinutes": "אחרי 5 דקות",
