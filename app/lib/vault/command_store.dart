@@ -14,6 +14,7 @@ class CommandStore {
   final Vault _vault;
   final _unsaved = <String, List<RanCommand>>{};
   Timer? _timer;
+  Future<void>? _saving;
 
   static const perHost = 300;
   static const maxCharacters = 60000;
@@ -43,7 +44,15 @@ class CommandStore {
 
   void _saveBeforeClosing() => save().ignore();
 
-  Future<void> save() async {
+  Future<void> save() {
+    late final Future<void> latest;
+    latest = Future.wait([?_saving, _saveUnsaved()]).whenComplete(() {
+      if (identical(_saving, latest)) _saving = null;
+    });
+    return _saving = latest;
+  }
+
+  Future<void> _saveUnsaved() async {
     _timer?.cancel();
     _timer = null;
     if (!_vault.isUnlocked) return;
