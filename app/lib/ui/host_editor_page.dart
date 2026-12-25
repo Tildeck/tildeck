@@ -380,13 +380,14 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   }
 
   Widget _title(AppLocalizations t) {
-    final host = widget.host;
-    if (host == null || !context.shape.namesEditedHost) return Text(host == null ? t.addHost : t.editHost);
+    if (widget.host == null) return Text(t.addHost);
+    if (!context.shape.namesEditedHost) return Text(t.editHost);
+    final host = draft;
     return Row(
       children: [
         HostAvatar.of(host, size: 28),
         const SizedBox(width: 10),
-        Flexible(child: Text(host.name, overflow: TextOverflow.ellipsis)),
+        Flexible(child: Text(host.name.isEmpty ? t.editHost : host.name, overflow: TextOverflow.ellipsis)),
       ],
     );
   }

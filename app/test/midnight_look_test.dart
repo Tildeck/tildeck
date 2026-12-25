@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/arrival.dart';
+import 'package:tildeck/ui/host_avatar.dart';
+import 'package:tildeck/vault/models.dart';
 
 import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
@@ -104,6 +106,26 @@ void main() {
       expect(title('Edit host'), named ? findsNothing : findsOneWidget);
     });
   }
+
+  testWidgets('the name and the icon above the editor follow what is typed and chosen', (tester) async {
+    final shell = await start(tester, ThemePalette.midnight);
+    await shell.tap('hostMenu-alpha');
+    await shell.tap('hostEdit');
+    Finder above(Finder what) => find.descendant(of: find.byType(AppBar), matching: what);
+    await tester.enterText(shell.key('hostName'), 'Shop');
+    await shell.settle();
+    expect(above(find.text('Shop')), findsOneWidget);
+    expect(above(find.text('alpha')), findsNothing);
+    await tester.enterText(shell.key('hostName'), '');
+    await shell.settle();
+    expect(above(find.text('alpha.test')), findsOneWidget);
+    await tester.ensureVisible(shell.key('part-look'));
+    await shell.settle();
+    await tester.tap(find.descendant(of: shell.key('part-look'), matching: find.byType(ListTile)));
+    await shell.settle();
+    await shell.tap('tint-red');
+    expect(tester.widget<HostAvatar>(above(find.byType(HostAvatar))).tint, HostTint.red);
+  });
 
   for (final (palette, fades) in [(ThemePalette.midnight, true), (ThemePalette.tildeck, false)]) {
     testWidgets('a section of ${palette.name} ${fades ? 'fades in' : 'is there at once'}', (tester) async {
