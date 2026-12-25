@@ -83,7 +83,7 @@ EncodableValue CopiedFiles(HWND window) {
   return copied;
 }
 
-}  // namespace
+}
 
 ClipboardChannel::ClipboardChannel(flutter::BinaryMessenger* messenger,
                                    HWND window)

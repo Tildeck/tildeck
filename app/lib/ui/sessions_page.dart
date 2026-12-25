@@ -315,14 +315,7 @@ class _SessionsPageState extends State<SessionsPage> {
       if (!widget.vault.isUnlocked) _typeTogether(const {});
       _readVault();
     });
-    if (!widget.vault.isUnlocked) _forgetTypedPasswords();
     if (widget.vault.isUnlocked) _stopDeletedForwards();
-  }
-
-  void _forgetTypedPasswords() {
-    for (final TerminalTab(:session) in _terminals) {
-      session.log?.forgetPasswords();
-    }
   }
 
   void _stopDeletedForwards() {

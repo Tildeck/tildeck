@@ -178,7 +178,6 @@ class _Kernel32 {
   static const _invalidHandle = -1;
   static const _maxDword = 0xFFFFFFFF;
 
-  /// Opens and sets up the port, or null when it cannot be.
   int? open(String name, int baudRate, SerialSettings settings) {
     // The device path works for COM10 and above too.
     final path = (r'\\.\' + name).toNativeUtf16();

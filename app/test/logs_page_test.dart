@@ -234,7 +234,7 @@ void main() {
     expect(find.text('alpha'), findsWidgets);
   });
 
-  testWidgets('a log keeps a password the app typed only until the vault locks', (tester) async {
+  testWidgets('a password the app typed stays out of the log also after the vault locks', (tester) async {
     final (logs, dir) = (await tester.runAsync(newLogs))!;
     final app = await Shell.start(tester, logs: logs, device: const DeviceSettings(sessionLogs: true));
     await app.tap('host-alpha');
@@ -250,7 +250,7 @@ void main() {
     await app.lock();
     app.connector.last('alpha.test').send('$typed, twice\r\n\$ ');
     await app.until(() => log().contains(', twice'), 'the log');
-    expect(log().contains(typed), isTrue);
+    expect(log().contains(typed), isFalse);
   });
 
   testWidgets('a new vault never shows the logs of an erased one, also when they could not be deleted then', (

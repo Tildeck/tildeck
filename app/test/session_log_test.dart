@@ -26,18 +26,11 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
-  test('a log keeps the text, without colors, cursor moves, titles, or controls', () {
-    expect(
-      SessionLog.plainText('\x1b]0;web: ~\x07\x1b[1;32mops@web\x1b[0m:~\$ ls\r\n\x1b[2Kfile\x07.txt\r\n\x1b(B'),
-      'ops@web:~\$ ls\nfile.txt\n',
-    );
-  });
-
   test('an escape sequence that arrives in pieces leaves nothing in the log', () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-logs');
     addTearDown(() => dir.delete(recursive: true));
     final log = await SessionLog.open(dir, 'x', DateTime(2026));
-    const output = 'a\x1b[31mred\x1b[0m\x1b]0;title\x1b\\ b\x1b(Bc\r\nd';
+    const output = 'a\x1b[1;31mred\x1b[0m\x1b]0;title\x1b\\ b\x1b]0;web: ~\x07\x1b(Bc\x07\r\n\x1b[2Kd';
     output.split('').forEach(log.add);
     log
       ..add('\n')
@@ -115,17 +108,6 @@ void main() {
 
     test('is not written in part when its echo is never finished', () async {
       expect((await logged([secret], ['\$ $start'])).trim(), '\$');
-    });
-
-    test('is not remembered once the log forgets the passwords or ends', () async {
-      final (logs, _) = await newLogs();
-      final log = await logs.start('x', DateTime(2026));
-      log
-        ..hide('typed-by-the-app')
-        ..forgetPasswords()
-        ..add('typed-by-the-app');
-      await log.close();
-      expect(await log.file.readAsString(), 'typed-by-the-app');
     });
   });
 

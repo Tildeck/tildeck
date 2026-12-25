@@ -13,8 +13,6 @@ import 'item_selection.dart';
 
 export 'identity_editor.dart' show showIdentityEditor;
 
-/// Who to sign in as, saved once for many hosts: a username with a key or a
-/// password. They live in the vault, so they sync like hosts.
 class IdentitiesPage extends StatefulWidget {
   const IdentitiesPage({super.key, required this.vault});
 
