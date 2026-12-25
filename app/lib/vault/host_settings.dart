@@ -205,6 +205,9 @@ class JumpRoute {
 bool isReachedDirectly(Vault vault, HostEntry host) =>
     jumpChainOf(vault, host).isEmpty && ProxyChoice.of(vault, host).isNone;
 
+String? agentIdOf(Vault vault, HostEntry host) =>
+    ProxyChoice.of(vault, jumpChainOf(vault, host).lastOrNull ?? host).relay?.agentId;
+
 List<HostEntry> jumpChainOf(Vault vault, HostEntry host) => JumpRoute.of(vault, host).nearestFirst;
 
 List<HostEntry> jumpCandidatesFor(Vault vault, String? hostId) => [

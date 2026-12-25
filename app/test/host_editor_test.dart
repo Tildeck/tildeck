@@ -601,6 +601,23 @@ void main() {
     expect(vault.entry<HostEntry>('web')!.noJumpHost, isTrue);
   });
 
+  testWidgets('the route names an agent only while there is no jump host', (tester) async {
+    tester.window(phoneScreen);
+    final vault = await tester.vaultWith([
+      const RelayEntry(id: 'office', name: 'Office', agentId: 'agent-office'),
+      sampleHost('jump'),
+      const GroupEntry(id: 'g', name: 'Site', jumpHostId: 'jump'),
+      HostEntry.fromJson('web', {...sampleHost('web', group: 'Site').dataJson(), 'proxy_id': 'office'}),
+    ]);
+    await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: vault.entry<HostEntry>('web'))));
+    await tester.pumpAndSettle();
+    expect(find.text('Through jump'), findsOneWidget);
+    await tester.choose('jumpHost', 'Directly');
+    expect(find.text('Directly · Office (relay agent)'), findsOneWidget);
+    await tester.tapKey('saveHost');
+    expect(vault.entry<HostEntry>('web')!.proxyId, 'office');
+  });
+
   testWidgets('jump hosts are added, reordered and removed', (tester) async {
     tester.window(phoneScreen);
     final vault = await tester.vaultWith([

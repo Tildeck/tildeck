@@ -348,7 +348,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final addresses = <String>{};
     for (final entry in vault.history) {
       if (hosts.length == _recentShown) break;
-      if (vault.entry<HostEntry>(entry.hostId) == null && !addresses.add('${entry.protocol?.name} ${entry.label}')) {
+      if (vault.entry<HostEntry>(entry.hostId) == null &&
+          !addresses.add('${entry.protocol?.name} ${entry.agentId} ${entry.label}')) {
         continue;
       }
       final host = hostOfConnection(vault, entry);

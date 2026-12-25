@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart' show ConnectionTarget;
+import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
@@ -53,7 +54,22 @@ FileBrowser filesOver(
   );
 }
 
-typedef OpenServer = ({String label, FileBrowser Function() files});
+typedef OpenServer = ({String label, String address, FileBrowser Function() files});
+
+List<OpenServer> openServersOf(
+  Iterable<TerminalSession> sessions,
+  FileBrowser Function(TerminalSession session) filesOf,
+) {
+  final byLabel = {
+    for (final session in sessions)
+      if (session.isSsh && session.state == SessionState.connected)
+        [session.target.label, ?session.target.site?.name].join(' · '): session,
+  };
+  return [
+    for (final MapEntry(key: label, value: session) in byLabel.entries)
+      (label: label, address: session.target.label, files: () => filesOf(session)),
+  ];
+}
 
 class ServerPlaces {
   const ServerPlaces({
@@ -89,7 +105,7 @@ class ServerPlaces {
     context: context,
     builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
   )) {
-    final OpenServer server => (browser: server.files(), title: server.label),
+    final OpenServer server => (browser: server.files(), title: server.address),
     final HostEntry host => filesOf(host),
     _ => null,
   };

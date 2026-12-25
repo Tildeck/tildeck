@@ -1305,6 +1305,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.failed = false,
     this.protocol,
     this.files = false,
+    this.agentId,
   });
 
   static const recordType = 'connection';
@@ -1324,6 +1325,7 @@ class ConnectionLogEntry extends VaultEntry {
   final bool failed;
   final ConnectionProtocol? protocol;
   final bool files;
+  final String? agentId;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1335,6 +1337,7 @@ class ConnectionLogEntry extends VaultEntry {
     failed: failed,
     protocol: protocol,
     files: files,
+    agentId: agentId,
   );
 
   @override
@@ -1350,6 +1353,7 @@ class ConnectionLogEntry extends VaultEntry {
     'failed': failed,
     if (protocol != null) 'protocol': protocol!.name,
     if (files) 'files': true,
+    'agent_id': ?agentId,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1362,6 +1366,7 @@ class ConnectionLogEntry extends VaultEntry {
     failed: d['failed'] as bool? ?? false,
     protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
     files: d['files'] == true,
+    agentId: d['agent_id'] as String?,
   );
 }
 

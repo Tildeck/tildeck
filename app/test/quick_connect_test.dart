@@ -189,6 +189,15 @@ void main() {
       expect(opened.single.jump?.host, 'jump.example.com');
     });
 
+    testWidgets('names an agent in the route only while there is no jump host', (tester) async {
+      await show(tester, [const RelayEntry(id: 'office', name: 'Office', agentId: 'agent-office'), sampleHost('jump')]);
+      await tester.openPart('quickRoute');
+      await tester.choose('proxyChoice-1-null', 'Office (relay agent)');
+      expect(find.text('Directly · Office (relay agent)'), findsOneWidget);
+      await tester.choose('jumpHost', 'jump');
+      expect(find.text('Through jump'), findsOneWidget);
+    });
+
     testWidgets('offers the saved hosts that match while an address is typed', (tester) async {
       final opened = await show(tester, [sampleHost('web', name: 'Shop'), sampleHost('db')]);
       await tester.type('host', 'root@web.exam');

@@ -128,7 +128,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 # must not rewrite the client address first.
 #
 # The WebSocket options are for relay connections: SSH bytes do not compress;
-# a small message limit bounds what one connection can make the server hold;
+# --ws-max-size limits the size of one message;
 # and a device that sleeps for less than ten minutes keeps its session.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers", \
     "--ws-per-message-deflate", "false", "--ws-max-size", "65536", "--ws-ping-timeout", "600"]

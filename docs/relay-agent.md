@@ -51,10 +51,10 @@ Open `~/tildeck-agent/.env` in an editor. It has four lines:
 `TILDECK_ALLOW` holds one address or name with its port for each machine, separated by commas:
 
 ```
-TILDECK_ALLOW=192.168.1.10:22,nas.lan:2222,[fd00::10]:22
+TILDECK_ALLOW=192.168.1.10:22,nas.lan:2222
 ```
 
-Ranges and wildcards do not work, so the list always says exactly what can be reached. In the app, a host must have the address as it is written here: `nas.lan` in the list does not allow the IP address of the same machine. The agent looks names up on its own network, so names that only your router knows work.
+Ranges and wildcards do not work, so the list always says exactly what can be reached. In the app, a host must have the address as it is written here: `nas.lan` in the list does not allow the IP address of the same machine. The agent looks names up on its own network, so names that only your router knows work. An IPv6 address goes in brackets and needs a Docker network with IPv6 turned on.
 
 ## 4. Start
 

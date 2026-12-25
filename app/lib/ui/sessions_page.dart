@@ -43,6 +43,7 @@ import '../terminal/terminal_options.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
+import '../vault/host_settings.dart' show agentIdOf;
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
@@ -1295,13 +1296,7 @@ class _SessionsPageState extends State<SessionsPage> {
     ),
     runInTerminal: (target, command) => _open(target, runOnce: command, after: _current),
     autoReconnect: _reconnectsFiles,
-    open: () => [
-      for (final session in {
-        for (final TerminalTab(:session) in _terminals)
-          if (session.isSsh && session.state == SessionState.connected) session.target.label: session,
-      }.values)
-        (label: session.target.label, files: () => _browserOf(session)),
-    ],
+    open: () => openServersOf(_terminals.map((tab) => tab.session), _browserOf),
   );
 
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
@@ -1416,6 +1411,7 @@ class _SessionsPageState extends State<SessionsPage> {
         terminalTarget: () => _targetOf(host),
       ),
       hostId: saved ? host.id : null,
+      agentId: agentIdOf(widget.vault, host),
     );
   }
 
@@ -1429,11 +1425,12 @@ class _SessionsPageState extends State<SessionsPage> {
         terminalTarget: same,
       ),
       hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
+      agentId: target.site?.agentId,
     );
   }
 
-  void _addFiles(FilesTab tab, {required String? hostId}) {
-    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: tab.address, hostId: hostId);
+  void _addFiles(FilesTab tab, {required String? hostId, required String? agentId}) {
+    tab.onClosed = recordFilesHistory(widget.vault, tab.browser, label: tab.address, hostId: hostId, agentId: agentId);
     _add(tab);
   }
 

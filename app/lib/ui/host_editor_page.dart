@@ -748,7 +748,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       title: t.partRoute,
       summary: [
         if (hops.isEmpty) t.directConnection else t.viaHost(hops.map(nameOf).join(', ')),
-        ?proxyOrRelayName(t, vault, ChoiceField.idOf(proxyId)),
+        if (hops.isEmpty) ?proxyOrRelayName(t, vault, ChoiceField.idOf(proxyId)),
       ].join(' · '),
       open: _jumpHostIds.isNotEmpty || ChoiceField.idOf(_proxyId) != null,
       children: [

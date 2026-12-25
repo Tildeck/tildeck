@@ -29,6 +29,7 @@ LONGEST_DELAY = 30
 STEADY_SECONDS = 60
 PIECE = 32 * 1024
 LARGEST_MESSAGE = 64 * 1024
+MOST_REQUESTS = 100
 
 ADDRESS = re.compile(r"(?:\[(?P<v6>[0-9A-Fa-f:.]+)\]|(?P<name>[A-Za-z0-9._-]+)):(?P<port>[0-9]{1,5})")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,}")
@@ -126,7 +127,7 @@ class Agent:
                 await self._hold_line()
                 logger.warning("The server closed the connection.")
             except Exception as failure:  # noqa: BLE001
-                logger.warning("%s", explain(failure))
+                logger.warning("%s", _in_one_line(explain(failure)))
             if time.monotonic() - started > STEADY_SECONDS:
                 delays = backoff(max_delay=LONGEST_DELAY)
             await asyncio.sleep(next(delays))
@@ -152,7 +153,7 @@ class Agent:
             CONNECTED.touch()
             try:
                 async for message in line:
-                    if (request := _request(message)) is not None:
+                    if len(self._serving) < MOST_REQUESTS and (request := _request(message)) is not None:
                         self._start(self._serve(line, *request))
             finally:
                 CONNECTED.unlink(missing_ok=True)
@@ -172,7 +173,7 @@ class Agent:
             async with asyncio.timeout(DIAL_SECONDS):
                 reader, writer = await asyncio.open_connection(host.lower(), port)
         except (OSError, UnicodeError) as failure:
-            logger.warning("Could not reach %s port %d: %s", host, port, failure or type(failure).__name__)
+            logger.warning("Could not reach %s port %d: %s", host, port, str(failure) or type(failure).__name__)
             await _refuse(line, stream, "relay_address_unreachable")
             return
         try:
@@ -181,7 +182,7 @@ class Agent:
                 await _join(reader, writer, passage)
                 logger.info("Closed %s port %d.", host, port)
         except Exception as failure:  # noqa: BLE001
-            logger.warning("The connection to %s port %d ended: %s", host, port, explain(failure))
+            logger.warning("The connection to %s port %d ended: %s", host, port, _in_one_line(explain(failure)))
         finally:
             writer.close()
 
@@ -236,13 +237,17 @@ REFUSALS = {
 }
 
 
+def _in_one_line(text: str) -> str:
+    return text.encode("unicode_escape").decode()
+
+
 def explain(failure: Exception) -> str:
     if isinstance(failure, SecurityError):
         return "The server's address redirects to another one. Put the final address in TILDECK_SERVER."
     if isinstance(failure, ConnectionClosed):
         return f"Lost the connection to the server ({failure})."
     if not isinstance(failure, InvalidStatus):
-        return f"Could not connect to the server: {failure or type(failure).__name__}"
+        return f"Could not connect to the server: {str(failure) or type(failure).__name__}"
     status, code = failure.response.status_code, _error_code(failure.response.body)
     if code is not None:
         return REFUSALS.get(code, f"The server refused this agent ({code}).")
@@ -256,7 +261,7 @@ def explain(failure: Exception) -> str:
 def _error_code(body: bytes | None) -> str | None:
     try:
         code = json.loads(body or b"")["error"]
-    except ValueError, KeyError, TypeError:
+    except ValueError, KeyError, TypeError, RecursionError:
         return None
     return code if isinstance(code, str) else None
 

@@ -750,7 +750,7 @@
   },
   "relaySetupIntro": "Run this on a machine with Docker that is always on, in the network you want to reach. The token is shown only now. If you lose it, remove the agent and add it again.",
   "relaySetupFiles": "Get the files",
-  "relaySetupValues": "Put these lines in .env. In the last one, write the addresses and ports that it may reach.",
+  "relaySetupValues": "Put these lines in .env. In the last one, write the addresses and ports that it may reach, such as 192.168.1.10:22. Separate several with commas.",
   "relaySetupStart": "Start it",
   "newRecoveryKeyIntro": "If your recovery key is lost, or someone may have seen it, replace it with a new one. The key you have keeps working until you have saved the new one and replaced it.",
   "newRecoveryKeyShow": "Show a new key",

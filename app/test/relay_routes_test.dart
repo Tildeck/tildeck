@@ -3,18 +3,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/ssh/history_recorder.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/reconnection.dart';
 import 'package:tildeck/ssh/relay.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
+import 'package:tildeck/ui/quick_connect.dart';
+import 'package:tildeck/ui/server_picker.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
+import 'fake_files.dart' show FakeServer, FakeServerBrowser;
 import 'fake_relay.dart';
 import 'hosts_support.dart';
 import 'test_secrets.dart';
@@ -201,11 +206,124 @@ void main() {
       expect(find.text('10.0.0.5'), findsNWidgets(3));
       expect(find.text(t.knownThroughRelay('Office')), findsOneWidget);
       expect(find.text(t.knownThroughRemovedRelay), findsOneWidget);
+      expect(byKey('addAsHost-10.0.0.5/agent-gone'), findsNothing, reason: 'it would be reached directly');
       await tester.tapKey('addAsHost-10.0.0.5/agent-office');
       await tester.type('username', 'ops');
       await tester.tapKey('saveHost');
       expect((vault.hosts.single.host, vault.hosts.single.proxyId), ('10.0.0.5', 'relay-office'));
+      expect(byKey('addAsHost-10.0.0.5/agent-office'), findsNothing);
+      expect(byKey('addAsHost-10.0.0.5'), findsOneWidget, reason: 'the saved host is another machine');
     });
+
+    testWidgets('the page knows a saved host that is reached inside the connection of a jump host', (tester) async {
+      tester.window(phoneScreen);
+      final vault = await tester.vaultWith([
+        office,
+        machine('jump', also: {'proxy_id': 'relay-office'}),
+        machine('inside', at: '10.0.0.9', also: {'jump_host_id': 'jump'}),
+        KnownHostEntry(
+          id: 'k',
+          host: KnownHostEntry.nameAt('10.0.0.9', 'agent-office'),
+          port: 22,
+          keyType: ed25519,
+          fingerprint: 'SHA256:k',
+        ),
+      ]);
+      await tester.pumpWidget(localized(KnownHostsPage(vault: vault)));
+      await tester.pumpAndSettle();
+      expect(byKey('knownHost-10.0.0.9/agent-office'), findsOneWidget);
+      expect(byKey('addAsHost-10.0.0.9/agent-office'), findsNothing);
+    });
+  });
+
+  group('the history', () {
+    test('keeps the agent of a terminal, and does not open it again as a direct connection', () async {
+      final vault = await newVault([machine('direct')]);
+      final session = TerminalSession(
+        target(
+          host: '10.0.0.9',
+          jump: target(relay: through(office)),
+        ),
+      );
+      addTearDown(session.dispose);
+      recordHistory(vault, session);
+      for (final state in [SessionState.connected, SessionState.closed]) {
+        session
+          ..state = state
+          ..notifyListeners();
+      }
+      await vault.flush();
+      final entry = vault.history.single;
+      expect((entry.agentId, entry.endedAt != null), ('agent-office', true));
+
+      ConnectionLogEntry read(Map<String, Object?> also) => ConnectionLogEntry.fromJson('l', {
+        'label': 'ops@10.0.0.5',
+        'started_at': '2026-12-25T09:00:00Z',
+        'protocol': 'ssh',
+        ...also,
+      });
+      final throughOffice = read({'agent_id': 'agent-office', 'host_id': 'deleted'});
+      expect(ConnectionLogEntry.fromJson('l', throughOffice.dataJson().cast()).agentId, 'agent-office');
+      expect(hostOfConnection(vault, throughOffice), isNull);
+      expect(hostOfConnection(vault, read({'agent_id': 'agent-office', 'host_id': 'direct'}))?.id, 'direct');
+      final old = read(const {});
+      expect(old.dataJson().containsKey('agent_id'), isFalse);
+      expect(hostOfConnection(vault, old)?.id, 'direct');
+    });
+
+    test('keeps the agent of files', () async {
+      final vault = await newVault(const []);
+      final browser = FakeServerBrowser(FakeServer());
+      final closed = recordFilesHistory(vault, browser, label: 'ops@10.0.0.5', agentId: 'agent-office');
+      await browser.start();
+      closed();
+      await vault.flush();
+      expect((vault.history.single.agentId, vault.history.single.files), ('agent-office', true));
+    });
+
+    test('names the agent of the first hop', () async {
+      final vault = await newVault([
+        office,
+        home,
+        machine('jump', also: {'proxy_id': 'relay-office'}),
+        machine('inside', also: {'jump_host_id': 'jump', 'proxy_id': 'relay-home'}),
+        machine('plain'),
+      ]);
+      expect(
+        [
+          for (final id in ['jump', 'inside', 'plain']) agentIdOf(vault, vault.entry<HostEntry>(id)!),
+        ],
+        ['agent-office', 'agent-office', null],
+      );
+    });
+  });
+
+  test('two sites with one address are two servers to copy files with', () {
+    final sessions = [
+      for (final (relay, state) in [
+        (through(office), SessionState.connected),
+        (through(home), SessionState.connected),
+        (null, SessionState.connected),
+        (null, SessionState.connected),
+        (through(const RelayEntry(id: 'r', name: 'Lab', agentId: 'agent-lab')), SessionState.closed),
+      ])
+        TerminalSession(target(relay: relay))..state = state,
+    ];
+    for (final session in sessions) {
+      addTearDown(session.dispose);
+    }
+    final asked = <TerminalSession>[];
+    final servers = openServersOf(sessions, (session) {
+      asked.add(session);
+      return FakeServerBrowser(FakeServer());
+    });
+    expect(
+      [for (final server in servers) server.label],
+      ['ops@10.0.0.5 · Office', 'ops@10.0.0.5 · Home', 'ops@10.0.0.5'],
+    );
+    expect({for (final server in servers) server.address}, {'ops@10.0.0.5'});
+    servers[1].files();
+    expect(asked.single, same(sessions[1]));
   });
 
   test('the token of the last sign-in is the one used while the vault is locked', () async {

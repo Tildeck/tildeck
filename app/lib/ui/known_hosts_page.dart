@@ -54,7 +54,8 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
     (h) =>
         h.isSsh &&
         h.host.toLowerCase() == entry.address.toLowerCase() &&
-        withInheritedAddress(widget.vault, h).port == entry.port,
+        withInheritedAddress(widget.vault, h).port == entry.port &&
+        agentIdOf(widget.vault, h) == entry.agentId,
   );
 
   Future<void> _addAsHost(KnownHostEntry entry) => Navigator.of(context).push(
@@ -161,7 +162,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (!_isSaved(e))
+                            if (!_isSaved(e) && (e.agentId == null || _relayOf(e) != null))
                               IconButton(
                                 key: ValueKey('addAsHost-${_name(e)}'),
                                 tooltip: t.addAsHost,

@@ -39,6 +39,7 @@ VoidCallback recordFilesHistory(
   FileBrowser browser, {
   required String label,
   String? hostId,
+  String? agentId,
   DateTime Function() now = DateTime.now,
 }) {
   final write = _HistoryWriter(vault).write;
@@ -61,6 +62,7 @@ VoidCallback recordFilesHistory(
       device: vault.account?.deviceName,
       protocol: ConnectionProtocol.ssh,
       files: true,
+      agentId: agentId,
     );
     write(entry);
   }
@@ -82,6 +84,7 @@ void recordHistory(Vault vault, TerminalSession session, {DateTime Function() no
     startedAt: now(),
     device: vault.account?.deviceName,
     protocol: session.target.protocol,
+    agentId: session.target.site?.agentId,
   );
 
   ConnectionLogEntry? open;

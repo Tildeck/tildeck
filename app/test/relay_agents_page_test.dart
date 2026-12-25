@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,6 +106,7 @@ void main() {
     await tester.tap(keyed('copyRelayStep-2'));
     await tester.pump();
     expect(copied?.contains('TILDECK_AGENT_TOKEN=$token'), isTrue);
+    expect(copied?.split('\n').last, 'TILDECK_ALLOW=', reason: 'only the user knows what it may reach');
 
     await tester.ensureVisible(keyed('relaySetupDone'));
     await tester.tap(keyed('relaySetupDone'));
@@ -163,6 +167,81 @@ void main() {
     await tester.until(() => find.text(t.relayNone).evaluate().isNotEmpty, 'the empty list');
     expect((server.relays.length, vault.relays.length), (0, 0));
   });
+
+  testWidgets('an agent that the server did not remove, because the device is signed out, stays', (tester) async {
+    final vault = await signedInVault(tester, const [RelayEntry(id: 'r1', name: 'Office', agentId: 'agent-1')]);
+    server.relays.add(agent('agent-1', 'Office'));
+    await openPage(tester, vault);
+    server.expireToken(vault.account!.deviceId);
+    await tap(tester, 'removeRelay-agent-1');
+    await tester.tap(keyed('confirmRemoveRelay'));
+    await tester.until(() => keyed('dialogProblem').evaluate().isNotEmpty, 'the refusal');
+    expect(find.descendant(of: keyed('dialogProblem'), matching: find.text(t.relaySignedOut)), findsOneWidget);
+    expect((server.relays.length, vault.relays.length), (1, 1));
+  });
+
+  testWidgets('a request that is never answered ends, and the list is asked for again', (tester) async {
+    final vault = await signedInVault(tester);
+    await openPage(tester, vault);
+    final never = Completer<void>();
+    server.duringAnswer = () => never.future;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    server
+      ..duringAnswer = null
+      ..relays.add(agent('agent-1', 'Office'));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.text(t.errorUnreachable), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.until(() => keyed('relay-agent-1').evaluate().isNotEmpty, 'the next answer');
+    expect(find.text(t.errorUnreachable), findsNothing);
+    never.complete();
+  });
+
+  testWidgets(
+    'the command that gets the files keeps an existing one, and leaves no partial one',
+    skip: Platform.isWindows,
+    (tester) async {
+      final vault = await signedInVault(tester);
+      await openPage(tester, vault);
+      await tap(tester, 'addRelay');
+      await tester.enterText(keyed('newName'), 'Office');
+      await tester.pump();
+      await tester.tap(keyed('confirmName'));
+      await tester.until(() => keyed('relaySetupDone').evaluate().isNotEmpty, 'the setup');
+      final command = tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((shown) => shown.data!)
+          .firstWhere((lines) => lines.contains('curl'));
+
+      await tester.runAsync(() async {
+        final home = await Directory.systemTemp.createTemp('tildeck-agent-setup');
+        addTearDown(() => home.delete(recursive: true));
+        final compose = File('${home.path}/tildeck-agent/docker-compose.yml');
+        final values = File('${home.path}/tildeck-agent/.env');
+        final online = File('${home.path}/online');
+        final curl = await File('${home.path}/bin/curl').create(recursive: true);
+        await curl.writeAsString('#!/bin/sh\necho downloaded > docker-compose.yml.part\ntest -e "\$HOME/online"\n');
+        await Process.run('chmod', ['+x', curl.path]);
+        Future<int> run() async => (await Process.run(
+          'sh',
+          ['-c', command],
+          environment: {'HOME': home.path, 'PATH': '${home.path}/bin:${Platform.environment['PATH']}'},
+        )).exitCode;
+
+        expect(await run(), isNot(0));
+        expect((compose.existsSync(), values.existsSync()), (false, false));
+        await online.create();
+        expect(await run(), 0);
+        expect((await compose.readAsString(), await values.readAsString()), ('downloaded\n', ''));
+        await compose.writeAsString('mine');
+        await values.writeAsString('filled in');
+        expect(await run(), 0);
+        expect((await compose.readAsString(), await values.readAsString()), ('mine', 'filled in'));
+      });
+    },
+  );
 
   testWidgets('a refusal and a failed save are told, and the server keeps no agent that was not saved', (tester) async {
     final vault = await signedInVault(tester);

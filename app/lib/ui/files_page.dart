@@ -185,7 +185,7 @@ class FilesPageState extends State<FilesPage> {
             id: 'open-${server.label}',
             label: server.label,
             icon: Icons.terminal_rounded,
-            run: () => _put(i, (browser: server.files(), title: server.label)),
+            run: () => _put(i, (browser: server.files(), title: server.address)),
           ),
         (id: 'other', label: t.otherServer, icon: Icons.dns_outlined, run: () => _pickFor(i)),
       ],

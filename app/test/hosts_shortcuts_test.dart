@@ -8,14 +8,20 @@ import 'package:tildeck/vault/models.dart';
 
 import 'hosts_support.dart';
 
-ConnectionLogEntry connection(int minute, String label, {String? hostId, ConnectionProtocol? protocol}) =>
-    ConnectionLogEntry(
-      id: 'log-$minute',
-      label: label,
-      hostId: hostId,
-      protocol: protocol ?? ConnectionProtocol.ssh,
-      startedAt: DateTime.utc(2026, 7, 1, 10, minute),
-    );
+ConnectionLogEntry connection(
+  int minute,
+  String label, {
+  String? hostId,
+  ConnectionProtocol? protocol,
+  String? agentId,
+}) => ConnectionLogEntry(
+  id: 'log-$minute',
+  label: label,
+  hostId: hostId,
+  protocol: protocol ?? ConnectionProtocol.ssh,
+  startedAt: DateTime.utc(2026, 7, 1, 10, minute),
+  agentId: agentId,
+);
 
 void main() {
   List<VaultEntry> tree() => [
@@ -64,6 +70,8 @@ void main() {
     final vault = await tester.vaultWith([
       sampleHost('web'),
       sampleHost('switch').copyWith(protocol: ConnectionProtocol.telnet, port: 23),
+      connection(52, 'root@10.0.0.9', agentId: 'agent'),
+      connection(51, 'root@behind.example.com', agentId: 'agent'),
       connection(50, 'root@10.0.0.9'),
       connection(49, 'root@10.0.0.9'),
       connection(48, 'ops@web.example.com', hostId: 'web'),

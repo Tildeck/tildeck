@@ -243,10 +243,69 @@ async def failure_of(status, body, location=None):
         (403, b"", "has no relay (403): update it"),
         (404, b"<html>", "proxy in front of the server must pass them on"),
         (502, b"<html>", "HTTP status 502"),
+        (502, b"[" * 100_000, "HTTP status 502"),
     ],
 )
 async def test_the_log_says_why_the_server_refused(status, body, words):
     assert words in await failure_of(status, body)
+
+
+def test_a_failure_without_words_is_named():
+    assert explain(TimeoutError()).endswith("TimeoutError")
+
+
+async def test_a_dial_that_fails_without_words_is_named_in_the_log(monkeypatch, caplog):
+    async def fail(*_):
+        raise TimeoutError
+
+    server = Server()
+    async with listening(server.serve) as address:
+        async with running(settings(TILDECK_SERVER=address)):
+            await until(lambda: server.lines)
+            monkeypatch.setattr(asyncio, "open_connection", fail)
+            await server.ask("192.168.1.10", 22)
+            await until(lambda: server.said)
+    assert "Could not reach 192.168.1.10 port 22: TimeoutError" in caplog.text
+
+
+async def test_the_words_of_a_server_stay_in_one_line_of_the_log(caplog):
+    answer = Response(403, "Forbidden", Headers(), json.dumps({"error": "one\ntwo\x1b[2J"}).encode())
+    async with listening(lambda _: None, process_request=lambda *_: answer) as address:
+        async with running(settings(TILDECK_SERVER=address)):
+            await until(lambda: any("one" in message for message in caplog.messages))
+    told = next(message for message in caplog.messages if "one" in message)
+    assert told.isprintable() and "two" in told
+
+
+async def test_a_request_beyond_the_most_is_dropped(monkeypatch):
+    monkeypatch.setattr(tildeck_agent, "MOST_REQUESTS", 1)
+    accepted = []
+
+    async def machine(reader, writer):
+        accepted.append(writer)
+
+    listener = await asyncio.start_server(machine, "127.0.0.1", 0)
+    port = listener.sockets[0].getsockname()[1]
+    server = Server()
+    async with listening(server.serve) as address:
+        agent = Agent(Configuration.read(settings(TILDECK_SERVER=address, TILDECK_ALLOW=f"127.0.0.1:{port}")))
+        task = asyncio.create_task(agent.run())
+        await until(lambda: server.lines)
+        await server.ask("127.0.0.1", port)
+        async with asyncio.timeout(SECONDS):
+            passage = await server.streams.get()
+        await server.ask("127.0.0.1", port + 1, "dropped")
+        await (await server.lines[0].ping())
+        await passage.close()
+        await until(lambda: not agent._serving)
+        await server.ask("127.0.0.1", port + 1, "served")
+        await until(lambda: server.said)
+        assert [refusal["stream"] for refusal in server.said] == ["served"]
+        task.cancel()
+        await asyncio.wait([task])
+    for writer in accepted:
+        writer.close()
+    listener.close()
 
 
 async def test_a_redirect_is_reported_and_not_followed():

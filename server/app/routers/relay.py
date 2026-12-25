@@ -4,6 +4,7 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Annotated, Literal
 
+from asyncpg import PostgresError
 from fastapi import APIRouter, Depends, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import func, select
@@ -202,7 +203,7 @@ async def connect(socket: WebSocket) -> None:
         error = refusal.body
     except WebSocketDisconnect:
         return
-    except SQLAlchemyError, OSError:
+    except SQLAlchemyError, PostgresError, OSError:
         logger.exception("A relay connection was refused, because the database did not answer")
         error = ErrorBody(error=ErrorCode.database_unavailable)
     await leave(socket, error)

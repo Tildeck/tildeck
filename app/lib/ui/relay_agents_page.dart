@@ -136,6 +136,8 @@ class _RelayAgentsPageState extends State<RelayAgentsPage> {
   var _latest = 0;
   var _answered = 0;
 
+  static const _answerTimeout = Duration(seconds: 15);
+
   @override
   void initState() {
     super.initState();
@@ -174,7 +176,7 @@ class _RelayAgentsPageState extends State<RelayAgentsPage> {
     List<api.RelayAgentView>? onServer;
     Object? failure;
     try {
-      onServer = await _agents.onServer();
+      onServer = await _agents.onServer().timeout(_answerTimeout, onTimeout: () => throw const SyncFailure(0, null));
     } catch (e) {
       failure = e;
     }
@@ -318,7 +320,11 @@ class _RelaySetup extends StatelessWidget {
           context,
           1,
           t.relaySetupFiles,
-          'mkdir -p $_folder && cd $_folder &&\ncurl -fsSLO $compose &&\n(umask 077; touch .env)',
+          'mkdir -p $_folder && cd $_folder &&\n'
+          '(test -e docker-compose.yml ||\n'
+          '(curl -fsSL -o docker-compose.yml.part $compose &&\n'
+          'mv docker-compose.yml.part docker-compose.yml)) &&\n'
+          '(umask 077; touch .env)',
         ),
         _step(
           context,
@@ -327,7 +333,7 @@ class _RelaySetup extends StatelessWidget {
           'TILDECK_VERSION=${relay.version}\n'
           'TILDECK_SERVER=${relay.server}\n'
           'TILDECK_AGENT_TOKEN=${relay.token}\n'
-          'TILDECK_ALLOW=192.168.1.10:22,192.168.1.11:22',
+          'TILDECK_ALLOW=',
         ),
         _step(context, 3, t.relaySetupStart, 'cd $_folder && docker compose up -d --wait'),
         const SizedBox(height: 8),

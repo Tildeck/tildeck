@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 import uvicorn
+from asyncpg import CannotConnectNowError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from websockets.asyncio.client import connect
@@ -263,12 +264,13 @@ async def test_every_connection_and_refused_address_is_in_the_activity_log(clien
         assert private not in caplog.text
 
 
-async def test_a_connection_that_cannot_be_logged_is_refused(client, mail, server, machine, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("failure", [OperationalError("", {}, Exception()), CannotConnectNowError()])
+async def test_a_connection_that_cannot_be_logged_is_refused(client, mail, server, machine, monkeypatch, failure):  # noqa: F811
     auth = await signed_up(client, mail)
     async with agent_running(server, await add_agent(client, auth), machine.port) as agent_id:
 
         def fail(*args, **kwargs):
-            raise OperationalError("", {}, Exception())
+            raise failure
 
         monkeypatch.setattr(relay_routes.audit, "record", fail)
         assert await refusal(server, auth, agent_id, machine.port) == {"error": "database_unavailable"}
