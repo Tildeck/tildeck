@@ -4,6 +4,7 @@ import 'dart:math' show max, min;
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart';
 
+import '../one_at_a_time.dart';
 import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'copied_files.dart';
@@ -48,7 +49,7 @@ class _Batch {
   final int size;
   ConflictAnswer? _files;
   ConflictAnswer? _folders;
-  Future<void> _asking = Future.value();
+  final questions = OneAtATime();
 
   ConflictAnswer? known(Conflict conflict) {
     final answer = conflict.isFolder ? _folders : _files;
@@ -56,12 +57,6 @@ class _Batch {
   }
 
   void remember(Conflict conflict, ConflictAnswer answer) => conflict.isFolder ? _folders = answer : _files = answer;
-
-  Future<T> oneAtATime<T>(Future<T> Function() ask) {
-    final result = _asking.then((_) => ask());
-    _asking = result.then((_) {}, onError: (_) {});
-    return result;
-  }
 }
 
 class _Stopped implements Exception {
@@ -677,7 +672,7 @@ class TransferCenter extends ChangeNotifier {
     final stop = t._stop;
     return _unlessStopped(
       stop,
-      t._batch.oneAtATime(() async {
+      t._batch.questions.run(() async {
         final known = t._batch.known(conflict);
         if (known != null && !(changedMeanwhile && known == ConflictAnswer.replace)) return known;
         if (stop.asked) throw const _Stopped();

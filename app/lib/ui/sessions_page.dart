@@ -15,6 +15,7 @@ import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
 import '../logo.dart';
+import '../one_at_a_time.dart';
 import '../platform/background_connections.dart';
 import '../platform/clipboard_files.dart' show clipboardFilesSupported;
 import '../settings/device_settings.dart';
@@ -63,7 +64,6 @@ import 'known_hosts_page.dart';
 import 'local_shells.dart' show localShellName;
 import 'login_prompt_dialog.dart';
 import 'logs_page.dart';
-import 'one_at_a_time.dart';
 import 'pane_frame.dart';
 import 'pane_grid.dart';
 import 'paste_dialog.dart';
@@ -926,7 +926,15 @@ class _SessionsPageState extends State<SessionsPage> {
       asks: asks,
     );
     final saved = await of(asks: false);
-    return saved ?? await _questions.run(() async => mounted ? await of(asks: true) : null);
+    return saved ??
+        await _questions.run(() async {
+          while (mounted) {
+            final answered = await of(asks: true);
+            if (answered != null || widget.vault.isUnlocked) return answered;
+            await widget.vault.whenUnlocked();
+          }
+          return null;
+        });
   }
 
   Future<void> _startForwards() async {

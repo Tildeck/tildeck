@@ -1104,6 +1104,24 @@ void main() {
       expect(shell.vault.forwards.single.autoStart, isTrue, reason: 'a device with an older version keeps it');
     });
 
+    testWidgets('ask again when the vault locked before they were answered', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: const [HostEntry(id: 'nas', name: 'nas', host: 'nas.test', username: 'ops')],
+        rules: const [synced],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+      shell.vault.lock();
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+      await shell.unlock();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+    });
+
     testWidgets('ask their questions one after the other', (tester) async {
       final shell = await Shell.start(
         tester,
