@@ -688,8 +688,6 @@ class SshConnector {
       client.close();
       final repeatable = !watch.triedToSignIn;
       if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
-      // A refused host key closes the transport, which surfaces as an
-      // authentication abort; the refusal is the real reason.
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
       if (e is SSHAuthAbortError && (!hostKeyAccepted || !watch.triedToSignIn)) {
         final reason = '${e.reason ?? e.message}';

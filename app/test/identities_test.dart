@@ -178,7 +178,6 @@ void main() {
     expect(vault.identities.map((x) => x.name), ['Admin', 'Backup', 'Deploy']);
     expect(find.text('backup, password asked each time · no hosts'), findsOneWidget);
 
-    // Deploy is the group's identity: it stays.
     await tester.tap(find.byKey(const ValueKey('identityMenu-Deploy')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deleteIdentity')));

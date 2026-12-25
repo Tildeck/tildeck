@@ -12,9 +12,6 @@ const maxHistory = 2000;
 
 const shortestTyped = 2;
 
-/// Commands from bash, zsh (extended `: 1700000000:0;command` lines), and
-/// fish (`- cmd: command` lines) history, newest last, without duplicates
-/// (a repeated command keeps its newest place).
 List<String> parseHistory(String text) {
   final commands = <String>[];
   for (final raw in text.split(RegExp(r'[\r\n]+'))) {

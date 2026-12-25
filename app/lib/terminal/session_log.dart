@@ -2,13 +2,10 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
-/// Escape sequences: CSI (colors, cursor moves), OSC (titles) ended by BEL
-/// or ST, character set choices, and the two-character ones.
 final _escapes = RegExp(
   r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-9A-Za-z]|\x1b[@-Z\\-_=>78]',
 );
 
-/// Control characters other than line breaks and tabs.
 final _controls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
 Future<Directory> sessionLogsDirectory() async {

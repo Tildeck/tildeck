@@ -156,7 +156,6 @@ class TerminalSession extends ChangeNotifier {
     return paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number);
   }
 
-  /// The line being typed, followed in memory to filter suggestions.
   final line = LineTracker();
   late final CommandLine commandLine;
 
@@ -640,9 +639,7 @@ class TerminalSession extends ChangeNotifier {
       _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
       notifyListeners();
-    } catch (_) {
-      // A server that refuses exec channels, or no history: no suggestions.
-    }
+    } catch (_) {}
   }
 
   Future<void> _detectOs(int run, SSHClient client) async {
@@ -740,7 +737,6 @@ class TerminalSession extends ChangeNotifier {
     _keyboard.fromApp(() => terminal.textInput(enter ? '$password\r' : password));
   }
 
-  /// Runs a snippet: each line is sent as typed and followed by Enter.
   void run(String command) {
     if (state != SessionState.connected) return;
     final lines = command.replaceAll('\r\n', '\n').split('\n');

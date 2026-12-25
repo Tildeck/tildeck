@@ -16,4 +16,4 @@ class ClipboardChannel {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 };
 
-#endif  // RUNNER_CLIPBOARD_CHANNEL_H_
+#endif
