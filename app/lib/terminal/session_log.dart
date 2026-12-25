@@ -142,8 +142,6 @@ class SessionLog {
     }
   }
 
-  static String plainText(String output) => _withoutControls(_withoutEscapes(output));
-
   static String _withoutEscapes(String output) => output.replaceAll(_escapes, '');
 
   static String _withoutControls(String text) =>
