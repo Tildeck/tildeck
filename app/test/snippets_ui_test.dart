@@ -18,6 +18,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'golden_test.dart' show loadFonts, screen;
 import 'test_secrets.dart';
+import 'waits.dart';
 
 const phone = Size(360, 740), desktop = Size(1280, 800);
 
@@ -381,5 +382,18 @@ void main() {
     });
     expect(shows('variable-service'), isFalse, reason: 'the values were given already');
     expect(sessions(tester).single.target.startupCommand, 'journalctl -u nginx -f');
+
+    final moved = vault.entry<HostEntry>('Alpha')!.copyWith(port: 2);
+    await tester.untilDone(() => vault.put(moved), 'the new address to be saved');
+    await tester.tap(byKey('reconnectNow'));
+    await until(tester, () => shows('variable-service'));
+    expect(sessions(tester).single.target.port, 1, reason: 'the new address waits for its own values');
+    await tester.enterText(byKey('variable-service'), 'redis');
+    await tester.tap(byKey('runWithVariables'));
+    await until(tester, () {
+      final session = sessions(tester).single;
+      return session.target.port == 2 && session.state == SessionState.closed;
+    });
+    expect(sessions(tester).single.target.startupCommand, 'journalctl -u redis -f');
   });
 }

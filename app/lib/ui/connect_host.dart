@@ -15,11 +15,6 @@ import 'snippet_run.dart';
 
 enum StartupSnippet { askForValues, onlyWithoutValues, none }
 
-bool startupAsksForValues(Vault vault, HostEntry host) {
-  final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, host));
-  return snippet != null && variablesIn(snippet.command).isNotEmpty;
-}
-
 Future<ConnectionTarget?> connectionTargetFor(
   BuildContext context,
   Vault vault,
@@ -27,6 +22,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   ConnectionProtocol? protocol,
   KeyEntry? unsavedKey,
   StartupSnippet startup = StartupSnippet.askForValues,
+  ConnectionTarget? reconnecting,
   bool asks = true,
 }) async {
   if (vault.status != VaultStatus.unlocked) return null;
@@ -48,7 +44,13 @@ Future<ConnectionTarget?> connectionTargetFor(
   if (target == null || !(chosen.isSsh || chosen.isTelnet) || startup == StartupSnippet.none) return target;
   final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
   if (snippet == null || !context.mounted) return snippet == null ? target : null;
-  if (startup == StartupSnippet.onlyWithoutValues && startupAsksForValues(vault, chosen)) return target;
+  if (variablesIn(snippet.command).isNotEmpty) {
+    if (startup == StartupSnippet.onlyWithoutValues) return target;
+    if (reconnecting != null) {
+      final filledIn = reconnecting.startupCommand;
+      if (filledIn == null || target.reachesSameAddress(reconnecting)) return target.withStartupCommand(filledIn);
+    }
+  }
   final command = await snippetCommandToRun(context, snippet);
   return command == null ? null : target.withStartupCommand(command);
 }

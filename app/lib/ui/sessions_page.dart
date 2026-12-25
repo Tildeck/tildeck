@@ -1054,7 +1054,15 @@ class _SessionsPageState extends State<SessionsPage> {
     HostEntry host, {
     ConnectionProtocol? protocol,
     StartupSnippet startup = StartupSnippet.askForValues,
-  }) => connectionTargetFor(context, widget.vault, host, protocol: protocol, startup: startup);
+    ConnectionTarget? reconnecting,
+  }) => connectionTargetFor(
+    context,
+    widget.vault,
+    host,
+    protocol: protocol,
+    startup: startup,
+    reconnecting: reconnecting,
+  );
 
   Future<void> _connectHost(HostEntry host) async {
     final target = await _targetOf(host);
@@ -1166,10 +1174,7 @@ class _SessionsPageState extends State<SessionsPage> {
     if (host == null) {
       return canSignInAgain(session) ? _signInAgain(session) : session.target;
     }
-    final fresh = await _targetOf(host, protocol: session.target.protocol, startup: StartupSnippet.onlyWithoutValues);
-    return fresh != null && fresh.protocol != ConnectionProtocol.serial && startupAsksForValues(widget.vault, host)
-        ? fresh.withStartupCommand(session.target.startupCommand)
-        : fresh;
+    return _targetOf(host, protocol: session.target.protocol, reconnecting: session.target);
   }
 
   Future<ConnectionTarget?> _signInAgain(TerminalSession session) =>
