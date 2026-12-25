@@ -37,4 +37,13 @@ void main() {
     expect(isInside(root, '${root}2${sep}x'), isFalse, reason: 'a sibling that starts the same');
     expect(isInside('$root${sep}a', '$root${sep}b'), isFalse);
   });
+
+  test('a chosen folder keeps the path that the system shows for it', () {
+    for (final path in [r'C:\', r'C:\Users\me', r'D:\50% off #1', r'\\nas\share', r'\\nas\share\été b']) {
+      expect(folderPathOf(Uri.directory(path, windows: true), windows: true), path);
+    }
+    for (final path in ['/', '/home/me/a b']) {
+      expect(folderPathOf(Uri.directory(path, windows: false), windows: false), path);
+    }
+  });
 }

@@ -35,6 +35,12 @@ String localNameOf(String path) {
   return name.isEmpty ? path : name;
 }
 
+String folderPathOf(Uri folder, {bool? windows}) {
+  final path = folder.toFilePath(windows: windows);
+  final trimmed = path.substring(0, path.length - 1);
+  return trimmed.isEmpty || trimmed.endsWith(':') ? path : trimmed;
+}
+
 String localParentOf(String path) => Platform.isWindows ? windowsParentOf(path) : File(path).absolute.parent.path;
 
 final _windowsRoot = RegExp(r'^(?:[A-Za-z]:\\?|\\\\[^\\]+\\[^\\]+\\?)$');
