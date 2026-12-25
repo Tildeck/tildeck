@@ -182,6 +182,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
 - A search in History by name, address, or device, and a button on a connection's line that opens its session log.
 - On Windows, Update now: the installed app downloads the release's setup file, checks it against the checksum GitHub publishes, names the open connections and the files with unsaved changes, and then updates and opens again. A file that does not match is deleted. The portable app and Android open the releases page as before.
+- Double click or a long press in the terminal selects a whole address, path, or name, such as 192.168.1.5 or /var/log/syslog, also when it goes on in the next row.
+- On a phone, a tap with three fingers pastes, sliding from an arrow of the key bar moves the cursor without covering the text, and the speed of the arrows can be chosen. Settings, Terminal has all of it.
+- Each volume button can type any key, any text, or run an action such as Paste or Snippets, and so can shaking the phone, which does nothing until you choose.
+- Attach files and saved passwords are also in the terminal's menu, and with a hardware keyboard on Android in the menu of a long press.
 
 ### Changed
 
@@ -350,6 +354,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Connecting or disconnecting a hardware keyboard on Android no longer closes the open sessions.
 - An ssh:// link that arrives while the vault locks is no longer lost.
 - On a phone, the icons of the status bar no longer turn dark on the dark bar of a session after a setting of the device changes, such as choosing the folder for downloads.
+- With line wrapping turned off by a program (`tput rmam`), long lines are cut at the edge of the terminal instead of going on in the next row.
+- The prompt stays under the text when the terminal gets wider, such as when a phone is turned or a panel closes.
 
 ### Security
 

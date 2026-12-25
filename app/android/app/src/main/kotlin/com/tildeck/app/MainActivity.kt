@@ -76,6 +76,7 @@ class MainActivity : FlutterFragmentActivity() {
         BiometricChannel(this, messenger)
         documents = DocumentsChannel(this, messenger).also { if (startedNow) takeShared(it, intent) }
         network = NetworkChannel(this, messenger)
+        ShakeChannel(this, messenger)
         background = MethodChannel(messenger, "tildeck/background").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

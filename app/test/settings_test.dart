@@ -434,7 +434,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(byKey('volumeUpKey'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ctrl').last);
+    await tester.tap(byKey('keypad-control'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('pad-ctrl+b'));
+    await tester.pumpAndSettle();
+    await tapInList('volumeDownKey');
+    await tester.tap(byKey('choose-snippets'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: byKey('volumeDownKey'), matching: find.text('Snippets')), findsOneWidget);
+    await tapInList('shakeKey');
+    await tester.scrollUntilVisible(byKey('chooseText'), 60, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(byKey('chooseText'), 'uptime');
+    await tester.tap(byKey('chooseTextDone'));
+    await tester.pumpAndSettle();
+    await tapInList('volumeDownKey');
+    await tester.tap(byKey('choose-off'));
     await tester.pumpAndSettle();
     await tapInList('gestureDoubleTapTab');
     await tapInList('editKeyBar');
@@ -469,7 +483,10 @@ void main() {
     }
 
     await save();
-    expect((vault.preferences.volumeUpKey, vault.preferences.volumeDownKey), ('ctrl', null));
+    expect(
+      (vault.preferences.volumeUpKey, vault.preferences.volumeDownKey, vault.preferences.shakeKey),
+      ('ctrl+b', '', 'text:uptime'),
+    );
     final layout = KeyBarLayout.fromJson(vault.preferences.keyBar);
     expect(vault.preferences.gestureDoubleTapTab, isFalse);
     expect(layout.groups.first.id, 'symbols');

@@ -8,6 +8,7 @@ import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
+import '../platform/shake.dart';
 import '../settings/shortcuts.dart';
 import '../ssh/autocomplete.dart';
 import '../ssh/ssh_connector.dart';
@@ -131,6 +132,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   Offset? _pointer;
   TerminalLink? _linkUnderPointer;
   TerminalHighlight? _linkMark;
+  StreamSubscription<void>? _shakes;
 
   @override
   void initState() {
@@ -139,6 +141,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
+    _terminalFocus.addListener(_followShakes);
     session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call());
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
@@ -152,6 +155,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   @override
   void didUpdateWidget(TerminalPanel old) {
     super.didUpdateWidget(old);
+    if (old.focusNode != widget.focusNode) {
+      (old.focusNode ?? _ownFocus)?.removeListener(_followShakes);
+      _terminalFocus.addListener(_followShakes);
+    }
+    _followShakes();
     final keywordsChanged = old.options.keywords != widget.options.keywords;
     if (!keywordsChanged && old.options.autocomplete == widget.options.autocomplete) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -172,6 +180,26 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       _keypad = false;
       _hardwareKeyboard = false;
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _followShakes();
+
+  void _followShakes() {
+    final wanted =
+        shakesSupported &&
+        widget.options.shake != null &&
+        _terminalFocus.hasFocus &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
+    if (wanted == (_shakes != null)) return;
+    _shakes?.cancel();
+    _shakes = wanted ? shakes.listen((_) => _shaken()) : null;
+  }
+
+  void _shaken() {
+    final key = widget.options.shake;
+    if (key != null && session.state == SessionState.connected) _press(key);
   }
 
   void _highlightKeywords() {
@@ -242,6 +270,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_modifierChanged);
+    _terminalFocus.removeListener(_followShakes);
+    _shakes?.cancel();
     _keywords?.dispose();
     _flashTimer?.cancel();
     _copyTimer?.cancel();
@@ -347,6 +377,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final top = (hit.begin.y - session.terminal.viewHeight ~/ 3) * view.renderTerminal.lineHeight;
     _scroll.jumpTo(top.clamp(0.0, _scroll.position.maxScrollExtent));
   }
+
+  VoidCallback? get _attach => session.state == SessionState.connected ? widget.onAttach : null;
+
+  VoidCallback? get _typePassword =>
+      session.state == SessionState.connected && savedPasswords(session, widget.identities).isNotEmpty
+      ? () => choosePassword(context, session, widget.identities)
+      : null;
 
   Set<KeyAction> get _keyActions => {
     if (widget.onSnippets != null) KeyAction.snippets,
@@ -630,6 +667,9 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         if (link != null) item('openLink', Icons.open_in_new_rounded, t.openLink, () => _openLink(link)),
         if (session.selectedText?.isNotEmpty ?? false) item('copy', Icons.copy_rounded, t.copy, _copy),
         if (connected) item('paste', Icons.content_paste_rounded, t.paste, _paste),
+        if (_attach case final attach?) item('attach', keyActionIcon(KeyAction.attach), t.attachFiles, attach),
+        if (_typePassword case final typePassword?)
+          item('password', keyActionIcon(KeyAction.password), t.savedPasswords, typePassword),
         item('selectAll', Icons.select_all_rounded, t.selectAll, _selectAll),
         item('find', Icons.search_rounded, t.searchTerminal, _openSearch),
         item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
@@ -701,6 +741,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
             dragSendsArrows: options.gestureArrows,
             doubleTapSendsTab: options.gestureDoubleTapTab,
             twoFingersSendPages: options.gestureTwoFingers,
+            arrowSpeed: options.arrowSpeed.factor,
+            onThreeFingerTap: options.gestureThreeFingers ? _paste : null,
             onKey: _gestureKey,
             onZoomStart: () => _pinchedFrom = _fontSize,
             onZoom: (scale) => _resize((_pinchedFrom * scale * 2).round() / 2),
@@ -724,6 +766,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         onCopy: _copy,
         onPaste: session.state == SessionState.connected ? _paste : null,
         onSelectAll: _selectAll,
+        onAttach: _hardwareKeyboard ? _attach : null,
+        onPassword: _hardwareKeyboard ? _typePassword : null,
         onOpenLink: cell == null || _linkAt(cell) == null ? null : () => _openLinkAt(cell),
       ),
     );
@@ -761,6 +805,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         final username = connected ? session.offeredUsername : null;
         final passwords = connected ? passwordOffers(session, widget.identities) : const <PasswordOffer>[];
         final showsBar = widget.showKeyBar && connected && !_hardwareKeyboard;
+        final arrowSlide = (speed: widget.options.arrowSpeed.factor, onKey: _gestureKey);
         return Directionality(
           textDirection: TextDirection.ltr,
           child: ColoredBox(
@@ -909,12 +954,13 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                       onKey: _press,
                       onKeypad: _toggleKeypad,
                       onHideKeyboard: _hideKeyboard,
+                      arrowSlide: arrowSlide,
                     ),
                   ),
                 if (showsBar && _keypad)
                   Directionality(
                     textDirection: appDirection,
-                    child: TerminalKeypad(modifiers: session.modifiers, onKey: _press),
+                    child: TerminalKeypad(modifiers: session.modifiers, onKey: _press, arrowSlide: arrowSlide),
                   ),
                 if (widget.showStatusLine)
                   _StatusLine(

@@ -8,6 +8,16 @@ import 'keyword_highlighter.dart';
 
 enum BellMode { none, visual, sound }
 
+enum ArrowSpeed {
+  slow(0.5),
+  normal(1),
+  fast(2);
+
+  const ArrowSpeed(this.factor);
+
+  final double factor;
+}
+
 typedef TerminalFont = ({String family, String label});
 
 const bundledFonts = <TerminalFont>[
@@ -58,9 +68,12 @@ class TerminalOptions {
     this.gestureArrows = true,
     this.gestureDoubleTapTab = true,
     this.gestureTwoFingers = true,
+    this.gestureThreeFingers = true,
+    this.arrowSpeed = ArrowSpeed.normal,
     this.keyBar,
     this.volumeUp,
     this.volumeDown,
+    this.shake,
   });
 
   factory TerminalOptions.of(PreferencesEntry prefs, {String? font}) {
@@ -91,9 +104,12 @@ class TerminalOptions {
       gestureArrows: prefs.gestureArrows ?? true,
       gestureDoubleTapTab: prefs.gestureDoubleTapTab ?? true,
       gestureTwoFingers: prefs.gestureTwoFingers ?? true,
+      gestureThreeFingers: prefs.gestureThreeFingers ?? true,
+      arrowSpeed: ArrowSpeed.values.asNameMap()[prefs.arrowSpeed] ?? ArrowSpeed.normal,
       keyBar: KeyBarLayout.fromJson(prefs.keyBar),
       volumeUp: BarKey.parse(prefs.volumeUpKey ?? ''),
       volumeDown: BarKey.parse(prefs.volumeDownKey ?? ''),
+      shake: BarKey.parse(prefs.shakeKey ?? ''),
     );
   }
 
@@ -115,9 +131,12 @@ class TerminalOptions {
   final bool gestureArrows;
   final bool gestureDoubleTapTab;
   final bool gestureTwoFingers;
+  final bool gestureThreeFingers;
+  final ArrowSpeed arrowSpeed;
   final KeyBarLayout? keyBar;
   final BarKey? volumeUp;
   final BarKey? volumeDown;
+  final BarKey? shake;
 
   List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }

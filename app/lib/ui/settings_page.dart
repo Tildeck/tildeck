@@ -10,7 +10,6 @@ import '../settings/device_settings.dart';
 import '../ssh/ssh_connector.dart' show defaultTerminalType;
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_logs.dart';
-import '../terminal/key_bar_layout.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -33,6 +32,7 @@ import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'host_editor_page.dart' show terminalTypes;
 import 'key_bar_editor.dart';
+import 'key_chooser.dart';
 import 'local_shells.dart';
 import 'logs_page.dart';
 import 'password_pages.dart';
@@ -864,18 +864,51 @@ class _TerminalSettings extends StatelessWidget {
             title: Text(t.gesturePagesLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(t.gesturePagesHelp, style: TextStyle(color: c.muted, fontSize: 13)),
           ),
+          SwitchListTile(
+            key: const ValueKey('gestureThreeFingers'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureThreeFingers,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureThreeFingers: v)),
+            title: Text(t.gestureThreeFingersLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureThreeFingersHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          _Label(t.arrowSpeedLabel, t.arrowSpeedHelp),
+          SegmentedButton<ArrowSpeed>(
+            key: const ValueKey('arrowSpeed'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: ArrowSpeed.slow, label: Text(t.arrowSpeedSlow)),
+              ButtonSegment(value: ArrowSpeed.normal, label: Text(t.arrowSpeedNormal)),
+              ButtonSegment(value: ArrowSpeed.fast, label: Text(t.arrowSpeedFast)),
+            ],
+            selected: {options.arrowSpeed},
+            onSelectionChanged: (v) => draft.setPrefs(prefs.copyWith(arrowSpeed: v.single.name)),
+          ),
           _Label(t.volumeKeysLabel, t.volumeKeysHelp),
-          for (final (name, label, chosen, save) in [
-            ('volumeUpKey', t.volumeUpLabel, options.volumeUp, (String id) => prefs.copyWith(volumeUpKey: id)),
-            ('volumeDownKey', t.volumeDownLabel, options.volumeDown, (String id) => prefs.copyWith(volumeDownKey: id)),
+          const SizedBox(height: 8),
+          for (final (name, label, chosen, off, save) in [
+            (
+              'volumeUpKey',
+              t.volumeUpLabel,
+              options.volumeUp,
+              t.volumeKeyOff,
+              (String id) => prefs.copyWith(volumeUpKey: id),
+            ),
+            (
+              'volumeDownKey',
+              t.volumeDownLabel,
+              options.volumeDown,
+              t.volumeKeyOff,
+              (String id) => prefs.copyWith(volumeDownKey: id),
+            ),
+            ('shakeKey', t.shakeLabel, options.shake, t.shakeOff, (String id) => prefs.copyWith(shakeKey: id)),
           ]) ...[
-            ChoiceField(
-              fieldKey: ValueKey(name),
+            KeyChoiceField(
+              key: ValueKey(name),
               label: label,
-              value: chosen?.id,
-              options: {for (final id in volumeKeyChoices) id: BarKey.parse(id)!.label},
-              emptyLabel: t.volumeKeyOff,
-              onChanged: (id) => draft.setPrefs(save(id ?? '')),
+              value: chosen,
+              offLabel: off,
+              onChanged: (id) => draft.setPrefs(save(id)),
             ),
             const SizedBox(height: 14),
           ],
