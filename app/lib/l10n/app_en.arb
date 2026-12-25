@@ -1826,8 +1826,7 @@
       }
     }
   },
-  "anotherProgram": "Another program…",
-  "openWithProgram": "Open with…",
+  "openWithProgram": "Open with",
   "cannotShowTitle": "Not shown here",
   "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
   "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
