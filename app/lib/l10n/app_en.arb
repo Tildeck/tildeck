@@ -1164,9 +1164,12 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
-  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects. Write {kept} to send the braces and the name as they are.",
   "@snippetVariablesHelp": {
     "placeholders": {
+      "kept": {
+        "type": "String"
+      },
       "example": {
         "type": "String"
       }

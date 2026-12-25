@@ -19,6 +19,35 @@ void main() {
     expect(variablesIn('uptime'), isEmpty);
   });
 
+  test('the templates of other programs are sent as they are', () {
+    for (final command in [
+      "docker ps --format '{{.Names}} {{.Status}}'",
+      "docker inspect -f '{{range .Mounts}}{{.Source}} {{else}}none{{end}}' web",
+      "docker inspect -f '{{ if .State.Running }}{{ .Name }}{{ end }}' web",
+    ]) {
+      expect(variablesIn(command), isEmpty, reason: command);
+      expect(fillVariables(command, const {}), command);
+    }
+    const mixed = "docker logs {{name}} && docker ps --filter name={{ name }} --format '{{.ID}}'";
+    expect(variablesIn(mixed), ['name']);
+    expect(fillVariables(mixed, {'name': 'web'}), "docker logs web && docker ps --filter name=web --format '{{.ID}}'");
+  });
+
+  test('names that worked before still do', () {
+    const command = 'seq {{start}} {{end}} {{2nd}} {{_x}} {{a.b-c}}';
+    expect(variablesIn(command), ['start', 'end', '2nd', '_x', 'a.b-c']);
+    expect(fillVariables(command, {'start': '1', 'end': '9'}), 'seq 1 9 {{2nd}} {{_x}} {{a.b-c}}');
+  });
+
+  test('a name after an exclamation mark is sent in braces, not asked for', () {
+    const command = 'ansible {{group}} -m debug -a "msg={{! inventory_hostname }} {{!item}}"';
+    expect(variablesIn(command), ['group']);
+    expect(
+      fillVariables(command, {'group': '{{!web}}'}),
+      'ansible {{!web}} -m debug -a "msg={{ inventory_hostname }} {{item}}"',
+    );
+  });
+
   testWidgets('running a snippet asks for its variables, and offers the last values', (tester) async {
     late BuildContext context;
     await tester.pumpWidget(
@@ -56,5 +85,9 @@ void main() {
     expect(await result, isNull, reason: 'cancelled: nothing runs');
 
     expect(await snippetCommandToRun(context, const SnippetEntry(id: 's2', name: 'Up', command: 'uptime')), 'uptime');
+    expect(
+      await snippetCommandToRun(context, const SnippetEntry(id: 's3', name: 'Echo', command: 'echo {{!item}}')),
+      'echo {{item}}',
+    );
   });
 }

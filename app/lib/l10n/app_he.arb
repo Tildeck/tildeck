@@ -514,7 +514,7 @@
   "snippetNameHint": "הפעלה מחדש של שרת ה-web",
   "snippetCommandLabel": "פקודה",
   "snippetCommandHelp": "כל שורה נשלחת כמו שהוקלדה, ואחריה Enter.",
-  "snippetVariablesHelp": "במקום של ערך שמשתנה מהרצה להרצה כותבים {example}. בכל הרצה Tildeck ישאל מה הערך, גם על כמה שרתים וגם כששרת מתחבר.",
+  "snippetVariablesHelp": "במקום של ערך שמשתנה מהרצה להרצה כותבים {example}. בכל הרצה Tildeck ישאל מה הערך, גם על כמה שרתים וגם כששרת מתחבר. כדי לשלוח את הסוגריים והשם כמו שהם כותבים {kept}.",
   "snippetAddVariable": "הוספת משתנה",
   "searchSnippets": "חיפוש snippets",
   "snippetFolderHint": "Nginx",

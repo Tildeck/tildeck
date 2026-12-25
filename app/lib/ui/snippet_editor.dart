@@ -205,7 +205,10 @@ class _SnippetEditorPageState extends State<SnippetEditorPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t.snippetVariablesHelp('{{name}}'), style: TextStyle(color: c.muted, fontSize: 13, height: 1.45)),
+          Text(
+            t.snippetVariablesHelp('{{name}}', '{{!name}}'),
+            style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
+          ),
           Wrap(
             spacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,

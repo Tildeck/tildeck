@@ -13,7 +13,7 @@ final _lastValues = <String, Map<String, String>>{};
 
 Future<String?> snippetCommandToRun(BuildContext context, SnippetEntry snippet, {String? action}) async {
   final names = variablesIn(snippet.command);
-  if (names.isEmpty) return snippet.command;
+  if (names.isEmpty) return fillVariables(snippet.command, const {});
   final values = await showDialog<Map<String, String>>(
     context: context,
     builder: (_) => _VariablesDialog(

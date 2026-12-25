@@ -1,16 +1,29 @@
-/// Variables in a snippet: `{{name}}`, filled in when it runs.
-final _variable = RegExp(r'\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}');
+const _name = '[A-Za-z0-9_-][A-Za-z0-9_.-]*';
 
-/// The variables in [command], each once, in the order they appear.
-List<String> variablesIn(String command) {
-  final seen = <String>{};
-  return [
-    for (final m in _variable.allMatches(command))
-      if (seen.add(m[1]!)) m[1]!,
-  ];
+final _variable = RegExp('\\{\\{\\s*($_name)\\s*\\}\\}');
+final _keptAsWritten = RegExp('\\{\\{!(\\s*$_name\\s*)\\}\\}');
+
+final _goBlock = RegExp(r'\{\{-?\s*(?:if|range|with|define|block)\s');
+const _goWords = {'end', 'else', 'break', 'continue'};
+
+bool Function(String name) _isVariableIn(String command) {
+  final hasGoBlock = _goBlock.hasMatch(command);
+  return (name) => !hasGoBlock || !_goWords.contains(name);
 }
 
-/// [command] with each variable replaced by its value; one without a value
-/// stays as written.
-String fillVariables(String command, Map<String, String> values) =>
-    command.replaceAllMapped(_variable, (m) => values[m[1]!] ?? m[0]!);
+List<String> variablesIn(String command) {
+  final isVariable = _isVariableIn(command);
+  return {
+    for (final match in _variable.allMatches(command))
+      if (isVariable(match[1]!)) match[1]!,
+  }.toList();
+}
+
+String fillVariables(String command, Map<String, String> values) {
+  final isVariable = _isVariableIn(command);
+  return command.splitMapJoin(
+    _variable,
+    onMatch: (match) => isVariable(match[1]!) ? values[match[1]!] ?? match[0]! : match[0]!,
+    onNonMatch: (text) => text.replaceAllMapped(_keptAsWritten, (kept) => '{{${kept[1]}}}'),
+  );
+}
