@@ -20,7 +20,7 @@ Future<void> showEditor(BuildContext context, EditorBuilder editor) {
     barrierDismissible: false,
     builder: (context) => Dialog(
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(width: 520, height: 720, child: editor(onDone: () => Navigator.pop(context))),
+      child: SizedBox(width: 520, height: 720, child: editor(onDone: () => closeRouteOf(context))),
     ),
   );
 }

@@ -17,10 +17,12 @@ class ShortcutSettings extends StatelessWidget {
   final AppShortcuts shortcuts;
   final ValueChanged<AppShortcuts> onChanged;
 
+  static final _sets = {const AppShortcuts(), AppShortcuts.termius, AppShortcuts.none};
+
   static bool _worksHere(BuildContext context, AppCommand command) => switch (command) {
     AppCommand.localTerminal => localTerminalsSupported,
     AppCommand.serialConnection => serialSupported,
-    _ => !command.needsSplitView || isDesktopLayout(context),
+    _ => !command.needsDesktopLayout || isDesktopLayout(context),
   };
 
   Future<void> _ask(BuildContext context, AppCommand command, {List<KeyChord>? offered}) async {
@@ -51,14 +53,29 @@ class ShortcutSettings extends StatelessWidget {
             style: TextStyle(color: c.muted, fontSize: 13, height: 1.4),
           ),
         ),
-        if (shortcuts.changed)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const ValueKey('restoreShortcuts'),
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: Text(t.shortcutsRestoreAll),
-              onPressed: () => onChanged(const AppShortcuts()),
+        SegmentedButton<AppShortcuts>(
+          key: const ValueKey('shortcutSets'),
+          showSelectedIcon: false,
+          emptySelectionAllowed: true,
+          segments: [
+            ButtonSegment(value: const AppShortcuts(), label: Text(t.appName)),
+            const ButtonSegment(value: AppShortcuts.termius, label: Text('Termius')),
+            ButtonSegment(value: AppShortcuts.none, label: Text(t.shortcutsNoKeys)),
+          ],
+          selected: {if (_sets.contains(shortcuts)) shortcuts},
+          onSelectionChanged: (chosen) => onChanged(chosen.firstOrNull ?? shortcuts),
+        ),
+        if (shortcuts != const AppShortcuts())
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              shortcuts == AppShortcuts.termius
+                  ? t.shortcutsTermiusNote
+                  : shortcuts == AppShortcuts.none
+                  ? t.shortcutsNoKeysNote
+                  : t.shortcutsOwnNote,
+              key: const ValueKey('shortcutSetNote'),
+              style: TextStyle(color: c.muted, fontSize: 13, height: 1.4),
             ),
           ),
         for (final group in CommandGroup.values) ...[
@@ -174,6 +191,7 @@ class _KeysDialogState extends State<_KeysDialog> {
   late final _before = widget.shortcuts.of(widget.command);
   late List<KeyChord> _chords = widget.offered ?? _before;
   bool _refused = false;
+  bool _adding = false;
 
   bool get _changed => !listEquals(_chords, _before);
 
@@ -192,21 +210,24 @@ class _KeysDialogState extends State<_KeysDialog> {
     }
     setState(() {
       _refused = chord == null;
-      if (chord != null) _chords = [chord];
+      if (chord == null) return;
+      _chords = [if (_adding) ..._chords.where((other) => other != chord), chord];
+      _adding = false;
     });
     return KeyEventResult.handled;
   }
 
   void _remove() => setState(() {
-    _refused = false;
+    _refused = _adding = false;
     _chords = const [];
   });
+
+  void _removeOne(KeyChord chord) => setState(() => _chords = [..._chords.where((other) => other != chord)]);
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final keys = [for (final chord in _chords) widget.command.labelOf(chord)];
     final others = widget.shortcuts.othersUsing(_chords, besides: widget.command);
     final takenFromPrograms = _changed && _chords.any((chord) => chord.isUsedByPrograms);
     Widget note(String text, {Color? color, Key? key}) => Padding(
@@ -230,7 +251,11 @@ class _KeysDialogState extends State<_KeysDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.command == AppCommand.goToTab ? t.shortcutPressDigit : t.shortcutPress,
+                widget.command == AppCommand.goToTab
+                    ? t.shortcutPressDigit
+                    : _adding
+                    ? t.shortcutPressAnother
+                    : t.shortcutPress,
                 style: TextStyle(color: c.muted, height: 1.4),
               ),
               const SizedBox(height: 14),
@@ -248,11 +273,41 @@ class _KeysDialogState extends State<_KeysDialog> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (keys.isEmpty) Text(t.shortcutNone, style: TextStyle(color: c.muted, fontSize: 15)),
-                    for (final label in keys) KeyLabel(label, large: true),
+                    if (_chords.isEmpty) Text(t.shortcutNone, style: TextStyle(color: c.muted, fontSize: 15)),
+                    for (final chord in _chords)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: KeyLabel(widget.command.labelOf(chord), large: true)),
+                          if (_chords.length > 1)
+                            IconButton(
+                              key: ValueKey('removeKey-${chord.label}'),
+                              tooltip: t.shortcutRemoveKey(widget.command.labelOf(chord)),
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 16,
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => _removeOne(chord),
+                            ),
+                        ],
+                      ),
+                    if (_adding)
+                      Text(
+                        '...',
+                        key: const ValueKey('addingKey'),
+                        style: TextStyle(color: c.muted, fontSize: 18),
+                      ),
                   ],
                 ),
               ),
+              if (_chords.isNotEmpty && !_adding)
+                Align(
+                  child: TextButton.icon(
+                    key: const ValueKey('addShortcutKey'),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(t.shortcutAddKey),
+                    onPressed: () => setState(() => _adding = true),
+                  ),
+                ),
               if (_refused) note(t.shortcutRefused, color: c.danger, key: const ValueKey('shortcutRefused')),
               if (others.isNotEmpty)
                 note(

@@ -140,6 +140,7 @@ extension HostsTester on WidgetTester {
     for (final vault in _vaults) {
       await untilSaved(vault);
     }
+    await until(() => find.byType(CircularProgressIndicator).evaluate().isEmpty, 'the work in progress');
     await pumpAndSettle();
   }
 

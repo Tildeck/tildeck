@@ -153,6 +153,32 @@ void main() {
     expect(manager.problemOf(rule.id), isNull);
   });
 
+  test('rules on other hosts do not wait for one that does not answer, and those on the same host do', () async {
+    final manager = ForwardManager();
+    addTearDown(manager.dispose);
+    final office = Completer<SSHClient>();
+    final asked = <String>[];
+    PortForwardEntry on(String host, String id) =>
+        PortForwardEntry(id: id, name: id, hostId: host, bindPort: 0, destHost: 'g', destPort: 3000);
+    final starting = manager.startAll([
+      for (final rule in [on('office', 'a'), on('office', 'b')])
+        (
+          rule,
+          ({required attended}) {
+            asked.add(rule.id);
+            return office.future;
+          },
+        ),
+      (on('home', 'c'), ({required attended}) async => SignedInClient()),
+    ]);
+    await settled();
+    expect(manager.active('c'), isNotNull);
+    expect(asked, ['a']);
+    office.completeError(const ConnectException(ConnectProblem.timeout));
+    await starting;
+    expect(asked, ['a', 'b']);
+  });
+
   test('a rule whose connection drops again just after the sign-in goes on trying', () async {
     final manager = ForwardManager();
     addTearDown(manager.dispose);

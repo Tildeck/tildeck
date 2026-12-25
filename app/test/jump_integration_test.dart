@@ -66,7 +66,6 @@ void main() {
 
     test('closing the connection closes the tunnel under it', () async {
       final client = await connector.connect(inside(jump: direct()), promptHostKey: trust);
-      // Two sshd sessions for this user while connected: the jump and the target.
       Future<int> sessions() async {
         final probe = await SshConnector(knownHosts: MemoryKnownHosts()).connect(direct(), promptHostKey: trust);
         try {
@@ -80,7 +79,7 @@ void main() {
       final before = await sessions();
       client.close();
       var after = before;
-      for (var i = 0; i < 50 && after >= before; i++) {
+      for (var i = 0; i < 50 && after > before - 2; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         after = await sessions();
       }

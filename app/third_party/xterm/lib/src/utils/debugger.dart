@@ -1,3 +1,4 @@
+import 'package:xterm/src/core/cell.dart';
 import 'package:xterm/src/core/escape/handler.dart';
 import 'package:xterm/src/core/escape/parser.dart';
 import 'package:xterm/src/core/mouse/mode.dart';
@@ -178,6 +179,71 @@ class _TerminalDebuggerHandler implements EscapeHandler {
   @override
   void repeatPreviousCharacter(int count) {
     onCommand('repeatPreviousCharacter($count)');
+  }
+
+  @override
+  void moveByTabs(int count) {
+    onCommand('moveByTabs($count)');
+  }
+
+  @override
+  void sendModeState(int mode, {required bool isDec}) {
+    onCommand('sendModeState($mode, $isDec)');
+  }
+
+  @override
+  void sendKeyboardFlags() {
+    onCommand('sendKeyboardFlags()');
+  }
+
+  @override
+  void setKeyboardFlags(int flags, int mode) {
+    onCommand('setKeyboardFlags($flags, $mode)');
+  }
+
+  @override
+  void pushKeyboardFlags(int flags) {
+    onCommand('pushKeyboardFlags($flags)');
+  }
+
+  @override
+  void popKeyboardFlags(int count) {
+    onCommand('popKeyboardFlags($count)');
+  }
+
+  @override
+  void sendModifyOtherKeys() {
+    onCommand('sendModifyOtherKeys()');
+  }
+
+  @override
+  void setModifyOtherKeys(int level) {
+    onCommand('setModifyOtherKeys($level)');
+  }
+
+  @override
+  void pushTitle() {
+    onCommand('pushTitle()');
+  }
+
+  @override
+  void popTitle() {
+    onCommand('popTitle()');
+  }
+
+  @override
+  void setSynchronizedOutput(bool enabled) {
+    onCommand('setSynchronizedOutput($enabled)');
+  }
+
+  @override
+  void setUnderlineColor(int cellColor) {
+    onCommand('setUnderlineColor($cellColor)');
+  }
+
+  @override
+  void resetUnderlineColor() {
+    onCommand('resetUnderlineColor()');
   }
 
   @override
@@ -467,8 +533,8 @@ class _TerminalDebuggerHandler implements EscapeHandler {
   }
 
   @override
-  void setCursorUnderline() {
-    onCommand('setCursorUnderline');
+  void setCursorUnderline([UnderlineStyle style = UnderlineStyle.single]) {
+    onCommand('setCursorUnderline(${style.name})');
   }
 
   @override

@@ -175,7 +175,7 @@ void main() {
       await waitFor(tester, () => find.text('id_ed25519_work').evaluate().isNotEmpty);
       await tester.tap(find.byKey(const ValueKey('saveKey')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('keyProblem')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dialogProblem')), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('keyPassphrase')), keyFilePassphrase);
       await tester.tap(find.byKey(const ValueKey('saveKey')));
       await waitFor(tester, () => find.byKey(const ValueKey('saveKey')).evaluate().isEmpty);

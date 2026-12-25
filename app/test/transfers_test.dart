@@ -171,14 +171,54 @@ void main() {
     expect(told, lessThan(10 + clock.elapsedMilliseconds ~/ 100));
   });
 
-  test('links inside a folder are left out and counted', () async {
+  test('links inside a folder arrive as what they point to', () async {
     here
+      ..addFile('/me/available/shop.conf', 'shop')
+      ..addFile('/me/releases/5/index.html', 'five')
       ..addFile('/me/site/a.txt', 'a')
-      ..addFolder('/me/site/loop', link: true);
+      ..addLink('/me/site/enabled.conf', '/me/available/shop.conf')
+      ..addLink('/me/site/current', '/me/releases/5');
     final transfer = upload(['/me/site']).single;
     await transfer.finished;
-    expect((transfer.state, transfer.leftOut), (TransferState.done, 1));
-    expect(server.namesIn('/home/deploy/site'), ['a.txt']);
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 0));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt', 'current', 'enabled.conf']);
+    expect(server.textOf('/home/deploy/site/enabled.conf'), 'shop');
+    expect(server.textOf('/home/deploy/site/current/index.html'), 'five');
+  });
+
+  test('a link that leads back, is broken, or cannot be opened is left out and counted', () async {
+    here
+      ..addFile('/me/site/a.txt', 'a')
+      ..addFile('/me/data/b.txt', 'b')
+      ..addFile('/me/secret/c.txt', 'c')
+      ..addLink('/me/site/self', '/me/site')
+      ..addLink('/me/site/up', '/me')
+      ..addLink('/me/site/data', '/me/data')
+      ..addLink('/me/data/back', '/me/site')
+      ..addLink('/me/site/gone', '/me/nowhere')
+      ..addLink('/me/site/secret', '/me/secret');
+    here.refuses['/me/site/secret'] = FileProblem.denied;
+    final transfer = upload(['/me/site']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 5));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt', 'data']);
+    expect(server.namesIn('/home/deploy/site/data'), ['b.txt']);
+  });
+
+  test('folders that point to each other do not multiply', () async {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    for (final name in names) {
+      here.addFile('/me/store/$name/index.js', name);
+    }
+    for (final name in names) {
+      for (final other in names) {
+        here.addLink('/me/store/$name/$other', '/me/store/$other');
+      }
+    }
+    final transfer = upload(['/me/store']).single;
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(transfer.files, lessThanOrEqualTo(names.length * 2));
   });
 
   test('one answer for the rest covers later questions of the same kind only', () async {
@@ -374,6 +414,88 @@ void main() {
       expect(server.textOf('/home/deploy/app.db') == contents, isTrue);
     });
   }
+  for (final (how, isLocal) in [
+    ('an upload', (from: true, to: false)),
+    ('a download', (from: false, to: true)),
+    ('a copy between servers', (from: false, to: false)),
+  ]) {
+    for (final inFolder in [false, true]) {
+      final what = '$how of ${inFolder ? 'a folder' : 'a file'}';
+      late MemoryFiles from, to;
+      late String target;
+
+      Future<Transfer> replacing() async {
+        from = isLocal.from ? here : FakeServer();
+        to = isLocal.to ? here : server;
+        target = inFolder ? '/there/site/a.txt' : '/there/a.txt';
+        from.addFile('/mine/site/a.txt', 'a' * 4000);
+        to
+          ..addFile(target, 'the version that was approved')
+          ..addFolder('/there');
+        final source = inFolder ? '/mine/site' : '/mine/site/a.txt';
+        final transfer = center.copy([from.entries[source]!], from: from, to: to, folder: '/there').single;
+        if (inFolder) (await question()).answer(ConflictAnswer.replace);
+        await question();
+        return transfer;
+      }
+
+      Future<void> expectAskedAgain(Transfer transfer) async {
+        center.resume(transfer);
+        while (transfer.active && transfer.question == null) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(to.textOf(target), 'a newer version');
+        expect(transfer.question?.existing?.size, 'a newer version'.length);
+        transfer.question!.answer(ConflictAnswer.replace);
+        expect((await transfer.finished).state, TransferState.done);
+        expect(to.textOf(target), 'a' * 4000);
+      }
+
+      test('$what that failed asks again when the file to replace changed before the retry', () async {
+        final transfer = await replacing();
+        to.refuses[target] = FileProblem.denied;
+        transfer.question!.answer(ConflictAnswer.replace, forRest: true);
+        expect((await transfer.finished).state, TransferState.failed);
+        to
+          ..refuses.clear()
+          ..addFile(target, 'a newer version');
+        await expectAskedAgain(transfer);
+      });
+
+      test('$what that goes on from its partial file asks again when the file to replace changed', () async {
+        final transfer = await replacing();
+        to
+          ..writesWaitFor = Completer()
+          ..writesUntilGate = 2;
+        transfer.question!.answer(ConflictAnswer.replace, forRest: true);
+        while (transfer.done < 2048) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        center.pause(transfer);
+        while (transfer.state != TransferState.paused) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        to
+          ..writesWaitFor = null
+          ..addFile(target, 'a newer version');
+        await expectAskedAgain(transfer);
+      });
+
+      test('$what that failed asks nothing more when the file to replace is still the same', () async {
+        final transfer = await replacing();
+        to.refuses[target] = FileProblem.denied;
+        transfer.question!.answer(ConflictAnswer.replace);
+        await transfer.finished;
+        to.refuses.clear();
+        center.resume(transfer);
+        while (transfer.active && transfer.question == null) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect((transfer.state, transfer.question), (TransferState.done, null));
+        expect(to.textOf(target), 'a' * 4000);
+      });
+    }
+  }
 }
 
 class _SlowToFinish extends FakeServer {
@@ -381,9 +503,9 @@ class _SlowToFinish extends FakeServer {
   final mayFinish = Completer<void>();
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     finishing.add(draft);
     await mayFinish.future;
-    return super.commit(draft, length, replace: replace);
+    return super.commit(draft, length);
   }
 }

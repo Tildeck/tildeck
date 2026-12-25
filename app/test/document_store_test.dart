@@ -189,6 +189,31 @@ void main() {
     });
   }
 
+  test('of two downloads over one file that can only be written in place, the second asks before it goes', () async {
+    phone.renames = false;
+    phone.add('root', 'big.bin', text: 'old');
+    server.addFile('/home/deploy/site/big.bin', 'y' * 600000);
+    final started = center.copy(
+      [server.entries['/home/deploy/big.bin']!, server.entries['/home/deploy/site/big.bin']!],
+      from: server,
+      to: DocumentStore.folder('root'),
+      folder: '/',
+    );
+    while (center.waitingForAnswer == null) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    center.waitingForAnswer!.question!.answer(ConflictAnswer.replace, forRest: true);
+    while (started.any((t) => t.active) && (center.waitingForAnswer?.question?.answered ?? true)) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final first = started.singleWhere((t) => t.state == TransferState.done);
+    expect(center.waitingForAnswer?.question?.existing?.size, 600000);
+    center.waitingForAnswer!.question!.answer(ConflictAnswer.keepBoth);
+    await Future.wait([for (final t in started) t.finished]);
+    expect(phone.filesIn('root').keys, {'big.bin', 'big (2).bin'});
+    expect(phone.filesIn('root')['big.bin'], server.textOf(first.entry.path));
+  });
+
   test('a file left partly replaced is still said to be so when the new try skips it', () async {
     final transfer = await writingInPlace();
     final cancelled = center.cancel(transfer);

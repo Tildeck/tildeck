@@ -10,6 +10,7 @@ import '../vault/take_back.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
 import 'entry_users.dart';
+import 'file_texts.dart';
 import 'group_dialogs.dart';
 import 'identities_page.dart';
 import 'tags.dart';
@@ -191,6 +192,62 @@ Future<void> setSignInWithDialog(BuildContext context, Vault vault, List<HostEnt
     (host) => chosen is KeyEntry
         ? host.copyWith(auth: HostAuth.key, keyId: () => chosen.id, identityId: () => null)
         : host.copyWith(identityId: () => chosen.id),
+    (t, count) => t.hostsSignInSet(count),
+  );
+}
+
+Future<void> offerIdentityToHostsLikeIt(
+  BuildContext context,
+  Vault vault,
+  String identityId, {
+  required String except,
+}) async {
+  final identity = vault.entry<IdentityEntry>(identityId)!;
+  final hosts = [
+    for (final host in vault.hosts)
+      if (host.id != except && host.isSsh && host.identityId == null)
+        if ((host.username.trim(), host.password, host.auth == HostAuth.key ? host.keyId : null) ==
+            (identity.username, identity.password, identity.keyId))
+          host,
+  ];
+  if (hosts.isEmpty) return;
+  final accepted = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final t = AppLocalizations.of(context);
+      return AlertDialog(
+        title: Text(t.sameSignInTitle(hosts.length)),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(joinedNames([for (final host in hosts) host.name])),
+                const SizedBox(height: 10),
+                Text(t.sameSignInBody(identity.name)),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.sameSignInKeep)),
+          FilledButton(
+            key: const ValueKey('useIdentityToo'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t.sameSignInUse),
+          ),
+        ],
+      );
+    },
+  );
+  if (accepted != true || !context.mounted) return;
+  await _change(
+    context,
+    vault,
+    hosts,
+    (host) => host.copyWith(identityId: () => identityId),
     (t, count) => t.hostsSignInSet(count),
   );
 }

@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/material.dart';
 
+import '../files/folder_view.dart';
+import '../one_at_a_time.dart';
 import '../theme.dart';
 import 'shortcuts.dart';
 
@@ -42,6 +44,12 @@ class DeviceSettings {
     this.terminalEditor,
     this.filesSplit = 0.5,
     this.filesOnePane = false,
+    this.filesView = const FolderView(),
+    this.textEditor,
+    this.forwardsAtStart,
+    this.toldBackgroundLimits = false,
+    this.sidebarCollapsed = false,
+    this.sidePanelWidth = usualSidePanelWidth,
     this.localShell,
     this.localShellProgram,
     this.localShellArguments = '',
@@ -75,6 +83,18 @@ class DeviceSettings {
 
   final double filesSplit;
   final bool filesOnePane;
+  final FolderView filesView;
+  final String? textEditor;
+
+  final Set<String>? forwardsAtStart;
+  final bool toldBackgroundLimits;
+
+  final bool sidebarCollapsed;
+  final double sidePanelWidth;
+
+  static const usualSidePanelWidth = 340.0;
+  static const narrowestSidePanel = 280.0;
+  static const widestSidePanel = 720.0;
 
   final String? localShell;
   final String? localShellProgram;
@@ -97,6 +117,12 @@ class DeviceSettings {
     String? Function()? terminalEditor,
     double? filesSplit,
     bool? filesOnePane,
+    FolderView? filesView,
+    String? Function()? textEditor,
+    Set<String>? forwardsAtStart,
+    bool? toldBackgroundLimits,
+    bool? sidebarCollapsed,
+    double? sidePanelWidth,
     String? Function()? localShell,
     String? Function()? localShellProgram,
     String? localShellArguments,
@@ -117,9 +143,23 @@ class DeviceSettings {
     terminalEditor: terminalEditor != null ? terminalEditor() : this.terminalEditor,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
+    filesView: filesView ?? this.filesView,
+    textEditor: textEditor != null ? textEditor() : this.textEditor,
+    forwardsAtStart: forwardsAtStart ?? this.forwardsAtStart,
+    toldBackgroundLimits: toldBackgroundLimits ?? this.toldBackgroundLimits,
+    sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
+    sidePanelWidth: sidePanelWidth ?? this.sidePanelWidth,
     localShell: localShell != null ? localShell() : this.localShell,
     localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
     localShellArguments: localShellArguments ?? this.localShellArguments,
+  );
+
+  DeviceSettings withStateOf(DeviceSettings now) => copyWith(
+    filesSplit: now.filesSplit,
+    filesOnePane: now.filesOnePane,
+    filesView: now.filesView,
+    forwardsAtStart: now.forwardsAtStart,
+    toldBackgroundLimits: now.toldBackgroundLimits,
   );
 
   Map<String, Object?> toJson() => {
@@ -139,13 +179,28 @@ class DeviceSettings {
     'terminal_editor': terminalEditor,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
+    'files_show_hidden': filesView.showHidden,
+    'files_sort': filesView.sortBy.name,
+    'files_reversed': filesView.reversed,
+    'text_editor': textEditor,
+    'forwards_at_start': ?forwardsAtStart?.toList(),
+    'told_background_limits': toldBackgroundLimits,
+    'sidebar_collapsed': sidebarCollapsed,
+    'side_panel_width': sidePanelWidth,
     'local_shell': localShell,
     'local_shell_program': localShellProgram,
     'local_shell_arguments': localShellArguments,
   };
 
-  /// Unknown or missing values fall back to the defaults: a file from a
-  /// newer version never stops the app.
+  DeviceSettings editedOnto(DeviceSettings latest, {required DeviceSettings since}) {
+    final mine = toJson(), before = since.toJson();
+    return fromJson({
+      ...latest.toJson(),
+      for (final key in {...mine.keys, ...before.keys})
+        if (jsonEncode(mine[key]) != jsonEncode(before[key])) key: mine[key],
+    });
+  }
+
   static DeviceSettings fromJson(Map<String, dynamic> json) {
     T? named<T extends Enum>(List<T> values, Object? name) => values.where((v) => v.name == name).firstOrNull;
     final code = json['locale'];
@@ -176,6 +231,22 @@ class DeviceSettings {
         _ => 0.5,
       },
       filesOnePane: json['files_one_pane'] == true,
+      filesView: FolderView(
+        showHidden: json['files_show_hidden'] == true,
+        sortBy: named(SortBy.values, json['files_sort']) ?? SortBy.name,
+        reversed: json['files_reversed'] == true,
+      ),
+      textEditor: json['text_editor'] is String ? json['text_editor'] as String : null,
+      forwardsAtStart: switch (json['forwards_at_start']) {
+        final List<dynamic> ids => ids.whereType<String>().toSet(),
+        _ => null,
+      },
+      toldBackgroundLimits: json['told_background_limits'] == true,
+      sidebarCollapsed: json['sidebar_collapsed'] == true,
+      sidePanelWidth: switch (json['side_panel_width']) {
+        final num width => width.toDouble().clamp(narrowestSidePanel, widestSidePanel),
+        _ => usualSidePanelWidth,
+      },
       localShell: json['local_shell'] is String ? json['local_shell'] as String : null,
       localShellProgram: json['local_shell_program'] is String ? json['local_shell_program'] as String : null,
       localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
@@ -201,12 +272,18 @@ class DeviceSettings {
       other.terminalEditor == terminalEditor &&
       other.filesSplit == filesSplit &&
       other.filesOnePane == filesOnePane &&
+      other.filesView == filesView &&
+      other.textEditor == textEditor &&
+      setEquals(other.forwardsAtStart, forwardsAtStart) &&
+      other.toldBackgroundLimits == toldBackgroundLimits &&
+      other.sidebarCollapsed == sidebarCollapsed &&
+      other.sidePanelWidth == sidePanelWidth &&
       other.localShell == localShell &&
       other.localShellProgram == localShellProgram &&
       other.localShellArguments == localShellArguments;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     locale,
     themeMode,
     palette,
@@ -221,12 +298,15 @@ class DeviceSettings {
     downloadFolderName,
     Object.hashAllUnordered(openWith.keys),
     terminalEditor,
-    filesSplit,
-    filesOnePane,
+    Object.hash(filesSplit, filesOnePane, sidebarCollapsed, sidePanelWidth),
     localShell,
     localShellProgram,
     localShellArguments,
-  );
+    filesView,
+    textEditor,
+    forwardsAtStart?.length,
+    toldBackgroundLimits,
+  ]);
 }
 
 /// This device's settings, loaded once and written on every change.
@@ -238,6 +318,8 @@ class DeviceSettingsStore extends ChangeNotifier {
   DeviceSettings _value;
 
   DeviceSettings get value => _value;
+
+  late final Future<void> loaded = load();
 
   /// Reads the file; a missing or unreadable file leaves the defaults.
   Future<void> load() async {
@@ -258,16 +340,42 @@ class DeviceSettingsStore extends ChangeNotifier {
     }
   }
 
+  final _writes = OneAtATime();
+  DeviceSettings? _notOnDisk;
+
   Future<void> update(DeviceSettings value) async {
-    if (value == _value) return;
-    _value = value;
-    notifyListeners();
+    if (value != _value) {
+      _notOnDisk = _value = value;
+      notifyListeners();
+    }
     final resolve = resolveFile;
-    if (resolve == null) return;
+    if (resolve != null && _notOnDisk != null) await _writes.run(() => _write(resolve, _notOnDisk));
+  }
+
+  Future<void> updateOnceWritten(DeviceSettings Function(DeviceSettings now) change) async {
+    final resolve = resolveFile;
+    if (resolve == null) return update(change(_value));
+    await _writes.run(() async {
+      DeviceSettings now, changed;
+      do {
+        now = _value;
+        changed = change(now);
+        if (changed == now && _notOnDisk == null) return;
+        await _write(resolve, changed);
+      } while (_value != now);
+      _notOnDisk = null;
+      _value = changed;
+      notifyListeners();
+    });
+  }
+
+  Future<void> _write(Future<File> Function() resolve, DeviceSettings? value) async {
+    if (value == null) return;
     final file = await resolve();
     await file.parent.create(recursive: true);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(value.toJson()), flush: true);
     await temp.rename(file.path);
+    if (_notOnDisk == value) _notOnDisk = null;
   }
 }

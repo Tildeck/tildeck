@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../local/local_names.dart';
+import '../local/windows_hidden.dart';
 import '../ssh/reconnection.dart';
 import 'entry.dart';
 
@@ -26,7 +27,7 @@ class StopSignal {
 }
 
 class Draft {
-  const Draft(this.path, this.target, {this.inPlace = false, this.permissions, this.replaces});
+  const Draft(this.path, this.target, {this.inPlace = false, this.permissions, this.replaces, this.hasRightsOf});
 
   final String path;
   final String target;
@@ -34,9 +35,15 @@ class Draft {
 
   final int? permissions;
   final RemoteEntry? replaces;
+  final RemoteEntry? hasRightsOf;
 
   Draft goingTo(String other, {RemoteEntry? replaces}) =>
       Draft(path, other, inPlace: inPlace, permissions: permissions, replaces: replaces);
+
+  void mustNotCost(RemoteEntry? there) {
+    if (there == null || there.isStill(replaces)) return;
+    throw FileProblemException(replaces == null ? FileProblem.exists : FileProblem.changed);
+  }
 }
 
 final _random = Random.secure();
@@ -90,6 +97,8 @@ abstract class FileStore {
 
   Future<RemoteEntry?> info(String path);
 
+  Future<String> realPath(String path) async => path;
+
   Future<void> createFolder(String path, {int? permissions});
 
   Future<void> setFolderPermissions(String path, int permissions) async {}
@@ -109,7 +118,7 @@ abstract class FileStore {
 
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions});
 
-  Future<String> commit(Draft draft, int length, {bool replace = false});
+  Future<String> commit(Draft draft, int length);
 
   Future<void> discard(Draft draft);
 }
@@ -183,11 +192,12 @@ class LocalStore extends FileStore {
     }
   }
 
-  static RemoteEntry entryOf(String path, FileStat stat, {bool isLink = false}) => RemoteEntry(
+  static RemoteEntry entryOf(String path, FileStat stat, {bool isLink = false, bool isHidden = false}) => RemoteEntry(
     name: localNameOf(path),
     path: path,
     isDirectory: stat.type == FileSystemEntityType.directory,
     isLink: isLink,
+    markedHidden: isHidden,
     isSpecial: switch (stat.type) {
       FileSystemEntityType.file || FileSystemEntityType.directory => false,
       FileSystemEntityType.notFound => !isLink,
@@ -204,22 +214,32 @@ class LocalStore extends FileStore {
 
   @override
   Future<List<RemoteEntry>> list(String folder) => _try(() async {
+    final hidden = Platform.isWindows ? hiddenNamesIn(folder) : Future.value(const <String>{});
     final items = await Directory(folder).list(followLinks: false).toList();
+    final hiddenNames = await hidden;
     return Future.wait([
       for (final item in items)
         () async {
-          return entryOf(item.path, await FileStat.stat(item.path), isLink: item is Link);
+          return entryOf(
+            item.path,
+            await FileStat.stat(item.path),
+            isLink: item is Link,
+            isHidden: hiddenNames.contains(localNameOf(item.path)),
+          );
         }(),
     ]);
   });
 
   @override
   Future<RemoteEntry?> info(String path) => _try(() async {
-    final stat = await FileStat.stat(path);
-    final isLink = await FileSystemEntity.isLink(path);
-    if (stat.type == FileSystemEntityType.notFound && !isLink) return null;
-    return entryOf(path, stat, isLink: isLink);
+    return _entryIfThere(path, await FileStat.stat(path), isLink: await FileSystemEntity.isLink(path));
   });
+
+  static RemoteEntry? _entryIfThere(String path, FileStat stat, {required bool isLink}) =>
+      stat.type == FileSystemEntityType.notFound && !isLink ? null : entryOf(path, stat, isLink: isLink);
+
+  @override
+  Future<String> realPath(String path) => _try(() => Directory(path).resolveSymbolicLinks());
 
   @override
   Future<void> createFolder(String path, {int? permissions}) => _try(() => Directory(path).create());
@@ -274,14 +294,13 @@ class LocalStore extends FileStore {
 
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) =>
-      _try(() async => Draft(join(parent(target), draftName()), target));
+      _try(() async => Draft(join(parent(target), draftName()), target, replaces: replaces));
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) => _try(() async {
+  Future<String> commit(Draft draft, int length) => _try(() async {
     if (length == 0 && !await File(draft.path).exists()) await File(draft.path).create();
-    if (!replace && FileSystemEntity.typeSync(draft.target) != FileSystemEntityType.notFound) {
-      throw const FileProblemException(FileProblem.exists);
-    }
+    final target = draft.target;
+    draft.mustNotCost(_entryIfThere(target, FileStat.statSync(target), isLink: FileSystemEntity.isLinkSync(target)));
     return File(draft.path).renameSync(draft.target).path;
   });
 

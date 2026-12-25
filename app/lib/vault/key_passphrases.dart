@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'take_back.dart';
 import 'vault.dart';
 
 typedef KeyUnlock = ({String passphrase, bool save});
@@ -25,7 +26,13 @@ class KeyPassphrases {
 
   final _typed = <String, String>{};
 
-  String? operator [](KeyEntry key) => key.passphrase ?? _typed[key.id];
-  void remember(String keyId, String passphrase) => _typed[keyId] = passphrase;
-  void forget(String keyId) => _typed.remove(keyId);
+  String? operator [](KeyEntry key) => key.passphrase ?? _typed[key.privateKey];
+  void remember(String privateKey, String passphrase) => _typed[privateKey] = passphrase;
+}
+
+Future<bool> changeUnlessReplaced(Vault vault, KeyEntry key, Map<String, Object?> change) async {
+  final latest = vault.entry<KeyEntry>(key.id);
+  if (latest == null || latest.privateKey != key.privateKey) return false;
+  await changeForNow(vault, entries: [latest.changedBy(change)]);
+  return true;
 }

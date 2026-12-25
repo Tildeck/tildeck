@@ -163,12 +163,21 @@ class _LineReflow {
 List<BufferLine> reflow(
   IndexAwareCircularBuffer<BufferLine> lines,
   int oldWidth,
-  int newWidth,
-) {
+  int newWidth, {
+  int? keepWraps,
+}) {
   final result = <BufferLine>[];
 
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
+
+    if (i == keepWraps) {
+      result.add(line);
+      while (i + 1 < lines.length && lines[i + 1].isWrapped) {
+        result.add(lines[++i]);
+      }
+      continue;
+    }
 
     final reflow = _LineReflow(oldWidth, newWidth);
 

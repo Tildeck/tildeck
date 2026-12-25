@@ -12,7 +12,16 @@ void main() {
     String? password,
     ConnectionTarget? jump,
     ProxyConfig? proxy,
-  }) => ConnectionTarget(host: host, port: port, username: username, password: password, jump: jump, proxy: proxy);
+    ConnectionProtocol protocol = ConnectionProtocol.ssh,
+  }) => ConnectionTarget(
+    host: host,
+    port: port,
+    username: username,
+    password: password,
+    jump: jump,
+    proxy: proxy,
+    protocol: protocol,
+  );
   ConnectionTarget gate(String host, {String username = 'gate', ConnectionTarget? jump, ProxyConfig? proxy}) =>
       target(host: host, username: username, jump: jump, proxy: proxy);
   ProxyConfig proxy(String host, {String? password}) =>
@@ -27,15 +36,17 @@ void main() {
     expect(target(proxy: proxy('p', password: testSecret())).reachesSameServer(target(proxy: proxy('p'))), isTrue);
   });
 
-  test('another address, user, jump host, or proxy is another server', () {
+  test('another address, user, protocol, jump host, or proxy is another server', () {
     final direct = target();
     for (final other in [
       target(host: 'db.test'),
       target(port: 2222),
       target(username: 'root'),
+      target(protocol: ConnectionProtocol.telnet),
       target(jump: gate('gate')),
       target(proxy: proxy('p')),
     ]) {
+      expect(other.reachesSameAddress(direct), other.username == 'root');
       expect(other.reachesSameServer(direct), isFalse);
       expect(direct.reachesSameServer(other), isFalse);
     }

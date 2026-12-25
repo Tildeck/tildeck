@@ -11,19 +11,20 @@ import 'file_dialogs.dart';
 import 'file_texts.dart';
 
 class FileEditorPage extends StatefulWidget {
-  const FileEditorPage({super.key, required this.browser, required this.file});
+  const FileEditorPage({super.key, required this.browser, required this.file, this.inStrip = false});
 
   final FileBrowser browser;
   final EditedFile file;
+  final bool inStrip;
 
   @override
   State<FileEditorPage> createState() => FileEditorPageState();
 }
 
-@visibleForTesting
 class FileEditorPageState extends State<FileEditorPage> {
   late final text = CodeLineEditingController.fromText(widget.file.text);
   late final _find = CodeFindController(text);
+  final _keyboard = FocusNode(debugLabel: 'fileEditor');
   late final _tabs = widget.file.text.contains('\n\t') || widget.file.text.startsWith('\t');
   late var _saved = text.codeLines;
   var _dirty = false;
@@ -93,18 +94,25 @@ class FileEditorPageState extends State<FileEditorPage> {
       ..removeListener(_changed)
       ..removeListener(userActivity.ping);
     _find.dispose();
+    _keyboard.dispose();
     text.dispose();
     super.dispose();
+  }
+
+  void takeKeyboard() {
+    if (isDesktop(context)) _keyboard.requestFocus();
   }
 
   void _changed() {
     final lines = text.codeLines;
     final dirty = !identical(lines, _saved) && !lines.equals(_saved);
-    if (dirty != _dirty) setState(() => _dirty = dirty);
-    widget.browser.editing = dirty ? widget.file.name : null;
+    if (dirty == _dirty) return;
+    setState(() => _dirty = dirty);
+    dirty ? widget.browser.editing.add(widget.file) : widget.browser.editing.remove(widget.file);
+    widget.browser.openedChanged();
   }
 
-  Future<void> _save({bool overwrite = false}) async {
+  Future<void> _save() async {
     if (_saving) return;
     final t = AppLocalizations.of(context);
     final lines = text.codeLines;
@@ -112,7 +120,7 @@ class FileEditorPageState extends State<FileEditorPage> {
       _saving = true;
       _problem = null;
     });
-    final ok = await widget.browser.saveText(widget.file, text.text, overwrite: overwrite);
+    final ok = await widget.browser.saveText(widget.file, text.text);
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
@@ -123,17 +131,16 @@ class FileEditorPageState extends State<FileEditorPage> {
     }
     switch (widget.browser.problem) {
       case FileProblem.changed:
-        if (await _ask(t.changedOnServerTitle, t.changedOnServerBody(widget.file.name), t.saveAnyway, 'saveAnyway')) {
-          await _save(overwrite: true);
-        }
+        final body = widget.file.halfWritten ? t.changedAfterCutOff : t.changedOnServerBody(widget.file.name);
+        if (await _ask(t.changedOnServerTitle, body, t.saveAnyway, 'saveAnyway')) await _saveApproved();
       case FileProblem.notFound:
         if (await _ask(t.goneFromServerTitle, t.goneFromServerBody(widget.file.name), t.saveAnyway, 'saveAnyway')) {
-          await _save(overwrite: true);
+          await _saveApproved();
         }
       case FileProblem.notEncodable:
         if (await _ask(t.saveUtf8Title, t.saveUtf8Body, t.saveUtf8, 'saveUtf8')) {
           widget.file.encoding = TextEncoding.utf8;
-          await _save(overwrite: overwrite);
+          await _save();
         }
       case final problem:
         setState(() {
@@ -141,6 +148,11 @@ class FileEditorPageState extends State<FileEditorPage> {
           _problem = [?browserProblemText(t, widget.browser), if (widget.file.halfWritten) t.fileHalfWritten].join(' ');
         });
     }
+  }
+
+  Future<void> _saveApproved() {
+    widget.file.approveFound();
+    return _save();
   }
 
   Future<bool> _ask(String title, String body, String action, String key) async {
@@ -169,7 +181,7 @@ class FileEditorPageState extends State<FileEditorPage> {
     if (_dirty && !_discarded) {
       widget.file.unsaved = text.text;
     } else {
-      widget.browser.editing = null;
+      widget.browser.editing.remove(widget.file);
     }
   }
 
@@ -180,21 +192,24 @@ class FileEditorPageState extends State<FileEditorPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final language = _language;
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty || widget.inStrip,
       onPopInvokedWithResult: (didPop, _) {
+        if (widget.inStrip) return;
         didPop ? _left() : _leave();
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !widget.inStrip,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${widget.file.name}${_dirty ? ' *' : ''}',
-                textDirection: TextDirection.ltr,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
+              if (!widget.inStrip)
+                Text(
+                  '${widget.file.name}${_dirty ? ' *' : ''}',
+                  textDirection: TextDirection.ltr,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               Text(
                 widget.file.path,
                 textDirection: TextDirection.ltr,
@@ -254,6 +269,7 @@ class FileEditorPageState extends State<FileEditorPage> {
                   child: CodeEditor(
                     key: const ValueKey('editorText'),
                     controller: text,
+                    focusNode: _keyboard,
                     findController: _find,
                     toolbarController: _toolbar,
                     autofocus: isDesktop(context),

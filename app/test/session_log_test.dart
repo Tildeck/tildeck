@@ -61,7 +61,7 @@ void main() {
     Future<String> logged(List<String> passwords, Iterable<String> output) async {
       final (logs, _) = await newLogs();
       final log = await logs.start('x', DateTime(2026));
-      passwords.forEach(log.hide);
+      log.hide(passwords);
       output.forEach(log.add);
       await log.close();
       return log.file.readAsString();
@@ -106,8 +106,9 @@ void main() {
       expect(await logged([secret], text.split('')) == text.replaceAll('\r', ''), isTrue);
     });
 
-    test('is not written in part when its echo is never finished', () async {
+    test('is not written in part when its echo is never finished, but a last word that only starts alike is', () async {
       expect((await logged([secret], ['\$ $start'])).trim(), '\$');
+      expect((await logged(['tuesday-$secret'], ['logout\r\n'])) == 'logout\n', isTrue);
     });
   });
 

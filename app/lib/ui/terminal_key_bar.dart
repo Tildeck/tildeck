@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:xterm/xterm.dart' show ArrowDrag, TerminalKey;
 
 import '../l10n/app_localizations.dart';
 import '../terminal/key_bar_layout.dart';
@@ -27,6 +28,8 @@ String keyActionName(AppLocalizations t, KeyAction action) => switch (action) {
   KeyAction.clear => t.clearTerminal,
 };
 
+typedef ArrowSlide = ({double speed, ValueChanged<TerminalKey> onKey});
+
 class TerminalKeyBar extends StatelessWidget {
   const TerminalKeyBar({
     super.key,
@@ -37,6 +40,7 @@ class TerminalKeyBar extends StatelessWidget {
     required this.onKey,
     required this.onKeypad,
     required this.onHideKeyboard,
+    this.arrowSlide,
   });
 
   final KeyBarLayout layout;
@@ -46,6 +50,7 @@ class TerminalKeyBar extends StatelessWidget {
   final ValueChanged<BarKey> onKey;
   final VoidCallback onKeypad;
   final VoidCallback onHideKeyboard;
+  final ArrowSlide? arrowSlide;
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +94,12 @@ class TerminalKeyBar extends StatelessWidget {
                           for (final key in group)
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                              child: KeyButton(value: key, latch: _latchOf(key, modifiers), onTap: () => onKey(key)),
+                              child: KeyButton(
+                                value: key,
+                                latch: _latchOf(key, modifiers),
+                                arrowSlide: arrowSlide,
+                                onTap: () => onKey(key),
+                              ),
                             ),
                         ],
                       ],
@@ -144,6 +154,7 @@ class KeyButton extends StatefulWidget {
     this.latch = Latch.off,
     this.compact = false,
     this.keyPrefix = 'key',
+    this.arrowSlide,
   });
 
   final BarKey value;
@@ -151,6 +162,7 @@ class KeyButton extends StatefulWidget {
   final Latch latch;
   final bool compact;
   final String keyPrefix;
+  final ArrowSlide? arrowSlide;
 
   @override
   State<KeyButton> createState() => _KeyButtonState();
@@ -158,15 +170,30 @@ class KeyButton extends StatefulWidget {
 
 class _KeyButtonState extends State<KeyButton> {
   Timer? _repeat;
+  ArrowDrag? _slide;
+  var _touchedAt = Offset.zero;
 
   void _stop() {
     _repeat?.cancel();
     _repeat = null;
+    _slide?.stop();
+    _slide = null;
   }
 
   void _start() {
+    final speed = widget.value.isArrow ? widget.arrowSlide?.speed ?? 1 : 1;
     widget.onTap();
-    _repeat = Timer.periodic(const Duration(milliseconds: 60), (_) => widget.onTap());
+    _repeat = Timer.periodic(const Duration(milliseconds: 60) * (1 / speed), (_) => widget.onTap());
+  }
+
+  void _moved(PointerMoveEvent event) {
+    final arrows = widget.arrowSlide;
+    if (arrows == null || !widget.value.isArrow || (_repeat == null && _slide == null)) return;
+    final slid = event.position - _touchedAt;
+    if (_slide == null && !ArrowDrag.isDrag(slid)) return;
+    _repeat?.cancel();
+    _repeat = null;
+    (_slide ??= ArrowDrag(arrows.onKey, speed: arrows.speed)).update(slid);
   }
 
   @override
@@ -190,6 +217,8 @@ class _KeyButtonState extends State<KeyButton> {
         ? c.brand
         : c.ink;
     final button = Listener(
+      onPointerDown: (event) => _touchedAt = event.position,
+      onPointerMove: _moved,
       onPointerUp: (_) => _stop(),
       onPointerCancel: (_) => _stop(),
       child: Material(
@@ -246,10 +275,12 @@ class _KeyButtonState extends State<KeyButton> {
 }
 
 class TerminalKeypad extends StatefulWidget {
-  const TerminalKeypad({super.key, required this.modifiers, required this.onKey});
+  const TerminalKeypad({super.key, required this.modifiers, required this.onKey, this.arrowSlide, this.fills = false});
 
   final StickyModifiers modifiers;
   final ValueChanged<BarKey> onKey;
+  final ArrowSlide? arrowSlide;
+  final bool fills;
 
   @override
   State<TerminalKeypad> createState() => _TerminalKeypadState();
@@ -269,7 +300,6 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
       _KeypadPage.control => Keypad.control,
       _KeypadPage.symbols => Keypad.symbols,
     };
-    final columns = rows.first.length;
     Widget tab(_KeypadPage page, String label) => Expanded(
       child: InkWell(
         key: ValueKey('keypad-${page.name}'),
@@ -288,6 +318,7 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
         ),
       ),
     );
+    final grid = _grid(rows);
     return Material(
       key: const ValueKey('keypad'),
       color: c.surface,
@@ -301,44 +332,46 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
               tab(_KeypadPage.symbols, t.keyGroupSymbols),
             ],
           ),
-          SizedBox(
-            height: (MediaQuery.sizeOf(context).height * 0.42).clamp(96.0, 232.0),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: ListenableBuilder(
-                listenable: widget.modifiers,
-                builder: (context, _) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
-                  child: Column(
-                    children: [
-                      for (final row in rows)
-                        Row(
-                          children: [
-                            for (var i = 0; i < columns; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: i < row.length ? _key(BarKey.parse(row[i])!) : const SizedBox.shrink(),
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          widget.fills
+              ? Expanded(child: grid)
+              : SizedBox(height: (MediaQuery.sizeOf(context).height * 0.42).clamp(96.0, 232.0), child: grid),
         ],
       ),
     );
   }
+
+  Widget _grid(List<List<String>> rows) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: ListenableBuilder(
+      listenable: widget.modifiers,
+      builder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+        child: Column(
+          children: [
+            for (final row in rows)
+              Row(
+                children: [
+                  for (var i = 0; i < rows.first.length; i++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: i < row.length ? _key(BarKey.parse(row[i])!) : const SizedBox.shrink(),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _key(BarKey key) => KeyButton(
     value: key,
     keyPrefix: 'pad',
     compact: true,
     latch: _latchOf(key, widget.modifiers),
+    arrowSlide: widget.arrowSlide,
     onTap: () => widget.onKey(key),
   );
 }

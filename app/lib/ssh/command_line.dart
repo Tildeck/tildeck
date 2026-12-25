@@ -4,6 +4,17 @@ import '../terminal/terminal_text.dart';
 import 'autocomplete.dart';
 import 'password_prompt.dart';
 
+final _enhancedKey = RegExp(r'\x1b\[(\d{1,5})(?:;(\d+)(?::\d)?)?u');
+
+String withUsualKeys(String input) => input.replaceAllMapped(_enhancedKey, (key) {
+  const numpadEnter = 57414, noModifier = '1', ctrl = '5';
+  return switch ((int.parse(key[1]!), key[2] ?? noModifier)) {
+    (numpadEnter, noModifier) => '\r',
+    (final letter && >= 97 && <= 122, ctrl) => String.fromCharCode(letter & 0x1f),
+    _ => key[0]!,
+  };
+});
+
 class CommandLine {
   CommandLine(this.terminal, this.typed, {bool Function()? fullScreen})
     : _fullScreen = fullScreen ?? (() => terminal.isUsingAltBuffer);
@@ -46,7 +57,37 @@ class CommandLine {
     return _aroundCursor()?.before.endsWith(text) ?? false;
   }
 
+  bool get isAtPrompt {
+    final prompt = _prompt?.trimRight() ?? '';
+    final line = _aroundCursor();
+    final shown = line?.before.trimRight() ?? '';
+    if (line == null || prompt.isEmpty || shown.isEmpty || _fullScreen()) return false;
+    if (_beforeRightPrompt(line.after).isNotEmpty) return false;
+    return shown == prompt || (!shown.startsWith(prompt) && _looksLike(prompt, shown));
+  }
+
+  static const _sameStart = 3;
+
+  static bool _looksLike(String prompt, String shown) =>
+      prompt.length >= _sameStart &&
+      shown.startsWith(prompt.substring(0, _sameStart)) &&
+      shown[shown.length - 1] == prompt[prompt.length - 1];
+
+  static String _beforeRightPrompt(String after) => after.split('  ').first.trimRight();
+
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
+
+  bool get atShellPrompt => _atPromptThat(isShellPrompt);
+
+  bool get atUnixShellPrompt => _atPromptThat((line) => isShellPrompt(line) && endsLikeUnixShell(line));
+
+  bool _atPromptThat(bool Function(String line) matches) {
+    if (_fullScreen()) return false;
+    _forgetFullScreenTyping();
+    return typed.line == '' && matches(_aroundCursor()?.before ?? '');
+  }
+
+  bool get typesAtShellPrompt => isShellPrompt(_prompt ?? '');
 
   bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);
 
@@ -88,7 +129,7 @@ class CommandLine {
     final line = _aroundCursor();
     if (prompt == null || prompt.trim().isEmpty || line == null || !line.before.startsWith(prompt)) return null;
     final before = line.before.substring(prompt.length);
-    final after = line.after.split('  ').first.trimRight();
+    final after = _beforeRightPrompt(line.after);
     return (text: before + after, cursorAtEnd: after.isEmpty);
   }
 

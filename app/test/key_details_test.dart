@@ -13,10 +13,12 @@ import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
 import 'package:tildeck/ui/key_passphrase_dialog.dart';
 import 'package:tildeck/ui/keys_page.dart';
+import 'package:tildeck/vault/key_passphrases.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_certificates.dart';
 import 'golden_test.dart' show screen;
 import 'keys_ui_test.dart' show waitFor;
 import 'test_secrets.dart';
@@ -37,12 +39,14 @@ void main() {
   final passphrase = testSecret();
   final masterPassword = testSecret();
 
+  late Directory dir;
+
   Future<Vault> openVault(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-keys')))!;
-    addTearDown(() => dir.delete(recursive: true));
+    dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-keys')))!;
+    addTearDown(() => dir.existsSync() ? dir.delete(recursive: true) : null);
     return (await tester.runAsync(() async {
       final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
@@ -182,6 +186,234 @@ void main() {
     expect(knownKeyPassphrase(vault, key) == null, isTrue);
   });
 
+  Future<KeyEntry> replacedElsewhere(WidgetTester tester, Vault vault, KeyEntry key) async =>
+      (await tester.runAsync(() async {
+        final other = testSecret();
+        final replacement = await newKeyEntry(
+          vault,
+          name: key.name,
+          pem: await generateKey(KeyKind.ecdsa256, vault.crypto.sodium, 'rotated', passphrase: other),
+          passphrase: other,
+          savePassphrase: false,
+          id: key.id,
+        );
+        await vault.put(replacement);
+        return replacement;
+      }))!;
+
+  testWidgets('a remembered passphrase is not used for the key that replaced it on another device', (tester) async {
+    final vault = await openVault(tester);
+    final key = await protectedKey(tester, vault, save: false);
+    expect(knownKeyPassphrase(vault, key) == passphrase, isTrue);
+    final replacement = await replacedElsewhere(tester, vault, key);
+    expect(knownKeyPassphrase(vault, replacement) == null, isTrue);
+  });
+
+  testWidgets('a key that is replaced on another device while its passphrase is typed stays as replaced', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final key = await protectedKey(tester, vault, save: false);
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('openKey-Work'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(byKey('changePassphrase'));
+    await tester.pumpAndSettle();
+    final second = await replacedElsewhere(tester, vault, key);
+    final next = testSecret();
+    await tester.enterText(byKey('nextPassphrase'), next);
+    await tester.enterText(byKey('repeatPassphrase'), next);
+    await tester.tap(byKey('savePassphraseChange'));
+    await waitFor(tester, () => byKey('savePassphraseChange').evaluate().isEmpty);
+    expect(vault.keys.single.privateKey == second.privateKey, isTrue);
+    expect(find.text('\u2068Work\u2069 was replaced.'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await vault.put(key);
+      vault.lock();
+      await vault.unlock(masterPassword);
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('passphraseSaved'));
+    await tester.pumpAndSettle();
+    await replacedElsewhere(tester, vault, key);
+    await tester.enterText(byKey('askKeyPassphrase'), passphrase);
+    await tester.tap(byKey('useKeyPassphrase'));
+    await waitFor(tester, () => byKey('useKeyPassphrase').evaluate().isEmpty);
+    expect(vault.keys.single.passphrase == null, isTrue, reason: 'it does not open the new key');
+  });
+
+  testWidgets('a certificate of a key that is replaced on another device meanwhile is not given to the new key', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final key = (await tester.runAsync(
+      () async => addKey(vault, name: 'Work', pem: await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'me@work')),
+    ))!;
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('addCertificate'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('certificateText'), certificateFor(key.publicKey!));
+    await replacedElsewhere(tester, vault, key);
+    await tester.tap(byKey('saveCertificate'));
+    await tester.pumpAndSettle();
+    expect(vault.keys.single.certificate, isNull);
+    expect(find.text('This certificate is for a different key.'), findsOneWidget);
+  });
+
+  testWidgets('a key is replaced in place: its users keep it, and nothing of the old one stays', (tester) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: false);
+    final users = [
+      IdentityEntry(id: 'i', name: 'Deploy', username: 'deploy', keyId: old.id),
+      GroupEntry(id: 'g', name: 'Production', keyId: old.id),
+      HostEntry(id: 'h', name: 'web-01', host: 'web', username: 'ops', auth: HostAuth.key, keyId: old.id),
+    ];
+    await tester.runAsync(
+      () => vault.putAll([
+        ...users,
+        old.changedBy({'certificate': certificateFor(old.publicKey!)}),
+      ]),
+    );
+    KeyPassphrases.of(vault).remember(old.privateKey, passphrase);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    for (final name in ['web-01', 'Production', 'Deploy']) {
+      expect(find.textContaining(name, findRichText: true), findsOneWidget);
+    }
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.text('\u2068Work\u2069 was replaced.').evaluate().isNotEmpty);
+
+    final key = vault.keys.single;
+    expect((key.id, key.name, key.fingerprint), (old.id, 'Work', readKey(next)!.fingerprint));
+    expect((key.certificate, key.passphrase), (null, null));
+    expect(knownKeyPassphrase(vault, key), '', reason: 'the remembered passphrase was for the old key');
+    expect(
+      [for (final user in users) vault.entry<VaultEntry>(user.id)!.dataJson()],
+      [for (final user in users) user.dataJson()],
+    );
+  });
+
+  testWidgets('a key that was replaced or deleted on another device is not replaced by the older choice', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    final elsewhere = await replacedElsewhere(tester, vault, old);
+    final refused = find.textContaining('replaced or deleted on another device');
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => refused.evaluate().isNotEmpty);
+    expect(vault.keys.single.fingerprint, elsewhere.fingerprint);
+
+    await tester.runAsync(() => vault.delete(old.id));
+    await tester.enterText(byKey('keyPem'), next);
+    await tester.pump();
+    expect(refused, findsNothing);
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => refused.evaluate().isNotEmpty);
+    expect(vault.keys, isEmpty);
+    expect(byKey('saveKey'), findsOneWidget);
+  });
+
+  testWidgets('a certificate is removed from the key it was shown for, not from the one that replaced it', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    await tester.runAsync(() => vault.put(old.changedBy({'certificate': certificateFor(old.publicKey!)})));
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    final elsewhere = await replacedElsewhere(tester, vault, old);
+    await tester.tap(byKey('removeCertificate'));
+    await tester.pumpAndSettle();
+    expect(vault.keys.single.fingerprint, elsewhere.fingerprint);
+  });
+
+  testWidgets('a key that could not be written says so, and does not say that it was replaced', (tester) async {
+    final vault = await openVault(tester);
+    final old = await protectedKey(tester, vault, save: true);
+    final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('id_new', utf8.encode(next)))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('replaceKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('keyFromFile'));
+    await tester.pumpAndSettle();
+    dir.deleteSync(recursive: true);
+    final inTheWay = File(dir.path)..createSync();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.textContaining('Check that there is free space').evaluate().isNotEmpty);
+    expect(byKey('saveKey'), findsOneWidget);
+    expect(find.textContaining('was replaced'), findsNothing);
+    expect(vault.keys.single.fingerprint, old.fingerprint);
+
+    inTheWay.deleteSync();
+    await tester.tap(byKey('saveKey'));
+    await waitFor(tester, () => find.textContaining('was replaced').evaluate().isNotEmpty);
+    expect(vault.keys.single.fingerprint, readKey(next)!.fingerprint);
+  });
+
+  testWidgets('a key that was made but could not be written says so, and is made again', (tester) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(screen('en', ThemeMode.light, KeysPage(vault: vault)));
+    await tester.tap(byKey('addKey'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('generateKey'));
+    await tester.pumpAndSettle();
+    await tester.enterText(byKey('keyName'), 'Laptop');
+    dir.deleteSync(recursive: true);
+    final inTheWay = File(dir.path)..createSync();
+    await tester.tap(byKey('generate'));
+    await waitFor(tester, () => find.textContaining('Check that there is free space').evaluate().isNotEmpty);
+    expect(vault.keys, isEmpty);
+
+    inTheWay.deleteSync();
+    await tester.tap(byKey('generate'));
+    await waitFor(tester, () => byKey('generate').evaluate().isEmpty);
+    expect(vault.keys.single.name, 'Laptop');
+  });
+
+  testWidgets('a certificate file that is not text says so', (tester) async {
+    final vault = await openVault(tester);
+    await protectedKey(tester, vault, save: true);
+    await tester.pumpWidget(
+      screen('en', ThemeMode.light, KeysPage(vault: vault, files: PickOne('photo.jpg', [0xff, 0xd8, 0xff, 0xe0]))),
+    );
+    await tester.tap(byKey('keyMenu-Work'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('addCertificate'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('certificateFromFile'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('photo.jpg'), findsOneWidget);
+  });
+
   testWidgets('deleting a key names who uses it, and is undone', (tester) async {
     final vault = await openVault(tester);
     final key = await protectedKey(tester, vault, save: true);
@@ -234,7 +466,7 @@ void main() {
       await tester.tap(byKey('importKey'));
       await tester.pumpAndSettle();
       await tester.tap(byKey('keyFromFile'));
-      await waitFor(tester, () => byKey('keyProblem').evaluate().isNotEmpty);
+      await waitFor(tester, () => byKey('dialogProblem').evaluate().isNotEmpty);
     }
 
     await open(PickOne('photo.jpg', [0xff, 0xd8, 0xff, 0xe0, 0]));
@@ -246,7 +478,7 @@ void main() {
 
     await tester.tap(byKey('keyFromClipboard'));
     await tester.pumpAndSettle();
-    expect(byKey('keyProblem'), findsNothing);
+    expect(byKey('dialogProblem'), findsNothing);
     await tester.tap(byKey('saveKey'));
     await waitFor(tester, () => vault.keys.isNotEmpty);
     expect(vault.keys.single.fingerprint, readKey(pem)!.fingerprint);

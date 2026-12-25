@@ -61,6 +61,9 @@ updates:
       # path_provider 2.1.7 needs Dart 3.13 too.
       - dependency-name: "path_provider"
         versions: [">=2.1.7"]
+      # So does xml 7.1.
+      - dependency-name: "xml"
+        versions: [">=7.1.0"]
     open-pull-requests-limit: 5
 
   # The images the server is built on (Node, Python, uv).

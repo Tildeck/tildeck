@@ -152,6 +152,47 @@ void main() {
       expect(icons(), Brightness.dark, reason: 'the unlock screen is light');
     });
 
+    testWidgets('on a tablet the status bar lies on one colour from side to side', (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 24);
+      final shell = await Shell.start(tester, size: const Size(1280, 800));
+      await open(shell, 'alpha');
+      final sidebar = tester.element(shell.key('content')).colors.desk;
+      Color behind(double x) => tester
+          .widgetList<ColoredBox>(
+            find.byWidgetPredicate(
+              (widget) => widget is ColoredBox && tester.getRect(find.byWidget(widget).first).contains(Offset(x, 12)),
+            ),
+          )
+          .last
+          .color;
+
+      expect([behind(300), behind(700), behind(1270)], everyElement(sidebar));
+      expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.light);
+    });
+
+    testWidgets('a long press on a session, in Connections and in the switcher, has its actions', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await shell.tap('host-alpha');
+      await shell.tap('sessionBack');
+      await shell.tap('host-beta');
+      await shell.tap('sessionSwitcher');
+      await tester.longPress(shell.key('switch-0'));
+      await shell.settle();
+      expect(shell.shows('switch-0'), isFalse);
+      await shell.tap('tabRename');
+      await tester.enterText(shell.key('tabName'), 'Morning');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shell.settle();
+      await shell.tap('sessionBack');
+      await shell.tap('placeConnections');
+      expect(find.descendant(of: shell.key('connection-0'), matching: find.text('Morning')), findsOneWidget);
+      await tester.longPress(shell.key('connection-0'));
+      await shell.settle();
+      await shell.tap('tabDuplicate');
+      expect(shell.connector.opened['alpha.test'], hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('open sessions are switched from the bar, by a swipe on it, and closed from the list', (tester) async {
       final shell = await Shell.start(tester, size: phone);
       for (final host in ['alpha', 'beta', 'gamma']) {
@@ -311,7 +352,25 @@ void main() {
     expect(shown(), 'monokai');
     await shell.tap('terminalMenu');
     await shell.tap('terminal-appearance');
-    expect(find.text('Only for alpha'), findsOneWidget);
+    expect(find.text('Only for alpha'), findsNWidgets(2), reason: 'the font and the colours');
+    Future<void> chooseFont(String label) async {
+      await shell.tap('terminalFont');
+      await tester.tap(find.text(label).last);
+      await shell.settle();
+    }
+
+    String font() => tester.widget<TerminalPanel>(find.byType(TerminalPanel).last).options.fontFamily;
+    await chooseFont('Meslo LG S');
+    expect(font(), 'MesloLGS');
+    expect(shell.vault.entry<HostEntry>('alpha')!.terminalFont, 'MesloLGS');
+    expect(shell.vault.preferences.fontFamily, isNull);
+    await open(shell, 'beta');
+    expect(find.text('The same on all your devices.'), findsNWidgets(2));
+    await chooseFont('Cascadia Code');
+    expect(font(), 'CascadiaCode');
+    expect(shell.vault.preferences.fontFamily, 'CascadiaCode');
+
+    await open(shell, 'alpha');
     await shell.tap('theme-nord');
     expect(shown(), 'nord');
     expect(shell.vault.entry<HostEntry>('alpha')!.terminalTheme, 'nord');
@@ -1042,6 +1101,108 @@ void main() {
     await shell.settle();
     expect(shell.shows('connectionForward-db'), isFalse, reason: 'a rule deleted on another device ends here too');
     expect(knownHosts.held, isEmpty);
+  });
+
+  group('rules that start with the app', () {
+    const synced = PortForwardEntry(
+      id: 'f1',
+      name: 'db',
+      hostId: 'nas',
+      bindPort: 5433,
+      destHost: 'db',
+      destPort: 5432,
+      autoStart: true,
+    );
+    const quiet = PortForwardEntry(id: 'f2', name: 'web', hostId: 'nas', bindPort: 8080, destHost: 'w', destPort: 80);
+    List<HostEntry> hosts() => [
+      for (final id in ['nas', 'lab'])
+        HostEntry(id: id, name: id, host: '$id.test', username: 'ops', password: testSecret()),
+    ];
+
+    Future<Set<String>> startedWith(WidgetTester tester, DeviceSettings device) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: hosts(),
+        rules: [synced, quiet],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+        device: device,
+      );
+      await shell.tap('nav-forwards');
+      return {
+        for (final name in ['db', 'web'])
+          if (tester.widget<Switch>(shell.key('forwardSwitch-$name')).value) name,
+      };
+    }
+
+    testWidgets('go on after the update on a device that had them', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings()), {'db'});
+    });
+
+    testWidgets('are only the ones this device was told to start', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings(forwardsAtStart: {'f2'})), {'web'});
+    });
+
+    testWidgets('are none on a new device', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings(forwardsAtStart: {})), isEmpty);
+    });
+
+    testWidgets('are chosen in the editor for this device alone', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: hosts(),
+        rules: [synced],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+      );
+      expect(shell.settings.value.forwardsAtStart, {'f1'});
+      await shell.tap('nav-forwards');
+      await shell.tap('forwardMenu-db');
+      await shell.tap('editForward');
+      await shell.tap('forwardAutoStart');
+      await shell.settle(40);
+      expect(shell.settings.value.forwardsAtStart, isEmpty);
+      expect(shell.vault.forwards.single.autoStart, isTrue, reason: 'a device with an older version keeps it');
+    });
+
+    testWidgets('ask again when the vault locked before they were answered', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: const [HostEntry(id: 'nas', name: 'nas', host: 'nas.test', username: 'ops')],
+        rules: const [synced],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+      shell.vault.lock();
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+      await shell.unlock();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+    });
+
+    testWidgets('ask their questions one after the other', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: const [
+          HostEntry(id: 'nas', name: 'nas', host: 'nas.test', username: 'ops'),
+          HostEntry(id: 'lab', name: 'lab', host: 'lab.test', username: 'ops'),
+        ],
+        rules: const [
+          synced,
+          PortForwardEntry(id: 'f2', name: 'web', hostId: 'lab', bindPort: 8080, destHost: 'w', destPort: 80),
+        ],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+        device: const DeviceSettings(forwardsAtStart: {'f1', 'f2'}),
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+    });
   });
 
   testWidgets('erasing the vault ends its sessions and the Android connection service', (tester) async {

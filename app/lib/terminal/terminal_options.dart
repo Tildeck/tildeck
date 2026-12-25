@@ -8,6 +8,16 @@ import 'keyword_highlighter.dart';
 
 enum BellMode { none, visual, sound }
 
+enum ArrowSpeed {
+  slow(0.5),
+  normal(1),
+  fast(2);
+
+  const ArrowSpeed(this.factor);
+
+  final double factor;
+}
+
 typedef TerminalFont = ({String family, String label});
 
 const bundledFonts = <TerminalFont>[
@@ -16,6 +26,8 @@ const bundledFonts = <TerminalFont>[
   (family: 'SourceCodePro', label: 'Source Code Pro'),
   (family: 'UbuntuMono', label: 'Ubuntu Mono'),
   (family: 'DejaVuSansMono', label: 'DejaVu Sans Mono'),
+  (family: 'MesloLGS', label: 'Meslo LG S'),
+  (family: 'CascadiaCode', label: 'Cascadia Code'),
 ];
 
 List<TerminalFont> terminalFonts({bool? windows, bool? android}) => [
@@ -38,9 +50,6 @@ String fontLabel(String family) =>
 const scrollbackChoices = [1000, 5000, 10000, 50000];
 const minLineHeight = 1.0, maxLineHeight = 1.6;
 
-/// The terminal's look and behavior from the vault's preferences, with the
-/// defaults for what is not chosen, and only valid values: preferences
-/// sync from other devices and versions.
 class TerminalOptions {
   const TerminalOptions({
     this.fontFamily = 'JetBrainsMono',
@@ -52,15 +61,19 @@ class TerminalOptions {
     this.autoReconnect = true,
     this.keywords = const KeywordRules(),
     this.autocomplete = true,
+    this.inputLine = false,
     this.rightClickPaste = true,
     this.confirmMultilinePaste = true,
     this.programClipboard = true,
     this.gestureArrows = true,
     this.gestureDoubleTapTab = true,
     this.gestureTwoFingers = true,
+    this.gestureThreeFingers = true,
+    this.arrowSpeed = ArrowSpeed.normal,
     this.keyBar,
     this.volumeUp,
     this.volumeDown,
+    this.shake,
   });
 
   factory TerminalOptions.of(PreferencesEntry prefs, {String? font}) {
@@ -85,15 +98,19 @@ class TerminalOptions {
               success: prefs.highlightSuccess ?? KeywordRules.defaultSuccess,
             ),
       autocomplete: prefs.autocomplete ?? true,
+      inputLine: prefs.inputLine ?? false,
       rightClickPaste: prefs.rightClickPaste ?? true,
       confirmMultilinePaste: prefs.confirmMultilinePaste ?? true,
       programClipboard: prefs.programClipboard ?? true,
       gestureArrows: prefs.gestureArrows ?? true,
       gestureDoubleTapTab: prefs.gestureDoubleTapTab ?? true,
       gestureTwoFingers: prefs.gestureTwoFingers ?? true,
+      gestureThreeFingers: prefs.gestureThreeFingers ?? true,
+      arrowSpeed: ArrowSpeed.values.asNameMap()[prefs.arrowSpeed] ?? ArrowSpeed.normal,
       keyBar: KeyBarLayout.fromJson(prefs.keyBar),
       volumeUp: BarKey.parse(prefs.volumeUpKey ?? ''),
       volumeDown: BarKey.parse(prefs.volumeDownKey ?? ''),
+      shake: BarKey.parse(prefs.shakeKey ?? ''),
     );
   }
 
@@ -106,18 +123,21 @@ class TerminalOptions {
 
   final bool autoReconnect;
 
-  /// The words that stand out; null marks none.
   final KeywordRules? keywords;
   final bool autocomplete;
+  final bool inputLine;
   final bool rightClickPaste;
   final bool confirmMultilinePaste;
   final bool programClipboard;
   final bool gestureArrows;
   final bool gestureDoubleTapTab;
   final bool gestureTwoFingers;
+  final bool gestureThreeFingers;
+  final ArrowSpeed arrowSpeed;
   final KeyBarLayout? keyBar;
   final BarKey? volumeUp;
   final BarKey? volumeDown;
+  final BarKey? shake;
 
   List<String> get fontFallback => [if (fontFamily != 'JetBrainsMono') 'JetBrainsMono', 'SymbolsNerdFontMono'];
 }

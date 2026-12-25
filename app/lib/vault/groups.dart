@@ -23,8 +23,29 @@ bool groupNameTaken(Vault vault, String path, {String? renaming}) {
 
 Future<void> createGroup(Vault vault, String path) => vault.put(GroupEntry(id: vault.newId(), name: path));
 
-Future<TakeBack> moveGroup(Vault vault, String from, String to) =>
-    changeForNow(vault, entries: _rebased(vault, from, (inside) => canonicalGroup('$to/$inside')));
+Future<TakeBack> moveGroup(Vault vault, String from, String to) => changeForNow(
+  vault,
+  entries: [
+    ..._rebased(vault, from, (inside) => canonicalGroup('$to/$inside')),
+    ..._refolded(vault, from, (group) => canonicalGroup('$to/${group.substring(from.length)}')),
+  ],
+);
+
+List<String> foldedGroups(Vault vault) => vault.entry<FoldedGroupsEntry>(FoldedGroupsEntry.fixedId)?.groups ?? const [];
+
+Future<void> foldGroup(Vault vault, String path, {required bool folded}) {
+  final known = {...groupPaths(vault), ''};
+  final others = foldedGroups(vault).where((group) => group != path && known.contains(group));
+  return vault.put(FoldedGroupsEntry([...others, if (folded) path]));
+}
+
+List<FoldedGroupsEntry> _refolded(Vault vault, String from, String? Function(String group) place) {
+  final folded = foldedGroups(vault);
+  if (!folded.any((group) => _inside(from, group))) return const [];
+  return [
+    FoldedGroupsEntry([for (final group in folded) ?(_inside(from, group) ? place(group) : group)]),
+  ];
+}
 
 Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
   final own = [
@@ -62,7 +83,16 @@ Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
     for (final g in raised.whereType<GroupEntry>())
       if (moved.every((e) => e.id != g.id)) vault.entry<GroupEntry>(g.id)!,
   ];
-  return changeForNow(vault, entries: moved, deleting: [...own, ...merged, ..._cloudLinksOf(vault, own)]);
+  final refolded = _refolded(
+    vault,
+    path,
+    (group) => group == path ? null : canonicalGroup('$parent/${group.substring(path.length)}'),
+  );
+  return changeForNow(
+    vault,
+    entries: [...moved, ...refolded],
+    deleting: [...own, ...merged, ..._cloudLinksOf(vault, own)],
+  );
 }
 
 Future<TakeBack> deleteGroupWithHosts(Vault vault, String path) {

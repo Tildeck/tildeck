@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -87,6 +88,7 @@ void main() {
       tester,
       PortForwardsPage(
         vault: vault,
+        settings: DeviceSettingsStore(),
         manager: manager,
         connect: (_, host) => ({required attended}) async {
           asked.add(host.id);
@@ -134,7 +136,10 @@ void main() {
       return Completer<SSHClient>().future;
     }
 
-    await show(tester, PortForwardsPage(vault: vault, manager: manager, connect: (_, _) => connect));
+    await show(
+      tester,
+      PortForwardsPage(vault: vault, settings: DeviceSettingsStore(), manager: manager, connect: (_, _) => connect),
+    );
     await tester.tapKey('forwardSwitch-Db');
     for (final (field, text, expected) in [('forwardName', 'Database', 1), ('forwardBindPort', '9001', 2)]) {
       await tester.tap(find.byType(PopupMenuButton<VoidCallback>));
@@ -283,7 +288,10 @@ void main() {
           vault: vault,
           desktop: true,
           onConnect: (_) {},
-          onOpenSideBySide: (hosts) => beside.add([for (final host in hosts) host.id]),
+          onOpenSideBySide: (hosts) async {
+            beside.add([for (final host in hosts) host.id]);
+            return true;
+          },
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -15,6 +17,7 @@ sealed class StripTab {
   String get title;
   bool get titleIsAddress;
   String? get program => null;
+  String? get folder => null;
   SessionState get state;
   bool get failed;
   int? get reconnectIn => null;
@@ -70,7 +73,9 @@ sealed class SessionTab extends StripTab {
 }
 
 final class TerminalTab extends SessionTab {
-  TerminalTab(this.session);
+  TerminalTab(this.session) {
+    session.addListener(_followCommand);
+  }
 
   final TerminalSession session;
   bool withoutMosh = false;
@@ -78,7 +83,21 @@ final class TerminalTab extends SessionTab {
   final area = FocusNode(debugLabel: 'terminalArea', canRequestFocus: false, skipTraversal: true);
 
   @override
-  late final Listenable changes = Listenable.merge([session, session.programTitle]);
+  late final Listenable changes = Listenable.merge([session, session.programTitle, _command]);
+
+  final _command = ValueNotifier<String?>(null);
+  Timer? _shownSoon;
+  String? _latest;
+  static const _longerThanAMoment = Duration(milliseconds: 400);
+
+  void _followCommand() {
+    final running = session.runningCommand;
+    if (running == _latest) return;
+    _latest = running;
+    _command.value = null;
+    _shownSoon?.cancel();
+    if (running != null) _shownSoon = Timer(_longerThanAMoment, () => _command.value = running);
+  }
 
   @override
   String get title => session.displayName;
@@ -87,10 +106,18 @@ final class TerminalTab extends SessionTab {
 
   @override
   String? get program {
-    final set = session.programTitle.value;
-    if (set == null || set == title) return null;
+    final title = session.programTitle.value, command = _command.value;
+    final shown = session.titledWhileRunning ? title ?? command : command ?? title;
+    final set = shown ?? _lastPartOf(folder);
+    if (set == null || set == this.title || session.showsPassword(set)) return null;
     return set.length <= _longestProgram ? set : '${String.fromCharCodes(set.runes.take(_longestProgram))}\u2026';
   }
+
+  static String? _lastPartOf(String? folder) =>
+      folder?.split('/').where((part) => part.isNotEmpty).lastOrNull ?? folder;
+
+  @override
+  String? get folder => session.reportedFolder;
 
   @override
   bool get titleIsAddress => session.namedByAddress;
@@ -118,7 +145,9 @@ final class TerminalTab extends SessionTab {
 
   @override
   void dispose() {
+    _shownSoon?.cancel();
     session.dispose();
+    _command.dispose();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       focus.dispose();
       area.dispose();
@@ -137,6 +166,7 @@ final class FilesTab extends SessionTab {
   final ({TerminalSession session, ConnectionTarget target})? origin;
   final Future<ConnectionTarget?> Function() terminalTarget;
   final page = GlobalKey<FilesPageState>();
+  VoidCallback? onClosed;
 
   final _changes = _Changes();
   var _followed = <FileBrowser>{};
@@ -205,6 +235,7 @@ final class FilesTab extends SessionTab {
 
   @override
   void dispose() {
+    onClosed?.call();
     for (final server in _followed) {
       server.removeListener(_changed);
     }
@@ -212,11 +243,51 @@ final class FilesTab extends SessionTab {
   }
 }
 
+final class LogTab extends SessionTab {
+  LogTab(this.title, this.page);
+
+  @override
+  final String title;
+  final Widget Function(VoidCallback leave) page;
+  final navigator = GlobalKey<NavigatorState>();
+  final _closed = Completer<void>();
+  Future<void> get closed => _closed.future;
+
+  @override
+  final Listenable changes = const _Unchanging();
+
+  @override
+  bool get titleIsAddress => false;
+
+  @override
+  SessionState get state => SessionState.closed;
+
+  @override
+  bool get failed => false;
+
+  @override
+  Set<Object> get connections => const {};
+
+  @override
+  void dispose() => _closed.complete();
+}
+
+class _Unchanging extends Listenable {
+  const _Unchanging();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
 class _Changes extends ChangeNotifier {
   void notify() => notifyListeners();
 }
 
 String tabStatus(AppLocalizations t, StripTab tab) {
+  if (tab is LogTab) return t.logsTitle;
   if (tab.waitsForUser) return t.statusWaiting;
   if (tab.reconnectIn case final seconds?) return t.statusReconnecting(seconds);
   if (tab.unread) return t.statusUnread;
@@ -255,6 +326,7 @@ class TabMark extends StatelessWidget {
       ),
       TerminalTab() => _tile(c, Icons.terminal_rounded),
       FilesTab() => _tile(c, Icons.folder_rounded),
+      LogTab() => _tile(c, Icons.article_outlined),
       WorkspaceTab() => _tile(c, Icons.grid_view_rounded),
     };
     return SizedBox.square(
@@ -263,19 +335,20 @@ class TabMark extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           picture,
-          PositionedDirectional(
-            end: -dot * 0.3,
-            bottom: -dot * 0.3,
-            child: Container(
-              width: dot,
-              height: dot,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: tabStatusColor(c, tab),
-                border: Border.all(color: ring, width: 2),
+          if (tab is! LogTab)
+            PositionedDirectional(
+              end: -dot * 0.3,
+              bottom: -dot * 0.3,
+              child: Container(
+                width: dot,
+                height: dot,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tabStatusColor(c, tab),
+                  border: Border.all(color: ring, width: 2),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -343,6 +416,7 @@ class TabTooltip extends StatelessWidget {
     message: [
       tab.titleIsAddress ? ltr(tab.title) : tab.title,
       if (tab.program case final program?) ltr(program),
+      if (tab.folder case final folder?) ltr(folder),
     ].join('\n'),
     waitDuration: const Duration(milliseconds: 600),
     triggerMode: TooltipTriggerMode.manual,

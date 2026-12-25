@@ -148,10 +148,13 @@ enum AppCommand {
   serialConnection(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyU)]),
   settings(CommandGroup.general, [KeyChord(LogicalKeyboardKey.comma, ctrl: true)]),
   keyboardShortcuts(CommandGroup.general, []),
+  toggleSidebar(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyY)]),
   lock(CommandGroup.general, [KeyChord.ctrlShift(LogicalKeyboardKey.keyL)]),
 
   nextTab(CommandGroup.tabs, [KeyChord(LogicalKeyboardKey.tab, ctrl: true)]),
   previousTab(CommandGroup.tabs, [KeyChord.ctrlShift(LogicalKeyboardKey.tab)]),
+  moveTabBack(CommandGroup.tabs, []),
+  moveTabForward(CommandGroup.tabs, []),
   goToTab(CommandGroup.tabs, [KeyChord.ctrlAlt(LogicalKeyboardKey.digit1)]),
   closeTab(CommandGroup.tabs, [KeyChord.ctrlShift(LogicalKeyboardKey.keyW)]),
   duplicateTab(CommandGroup.tabs, []),
@@ -166,6 +169,8 @@ enum AppCommand {
   paneAbove(CommandGroup.split, [KeyChord.ctrlAlt(LogicalKeyboardKey.arrowUp)]),
   paneBelow(CommandGroup.split, [KeyChord.ctrlAlt(LogicalKeyboardKey.arrowDown)]),
   paneLarge(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyM)]),
+  paneGrow(CommandGroup.split, []),
+  paneShrink(CommandGroup.split, []),
   broadcast(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyB)]),
   saveWorkspace(CommandGroup.split, [KeyChord.ctrlShift(LogicalKeyboardKey.keyG)]),
 
@@ -210,10 +215,15 @@ enum AppCommand {
 
   bool get goesToProgramWhenIdle => switch (this) {
     paneLeft || paneRight || paneAbove || paneBelow || pageUp || pageDown || toStart || toEnd => true,
+    localTerminal || serialConnection => true,
     _ => false,
   };
 
-  bool get needsSplitView => group == CommandGroup.split && this != broadcast && this != saveWorkspace;
+  bool get needsDesktopLayout => switch (this) {
+    toggleSidebar => true,
+    broadcast || saveWorkspace => false,
+    _ => group == CommandGroup.split,
+  };
 
   static const digits = [
     LogicalKeyboardKey.digit1,
@@ -243,9 +253,20 @@ enum AppCommand {
 class AppShortcuts {
   const AppShortcuts([this._own = const {}]);
 
-  final Map<AppCommand, List<KeyChord>> _own;
+  static const termius = AppShortcuts({
+    AppCommand.commandPalette: [KeyChord(LogicalKeyboardKey.keyK, ctrl: true)],
+    AppCommand.switchTab: [KeyChord(LogicalKeyboardKey.keyJ, ctrl: true)],
+    AppCommand.newConnection: [KeyChord(LogicalKeyboardKey.keyT, ctrl: true)],
+    AppCommand.localTerminal: [KeyChord(LogicalKeyboardKey.keyL, ctrl: true)],
+    AppCommand.serialConnection: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyS)],
+    AppCommand.saveWorkspace: [KeyChord(LogicalKeyboardKey.keyS, ctrl: true)],
+    AppCommand.broadcast: [KeyChord.ctrlAlt(LogicalKeyboardKey.keyB)],
+    AppCommand.snippets: [KeyChord(LogicalKeyboardKey.period, ctrl: true)],
+  });
 
-  bool get changed => _own.isNotEmpty;
+  static final none = AppShortcuts({for (final command in AppCommand.values) command: const []});
+
+  final Map<AppCommand, List<KeyChord>> _own;
 
   static bool _uses(AppCommand command, List<KeyChord> chords, KeyChord press) =>
       chords.any((chord) => command._presses(chord).contains(press));

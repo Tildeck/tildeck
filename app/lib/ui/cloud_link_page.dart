@@ -52,7 +52,7 @@ class _Credential {
       _Credential('tenant_id'),
       _Credential('client_id'),
       _Credential('client_secret', secret: true),
-      _Credential('subscription_id'),
+      _Credential('subscription_id', optional: true),
     ],
   };
 }
@@ -75,7 +75,8 @@ const _azureActions = '''
 Microsoft.Compute/virtualMachines/read
 Microsoft.Compute/virtualMachines/instanceView/read
 Microsoft.Network/networkInterfaces/read
-Microsoft.Network/publicIPAddresses/read''';
+Microsoft.Network/publicIPAddresses/read
+Microsoft.Resources/subscriptions/read''';
 
 class CloudLinkPage extends StatefulWidget {
   const CloudLinkPage({super.key, required this.vault, required this.provider, this.link, this.asDialog = false});
@@ -113,7 +114,6 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   var _problems = const <CloudProblem>[];
   bool _checked = false;
   bool _startedReading = false;
-  bool _unlinked = false;
 
   @override
   Vault get vault => widget.vault;
@@ -261,8 +261,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   }
 
   @override
-  bool get hasUnsavedChanges =>
-      !_unlinked && (super.hasUnsavedChanges || (widget.link != null && _changedGroup != null));
+  bool get hasUnsavedChanges => super.hasUnsavedChanges || (widget.link != null && _changedGroup != null);
 
   @override
   Iterable<VaultEntry> get savedAlongside => [?_changedGroup];
@@ -279,9 +278,10 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       _problems = const [];
       _startedReading = true;
     });
+    final read = draft;
     final CloudListing listing;
     try {
-      listing = await _refresher.list(draft);
+      listing = await _refresher.list(read);
     } on CloudCancelled {
       return;
     } finally {
@@ -293,20 +293,15 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
       return;
     }
     if (!await saveDraft()) return;
-    await _refresher.apply(entryId, listing);
+    await _refresher.apply(read, listing);
     await saveAndClose();
   }
 
   Future<void> _unlink() async {
     final t = AppLocalizations.of(context);
     final link = _saved!;
-    final navigator = Navigator.of(context);
     final show = undoOf(context);
-    setState(() => _unlinked = true);
-    final takeBack = await changeForNow(vault, deleting: linkWithItsRefresh(vault, link));
-    if (!mounted) return;
-    show(t.cloudUnlinked(link.provider.title), takeBack);
-    navigator.pop();
+    show(t.cloudUnlinked(link.provider.title), await changeForNow(vault, deleting: linkWithItsRefresh(vault, link)));
   }
 
   @override
@@ -516,6 +511,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
           : switch (credential.name) {
               'session_token' => t.cloudSessionTokenHelp,
               'client_secret' => t.cloudClientSecretHelp,
+              'subscription_id' => t.cloudSubscriptionIdHelp,
               _ => null,
             },
       helperMaxLines: 3,

@@ -109,8 +109,7 @@ class BufferLine with IndexedItem {
     final offset = index * _cellSize;
     _data[offset + _cellForeground] = style.foreground;
     _data[offset + _cellBackground] = style.background;
-    _data[offset + _cellAttributes] =
-        style.attrs | (style.link << CellAttr.linkShift);
+    _data[offset + _cellAttributes] = style.cellAttributes;
     _data[offset + _cellContent] = char | (witdh << CellContent.widthShift);
   }
 

@@ -344,8 +344,10 @@ void main() {
     ]);
     CloudRefresher.use(CloudRefresher(eager, connect: clouds.connect, clock: () => clouds.now));
     await tester.pumpWidget(const SizedBox());
+    CloudRefresher.of(eager).start();
     await tester.showHosts(eager);
     await tester.wait();
+    CloudRefresher.of(eager).stop();
     expect(eager.hosts.single.name, 'web');
   });
 }

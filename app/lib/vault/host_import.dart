@@ -23,12 +23,10 @@ class ImportResult {
       hosts.isEmpty && jumpHosts.isEmpty && keys.isEmpty && forwards.isEmpty && trustedServers == 0;
 }
 
-String _userOf(ImportedHost host, String defaultUser) => host.user ?? (host.telnet ? '' : defaultUser);
+HostEntry? savedHostLike(Vault vault, ImportedHost host, {required String username}) =>
+    _savedHostsLike(vault, host, username).firstOrNull;
 
-HostEntry? savedHostLike(Vault vault, ImportedHost host, String defaultUser) =>
-    _savedHostsLike(vault, host, defaultUser).firstOrNull;
-
-Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String defaultUser) {
+Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String username) {
   final imported = withInheritedAddress(
     vault,
     HostEntry(
@@ -37,7 +35,7 @@ Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String defau
       host: host.address,
       port: host.portOrUsual,
       ownPort: host.port != null,
-      username: _userOf(host, defaultUser),
+      username: username,
       group: host.group,
       protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
     ),
@@ -45,7 +43,7 @@ Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String defau
   return vault.hosts.where((saved) {
     if (saved.protocol != imported.protocol || saved.host.toLowerCase() != imported.host.toLowerCase()) return false;
     final h = withInheritedAddress(vault, saved);
-    return h.port == imported.port && h.username == imported.username;
+    return h.port == imported.port && (imported.username.isEmpty || h.username == imported.username);
   });
 }
 
@@ -80,18 +78,10 @@ Future<ImportResult> importFound(
   bool serverKeys = true,
   bool passwords = false,
   required Future<String?> Function(String path) readKeyFile,
-  required String defaultUser,
   UnlockKey unlockKey = _noPassphrase,
 }) async {
   final passphrases = KeyPassphrases.of(vault);
-  final import = _Import(
-    vault,
-    found,
-    passwords: passwords,
-    readKeyFile: readKeyFile,
-    defaultUser: defaultUser,
-    unlockKey: unlockKey,
-  );
+  final import = _Import(vault, found, passwords: passwords, readKeyFile: readKeyFile, unlockKey: unlockKey);
   for (final key in found.keys) {
     if (keys.contains(key.name)) await import.addKey(key.name, key.text);
   }
@@ -108,20 +98,12 @@ Future<ImportResult> importFound(
 }
 
 class _Import {
-  _Import(
-    this.vault,
-    this.found, {
-    required this.passwords,
-    required this.readKeyFile,
-    required this.defaultUser,
-    required this.unlockKey,
-  });
+  _Import(this.vault, this.found, {required this.passwords, required this.readKeyFile, required this.unlockKey});
 
   final Vault vault;
   final ImportFound found;
   final bool passwords;
   final Future<String?> Function(String path) readKeyFile;
-  final String defaultUser;
   final UnlockKey unlockKey;
 
   final passphrasesNotSaved = <String, String>{};
@@ -159,7 +141,7 @@ class _Import {
     }
     final same = _all(vault.keys).where((k) => k.fingerprint == entry.fingerprint).firstOrNull;
     if (same != null) return same.id;
-    if (unlock != null && !unlock.save) passphrasesNotSaved[entry.id] = unlock.passphrase;
+    if (unlock != null && !unlock.save) passphrasesNotSaved[entry.privateKey] = unlock.passphrase;
     entries.add(entry);
     result.keys.add(name);
     return entry.id;
@@ -200,7 +182,7 @@ class _Import {
     }
     for (final host in found.hosts) {
       final added = _hostIds.containsKey(host.alias) || result.jumpHosts.contains(host.alias);
-      if (!added && savedHostLike(vault, host, defaultUser) != null) {
+      if (!added && savedHostLike(vault, host, username: found.userOf(host)) != null) {
         result.alreadySaved.add(host.alias);
       }
     }
@@ -220,7 +202,7 @@ class _Import {
         host: host.address,
         port: host.portOrUsual,
         ownPort: host.port != null,
-        username: _userOf(host, defaultUser),
+        username: found.userOf(host),
         auth: keyId == null ? HostAuth.password : HostAuth.key,
         password: passwords ? host.password : null,
         keyId: keyId,
@@ -263,7 +245,7 @@ class _Import {
     final jump = ImportedHost(
       alias: name,
       hostName: known?.address ?? name,
-      user: user ?? known?.user ?? defaultUser,
+      user: user ?? known?.user,
       port: port ?? known?.port,
       password: known?.password,
       identityFiles: keyFile == null ? known?.identityFiles ?? const [] : [keyFile],
@@ -272,13 +254,14 @@ class _Import {
       jumpKeyFile: known?.jumpKeyFile,
       proxy: known?.proxy,
       group: known?.group ?? '',
+      agentForwarding: known?.agentForwarding,
     );
     final sameAsKnown =
-        known != null && known.portOrUsual == jump.portOrUsual && _userOf(known, defaultUser) == jump.user;
+        known != null && known.portOrUsual == jump.portOrUsual && found.userOf(known) == found.userOf(jump);
     final chosenId = sameAsKnown ? _hostIds[name] : null;
     if (chosenId != null && keyFile == null) return chosenId;
     final savedLike = [
-      ..._savedHostsLike(vault, jump, defaultUser),
+      ..._savedHostsLike(vault, jump, found.userOf(jump)),
       if (known == null)
         ...vault.hosts
             .where((h) => h.isSsh && h.name == name)

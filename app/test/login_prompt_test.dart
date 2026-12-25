@@ -10,7 +10,6 @@ import 'package:tildeck/ui/login_prompt_dialog.dart';
 
 import 'test_secrets.dart';
 
-/// The host's saved password and the code the user types, new for each run.
 final savedPassword = testSecret();
 final userCode = testCode();
 
@@ -18,6 +17,69 @@ SSHUserInfoRequest request(List<(String, bool)> prompts) =>
     SSHUserInfoRequest('', '', [for (final (text, echo) in prompts) SSHUserInfoPrompt(text, echo)]);
 
 void main() {
+  test('a shell prompt is told apart from a question, a measure, and a password prompt', () {
+    for (final line in [
+      'ops@web:~\$ ',
+      'root@web:/# ',
+      'web% ',
+      'PS C:\\Users\\ops> ',
+      'router>',
+      'C:\\Users\\login>',
+      'ops@login> ',
+      'token-server>',
+      'login-gw>',
+      'user:~>',
+      'ProCurve Switch>',
+      '\u276f ',
+      '~/code \ue0b0 ',
+      '\u279c  project git:(main) ',
+      'fish \u03bb ',
+      'token ~>',
+      'login /srv> ',
+      'ops@web code>',
+      '[ops@web login]> ',
+      'ops@web ~/my code> ',
+      'PS C:\\my token> ',
+    ]) {
+      expect(isShellPrompt(line), isTrue, reason: line);
+    }
+    for (final line in [
+      '',
+      'Password: ',
+      'Enter PIN: ',
+      'Continue? [y/N] ',
+      ' 45%',
+      'Name: ',
+      'done',
+      '####',
+      '===>',
+      'Login>',
+      'web login> ',
+      'Username> ',
+      'Password>',
+      'Enter password> ',
+      'OTP>',
+      'Verification code> ',
+      'Enter MFA code >',
+      'Einmalcode>',
+      'Enter OTP/PIN>',
+      'One-time-password>',
+      'OTP-Code> ',
+      'Username/password>',
+      'Password:>',
+      'Enter OTP for user@example.com>',
+      'Enter the code sent to ops@example.com > ',
+      'Verification code for LAB\\ops>',
+      'ops@web.example.com: enter your token>',
+      '(ops@web) OTP>',
+      'TOTP for ops@example.com>',
+      'Password for ops@example.com> ',
+      'Username for https://web.example.com/>',
+    ]) {
+      expect(isShellPrompt(line), isFalse, reason: line);
+    }
+  });
+
   test('password prompts are told apart from one-time codes', () {
     for (final text in ['Password:', "deploy@web-01's password: ", 'Passcode:', '(ops@db) Password:', 'Passwort:']) {
       expect(asksForAccountPassword(text), isTrue, reason: text);

@@ -45,8 +45,16 @@ abstract class CellAttr {
   static const invisible = 1 << 6;
   static const strikethrough = 1 << 7;
 
+  static const underlineStyleShift = 8;
+  static const underlineStyleMask = 7 << underlineStyleShift;
+
+  static const underlineColorShift = 11;
+  static const underlineColorMask = 31 << underlineColorShift;
+
   static const linkShift = 16;
 }
+
+enum UnderlineStyle { single, double, curly, dotted, dashed }
 
 abstract class CellColor {
   static const valueMask = 0xFFFFFF;

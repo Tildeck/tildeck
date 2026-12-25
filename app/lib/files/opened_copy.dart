@@ -104,10 +104,11 @@ class OpenedCopy extends ChangeNotifier {
     }
   }
 
-  Future<void> upload({bool overwrite = false}) async {
+  Future<void> upload({bool approved = false}) async {
+    if (approved) version.approveFound();
     _become(CopyState.uploading);
     try {
-      await _browser.replaceContents(version, () => LocalStore.instance.read(file.path), overwrite: overwrite);
+      await _browser.replaceContents(version, () => LocalStore.instance.read(file.path));
       uploadedAt = DateTime.now();
       _become(CopyState.uploaded);
     } catch (e) {

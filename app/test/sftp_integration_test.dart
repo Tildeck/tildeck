@@ -272,6 +272,58 @@ void main() {
       expect(mine.readAsStringSync(), 'mine');
     });
 
+    for (final how in ['an upload', 'a download', 'a copy between servers']) {
+      test('$how that goes on asks again when someone changed the file it was to replace', () async {
+        await run('mkdir there && head -c 40000000 /dev/zero > big.bin && printf approved > real.bin');
+        await run('ln -s ../real.bin there/big.bin');
+        final browser = await browse(), other = await browse('/there');
+        final mine = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(how == 'an upload' ? 40000000 : 8, 0));
+        final fromServer = browser.entries.singleWhere((e) => e.name == 'big.bin');
+        final transfer = switch (how) {
+          'an upload' => upload(other, mine.path),
+          'a download' => download(browser, 'big.bin'),
+          _ => center.copy([fromServer], from: browser.store, to: other.store, folder: other.path!).single.finished,
+        };
+        (await question()).answer(ConflictAnswer.replace);
+        final going = center.transfers.first;
+        await until(() => going.done > 1 << 20);
+        center.pause(going);
+        await until(() => going.state == TransferState.paused);
+        how == 'a download' ? mine.writeAsStringSync('newer there') : await run('printf "newer there" > there/big.bin');
+        center.resume(going);
+        final asked = await question();
+        expect(asked.existing!.size, 'newer there'.length);
+        final now = how == 'a download' ? mine.readAsStringSync() : await run('cat there/big.bin');
+        expect(now, 'newer there');
+        asked.answer(ConflictAnswer.replace);
+        expect((await transfer).state, TransferState.done);
+        expect(how == 'a download' ? mine.lengthSync() : int.parse(await run('wc -c < there/big.bin')), 40000000);
+        expect(await run('readlink there/big.bin'), '../real.bin');
+      });
+    }
+
+    for (final (what, before, meanwhile, changed) in [
+      ('a newer file', 'printf approved > big.bin', 'printf private > new && chmod 600 new && mv new big.bin', true),
+      ('a file that was not there', 'true', 'printf private > big.bin && chmod 600 big.bin', true),
+      ('the same file, made private', 'printf approved > big.bin', 'chmod 600 big.bin', false),
+    ]) {
+      test('$what that is replaced after a pause keeps its permissions', () async {
+        await run(before);
+        final browser = await browse();
+        final transfer = upload(browser, (File('${local.path}/big.bin')..writeAsBytesSync(Uint8List(40000000))).path);
+        if (browser.entries.isNotEmpty) (await question()).answer(ConflictAnswer.replace);
+        await until(() => center.transfers.firstOrNull != null && center.transfers.single.done > 1 << 20);
+        final going = center.transfers.single;
+        center.pause(going);
+        await until(() => going.state == TransferState.paused);
+        await run(meanwhile);
+        center.resume(going);
+        if (changed) (await question()).answer(ConflictAnswer.replace);
+        expect((await transfer).state, TransferState.done);
+        expect(await run('stat -c "%s %a" big.bin && ls -A | wc -l'), '40000000 600\n1');
+      });
+    }
+
     test('folders merge, and one answer serves the rest', () async {
       await run(
         'mkdir -p site/css && printf old > site/index.html && printf old > site/css/app.css && printf x > site/extra',
@@ -493,6 +545,8 @@ void main() {
       final chosen = await localChoice(paths);
       final started = center.copy(chosen.entries, from: here, to: to.store, folder: to.path!);
       (await question()).answer(ConflictAnswer.replace, forRest: true);
+      expect([1000000, 6000000], contains((await question()).existing!.size), reason: 'the first of them is whole');
+      center.waitingForAnswer!.question!.answer(ConflictAnswer.replace);
       await Future.wait([for (final t in started) t.finished]);
       expect(started.map((t) => t.state), everyElement(TransferState.done));
       expect(await run('tr -s sl < closed/x.bin && wc -c < closed/x.bin'), anyOf('s1000000', 'l6000000'));
@@ -592,7 +646,8 @@ void main() {
         expect(await browser.saveText(file, 'mine\n'), isFalse);
         expect(browser.problem, FileProblem.changed);
         expect(await run('cat win.conf'), contains('theirs'));
-        expect(await browser.saveText(file, 'mine\n', overwrite: true), isTrue);
+        file.approveFound();
+        expect(await browser.saveText(file, 'mine\n'), isTrue);
         expect(await run('cat win.conf'), 'mine');
 
         expect(await browser.openText(entry('big.txt')), isNull);
@@ -758,26 +813,33 @@ void main() {
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
-    test(
-      'a file written in place and cut off says that it is only partly replaced, and can be tried again',
-      () async {
-        await run('mkdir closed && head -c 40000000 /dev/zero > closed/big.bin && chmod 555 closed');
-        final browser = await browse('/closed');
-        final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(40000000, 5));
-        final chosen = await localChoice([big.path]);
-        final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
-        (await question()).answer(ConflictAnswer.replace);
-        await until(() => going.done > 1 << 20);
-        await center.cancel(going);
-        expect((going.state, going.halfWritten), (TransferState.cancelled, '${browser.path}/big.bin'));
-        expect(going.canRetry, isTrue);
-        center.resume(going);
-        expect((await going.finished).state, TransferState.done);
-        expect(going.halfWritten, isNull);
-        expect(await run(r"tr -d '\005' < closed/big.bin | wc -c"), '0');
-      },
-      timeout: const Timeout(Duration(minutes: 2)),
-    );
+    for (final throughLink in [false, true]) {
+      final what = throughLink ? 'a link to a file' : 'a file';
+      test(
+        '$what written in place and cut off says that it is only partly replaced, and can be tried again',
+        () async {
+          await run('mkdir closed && head -c 40000000 /dev/zero > closed/big.bin && ln -s closed/big.bin big.bin');
+          await run('touch -d 2020-01-01 closed/big.bin && chmod 555 closed');
+          final browser = await browse(throughLink ? '' : '/closed');
+          final written = await run('realpath closed/big.bin');
+          final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(40000000, 5));
+          final chosen = await localChoice([big.path]);
+          final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+          (await question()).answer(ConflictAnswer.replace);
+          await until(() => going.done > 1 << 20);
+          await center.cancel(going);
+          expect((going.state, going.halfWritten), (TransferState.cancelled, written));
+          expect(going.canRetry, isTrue);
+          if (throughLink) await run('chmod 755 closed');
+          center.resume(going);
+          (await question()).answer(ConflictAnswer.replace);
+          expect((await going.finished).state, TransferState.done);
+          expect(going.halfWritten, isNull);
+          expect(await run(r"tr -d '\005' < closed/big.bin | wc -c && readlink big.bin"), '0\nclosed/big.bin');
+        },
+        timeout: const Timeout(Duration(minutes: 2)),
+      );
+    }
 
     test('a file that changes while it is sent is sent again, whole', () async {
       final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(60 << 20, 1));
@@ -845,6 +907,34 @@ void main() {
       await run('chmod 755 closed');
     });
 
+    test('a save that was cut off in place asks before it replaces what is there', () async {
+      await run('mkdir closed && printf 123456 > closed/app.conf && chmod 555 closed');
+      final browser = await browse('/closed');
+      final file = (await browser.openText(browser.entries.single))!;
+      Stream<Uint8List> cutOff() async* {
+        yield utf8.encode('half of what is saved');
+        throw const FileProblemException(FileProblem.noSpace);
+      }
+
+      await expectLater(browser.replaceContents(file, cutOff), throwsA(isA<FileProblemException>()));
+      expect((file.halfWritten, await run('cat closed/app.conf')), (true, 'half of what is saved'));
+
+      await run('printf "by someone else" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse);
+      expect(browser.problem, FileProblem.changed);
+      expect(await run('cat closed/app.conf'), 'by someone else');
+
+      file.approveFound();
+      await run('printf "by someone else again" > closed/app.conf');
+      expect(await browser.saveText(file, 'mine'), isFalse, reason: 'only the version the user saw is approved');
+      expect(await run('cat closed/app.conf'), 'by someone else again');
+
+      file.approveFound();
+      expect(await browser.saveText(file, 'mine'), isTrue);
+      expect((file.halfWritten, await run('cat closed/app.conf')), (false, 'mine'));
+      await run('chmod 755 closed');
+    });
+
     test('an open file is still saved after the connection dropped', () async {
       await run('printf one > app.conf');
       final signedIn = <SSHClient>[];
@@ -881,7 +971,7 @@ void main() {
       await copy.check();
       expect(copy.state, CopyState.changedOnServer);
       expect(await run('cat notes.txt'), 'changed elsewhere');
-      await copy.upload(overwrite: true);
+      await copy.upload(approved: true);
       expect(await run('cat notes.txt'), 'three');
 
       await copy.file.writeAsString('four at last');

@@ -53,6 +53,50 @@ class TerminalPainter {
     _paragraphCache.clear();
   }
 
+  ProgramColors get programColors => _programColors;
+  ProgramColors _programColors = const {};
+  set programColors(ProgramColors value) {
+    if (identical(value, _programColors)) return;
+    _programColors = value;
+    _paragraphCache.clear();
+  }
+
+  List<int> get underlineColors => _underlineColors;
+  List<int> _underlineColors = const [0];
+  set underlineColors(List<int> value) {
+    if (identical(value, _underlineColors)) return;
+    _underlineColors = value;
+    _paragraphCache.clear();
+  }
+
+  bool get reversed => _reversed;
+  bool _reversed = false;
+  set reversed(bool value) {
+    if (value == _reversed) return;
+    _reversed = value;
+    _paragraphCache.clear();
+  }
+
+  Color _themeColor(int color) {
+    if (_programColors[color] case final changed?) {
+      return Color(changed | 0xFF000000);
+    }
+    return switch (color) {
+      programForeground => _theme.foreground,
+      programBackground => _theme.background,
+      programCursor => _theme.cursor,
+      _ => _colorPalette[color],
+    };
+  }
+
+  void paintScreenBackground(Canvas canvas, Rect screen) {
+    if (!_reversed && !_programColors.containsKey(programBackground)) return;
+    canvas.drawRect(
+      screen,
+      Paint()..color = resolveBackgroundColor(CellColor.normal),
+    );
+  }
+
   Size _measureCharSize() {
     const test = 'mmmmmmmmmm';
 
@@ -93,7 +137,7 @@ class TerminalPainter {
     bool hasFocus = true,
   }) {
     final paint = Paint()
-      ..color = _theme.cursor
+      ..color = _themeColor(programCursor)
       ..strokeWidth = hasFocus ? 2 : 1;
 
     if (!hasFocus) {
@@ -193,6 +237,10 @@ class TerminalPainter {
         bold: cellFlags & CellFlags.bold != 0,
         italic: cellFlags & CellFlags.italic != 0,
         underline: cellFlags & CellFlags.underline != 0,
+        underlineStyle: _underlineStyles[
+            (cellFlags & CellAttr.underlineStyleMask) >>
+                CellAttr.underlineStyleShift],
+        underlineColor: _underlineColorOf(cellFlags),
         strikethrough: cellFlags & CellFlags.strikethrough != 0,
       );
 
@@ -216,6 +264,24 @@ class TerminalPainter {
     }
 
     canvas.drawParagraph(paragraph, offset);
+  }
+
+  static const _underlineStyles = [
+    TextDecorationStyle.solid,
+    TextDecorationStyle.double,
+    TextDecorationStyle.wavy,
+    TextDecorationStyle.dotted,
+    TextDecorationStyle.dashed,
+    TextDecorationStyle.solid,
+    TextDecorationStyle.solid,
+    TextDecorationStyle.solid,
+  ];
+
+  Color? _underlineColorOf(int cellFlags) {
+    final position = (cellFlags & CellAttr.underlineColorMask) >>
+        CellAttr.underlineColorShift;
+    if (position == 0 || position >= _underlineColors.length) return null;
+    return resolveForegroundColor(_underlineColors[position]);
   }
 
   /// Paints the background of a cell represented by [cellData] to [canvas] at
@@ -249,10 +315,10 @@ class TerminalPainter {
 
     switch (colorType) {
       case CellColor.normal:
-        return _theme.foreground;
+        return _themeColor(_reversed ? programBackground : programForeground);
       case CellColor.named:
       case CellColor.palette:
-        return _colorPalette[colorValue];
+        return _themeColor(colorValue);
       case CellColor.rgb:
       default:
         return Color(colorValue | 0xFF000000);
@@ -268,10 +334,10 @@ class TerminalPainter {
 
     switch (colorType) {
       case CellColor.normal:
-        return _theme.background;
+        return _themeColor(_reversed ? programForeground : programBackground);
       case CellColor.named:
       case CellColor.palette:
-        return _colorPalette[colorValue];
+        return _themeColor(colorValue);
       case CellColor.rgb:
       default:
         return Color(colorValue | 0xFF000000);

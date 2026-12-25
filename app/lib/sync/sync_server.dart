@@ -78,6 +78,7 @@ class AccountDetails {
   bool get emailChangeAvailable => _view.emailChangeAvailable;
   int get deletionDays => _view.deletionDays;
   List<api.DeviceView> get devices => _view.devices;
+  bool get hasWaitingDevice => devices.any((device) => device.status == api.DeviceViewStatusEnum.pending);
 
   bool get twoFactorOn => _view.totpEnabled;
   bool get twoFactorRequired => _view.totpRequired;

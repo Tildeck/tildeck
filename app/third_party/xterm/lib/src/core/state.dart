@@ -41,4 +41,10 @@ abstract class TerminalState {
   bool get altBufferMouseScrollMode;
 
   bool get bracketedPasteMode;
+
+  /* Keyboard */
+
+  int get keyboardFlags;
+
+  int get modifyOtherKeys;
 }

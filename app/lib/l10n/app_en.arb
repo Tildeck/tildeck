@@ -343,6 +343,14 @@
       }
     }
   },
+  "switchFromGroup": "As in the group {group}.",
+  "@switchFromGroup": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
   "choiceDeleted": "It was deleted. Choose another one.",
   "deletedEntry": "Deleted",
   "envFromGroup": "One per line, as NAME=value. From the group: {names}",
@@ -482,6 +490,7 @@
   "noKeysYet": "No keys yet.",
   "noKeysYetDrop": "No keys yet. Add one, or drop a key file here.",
   "searchKeys": "Search keys",
+  "searchIdentities": "Search identities",
   "dropToImportKey": "Drop to import the key",
   "keyDetailsTitle": "Key details",
   "keyTypeLabel": "Type",
@@ -921,6 +930,15 @@
   "errorRecoveryFailed": "The email or the recovery key is not right.",
   "filesTitle": "Files",
   "openFiles": "Open files",
+  "openFilesOf": "Open the files of a server",
+  "filesOfHost": "Files of {name}",
+  "@filesOfHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "openTerminal": "Open terminal",
   "refresh": "Refresh",
   "newFolder": "New folder",
@@ -1164,14 +1182,19 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
-  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects. Write {kept} to send the braces and the name as they are.",
   "@snippetVariablesHelp": {
     "placeholders": {
       "example": {
         "type": "String"
+      },
+      "kept": {
+        "type": "String"
       }
     }
   },
+  "snippetHostsTitle": "Hosts for this snippet",
+  "snippetHostsHelp": "Already chosen when you run it on several hosts.",
   "snippetAddVariable": "Add a variable",
   "searchSnippets": "Search snippets",
   "snippetFolderHint": "Nginx",
@@ -1236,6 +1259,7 @@
   "runOnHostsButton": "{count, plural, =1{Run on 1 host} other{Run on {count} hosts}}",
   "startupSnippetLabel": "Startup snippet",
   "startupSnippetHelp": "Runs in the shell as soon as the session opens.",
+  "startupSnippetTelnetHelp": "Runs once at the first shell prompt after you sign in.",
   "noStartupSnippet": "None",
   "@runOnHostsTitle": {
     "placeholders": {
@@ -1364,6 +1388,10 @@
   "groupSettingsIntro": "Hosts in this group use these settings wherever they leave a field empty. A host's own value always wins.",
   "groupPasswordHelp": "For hosts that have no password or key of their own.",
   "groupPortHelp": "For SSH hosts that name no port of their own.",
+  "groupMoshHelp": "Hosts of this group that connect through a jump host or a proxy keep using SSH.",
+  "groupAgentForwardingHelp": "Lets every server of this group sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on such a server can use them meanwhile: turn it on only for servers you trust.",
+  "groupTelnetHelp": "For hosts of this group that connect with Telnet. The sign-in above is never sent over Telnet, because it is not encrypted.",
+  "groupTelnetPasswordHelp": "For Telnet hosts that have no password of their own.",
   "noneOption": "None",
   "clearGroupSettings": "Remove the group settings",
   "tagsLabel": "Tags",
@@ -1406,6 +1434,7 @@
     }
   },
   "terminalSettingsTitle": "Terminal appearance",
+  "terminalForReaders": "Terminal",
   "appearanceShort": "Look",
   "fontSizeLabel": "Font size",
   "fontSizeHelp": "The size sessions open with. In a terminal, Ctrl and + or -, Ctrl and the wheel, or a pinch changes only that session, and Ctrl and 0 brings this size back.",
@@ -1520,6 +1549,7 @@
   "savedPasswords": "Saved passwords",
   "passwordOfHost": "This host's password",
   "noSavedPasswords": "No password is saved for this host. Save one in the host or in an identity.",
+  "passwordAfterSeveralLines": "The line below the terminal holds several commands. Send or clear them, and then type the password.",
   "typePasswordTitle": "Type the password here?",
   "typePasswordBody": "Tildeck does not see a password prompt here. The password may show on the screen and stay in the server's command history.",
   "typePassword": "Type it",
@@ -1532,7 +1562,13 @@
     }
   },
   "autocompleteLabel": "Suggestions while typing",
-  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, files and folders, and the options of common commands.",
+  "autocompleteHelp": "Commands you ran, commands from the server's own history, your snippets, the server's files, git branches, services, and containers, and the options of common commands.",
+  "inputLineLabel": "Line for typing commands",
+  "inputLineHelp": "A line under the terminal holds what you type until you press Enter, so a slow connection does not delay you. It steps aside for programs and passwords, which you type in the terminal itself.",
+  "inputLineHint": "Type a command",
+  "inputLineSend": "Send",
+  "inputLineBusy": "What you type goes straight to the terminal",
+  "inputLinePassword": "The server asks for a password. Type it in the terminal.",
   "serverHistoryLabel": "Read the server's command history",
   "serverHistoryHelp": "For suggestions and the list of commands. It is read for each session and never stored. Turn it off for devices that drop the connection over it.",
   "sessionSuggestions": "Suggestions in this session",
@@ -1603,7 +1639,7 @@
   "forwardNeedsSsh": "Port forwarding needs an SSH host",
   "forwardOpenInBrowser": "Open in the browser",
   "forwardAutoStart": "Start with the app",
-  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts. On this device only.",
   "forwardDeleted": "Deleted the rule {name}",
   "@forwardDeleted": {
     "placeholders": {
@@ -1718,6 +1754,18 @@
   "installKeyButton": "Install",
   "keyInstallFailed": "The server did not accept the key. Check that the account can write to ~/.ssh.",
   "exportKey": "Export the private key",
+  "replaceKey": "Replace key",
+  "replaceKeyHelp": "The new key takes the place of this one everywhere it is used, so the servers must already know it. The old key and its certificate are deleted, and this cannot be undone.",
+  "replaceKeyButton": "Replace",
+  "keyChangedElsewhere": "This key was replaced or deleted on another device, so nothing was changed. Close this window and look at your keys again.",
+  "keyReplaced": "⁨{name}⁩ was replaced.",
+  "@keyReplaced": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "exportKeyHelp": "A passphrase protects the file. Without one, anyone who gets the file can use the key.",
   "exportPassphrase": "Passphrase (recommended)",
   "keyExported": "Saved to {path}.",
@@ -1741,6 +1789,14 @@
   "certificateHelp": "An OpenSSH certificate for this key, the contents of its -cert.pub file, signed by an authority your servers trust. It is offered before the key itself.",
   "certificateLabel": "Certificate",
   "certificateUnreadable": "This is not an OpenSSH user certificate.",
+  "certificateFileUnreadable": "{name} could not be read as a certificate: it is not a text file.",
+  "@certificateFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "certificateOtherKey": "This certificate is for a different key.",
   "certificateValid": "Certificate for {principals}, valid until {date}",
   "certificateForever": "Certificate for {principals}, no end date",
@@ -1813,7 +1869,15 @@
   "homeFolder": "Home folder",
   "open": "Open",
   "openDefaultProgram": "Open in its program",
-  "openWithProgram": "Open with another program",
+  "openWithTitle": "Open {name} with",
+  "@openWithTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "openWithProgram": "Open with",
   "cannotShowTitle": "Not shown here",
   "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
   "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
@@ -1885,6 +1949,7 @@
   "fileErrorChangedMeanwhile": "The file kept changing while it was copied. Try again when nothing writes to it.",
   "fileErrorChanged": "The file changed on the server since it was opened.",
   "fileSavedOnServer": "Saved on the server.",
+  "changedAfterCutOff": "The last save was cut off. The server has only part of it, or someone else's newer change. Saving again replaces that.",
   "fileHalfWritten": "The file on the server is only partly written. Save again to repair it.",
   "mixedLineEnds": "Mixed line ends",
   "goneFromServerTitle": "No longer on the server",
@@ -1982,18 +2047,34 @@
   "searchServers": "Search servers",
   "navVault": "VAULT",
   "navSettings": "SETTINGS",
+  "showSidebar": "Show the sidebar",
+  "hideSidebar": "Hide the sidebar",
+  "shortcutSidebar": "Show or hide the sidebar",
   "navMasterPassword": "Master password",
   "close": "Close",
   "keyboardShortcuts": "Keyboard shortcuts",
   "shortcutsHelp": "Choose a line to change its keys. On this device only.",
   "shortcutsHelpPhone": "These keys work with a keyboard connected to this device. Tap a line to change its keys. On this device only.",
-  "shortcutsRestoreAll": "Back to all the default keys",
+  "shortcutsNoKeys": "No keys",
+  "shortcutsTermiusNote": "The keys of Termius. Ctrl+K, Ctrl+J, Ctrl+S and others stop reaching the shell and vim.",
+  "shortcutsNoKeysNote": "Every key goes to the terminal. Copy and paste are in the menu of the terminal.",
+  "shortcutsOwnNote": "Your own keys. Choosing a set replaces them.",
   "shortcutsTabs": "Tabs",
   "shortcutsSplit": "Workspaces",
   "shortcutsFixed": "Always the same",
   "shortcutRestore": "Back to the default keys",
   "shortcutNone": "No keys",
   "shortcutPress": "Press the new keys.",
+  "shortcutPressAnother": "Press the keys to add.",
+  "shortcutAddKey": "Add another key",
+  "shortcutRemoveKey": "Remove {keys}",
+  "@shortcutRemoveKey": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
   "shortcutPressDigit": "Press the new keys with any digit from 1 to 9.",
   "shortcutRefused": "Press another key together with Ctrl or the left Alt, or one of F1 to F12.",
   "shortcutConflict": "Already used for: {commands}. If you take these keys, it loses them.",
@@ -2013,8 +2094,10 @@
   "shortcutDuplicateTab": "Duplicate the tab",
   "shortcutNextTab": "Next tab",
   "shortcutPreviousTab": "Previous tab",
+  "shortcutMoveTabBack": "Move the tab back",
+  "shortcutMoveTabForward": "Move the tab forward",
   "shortcutGoToTab": "Go to tab 1 to 8, or the last",
-  "shortcutFiles": "Files of this server",
+  "shortcutFiles": "Files of this server, or of another",
   "shortcutSplitBeside": "Split: a new terminal beside this one",
   "shortcutSplitBelow": "Split: a new terminal below this one",
   "shortcutPaneLeft": "Go to the terminal on the left",
@@ -2022,6 +2105,8 @@
   "shortcutPaneAbove": "Go to the terminal above",
   "shortcutPaneBelow": "Go to the terminal below",
   "shortcutPaneLarge": "One large terminal, or back to the split",
+  "shortcutPaneGrow": "Larger terminal in the split",
+  "shortcutPaneShrink": "Smaller terminal in the split",
   "shortcutSaveWorkspace": "Save the workspace",
   "shortcutCopy": "Copy in the terminal",
   "shortcutPaste": "Paste in the terminal",
@@ -2038,6 +2123,9 @@
   "shortcutMarkSuggestion": "Choose another suggestion",
   "ctrlClick": "Ctrl+click",
   "closeOtherTabs": "Close the other tabs",
+  "earlierTabs": "Earlier tabs",
+  "laterTabs": "Later tabs",
+  "allTabs": "All tabs",
   "columnName": "Name",
   "columnSize": "Size",
   "columnModified": "Modified",
@@ -2072,11 +2160,14 @@
   "downloadFolderAsk": "Asked for at the first download",
   "choose": "Choose",
   "useDefault": "Use the default",
+  "textEditorLabel": "Editor for text files",
+  "textEditorHelp": "Text files on servers open in it. A type with a program of its own, below, keeps that one.",
+  "textEditorOwn": "Tildeck's own editor",
   "programsLabel": "Programs for server files",
-  "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "programsHelp": "Files of these types and names open in the program you chose.",
   "terminalEditorLabel": "Editor in the terminal",
   "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
-  "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
+  "programsNone": "None yet. Choose Open with in the menu of a file, and the program is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
   "settingsTheme": "Theme",
@@ -2098,6 +2189,14 @@
       }
     }
   },
+  "hoursCount": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@hoursCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backgroundLockLabel": "Lock when the app goes to the background",
   "backgroundLockImmediately": "Immediately",
   "backgroundLockOneMinute": "After 1 minute",
@@ -2107,6 +2206,7 @@
   "blockScreenshotsHelp": "Keeps Tildeck out of screenshots, screen recordings, and the recent apps view. On this device only.",
   "unsavedChanges": "Unsaved changes",
   "settingsSaved": "Settings saved",
+  "settingsNotSaved": "The settings could not be saved. Check that there is free space and try again.",
   "changesSaved": "Saved",
   "done": "Done",
   "totpTitle": "Two-factor sign-in",
@@ -2149,6 +2249,25 @@
   "identityNameHint": "For example: deploy at work",
   "identityLabel": "Identity",
   "identityHelp": "A saved username with its password or key, instead of the fields above.",
+  "saveAsIdentity": "Save as identity",
+  "sameSignInTitle": "{count, plural, =1{Another host signs in the same way} other{{count} other hosts sign in the same way}}",
+  "@sameSignInTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sameSignInBody": "Use the identity ⁨{identity}⁩ for them too? Changing it later changes all of them.",
+  "@sameSignInBody": {
+    "placeholders": {
+      "identity": {
+        "type": "String"
+      }
+    }
+  },
+  "sameSignInKeep": "Leave them",
+  "sameSignInUse": "Use for them too",
   "groupIdentityHelp": "The group's hosts sign in as this identity, unless they choose their own.",
   "noIdentity": "None",
   "useIdentity": "Use this identity, {username}",
@@ -2187,7 +2306,7 @@
     }
   },
   "importExportTitle": "Import and export",
-  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, or SecureCRT (.xml).",
+  "importIntro": "A file can be an SSH configuration, known_hosts, a private key, a CSV, an Ansible inventory, or sessions from PuTTY or KiTTY (.reg), WinSCP (.ini), MobaXterm, SuperPuTTY, MTPuTTY, or SecureCRT (.xml).",
   "dropToImport": "Drop files to import them",
   "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
@@ -2199,7 +2318,10 @@
   "fileNotSaved": "The file could not be saved. Check that there is free space and try again.",
   "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
-  "importPasswordProtected": "This MobaXterm backup is protected by a password. Export it again from MobaXterm without a password, then choose it here.",
+  "importPasswordProtected": "This MobaXterm backup is protected by a password. Choose it by itself, and its password is asked for.",
+  "importBackupPassword": "This MobaXterm backup is protected by a password. Type the one that was set when it was exported.",
+  "importOpenBackup": "Open the backup",
+  "importBackupPasswordWrong": "The backup did not open with this password. Check it, or export the backup again from MobaXterm without a password.",
   "importPasswords": "Import the passwords too",
   "importPasswordsHelp": "The source has passwords in plain text. In the vault they are encrypted. Delete the file afterwards.",
   "importServerKeys": "{count, plural, =1{Trust 1 server from known_hosts} other{Trust {count} servers from known_hosts}}",
@@ -2281,9 +2403,11 @@
   "importKeyFileMissing": "The key file was not found. Add the key on the Keys page and choose it in the host.",
   "importKeyUnreadable": "The key needs its passphrase, or is of a kind that is not supported. Add it on the Keys page.",
   "importSessionKind": "Not an SSH or Telnet host, or it has no address.",
-  "importProxyKind": "It connects through a proxy or a command of a kind that is not supported. Set how to reach it before connecting.",
-  "importPasswordLeftOut": "The saved password is not imported, because this program stores it almost in the open. It is asked for when you connect.",
+  "importInPuttySession": "Its address is only in a PuTTY session. Import the PuTTY sessions too.",
+  "importProxyKind": "It connects through a proxy, a command, or another session that could not be used. Set how to reach it before connecting.",
+  "importPasswordLeftOut": "The saved password is not imported. It is asked for when you connect, and can be saved then.",
   "importTunnel": "This port forwarding could not be read.",
+  "importButtons": "The buttons of this bar are not imported. Save the commands you use as snippets.",
   "importIncludeMissing": "The included file was not found.",
   "importHiddenNames": "Names that are hashed or are patterns, and match none of your hosts.",
   "importOtherKeyTrusted": "The vault already trusts a different key for this server, and kept it.",
@@ -2347,7 +2471,8 @@
   "cloudClientId": "Application (client) ID",
   "cloudClientSecret": "Client secret",
   "cloudClientSecretHelp": "The secret's Value, not its Secret ID.",
-  "cloudSubscriptionId": "Subscription ID",
+  "cloudSubscriptionId": "Subscription ID (optional)",
+  "cloudSubscriptionIdHelp": "Leave empty for every subscription that the app can read.",
   "cloudSecretSaved": "Saved. Leave empty to keep it.",
   "cloudFieldMissing": "This is needed to read the machines.",
   "cloudIdInvalid": "This is not a full ID. Copy it from the Azure portal.",
@@ -2392,7 +2517,7 @@
   "cloudOnlyTagged": "Only machines with the tag",
   "cloudOnlyTaggedHelp": "Leave empty for all of them. With several, separated by commas, a machine needs every one.",
   "cloudWithStopped": "Include stopped machines",
-  "cloudRefreshOnStart": "Refresh when Tildeck opens",
+  "cloudRefreshOnStart": "Refresh when Tildeck opens, and every half hour",
   "cloudRefreshRules": "A refresh changes only what came from the cloud. What you edit in a host stays, and nothing is deleted without asking.",
   "cloudGroupSettingsNote": "The key, port, and jump host come from the group's settings.",
   "cloudLinkAction": "Link and read the machines",
@@ -2536,6 +2661,10 @@
   "discoverUserHelp": "Leave empty to take it from the group, or to be asked.",
   "discoverNewHosts": "For the hosts you add",
   "terminalFontLabel": "Font",
+  "anotherFont": "Another installed font...",
+  "anotherFontTitle": "Another font",
+  "anotherFontName": "Font name",
+  "anotherFontHelp": "As Windows names it. Choose a font whose letters all have the same width. A device without it uses JetBrains Mono.",
   "lineHeightLabel": "Line height",
   "cursorStyleLabel": "Cursor",
   "cursorBlock": "Block",
@@ -2572,11 +2701,21 @@
   "gestureTabHelp": "Off, a double tap selects a word.",
   "gesturePagesLabel": "Two fingers for PgUp and PgDn",
   "gesturePagesHelp": "Off, two fingers scroll.",
-  "volumeKeysLabel": "Volume buttons",
-  "volumeKeysHelp": "In a terminal, each can type a key.",
+  "gestureThreeFingersLabel": "Three-finger tap to paste",
+  "gestureThreeFingersHelp": "Tap with three fingers at once.",
+  "arrowSpeedLabel": "Arrow key speed",
+  "arrowSpeedHelp": "While you hold and drag, in the terminal or from an arrow on the key bar.",
+  "arrowSpeedSlow": "Slow",
+  "arrowSpeedNormal": "Normal",
+  "arrowSpeedFast": "Fast",
+  "volumeKeysLabel": "Volume buttons and shaking",
+  "volumeKeysHelp": "In a terminal, each can type a key or text, or run an action.",
   "volumeUpLabel": "Volume up",
   "volumeDownLabel": "Volume down",
   "volumeKeyOff": "Changes the volume",
+  "shakeLabel": "Shake the phone",
+  "shakeOff": "Does nothing",
+  "chooseKeyHelp": "Choose an action, type a text, or tap a key below.",
   "keyBarTitle": "Key bar",
   "keyBarHelp": "The keys above the keyboard: what shows, in which order, and groups of your own.",
   "keyBarOrderHelp": "Drag a group by its handle to move it. Synced to all your devices.",
@@ -2763,6 +2902,23 @@
       }
     }
   },
+  "filesCopied": "{count, plural, one{1 item copied. Paste it in another folder or on another server.} other{{count} items copied. Paste them in another folder or on another server.}}",
+  "@filesCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pasteFiles": "{count, plural, one{Paste 1 item here} other{Paste {count} items here}}",
+  "@pasteFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "copiedFilesClosed": "The files you copied are no longer open. Open their folder and copy them again.",
   "copyToServer": "Copy to another server",
   "copyToServerTitle": "Copy to which server?",
   "copyToServerNone": "No other saved SSH host to copy to.",
@@ -2790,6 +2946,8 @@
   },
   "openSeveralBody": "Each host opens in a tab of its own.",
   "openSideBySide": "Open side by side",
+  "addHostBeside": "Open another host beside",
+  "newWorkspace": "New workspace",
   "problemServerBehind": "The server has older data than this device had saved to it. It may have been restored from a backup. Your changes here are kept and wait.",
   "uploadAgain": "Upload this device's copy",
   "uploadAgainTitle": "Upload this device's copy?",
@@ -2846,6 +3004,11 @@
   "charsetHebrew": "Hebrew",
   "charsetWestern": "Western European",
   "charsetCyrillic": "Cyrillic",
+  "charsetCentralEuropean": "Central European",
+  "charsetGreek": "Greek",
+  "charsetTurkish": "Turkish",
+  "charsetBaltic": "Baltic",
+  "charsetArabic": "Arabic",
   "backspaceIsCtrlH": "Backspace sends Ctrl+H",
   "backspaceIsCtrlHHelp": "For old devices where Backspace prints ^? instead of deleting.",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
@@ -2876,7 +3039,7 @@
       }
     }
   },
-  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts.",
+  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts. Bookmarked logs are kept.",
   "openSessionLogs": "Open the session logs",
   "openLogsFolder": "Open the logs folder",
   "logsTitle": "Session logs",
@@ -2936,6 +3099,24 @@
   },
   "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
   "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logBookmark": "Bookmark",
+  "logBookmarkRemove": "Remove the bookmark",
+  "logBookmarked": "Bookmarked",
+  "logsBookmarkedOnly": "Bookmarked",
+  "logCommentAdd": "Add a comment",
+  "logCommentEdit": "Edit the comment",
+  "logCommentTitle": "Comment on the log",
+  "logCommentLabel": "Comment",
+  "logCommentHelp": "Saved on this device beside the log, as text.",
+  "logNoteNotSaved": "Not saved. The log may have been deleted, or the disk is full.",
+  "logOf": "Log: {name}",
+  "@logOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
   "@logCut": {
     "placeholders": {
@@ -3059,7 +3240,8 @@
     }
   },
   "shareWhichTerminal": "Send to which terminal?",
-  "shareNoTerminal": "No open terminal can take this. Connect to a host, then share it again.",
+  "shareConnectTo": "Connect to a host",
+  "shareNoTerminal": "No saved host can take this. Add an SSH host, then share it again.",
   "ppkPassphraseNeeded": "This PuTTY key is protected: enter its passphrase.",
   "ppkWrongPassphrase": "The passphrase does not open this PuTTY key.",
   "ppkUnsupported": "Tildeck cannot use this kind of PuTTY key. Use RSA, Ed25519, or ECDSA.",

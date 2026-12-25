@@ -10,6 +10,7 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'form_section.dart';
 import 'group_dialogs.dart';
+import 'item_card.dart' show roomForNavigationButtons;
 import 'page_or_dialog.dart';
 import 'quick_connect.dart' show quickHost;
 
@@ -130,7 +131,7 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
       return Scaffold(
         appBar: pageOrDialogBar(context, t.discoverTitle, asDialog: widget.asDialog),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + roomForNavigationButtons(context)),
           children: [
             Text(t.discoverIntro, style: TextStyle(color: context.colors.muted, height: 1.5)),
             const SizedBox(height: 16),

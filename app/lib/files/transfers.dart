@@ -4,8 +4,10 @@ import 'dart:math' show max, min;
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart';
 
+import '../one_at_a_time.dart';
 import '../ssh/reconnection.dart';
 import '../ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
+import 'copied_files.dart';
 import 'entry.dart';
 import 'file_store.dart';
 
@@ -47,7 +49,7 @@ class _Batch {
   final int size;
   ConflictAnswer? _files;
   ConflictAnswer? _folders;
-  Future<void> _asking = Future.value();
+  final questions = OneAtATime();
 
   ConflictAnswer? known(Conflict conflict) {
     final answer = conflict.isFolder ? _folders : _files;
@@ -55,12 +57,6 @@ class _Batch {
   }
 
   void remember(Conflict conflict, ConflictAnswer answer) => conflict.isFolder ? _folders = answer : _files = answer;
-
-  Future<T> oneAtATime<T>(Future<T> Function() ask) {
-    final result = _asking.then((_) => ask());
-    _asking = result.then((_) {}, onError: (_) {});
-    return result;
-  }
 }
 
 class _Stopped implements Exception {
@@ -75,7 +71,6 @@ class _Job {
   final bool mayExist;
 
   bool settled = false;
-  bool replace = false;
   RemoteEntry? existing;
   Draft? draft;
   int offset = 0;
@@ -205,6 +200,67 @@ class Transfer {
   }
 }
 
+class _Found {
+  final folders = <(String, RemoteEntry)>[];
+  final files = <(String, RemoteEntry)>[];
+  int leftOut = 0;
+
+  void addAll(_Found other) {
+    folders.addAll(other.folders);
+    files.addAll(other.files);
+    leftOut += other.leftOut;
+  }
+}
+
+class _FolderWalk {
+  _FolderWalk(this._transfer);
+
+  final Transfer _transfer;
+  final _followed = <String>{};
+
+  FileStore get _from => _transfer.from;
+
+  Future<_Found> below(String folder, String relative) async {
+    if (_transfer._stop.asked) throw const _Stopped();
+    final found = _Found();
+    for (final entry in await _from.list(folder)) {
+      final path = relative.isEmpty ? entry.name : '$relative/${entry.name}';
+      final isBroken = entry.isLink && !entry.isDirectory && entry.size == null;
+      if (entry.isSpecial || isBroken) {
+        found.leftOut++;
+      } else if (!entry.isDirectory) {
+        found.files.add((path, entry));
+      } else if (!entry.isLink) {
+        found
+          ..folders.add((path, entry))
+          ..addAll(await below(entry.path, path));
+      } else if (await _behind(entry, path, folder) case final inside?) {
+        found
+          ..folders.add((path, entry))
+          ..addAll(inside);
+      } else {
+        found.leftOut++;
+      }
+    }
+    return found;
+  }
+
+  Future<_Found?> _behind(RemoteEntry link, String relative, String folder) async {
+    String whole(String path) => _from.nameKey(_from.join(path, ''));
+    try {
+      if (_followed.isEmpty) _followed.add(whole(await _from.realPath(_transfer.entry.path)));
+      final here = whole(await _from.realPath(folder));
+      final target = whole(await _from.realPath(link.path));
+      final unresolved = target == whole(link.path);
+      if (unresolved || here.startsWith(target) || !_followed.add(target)) return null;
+      return await below(link.path, relative);
+    } on FileProblemException catch (e) {
+      if (e.problem == FileProblem.disconnected) rethrow;
+      return null;
+    }
+  }
+}
+
 class TransferCenter extends ChangeNotifier {
   TransferCenter();
 
@@ -215,6 +271,7 @@ class TransferCenter extends ChangeNotifier {
   static const _filesAtOnce = 8;
 
   final transfers = <Transfer>[];
+  final copied = ValueNotifier<CopiedFiles?>(null);
   int _running = 0;
   int _lastTold = 0;
 
@@ -508,10 +565,9 @@ class TransferCenter extends ChangeNotifier {
       return t._jobs = [_Job(t.entry, target, mayExist: true)];
     }
 
-    final folders = <(String, RemoteEntry)>[];
-    final files = <(String, RemoteEntry)>[];
-    t.leftOut = 0;
-    await _walk(t, t.entry.path, '', folders, files);
+    final found = await _FolderWalk(t).below(t.entry.path, '');
+    final folders = found.folders, files = found.files;
+    t.leftOut = found.leftOut;
     _checkStopped(t);
 
     var exists = t._made != null;
@@ -589,27 +645,6 @@ class TransferCenter extends ChangeNotifier {
     ];
   }
 
-  Future<void> _walk(
-    Transfer t,
-    String folder,
-    String relative,
-    List<(String, RemoteEntry)> folders,
-    List<(String, RemoteEntry)> files,
-  ) async {
-    _checkStopped(t);
-    for (final entry in await t.from.list(folder)) {
-      final below = relative.isEmpty ? entry.name : '$relative/${entry.name}';
-      if (entry.isLink || entry.isSpecial) {
-        t.leftOut++;
-      } else if (entry.isDirectory) {
-        folders.add((below, entry));
-        await _walk(t, entry.path, below, folders, files);
-      } else {
-        files.add((below, entry));
-      }
-    }
-  }
-
   static int? _permissionsFor(Transfer t, RemoteEntry source) => t.from.isLocal || t.to.isLocal
       ? null
       : switch (source.permissions) {
@@ -636,7 +671,7 @@ class TransferCenter extends ChangeNotifier {
     final stop = t._stop;
     return _unlessStopped(
       stop,
-      t._batch.oneAtATime(() async {
+      t._batch.questions.run(() async {
         final known = t._batch.known(conflict);
         if (known != null && !(changedMeanwhile && known == ConflictAnswer.replace)) return known;
         if (stop.asked) throw const _Stopped();
@@ -692,15 +727,15 @@ class TransferCenter extends ChangeNotifier {
       try {
         return await work();
       } on FileProblemException catch (e) {
-        if (e.problem != FileProblem.exists) rethrow;
+        if (e.problem != FileProblem.exists && e.problem != FileProblem.changed) rethrow;
       }
       if (!await _settle(t, job, changedMeanwhile: true)) return null;
       job.draft = job.draft?.goingTo(job.target, replaces: job.existing);
     }
   }
 
-  Future<T> _alone<T>(Transfer t, Draft draft, Future<T> Function() work) async {
-    final place = (t.to.isLocal ? null : t.to.connection, draft.target.toLowerCase());
+  Future<T> _alone<T>(Transfer t, String target, Future<T> Function() work) async {
+    final place = (t.to.isLocal ? null : t.to.connection, target.toLowerCase());
     for (var other = _taken[place]; other != null; other = _taken[place]) {
       await _unlessStopped(t._stop, other);
     }
@@ -716,9 +751,7 @@ class TransferCenter extends ChangeNotifier {
 
   Future<bool> _settle(Transfer t, _Job job, {bool changedMeanwhile = false}) async {
     final to = t.to;
-    job
-      ..replace = false
-      ..existing = null;
+    job.existing = null;
     final existing = await to.info(job.target);
     if (existing != null) {
       final name = to.safeName(job.source.name);
@@ -744,9 +777,7 @@ class TransferCenter extends ChangeNotifier {
         case ConflictAnswer.keepBoth:
           job.target = await _unused(to, to.parent(job.target), name);
         case ConflictAnswer.replace:
-          job
-            ..replace = true
-            ..existing = existing;
+          job.existing = existing;
       }
     }
     return true;
@@ -760,8 +791,9 @@ class TransferCenter extends ChangeNotifier {
     }
     _checkStopped(t);
 
-    var draft = job.draft;
-    if (draft != null && !draft.inPlace) {
+    Future<String> commit() => to.commit(job.draft!, job.offset);
+    String? result;
+    if (job.draft case final draft? when !draft.inPlace) {
       final now = await from.info(job.source.path);
       if (now == null) throw const FileProblemException(FileProblem.notFound);
       _checkStopped(t);
@@ -773,28 +805,31 @@ class TransferCenter extends ChangeNotifier {
         ..offset = max(sure, 0);
     } else {
       job.offset = 0;
-      draft = job.draft = await _unlessTaken(
+      final started = await _unlessTaken(
         t,
         job,
-        () => to.draft(job.target, replaces: job.existing, permissions: _permissionsFor(t, job.source)),
+        () => _alone(t, job.target, () async {
+          final draft = job.draft = await to.draft(
+            job.target,
+            replaces: job.existing,
+            permissions: _permissionsFor(t, job.source),
+          );
+          if (draft.inPlace) {
+            await _writeWhole(t, job, draft);
+            result = await commit();
+          }
+          return draft;
+        }),
       );
-      if (draft == null) return;
+      if (started == null) return;
     }
-
-    Future<String> commit() => to.commit(job.draft!, job.offset, replace: job.replace);
-    final String? result;
-    if (draft.inPlace) {
-      result = await _alone(t, draft, () async {
-        await _writeWhole(t, job, draft!);
-        return commit();
-      });
-    } else {
-      await _writeWhole(t, job, draft);
-      result = await _unlessTaken(t, job, () => _alone(t, job.draft!, commit));
+    if (result == null) {
+      await _writeWhole(t, job, job.draft!);
+      result = await _unlessTaken(t, job, () => _alone(t, job.draft!.target, commit));
     }
     if (result == null) return _discard(t, job);
     job.done = true;
-    if (job.halfWritten == job.draft!.target) job.halfWritten = null;
+    if (job.halfWritten == result) job.halfWritten = null;
     if (!t.entry.isDirectory) t.result = result;
     _progress(t);
   }

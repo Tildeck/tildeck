@@ -1,12 +1,15 @@
 package com.tildeck.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -35,6 +38,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private var background: MethodChannel? = null
     private var network: NetworkChannel? = null
+    private var shake: ShakeChannel? = null
     private var documents: DocumentsChannel? = null
     private var startedNow = false
 
@@ -69,6 +73,10 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     result.success(null)
                 }
+                "copySecret" -> {
+                    copySecret(call.arguments())
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -76,6 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
         BiometricChannel(this, messenger)
         documents = DocumentsChannel(this, messenger).also { if (startedNow) takeShared(it, intent) }
         network = NetworkChannel(this, messenger)
+        shake = ShakeChannel(this, messenger)
         background = MethodChannel(messenger, "tildeck/background").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -114,6 +123,12 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun copySecret(secret: String?) {
+        val clip = ClipData.newPlainText(null, secret)
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ConnectionService.ACTION_DISCONNECT) background?.invokeMethod("disconnectAll", null)
@@ -141,6 +156,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         ConnectionService.hide(this)
         network?.close()
+        shake?.close()
         super.onDestroy()
     }
 

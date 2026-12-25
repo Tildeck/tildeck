@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/vault/groups.dart';
@@ -80,6 +82,33 @@ void main() {
     await vault.put(db.changedBy({'notes': 'back already'}));
     await takeBack();
     expect(vault.entry<HostEntry>('db')!.notes, 'back already');
+  });
+
+  test('what is changed or deleted while a change is written is kept', () async {
+    final vault = await newVault(tree());
+    HostEntry? host(String id) => vault.entry<HostEntry>(id);
+    final moving = changeForNow(
+      vault,
+      entries: [
+        for (final id in ['web', 'db']) host(id)!.copyWith(group: 'Live'),
+      ],
+      deleting: [host('home')!],
+    );
+    expect(host('web')!.group, isNot('Live'), reason: 'nothing shows before it is saved');
+    vault
+      ..put(host('web')!.changedBy({'notes': 'rack 4'})).ignore()
+      ..delete('db').ignore()
+      ..put(host('home')!.changedBy({'notes': 'old'})).ignore();
+    await moving;
+    expect((host('web')!.group, host('web')!.notes), ('Live', 'rack 4'));
+    expect((host('db'), host('home')), (null, null));
+
+    await vault.flush();
+    final stored = jsonDecode(await (await vault.resolveFile()).readAsString()) as Map<String, dynamic>;
+    expect(
+      {for (final r in stored['records'] as List) (r as Map)['id']: r['ct']},
+      {for (final record in vault.storedRecords) record.id: record.sealed!.toJson()['ct']},
+    );
   });
 
   test('a subgroup whose name exists outside the deleted group keeps its settings and links under a number', () async {

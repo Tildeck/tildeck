@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 
 import '../ssh/reconnection.dart';
+import '../ssh/silence_watch.dart';
 
 class NetworkReturn {
   NetworkReturn({Future<Set<String>> Function()? addresses}) : _addresses = addresses ?? _ownAddresses;
@@ -11,26 +13,37 @@ class NetworkReturn {
   static const channel = MethodChannel('tildeck/network');
 
   final Future<Set<String>> Function() _addresses;
+  static final _answerWait = Duration(seconds: Platform.isAndroid ? 5 : 10);
+
   Timer? _timer;
+  late DateTime _lookedAt;
   Set<String>? _last;
 
   void listen() {
     if (Platform.isAndroid) {
       channel.setMethodCallHandler((call) async {
-        if (call.method == 'available') Reconnection.tryAllNow();
+        if (call.method == 'available') _cameBack();
       });
     } else {
       watchAddresses();
     }
   }
 
-  void watchAddresses() => _timer = Timer.periodic(const Duration(seconds: 3), (_) => _look());
+  static void _cameBack() {
+    Reconnection.tryAllNow();
+    SilenceWatch.closeSilent(within: _answerWait).ignore();
+  }
+
+  void watchAddresses() {
+    _lookedAt = clock.now();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _look());
+  }
 
   Future<void> _look() async {
-    if (!Reconnection.anyWaiting) {
-      _last = null;
-      return;
-    }
+    final now = clock.now();
+    final slept = now.difference(_lookedAt) >= Reconnection.computerSlept;
+    _lookedAt = now;
+    if (slept) SilenceWatch.closeSilent(within: _answerWait).ignore();
     final Set<String> found;
     try {
       found = await _addresses();
@@ -39,7 +52,7 @@ class NetworkReturn {
     }
     final last = _last;
     _last = found;
-    if (last != null && found.difference(last).isNotEmpty) Reconnection.tryAllNow();
+    if (last != null && found.difference(last).isNotEmpty) _cameBack();
   }
 
   static Future<Set<String>> _ownAddresses() async => {

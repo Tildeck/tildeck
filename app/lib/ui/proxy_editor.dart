@@ -1,3 +1,5 @@
+import 'dart:io' show FileSystemException;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
@@ -11,6 +13,7 @@ import '../vault/vault.dart';
 import 'asks_before_closing.dart';
 import 'choice_field.dart';
 import 'entry_users.dart';
+import 'key_editor.dart' show dialogProblem;
 
 /// Adds or edits a proxy; returns its id, or null when cancelled or deleted.
 Future<String?> showProxyEditor(BuildContext context, Vault vault, {ProxyEntry? proxy}) => showDialog<String>(
@@ -106,6 +109,8 @@ class _ProxyEditorState extends State<_ProxyEditor> {
   late final _password = TextEditingController(text: widget.proxy?.password);
   late ProxyKind _kind = widget.proxy?.kind ?? ProxyKind.socks5;
 
+  var _notSaved = false;
+
   late final _typedIn = [_name, _host, _port, _username, _password];
   late final List<String> _opened;
 
@@ -129,6 +134,9 @@ class _ProxyEditorState extends State<_ProxyEditor> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    if (widget.proxy case final proxy? when widget.vault.entry<ProxyEntry>(proxy.id) == null) {
+      return Navigator.pop(context);
+    }
     final username = _username.text.trim();
     final entry = ProxyEntry(
       id: widget.proxy?.id ?? widget.vault.newId(),
@@ -139,8 +147,12 @@ class _ProxyEditorState extends State<_ProxyEditor> {
       username: username.isEmpty ? null : username,
       password: username.isEmpty || _password.text.isEmpty ? null : _password.text,
     );
-    await widget.vault.put(onLatest(widget.vault, entry, opened: widget.proxy));
-    if (mounted) Navigator.pop(context, entry.id);
+    try {
+      await changeForNow(widget.vault, entries: [onLatest(widget.vault, entry, opened: widget.proxy)]);
+      if (mounted) Navigator.pop(context, entry.id);
+    } on FileSystemException {
+      if (mounted) setState(() => _notSaved = true);
+    }
   }
 
   Future<void> _delete() async {
@@ -230,6 +242,7 @@ class _ProxyEditorState extends State<_ProxyEditor> {
                   ltr(_password, t.passwordLabel, const ValueKey('proxyPassword'), secret: true),
                   const SizedBox(height: 8),
                   Text(t.proxyCredentialsHelp, style: TextStyle(color: c.muted, fontSize: 12)),
+                  if (_notSaved) dialogProblem(context, t.vaultNotCreated),
                 ],
               ),
             ),

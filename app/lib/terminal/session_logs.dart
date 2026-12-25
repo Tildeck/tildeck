@@ -5,6 +5,7 @@ import 'dart:math';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'log_note.dart';
 import 'session_log.dart';
 
 bool logsEndWithVault = Platform.isAndroid;
@@ -17,6 +18,7 @@ class SavedLog {
     required this.writtenAt,
     required this.size,
     this.connections,
+    this.note = noLogNote,
   });
 
   static final _name = RegExp(r'^(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d) ([A-Za-z0-9._@-]*)(?: \(\d+\))?\.log$');
@@ -34,6 +36,7 @@ class SavedLog {
       writtenAt: modified,
       size: size,
       connections: await _connectionsOf(file),
+      note: await readLogNote(file),
     );
   }
 
@@ -53,6 +56,7 @@ class SavedLog {
   final DateTime writtenAt;
   final int size;
   final Set<String>? connections;
+  final LogNote note;
 
   String get name => nameOf(file);
   bool get recording => SessionLog.isRecording(file);
@@ -89,10 +93,9 @@ class SessionLogs {
           left++;
           continue;
         }
-        await log.file.delete();
-        await SessionLog.connectionsOf(log.file).delete();
-      } on PathNotFoundException {
-        continue;
+        await _deleteIfThere(log.file);
+        await _deleteIfThere(SessionLog.connectionsOf(log.file));
+        await _deleteIfThere(logNoteFile(log.file));
       } on FileSystemException {
         left++;
       }
@@ -100,10 +103,20 @@ class SessionLogs {
     return left;
   }
 
+  static Future<void> _deleteIfThere(File file) async {
+    try {
+      await file.delete();
+    } on PathNotFoundException {
+      return;
+    }
+  }
+
   Future<void> deleteOlderThan(int? days, DateTime now) async {
     if (days == null) return;
     final oldest = now.subtract(Duration(days: days));
-    await delete((await saved()).where((log) => !log.recording && log.writtenAt.isBefore(oldest)));
+    await delete(
+      (await saved()).where((log) => !log.recording && !log.note.bookmarked && log.writtenAt.isBefore(oldest)),
+    );
   }
 
   Future<void> deleteFolder() async {
@@ -174,7 +187,7 @@ class LogOwners {
         _hosts.putIfAbsent(SessionLog.addressInName(label), () => (host, label));
     for (final host in _vault.hosts) {
       known(host, withInheritedAddress(_vault, host).label);
-      if (host.telnet != null) known(host, host.overTelnet.label);
+      if (host.telnet != null) known(host, withInheritedAddress(_vault, host.overTelnet).label);
     }
     for (final connection in _vault.history) {
       final host = _vault.entry<HostEntry>(connection.hostId);

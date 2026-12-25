@@ -46,9 +46,13 @@ void main() {
       'h',
       {...host.dataJson()}
         ..remove('terminal_type')
-        ..remove('charset'),
+        ..remove('own_charset'),
     );
-    expect((older.terminalType, older.charset), (null, TerminalCharset.utf8), reason: 'records from before');
+    expect(
+      (older.terminalType, older.charset),
+      (null, null),
+      reason: "records from before take the group's, or the default",
+    );
   });
 
   testWidgets('connecting passes them on', (tester) async {

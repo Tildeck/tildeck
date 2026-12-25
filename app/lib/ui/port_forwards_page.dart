@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/open_link.dart';
+import '../settings/device_settings.dart';
+import '../settings/forwards_at_start.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart' show ConnectException;
 import '../theme.dart';
@@ -51,9 +53,16 @@ String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManag
 typedef ConnectRule = RuleConnect Function(BuildContext context, HostEntry host);
 
 class PortForwardsPage extends StatefulWidget {
-  const PortForwardsPage({super.key, required this.vault, required this.manager, required this.connect});
+  const PortForwardsPage({
+    super.key,
+    required this.vault,
+    required this.settings,
+    required this.manager,
+    required this.connect,
+  });
 
   final Vault vault;
+  final DeviceSettingsStore settings;
   final ForwardManager manager;
   final ConnectRule connect;
 
@@ -81,7 +90,8 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
     reopenUnfinished<PortForwardEntry>(
       _vault,
       (id) =>
-          ({onDone, guard}) => ForwardEditorPage(vault: _vault, id: id, onDone: onDone, guard: guard),
+          ({onDone, guard}) =>
+              ForwardEditorPage(vault: _vault, settings: widget.settings, id: id, onDone: onDone, guard: guard),
       open: _openAndApply,
     );
   }
@@ -92,17 +102,22 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
   };
 
   void _add() {
-    final (id, editor) = forwardEditor(_vault);
+    final (id, editor) = forwardEditor(_vault, widget.settings);
     openEditor(id, editor);
   }
 
   void _duplicate(PortForwardEntry rule) {
-    final (id, editor) = forwardEditor(_vault, rule: rule, copyName: AppLocalizations.of(context).copyName(rule.name));
+    final (id, editor) = forwardEditor(
+      _vault,
+      widget.settings,
+      rule: rule,
+      copyName: AppLocalizations.of(context).copyName(rule.name),
+    );
     openEditor(id, editor);
   }
 
   void _edit(PortForwardEntry rule) {
-    final (id, editor) = forwardEditor(_vault, rule: rule);
+    final (id, editor) = forwardEditor(_vault, widget.settings, rule: rule);
     _openAndApply(id, editor);
   }
 
@@ -191,7 +206,7 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_vault, _manager]),
+      listenable: Listenable.merge([_vault, _manager, widget.settings]),
       builder: (context, _) {
         forgetMissing((id) => _vault.entry<PortForwardEntry>(id) != null);
         final noHost = !_vault.hosts.any((h) => h.isSsh);
@@ -230,6 +245,7 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
     rule: rule,
     vault: _vault,
     manager: _manager,
+    startsHere: widget.settings.value.startsHere(rule),
     selected: selected.contains(rule.id),
     open: idInPanel == rule.id,
     onToggle: () => _toggle(rule),
@@ -264,6 +280,7 @@ class _RuleCard extends StatelessWidget {
     required this.rule,
     required this.vault,
     required this.manager,
+    required this.startsHere,
     required this.selected,
     required this.open,
     required this.onToggle,
@@ -275,6 +292,7 @@ class _RuleCard extends StatelessWidget {
   final PortForwardEntry rule;
   final Vault vault;
   final ForwardManager manager;
+  final bool startsHere;
   final bool selected;
   final bool open;
   final VoidCallback onToggle;
@@ -350,7 +368,7 @@ class _RuleCard extends StatelessWidget {
                                   ),
                                   child: Text(kindLabel, style: TextStyle(fontSize: 12, color: c.brand)),
                                 ),
-                                if (rule.autoStart)
+                                if (startsHere)
                                   Tooltip(
                                     message: t.forwardAutoStart,
                                     child: Icon(Icons.bolt_rounded, size: 16, color: c.muted),

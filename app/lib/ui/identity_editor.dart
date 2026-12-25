@@ -8,22 +8,31 @@ import 'editor_panel.dart';
 import 'key_field.dart';
 import 'saved_password_field.dart';
 
-Future<String?> showIdentityEditor(BuildContext context, Vault vault, {IdentityEntry? identity}) async {
-  final (id, editor) = identityEditor(vault, identity?.id);
+Future<String?> showIdentityEditor(
+  BuildContext context,
+  Vault vault, {
+  IdentityEntry? identity,
+  IdentityEntry? template,
+}) async {
+  final (id, editor) = identityEditor(vault, identity?.id, template);
   await showEditor(context, editor);
   return vault.entry<IdentityEntry>(id)?.id;
 }
 
-(String, EditorBuilder) identityEditor(Vault vault, [String? existing]) {
-  final id = existing ?? newEntryId<IdentityEntry>(vault);
-  return (id, ({onDone, guard}) => IdentityEditorPage(vault: vault, id: id, onDone: onDone, guard: guard));
+(String, EditorBuilder) identityEditor(Vault vault, [String? existing, IdentityEntry? template]) {
+  final id = existing ?? template?.id ?? newEntryId<IdentityEntry>(vault);
+  return (
+    id,
+    ({onDone, guard}) => IdentityEditorPage(vault: vault, id: id, template: template, onDone: onDone, guard: guard),
+  );
 }
 
 class IdentityEditorPage extends StatefulWidget {
-  const IdentityEditorPage({super.key, required this.vault, required this.id, this.onDone, this.guard});
+  const IdentityEditorPage({super.key, required this.vault, required this.id, this.template, this.onDone, this.guard});
 
   final Vault vault;
   final String id;
+  final IdentityEntry? template;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -64,7 +73,7 @@ class _IdentityEditorPageState extends State<IdentityEditorPage>
   void initState() {
     super.initState();
     if (_isNew) _nameFocus.requestFocus();
-    openDraft();
+    openDraft(widget.template);
     for (final text in _texts) {
       text.addListener(draftChanged);
     }

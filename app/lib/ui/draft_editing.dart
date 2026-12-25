@@ -17,6 +17,15 @@ class EditorGuard {
   Future<bool> mayLeave() async => await _leave?.call() ?? true;
 }
 
+void closeRouteOf(BuildContext context) {
+  final route = ModalRoute.of(context)!;
+  if (route.isCurrent) {
+    Navigator.pop(context);
+  } else if (route.isActive) {
+    Navigator.of(context).removeRoute(route);
+  }
+}
+
 enum _Leaving { save, discard, stay }
 
 mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
@@ -32,15 +41,22 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   void keepThroughLock(E draft) {}
   Iterable<VaultEntry> get savedAlongside => const [];
   Set<String> get filledInByTheApp => const {};
+  bool get onThisDevice => false;
+  set onThisDevice(bool on) {}
+  bool get savedOnThisDevice => false;
+  Future<void> saveForThisDevice() async {}
   void showInvalidFields();
 
   Map<String, Object?> _givenToVault = const {};
+  Map<String, Object?> _savedAs = const {};
   E? _opened;
   Timer? _saveSoon;
   final _beforeEditing = <String, Object?>{};
   final _onDisk = <String, Object?>{};
   final _alongsideOnDisk = <String, ({VaultEntry? entry, VaultEntry replacement})>{};
   Future<bool>? _writing;
+  bool _onThisDeviceBefore = false;
+  bool? _onThisDeviceOnDisk;
   bool _waitsForDisk = false;
   bool _savedSinceOpened = false;
   bool _saveFailed = false;
@@ -52,9 +68,12 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   static const _typingPause = Duration(milliseconds: 500);
 
   bool get savesWhileTyping => onPanelDone != null;
-  bool get canUndo => _beforeEditing.isNotEmpty && (_isOnlyOurs || _stillOurs(_beforeEditing).isNotEmpty);
+  bool get canUndo =>
+      savedOnThisDevice != _onThisDeviceBefore ||
+      _beforeEditing.isNotEmpty && (_isOnlyOurs || _stillOurs(_beforeEditing).isNotEmpty);
   bool get saveFailed => _saveFailed;
-  bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty;
+  bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty || _changedOnThisDevice;
+  bool get _changedOnThisDevice => onThisDevice != savedOnThisDevice;
 
   Map<String, Object?> get _changes => {
     for (final MapEntry(:key, :value) in draft.dataJson().entries)
@@ -64,6 +83,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   void startEditing() {
     _opened = vault.entry<E>(entryId);
     _givenToVault = draft.dataJson();
+    _onThisDeviceBefore = savedOnThisDevice;
     vault.beforeClosing.add(_saveBeforeClosing);
     vault.addListener(_vaultChanged);
     guard?._leave = mayLeave;
@@ -78,15 +98,16 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void change(VoidCallback edit) {
+    if (!mounted) return;
     setState(edit);
     draftChanged();
   }
 
   Future<bool> saveDraft() async {
     _saveSoon?.cancel();
-    if (vault.status != VaultStatus.unlocked) return true;
+    if (_left || vault.status != VaultStatus.unlocked) return true;
     final changes = _changes, alongside = savedAlongside.toList();
-    if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk) return true;
+    if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk && !_changedOnThisDevice) return true;
     final latest = vault.entry<E>(entryId)?.dataJson();
     if (changes.isNotEmpty) _wroteAllOfIt = latest == null || _isOnlyOurs;
     for (final key in changes.keys) {
@@ -101,9 +122,13 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
         replacement: entry,
       );
     }
-    final entries = [if (changes.isNotEmpty) _withLatest(changes), ...alongside];
+    _onThisDeviceOnDisk ??= savedOnThisDevice;
+    final edited = _draftOnLatest;
+    final entries = [if (changes.isNotEmpty) edited, ...alongside];
+    final saved = edited.dataJson();
+    _savedAs = {..._savedAs, for (final key in changes.keys) key: saved[key]};
     _givenToVault = draft.dataJson();
-    if (!await _reachesDisk(vault.putAll(entries))) return false;
+    if (!await _reachesDisk(Future.wait([vault.putAll(entries), saveForThisDevice()]))) return false;
     if (mounted) setState(() => _savedSinceOpened = true);
     return true;
   }
@@ -128,9 +153,10 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     _waitsForDisk = false;
     _onDisk.clear();
     _alongsideOnDisk.clear();
+    _onThisDeviceOnDisk = null;
   }
 
-  bool _isStillOurs(String key, Map<String, Object?>? latest) => sameData(latest?[key], _givenToVault[key]);
+  bool _isStillOurs(String key, Map<String, Object?>? latest) => sameData(latest?[key], _savedAs[key]);
 
   bool get _isOnlyOurs => switch (vault.entry<E>(entryId)) {
     final entry? when _wroteAllOfIt =>
@@ -152,15 +178,18 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     final latest => VaultEntry.fromJson(entryId, draft.type, {...latest.dataJson(), ...changes}),
   };
 
+  VaultEntry get _draftOnLatest => _withLatest(
+    editsOnto(vault.entry<E>(entryId)?.dataJson() ?? const {}, before: _givenToVault, after: draft.dataJson()),
+  );
+
   bool get _wasDeleted =>
       (_opened != null || _beforeEditing.isNotEmpty) &&
       vault.status == VaultStatus.unlocked &&
       vault.entry<E>(entryId) == null;
 
   void _vaultChanged() {
-    if (!savesWhileTyping) return;
     if (_wasDeleted) return _close();
-    if (mounted) setState(() {});
+    if (savesWhileTyping && mounted) setState(() {});
   }
 
   Future<void> undoChanges() async {
@@ -170,13 +199,15 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     for (final key in undone.keys) {
       _onDisk.putIfAbsent(key, () => latest?[key]);
     }
+    _onThisDeviceOnDisk ??= savedOnThisDevice;
     final writing = _isOnlyOurs ? vault.delete(entryId) : vault.putAll([if (undone.isNotEmpty) _withLatest(undone)]);
     _beforeEditing.clear();
     _savedSinceOpened = _wroteAllOfIt = false;
     _opened = vault.entry<E>(entryId);
     fillFrom(_opened);
-    _givenToVault = draft.dataJson();
-    await _reachesDisk(writing);
+    onThisDevice = _onThisDeviceBefore;
+    _savedAs = _givenToVault = draft.dataJson();
+    await _reachesDisk(Future.wait([writing, saveForThisDevice()]));
   }
 
   Map<String, Object?> _stillOurs(Map<String, Object?> earlier) {
@@ -200,7 +231,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     if (!mounted || _left) return;
     setState(() => _left = true);
     final done = onPanelDone;
-    done == null ? Navigator.pop(context) : done();
+    done == null ? closeRouteOf(context) : done();
   }
 
   Future<bool> mayLeave() async {
@@ -224,18 +255,22 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     final alongside = _alongsideOnDisk.values.where((e) => _holds(e.replacement)).toList();
     final neverSaved = _onDisk.containsValue(_noEntry) && _isOnlyOurs;
     _givenToVault = draft.dataJson();
+    onThisDevice = _onThisDeviceOnDisk ?? savedOnThisDevice;
     if (!_waitsForDisk) return;
     _forgetWhatIsOnDisk();
     _saveFailed = false;
     try {
-      await vault.putAll(
-        [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
-        deleting: [
-          if (neverSaved) entryId,
-          for (final e in alongside)
-            if (e.entry == null) e.replacement.id,
-        ],
-      );
+      await Future.wait([
+        vault.putAll(
+          [if (earlier.isNotEmpty && !neverSaved) _withLatest(earlier), for (final e in alongside) ?e.entry],
+          deleting: [
+            if (neverSaved) entryId,
+            for (final e in alongside)
+              if (e.entry == null) e.replacement.id,
+          ],
+        ),
+        saveForThisDevice(),
+      ]);
     } on FileSystemException {
       return;
     }
@@ -274,8 +309,10 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void _saveBeforeClosing() {
-    if (!hasUnsavedChanges) return;
-    draftIsValid ? saveDraft().ignore() : keepThroughLock(_withLatest(_changes) as E);
+    if (_left || !hasUnsavedChanges) return;
+    if (draftIsValid) return saveDraft().ignore();
+    keepThroughLock(_draftOnLatest as E);
+    saveForThisDevice().ignore();
   }
 
   Future<void> closePanel() async {
@@ -366,11 +403,12 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     if (guard?._leave == mayLeave) guard?._leave = null;
     if (savesWhileTyping && !_left && !_wasDeleted && hasUnsavedChanges && vault.status == VaultStatus.unlocked) {
       if (draftIsValid) {
-        final entry = _withLatest(_changes);
+        final entry = _draftOnLatest;
         scheduleMicrotask(() => vault.put(entry).ignore());
       } else {
-        keepUnfinished(_withLatest(_changes) as E);
+        keepUnfinished(_draftOnLatest as E);
       }
+      scheduleMicrotask(() => saveForThisDevice().ignore());
     }
     super.dispose();
   }

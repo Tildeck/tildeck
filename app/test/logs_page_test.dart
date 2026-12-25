@@ -4,13 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:tildeck/app.dart';
 import 'package:tildeck/files/files_platform.dart';
+import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/local_files.dart';
+import 'package:tildeck/terminal/log_note.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/logs_page.dart';
+import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
@@ -143,6 +148,65 @@ void main() {
     expect(copied, ['vacuum\nERROR: disk full\n']);
   });
 
+  testWidgets('a log can be bookmarked and commented, and found by both', (tester) async {
+    await show(tester);
+    expect(byKey('bookmarkedLogs'), findsNothing);
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('bookmarkLog'));
+    await tester.until(() => byKey('bookmarkedLogs').evaluate().isNotEmpty, 'the bookmark');
+
+    await tester.tap(byKey('log-$db'));
+    await tester.until(() => byKey('logText').evaluate().isNotEmpty, 'the log');
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('logViewMenu'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('commentLog'));
+    await tester.until(() => byKey('logComment').evaluate().isNotEmpty, 'the question');
+    await tester.enterText(byKey('logComment'), 'The night the disk filled up');
+    await tester.tap(byKey('saveLogComment'));
+    await tester.until(() => byKey('logNote').evaluate().isNotEmpty, 'the comment');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.until(
+      () => find.text('The night the disk filled up').evaluate().isNotEmpty,
+      'the comment in the list',
+    );
+
+    await tester.tap(byKey('bookmarkedLogs'));
+    await tester.pumpAndSettle();
+    expect(shown(), [web]);
+    await tester.tap(byKey('bookmarkedLogs'));
+    await tester.type('searchLogs', 'night filled');
+    expect(shown(), [db]);
+  });
+
+  testWidgets('a comment and a bookmark made in two places are both kept', (tester) async {
+    await show(tester);
+    final file = File('${dir.path}/$web');
+    await tester.runAsync(() => writeLogNote(file, (bookmarked: true, comment: 'The first words')));
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('commentLog'));
+    await tester.until(() => byKey('logComment').evaluate().isNotEmpty, 'the question');
+    expect(tester.widget<TextField>(byKey('logComment')).controller!.text, 'The first words');
+    await tester.enterText(byKey('logComment'), 'The first words, and more');
+    await tester.tap(byKey('saveLogComment'));
+    await tester.pumpAndSettle();
+    await tester.until(() => find.text('The first words, and more').evaluate().isNotEmpty, 'the comment');
+    expect(await tester.runAsync(() => readLogNote(file)), (bookmarked: true, comment: 'The first words, and more'));
+  });
+
+  testWidgets('a bookmark that cannot be saved is not shown', (tester) async {
+    await show(tester);
+    await tester.runAsync(() => File('${dir.path}/notes').writeAsString('in the way'));
+    await tester.tap(byKey('logMenu-$web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('bookmarkLog'));
+    await tester.until(() => find.textContaining('Not saved').evaluate().isNotEmpty, 'the message');
+    expect(byKey('logBookmarked'), findsNothing);
+  });
+
   testWidgets('one log, several, or all of them are deleted, after a question', (tester) async {
     await show(tester);
     await tester.tap(byKey('logMenu-$web'));
@@ -269,6 +333,37 @@ void main() {
     _StuckLogs.stuck = false;
     await tester.runAsync(() => app.vault.create(app.secret));
     expect(dir.existsSync(), isFalse);
+  });
+
+  testWidgets('a shorter time to keep logs that could not be saved deletes none', (tester) async {
+    final (logs, dir) = (await tester.runAsync(newLogs))!;
+    await tester.runAsync(() => saveLog(dir, 'ops@web', DateTime(2024), 'old'));
+    final vault = await tester.vaultWith([]);
+    final file = File('${dir.path}/settings/settings.json');
+    var full = true;
+    final store = DeviceSettingsStore(
+      resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+    );
+    await tester.pumpWidget(
+      TildeckApp(
+        vault: vault,
+        commonPasswords: CommonPasswords({}),
+        checker: ServerChecker(),
+        settings: store,
+        logs: logs,
+      ),
+    );
+    final draft = SettingsDraft(vault, store)..setDevice(store.value.copyWith(sessionLogDays: () => 7));
+    addTearDown(draft.dispose);
+    Object? problem;
+    draft.save().catchError((Object e) => problem = e).ignore();
+    await tester.until(() => problem != null, 'the failure');
+    await tester.saved();
+    expect(problem, isA<FileSystemException>());
+    expect(await tester.runAsync(logs.saved), hasLength(1));
+    full = false;
+    draft.save().ignore();
+    await tester.until(() => dir.listSync().whereType<File>().isEmpty, 'the old log to be deleted');
   });
 
   testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {

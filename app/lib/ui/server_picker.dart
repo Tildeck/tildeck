@@ -10,8 +10,11 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'file_dialogs.dart';
+import 'file_actions.dart';
+import 'file_pane.dart';
 import 'file_problem.dart';
 import 'file_texts.dart';
+import 'search_box.dart';
 
 typedef OpenConnection = Future<SSHClient> Function(void Function(SSHClient client) opening, {required bool attended});
 
@@ -80,19 +83,86 @@ class ServerPlaces {
     title: addressOf(host),
   );
 
-  String addressOf(HostEntry host) => withInheritedAddress(vault, host).label;
+  String addressOf(HostEntry host) => _addressIn(vault, host);
 
-  Future<FilesSide?> pick(BuildContext context, {required String title}) => showDialog<FilesSide>(
+  Future<FilesSide?> pick(BuildContext context, {required String title}) async => switch (await showDialog<Object>(
     context: context,
-    builder: (_) => _ServerPicker(places: this, title: title),
+    builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
+  )) {
+    final OpenServer server => (browser: server.files(), title: server.label),
+    final HostEntry host => filesOf(host),
+    _ => null,
+  };
+}
+
+class HostField extends StatelessWidget {
+  const HostField({super.key, required this.vault, required this.label, required this.host, required this.onChanged});
+
+  final Vault vault;
+  final String label;
+  final HostEntry? host;
+  final ValueChanged<HostEntry> onChanged;
+
+  Future<void> _choose(BuildContext context) async {
+    final chosen = await showDialog<Object>(
+      context: context,
+      builder: (_) => _ServerPicker(vault: vault, open: const [], title: label, chosen: host?.id),
+    );
+    if (chosen is HostEntry && context.mounted) onChanged(chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) => FormField<String>(
+    validator: (_) => host == null ? AppLocalizations.of(context).fieldRequired : null,
+    builder: (field) => InkWell(
+      onTap: () => _choose(context),
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        isEmpty: host == null,
+        decoration: InputDecoration(
+          labelText: label,
+          errorText: field.errorText,
+          suffixIcon: const Icon(Icons.unfold_more_rounded, size: 20),
+        ),
+        child: switch (host) {
+          null => null,
+          final host => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(host.name, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 2),
+              _HostPlace(vault: vault, host: host),
+            ],
+          ),
+        },
+      ),
+    ),
+  );
+}
+
+String _addressIn(Vault vault, HostEntry host) => withInheritedAddress(vault, host).label;
+
+class _HostPlace extends StatelessWidget {
+  const _HostPlace({required this.vault, required this.host});
+
+  final Vault vault;
+  final HostEntry host;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    [if (host.group.isNotEmpty) host.group, ltr(_addressIn(vault, host))].join('  ·  '),
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(color: context.colors.muted, fontSize: 12.5),
   );
 }
 
 class _ServerPicker extends StatefulWidget {
-  const _ServerPicker({required this.places, required this.title});
+  const _ServerPicker({required this.vault, required this.open, required this.title, this.chosen});
 
-  final ServerPlaces places;
+  final Vault vault;
+  final List<OpenServer> open;
   final String title;
+  final String? chosen;
 
   @override
   State<_ServerPicker> createState() => _ServerPickerState();
@@ -101,19 +171,18 @@ class _ServerPicker extends StatefulWidget {
 class _ServerPickerState extends State<_ServerPicker> {
   var _query = '';
 
-  bool _matches(String text) => text.toLowerCase().contains(_query.toLowerCase());
-
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final vault = widget.vault;
     final open = [
-      for (final server in widget.places.open())
-        if (_matches(server.label)) server,
+      for (final server in widget.open)
+        if (matchesWords(_query, [server.label])) server,
     ];
     final hosts = [
-      for (final host in widget.places.vault.hosts)
-        if (host.isSsh && (_matches(host.name) || _matches(widget.places.addressOf(host)))) host,
+      for (final host in vault.hosts)
+        if (host.isSsh && matchesWords(_query, [host.name, host.group, _addressIn(vault, host), ...host.tags])) host,
     ];
     Widget heading(String text) => Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
@@ -132,18 +201,21 @@ class _ServerPickerState extends State<_ServerPicker> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                key: const ValueKey('searchServers'),
+              child: SearchBox(
+                fieldKey: const ValueKey('searchServers'),
                 autofocus: Theme.of(context).platform != TargetPlatform.android,
-                onChanged: (v) => setState(() => _query = v.trim()),
-                decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: t.searchServers),
+                hint: t.searchServers,
+                onChanged: (typed) => setState(() => _query = typed),
               ),
             ),
             const SizedBox(height: 4),
             Expanded(
               child: open.isEmpty && hosts.isEmpty
                   ? Center(
-                      child: Text(t.copyToServerNone, style: TextStyle(color: c.muted)),
+                      child: Text(
+                        _query.trim().isEmpty ? t.copyToServerNone : t.noMatches,
+                        style: TextStyle(color: c.muted),
+                      ),
                     )
                   : ListView(
                       children: [
@@ -153,20 +225,17 @@ class _ServerPickerState extends State<_ServerPicker> {
                             key: ValueKey('openServer-${server.label}'),
                             leading: Icon(Icons.terminal_rounded, color: c.brand),
                             title: Text(server.label, textDirection: TextDirection.ltr, textAlign: startOf(context)),
-                            onTap: () => Navigator.pop(context, (browser: server.files(), title: server.label)),
+                            onTap: () => Navigator.pop(context, server),
                           ),
-                        if (hosts.isNotEmpty) heading(t.savedServers),
+                        if (open.isNotEmpty && hosts.isNotEmpty) heading(t.savedServers),
                         for (final host in hosts)
                           ListTile(
                             key: ValueKey('copyTarget-${host.name}'),
                             leading: Icon(Icons.dns_outlined, color: c.brand),
                             title: Text(host.name),
-                            subtitle: Text(
-                              widget.places.addressOf(host),
-                              textDirection: TextDirection.ltr,
-                              textAlign: startOf(context),
-                            ),
-                            onTap: () => Navigator.pop(context, widget.places.filesOf(host)),
+                            subtitle: _HostPlace(vault: vault, host: host),
+                            trailing: host.id == widget.chosen ? Icon(Icons.check_rounded, color: c.brand) : null,
+                            onTap: () => Navigator.pop(context, host),
                           ),
                       ],
                     ),
@@ -180,9 +249,10 @@ class _ServerPickerState extends State<_ServerPicker> {
 }
 
 class FolderChooser extends StatefulWidget {
-  const FolderChooser({super.key, required this.side});
+  const FolderChooser({super.key, required this.side, required this.actions});
 
   final FilesSide side;
+  final FileActions actions;
 
   @override
   State<FolderChooser> createState() => _FolderChooserState();
@@ -231,24 +301,7 @@ class _FolderChooserState extends State<FolderChooser> {
           body: SafeArea(
             child: Column(
               children: [
-                ListTile(
-                  leading: IconButton(
-                    key: const ValueKey('chooserUp'),
-                    tooltip: t.parentFolder,
-                    onPressed: _browser.atRoot ? null : _browser.up,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                  ),
-                  contentPadding: const EdgeInsetsDirectional.only(start: 4, end: 16),
-                  title: Text(
-                    _browser.path ?? '',
-                    textDirection: TextDirection.ltr,
-                    textAlign: startOf(context),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(widget.side.title, textDirection: TextDirection.ltr, textAlign: startOf(context)),
-                ),
-                Divider(height: 1, color: c.line),
+                PathBar(side: widget.side, actions: widget.actions),
                 if (_browser.path != null) BrowserProblemBar(browser: _browser),
                 if (_browser.loading) const LinearProgressIndicator(minHeight: 2),
                 Expanded(

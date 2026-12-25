@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/mosh/start.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
@@ -6,6 +7,7 @@ import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/connect_host.dart';
 import 'package:tildeck/ui/host_editor_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -26,9 +28,9 @@ void main() {
   test('a host saved before Mosh opens as it was, and one with Mosh is still SSH to an older version', () {
     const plain = HostEntry(id: 'h', name: 'Web', host: 'web.example.com', username: 'ops');
     final old = {...plain.dataJson()}
-      ..remove('mosh')
+      ..remove('own_mosh')
       ..remove('mosh_command');
-    expect(HostEntry.fromJson('h', old).mosh, isFalse);
+    expect(HostEntry.fromJson('h', old).mosh, isNull);
 
     const mosh = HostEntry(
       id: 'h',
@@ -80,6 +82,61 @@ void main() {
     expect(host().moshCommand, ports);
   });
 
+  testWidgets("a host that joins a group takes the group's Mosh command, unless it has its own", (tester) async {
+    tester.window(const Size(1000, 2600));
+    const ofGroup = 'mosh-server new -p 60000:60010';
+    final vault = await tester.vaultWith([
+      sampleHost('web'),
+      const GroupEntry(id: 'g', name: 'Lab', mosh: true, moshCommand: ofGroup),
+      const GroupEntry(id: 'p', name: 'Plain'),
+    ]);
+    HostEntry host() => vault.entry<HostEntry>('web')!;
+    String shown() => tester.widget<TextFormField>(byKey('moshCommand')).controller!.text;
+    Future<void> openIn(String group) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(localized(HostEditorPage(key: UniqueKey(), vault: vault, host: host())));
+      await tester.pumpAndSettle();
+      await tester.type('hostGroup', group);
+    }
+
+    await openIn('Lab');
+    await tester.openPart('part-protocol');
+    expect(shown(), ofGroup);
+    await tester.tapKey('saveHost');
+    expect((host().group, host().moshCommand), ('Lab', null));
+    expect(SessionSettings.of(vault, host()).moshCommand, ofGroup);
+
+    await openIn('Plain');
+    await tester.tapKey('saveHost');
+    expect((host().group, host().moshCommand), ('Plain', null));
+
+    const own = 'mosh-server new -p 61000';
+    await openIn('Lab');
+    await tester.openPart('part-protocol');
+    await tester.type('moshCommand', own);
+    await tester.type('hostGroup', 'Plain');
+    await tester.tapKey('saveHost');
+    expect((host().group, host().moshCommand), ('Plain', own));
+  });
+
+  testWidgets('the example of a Mosh port is not cut off in large text', (tester) async {
+    tester.window(const Size(600, 2600));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final vault = await tester.vaultWith([sampleHost('web')]);
+    await tester.pumpWidget(
+      localized(
+        HostEditorPage(vault: vault, host: vault.hosts.single),
+        locale: 'he',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.openPart('part-protocol');
+    await tester.tapKey('mosh');
+    final help = tester.renderObject<RenderParagraph>(find.textContaining('-p 60000:60010'));
+    expect(help.didExceedMaxLines, isFalse);
+  });
+
   testWidgets('the editor says when a jump host or a proxy, also of the group, keeps Mosh from working', (
     tester,
   ) async {
@@ -87,8 +144,8 @@ void main() {
     final web = sampleHost('web', group: 'prod').dataJson();
     final vault = await tester.vaultWith([
       sampleHost('gate'),
-      HostEntry.fromJson('web', {...web, 'mosh': true}),
-      HostEntry.fromJson('direct', {...web, 'mosh': true, 'no_jump_host': true}),
+      HostEntry.fromJson('web', {...web, 'own_mosh': true}),
+      HostEntry.fromJson('direct', {...web, 'own_mosh': true, 'no_jump_host': true}),
       const GroupEntry(id: 'g', name: 'prod', jumpHostId: 'gate'),
     ]);
     final warning = find.textContaining('so its terminal cannot open with Mosh');

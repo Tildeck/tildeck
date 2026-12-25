@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/terminal/session_log.dart';
+import 'package:tildeck/terminal/log_note.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/vault/models.dart';
 
@@ -82,6 +83,55 @@ void main() {
     expect(notes.existsSync(), isTrue);
     expect(await logs.delete(await logs.saved()), 1, reason: 'the open one stays');
     await open.close();
+  });
+
+  test('a bookmarked log outlives the time limit, and its note goes with it when it is deleted', () async {
+    final (logs, dir) = await newLogs();
+    final kept = await saveLog(dir, 'kept', at, 'text');
+    final commented = await saveLog(dir, 'commented', at, 'text');
+    await writeLogNote(kept, (bookmarked: true, comment: 'the outage'));
+    await writeLogNote(commented, (bookmarked: false, comment: 'nothing'));
+    await logs.deleteOlderThan(30, at.add(const Duration(days: 40)));
+    final left = await logs.saved();
+    expect([for (final log in left) (log.address, log.note)], [('kept', (bookmarked: true, comment: 'the outage'))]);
+    expect(Directory('${dir.path}/notes').listSync(), hasLength(1));
+
+    await writeLogNote(kept, noLogNote);
+    expect(Directory('${dir.path}/notes').listSync(), isEmpty);
+    await writeLogNote(kept, (bookmarked: true, comment: ''));
+    expect(await logs.delete(left), 0);
+    expect(Directory('${dir.path}/notes').listSync(), isEmpty);
+    await expectLater(writeLogNote(kept, (bookmarked: true, comment: '')), throwsA(isA<FileSystemException>()));
+  });
+
+  test('a log whose note cannot be read or is damaged is kept until its bookmark is removed', () async {
+    final (logs, dir) = await newLogs();
+    final late = at.add(const Duration(days: 40));
+    final damaged = [
+      for (final (name, note) in [
+        ('cut', '{"bookm'),
+        ('list', '[1]'),
+        ('empty', ''),
+        ('bare', '{}'),
+        ('odd', '{"bookmarked": "no", "comment": "mine"}'),
+      ])
+        (await saveLog(dir, name, at, 'text'), note),
+    ];
+    final locked = await saveLog(dir, 'locked', at, 'text');
+    await saveLog(dir, 'plain', at, 'text');
+    await Directory(logNoteFile(locked).path).create(recursive: true);
+    for (final (log, note) in damaged) {
+      await logNoteFile(log).writeAsString(note);
+    }
+    await logs.deleteOlderThan(30, late);
+    expect({for (final log in await logs.saved()) log.address}, {'cut', 'list', 'empty', 'bare', 'odd', 'locked'});
+    expect((await logs.saved()).every((log) => log.note.bookmarked), isTrue);
+
+    for (final (log, _) in damaged) {
+      await changeLogNote(log, bookmarked: false);
+    }
+    await logs.deleteOlderThan(30, late);
+    expect({for (final log in await logs.saved()) log.address}, {'locked'});
   });
 
   test('the text search finds a word across the pieces a file is read in, in any case', () async {

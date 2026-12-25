@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:tildeck_api/api.dart' as api;
 
 import '../l10n/app_localizations.dart';
+import '../platform/secret_clipboard.dart';
 import '../server_check.dart';
 import '../sync/account_service.dart';
 import '../sync/sync_engine.dart';
@@ -559,7 +559,7 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
             icon: const Icon(Icons.copy_rounded, size: 18),
             label: Text(t.copy),
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: widget.recoveryKey));
+              copySecret(widget.recoveryKey);
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.copied)));
             },
           ),

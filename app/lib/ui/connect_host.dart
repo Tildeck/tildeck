@@ -15,11 +15,6 @@ import 'snippet_run.dart';
 
 enum StartupSnippet { askForValues, onlyWithoutValues, none }
 
-bool startupAsksForValues(Vault vault, HostEntry host) {
-  final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, host));
-  return snippet != null && variablesIn(snippet.command).isNotEmpty;
-}
-
 Future<ConnectionTarget?> connectionTargetFor(
   BuildContext context,
   Vault vault,
@@ -27,6 +22,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   ConnectionProtocol? protocol,
   KeyEntry? unsavedKey,
   StartupSnippet startup = StartupSnippet.askForValues,
+  ConnectionTarget? reconnecting,
   bool asks = true,
 }) async {
   if (vault.status != VaultStatus.unlocked) return null;
@@ -45,10 +41,16 @@ Future<ConnectionTarget?> connectionTargetFor(
   }
   if (!context.mounted) return null;
   final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey, asks: asks);
-  if (target == null || !chosen.isSsh || startup == StartupSnippet.none) return target;
+  if (target == null || !(chosen.isSsh || chosen.isTelnet) || startup == StartupSnippet.none) return target;
   final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
   if (snippet == null || !context.mounted) return snippet == null ? target : null;
-  if (startup == StartupSnippet.onlyWithoutValues && startupAsksForValues(vault, chosen)) return target;
+  if (variablesIn(snippet.command).isNotEmpty) {
+    if (startup == StartupSnippet.onlyWithoutValues) return target;
+    if (reconnecting != null) {
+      final filledIn = reconnecting.startupCommand;
+      if (filledIn == null || target.reachesSameAddress(reconnecting)) return target.withStartupCommand(filledIn);
+    }
+  }
   final command = await snippetCommandToRun(context, snippet);
   return command == null ? null : target.withStartupCommand(command);
 }
@@ -112,26 +114,27 @@ Future<ConnectionTarget?> _targetFor(
 }) async {
   final saved = vault.entry<HostEntry>(host.id) != null;
   final proxy = jump == null && !host.isSerial ? ProxyChoice.of(vault, host).proxy?.config : null;
+  final address = withInheritedAddress(vault, host);
+  final signIn = SignIn.of(vault, host);
+  final session = SessionSettings.of(vault, host);
   if (!host.isSsh) {
     final target = ConnectionTarget(
-      host: host.host,
-      port: host.port,
-      username: host.username,
-      password: host.isTelnet ? host.password : null,
+      host: address.host,
+      port: address.port,
+      username: signIn.username,
+      password: signIn.password,
       hostId: saved ? host.id : null,
       jump: jump,
       proxy: proxy,
       protocol: host.protocol,
-      terminalType: host.terminalType ?? usualTerminalType(vault),
-      charset: host.charset,
+      terminalType: session.terminalType,
+      charset: session.charset,
       serial: host.serial,
-      backspaceIsCtrlH: host.backspaceIsCtrlH,
+      backspaceIsCtrlH: session.backspaceIsCtrlH,
     );
     if (!saved) rememberUnsaved(target, UnsavedHost(host));
     return target;
   }
-  final address = withInheritedAddress(vault, host);
-  final signIn = SignIn.of(vault, host);
   final key = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
   final passphrase = key == null
       ? null
@@ -151,16 +154,16 @@ Future<ConnectionTarget?> _targetFor(
     environment: asHop ? const {} : {...GroupSettings.of(vault, host.group).env, ...host.env},
     hostId: saved ? host.id : null,
     jump: jump,
-    agentKeys: asHop || !host.agentForwarding
+    agentKeys: asHop || !session.agentForwarding
         ? null
         : [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: passphrases[k])],
     proxy: proxy,
-    terminalType: host.terminalType ?? usualTerminalType(vault),
-    charset: host.charset,
-    backspaceIsCtrlH: host.backspaceIsCtrlH,
-    allowOldAlgorithms: host.allowOldAlgorithms,
-    mosh: !asHop && host.mosh,
-    moshCommand: host.moshCommand,
+    terminalType: session.terminalType,
+    charset: session.charset,
+    backspaceIsCtrlH: session.backspaceIsCtrlH,
+    allowOldAlgorithms: session.allowOldAlgorithms,
+    mosh: !asHop && session.mosh,
+    moshCommand: session.moshCommand,
   );
   if (!saved) {
     rememberUnsaved(

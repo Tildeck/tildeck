@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../files/copied_files.dart';
 import '../files/files_platform.dart';
 import '../files/opened_copy.dart';
 import '../files/transfers.dart';
@@ -10,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/shell_quote.dart';
+import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/when_unlocked.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -17,18 +19,27 @@ import 'file_dialogs.dart';
 import 'file_editor_page.dart';
 import 'file_preview.dart';
 import 'file_texts.dart';
+import 'open_editors.dart';
 import 'server_picker.dart';
 
 typedef FileAction = ({String id, String label, IconData icon, FutureOr<void> Function() run});
 
 class FileActions {
-  FileActions(this._page, {required this.settings, required this.platform, required this.center, this.places});
+  FileActions(
+    this._page, {
+    required this.settings,
+    required this.platform,
+    required this.center,
+    required this.editors,
+    this.places,
+  });
 
   final State _page;
   final DeviceSettingsStore settings;
   final FilesPlatform platform;
   final TransferCenter center;
   final ServerPlaces? places;
+  final OpenEditors editors;
 
   BuildContext get _context => _page.context;
   bool get _mounted => _page.mounted;
@@ -42,6 +53,18 @@ class FileActions {
   }
 
   void _sayProblem(Object error) => say(fileProblemText(_t, problemOf(error)));
+
+  void showHidden(FolderBrowser browser) {
+    browser.setShowHidden(!browser.showHidden);
+    _keepView(browser);
+  }
+
+  void sortBy(FolderBrowser browser, SortBy by) {
+    browser.setSortBy(by);
+    _keepView(browser);
+  }
+
+  void _keepView(FolderBrowser browser) => settings.update(settings.value.copyWith(filesView: browser.view)).ignore();
 
   Future<void> newFolder(FolderBrowser browser) async {
     final t = _t;
@@ -104,6 +127,24 @@ class FileActions {
       fromLabel: from.title,
       toLabel: to.title,
     );
+  }
+
+  void remember(FilesSide side, List<RemoteEntry> entries) {
+    if (entries.isEmpty) return;
+    center.copied.value = CopiedFiles(side, entries);
+    say(_t.filesCopied(entries.length));
+  }
+
+  CopiedFiles? get copied => switch (center.copied.value) {
+    final copied? when copied.stillOpen => copied,
+    _ => null,
+  };
+
+  void paste(FilesSide to) {
+    final from = copied;
+    if (from != null) return copy(from.from, from.entries, to);
+    center.copied.value = null;
+    say(_t.copiedFilesClosed);
   }
 
   Future<void> uploadPaths(List<String> paths, FilesSide to, {String? folder}) async {
@@ -182,10 +223,13 @@ class FileActions {
     final to = await places?.pick(_context, title: t.copyToServerTitle);
     if (to == null) return;
     if (!_page.mounted) return to.browser.dispose();
+    to.browser.view = settings.value.filesView;
     try {
-      final folder = await Navigator.of(
-        _page.context,
-      ).push<String>(MaterialPageRoute(builder: (_) => FolderChooser(side: to)));
+      final folder = await Navigator.of(_page.context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => FolderChooser(side: to, actions: this),
+        ),
+      );
       if (folder == null || entries.isEmpty) return;
       copy(from, entries, to, folder: folder);
       if (_mounted) say(t.copyingTo(to.title));
@@ -202,10 +246,10 @@ class FileActions {
       if (!await platform.openLocal(entry.path) && _mounted) say(_t.noProgramOpens(entry.name));
       return;
     }
-    if (settings.value.openWith[entry.extension] case final program? when platform.opensPrograms) {
-      return openInProgram(browser, entry, program: program);
-    }
+    final program = platform.opensPrograms ? _programFor(entry) : null;
+    if (program != null) return openInProgram(browser, entry, program: program);
     if (isImage(entry.name)) return _preview(side, entry);
+    if (editors.showKnown(browser, entry.path)) return;
     if (!isSurelyNotText(entry.name)) {
       final file = await browser.openText(entry);
       if (file != null) return _editor(browser, file);
@@ -215,7 +259,13 @@ class FileActions {
     if (_mounted) await _offerElsewhere(side, entry);
   }
 
+  String? _programFor(RemoteEntry entry) {
+    final DeviceSettings(:openWith, :textEditor) = settings.value;
+    return openWith[fileKindOf(entry.name)] ?? (isImage(entry.name) || isSurelyNotText(entry.name) ? null : textEditor);
+  }
+
   Future<void> edit(FileBrowser browser, RemoteEntry entry) async {
+    if (editors.showKnown(browser, entry.path)) return;
     final file = await browser.openText(entry);
     if (file != null) await _editor(browser, file);
   }
@@ -229,23 +279,19 @@ class FileActions {
 
   Future<void> _editor(FileBrowser browser, EditedFile file) async {
     if (!_mounted) return;
-    final page = FileEditorPage(browser: browser, file: file);
-    if (isDesktopLayout(_context)) {
-      await showDialog<void>(
-        context: _context,
-        barrierDismissible: false,
-        builder: (_) => Dialog(insetPadding: const EdgeInsets.all(40), clipBehavior: Clip.antiAlias, child: page),
-      );
-    } else {
-      await Navigator.of(_context).push(MaterialPageRoute<void>(builder: (_) => page));
-    }
+    if (isDesktopLayout(_context)) return editors.open(browser, file);
+    await Navigator.of(_context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FileEditorPage(browser: browser, file: file),
+      ),
+    );
     final vault = places?.vault;
     if (file.unsaved == null || vault == null) return;
     await vault.whenUnlocked();
     await WidgetsBinding.instance.endOfFrame;
     if (file.unsaved != file.text) return _editor(browser, file);
     file.unsaved = null;
-    browser.editing = null;
+    browser.editing.remove(file);
   }
 
   Future<void> _preview(FilesSide side, RemoteEntry entry) async {
@@ -304,12 +350,13 @@ class FileActions {
   }
 
   Future<void> openWith(FileBrowser browser, RemoteEntry entry) async {
-    final program = await platform.chooseProgram();
+    final DeviceSettings(openWith: known, :textEditor) = settings.value;
+    final used = {...known.values, ?textEditor};
+    final chosen = used.isEmpty ? anotherProgram : await chooseUsedProgram(_context, entry.name, used);
+    final program = chosen == anotherProgram ? await platform.chooseProgram() : chosen;
     if (program == null) return;
-    if (entry.extension.isNotEmpty) {
-      final now = settings.value;
-      await settings.update(now.copyWith(openWith: {...now.openWith, entry.extension: program}));
-    }
+    final now = settings.value;
+    await settings.update(now.copyWith(openWith: {...now.openWith, fileKindOf(entry.name): program}));
     if (_mounted) await openInProgram(browser, entry, program: program);
   }
 
@@ -360,6 +407,7 @@ class FileActions {
           run: () async => platform.showLocal(one.path),
         ),
       null,
+      (id: 'copyFiles', label: t.copy, icon: Icons.copy_all_rounded, run: () => remember(side, entries)),
       if (other != null)
         (
           id: 'copyOver',
@@ -399,7 +447,7 @@ class FileActions {
   }
 }
 
-List<PopupMenuEntry<FileAction>> actionItems(List<FileAction?> actions) => [
+List<PopupMenuEntry<FileAction>> actionItems(BuildContext context, List<FileAction?> actions) => [
   for (final action in actions)
     if (action == null)
       const PopupMenuDivider()
@@ -410,7 +458,7 @@ List<PopupMenuEntry<FileAction>> actionItems(List<FileAction?> actions) => [
         height: 40,
         child: Row(
           children: [
-            Icon(action.icon, size: 18),
+            Icon(action.icon, size: 18, color: context.colors.muted),
             const SizedBox(width: 12),
             Flexible(child: Text(action.label)),
           ],

@@ -9,6 +9,7 @@ import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/about_settings.dart';
+import 'package:tildeck/ui/font_choice.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
@@ -69,7 +70,15 @@ void main() {
   });
 
   test('the fonts offered are the bundled ones and those of the system', () {
-    const bundled = ['JetBrainsMono', 'FiraCode', 'SourceCodePro', 'UbuntuMono', 'DejaVuSansMono'];
+    const bundled = [
+      'JetBrainsMono',
+      'FiraCode',
+      'SourceCodePro',
+      'UbuntuMono',
+      'DejaVuSansMono',
+      'MesloLGS',
+      'CascadiaCode',
+    ];
     expect(terminalFonts(windows: true, android: false).map((f) => f.family), [
       ...bundled,
       'Cascadia Mono',
@@ -78,6 +87,45 @@ void main() {
     ]);
     expect(terminalFonts(windows: false, android: true).map((f) => f.family), [...bundled, 'monospace']);
   });
+
+  testWidgets(
+    'on Windows any installed font can be named, and leaving that question keeps the font',
+    (tester) async {
+      var font = 'FiraCode';
+      await tester.pumpWidget(
+        app(
+          StatefulBuilder(
+            builder: (context, setState) =>
+                FontDropdown(value: font, onChanged: (family) => setState(() => font = family)),
+          ),
+        ),
+      );
+      Future<void> choose(String label) async {
+        await tester.tap(find.byKey(const ValueKey('terminalFont')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await choose('Another installed font...');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fira Code'), findsOneWidget);
+      expect(font, 'FiraCode');
+
+      await choose('Another installed font...');
+      await tester.enterText(find.byKey(const ValueKey('newName')), ' Iosevka Term ');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('confirmName')));
+      await tester.pumpAndSettle();
+      expect(font, 'Iosevka Term');
+      expect(find.text('Iosevka Term'), findsOneWidget);
+
+      await choose('Meslo LG S');
+      expect(font, 'MesloLGS');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   testWidgets('every bundled font is on the licences page', (tester) async {
     registerBundledLicences();

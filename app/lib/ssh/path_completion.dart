@@ -1,36 +1,23 @@
-import 'dart:async';
-
 import 'autocomplete.dart';
+import 'server_lookup.dart';
 import 'shell_words.dart';
 
 enum _From { root, home, shell }
 
 typedef _Folder = ({_From from, String path});
-typedef _Listing = ({List<String> names, Duration at});
 
 class PathCompletion {
-  PathCompletion({required this.run, required this.changed});
+  PathCompletion({required RunOnServer run, required void Function() changed})
+    : _lookup = ServerLookup(run: run, changed: changed);
 
-  final Future<String> Function(String command, String input) run;
-  final void Function() changed;
+  final ServerLookup<(int?, _Folder)> _lookup;
 
-  static const _keptFor = Duration(seconds: 15);
-  static const _patience = Duration(seconds: 3);
-  static const _mark = 'tildeck-folder';
-  static const _maxFolders = 32;
   static const _foldersOnly = {'cd', 'pushd', 'rmdir'};
-  static final _unsafeName = RegExp('[\\x00-\\x1f\\x7f-\\x9f\\ufffd\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]');
 
-  final _listings = <(int?, _Folder), _Listing>{};
-  final _clock = Stopwatch()..start();
-  var _refused = false;
-  var _looking = false;
-  var _closed = false;
-
-  void close() => _closed = true;
+  void close() => _lookup.close();
 
   List<Suggestion> suggest(ShellWord word, {required String? shellFolder, required int lineNumber}) {
-    if (_refused || word.text.isEmpty || word.text.startsWith('-')) return const [];
+    if (_lookup.isRefused || word.text.isEmpty || word.text.startsWith('-')) return const [];
     final isCommand = word.before.isEmpty && !word.isRedirected;
     if (isCommand && !word.text.contains('/')) return const [];
     final folder = _folderOf(word, shellFolder);
@@ -60,39 +47,22 @@ class PathCompletion {
     return (from: _From.root, path: shellFolder.endsWith('/') ? '$shellFolder$path' : '$shellFolder/$path');
   }
 
-  List<String> _namesIn(_Folder folder, int lineNumber) {
-    final key = (folder.from == _From.shell ? lineNumber : null, folder);
-    final known = _listings[key];
-    if (known == null || _clock.elapsed - known.at > _keptFor) unawaited(_look(key));
-    return known?.names ?? const [];
-  }
+  List<String> _namesIn(_Folder folder, int lineNumber) => _lookup.lines(
+    (folder.from == _From.shell ? lineNumber : null, folder),
+    _command(folder.from),
+    input: '${folder.path}\n',
+  );
 
-  Future<void> _look((int?, _Folder) key) async {
-    if (_looking || _closed) return;
-    _looking = true;
+  static Future<String?> folderOfShell(Future<String> Function(String command, String input) run) async {
     try {
-      final lines = (await run(_command(key.$2.from), '${key.$2.path}\n').timeout(_patience)).split('\n');
-      final start = lines.indexWhere((line) => line.trimRight() == _mark);
-      if (start < 0) {
-        _refused = true;
-        return;
-      }
-      while (_listings.length >= _maxFolders) {
-        _listings.remove(_listings.keys.first);
-      }
-      _listings.remove(key);
-      _listings[key] = (
-        names: [
-          for (final name in lines.skip(start + 1))
-            if (name.isNotEmpty && !_unsafeName.hasMatch(name)) name,
-        ],
-        at: _clock.elapsed,
-      );
+      final lines = (await run(
+        "sh -c '${goToTheShell(whileItRuns: r'cd -P /proc/$1/cwd')}echo ${ServerLookup.mark}; pwd'",
+        '',
+      ).timeout(ServerLookup.patience)).split('\n');
+      final folder = lines.skipWhile((line) => line.trimRight() != ServerLookup.mark).elementAtOrNull(1) ?? '';
+      return folder.startsWith('/') && !ServerLookup.unsafe.hasMatch(folder) ? folder : null;
     } catch (_) {
-      _refused = true;
-    } finally {
-      _looking = false;
-      if (!_closed) changed();
+      return null;
     }
   }
 
@@ -100,19 +70,9 @@ class PathCompletion {
       "sh -c 'IFS= read -r folder; ${switch (from) {
         _From.root => '',
         _From.home => _goHome,
-        _From.shell => _goToTheShell,
+        _From.shell => goToTheShell(),
       }}$_list'";
 
-  static const _list = 'echo $_mark; ls -1ApL "\$folder" 2>/dev/null | head -n 2000';
+  static const _list = 'echo ${ServerLookup.mark}; ls -1ApL "\$folder" 2>/dev/null | head -n 2000';
   static const _goHome = r'cd "$HOME" || exit; ';
-  static const _goToTheShell =
-      r'read -r _ _ _ up _ < /proc/$PPID/stat; shells=; '
-      r'for parent in $PPID $up; do '
-      r'for child in $(cat /proc/$parent/task/$parent/children); do '
-      r'case $(readlink /proc/$child/fd/0) in /dev/pts/*) shells="$shells $child";; esac; done; '
-      r'[ -z "$shells" ] || break; done 2>/dev/null; '
-      r'set -- $shells; '
-      r'[ $# -eq 1 ] && read -r _ _ _ _ _ _ _ front _ < /proc/$1/stat && read -r name < /proc/$front/comm && '
-      r'case $front:$name in $1:*|*:sh|*:ash|*:bash|*:dash|*:fish|*:ksh|*:zsh) cd -P /proc/$front/cwd;; *) false;; esac '
-      '2>/dev/null || { echo $_mark; exit; }; ';
 }

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'golden_test.dart' show loadFonts, screen;
 import 'test_secrets.dart';
+import 'waits.dart';
 
 const phone = Size(360, 740), desktop = Size(1280, 800);
 
@@ -170,12 +172,50 @@ void main() {
     await page(tester, phone);
     await tester.tap(byKey('snippet-Uptime'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('{{name}}'), findsOneWidget);
+    expect(find.textContaining('Write {{name}} where a value changes'), findsOneWidget);
+    expect(find.textContaining('Write {{!name}} to send the braces'), findsOneWidget);
     await tester.ensureVisible(byKey('addVariable'));
     await tester.tap(byKey('addVariable'));
     await tester.pumpAndSettle();
     expect(find.text('uptime{{name}}'), findsOneWidget);
     expect(byKey('asksFor-name'), findsOneWidget);
+  });
+
+  testWidgets('the hosts of a snippet are chosen, and cleared, in its editor', (tester) async {
+    final vault = await page(tester, phone);
+    Future<void> openHosts() async {
+      await tester.ensureVisible(byKey('snippetHosts'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('snippetHosts'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(List<String> targets) async {
+      await tester.tap(byKey('saveSnippet'));
+      await until(tester, () => listEquals(vault.entry<SnippetEntry>('s2')!.targets, targets));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(byKey('snippet-Uptime'));
+    await tester.pumpAndSettle();
+    await openHosts();
+    await tester.tap(byKey('chooseGroup-Web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('runOnChosen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha, Beta'), findsOneWidget);
+    await save(['Alpha', 'Beta']);
+
+    await until(tester, () => shows('snippet-Uptime'));
+    await tester.tap(byKey('snippet-Uptime'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha, Beta'), findsOneWidget);
+    await openHosts();
+    await tester.tap(byKey('chooseGroup-Web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('runOnChosen'));
+    await tester.pumpAndSettle();
+    await save([]);
   });
 
   Future<void> connect(WidgetTester tester, String host) async {
@@ -342,5 +382,18 @@ void main() {
     });
     expect(shows('variable-service'), isFalse, reason: 'the values were given already');
     expect(sessions(tester).single.target.startupCommand, 'journalctl -u nginx -f');
+
+    final moved = vault.entry<HostEntry>('Alpha')!.copyWith(port: 2);
+    await tester.untilDone(() => vault.put(moved), 'the new address to be saved');
+    await tester.tap(byKey('reconnectNow'));
+    await until(tester, () => shows('variable-service'));
+    expect(sessions(tester).single.target.port, 1, reason: 'the new address waits for its own values');
+    await tester.enterText(byKey('variable-service'), 'redis');
+    await tester.tap(byKey('runWithVariables'));
+    await until(tester, () {
+      final session = sessions(tester).single;
+      return session.target.port == 2 && session.state == SessionState.closed;
+    });
+    expect(sessions(tester).single.target.startupCommand, 'journalctl -u redis -f');
   });
 }

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'log_note.dart';
+
 final _escapes = RegExp(
   r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-9A-Za-z]|\x1b[@-Z\\-_=>78]',
 );
@@ -85,10 +87,10 @@ class SessionLog {
     ].join();
   }
 
-  void hide(String password) {
-    if (_closed || password.isEmpty) return;
-    _passwords.add(password);
-    _password = _anyOf(_passwords);
+  void hide(Iterable<String> passwords) {
+    final before = _passwords.length;
+    _passwords.addAll(passwords.where((password) => password.isNotEmpty));
+    if (_passwords.length > before) _password = _anyOf(_passwords);
   }
 
   String _withoutPasswords(String text) {
@@ -125,12 +127,16 @@ class SessionLog {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    final heldBack = _withoutControls(_startOfPassword);
+    if (heldBack.trim().length == 1) _sink.write(heldBack);
     try {
       await _sink.close();
       await _connections.close();
       if (await file.length() == 0) {
         await file.delete();
         await connectionsOf(file).delete();
+        final note = logNoteFile(file);
+        if (await note.exists()) await note.delete();
       }
     } on FileSystemException {
       return;

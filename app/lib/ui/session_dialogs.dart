@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../terminal/pane_tree.dart';
 import '../theme.dart';
+import 'session_tab.dart';
 
 Future<String?> askTabName(BuildContext context, String current) => showDialog<String>(
   context: context,
@@ -152,3 +154,47 @@ class _CloseDialogState extends State<_CloseDialog> {
     );
   }
 }
+
+typedef WorkspaceChoice = ({WorkspaceTab? workspace});
+
+Future<WorkspaceChoice?> askWhichWorkspace(BuildContext context, List<WorkspaceTab> open) =>
+    showDialog<WorkspaceChoice>(
+      context: context,
+      builder: (context) {
+        final t = AppLocalizations.of(context);
+        final c = context.colors;
+        Widget choice(Key key, IconData icon, String title, WorkspaceTab? workspace) {
+          final full = (workspace?.panes.length ?? 0) >= PaneNode.most;
+          return ListTile(
+            key: key,
+            enabled: !full,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: Icon(icon, color: c.brand),
+            title: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: workspace?.titleIsAddress ?? false ? TextDirection.ltr : null,
+            ),
+            onTap: () => Navigator.pop(context, (workspace: workspace)),
+          );
+        }
+
+        return SimpleDialog(
+          title: Text(t.openSideBySide),
+          children: [
+            SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  choice(const ValueKey('newWorkspace'), Icons.add_rounded, t.newWorkspace, null),
+                  for (final (i, workspace) in open.indexed)
+                    choice(ValueKey('intoWorkspace-$i'), Icons.dashboard_outlined, workspace.title, workspace),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );

@@ -27,7 +27,7 @@ void main() {
 
   void testApp(String description, Future<void> Function(WidgetTester tester) body) =>
       testWidgets(description, (tester) async {
-        tester.view.physicalSize = const Size(860, 2600);
+        tester.view.physicalSize = const Size(560, 2600);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         await body(tester);
@@ -430,6 +430,30 @@ void main() {
     await tester.until(() => shown('twoFactorDue'), 'the notice');
     expect(find.textContaining('3 days are left'), findsOneWidget);
     expect(shown('syncNow') && shown('openNewRecoveryKey'), isTrue);
+    await leave(tester, vault);
+  });
+
+  testApp('Settings marks the account while a device waits for approval', (tester) async {
+    final vault = await openAccount(tester);
+    server.devices['phone'] = {'id': 'phone', 'name': 'Phone', 'status': 'pending', 'token': testSecret()};
+    Future<void> goBack() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    bool marked() => tester.widget<Badge>(keyed('mark-account')).isLabelVisible;
+    await goBack();
+    await tap(tester, 'placeSettings');
+    expect(marked(), isFalse);
+    await tap(tester, 'settings-account');
+    await tester.until(() => shown('approve-phone'), 'the waiting device');
+    await goBack();
+    expect(marked(), isTrue);
+    await tap(tester, 'settings-account');
+    await tap(tester, 'approve-phone');
+    await tester.until(() => !shown('approve-phone'), 'the approval');
+    await goBack();
+    expect(marked(), isFalse);
     await leave(tester, vault);
   });
 

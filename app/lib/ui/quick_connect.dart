@@ -21,6 +21,18 @@ HostEntry quickHost(Vault vault, QuickTarget target) =>
       protocol: target.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
     );
 
+HostEntry? hostOfConnection(Vault vault, ConnectionLogEntry connection) {
+  final saved = vault.entry<HostEntry>(connection.hostId);
+  if (saved != null) return saved;
+  final address = switch (connection.protocol) {
+    ConnectionProtocol.serial || ConnectionProtocol.local => null,
+    ConnectionProtocol.telnet => QuickTarget.parse('telnet://${connection.label}'),
+    ConnectionProtocol.ssh => QuickTarget.parse('ssh://${connection.label}') ?? QuickTarget.parse(connection.label),
+    null => QuickTarget.parse(connection.label),
+  };
+  return address == null ? null : quickHost(vault, address);
+}
+
 HostEntry? savedHostAt(Vault vault, QuickTarget target) {
   final matches = [
     for (final host in vault.hosts)
@@ -60,6 +72,7 @@ Future<void> showQuickConnect(
   QuickTarget? address,
   ConnectionProtocol protocol = ConnectionProtocol.ssh,
   required ValueChanged<ConnectionTarget> onConnect,
+  ValueChanged<ConnectionTarget>? onFiles,
 }) {
   Widget page(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -82,6 +95,12 @@ Future<void> showQuickConnect(
         Navigator.pop(context);
         onConnect(target);
       },
+      onFiles: onFiles == null
+          ? null
+          : (target) {
+              Navigator.pop(context);
+              onFiles(target);
+            },
     ),
   );
   if (!asDialog) return Navigator.of(context).push(MaterialPageRoute<void>(builder: page));

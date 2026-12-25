@@ -27,6 +27,7 @@ mixin MemoryFiles on FileStore {
   final madeWith = <String, int?>{};
   var online = true;
   var writeOnly = false;
+  var takesNoNewFiles = false;
   var homeFolder = '/home/deploy';
   var pieceSize = 1024;
   Completer<void>? writesWaitFor;
@@ -55,6 +56,35 @@ mixin MemoryFiles on FileStore {
   void addFolder(String path, {bool link = false}) {
     if (path != '/' && !entries.containsKey(parentOf(path))) addFolder(parentOf(path));
     entries[path] = _entry(path, folder: true, link: link);
+  }
+
+  final links = <String, String>{};
+
+  void addLink(String path, String target) {
+    if (!entries.containsKey(parentOf(path))) addFolder(parentOf(path));
+    links[path] = target;
+    final to = entries[real(target)];
+    entries[path] = _entry(path, folder: to?.isDirectory ?? false, link: true, size: to?.size);
+  }
+
+  String real(String path) {
+    for (final MapEntry(key: link, value: target) in links.entries) {
+      if (path == link || path.startsWith('$link/')) return real('$target${path.substring(link.length)}');
+    }
+    return path;
+  }
+
+  RemoteEntry? _at(String path) {
+    final entry = entries[path] ?? entries[joinRemote(real(parentOf(path)), path.substring(path.lastIndexOf('/') + 1))];
+    return entry == null || entry.path == path
+        ? entry
+        : _entry(path, folder: entry.isDirectory, link: entry.isLink, size: entry.size, at: entry.modified);
+  }
+
+  @override
+  Future<String> realPath(String path) async {
+    _check(path);
+    return real(path);
   }
 
   void addPipe(String path) => entries[path] = RemoteEntry(
@@ -99,7 +129,7 @@ mixin MemoryFiles on FileStore {
 
   void reached() {}
 
-  RemoteEntry _known(String path) => entries[path] ?? (throw const FileProblemException(FileProblem.notFound));
+  RemoteEntry _known(String path) => _at(path) ?? (throw const FileProblemException(FileProblem.notFound));
 
   @override
   String join(String folder, String name) => joinRemote(folder, name);
@@ -121,9 +151,11 @@ mixin MemoryFiles on FileStore {
     await listsWaitFor?.future;
     _check(folder);
     _known(folder);
+    final there = real(folder);
     return [
       for (final path in entries.keys)
-        if (path != '/' && parentOf(path) == folder) entries[path]!,
+        if (path != '/' && parentOf(path) == there)
+          folder == there ? entries[path]! : _at(joinRemote(folder, entries[path]!.name))!,
     ];
   }
 
@@ -131,7 +163,7 @@ mixin MemoryFiles on FileStore {
   Future<RemoteEntry?> info(String path) async {
     await infoWaitsFor?.future;
     _check(path);
-    return entries[path];
+    return _at(path);
   }
 
   @override
@@ -175,7 +207,7 @@ mixin MemoryFiles on FileStore {
     if (writeOnly) throw const FileProblemException(FileProblem.denied);
     _check(path);
     _known(path);
-    final bytes = contents[path]!;
+    final bytes = contents[real(path)]!;
     whenRead?.call(path);
     for (var i = offset; i < bytes.length; i += pieceSize) {
       _checkLine();
@@ -221,23 +253,23 @@ mixin MemoryFiles on FileStore {
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) async {
     _check(target);
     await draftsWaitFor?.future;
-    return Draft(join(parent(target), draftName()), target);
+    if (takesNoNewFiles) return Draft(target, target, inPlace: true, replaces: replaces)..mustNotCost(entries[target]);
+    return Draft(join(parent(target), draftName()), target, replaces: replaces);
   }
 
   @override
-  Future<String> commit(Draft draft, int length, {bool replace = false}) async {
+  Future<String> commit(Draft draft, int length) async {
     _check(draft.target);
-    if (entries.containsKey(draft.target)) {
-      if (!replace) throw const FileProblemException(FileProblem.exists);
-      await removeFile(draft.target);
-    }
+    if (draft.inPlace) return draft.target;
+    draft.mustNotCost(entries[draft.target]);
+    if (entries.containsKey(draft.target)) await removeFile(draft.target);
     await rename(draft.path, draft.target);
     return draft.target;
   }
 
   @override
   Future<void> discard(Draft draft) async {
-    if (entries.containsKey(draft.path)) await removeFile(draft.path);
+    if (!draft.inPlace && entries.containsKey(draft.path)) await removeFile(draft.path);
   }
 }
 

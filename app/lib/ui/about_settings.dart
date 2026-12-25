@@ -20,7 +20,10 @@ void registerBundledLicences() {
       ('Source Code Pro', 'assets/fonts/source-code-pro/OFL.txt'),
       ('Ubuntu Mono', 'assets/fonts/ubuntu-mono/UFL.txt'),
       ('DejaVu Sans Mono', 'assets/fonts/dejavu-sans-mono/LICENSE.txt'),
+      ('Meslo LG S', 'assets/fonts/meslo-lg-s/LICENSE.txt'),
+      ('Cascadia Code', 'assets/fonts/cascadia-code/OFL.txt'),
       ('Symbols Nerd Font', 'assets/fonts/nerd-symbols/LICENSE.txt'),
+      ('Fig autocomplete', 'assets/commands/LICENSE.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }

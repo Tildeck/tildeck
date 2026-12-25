@@ -15,7 +15,6 @@ class PaneTreeView<T extends Object> extends StatefulWidget {
 
   static const minWidth = 240.0;
   static const minHeight = 140.0;
-  static const divider = 6.0;
 
   @override
   State<PaneTreeView<T>> createState() => _PaneTreeViewState<T>();
@@ -48,7 +47,7 @@ class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
   Widget _split(PaneSplit<T> split, String path) => LayoutBuilder(
     builder: (context, box) {
       final across = split.axis == Axis.horizontal;
-      final dividers = PaneTreeView.divider * (split.children.length - 1);
+      final dividers = ResizeDivider.thickness * (split.children.length - 1);
       final room = max(0.0, (across ? box.maxWidth : box.maxHeight) - dividers);
       final sizes = split.sizes(room, usual: _usualLeast(split));
       return Flex(
@@ -57,7 +56,7 @@ class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
         children: [
           for (final (i, child) in split.children.indexed) ...[
             if (i > 0)
-              _Divider(
+              ResizeDivider(
                 key: ValueKey('divider-$path${i - 1}'),
                 vertical: across,
                 onDrag: (delta) => _move(split, i - 1, delta, room),
@@ -79,8 +78,8 @@ class _PaneTreeViewState<T extends Object> extends State<PaneTreeView<T>> {
   Widget build(BuildContext context) => _node(widget.root, '');
 }
 
-class _Divider extends StatelessWidget {
-  const _Divider({
+class ResizeDivider extends StatelessWidget {
+  const ResizeDivider({
     super.key,
     required this.vertical,
     required this.onDrag,
@@ -92,6 +91,8 @@ class _Divider extends StatelessWidget {
   final ValueChanged<double> onDrag;
   final VoidCallback onDropped;
   final VoidCallback onReset;
+
+  static const thickness = 6.0;
 
   @override
   Widget build(BuildContext context) {
@@ -108,8 +109,8 @@ class _Divider extends StatelessWidget {
         onVerticalDragEnd: vertical ? null : (_) => onDropped(),
         onDoubleTap: onReset,
         child: SizedBox(
-          width: vertical ? PaneTreeView.divider : double.infinity,
-          height: vertical ? double.infinity : PaneTreeView.divider,
+          width: vertical ? thickness : double.infinity,
+          height: vertical ? double.infinity : thickness,
           child: Center(
             child: Container(
               width: vertical ? 1 : double.infinity,

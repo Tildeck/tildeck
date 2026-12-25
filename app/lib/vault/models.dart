@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
+
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';
@@ -41,7 +43,7 @@ sealed class VaultEntry {
     final known = dataJson();
     final newer = {
       for (final MapEntry(:key, :value) in data.entries)
-        if (value != null && !known.containsKey(key)) key: value,
+        if (value != null && !known.containsKey(key) && !known.containsKey('own_$key')) key: value,
     };
     if (newer.isNotEmpty) _newerFields[this] = newer;
   }
@@ -53,6 +55,7 @@ sealed class VaultEntry {
     SnippetEntry.recordType => SnippetEntry.fromJson(id, data),
     GroupEntry.recordType => GroupEntry.fromJson(id, data),
     PreferencesEntry.recordType => PreferencesEntry.fromJson(id, data),
+    FoldedGroupsEntry.recordType => FoldedGroupsEntry.fromJson(id, data),
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
@@ -87,16 +90,18 @@ class UnknownEntry extends VaultEntry {
 enum HostAuth { password, key }
 
 class TelnetAccess {
-  const TelnetAccess({this.port = 23, this.username = '', this.password});
+  const TelnetAccess({this.port = 23, this.ownPort = false, this.username = '', this.password});
 
   final int port;
+  final bool ownPort;
   final String username;
   final String? password;
 
-  Map<String, Object?> toJson() => {'port': port, 'username': username, 'password': password};
+  Map<String, Object?> toJson() => {'port': port, 'own_port': ownPort, 'username': username, 'password': password};
 
   static TelnetAccess fromJson(Map<String, dynamic> d) => TelnetAccess(
     port: d['port'] as int? ?? 23,
+    ownPort: d['own_port'] as bool? ?? false,
     username: d['username'] as String? ?? '',
     password: d['password'] as String?,
   );
@@ -125,7 +130,7 @@ class HostEntry extends VaultEntry {
     this.jumpHostId,
     this.earlierJumpHostIds = const [],
     this.noJumpHost = false,
-    this.agentForwarding = false,
+    this.agentForwarding,
     this.proxyId,
     this.noProxy = false,
     this.noStartupSnippet = false,
@@ -135,17 +140,17 @@ class HostEntry extends VaultEntry {
     this.identityId,
     this.notes = '',
     this.terminalType,
-    this.charset = TerminalCharset.utf8,
-    this.backspaceIsCtrlH = false,
+    this.charset,
+    this.backspaceIsCtrlH,
     this.os,
     this.tint,
     this.terminalTheme,
     this.terminalFont,
     this.terminalFontSize,
     this.createdAt,
-    this.allowOldAlgorithms = false,
+    this.allowOldAlgorithms,
     this.cloud,
-    this.mosh = false,
+    this.mosh,
     this.moshCommand,
     this.serial = SerialSettings.usual,
   });
@@ -188,7 +193,7 @@ class HostEntry extends VaultEntry {
 
   /// Lets the server use the vault's keys while connected (like ssh -A),
   /// for signing in from it onward. The keys never leave this device.
-  final bool agentForwarding;
+  final bool? agentForwarding;
 
   /// A [ProxyEntry] id: the proxy this host is reached through when it
   /// connects directly (not through a jump host).
@@ -214,8 +219,8 @@ class HostEntry extends VaultEntry {
 
   /// The terminal type to announce (TERM); null is the default.
   final String? terminalType;
-  final TerminalCharset charset;
-  final bool backspaceIsCtrlH;
+  final TerminalCharset? charset;
+  final bool? backspaceIsCtrlH;
 
   /// The system it runs, for its icon; null until detected or chosen.
   final HostOs? os;
@@ -228,7 +233,7 @@ class HostEntry extends VaultEntry {
 
   final DateTime? createdAt;
 
-  final bool allowOldAlgorithms;
+  final bool? allowOldAlgorithms;
 
   final CloudOrigin? cloud;
 
@@ -239,7 +244,7 @@ class HostEntry extends VaultEntry {
     final access => copyWith(
       protocol: ConnectionProtocol.telnet,
       port: access.port,
-      ownPort: true,
+      ownPort: access.ownPort,
       username: access.username,
       password: () => access.password,
       auth: HostAuth.password,
@@ -284,7 +289,7 @@ class HostEntry extends VaultEntry {
     'created_at': ?createdAt?.toUtc().toIso8601String(),
     if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
   });
-  final bool mosh;
+  final bool? mosh;
 
   final String? moshCommand;
 
@@ -316,7 +321,7 @@ class HostEntry extends VaultEntry {
     'jump_host_id': jumpHostId,
     'earlier_jump_host_ids': earlierJumpHostIds,
     'no_jump_host': noJumpHost,
-    'agent_forwarding': agentForwarding,
+    'own_agent_forwarding': agentForwarding,
     'proxy_id': proxyId,
     'no_proxy': noProxy,
     'no_startup_snippet': noStartupSnippet,
@@ -326,19 +331,19 @@ class HostEntry extends VaultEntry {
     'identity_id': identityId,
     'notes': notes,
     'terminal_type': terminalType,
-    'charset': charset.name,
-    'backspace_is_ctrl_h': backspaceIsCtrlH,
+    'own_charset': charset?.name,
+    'own_backspace_is_ctrl_h': backspaceIsCtrlH,
     'os': os?.name,
     'tint': tint?.name,
     'terminal_theme': terminalTheme,
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
     'created_at': createdAt?.toUtc().toIso8601String(),
-    'allow_old_algorithms': allowOldAlgorithms,
+    'own_allow_old_algorithms': allowOldAlgorithms,
     'cloud': cloud?.toJson(),
-    'mosh': mosh,
+    'own_mosh': mosh,
     'mosh_command': moshCommand,
-    'serial': ?serial.toJson(),
+    'serial': serial.toJson(),
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -358,7 +363,7 @@ class HostEntry extends VaultEntry {
     jumpHostId: d['jump_host_id'] as String?,
     earlierJumpHostIds: [...?(d['earlier_jump_host_ids'] as List?)?.cast<String>()],
     noJumpHost: d['no_jump_host'] as bool? ?? false,
-    agentForwarding: d['agent_forwarding'] as bool? ?? false,
+    agentForwarding: _ownSwitch(d, 'agent_forwarding'),
     proxyId: d['proxy_id'] as String?,
     noProxy: d['no_proxy'] as bool? ?? false,
     noStartupSnippet: d['no_startup_snippet'] as bool? ?? false,
@@ -368,20 +373,27 @@ class HostEntry extends VaultEntry {
     identityId: d['identity_id'] as String?,
     notes: d['notes'] as String? ?? '',
     terminalType: d['terminal_type'] as String?,
-    charset: TerminalCharset.values.asNameMap()[d['charset']] ?? TerminalCharset.utf8,
-    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool? ?? false,
+    charset: d.containsKey('own_charset') ? _charsets[d['own_charset']] : _unlessUsual(_charsets[d['charset']]),
+    backspaceIsCtrlH: _ownSwitch(d, 'backspace_is_ctrl_h'),
     os: HostOs.values.asNameMap()[d['os']],
     tint: HostTint.values.asNameMap()[d['tint']],
     terminalTheme: d['terminal_theme'] as String?,
     terminalFont: d['terminal_font'] as String?,
     terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
     createdAt: DateTime.tryParse(d['created_at'] as String? ?? ''),
-    allowOldAlgorithms: d['allow_old_algorithms'] as bool? ?? false,
+    allowOldAlgorithms: _ownSwitch(d, 'allow_old_algorithms'),
     cloud: CloudOrigin.fromJson((d['cloud'] as Map?)?.cast<String, dynamic>()),
-    mosh: d['mosh'] as bool? ?? false,
+    mosh: _ownSwitch(d, 'mosh'),
     moshCommand: d['mosh_command'] as String?,
     serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
   );
+
+  static final _charsets = TerminalCharset.values.asNameMap();
+
+  static TerminalCharset? _unlessUsual(TerminalCharset? charset) => charset == TerminalCharset.utf8 ? null : charset;
+
+  static bool? _ownSwitch(Map<String, dynamic> d, String setting) =>
+      d.containsKey('own_$setting') ? d['own_$setting'] as bool? : (d[setting] == true ? true : null);
 
   String get label {
     if (isSerial) return port == defaultBaudRate ? host : '$host $port';
@@ -420,17 +432,6 @@ class KeyEntry extends VaultEntry {
   /// An OpenSSH certificate for this key (the -cert.pub line), signed by a
   /// certificate authority the servers trust; offered before the bare key.
   final String? certificate;
-
-  KeyEntry withCertificate(String? certificate) => KeyEntry(
-    id: id,
-    name: name,
-    privateKey: privateKey,
-    passphrase: passphrase,
-    keyType: keyType,
-    fingerprint: fingerprint,
-    publicKey: publicKey,
-    certificate: certificate,
-  );
 
   @override
   String get type => recordType;
@@ -594,6 +595,8 @@ class WorkspaceEntry extends VaultEntry {
     required this.name,
     required this.hostIds,
     this.tabNames = const [],
+    this.folders = const [],
+    this.commands = const [],
     this.splitTabs = const [],
     this.layout,
     this.focusMode = false,
@@ -610,6 +613,8 @@ class WorkspaceEntry extends VaultEntry {
   final String name;
   final List<String> hostIds;
   final List<String?> tabNames;
+  final List<String?> folders;
+  final List<String?> commands;
   final List<int> splitTabs;
   final PaneNode<int>? layout;
   final bool focusMode;
@@ -622,6 +627,8 @@ class WorkspaceEntry extends VaultEntry {
     'name': name,
     'host_ids': hostIds,
     'tab_names': tabNames,
+    if (folders.any((folder) => folder != null)) 'folders': folders,
+    if (commands.any((command) => command != null)) 'commands': commands,
     'split_tabs': splitTabs,
     'layout': layout?.toJson((pane) => pane),
     'focus_mode': focusMode,
@@ -640,6 +647,8 @@ class WorkspaceEntry extends VaultEntry {
       name: d['name'] as String,
       hostIds: hostIds,
       tabNames: [...?(d['tab_names'] as List?)?.cast<String?>()],
+      folders: [...?(d['folders'] as List?)?.cast<String?>()],
+      commands: [...?(d['commands'] as List?)?.cast<String?>()],
       splitTabs: [...?(d['split_tabs'] as List?)?.cast<int>()],
       layout: fits ? layout : null,
       focusMode: d['focus_mode'] == true,
@@ -684,6 +693,16 @@ class GroupEntry extends VaultEntry {
     this.terminalTheme,
     this.terminalFont,
     this.terminalFontSize,
+    this.telnetUsername,
+    this.telnetPassword,
+    this.telnetPort,
+    this.agentForwarding,
+    this.allowOldAlgorithms,
+    this.mosh,
+    this.moshCommand,
+    this.terminalType,
+    this.charset,
+    this.backspaceIsCtrlH,
   });
 
   static const recordType = 'group';
@@ -714,6 +733,16 @@ class GroupEntry extends VaultEntry {
   final String? terminalTheme;
   final String? terminalFont;
   final double? terminalFontSize;
+  final String? telnetUsername;
+  final String? telnetPassword;
+  final int? telnetPort;
+  final bool? agentForwarding;
+  final bool? allowOldAlgorithms;
+  final bool? mosh;
+  final String? moshCommand;
+  final String? terminalType;
+  final TerminalCharset? charset;
+  final bool? backspaceIsCtrlH;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -727,7 +756,17 @@ class GroupEntry extends VaultEntry {
       identityId != null ||
       terminalTheme != null ||
       terminalFont != null ||
-      terminalFontSize != null;
+      terminalFontSize != null ||
+      telnetUsername != null ||
+      telnetPassword != null ||
+      telnetPort != null ||
+      agentForwarding != null ||
+      allowOldAlgorithms != null ||
+      mosh != null ||
+      moshCommand != null ||
+      terminalType != null ||
+      charset != null ||
+      backspaceIsCtrlH != null;
 
   bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
@@ -754,6 +793,16 @@ class GroupEntry extends VaultEntry {
     'terminal_theme': terminalTheme,
     'terminal_font': terminalFont,
     'terminal_font_size': terminalFontSize,
+    'telnet_username': telnetUsername,
+    'telnet_password': telnetPassword,
+    'telnet_port': telnetPort,
+    'agent_forwarding': agentForwarding,
+    'allow_old_algorithms': allowOldAlgorithms,
+    'mosh': mosh,
+    'mosh_command': moshCommand,
+    'terminal_type': terminalType,
+    'charset': charset?.name,
+    'backspace_is_ctrl_h': backspaceIsCtrlH,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -772,6 +821,16 @@ class GroupEntry extends VaultEntry {
     terminalTheme: d['terminal_theme'] as String?,
     terminalFont: d['terminal_font'] as String?,
     terminalFontSize: (d['terminal_font_size'] as num?)?.toDouble(),
+    telnetUsername: d['telnet_username'] as String?,
+    telnetPassword: d['telnet_password'] as String?,
+    telnetPort: d['telnet_port'] as int?,
+    agentForwarding: d['agent_forwarding'] as bool?,
+    allowOldAlgorithms: d['allow_old_algorithms'] as bool?,
+    mosh: d['mosh'] as bool?,
+    moshCommand: d['mosh_command'] as String?,
+    terminalType: d['terminal_type'] as String?,
+    charset: TerminalCharset.values.asNameMap()[d['charset']],
+    backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool?,
   );
 }
 
@@ -885,6 +944,7 @@ class PreferencesEntry extends VaultEntry {
     this.fontSize,
     this.terminalType,
     this.autocomplete,
+    this.inputLine,
     this.detectSystem,
     this.serverHistory,
     this.autoLockMinutes,
@@ -910,8 +970,11 @@ class PreferencesEntry extends VaultEntry {
     this.gestureArrows,
     this.gestureDoubleTapTab,
     this.gestureTwoFingers,
+    this.gestureThreeFingers,
+    this.arrowSpeed,
     this.volumeUpKey,
     this.volumeDownKey,
+    this.shakeKey,
     this.keyBar,
   }) : super(id: fixedId);
 
@@ -924,17 +987,18 @@ class PreferencesEntry extends VaultEntry {
   final String? terminalType;
 
   final bool? autocomplete;
+  final bool? inputLine;
   final bool? detectSystem;
   final bool? serverHistory;
 
   bool get readsServerHistory => serverHistory ?? autocomplete ?? true;
 
-  /// Minutes without activity before the vault locks; null is
-  /// [defaultAutoLockMinutes].
   final int? autoLockMinutes;
 
   static const defaultAutoLockMinutes = 15;
-  static const autoLockChoices = [1, 5, 15, 30, 60];
+  static const _longestLockOfOlderVersions = 60;
+  static const _longerAutoLockChoices = [240, 480, 720];
+  static const autoLockChoices = [1, 5, 15, 30, _longestLockOfOlderVersions, ..._longerAutoLockChoices];
 
   Duration get autoLock => Duration(minutes: autoLockMinutes ?? defaultAutoLockMinutes);
 
@@ -976,8 +1040,11 @@ class PreferencesEntry extends VaultEntry {
   final bool? gestureArrows;
   final bool? gestureDoubleTapTab;
   final bool? gestureTwoFingers;
+  final bool? gestureThreeFingers;
+  final String? arrowSpeed;
   final String? volumeUpKey;
   final String? volumeDownKey;
+  final String? shakeKey;
   final List<Object?>? keyBar;
 
   PreferencesEntry copyWith({
@@ -985,6 +1052,7 @@ class PreferencesEntry extends VaultEntry {
     double? fontSize,
     String? terminalType,
     bool? autocomplete,
+    bool? inputLine,
     bool? detectSystem,
     bool? serverHistory,
     int? autoLockMinutes,
@@ -1010,14 +1078,18 @@ class PreferencesEntry extends VaultEntry {
     bool? gestureArrows,
     bool? gestureDoubleTapTab,
     bool? gestureTwoFingers,
+    bool? gestureThreeFingers,
+    String? arrowSpeed,
     String? volumeUpKey,
     String? volumeDownKey,
+    String? shakeKey,
     List<Object?>? keyBar,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
     terminalType: terminalType ?? this.terminalType,
     autocomplete: autocomplete ?? this.autocomplete,
+    inputLine: inputLine ?? this.inputLine,
     detectSystem: detectSystem ?? this.detectSystem,
     serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
@@ -1043,8 +1115,11 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: gestureArrows ?? this.gestureArrows,
     gestureDoubleTapTab: gestureDoubleTapTab ?? this.gestureDoubleTapTab,
     gestureTwoFingers: gestureTwoFingers ?? this.gestureTwoFingers,
+    gestureThreeFingers: gestureThreeFingers ?? this.gestureThreeFingers,
+    arrowSpeed: arrowSpeed ?? this.arrowSpeed,
     volumeUpKey: volumeUpKey ?? this.volumeUpKey,
     volumeDownKey: volumeDownKey ?? this.volumeDownKey,
+    shakeKey: shakeKey ?? this.shakeKey,
     keyBar: keyBar ?? this.keyBar,
   );
 
@@ -1057,9 +1132,13 @@ class PreferencesEntry extends VaultEntry {
     'font_size': fontSize,
     'terminal_type': terminalType,
     'autocomplete': autocomplete,
+    'input_line': inputLine,
     'detect_system': detectSystem,
     'server_history': serverHistory,
-    'auto_lock_minutes': autoLockMinutes,
+    'auto_lock_minutes': _longerAutoLockChoices.contains(autoLockMinutes)
+        ? _longestLockOfOlderVersions
+        : autoLockMinutes,
+    'auto_lock_longer_minutes': _longerAutoLockChoices.contains(autoLockMinutes) ? autoLockMinutes : null,
     'font_family': fontFamily,
     'line_height': lineHeight,
     'cursor_style': cursorStyle,
@@ -1082,21 +1161,29 @@ class PreferencesEntry extends VaultEntry {
     'gesture_arrows': gestureArrows,
     'gesture_double_tap_tab': gestureDoubleTapTab,
     'gesture_two_fingers': gestureTwoFingers,
+    'gesture_three_fingers': gestureThreeFingers,
+    'arrow_speed': arrowSpeed,
     'volume_up_key': volumeUpKey,
     'volume_down_key': volumeDownKey,
+    'shake_key': shakeKey,
     'key_bar': keyBar,
   };
+
+  static int? _autoLockIn(Map<String, dynamic> d) {
+    final minutes = d['auto_lock_minutes'], longer = d['auto_lock_longer_minutes'];
+    if (minutes == _longestLockOfOlderVersions && _longerAutoLockChoices.contains(longer)) return longer as int;
+    return autoLockChoices.contains(minutes) && !_longerAutoLockChoices.contains(minutes) ? minutes as int : null;
+  }
 
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
     terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
+    inputLine: d['input_line'] as bool?,
     detectSystem: d['detect_system'] as bool?,
     serverHistory: d['server_history'] as bool?,
-    // Only a listed choice: a synced value cannot make the lock wait for
-    // hours, or never come.
-    autoLockMinutes: autoLockChoices.contains(d['auto_lock_minutes']) ? d['auto_lock_minutes'] as int : null,
+    autoLockMinutes: _autoLockIn(d),
     fontFamily: d['font_family'] as String?,
     lineHeight: (d['line_height'] as num?)?.toDouble(),
     cursorStyle: d['cursor_style'] as String?,
@@ -1119,10 +1206,31 @@ class PreferencesEntry extends VaultEntry {
     gestureArrows: d['gesture_arrows'] as bool?,
     gestureDoubleTapTab: d['gesture_double_tap_tab'] as bool?,
     gestureTwoFingers: d['gesture_two_fingers'] as bool?,
+    gestureThreeFingers: d['gesture_three_fingers'] as bool?,
+    arrowSpeed: d['arrow_speed'] as String?,
     volumeUpKey: d['volume_up_key'] as String?,
     volumeDownKey: d['volume_down_key'] as String?,
+    shakeKey: d['shake_key'] as String?,
     keyBar: d['key_bar'] as List?,
   );
+}
+
+class FoldedGroupsEntry extends VaultEntry {
+  const FoldedGroupsEntry(this.groups) : super(id: fixedId);
+
+  static const recordType = 'folded_groups';
+  static const fixedId = '00000000-0000-4000-8000-000000000002';
+
+  final List<String> groups;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'groups': groups};
+
+  static FoldedGroupsEntry fromJson(String id, Map<String, dynamic> d) =>
+      FoldedGroupsEntry([...(d['groups'] as List).cast<String>()]);
 }
 
 /// One connection, for the history: where, when, from which device, and
@@ -1137,6 +1245,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.device,
     this.failed = false,
     this.protocol,
+    this.files = false,
   });
 
   static const recordType = 'connection';
@@ -1155,6 +1264,7 @@ class ConnectionLogEntry extends VaultEntry {
   /// The connection did not open, or it ended with an error.
   final bool failed;
   final ConnectionProtocol? protocol;
+  final bool files;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1165,6 +1275,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: device,
     failed: failed,
     protocol: protocol,
+    files: files,
   );
 
   @override
@@ -1179,6 +1290,7 @@ class ConnectionLogEntry extends VaultEntry {
     'device': device,
     'failed': failed,
     if (protocol != null) 'protocol': protocol!.name,
+    if (files) 'files': true,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1190,6 +1302,7 @@ class ConnectionLogEntry extends VaultEntry {
     device: d['device'] as String?,
     failed: d['failed'] as bool? ?? false,
     protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
+    files: d['files'] == true,
   );
 }
 

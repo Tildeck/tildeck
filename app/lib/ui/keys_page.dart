@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../ssh/keys.dart';
 import '../ssh/local_files.dart';
 import '../ssh/private_keys.dart';
 import '../theme.dart';
+import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -117,6 +117,11 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     } else {
       await showKeyEditor(context, vault, files: widget.files);
     }
+  }
+
+  Future<void> _replace(KeyEntry key) async {
+    final said = AppLocalizations.of(context).keyReplaced(key.name);
+    if (await showKeyEditor(context, vault, files: widget.files, replacing: key) != null && mounted) _message(said);
   }
 
   Future<void> _dropped(List<String> paths) async {
@@ -226,7 +231,6 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
   Widget _list(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final desktop = isDesktopLayout(context);
     final shown = _shown;
     if (vault.keys.isEmpty) {
       return EmptyPage(text: canDropFiles ? t.noKeysYetDrop : t.noKeysYet);
@@ -234,18 +238,11 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     return ListView(
       padding: listPadding(context),
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: desktop ? 340 : double.infinity),
-            child: SearchBox(
-              fieldKey: const ValueKey('searchKeys'),
-              hint: t.searchKeys,
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
+        ListSearch(
+          fieldKey: const ValueKey('searchKeys'),
+          hint: t.searchKeys,
+          onChanged: (v) => setState(() => _query = v),
         ),
-        const SizedBox(height: 14),
         if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: c.muted)),
         ItemGrid(
           minWidth: 420,
@@ -301,13 +298,15 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                             );
                           case 'export':
                             await _export(key);
+                          case 'replace':
+                            await _replace(key);
                           case 'certificate':
                             await showDialog<void>(
                               context: context,
                               builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
                             );
                           case 'removeCertificate':
-                            await vault.put(key.withCertificate(null));
+                            await changeUnlessReplaced(vault, key, {'certificate': null});
                           case 'delete':
                             await _delete([key]);
                           case 'select':
@@ -346,6 +345,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                               child: Text(t.removeCertificate),
                             ),
                         ],
+                        PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
                         PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
                         PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
                       ],
@@ -440,16 +440,19 @@ class _AddCertificateState extends State<_AddCertificate> {
   Future<void> _fromFile() async {
     final picked = await widget.files.pickToUpload();
     if (picked.isEmpty) return;
-    final text = await utf8.decoder.bind(picked.first.read()).join();
+    final file = await readKeyFile(picked.first);
+    if (!mounted) return;
+    final unreadable = AppLocalizations.of(context).certificateFileUnreadable(file.name);
     setState(() {
-      _text.text = text.trim();
-      _problem = null;
+      _problem = file.text == null ? unreadable : null;
+      if (file.text case final text?) _text.text = text;
     });
   }
 
   Future<void> _save() async {
     final t = AppLocalizations.of(context);
-    final key = widget.keyEntry;
+    final key = widget.vault.entry<KeyEntry>(widget.keyEntry.id);
+    if (key == null) return Navigator.pop(context);
     final certificate = readCertificate(_text.text);
     if (certificate == null) {
       setState(() => _problem = t.certificateUnreadable);
@@ -459,8 +462,7 @@ class _AddCertificateState extends State<_AddCertificate> {
       setState(() => _problem = t.certificateOtherKey);
       return;
     }
-    final latest = widget.vault.entry<KeyEntry>(key.id) ?? key;
-    await widget.vault.put(latest.withCertificate(_text.text.trim()));
+    await changeUnlessReplaced(widget.vault, key, {'certificate': _text.text.trim()});
     if (mounted) Navigator.pop(context);
   }
 

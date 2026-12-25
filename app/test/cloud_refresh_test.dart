@@ -30,13 +30,14 @@ void main() {
     bool refreshOnStart = false,
     List<String> formerSeeds = const [],
     List<String> regions = const [],
+    String? token,
   }) => CloudLinkEntry(
     id: id,
     provider: provider,
     groupId: 'group',
     hostIdSeed: 'seed of $id',
     formerSeeds: formerSeeds,
-    credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': clouds.token},
+    credentials: provider == CloudProvider.aws ? clouds.awsCredentials : {'token': token ?? clouds.token},
     tags: tags,
     subgroups: subgroups,
     subgroupTag: 'env',
@@ -156,7 +157,7 @@ void main() {
     clouds.ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1')];
     final aws = link(provider: CloudProvider.aws, regions: ['eu-west-1']);
     await refresh(aws);
-    await refresher.apply(aws.id, const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]));
+    await refresher.apply(aws, const CloudListing(problems: [CloudProblem(CloudProblemKind.unexpected)]));
     expect(absentHosts(vault, aws), isEmpty);
   });
 
@@ -319,7 +320,7 @@ void main() {
     expect([...vault.cloudLinks, ...vault.hosts], isEmpty);
   });
 
-  test('only links that ask for it refresh when the app starts, once, and not right after another refresh', () async {
+  test('only links that ask for it refresh by themselves, when the last refresh is half an hour old', () async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
     await vault.putAll([
       link(id: 'auto', refreshOnStart: true),
@@ -327,16 +328,65 @@ void main() {
       link(id: 'recent', refreshOnStart: true),
       CloudRefreshEntry(id: 'last', linkId: 'recent', at: clouds.now, result: const CloudResult()),
     ]);
-    await refresher.refreshOnStart();
+    await refresher.refreshDue();
     expect(
       [
         for (final id in ['auto', 'manual', 'recent']) vault.lastCloudRefresh(id)?.result.added,
       ],
       [1, null, 0],
     );
-    final asked = clouds.requests.length;
-    await refresher.refreshOnStart();
-    expect(clouds.requests, hasLength(asked));
+    Future<int> requestsAfter(Duration passed) async {
+      clouds.now = clouds.now.add(passed);
+      final before = clouds.requests.length;
+      await refresher.refreshDue();
+      return clouds.requests.length - before;
+    }
+
+    expect(await requestsAfter(const Duration(minutes: 29)), 0);
+    clouds.droplets.single['networks'] = droplet(1, 'web', publicIp: '203.0.113.7')['networks'];
+    expect(await requestsAfter(const Duration(minutes: 1)), 2);
+    expect({for (final host in vault.hosts) host.host}, {'203.0.113.7'});
+    expect(vault.lastCloudRefresh('manual'), isNull);
+  });
+
+  test('a refresh that started by itself and was stopped waits like one that ended, until the next unlock', () async {
+    final password = testSecret();
+    vault = await newVault([
+      const GroupEntry(id: 'group', name: 'Work'),
+      link(refreshOnStart: true),
+    ], password: password);
+    refresher = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)..start();
+    addTearDown(refresher.stop);
+    clouds.answersWhen = Completer();
+    await pumpEventQueue();
+    expect(refresher.isRunning('link'), isTrue);
+    refresher.cancel('link');
+    await pumpEventQueue();
+    await refresher.refreshDue();
+    expect((refresher.isRunning('link'), vault.lastCloudRefresh('link')), (false, null));
+
+    clouds.answersWhen = null;
+    vault.lock();
+    await refresher.refreshDue();
+    await vault.unlock(password);
+    await pumpEventQueue();
+    expect(vault.lastCloudRefresh('link'), isNotNull);
+  });
+
+  testWidgets('it looks again every few minutes while it is running', (tester) async {
+    var pulls = 0;
+    final later = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)
+      ..pullFirst = () async {
+        pulls++;
+        return false;
+      };
+    await tester.runAsync(() => vault.put(link(refreshOnStart: true)));
+    later.start();
+    await tester.pump(const Duration(minutes: 11));
+    expect(pulls, 3);
+    later.stop();
+    await tester.pump(const Duration(hours: 1));
+    expect(pulls, 3);
   });
 
   test(
@@ -345,7 +395,7 @@ void main() {
       clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
       await vault.put(link(refreshOnStart: true));
       refresher.pullFirst = () async => false;
-      await refresher.refreshOnStart();
+      await refresher.refreshDue();
       expect(clouds.requests, isEmpty);
       expect((await refresher.refresh(link()))!.added, 1);
 
@@ -365,7 +415,7 @@ void main() {
         );
         return true;
       };
-      await other.refreshOnStart();
+      await other.refreshDue();
       expect(vault.lastCloudRefresh('link')!.result.problems, isEmpty, reason: 'it used the link as it came');
     },
   );
@@ -380,6 +430,61 @@ void main() {
       expect(await refreshing, isNull);
       expect(vault.hosts, isEmpty);
     }
+  });
+
+  Future<void> changeWhileReading(Future<void> Function() change, Future<Object?> Function() refreshing) async {
+    clouds
+      ..droplets.add(droplet(1, 'of the former account', publicIp: '203.0.113.1'))
+      ..dropletsOfOtherAccount.add(droplet(7, 'of the new account', publicIp: '203.0.113.7'));
+    clouds.answersWhen = Completer();
+    final refreshed = refreshing();
+    await pumpEventQueue();
+    expect(clouds.requests, hasLength(1));
+    await change();
+    clouds.answersWhen!.complete();
+    clouds.answersWhen = null;
+    await refreshed;
+  }
+
+  for (final (how, start) in [
+    ('that started by itself', () => refresher.refreshDue()),
+    ('of the button', () => refresher.refresh(vault.cloudLinks.single)),
+  ]) {
+    test('a refresh $how whose account changes meanwhile reads the new account and none of the former', () async {
+      await vault.put(link(refreshOnStart: true));
+      await changeWhileReading(() => vault.put(link(token: clouds.tokenOfOtherAccount, refreshOnStart: true)), start);
+      expect(vault.hosts.map((h) => h.name), ['of the new account']);
+      expect(vault.lastCloudRefresh('link')!.result.added, 1);
+    });
+
+    test('a refresh $how whose account is deleted meanwhile leaves nothing', () async {
+      await vault.put(link(refreshOnStart: true));
+      await changeWhileReading(() => vault.delete('link'), start);
+      expect((vault.hosts.length, clouds.requests.length, vault.lastCloudRefresh('link')), (0, 1, null));
+    });
+  }
+
+  test('a refresh keeps what it read when only the way hosts are kept changes meanwhile', () async {
+    await vault.put(link());
+    await changeWhileReading(
+      () => vault.put(link(tags: const {CloudTagSource.region})),
+      () => refresher.refresh(vault.cloudLinks.single),
+    );
+    expect((vault.hosts.single.tags.join(), clouds.requests.length), ('fra1', 1));
+  });
+
+  test('a refresh reads the images as well when the user names of the hosts are wanted meanwhile', () async {
+    CloudLinkEntry aws({required bool userFromGroup}) =>
+        link(provider: CloudProvider.aws, regions: ['eu-west-1'], userFromGroup: userFromGroup);
+    clouds
+      ..images['ami-1'] = 'ubuntu-noble-24.04'
+      ..ec2['eu-west-1'] = [ec2Instance('i-1', name: 'web', publicIp: '203.0.113.1', image: 'ami-1')];
+    await vault.put(aws(userFromGroup: true));
+    await changeWhileReading(
+      () => vault.put(aws(userFromGroup: false)),
+      () => refresher.refresh(vault.cloudLinks.single),
+    );
+    expect(named('web').username, 'ubuntu');
   });
 
   test('an entry of a provider this version does not know stays closed, not damaged', () {

@@ -24,7 +24,7 @@ class ImportSource {
 
   String? get _sshFolder => _home == null ? null : '$_home${Platform.pathSeparator}.ssh';
 
-  String get defaultUser => _env['USER'] ?? _env['USERNAME'] ?? '';
+  String get _thisUser => _env['USER'] ?? _env['USERNAME'] ?? '';
 
   Future<ImportFound?> readComputer() async {
     final folder = _sshFolder;
@@ -50,6 +50,7 @@ class ImportSource {
       ],
       knownHosts: known == null ? null : KnownHostsFile.parse(known),
       unusable: found.unusable,
+      usualUser: _thisUser,
     );
   }
 

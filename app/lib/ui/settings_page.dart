@@ -10,7 +10,6 @@ import '../settings/device_settings.dart';
 import '../ssh/ssh_connector.dart' show defaultTerminalType;
 import '../terminal/keyword_highlighter.dart';
 import '../terminal/session_logs.dart';
-import '../terminal/key_bar_layout.dart';
 import '../terminal/terminal_options.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
@@ -33,6 +32,8 @@ import 'erase_vault_page.dart';
 import 'file_settings.dart';
 import 'host_editor_page.dart' show terminalTypes;
 import 'key_bar_editor.dart';
+import 'font_choice.dart';
+import 'key_chooser.dart';
 import 'local_shells.dart';
 import 'logs_page.dart';
 import 'password_pages.dart';
@@ -40,6 +41,7 @@ import 'shortcut_settings.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
 import 'update_dialog.dart';
+import 'words_field.dart';
 
 /// The groups of the settings area.
 enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
@@ -111,6 +113,8 @@ class SettingsPageState extends State<SettingsPage> {
   late final _draft = SettingsDraft(widget.vault, widget.settings);
   late SettingsCategory _category = widget.initial;
 
+  bool get hasUnsavedChanges => _draft.dirty;
+
   bool get _mobileOptions => widget.mobileOptions ?? Platform.isAndroid;
 
   @override
@@ -128,7 +132,10 @@ class SettingsPageState extends State<SettingsPage> {
 
   Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
     SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
-    SettingsCategory.account when widget.sync.engine.details?.twoFactorDue != null => context.colors.brand,
+    SettingsCategory.account
+        when widget.sync.engine.details?.twoFactorDue != null ||
+            (widget.sync.engine.details?.hasWaitingDevice ?? false) =>
+      context.colors.brand,
     SettingsCategory.about when UpdateScope.of(context)?.state == UpdateState.available => context.colors.brand,
     _ => null,
   };
@@ -143,7 +150,6 @@ class SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// What a group shows: its settings, or the page of an action.
   Widget _content(SettingsCategory c) => switch (c) {
     SettingsCategory.general => _SettingsForm(
       title: settingsTitle(AppLocalizations.of(context), c),
@@ -185,7 +191,7 @@ class SettingsPageState extends State<SettingsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
             children: [BackupPanel(vault: widget.vault)],
           ),
         ),
@@ -207,53 +213,75 @@ class SettingsPageState extends State<SettingsPage> {
     builder: (context, _) => isDesktopLayout(context) ? _desktop(context) : _mobile(context),
   );
 
-  Widget _desktop(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    return Scaffold(
-      body: Row(
+  static const _roomForNames = 680.0;
+
+  Widget _desktop(BuildContext context) => Scaffold(
+    body: LayoutBuilder(
+      builder: (context, box) => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 240,
-            decoration: BoxDecoration(
-              border: BorderDirectional(end: BorderSide(color: c.line)),
-            ),
-            // The tiles paint their selection on this.
-            child: Material(
-              color: c.surface,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 8, 16),
-                    child: Text(
-                      t.settingsTitle,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  for (final category in SettingsCategory.values)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: ListTile(
-                        key: ValueKey('settings-${category.name}'),
-                        selected: category == _category,
-                        selectedColor: c.ink,
-                        selectedTileColor: c.brand.withValues(alpha: 0.14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: _leading(context, category, Icon(settingsIcon(category), size: 20)),
-                        title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
-                        onTap: () => _choose(category),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          _categories(context, named: box.maxWidth >= _roomForNames),
           Expanded(
             child: KeyedSubtree(key: ValueKey(_category), child: deskSectionTheme(context, _content(_category))),
           ),
         ],
+      ),
+    ),
+  );
+
+  Widget _categories(BuildContext context, {required bool named}) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+    final chosen = c.brand.withValues(alpha: 0.14);
+    return Container(
+      width: named ? 240 : 56,
+      decoration: BoxDecoration(
+        border: BorderDirectional(end: BorderSide(color: c.line)),
+      ),
+      child: Material(
+        color: c.surface,
+        child: ListView(
+          padding: named ? const EdgeInsets.fromLTRB(12, 24, 12, 12) : const EdgeInsets.fromLTRB(8, 16, 7, 12),
+          children: [
+            if (named)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 8, 16),
+                child: Text(
+                  t.settingsTitle,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+            for (final category in SettingsCategory.values)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: named
+                    ? ListTile(
+                        key: ValueKey('settings-${category.name}'),
+                        selected: category == _category,
+                        selectedColor: c.ink,
+                        selectedTileColor: chosen,
+                        shape: shape,
+                        leading: _leading(context, category, Icon(settingsIcon(category), size: 20)),
+                        title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        onTap: () => _choose(category),
+                      )
+                    : IconButton(
+                        key: ValueKey('settings-${category.name}'),
+                        tooltip: settingsTitle(t, category),
+                        isSelected: category == _category,
+                        style: IconButton.styleFrom(
+                          backgroundColor: category == _category ? chosen : null,
+                          foregroundColor: category == _category ? c.ink : c.muted,
+                          minimumSize: const Size(40, 40),
+                          shape: shape,
+                        ),
+                        icon: _leading(context, category, Icon(settingsIcon(category), size: 20)),
+                        onPressed: () => _choose(category),
+                      ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -281,8 +309,6 @@ class SettingsPageState extends State<SettingsPage> {
   }
 }
 
-/// The settings being edited, before they are saved: this device's and
-/// the vault's preferences, compared with what is stored.
 class SettingsDraft extends ChangeNotifier {
   SettingsDraft(this.vault, this.store)
     : device = store.value,
@@ -308,10 +334,11 @@ class SettingsDraft extends ChangeNotifier {
 
   void _stored() {
     if (!dirty) return reset();
-    final sessionLogs = store.value.sessionLogs;
-    if (sessionLogs == _deviceBefore.sessionLogs) return;
-    _deviceBefore = _deviceBefore.copyWith(sessionLogs: sessionLogs);
-    setDevice(device.copyWith(sessionLogs: sessionLogs));
+    final latest = store.value;
+    if (latest == _deviceBefore) return;
+    final edited = device.editedOnto(latest, since: _deviceBefore);
+    _deviceBefore = latest;
+    setDevice(edited);
   }
 
   void setDevice(DeviceSettings value) {
@@ -331,10 +358,18 @@ class SettingsDraft extends ChangeNotifier {
   }
 
   Future<void> save() async {
-    if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
-    await store.update(device);
+    if (_samePrefs(prefs, _prefsBefore)) {
+      await _saveDevice();
+    } else {
+      await vault.putAllOrNone([onLatest(vault, prefs, opened: _prefsBefore)], togetherWith: _saveDevice);
+    }
     reset();
   }
+
+  Future<void> _saveDevice() => store.updateOnceWritten((now) {
+    final programsKept = identical(device.openWith, _deviceBefore.openWith);
+    return device.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null);
+  });
 
   @override
   void dispose() {
@@ -344,15 +379,11 @@ class SettingsDraft extends ChangeNotifier {
   }
 }
 
-/// A group of settings on its page, with the save bar at the bottom while
-/// something changed.
 class _SettingsForm extends StatelessWidget {
   const _SettingsForm({required this.title, required this.draft, required this.content});
 
   final String title;
   final SettingsDraft draft;
-
-  /// Built again at every change of the draft.
   final Widget Function() content;
 
   @override
@@ -368,8 +399,10 @@ class _SettingsForm extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: ListenableBuilder(
                   listenable: draft,
-                  builder: (context, _) =>
-                      ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 32), children: [content()]),
+                  builder: (context, _) => ListView(
+                    padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
+                    children: [content()],
+                  ),
                 ),
               ),
             ),
@@ -381,7 +414,6 @@ class _SettingsForm extends StatelessWidget {
   }
 }
 
-/// One bar for the whole settings area: shown while something changed.
 class SaveBar extends StatefulWidget {
   const SaveBar({super.key, required this.draft});
 
@@ -393,15 +425,26 @@ class SaveBar extends StatefulWidget {
 
 class _SaveBarState extends State<SaveBar> {
   bool _busy = false;
+  bool _notSaved = false;
+
+  void _discard() {
+    _notSaved = false;
+    widget.draft.reset();
+  }
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _notSaved = false;
+    });
     try {
       await widget.draft.save();
       messenger.showSnackBar(
         SnackBar(content: Builder(builder: (context) => Text(AppLocalizations.of(context).settingsSaved))),
       );
+    } on FileSystemException {
+      if (mounted) setState(() => _notSaved = true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -427,14 +470,20 @@ class _SaveBarState extends State<SaveBar> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               child: Row(
                 children: [
-                  Icon(Icons.edit_note_rounded, color: c.brand),
+                  Icon(
+                    _notSaved ? Icons.error_outline_rounded : Icons.edit_note_rounded,
+                    color: _notSaved ? c.danger : c.brand,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(t.unsavedChanges, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      _notSaved ? t.settingsNotSaved : t.unsavedChanges,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   TextButton(
                     key: const ValueKey('discardSettings'),
-                    onPressed: _busy ? null : widget.draft.reset,
+                    onPressed: _busy ? null : _discard,
                     child: Text(t.cancel),
                   ),
                   const SizedBox(width: 8),
@@ -679,7 +728,6 @@ class _TerminalSettings extends StatelessWidget {
     final current = themeById(prefs.terminalTheme);
     final size = prefs.fontSize ?? defaultFontSize;
     final options = TerminalOptions.of(prefs);
-    final fonts = terminalFonts();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -691,17 +739,8 @@ class _TerminalSettings extends StatelessWidget {
           lineHeight: options.lineHeight,
         ),
         _Label(t.terminalFontLabel),
-        DropdownButtonFormField<String>(
-          key: const ValueKey('terminalFont'),
-          initialValue: fonts.any((f) => f.family == options.fontFamily) ? options.fontFamily : fonts.first.family,
-          isExpanded: true,
-          items: [
-            for (final f in fonts)
-              DropdownMenuItem(
-                value: f.family,
-                child: Text(f.label, style: TextStyle(fontFamily: f.family)),
-              ),
-          ],
+        FontDropdown(
+          value: options.fontFamily,
           onChanged: (v) => draft.setPrefs(prefs.copyWith(fontFamily: v)),
         ),
         _Label(t.fontSizeLabel, t.fontSizeHelp),
@@ -864,18 +903,51 @@ class _TerminalSettings extends StatelessWidget {
             title: Text(t.gesturePagesLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(t.gesturePagesHelp, style: TextStyle(color: c.muted, fontSize: 13)),
           ),
+          SwitchListTile(
+            key: const ValueKey('gestureThreeFingers'),
+            contentPadding: EdgeInsets.zero,
+            value: options.gestureThreeFingers,
+            onChanged: (v) => draft.setPrefs(prefs.copyWith(gestureThreeFingers: v)),
+            title: Text(t.gestureThreeFingersLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(t.gestureThreeFingersHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+          ),
+          _Label(t.arrowSpeedLabel, t.arrowSpeedHelp),
+          SegmentedButton<ArrowSpeed>(
+            key: const ValueKey('arrowSpeed'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: ArrowSpeed.slow, label: Text(t.arrowSpeedSlow)),
+              ButtonSegment(value: ArrowSpeed.normal, label: Text(t.arrowSpeedNormal)),
+              ButtonSegment(value: ArrowSpeed.fast, label: Text(t.arrowSpeedFast)),
+            ],
+            selected: {options.arrowSpeed},
+            onSelectionChanged: (v) => draft.setPrefs(prefs.copyWith(arrowSpeed: v.single.name)),
+          ),
           _Label(t.volumeKeysLabel, t.volumeKeysHelp),
-          for (final (name, label, chosen, save) in [
-            ('volumeUpKey', t.volumeUpLabel, options.volumeUp, (String id) => prefs.copyWith(volumeUpKey: id)),
-            ('volumeDownKey', t.volumeDownLabel, options.volumeDown, (String id) => prefs.copyWith(volumeDownKey: id)),
+          const SizedBox(height: 8),
+          for (final (name, label, chosen, off, save) in [
+            (
+              'volumeUpKey',
+              t.volumeUpLabel,
+              options.volumeUp,
+              t.volumeKeyOff,
+              (String id) => draft.prefs.copyWith(volumeUpKey: id),
+            ),
+            (
+              'volumeDownKey',
+              t.volumeDownLabel,
+              options.volumeDown,
+              t.volumeKeyOff,
+              (String id) => draft.prefs.copyWith(volumeDownKey: id),
+            ),
+            ('shakeKey', t.shakeLabel, options.shake, t.shakeOff, (String id) => draft.prefs.copyWith(shakeKey: id)),
           ]) ...[
-            ChoiceField(
-              fieldKey: ValueKey(name),
+            KeyChoiceField(
+              key: ValueKey(name),
               label: label,
-              value: chosen?.id,
-              options: {for (final id in volumeKeyChoices) id: BarKey.parse(id)!.label},
-              emptyLabel: t.volumeKeyOff,
-              onChanged: (id) => draft.setPrefs(save(id ?? '')),
+              value: chosen,
+              offLabel: off,
+              onChanged: (id) => draft.setPrefs(save(id)),
             ),
             const SizedBox(height: 14),
           ],
@@ -961,21 +1033,15 @@ class _TerminalSettings extends StatelessWidget {
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: TextFormField(
+              child: WordsField(
                 key: ValueKey(key),
-                initialValue: words.join(', '),
-                textDirection: TextDirection.ltr,
+                words: words,
                 decoration: InputDecoration(
                   labelText: label,
                   isDense: true,
                   prefixIcon: Icon(Icons.circle, size: 14, color: color),
                 ),
-                onChanged: (v) => draft.setPrefs(
-                  set([
-                    for (final w in v.split(','))
-                      if (w.trim().isNotEmpty) w.trim(),
-                  ]),
-                ),
+                onChanged: (words) => draft.setPrefs(set(words)),
               ),
             ),
         SwitchListTile(
@@ -1023,6 +1089,14 @@ class _TerminalSettings extends StatelessWidget {
           onChanged: (v) => draft.setPrefs(prefs.copyWith(autocomplete: v)),
           title: Text(t.autocompleteLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(t.autocompleteHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
+          key: const ValueKey('inputLineSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: options.inputLine,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(inputLine: v)),
+          title: Text(t.inputLineLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.inputLineHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
           key: const ValueKey('detectSystemSwitch'),
@@ -1105,7 +1179,7 @@ class _SecuritySettings extends StatelessWidget {
             for (final minutes in PreferencesEntry.autoLockChoices)
               ChoiceChip(
                 key: ValueKey('autoLock-$minutes'),
-                label: Text(t.minutesCount(minutes)),
+                label: Text(minutes >= 60 ? t.hoursCount(minutes ~/ 60) : t.minutesCount(minutes)),
                 selected: (prefs.autoLockMinutes ?? PreferencesEntry.defaultAutoLockMinutes) == minutes,
                 onSelected: (_) => draft.setPrefs(prefs.copyWith(autoLockMinutes: minutes)),
               ),

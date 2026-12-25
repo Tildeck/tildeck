@@ -9,6 +9,7 @@ Future<KeyEntry> newKeyEntry(
   required String pem,
   String passphrase = '',
   bool savePassphrase = true,
+  String? id,
 }) async {
   final opened = passphrase.isEmpty
       ? openPrivateKey(pem)
@@ -17,7 +18,7 @@ Future<KeyEntry> newKeyEntry(
   final info = own.comment.isEmpty ? KeyInfo.of(opened, comment: name) : own;
   final kept = await keyForVault(pem, passphrase: passphrase, keepPassphrase: !savePassphrase);
   return KeyEntry(
-    id: vault.newId(),
+    id: id ?? vault.newId(),
     name: name,
     privateKey: kept,
     passphrase: savePassphrase && privateKeyIsProtected(kept) ? passphrase : null,
