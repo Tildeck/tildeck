@@ -113,6 +113,7 @@ class Shell {
     bool keyBar = false,
     UpdateChecker? updates,
     Directory? logFolder,
+    SessionLogs Function(Vault vault)? logsOf,
     Future<void> Function(SessionLogs logs)? withLogs,
     DeviceSettings device = const DeviceSettings(),
     DeviceKeyChips? deviceKeyChips,
@@ -137,7 +138,7 @@ class Shell {
       return v;
     }))!;
     final logs = await tester.runAsync(() async {
-      if (logFolder == null) return null;
+      if (logFolder == null) return logsOf?.call(vault);
       final logs = logsIn(logFolder, vault);
       await withLogs?.call(logs);
       return logs;

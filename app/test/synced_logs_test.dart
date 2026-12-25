@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
@@ -370,6 +371,37 @@ void main() {
       expect(await b.texts(), ['second\n', 'first\n']);
     });
 
+    test('or a comment made on another device stays with the log when the next one takes its place', () async {
+      final (a, b) = await twoDevices();
+      await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+      await b.sync();
+      await a.sync();
+      await a.record('second\n', after(10));
+      await a.sync();
+      expect((await a.named('first\n')).note.comment, 'Look here');
+    });
+
+    test('that has not arrived yet is waited for before old logs are deleted', () async {
+      final (a, b) = await twoDevices(keepDays: () async => 30);
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
+      await b.sync();
+      a.vault.lock();
+      await withClock(Clock.fixed(DateTime.now().add(const Duration(days: 9))), () async {
+        expect(await a.vault.unlock(password), isTrue);
+        await a.logs.deleteOld();
+        expect((await a.named('old\n')).isHere, isTrue);
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      expect((await a.named('old\n')).isHere, isTrue);
+    });
+
     test('made on another device keeps the log from being deleted with the old ones', () async {
       final (a, b) = await twoDevices(keepDays: () async => 30);
       await a.record('old\n', after(1));
@@ -450,6 +482,33 @@ void main() {
       expect(a.vault.sessionLogs, isEmpty);
       expect(b.vault.sessionLogs, isEmpty);
     });
+  });
+
+  test('a deletion of a host that no device made leaves its log on every device', () async {
+    final (a, _) = await registered();
+    final first = LogDevice(a);
+    await first.record('kept\n', after(1));
+    await first.sync();
+    final host = server.records[first.host]!, asSent = Map.of(host);
+    host.addAll({'deleted': true, 'ct': null, 'nonce': null});
+    final second = LogDevice(await secondDevice());
+    await second.sync();
+    expect(second.vault.isDeleted(asSent['id'] as String), isTrue);
+    await first.sync();
+    expect(second.vault.sessionLogs, hasLength(1));
+    expect(first.vault.sessionLogs, hasLength(1));
+  });
+
+  test('a log whose local copy cannot be opened is read from its synced copy', () async {
+    final (a, _) = await twoDevices();
+    await a.record('text\n', after(1));
+    await a.sync();
+    final key = encryptedIn(a.home).listSync().whereType<File>().singleWhere((file) => file.path.contains('key-'));
+    await key.writeAsString('damaged');
+    await a.unlockAgain();
+    final log = (await a.logs.saved()).single;
+    expect((log.readable, log.isHere), (true, false));
+    expect(await a.texts(), ['text\n']);
   });
 
   group('the size of a synced log', () {

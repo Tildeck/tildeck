@@ -1179,9 +1179,15 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
+  static const _longestWaitForLog = Duration(seconds: 3);
+
   Future<SessionLog?> _startLog(ConnectionTarget target) async {
+    final starting = widget.logs.start(label: target.label, hostId: target.hostId);
     try {
-      return await widget.logs.start(label: target.label, hostId: target.hostId);
+      return await starting.timeout(_longestWaitForLog);
+    } on TimeoutException {
+      starting.then((late) => late.close()).ignore();
+      return null;
     } catch (_) {
       return null;
     }

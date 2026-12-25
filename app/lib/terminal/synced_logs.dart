@@ -83,7 +83,7 @@ class SyncedLogs {
     final lastOfHost = <String, SessionLogEntry>{};
     final replaced = [
       for (final log in _vault.sessionLogs)
-        if (!identical(lastOfHost.putIfAbsent(log.hostId, () => log), log) || _vault.isDeleted(log.hostId))
+        if (!identical(lastOfHost.putIfAbsent(log.hostId, () => log), log) || _vault.isDeletedForSure(log.hostId))
           if (!log.note.bookmarked) log.id,
     ];
     if (replaced.isNotEmpty) await _vault.putAll(const [], deleting: replaced);

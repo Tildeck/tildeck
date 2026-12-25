@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/log_view_page.dart';
 import 'package:tildeck/ui/logs_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -56,6 +60,19 @@ void main() {
     await shell.settle();
     expect(find.byType(LogsPage), findsNothing);
     expect(shell.shows('tab-1'), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a log that cannot be opened for long does not hold the connection back', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      logsOf: (vault) => SessionLogs(vault, folder: () => Completer<Directory>().future),
+    );
+    await shell.tap('host-beta');
+    expect(shell.connector.opened, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+    await shell.settle();
+    expect(shell.connector.opened.keys, ['beta.test']);
     await tester.pumpWidget(const SizedBox());
   });
 

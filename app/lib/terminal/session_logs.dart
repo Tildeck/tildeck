@@ -117,6 +117,7 @@ class SessionLogs extends ChangeNotifier {
   SyncEngine? _engine;
   DateTime? _lastSync;
   SyncAccount? _caughtUp;
+  List<SessionLogEntry>? _agreedWith;
 
   final _keyFile = OneAtATime();
   final _infoFiles = OneAtATime();
@@ -147,6 +148,9 @@ class SessionLogs extends ChangeNotifier {
       _caughtUp = null;
     }
     if (before == VaultStatus.locked && _status == VaultStatus.unlocked) _afterUnlock().ignore();
+    if (folder != null && before == VaultStatus.loading && _status == VaultStatus.missing) {
+      _upkeep.run(_finishErasingAll).ignore();
+    }
     final existed = before == VaultStatus.locked || before == VaultStatus.unlocked;
     if (existed && _status == VaultStatus.missing) erase();
     final records = vault.sessionLogs;
@@ -173,10 +177,13 @@ class SessionLogs extends ChangeNotifier {
   Future<void> _afterSync() async {
     final account = vault.account;
     if (account == null || folder == null) return;
+    await _agreeWithAllSynced();
     await _synced.deleteReplaced();
     if (account.isSameSignIn(_caughtUp)) return;
     await _shareLastOfEachHost();
-    if (account.isSameSignIn(vault.account)) _caughtUp = account;
+    if (!account.isSameSignIn(vault.account)) return;
+    _caughtUp = account;
+    await deleteOld();
   }
 
   Future<void> _shareLastOfEachHost() async {
@@ -185,17 +192,23 @@ class SessionLogs extends ChangeNotifier {
     for (final id in await _savedIds()) {
       final log = await _savedLog(id);
       if (log == null || !log.readable || log.recording) continue;
-      if (_synced.find(id) != null) {
-        await _agreeWithSynced(id).onError<FileSystemException>((_, _) {});
-        continue;
-      }
-      if (log._info!.convertedAt != null) continue;
+      if (_synced.find(id) != null || log._info!.convertedAt != null) continue;
       final host = owners.hostOf(log)?.id;
       if (host != null && !(last[host]?.writtenAt.isAfter(log.writtenAt) ?? false)) last[host] = log;
     }
     for (final log in last.values) {
       await _share(log.id).onError<FileSystemException>((_, _) {});
     }
+  }
+
+  Future<void> _agreeWithAllSynced() async {
+    final synced = vault.sessionLogs;
+    if (listEquals(synced, _agreedWith)) return;
+    await _openKey();
+    for (final id in {for (final log in synced) log.logId}) {
+      await _agreeWithSynced(id).then((_) {}, onError: (_) {});
+    }
+    _agreedWith = synced;
   }
 
   Future<void> _agreeWithSynced(String id) async {
@@ -253,6 +266,7 @@ class SessionLogs extends ChangeNotifier {
   Future<void> _catchUp() async {
     await _finishErasing();
     await _deleteHalves().then((_) {}, onError: (_) {});
+    await _finishErasingPlainLogs();
     await _encryptPlainLogs();
   }
 
@@ -359,7 +373,8 @@ class SessionLogs extends ChangeNotifier {
         movedIds: {
           ...?there?.movedIds,
           for (final MapEntry(key: former, value: ids) in _held.movedIds.entries)
-            former: {...movedIds, for (final MapEntry(:key, :value) in ids.entries) key: movedIds[value] ?? value},
+            if (former != next.vaultId)
+              former: {...movedIds, for (final MapEntry(:key, :value) in ids.entries) key: movedIds[value] ?? value},
           vault.vaultId: movedIds,
         },
       ));
@@ -500,7 +515,10 @@ class SessionLogs extends ChangeNotifier {
   Future<List<SavedLog>> saved() async {
     if (folder == null) return const [];
     await _openKey();
-    final here = [for (final id in await _savedIds()) ?await _savedLog(id)];
+    final here = [
+      for (final id in await _savedIds())
+        if (await _savedLog(id) case final log? when log.readable || _synced.find(id) == null) log,
+    ];
     final idsHere = {for (final log in here) log.id};
     return [
       ...here,
@@ -598,7 +616,9 @@ class SessionLogs extends ChangeNotifier {
             if (_open.containsKey(id)) return;
             final info = await _withLog(id, (_, _, info) => info);
             final keptFrom = info.convertedAt ?? info.endedAt ?? file.modified;
-            final note = _synced.find(id)?.note ?? info.note;
+            final synced = _synced.find(id);
+            if (synced != null && _awaitsFirstSync) return;
+            final note = synced?.note ?? info.note;
             if (note.bookmarked || !keptFrom.isBefore(oldest)) return;
             await _deleteFilesNow(id);
             deleted = true;
@@ -607,6 +627,11 @@ class SessionLogs extends ChangeNotifier {
     }
     if (deleted) _changed();
   });
+
+  bool get _awaitsFirstSync => switch (vault.account) {
+    final account? => !account.isSameSignIn(_caughtUp),
+    null => false,
+  };
 
   Future<void> _deleteHalves() async {
     for (final name in await _namesIn(await folder!())) {
@@ -640,15 +665,15 @@ class SessionLogs extends ChangeNotifier {
   }
 
   Future<void> _encrypt(PlainLog plain, PlainLogOwners owners, String vaultId) async {
-    final id = VaultCrypto.newId();
+    final id = VaultCrypto.newId(), saved = await plain.connections();
     final info = LogInfo(
       vaultId: vaultId,
       label: owners.addressOf(plain),
-      hostId: owners.hostOf(plain),
+      hostId: owners.hostOf(plain, saved),
       startedAt: plain.startedAt,
       endedAt: plain.writtenAt,
-      connections: owners.connectionsOf(plain),
-      note: plain.note,
+      connections: saved ?? owners.connectionsDuring(plain),
+      note: await plain.note(),
       convertedAt: clock.now(),
     );
     final (:key, :wrapped) = _newLogKey(id);
@@ -666,8 +691,10 @@ class SessionLogs extends ChangeNotifier {
         await plain.delete();
         return await _deleteFiles(id);
       }
+      final encrypted = openLogFile(await _textFileOf(id), vault.crypto, key, id);
+      if (!await _isSame(encrypted, plain.file)) throw const DamagedLog();
       await _saveInfo(id, key, wrapped, info);
-      if (!await _holds(id, plain.file)) throw const DamagedLog();
+      await _infoOf(id);
       await plain.delete();
       _changed();
     } catch (_) {
@@ -678,10 +705,10 @@ class SessionLogs extends ChangeNotifier {
     }
   }
 
-  Future<bool> _holds(String id, File plain) async {
+  static Future<bool> _isSame(Stream<Uint8List> encrypted, File plain) async {
     final original = await plain.open();
     try {
-      await for (final piece in _bytesOf(id)) {
+      await for (final piece in encrypted) {
         if (!listEquals(piece, await original.read(piece.length))) return false;
       }
       return (await original.read(1)).isEmpty;
@@ -697,17 +724,18 @@ class SessionLogs extends ChangeNotifier {
     final marker = await _eraseMarker;
     await marker.create(recursive: true).then((_) {}, onError: (_) {});
     await closeAll();
-    await _upkeep.run(_deleteEverything);
+    await _upkeep.run(_finishErasingAll);
     _changed();
   }
 
   Future<File> get _eraseMarker => _fileOf('erasing');
+  Future<File> get _erasePlainLogsMarker => _fileOf('erasing-plain-logs');
 
   Future<void> _beforeNewVault() async {
     if (folder == null) return;
     await _erasing;
     await _upkeep.run(() async {
-      await _finishErasing();
+      await _finishErasingAll();
       await _keepPlainLogsOutOfNewVault();
     });
   }
@@ -718,9 +746,19 @@ class SessionLogs extends ChangeNotifier {
     final plain = await _plainLogsWithinReach();
     if (plain.isEmpty) return;
     if (!plainLogsEndWithVault) return _neverEncryptPlainLogs();
-    for (final log in plain) {
-      await log.delete();
+    await _tryEach(plain, (log) => log.delete());
+  }
+
+  static Future<void> _tryEach<T>(Iterable<T> all, Future<void> Function(T one) delete) async {
+    (Object, StackTrace)? failure;
+    for (final one in all) {
+      try {
+        await delete(one);
+      } catch (e, at) {
+        failure ??= (e, at);
+      }
     }
+    if (failure case (final e, final at)) Error.throwWithStackTrace(e, at);
   }
 
   Future<List<PlainLog>> _plainLogsWithinReach() async {
@@ -736,23 +774,35 @@ class SessionLogs extends ChangeNotifier {
   Future<void> _neverEncryptPlainLogs() async => (await _plainLogsOfFormerVault).create(recursive: true);
 
   Future<void> _finishErasing() async {
-    if (await (await _eraseMarker).exists()) await _deleteEverything();
+    if (await (await _eraseMarker).exists()) await _deleteEncryptedLogs();
   }
 
-  Future<void> _deleteEverything() async {
-    final marker = await _eraseMarker;
+  Future<void> _finishErasingAll() async {
+    await _finishErasing();
+    await _finishErasingPlainLogs();
+  }
+
+  Future<void> _finishErasingPlainLogs() async {
+    final marker = await _erasePlainLogsMarker;
+    if (!await marker.exists()) return;
+    await _tryEach(await _plainLogsWithinReach(), (log) => log.delete());
+    await _deleteIfThere(marker);
+  }
+
+  Future<void> _deleteEncryptedLogs() async {
+    final marker = await _eraseMarker, plainLogsMarker = await _erasePlainLogsMarker;
+    final formerVaultMarker = await _plainLogsOfFormerVault;
+    if (!await formerVaultMarker.exists()) await plainLogsMarker.create();
+    final kept = {marker.path, plainLogsMarker.path, formerVaultMarker.path};
     final names = await _namesIn(marker.parent);
     names.sort((a, b) => (b.startsWith('key-') ? 1 : 0) - (a.startsWith('key-') ? 1 : 0));
     try {
-      for (final name in names) {
+      await _tryEach(names, (name) async {
         final file = await _fileOf(name);
-        if (file.path != marker.path) await _infoFiles.run(() => _deleteIfThere(file));
-      }
+        if (!kept.contains(file.path)) await _infoFiles.run(() => _deleteIfThere(file));
+      });
     } finally {
       _forgetKey();
-    }
-    for (final log in await _plainLogsWithinReach()) {
-      await log.delete();
     }
     await _deleteIfThere(marker);
   }
@@ -767,7 +817,7 @@ class SessionLogs extends ChangeNotifier {
     for (final log in logs) {
       try {
         var earlier = '';
-        await for (final piece in const Utf8Decoder(allowMalformed: true).bind(_bytesOf(log.id))) {
+        await for (final piece in const Utf8Decoder(allowMalformed: true).bind(_bytesOf(log))) {
           final text = earlier + piece;
           final folded = text.toLowerCase();
           final at = folded.indexOf(wanted);
@@ -793,15 +843,18 @@ class SessionLogs extends ChangeNotifier {
 
   static String _withoutHalfCharacters(String text) => utf8.decode(utf8.encode(text));
 
-  Future<SessionLogEntry?> _onlySynced(String id) async =>
-      _open.containsKey(id) || await (await _textFileOf(id)).exists() ? null : _synced.find(id);
+  Future<SessionLogEntry?> _onlySynced(SavedLog log) async =>
+      _open.containsKey(log.id) || log.isHere && await (await _infoFileOf(log.id)).exists()
+      ? null
+      : _synced.find(log.id);
 
-  Stream<Uint8List> _bytesOf(String id) async* {
-    if (await _onlySynced(id) case final log?) {
-      yield SyncedLogs.textOf(log);
-      if (log.damaged) throw const DamagedLog();
+  Stream<Uint8List> _bytesOf(SavedLog log) async* {
+    if (await _onlySynced(log) case final synced?) {
+      yield SyncedLogs.textOf(synced);
+      if (synced.damaged) throw const DamagedLog();
       return;
     }
+    final id = log.id;
     await _open[id]?.flush();
     final key = await _keyOf(id);
     try {
@@ -812,10 +865,10 @@ class SessionLogs extends ChangeNotifier {
   }
 
   Stream<List<int>> copyOf(SavedLog log, {void Function()? onDamaged}) =>
-      _bytesOf(log.id).handleError((Object _) => onDamaged?.call(), test: (e) => e is DamagedLog);
+      _bytesOf(log).handleError((Object _) => onDamaged?.call(), test: (e) => e is DamagedLog);
 
   Future<({String text, bool cut, bool onlySynced, bool damaged})> read(SavedLog log) async {
-    if (await _onlySynced(log.id) case final synced?) {
+    if (await _onlySynced(log) case final synced?) {
       return (text: _shown(SyncedLogs.textOf(synced)), cut: synced.cut, onlySynced: true, damaged: synced.damaged);
     }
     final end = await _endOf(log.id, atLeast: shownAtMost);
