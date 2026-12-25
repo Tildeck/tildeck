@@ -177,6 +177,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | An unfinished form is kept in memory, sealed with the vault key while the vault is locked, and is never synced. It does not survive closing the app | Nothing unfinished may reach another device or lie outside the vault's encryption | Agent |
 | Passwords in WinSCP, KiTTY, and SuperPuTTY sessions are not imported | Those programs barely protect them. The user types them once instead | Agent |
 | An import is written whole or not at all | Half an import cannot be repeated without duplicates | Agent |
+| An imported gateway is taken as saved only when it has the key that the configuration names. Otherwise it is saved once more with that key | Connecting through the other key could sign in as someone else, or fail | Agent |
+| Restoring a backup only adds entries that are missing, and an added one counts as older than any edit | A newer entry of another device must win, whether it arrives before, during, or after the restore | Agent |
 | A click opens a host as before. Selecting with a click and connecting with a double click is a setting | Changing the click for everybody would surprise those who use it | Agent |
 
 ## Parity wave 2: session logs and updates (2026-12-24)
@@ -184,7 +186,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Session logs are plain text on the device, off until turned on, and the app says that they are not encrypted | The approved security model has no format for them, and recording goes on while the vault is locked. Encrypting or syncing them needs a change of the model. Open for Shlomi | Agent |
-| A password that the app types is blanked in the session log. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault | Agent |
+| A password that the app types is blanked in the session log for as long as the log is open, also while the vault is locked. One typed by hand where the terminal shows it cannot be known | The app must not write a saved password outside the vault. An open session already holds its password in memory to connect again | Agent |
+| A command line that holds a password typed by the app gets no suggestions and is not kept among the commands | Accepting a suggestion types the line again, also into the other terminals that receive the typing | Agent |
 | On Android, erasing the device's vault deletes the logs too, and a new vault is not created before they are gone | They could otherwise be read in a new vault | Agent |
 | A phone copies a log of up to 250,000 characters and offers to save a longer one | Android drops larger clipboard data without an error | Agent |
 | A small file beside each log, in the folder `connections`, says which history entry it belongs to | Address and time can fit two sessions, or another device's | Agent |
