@@ -682,17 +682,19 @@ void main() {
     draft.dispose();
   });
 
-  test('the settings file moves once out of the folder that Windows can carry between computers', () async {
-    final roaming = await Directory('${dir.path}/roaming').create(), local = Directory('${dir.path}/local');
-    final before = File('${roaming.path}/settings.json');
-    await before.writeAsString('{"theme": "dark"}');
-    final store = DeviceSettingsStore(resolveFile: () => settingsFileIn(local, before: roaming));
-    await store.load();
-    expect(store.value.themeMode, ThemeMode.dark);
-    await store.update(store.value.copyWith(themeMode: ThemeMode.light, neverAutoLock: true));
-    expect(await before.readAsString(), '{"theme": "dark"}');
+  test('settings are read from their earlier place until they are written to the new one', () async {
+    final before = File('${dir.path}/roaming.json'), local = File('${dir.path}/local/settings.json');
+    await before.writeAsString('{"theme": "dark", "forwards_at_start": []}');
+    DeviceSettingsStore store() =>
+        DeviceSettingsStore(resolveFile: () async => local, resolveEarlierFile: () async => before);
+    final first = store();
+    await first.load();
+    expect(first.value, const DeviceSettings(themeMode: ThemeMode.dark, forwardsAtStart: {}));
+    expect(await local.exists(), isFalse);
+    await first.update(first.value.copyWith(themeMode: ThemeMode.light, neverAutoLock: true));
+    expect(await before.readAsString(), isNot(contains('never_auto_lock')));
 
-    final again = DeviceSettingsStore(resolveFile: () => settingsFileIn(local, before: roaming));
+    final again = store();
     await again.load();
     expect((again.value.themeMode, again.value.neverAutoLock), (ThemeMode.light, true));
   });

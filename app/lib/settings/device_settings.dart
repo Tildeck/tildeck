@@ -317,22 +317,15 @@ class DeviceSettings {
   ]);
 }
 
-Future<File> settingsFileIn(Directory folder, {required Directory before}) async {
-  final file = File('${folder.path}${Platform.pathSeparator}settings.json');
-  final earlier = File('${before.path}${Platform.pathSeparator}settings.json');
-  if (!await file.exists() && await earlier.exists()) {
-    await folder.create(recursive: true);
-    await earlier.copy(file.path);
-  }
-  return file;
-}
-
 /// This device's settings, loaded once and written on every change.
 class DeviceSettingsStore extends ChangeNotifier {
-  DeviceSettingsStore({this.resolveFile, DeviceSettings initial = const DeviceSettings()}) : _value = initial;
+  DeviceSettingsStore({this.resolveFile, this.resolveEarlierFile, DeviceSettings initial = const DeviceSettings()})
+    : _value = initial;
 
   /// Null keeps the settings in memory only (tests).
   final Future<File> Function()? resolveFile;
+
+  final Future<File> Function()? resolveEarlierFile;
   DeviceSettings _value;
 
   DeviceSettings get value => _value;
@@ -344,7 +337,8 @@ class DeviceSettingsStore extends ChangeNotifier {
     final resolve = resolveFile;
     if (resolve == null) return;
     try {
-      final file = await resolve();
+      var file = await resolve();
+      if (!await file.exists()) file = await resolveEarlierFile?.call() ?? file;
       if (!await file.exists()) return;
       final json = jsonDecode(await file.readAsString());
       if (json is Map<String, dynamic>) {

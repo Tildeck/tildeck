@@ -45,7 +45,7 @@ Future<File> _supportFile(String name) async =>
     File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}$name');
 
 Future<File> _settingsFile() async => Platform.isWindows
-    ? settingsFileIn(await getApplicationCacheDirectory(), before: await getApplicationSupportDirectory())
+    ? File('${(await getApplicationCacheDirectory()).path}${Platform.pathSeparator}settings.json')
     : _supportFile('settings.json');
 
 Future<Directory> _updateFolder() async =>
@@ -118,6 +118,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
       widget.settings ??
       DeviceSettingsStore(
         resolveFile: widget.vault == null ? _settingsFile : null,
+        resolveEarlierFile: widget.vault == null ? () => _supportFile('settings.json') : null,
         initial: DeviceSettings(locale: widget.initialLocale, themeMode: widget.initialThemeMode),
       );
   late final ServerChecker _checker = widget.checker ?? ServerChecker();
