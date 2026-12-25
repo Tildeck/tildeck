@@ -386,6 +386,38 @@ void main() {
     expect(row, findsNothing);
   });
 
+  testWidgets('settings that did not reach the disk say so, stay to be saved again, and are not in use meanwhile', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final file = File('${dir.path}/settings.json');
+    var full = true;
+    final store = DeviceSettingsStore(
+      resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+    );
+    await tester.pumpWidget(app(SettingsPage(vault: vault, settings: store, sync: services(vault))));
+    await tester.pumpAndSettle();
+    final bar = find.byKey(const ValueKey('saveBar'));
+    final notSaved = find.text('The settings could not be saved. Check that there is free space and try again.');
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => notSaved.evaluate().isNotEmpty, 'the message that nothing was saved');
+    await tester.pumpAndSettle();
+    expect(bar, findsOneWidget);
+    expect(store.value.themeMode, ThemeMode.system);
+    expect(tester.widget<SegmentedButton<ThemeMode>>(find.byKey(const ValueKey('themeChoice'))).selected, {
+      ThemeMode.dark,
+    });
+
+    full = false;
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.text('Settings saved').evaluate().isNotEmpty, 'the settings to be saved');
+    expect(bar, findsNothing);
+    expect(store.value.themeMode, ThemeMode.dark);
+    expect(file.readAsStringSync(), contains('"theme":"dark"'));
+  });
+
   testWidgets('settings are saved together with one bar, or put back', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

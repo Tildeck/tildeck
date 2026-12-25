@@ -2204,6 +2204,7 @@
   "blockScreenshotsHelp": "Keeps Tildeck out of screenshots, screen recordings, and the recent apps view. On this device only.",
   "unsavedChanges": "Unsaved changes",
   "settingsSaved": "Settings saved",
+  "settingsNotSaved": "The settings could not be saved. Check that there is free space and try again.",
   "changesSaved": "Saved",
   "done": "Done",
   "totpTitle": "Two-factor sign-in",

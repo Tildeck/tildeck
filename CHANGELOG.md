@@ -266,6 +266,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- Settings that could not be written to the device say so and stay to be saved again. Before, the save bar disappeared as if they were saved.
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.
 - The lock after inactivity counts the time the computer slept, locks as soon as the app is back when that time is over, and changes that arrive from another device no longer start the wait again.

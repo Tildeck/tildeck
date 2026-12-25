@@ -364,7 +364,16 @@ class SettingsDraft extends ChangeNotifier {
     if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
     final now = store.value;
     final programsKept = identical(device.openWith, _deviceBefore.openWith);
-    await store.update(device.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null));
+    final edited = device;
+    final wanted = edited.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null);
+    try {
+      await store.update(wanted);
+    } on FileSystemException {
+      if (store.value == wanted) await store.update(now).then((_) {}, onError: (_) {});
+      _deviceBefore = store.value;
+      setDevice(edited);
+      rethrow;
+    }
     reset();
   }
 
@@ -427,15 +436,26 @@ class SaveBar extends StatefulWidget {
 
 class _SaveBarState extends State<SaveBar> {
   bool _busy = false;
+  bool _notSaved = false;
+
+  void _discard() {
+    _notSaved = false;
+    widget.draft.reset();
+  }
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _notSaved = false;
+    });
     try {
       await widget.draft.save();
       messenger.showSnackBar(
         SnackBar(content: Builder(builder: (context) => Text(AppLocalizations.of(context).settingsSaved))),
       );
+    } on FileSystemException {
+      if (mounted) setState(() => _notSaved = true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -461,14 +481,20 @@ class _SaveBarState extends State<SaveBar> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               child: Row(
                 children: [
-                  Icon(Icons.edit_note_rounded, color: c.brand),
+                  Icon(
+                    _notSaved ? Icons.error_outline_rounded : Icons.edit_note_rounded,
+                    color: _notSaved ? c.danger : c.brand,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(t.unsavedChanges, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      _notSaved ? t.settingsNotSaved : t.unsavedChanges,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   TextButton(
                     key: const ValueKey('discardSettings'),
-                    onPressed: _busy ? null : widget.draft.reset,
+                    onPressed: _busy ? null : _discard,
                     child: Text(t.cancel),
                   ),
                   const SizedBox(width: 8),

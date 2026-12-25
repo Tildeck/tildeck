@@ -201,8 +201,10 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The tabs, splits, and side panel start at a window 600 wide and 480 high, on Windows, tablets, and open foldables. Below 1000 the sidebar is icons and opens over the page | Termius stays a tabbed app in half a screen. A phone on its side stays a phone | Agent |
 | A saved workspace returns to its folders and types the command that was running, without Enter | Running a command is always the user's own Enter. It is saved only while the command history is on | Agent |
 | A log beside a terminal opens in the side panel, and otherwise in a tab. It is not a pane of a workspace | It covers reading an old log while working, without a second kind of pane | Agent |
+| A bookmark that cannot be read counts as a bookmark | The cleanup must not delete a log that someone chose to keep | Agent |
 | Bookmarks and comments of session logs are files beside the logs, unencrypted like them, and are deleted with them | They say no more than the log itself | Agent |
 | Text shared from another Android app is offered to saved SSH hosts, not to telnet hosts that are not connected | It could be typed into the telnet server's sign-in question | Agent |
+| What is shared is given only to the server that was chosen. When its address is corrected after a failure, the text is dropped | It must not reach another server | Agent |
 | The shortcut set of Termius is a choice, and Tildeck's own stays the default. Ctrl+V can be added as a second key for paste | Shells, vim, and tmux use the plain Ctrl letters | Agent |
 | No second window | Flutter 3.44 has it only behind an experimental flag that is not meant for production | Agent |
 
@@ -214,7 +216,9 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Of the kitty keyboard protocol, the two parts that programs use most are supported. Images in the terminal are not | The parts are enough for Shift+Enter and similar keys. Images would let a server fill the memory | Agent |
 | The texts that explain command options come from the Fig project (MIT, a fixed commit), corrected for Linux, and are part of the app | Nothing is asked from the network while typing | Agent |
 | Git branches, services, and containers are read for suggestions with fixed commands on a channel of their own, without sudo, and only after the server showed the typed text | The terminal's own shell is never touched, and an unseen password must not reach a command | Agent |
-| A startup snippet on a Telnet host is typed only at a shell prompt that is recognised | It could otherwise land in the sign-in question | Agent |
+| A startup snippet on a Telnet host is typed only at a shell prompt that is recognised. A device that asks for no password and whose prompt ends in `>` gets none | It could otherwise land in the sign-in question, and such a prompt cannot be told from one | Agent |
+| Text that the app adds (a paste, a file's path, shared text) joins the draft in the input line. Several lines leave it only by Enter and the confirmation | A line break that moves to the shell runs a command nobody confirmed | Agent |
+| A saved password of 8 characters or more is kept out of suggestions, the command history, and tab titles everywhere, and a shorter one only in the tab where it was typed | Short ones such as `root` would hide ordinary commands | Agent |
 | Meslo LG S and Cascadia Code are bundled | Termius offers both, and their licences allow it | Agent |
 
 ## Parity wave 3: files, snippets, and staying connected (2026-12-25)
