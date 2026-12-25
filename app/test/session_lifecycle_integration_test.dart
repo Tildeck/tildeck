@@ -23,6 +23,7 @@ import 'fake_files.dart' show FakeLocalStore;
 import 'fake_line.dart' show screenOf;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
@@ -581,7 +582,7 @@ void main() {
       addTearDown(() => TransferCenter.instance.cancelAll());
       await shell.until(() => transfer.state == TransferState.running && transfer.halfWritten == null, 'the upload');
 
-      await tester.runAsync(() => shell.vault.put(host.copyWith(port: second.ownPort)));
+      await tester.untilDone(() => shell.vault.put(host.copyWith(port: second.ownPort)), 'the host to be saved');
       await shell.tap('openTerminal');
       await shell.tap('sessionMenu');
       await shell.tap('tabReconnect');
@@ -651,7 +652,10 @@ void main() {
       await shell.until(() => connector.targets.length == 4, 'the typed password to be used');
       expect((connector.targets.last.username, connector.targets.last.password), (user, '$password '));
 
-      await tester.runAsync(() => shell.vault.put(host.copyWith(username: user, password: () => password)));
+      await tester.untilDone(
+        () => shell.vault.put(host.copyWith(username: user, password: () => password)),
+        'the host to be saved',
+      );
       await shell.until(() => shell.shows('filesReconnect'), 'the refusal of the wrong password');
       await tester.tap(shell.key('filesReconnect'));
       await shell.until(() => browserIn(tester).store.connected, 'the connection with what the host saves now');
@@ -701,7 +705,7 @@ void main() {
 
       await dropAndReconnect();
       await untilOpen(tester, shell, 'the files after a drop');
-      await tester.runAsync(() => shell.vault.put(host.copyWith(password: () => wrongAgain)));
+      await tester.untilDone(() => shell.vault.put(host.copyWith(password: () => wrongAgain)), 'the host to be saved');
       await dropAndReconnect();
       await shell.until(() => connector.targets.length == 5 && shell.shows('filesReconnect'), 'the second refusal');
       expect(tried().skip(3), [password, wrongAgain], reason: 'a password saved since is tried');
@@ -806,7 +810,7 @@ void main() {
       final folder = find.text('/config');
       await shell.until(() => folder.evaluate().isNotEmpty, 'the files');
 
-      await tester.runAsync(() => shell.vault.put(gate.copyWith(port: second.ownPort)));
+      await tester.untilDone(() => shell.vault.put(gate.copyWith(port: second.ownPort)), 'the host to be saved');
       first.drop();
       await shell.until(() => shell.shows('filesReconnect'), 'the drop to show');
       await tester.tap(shell.key('filesReconnect'));
