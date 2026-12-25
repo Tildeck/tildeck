@@ -30,16 +30,17 @@ void main() {
   }
 
   group('text shared from another app', () {
-    Map<String, Object?>? waiting;
+    var waiting = <Map<String, Object?>?>[];
 
     setUp(() {
+      waiting = [];
       sharingSupported = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_documents, (
         call,
       ) async {
         if (call.method != 'takeShared') return null;
         final shared = waiting;
-        waiting = null;
+        waiting = [];
         return shared;
       });
     });
@@ -49,7 +50,7 @@ void main() {
     });
 
     Future<void> share(Shell shell, String? text) {
-      waiting = {'files': const <Object?>[], 'text': text};
+      waiting.add({'files': const <Object?>[], 'text': text});
       return receive(shell, _documents, const MethodCall('shared'));
     }
 
@@ -79,6 +80,42 @@ void main() {
       await shell.unlock();
       await shell.tap('shareTo-0');
       expect(shell.connector.last('alpha.test').typed, endsWith('uptime'));
+    });
+
+    testWidgets('twice before the unlock is asked about one after the other, in order', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      String asked() => tester.widget<Text>(shell.key('sharedWhat')).data!;
+      await shell.lock();
+      await share(shell, 'first');
+      await share(shell, 'second');
+      await shell.unlock();
+      expect(asked(), 'first');
+      await share(shell, 'third');
+      expect(asked(), 'first');
+      await shell.lock();
+      await shell.unlock();
+      expect(asked(), 'first');
+      for (final next in ['second', 'third']) {
+        await shell.tap('shareTo-0');
+        expect(asked(), next);
+      }
+      await shell.back();
+      expect(shell.shows('sharedWhat'), isFalse);
+      expect(shell.connector.last('alpha.test').typed, endsWith('firstsecond'));
+    });
+
+    testWidgets('of several lines is asked about again when the vault locks before the answer', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await share(shell, 'first\nlast');
+      await shell.tap('shareTo-0');
+      expect(shell.shows('confirmLines'), isTrue);
+      await shell.lock();
+      await shell.unlock();
+      await shell.tap('shareTo-0');
+      await shell.tap('confirmLines');
+      expect(shell.connector.last('alpha.test').typed, endsWith('first\rlast'));
     });
 
     testWidgets('never presses Enter, and reaches only the chosen terminal while typing goes to all', (tester) async {
@@ -125,6 +162,17 @@ void main() {
         ScaffoldMessenger.of(tester.element(find.byType(SnackBar))).removeCurrentSnackBar();
         await shell.settle();
       }
+    });
+
+    testWidgets('is asked about also when what was shared before it can no longer be read', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await open(shell, 'alpha');
+      await shell.lock();
+      waiting.add(null);
+      await share(shell, 'uptime');
+      await shell.unlock();
+      expect(shell.shows('sharedWhat'), isTrue);
+      expect(find.textContaining('This device refused'), findsOneWidget);
     });
 
     testWidgets('that can no longer be read says so', (tester) async {

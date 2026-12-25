@@ -166,6 +166,7 @@ class _SessionsPageState extends State<SessionsPage> {
   bool _onTop = true;
   bool _confirming = false;
   bool _reporting = false;
+  var _shares = Future<void>.value();
   TerminalTab? _typingIn;
 
   List<SessionTab> get _tabs => [for (final tab in _strip) ..._sessionsIn(tab)];
@@ -214,8 +215,8 @@ class _SessionsPageState extends State<SessionsPage> {
     widget.settings.addListener(_stopLogsWhenOff);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdate());
     if (sharingSupported) {
-      DocumentStore.onShared = _takeShared;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _takeShared());
+      DocumentStore.onShared = _takeSharesInTurn;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _takeSharesInTurn());
     }
   }
 
@@ -227,21 +228,27 @@ class _SessionsPageState extends State<SessionsPage> {
     _showSettings(SettingsCategory.about);
   }
 
-  Future<void> _takeShared() async {
+  void _takeSharesInTurn() => _shares = _shares.whenComplete(_takeShares);
+
+  Future<void> _takeShares() async {
     await widget.vault.whenUnlocked();
     if (!mounted) return;
-    final shared = await _attachments.fromAnotherApp();
-    if (shared == null) return;
-    TerminalTab? tab;
-    do {
-      await widget.vault.whenUnlocked();
-      if (!mounted) return;
-      tab = await askShareTarget(context, shared, _terminals);
-    } while (tab == null && !widget.vault.isUnlocked);
-    if (tab == null || !mounted || !_tabs.contains(tab)) return;
+    for (final shared in await _attachments.fromOtherApps()) {
+      bool given;
+      do {
+        await widget.vault.whenUnlocked();
+        if (!mounted) return;
+        given = await _give(shared);
+      } while (!given && !widget.vault.isUnlocked);
+    }
+  }
+
+  Future<bool> _give(Shared shared) async {
+    final tab = await askShareTarget(context, shared, _terminals);
+    if (tab == null || !mounted || !_tabs.contains(tab)) return false;
     _leavePages();
     _select(tab);
-    await _attachments.give(tab.session, shared);
+    return _attachments.give(tab.session, shared);
   }
 
   Future<void> _fillFromLink() async {

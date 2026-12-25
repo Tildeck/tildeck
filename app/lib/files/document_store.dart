@@ -65,9 +65,12 @@ class DocumentStore extends FileStore {
     return (files: (store: store, entries: entries), pictures: copied['pictures'] == true);
   }
 
-  static Future<Shared?> takeShared() async {
-    final shared = await _call<Map<Object?, Object?>>('takeShared');
-    if (shared == null) return null;
+  static Future<List<Shared?>> takeShared() async => [
+    for (final shared in await _call<List<Object?>>('takeShared') ?? const [])
+      shared == null ? null : _shared(shared as Map<Object?, Object?>),
+  ];
+
+  static Shared _shared(Map<Object?, Object?> shared) {
     final (store, entries) = _chosen(shared['files']! as List<Object?>);
     return (files: (store: store, entries: entries), text: shared['text'] as String?);
   }
