@@ -445,12 +445,13 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Looks and the UI's foundations (2026-10-04)
 
-- Shlomi asked for the app's look to be chosen in the app, not by him once. Settings, General has Look beside the theme mode: Tildeck (the brand's teal band, the default), Midnight (one calm surface throughout, the band included, in the spirit of Termius), and Daylight (bright and open). Each comes light and dark; the light, dark, or device choice picks the side. It is kept on this device (`palette` in the device settings), like the theme mode. The terminal's color scheme stays its own choice.
+- Shlomi asked for the app's look to be chosen in the app, not by him once. Settings, General has Look beside the theme mode: Tildeck (the brand's teal band), Midnight (one calm surface throughout, the band included, in the spirit of Termius), and Daylight (bright and open). Each comes light and dark; the light, dark, or device choice picks the side. It is kept on this device (`palette` in the device settings), like the theme mode. The terminal's color scheme stays its own choice.
 - One set of foundations for every look, in `buildTheme`: a type scale a step smaller on the desktop (body 13.5, titles 14.5 to 18) than on a phone; every button the same shape (radius 8) and height (38 on the desktop, 46 on a phone), as the panel's `.btn`, the outlined one as `.btn-quiet` (a quiet border, the ink colour) instead of Material's pill; fields, segmented buttons, chips, cards, list rows, dialogs, menus, tooltips, snack bars, switches, and scroll bars themed from the same tokens; a `raised` layer for cards above the `surface` of panels and the `page` behind them, with a `shadow` colour per look; quick fades between pages.
 - The language in the desktop sidebar's footer is no longer cut short in Hebrew ("Engli..."): the three icon actions beside it are compact.
 - A disconnected terminal's banner puts its buttons under the text in a narrow pane (under 420 pixels), where they overflowed.
 - The design proposal is design-plans/ui-polish-proposal.html (published to YAAPS); this is its phase 1. Next: the window frame (tabs in the title bar, a status bar), host cards with an identity per host, forms, and the phone.
 - Tests: every golden regenerated; new ones for the main screen in Midnight and Daylight, light and dark, in both languages, and for the Look choice in Settings.
+- A new installation starts with Midnight since 2026-12-25 (`_startNewDevice` in `app/lib/app.dart`); one that has a vault keeps its look.
 - Midnight since 2026-12-25: `LookShape.layered` in `app/lib/theme.dart` turns on what only it has (parts separated by tone, denser desktop controls of 36 pixels, the dot of a connected host, the header of the host editor, and a short fade between sections). The other looks keep the default values, so a change to Midnight does not reach them.
 
 ### PuTTY keys (2026-10-04)
