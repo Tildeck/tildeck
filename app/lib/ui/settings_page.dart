@@ -337,7 +337,9 @@ class SettingsDraft extends ChangeNotifier {
 
   Future<void> save() async {
     if (!_samePrefs(prefs, _prefsBefore)) await vault.put(onLatest(vault, prefs, opened: _prefsBefore));
-    await store.update(device);
+    final now = store.value;
+    final programsKept = identical(device.openWith, _deviceBefore.openWith);
+    await store.update(device.withStateOf(now).copyWith(openWith: programsKept ? now.openWith : null));
     reset();
   }
 

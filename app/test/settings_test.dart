@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/folder_view.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/server_check.dart';
@@ -83,6 +84,10 @@ void main() {
         themeMode: ThemeMode.dark,
         backgroundLock: BackgroundLock.never,
         blockScreenshots: true,
+        filesView: FolderView(showHidden: true, sortBy: SortBy.modified, reversed: true),
+        textEditor: 'C:/Tools/Code.exe',
+        forwardsAtStart: {'f1', 'f2'},
+        toldBackgroundLimits: true,
       ),
     );
     final again = DeviceSettingsStore(resolveFile: () async => file);
@@ -95,6 +100,38 @@ void main() {
     await file.writeAsString('not json');
     await again.load();
     expect(again.value, const DeviceSettings());
+  });
+
+  test('two changes at once both arrive, and the last one is on disk', () async {
+    final file = File('${dir.path}/settings.json');
+    final store = DeviceSettingsStore(resolveFile: () async => file);
+    await Future.wait([
+      for (final by in SortBy.values)
+        for (final reversed in [false, true])
+          store.update(
+            store.value.copyWith(
+              filesView: FolderView(sortBy: by, reversed: reversed),
+            ),
+          ),
+    ]);
+    final again = DeviceSettingsStore(resolveFile: () async => file);
+    await again.load();
+    expect(again.value.filesView, const FolderView(sortBy: SortBy.kind, reversed: true));
+  });
+
+  test('a change that did not reach the disk is written when it is saved again', () async {
+    final file = File('${dir.path}/settings.json');
+    var full = true;
+    final store = DeviceSettingsStore(
+      resolveFile: () async => full ? throw const FileSystemException('disk full') : file,
+    );
+    final changed = store.value.copyWith(terminalEditor: () => 'vim');
+    await expectLater(store.update(changed), throwsA(isA<FileSystemException>()));
+    full = false;
+    await store.update(changed);
+    final again = DeviceSettingsStore(resolveFile: () async => file);
+    await again.load();
+    expect(again.value.terminalEditor, 'vim');
   });
 
   test('the files settings survive a restart, and wrong ones fall back', () {
@@ -139,6 +176,8 @@ void main() {
     expect(find.text('/down'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('resetDownloadFolder')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('removeProgram-sql')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('removeProgram-sql')));
     await tester.pumpAndSettle();
     expect(store.value.openWith, hasLength(2), reason: 'nothing is stored before saving');
@@ -152,6 +191,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('program-log')), findsOneWidget);
     expect(find.byKey(const ValueKey('saveBar')), findsNothing);
+  });
+
+  testWidgets('saving a setting keeps what the files remembered meanwhile', (tester) async {
+    final vault = await openVault(tester);
+    final store = DeviceSettingsStore();
+    final draft = SettingsDraft(vault, store)..setDevice(store.value.copyWith(terminalEditor: () => 'vim'));
+    addTearDown(draft.dispose);
+    await store.update(
+      store.value.copyWith(
+        openWith: {'log': '/bin/less'},
+        filesView: const FolderView(showHidden: true),
+        forwardsAtStart: {'f1'},
+      ),
+    );
+    await draft.save();
+    expect((store.value.terminalEditor, store.value.filesView.showHidden), ('vim', true));
+    expect(store.value.openWith, {'log': '/bin/less'});
+    expect(store.value.forwardsAtStart, {'f1'});
   });
 
   testWidgets('a phone can save session logs, for as long as chosen, once the settings are saved', (tester) async {

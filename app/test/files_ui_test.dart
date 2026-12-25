@@ -6,11 +6,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/copied_files.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ui/file_actions.dart';
 import 'package:tildeck/ui/files_page.dart';
+import 'package:tildeck/ui/open_editors.dart';
 import 'package:tildeck/ui/server_picker.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -197,6 +200,17 @@ void main() {
       expect(server.namesIn('/home/deploy'), isEmpty);
     });
 
+    testWidgets('the icons of the menu for the selected files stand out from it', (tester) async {
+      await open(tester, size: phoneSize);
+      await tester.longPress(byKey('entry-notes.txt'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'selectionMore');
+      final icon = tester.widget<RichText>(
+        find.descendant(of: byKey('action-edit'), matching: find.byType(RichText)).first,
+      );
+      expect(icon.text.style!.color!.computeLuminance(), lessThan(0.2), reason: 'the menu is white');
+    });
+
     testWidgets('a running transfer is paused, resumed and cancelled from the list', (tester) async {
       server
         ..addFile('/home/deploy/backup.tar', 'x' * 5000)
@@ -331,8 +345,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(byKey('editorText'), findsOneWidget, reason: 'the file below it opened');
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await tap(tester, 'closeEditor-notes.txt');
 
       await click(tester, 'row-notes.txt');
       await tester.pump();
@@ -638,6 +651,80 @@ void main() {
       await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
     });
 
+    testWidgets('files copied on one server are pasted on another, for as long as their files are open', (
+      tester,
+    ) async {
+      final other = FakeServer({'/home/deploy/dump.sql': 'select', '/home/deploy/db/log.txt': 'log'});
+      final from = FakeServerBrowser(other);
+      await open(tester, size: deskSize);
+      expect(byKey('filesPaste'), findsNothing);
+      await tester.runAsync(from.start);
+      center.copied.value = CopiedFiles((browser: from, title: 'ops@db'), from.entries);
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPaste');
+      expect(server.textOf('/home/deploy/dump.sql'), 'select');
+      expect(server.textOf('/home/deploy/db/log.txt'), 'log');
+      expect(center.transfers.first.fromLabel, 'ops@db');
+
+      await click(tester, 'row-notes.txt');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(center.copied.value!.entries.single.name, 'notes.txt');
+      await tester.runAsync(() => browser.open('/home/deploy/db'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(server.namesIn('/home/deploy/db'), ['log.txt', 'notes.txt']);
+
+      center.copied.value = CopiedFiles((browser: from, title: 'ops@db'), from.entries);
+      await tester.pumpAndSettle();
+      from.dispose();
+      await tap(tester, 'filesPaste');
+      expect(byKey('filesPaste'), findsNothing);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('the folder to copy into can be typed or taken from the favourites', (tester) async {
+      final vault = await openVault(tester);
+      final other = FakeServer({'/srv/backups/old.sql': 'old', '/srv/deep/er/x': 'x'});
+      final target = FakeServerBrowser(other);
+      await tester.runAsync(
+        () => vault.put(const FavoriteFolderEntry(id: 'v1', server: 'my server', path: '/srv/deep/er')),
+      );
+      final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());
+      await open(tester, size: phoneSize, places: places);
+      final page = tester.state(find.byType(FilesPage));
+      final actions = FileActions(
+        page,
+        settings: settings,
+        platform: platform,
+        center: center,
+        editors: OpenEditors(),
+        places: places,
+      );
+      final chosen = Navigator.of(page.context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => FolderChooser(side: (browser: target, title: 'my server'), actions: actions),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'filesPlaces');
+      await tap(tester, 'place-favorite-/srv/deep/er');
+      expect(target.path, '/srv/deep/er');
+      await tap(tester, 'filesGoTo');
+      await tester.enterText(find.byType(TextField).last, '/srv/backups');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(target.path, '/srv/backups');
+      await tap(tester, 'chooseThisFolder');
+      expect(await chosen, '/srv/backups');
+      target.dispose();
+    });
+
     testWidgets('a file opens in an editor in a terminal on the same server', (tester) async {
       final vault = await openVault(tester);
       final ran = <(String, String)>[];
@@ -716,6 +803,93 @@ void main() {
       await waitFor(tester, () => copies.listSync(recursive: true).whereType<File>().isEmpty);
       await tester.pump();
       expect(byKey('openedCopy-notes.txt'), findsNothing);
+    });
+
+    testWidgets('a file without an extension keeps its program, and a program used before is offered', (tester) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-open')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      server.addFile('/home/deploy/Dockerfile', 'FROM scratch');
+      await open(tester, size: deskSize);
+      platform
+        ..copies = copies
+        ..program = '/apps/code.exe';
+      await tap(tester, 'rowMenu-Dockerfile');
+      await tester.tap(byKey('action-openWith'));
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('Dockerfile in /apps/code.exe'));
+
+      platform.did.clear();
+      await click(tester, 'row-Dockerfile');
+      await tester.pump(const Duration(milliseconds: 50));
+      await click(tester, 'row-Dockerfile');
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('Dockerfile in /apps/code.exe'));
+
+      platform.did.clear();
+      await tap(tester, 'rowMenu-notes.txt');
+      await tap(tester, 'action-openWith');
+      expect(find.text('code'), findsOneWidget);
+      expect(byKey('anotherProgram'), findsOneWidget);
+      await tester.tap(byKey('usedProgram-/apps/code.exe'));
+      await waitFor(tester, () => platform.did.isNotEmpty);
+      expect(platform.did.single, endsWith('notes.txt in /apps/code.exe'));
+      expect(settings.value.openWith, {'/dockerfile': '/apps/code.exe', 'txt': '/apps/code.exe'});
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+    });
+
+    testWidgets('text files open in the editor chosen for them, unless their kind has its own program', (tester) async {
+      final copies = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-open')))!;
+      addTearDown(() => copies.delete(recursive: true));
+      server
+        ..addFile('/home/deploy/.bashrc', 'alias')
+        ..addFile('/home/deploy/run.log', 'log');
+      await settings.update(
+        const DeviceSettings(
+          textEditor: '/apps/code.exe',
+          openWith: {'log': '/apps/less.exe'},
+          filesView: FolderView(showHidden: true),
+        ),
+      );
+      await open(tester, size: deskSize);
+      platform.copies = copies;
+      for (final (name, program) in [('.bashrc', 'code'), ('run.log', 'less')]) {
+        platform.did.clear();
+        await click(tester, 'row-$name');
+        await tester.pump(const Duration(milliseconds: 50));
+        await click(tester, 'row-$name');
+        await waitFor(tester, () => platform.did.isNotEmpty);
+        expect(platform.did.single, endsWith('$name in /apps/$program.exe'));
+      }
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+    });
+
+    testWidgets('hidden files and the order stay as they were chosen, for the next files too', (tester) async {
+      server.addFile('/home/deploy/.env', 'x' * 9);
+      here.entries['/me/AppData'] = RemoteEntry(
+        name: 'AppData',
+        path: '/me/AppData',
+        isDirectory: true,
+        isLink: false,
+        markedHidden: true,
+      );
+      await open(tester, size: deskSize);
+      expect(byKey('row-.env'), findsNothing);
+      expect(byKey('local-row-AppData'), findsNothing);
+      await tap(tester, 'filesView');
+      await tap(tester, 'filesShowHidden');
+      await tap(tester, 'sort-remote-size');
+      expect(byKey('row-.env'), findsOneWidget);
+      expect(byKey('local-row-AppData'), findsNothing, reason: 'the other side keeps its own view');
+
+      await tester.pumpWidget(const SizedBox());
+      browser.dispose();
+      browser = FakeServerBrowser(server);
+      await open(tester, size: deskSize);
+      expect(browser.view, const FolderView(showHidden: true, sortBy: SortBy.size));
+      expect(byKey('row-.env'), findsOneWidget);
+      expect(byKey('local-row-AppData'), findsOneWidget);
     });
   });
 }

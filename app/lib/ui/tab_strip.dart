@@ -11,6 +11,15 @@ const tabBarHeight = 44.0;
 
 Color tabBarColor(TildeckColors c) => Color.alphaBlend(c.ink.withValues(alpha: 0.035), c.page);
 
+void revealInStrip(BuildContext tab) {
+  for (final policy in const [
+    ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+  ]) {
+    Scrollable.ensureVisible(tab, duration: const Duration(milliseconds: 160), alignmentPolicy: policy);
+  }
+}
+
 class TabStrip extends StatefulWidget {
   const TabStrip({
     super.key,
@@ -54,14 +63,7 @@ class _TabStripState extends State<TabStrip> {
     _revealed = current;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final at = _tabKeys[current]?.currentContext;
-      if (at == null || !at.mounted) return;
-      final duration = const Duration(milliseconds: 160);
-      Scrollable.ensureVisible(at, duration: duration, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-      Scrollable.ensureVisible(
-        at,
-        duration: duration,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
+      if (at != null && at.mounted) revealInStrip(at);
     });
   }
 

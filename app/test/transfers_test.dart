@@ -171,14 +171,54 @@ void main() {
     expect(told, lessThan(10 + clock.elapsedMilliseconds ~/ 100));
   });
 
-  test('links inside a folder are left out and counted', () async {
+  test('links inside a folder arrive as what they point to', () async {
     here
+      ..addFile('/me/available/shop.conf', 'shop')
+      ..addFile('/me/releases/5/index.html', 'five')
       ..addFile('/me/site/a.txt', 'a')
-      ..addFolder('/me/site/loop', link: true);
+      ..addLink('/me/site/enabled.conf', '/me/available/shop.conf')
+      ..addLink('/me/site/current', '/me/releases/5');
     final transfer = upload(['/me/site']).single;
     await transfer.finished;
-    expect((transfer.state, transfer.leftOut), (TransferState.done, 1));
-    expect(server.namesIn('/home/deploy/site'), ['a.txt']);
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 0));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt', 'current', 'enabled.conf']);
+    expect(server.textOf('/home/deploy/site/enabled.conf'), 'shop');
+    expect(server.textOf('/home/deploy/site/current/index.html'), 'five');
+  });
+
+  test('a link that leads back, is broken, or cannot be opened is left out and counted', () async {
+    here
+      ..addFile('/me/site/a.txt', 'a')
+      ..addFile('/me/data/b.txt', 'b')
+      ..addFile('/me/secret/c.txt', 'c')
+      ..addLink('/me/site/self', '/me/site')
+      ..addLink('/me/site/up', '/me')
+      ..addLink('/me/site/data', '/me/data')
+      ..addLink('/me/data/back', '/me/site')
+      ..addLink('/me/site/gone', '/me/nowhere')
+      ..addLink('/me/site/secret', '/me/secret');
+    here.refuses['/me/site/secret'] = FileProblem.denied;
+    final transfer = upload(['/me/site']).single;
+    await transfer.finished;
+    expect((transfer.state, transfer.leftOut), (TransferState.done, 5));
+    expect(server.namesIn('/home/deploy/site'), ['a.txt', 'data']);
+    expect(server.namesIn('/home/deploy/site/data'), ['b.txt']);
+  });
+
+  test('folders that point to each other do not multiply', () async {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    for (final name in names) {
+      here.addFile('/me/store/$name/index.js', name);
+    }
+    for (final name in names) {
+      for (final other in names) {
+        here.addLink('/me/store/$name/$other', '/me/store/$other');
+      }
+    }
+    final transfer = upload(['/me/store']).single;
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(transfer.files, lessThanOrEqualTo(names.length * 2));
   });
 
   test('one answer for the rest covers later questions of the same kind only', () async {

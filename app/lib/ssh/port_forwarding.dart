@@ -119,9 +119,18 @@ class ForwardManager extends ChangeNotifier {
         if (!isOn(rule.id)) _begin(rule, connect, keepTrying: keepTrying),
     ];
     _changed();
+    final byHost = <String, List<_Run>>{};
     for (final run in runs) {
-      if (_current(run)) await _open(run, attended: true);
+      (byHost[run.rule.hostId] ??= []).add(run);
     }
+    await Future.wait([
+      for (final onHost in byHost.values)
+        () async {
+          for (final run in onHost) {
+            if (_current(run)) await _open(run, attended: true);
+          }
+        }(),
+    ]);
   }
 
   _Run _begin(PortForwardEntry rule, RuleConnect connect, {required bool keepTrying}) {

@@ -81,6 +81,44 @@ class _NameDialogState extends State<_NameDialog> {
   }
 }
 
+const anotherProgram = '';
+
+Future<String?> chooseUsedProgram(BuildContext context, String name, Iterable<String> programs) => showDialog<String>(
+  context: context,
+  builder: (context) {
+    final t = AppLocalizations.of(context);
+    return SimpleDialog(
+      title: Text(t.openWithTitle(name)),
+      children: [
+        for (final program in programs)
+          ListTile(
+            key: ValueKey('usedProgram-$program'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: const Icon(Icons.apps_rounded),
+            title: Text(programName(program), textDirection: TextDirection.ltr, textAlign: startOf(context)),
+            subtitle: Text(
+              program,
+              textDirection: TextDirection.ltr,
+              textAlign: startOf(context),
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () => Navigator.pop(context, program),
+          ),
+        ListTile(
+          key: const ValueKey('anotherProgram'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          leading: const Icon(Icons.folder_open_rounded),
+          title: Text(t.anotherProgram),
+          onTap: () => Navigator.pop(context, anotherProgram),
+        ),
+      ],
+    );
+  },
+);
+
+String programName(String path) =>
+    path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1).replaceFirst(RegExp(r'\.exe$', caseSensitive: false), '');
+
 Future<bool> confirmDelete(BuildContext context, List<RemoteEntry> entries, {required bool local}) async {
   final t = AppLocalizations.of(context);
   final c = context.colors;

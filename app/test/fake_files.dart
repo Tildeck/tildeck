@@ -57,6 +57,35 @@ mixin MemoryFiles on FileStore {
     entries[path] = _entry(path, folder: true, link: link);
   }
 
+  final links = <String, String>{};
+
+  void addLink(String path, String target) {
+    if (!entries.containsKey(parentOf(path))) addFolder(parentOf(path));
+    links[path] = target;
+    final to = entries[real(target)];
+    entries[path] = _entry(path, folder: to?.isDirectory ?? false, link: true, size: to?.size);
+  }
+
+  String real(String path) {
+    for (final MapEntry(key: link, value: target) in links.entries) {
+      if (path == link || path.startsWith('$link/')) return real('$target${path.substring(link.length)}');
+    }
+    return path;
+  }
+
+  RemoteEntry? _at(String path) {
+    final entry = entries[path] ?? entries[joinRemote(real(parentOf(path)), path.substring(path.lastIndexOf('/') + 1))];
+    return entry == null || entry.path == path
+        ? entry
+        : _entry(path, folder: entry.isDirectory, link: entry.isLink, size: entry.size, at: entry.modified);
+  }
+
+  @override
+  Future<String> realPath(String path) async {
+    _check(path);
+    return real(path);
+  }
+
   void addPipe(String path) => entries[path] = RemoteEntry(
     name: path.substring(path.lastIndexOf('/') + 1),
     path: path,
@@ -99,7 +128,7 @@ mixin MemoryFiles on FileStore {
 
   void reached() {}
 
-  RemoteEntry _known(String path) => entries[path] ?? (throw const FileProblemException(FileProblem.notFound));
+  RemoteEntry _known(String path) => _at(path) ?? (throw const FileProblemException(FileProblem.notFound));
 
   @override
   String join(String folder, String name) => joinRemote(folder, name);
@@ -121,9 +150,11 @@ mixin MemoryFiles on FileStore {
     await listsWaitFor?.future;
     _check(folder);
     _known(folder);
+    final there = real(folder);
     return [
       for (final path in entries.keys)
-        if (path != '/' && parentOf(path) == folder) entries[path]!,
+        if (path != '/' && parentOf(path) == there)
+          folder == there ? entries[path]! : _at(joinRemote(folder, entries[path]!.name))!,
     ];
   }
 
@@ -131,7 +162,7 @@ mixin MemoryFiles on FileStore {
   Future<RemoteEntry?> info(String path) async {
     await infoWaitsFor?.future;
     _check(path);
-    return entries[path];
+    return _at(path);
   }
 
   @override
@@ -175,7 +206,7 @@ mixin MemoryFiles on FileStore {
     if (writeOnly) throw const FileProblemException(FileProblem.denied);
     _check(path);
     _known(path);
-    final bytes = contents[path]!;
+    final bytes = contents[real(path)]!;
     whenRead?.call(path);
     for (var i = offset; i < bytes.length; i += pieceSize) {
       _checkLine();

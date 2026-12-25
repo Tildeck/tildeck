@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/server_check.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
@@ -18,7 +19,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
 
-Widget page(Vault vault, ForwardManager manager, {RuleConnect? connect}) => MaterialApp(
+Widget page(Vault vault, ForwardManager manager, {RuleConnect? connect, DeviceSettingsStore? settings}) => MaterialApp(
   theme: buildTheme(Brightness.light),
   localizationsDelegates: const [
     AppLocalizations.delegate,
@@ -28,6 +29,7 @@ Widget page(Vault vault, ForwardManager manager, {RuleConnect? connect}) => Mate
   supportedLocales: AppLocalizations.supportedLocales,
   home: PortForwardsPage(
     vault: vault,
+    settings: settings ?? DeviceSettingsStore(),
     manager: manager,
     connect: (_, _) => connect ?? ({required attended}) async => throw const SocketException('unreachable'),
   ),
@@ -123,10 +125,12 @@ void main() {
     }))!;
     final manager = ForwardManager();
     addTearDown(manager.dispose);
+    final settings = DeviceSettingsStore();
     await tester.pumpWidget(
       page(
         vault,
         manager,
+        settings: settings,
         connect: ({required attended}) async =>
             throw const ConnectException(ConnectProblem.authFailed, null, 'bastion'),
       ),
@@ -155,7 +159,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('saveForward')));
     await waitFor(tester, () => find.byKey(const ValueKey('saveForward')).evaluate().isEmpty);
     final copy = vault.forwards.singleWhere((r) => r.id != 'f1');
-    expect((copy.name, copy.bindPort, copy.autoStart), ('Grafana (copy)', 3001, true));
+    expect((copy.name, copy.bindPort), ('Grafana (copy)', 3001));
+    expect(settings.value.forwardsAtStart, {copy.id});
+    expect(copy.autoStart, isFalse, reason: 'other devices do not start it');
 
     await tester.tap(find.byKey(const ValueKey('forwardMenu-Grafana')));
     await tester.pumpAndSettle();

@@ -203,9 +203,20 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A Telnet host can have a startup snippet too. It is typed once, at the first shell prompt after the server's sign-in questions, and never into those questions.
 - More character sets for older servers: KOI8-R and KOI8-U, CP866 and CP852, and the ISO-8859 and Windows sets for Central European, Greek, Turkish, Baltic, and Arabic text.
 - A screen reader reads the lines that a terminal shows.
+- On the desktop, several server files can be edited at once inside the files tab, each with its own tab above the folders, while the terminals and the rest of the app stay in use. Unsaved text is asked about before the file, its tab, or its server closes.
+- Files: copy files on one server and paste them in any other open folder, on the same server or another, with Copy and Paste in the menus or Ctrl+C and Ctrl+V.
+- Choosing a folder on another server offers its favorite and recent folders, and takes a typed path.
+- Open with offers the programs you used before; a file without an extension, such as Dockerfile, keeps its program too; and Settings, Files sets one editor for all text files.
+- Hidden files and the order of the list stay as you chose them, for files you open later too, on this device.
+- The hosts a snippet runs on are shown in its editor and can be chosen there.
+- On Android 13 and newer, Tildeck's language can also be chosen in the system's App languages.
 
 ### Changed
 
+- Starting with the app is now chosen on each device for a port forwarding rule. A device that already uses Tildeck goes on starting the rules that start today, until you turn them off there; a new device starts none, and a new rule starts only where you turned it on.
+- Port forwarding rules that start with the app start side by side, so one server that does not answer no longer holds up the others; the questions they ask come one at a time.
+- The host of a port forwarding rule is found by searching its name, address, group, or tags.
+- Copying a folder copies the files and folders that links inside it point to, instead of leaving them out. A link that leads back to a folder above it, one that is broken, and a second link to the same folder are left out and counted.
 - Update Tildeck on every device before using the new settings: a device with an older version that edits a host, a group, or the settings drops what it does not know, for every device, and turns settings such as keeping commands back on.
 - A dropped connection comes back in the same terminal, with everything that was on the screen and a line that marks when it dropped and when it returned. Reconnect is also in the tab's menu, and stays possible after the automatic attempts end.
 - Reconnecting uses the host's credentials as they are saved now, and asks again for a password that is not saved.
@@ -246,6 +257,12 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Help and error texts under a field are no longer cut off after three lines, such as with large text on a phone.
 - Adding a certificate from a file that is not text says so instead of doing nothing.
 - The end of long lists no longer stays under Android's three navigation buttons.
+- On Android, connections in the background stay alive while the phone sleeps; and after the phone or the computer wakes, a connection that no longer answers is noticed within seconds and reconnects, instead of looking open. When Android closed them anyway, the app says so once and leads to its battery setting.
+- Snippets leave the templates of other programs alone, such as `{{.Names}}` for docker or `{{range .Items}}{{end}}` for kubectl. To send braces with a name as they are, write `{{!name}}`.
+- Files and folders that Windows hides are hidden on This computer too, until hidden files are shown.
+- A copied recovery key or two-factor secret is no longer shown in Android's clipboard preview.
+- The icons in the + menu and in the menu of selected files on a phone can be seen in the light theme.
+- Settings changed right after each other are all kept, and a setting that could not be written to the disk is written when it is saved again.
 - Port forwarding and the SOCKS proxy no longer cut the end of a download that is read slowly, keep a connection open for the answer when the program has finished sending, and no longer stop after 128 connections through one SOCKS rule.
 - Programs' styles in the terminal: bold and faint text end where they should, curly underlines and colours written with colons show, and settings of the keyboard are no longer taken for styles. A full reset (`reset`) clears everything, and the cursor goes where a program sends it also when it leaves out a number.
 - The Windows app can be closed also when the disk is full.

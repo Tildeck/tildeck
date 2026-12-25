@@ -18,6 +18,7 @@ import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
 import 'serial_settings.dart';
+import 'silence_watch.dart';
 import 'watched_socket.dart';
 
 export 'charsets.dart';
@@ -554,18 +555,17 @@ class SshConnector {
     return WatchedSocket(PlainSocket(socket), address: socket.remoteAddress);
   }
 
-  static const _silentIntervals = 3;
-
   static void _closeWhenSilent(SSHClient client, WatchedSocket socket, Duration interval) {
-    var silent = 0;
-    var answersPings = false;
-    final timer = Timer.periodic(interval, (_) {
-      silent = socket.takeHeard() || !answersPings ? 0 : silent + 1;
-      if (silent < _silentIntervals) return client.ping().then((_) => answersPings = true).ignore();
-      client.close();
-      socket.destroy();
-    });
-    client.done.whenComplete(timer.cancel).ignore();
+    final watch = SilenceWatch(
+      interval: interval,
+      takeHeard: socket.takeHeard,
+      ping: client.ping,
+      close: () {
+        client.close();
+        socket.destroy();
+      },
+    );
+    client.done.whenComplete(watch.stop).ignore();
   }
 
   Future<SSHClient> _handshake(

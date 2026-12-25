@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -170,12 +171,50 @@ void main() {
     await page(tester, phone);
     await tester.tap(byKey('snippet-Uptime'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('{{name}}'), findsOneWidget);
+    expect(find.textContaining('Write {{name}} where a value changes'), findsOneWidget);
+    expect(find.textContaining('Write {{!name}} to send the braces'), findsOneWidget);
     await tester.ensureVisible(byKey('addVariable'));
     await tester.tap(byKey('addVariable'));
     await tester.pumpAndSettle();
     expect(find.text('uptime{{name}}'), findsOneWidget);
     expect(byKey('asksFor-name'), findsOneWidget);
+  });
+
+  testWidgets('the hosts of a snippet are chosen, and cleared, in its editor', (tester) async {
+    final vault = await page(tester, phone);
+    Future<void> openHosts() async {
+      await tester.ensureVisible(byKey('snippetHosts'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('snippetHosts'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(List<String> targets) async {
+      await tester.tap(byKey('saveSnippet'));
+      await until(tester, () => listEquals(vault.entry<SnippetEntry>('s2')!.targets, targets));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(byKey('snippet-Uptime'));
+    await tester.pumpAndSettle();
+    await openHosts();
+    await tester.tap(byKey('chooseGroup-Web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('runOnChosen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha, Beta'), findsOneWidget);
+    await save(['Alpha', 'Beta']);
+
+    await until(tester, () => shows('snippet-Uptime'));
+    await tester.tap(byKey('snippet-Uptime'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha, Beta'), findsOneWidget);
+    await openHosts();
+    await tester.tap(byKey('chooseGroup-Web'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('runOnChosen'));
+    await tester.pumpAndSettle();
+    await save([]);
   });
 
   Future<void> connect(WidgetTester tester, String host) async {

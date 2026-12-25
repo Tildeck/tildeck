@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/material.dart';
 
+import '../files/folder_view.dart';
+import '../one_at_a_time.dart';
 import '../theme.dart';
 import 'shortcuts.dart';
 
@@ -42,6 +44,10 @@ class DeviceSettings {
     this.terminalEditor,
     this.filesSplit = 0.5,
     this.filesOnePane = false,
+    this.filesView = const FolderView(),
+    this.textEditor,
+    this.forwardsAtStart,
+    this.toldBackgroundLimits = false,
     this.localShell,
     this.localShellProgram,
     this.localShellArguments = '',
@@ -75,6 +81,11 @@ class DeviceSettings {
 
   final double filesSplit;
   final bool filesOnePane;
+  final FolderView filesView;
+  final String? textEditor;
+
+  final Set<String>? forwardsAtStart;
+  final bool toldBackgroundLimits;
 
   final String? localShell;
   final String? localShellProgram;
@@ -97,6 +108,10 @@ class DeviceSettings {
     String? Function()? terminalEditor,
     double? filesSplit,
     bool? filesOnePane,
+    FolderView? filesView,
+    String? Function()? textEditor,
+    Set<String>? forwardsAtStart,
+    bool? toldBackgroundLimits,
     String? Function()? localShell,
     String? Function()? localShellProgram,
     String? localShellArguments,
@@ -117,9 +132,21 @@ class DeviceSettings {
     terminalEditor: terminalEditor != null ? terminalEditor() : this.terminalEditor,
     filesSplit: filesSplit ?? this.filesSplit,
     filesOnePane: filesOnePane ?? this.filesOnePane,
+    filesView: filesView ?? this.filesView,
+    textEditor: textEditor != null ? textEditor() : this.textEditor,
+    forwardsAtStart: forwardsAtStart ?? this.forwardsAtStart,
+    toldBackgroundLimits: toldBackgroundLimits ?? this.toldBackgroundLimits,
     localShell: localShell != null ? localShell() : this.localShell,
     localShellProgram: localShellProgram != null ? localShellProgram() : this.localShellProgram,
     localShellArguments: localShellArguments ?? this.localShellArguments,
+  );
+
+  DeviceSettings withStateOf(DeviceSettings now) => copyWith(
+    filesSplit: now.filesSplit,
+    filesOnePane: now.filesOnePane,
+    filesView: now.filesView,
+    forwardsAtStart: now.forwardsAtStart,
+    toldBackgroundLimits: now.toldBackgroundLimits,
   );
 
   Map<String, Object?> toJson() => {
@@ -139,6 +166,12 @@ class DeviceSettings {
     'terminal_editor': terminalEditor,
     'files_split': filesSplit,
     'files_one_pane': filesOnePane,
+    'files_show_hidden': filesView.showHidden,
+    'files_sort': filesView.sortBy.name,
+    'files_reversed': filesView.reversed,
+    'text_editor': textEditor,
+    'forwards_at_start': ?forwardsAtStart?.toList(),
+    'told_background_limits': toldBackgroundLimits,
     'local_shell': localShell,
     'local_shell_program': localShellProgram,
     'local_shell_arguments': localShellArguments,
@@ -176,6 +209,17 @@ class DeviceSettings {
         _ => 0.5,
       },
       filesOnePane: json['files_one_pane'] == true,
+      filesView: FolderView(
+        showHidden: json['files_show_hidden'] == true,
+        sortBy: named(SortBy.values, json['files_sort']) ?? SortBy.name,
+        reversed: json['files_reversed'] == true,
+      ),
+      textEditor: json['text_editor'] is String ? json['text_editor'] as String : null,
+      forwardsAtStart: switch (json['forwards_at_start']) {
+        final List<dynamic> ids => ids.whereType<String>().toSet(),
+        _ => null,
+      },
+      toldBackgroundLimits: json['told_background_limits'] == true,
       localShell: json['local_shell'] is String ? json['local_shell'] as String : null,
       localShellProgram: json['local_shell_program'] is String ? json['local_shell_program'] as String : null,
       localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
@@ -201,12 +245,16 @@ class DeviceSettings {
       other.terminalEditor == terminalEditor &&
       other.filesSplit == filesSplit &&
       other.filesOnePane == filesOnePane &&
+      other.filesView == filesView &&
+      other.textEditor == textEditor &&
+      setEquals(other.forwardsAtStart, forwardsAtStart) &&
+      other.toldBackgroundLimits == toldBackgroundLimits &&
       other.localShell == localShell &&
       other.localShellProgram == localShellProgram &&
       other.localShellArguments == localShellArguments;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     locale,
     themeMode,
     palette,
@@ -226,7 +274,11 @@ class DeviceSettings {
     localShell,
     localShellProgram,
     localShellArguments,
-  );
+    filesView,
+    textEditor,
+    forwardsAtStart?.length,
+    toldBackgroundLimits,
+  ]);
 }
 
 /// This device's settings, loaded once and written on every change.
@@ -238,6 +290,8 @@ class DeviceSettingsStore extends ChangeNotifier {
   DeviceSettings _value;
 
   DeviceSettings get value => _value;
+
+  late final Future<void> loaded = load();
 
   /// Reads the file; a missing or unreadable file leaves the defaults.
   Future<void> load() async {
@@ -258,16 +312,26 @@ class DeviceSettingsStore extends ChangeNotifier {
     }
   }
 
+  final _writes = OneAtATime();
+  DeviceSettings? _notOnDisk;
+
   Future<void> update(DeviceSettings value) async {
-    if (value == _value) return;
-    _value = value;
-    notifyListeners();
+    if (value != _value) {
+      _notOnDisk = _value = value;
+      notifyListeners();
+    }
     final resolve = resolveFile;
-    if (resolve == null) return;
+    if (resolve != null && _notOnDisk != null) await _writes.run(() => _write(resolve));
+  }
+
+  Future<void> _write(Future<File> Function() resolve) async {
+    final value = _notOnDisk;
+    if (value == null) return;
     final file = await resolve();
     await file.parent.create(recursive: true);
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(value.toJson()), flush: true);
     await temp.rename(file.path);
+    if (_notOnDisk == value) _notOnDisk = null;
   }
 }

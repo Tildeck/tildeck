@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
+import 'package:tildeck/files/line_ends.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/password_rules.dart';
@@ -132,7 +134,14 @@ void main() {
     await settle(tester);
     expect(server.namesIn('/home/deploy').single, endsWith('.part'));
 
-    final browser = tester.widget<FilesPage>(find.byType(FilesPage)).browser..editing = 'app.conf';
+    final file = EditedFile(path: '/home/deploy/app.conf', text: '', lineEnds: LineEnds.of(''));
+    final browser = tester.widget<FilesPage>(find.byType(FilesPage)).browser..editing.add(file);
+    await tap(tester, 'tab-1', buttons: kMiddleMouseButton);
+    expect(find.text('Discard your changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await settle(tester);
+    expect(byKey('tab-1'), findsOneWidget);
+
     final asked = tester.binding.handleRequestAppExit();
     await settle(tester);
     expect(find.textContaining('app.conf'), findsOneWidget);
@@ -141,7 +150,7 @@ void main() {
     expect(await asked, AppExitResponse.cancel);
     expect(server.namesIn('/home/deploy'), hasLength(1), reason: 'nothing was given up');
 
-    browser.editing = null;
+    browser.editing.clear();
     final leaving = tester.binding.handleRequestAppExit();
     await settle(tester);
     await tap(tester, 'confirmClose');

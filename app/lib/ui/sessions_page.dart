@@ -15,9 +15,11 @@ import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
 import '../logo.dart';
+import '../one_at_a_time.dart';
 import '../platform/background_connections.dart';
 import '../platform/clipboard_files.dart' show clipboardFilesSupported;
 import '../settings/device_settings.dart';
+import '../settings/forwards_at_start.dart';
 import '../settings/shortcuts.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/history_recorder.dart';
@@ -154,6 +156,7 @@ class _SessionsPageState extends State<SessionsPage> {
   SidePanelView? _side;
 
   final _forwards = ForwardManager();
+  final _questions = OneAtATime();
   var _disconnects = 0;
   final _connectedAddresses = <String>{};
   late final _commands = CommandStore(widget.vault);
@@ -522,8 +525,10 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<void> _close(List<SessionTab> closing) async {
+    final unsaved = _unsavedIn(closing);
+    if (unsaved.isNotEmpty && (!await _confirmDiscard(unsaved) || !mounted)) return;
     final interrupted = closing.where((tab) => tab.closingInterrupts).toList();
-    if (interrupted.isNotEmpty) {
+    if (interrupted.isNotEmpty && unsaved.isEmpty) {
       final t = AppLocalizations.of(context);
       final names = interrupted.take(5).map((tab) => tab.title).join(', ');
       final sure = await _confirm(
@@ -572,7 +577,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<AppExitResponse> _exitRequested() async {
     final interrupted = _tabs.where((tab) => tab.closingInterrupts).toList();
     final count = interrupted.length + _transferringBesides(interrupted).length + _forwards.running;
-    final unsaved = _unsavedFiles;
+    final unsaved = _unsavedIn(_tabs);
     final t = AppLocalizations.of(context);
     final sure = unsaved.isNotEmpty
         ? await _confirmDiscard(unsaved)
@@ -583,8 +588,8 @@ class _SessionsPageState extends State<SessionsPage> {
     return AppExitResponse.exit;
   }
 
-  Set<String> get _unsavedFiles => {
-    for (final tab in _tabs.whereType<FilesTab>())
+  static Set<String> _unsavedIn(Iterable<SessionTab> tabs) => {
+    for (final tab in tabs.whereType<FilesTab>())
       for (final server in {tab.browser, ...tab.browser.shownServers}) ...server.unsaved,
   };
 
@@ -609,7 +614,7 @@ class _SessionsPageState extends State<SessionsPage> {
         for (final connection in _transferringBesides(open)) connection.label,
         if (_forwards.running > 0) AppLocalizations.of(context).updateForwards(_forwards.running),
       ],
-      unsaved: _unsavedFiles.toList(),
+      unsaved: _unsavedIn(_tabs).toList(),
     );
   }
 
@@ -853,13 +858,16 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
     _keepKnowing(target);
     SSHClient? latest;
-    Future<T> question<T>(T declined, Future<T> Function() ask) async {
-      await widget.vault.whenUnlocked();
-      bool ended() => !mounted || (latest?.isClosed ?? false);
-      if (ended()) return declined;
-      final answer = await ask();
-      return ended() ? declined : answer;
-    }
+    Future<T> question<T>(T declined, Future<T> Function() ask, {Future<void> Function(T answer)? whenAnswered}) =>
+        _questions.run(() async {
+          await widget.vault.whenUnlocked();
+          bool ended() => !mounted || (latest?.isClosed ?? false);
+          if (ended()) return declined;
+          final answer = await ask();
+          if (ended()) return declined;
+          await whenAnswered?.call(answer);
+          return answer;
+        });
 
     return widget.connector.connect(
       target,
@@ -872,7 +880,12 @@ class _SessionsPageState extends State<SessionsPage> {
           ? false
           : question(
               false,
-              () => _askHostKey(target: target, presented: presented, status: status, previous: previous),
+              () async =>
+                  await _known.check(target.host, target.port, presented) == HostKeyStatus.trusted ||
+                  await _askHostKey(target: target, presented: presented, status: status, previous: previous),
+              whenAnswered: (trusted) async {
+                if (trusted) await _known.trust(target.host, target.port, presented);
+              },
             ),
       askLogin: ({required target, required name, required instruction, required prompts}) =>
           question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
@@ -885,12 +898,12 @@ class _SessionsPageState extends State<SessionsPage> {
     return _connect(target);
   }
 
+  KnownHosts get _known => widget.connector.knownHosts;
+
   RuleConnect _connectRule(BuildContext context, HostEntry host) {
     ConnectionTarget? target;
     return ({required attended}) async {
-      final signIn = target ??= mounted
-          ? await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none)
-          : null;
+      final signIn = target ??= await _targetOfRule(host);
       if (signIn == null) throw const ForwardCancelled();
       if (attended) return _connect(signIn);
       _keepKnowing(signIn);
@@ -902,11 +915,38 @@ class _SessionsPageState extends State<SessionsPage> {
     };
   }
 
+  Future<ConnectionTarget?> _targetOfRule(HostEntry host) async {
+    if (!mounted) return null;
+    Future<ConnectionTarget?> of({required bool asks}) => connectionTargetFor(
+      context,
+      widget.vault,
+      host,
+      protocol: ConnectionProtocol.ssh,
+      startup: StartupSnippet.none,
+      asks: asks,
+    );
+    final saved = await of(asks: false);
+    return saved ??
+        await _questions.run(() async {
+          while (mounted) {
+            final answered = await of(asks: true);
+            if (answered != null || widget.vault.isUnlocked) return answered;
+            await widget.vault.whenUnlocked();
+          }
+          return null;
+        });
+  }
+
   Future<void> _startForwards() async {
+    await widget.settings.loaded;
     await widget.vault.whenUnlocked();
     if (!mounted) return;
+    final rules = widget.vault.forwards.where(widget.settings.value.startsHere).toList();
+    widget.settings
+        .update(widget.settings.value.copyWith(forwardsAtStart: {for (final rule in rules) rule.id}))
+        .ignore();
     await _forwards.startAll([
-      for (final rule in widget.vault.forwards.where((rule) => rule.autoStart))
+      for (final rule in rules)
         if (widget.vault.entry<HostEntry>(rule.hostId) case final host? when host.isSsh)
           (rule, _connectRule(context, host)),
     ], keepTrying: true);
@@ -2126,7 +2166,12 @@ class _SessionsPageState extends State<SessionsPage> {
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),
     DeskSection.knownHosts => KnownHostsPage(vault: widget.vault),
-    DeskSection.forwards => PortForwardsPage(vault: widget.vault, manager: _forwards, connect: _connectRule),
+    DeskSection.forwards => PortForwardsPage(
+      vault: widget.vault,
+      settings: widget.settings,
+      manager: _forwards,
+      connect: _connectRule,
+    ),
     DeskSection.snippets => SnippetsPage(vault: widget.vault, onRun: _runOnHosts),
     DeskSection.history => HistoryPage(
       vault: widget.vault,

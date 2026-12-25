@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/ui/proxy_editor.dart';
@@ -217,7 +218,8 @@ void main() {
     ),
     (
       const PortForwardEntry(id: 'e', name: 'Before', hostId: 'a', bindPort: 8080, destHost: 'db.test', destPort: 5432),
-      (BuildContext context, Vault vault) => showForwardEditor(context, vault, rule: vault.entry('e')),
+      (BuildContext context, Vault vault) =>
+          showForwardEditor(context, vault, DeviceSettingsStore(), rule: vault.entry('e')),
       'forwardName',
       'saveForward',
       {'dest_port': 5433},

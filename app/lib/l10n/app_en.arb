@@ -1173,14 +1173,19 @@
   "snippetNameHint": "Restart web server",
   "snippetCommandLabel": "Command",
   "snippetCommandHelp": "Each line is sent as typed, followed by Enter.",
-  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects.",
+  "snippetVariablesHelp": "Write {example} where a value changes from run to run. Tildeck asks for it each time the snippet runs, here, on several hosts, or when a host connects. Write {kept} to send the braces and the name as they are.",
   "@snippetVariablesHelp": {
     "placeholders": {
       "example": {
         "type": "String"
+      },
+      "kept": {
+        "type": "String"
       }
     }
   },
+  "snippetHostsTitle": "Hosts for this snippet",
+  "snippetHostsHelp": "Already chosen when you run it on several hosts.",
   "snippetAddVariable": "Add a variable",
   "searchSnippets": "Search snippets",
   "snippetFolderHint": "Nginx",
@@ -1624,7 +1629,7 @@
   "forwardNeedsSsh": "Port forwarding needs an SSH host",
   "forwardOpenInBrowser": "Open in the browser",
   "forwardAutoStart": "Start with the app",
-  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts. On this device only.",
   "forwardDeleted": "Deleted the rule {name}",
   "@forwardDeleted": {
     "placeholders": {
@@ -1853,7 +1858,15 @@
   "homeFolder": "Home folder",
   "open": "Open",
   "openDefaultProgram": "Open in its program",
-  "openWithProgram": "Open with another program",
+  "openWithTitle": "Open {name} with",
+  "@openWithTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "openWithProgram": "Open with",
   "cannotShowTitle": "Not shown here",
   "cannotShowOpen": "{name} is not text or a picture. Open a copy in its program? What you save there goes back to the server.",
   "cannotShowDownload": "Tildeck does not show {name}. Download it to open it on this device.",
@@ -2112,11 +2125,14 @@
   "downloadFolderAsk": "Asked for at the first download",
   "choose": "Choose",
   "useDefault": "Use the default",
+  "textEditorLabel": "Editor for text files",
+  "textEditorHelp": "Text files on servers open in it. A type with a program of its own, below, keeps that one.",
+  "textEditorOwn": "Tildeck's own editor",
   "programsLabel": "Programs for server files",
-  "programsHelp": "Files of these types open in the program you chose. Without one, Tildeck opens them itself.",
+  "programsHelp": "Files of these types and names open in the program you chose.",
   "terminalEditorLabel": "Editor in the terminal",
   "terminalEditorHelp": "The command that Edit in terminal runs with the file's path, such as nano. When empty, the server's own $EDITOR is used, or vi.",
-  "programsNone": "None yet. Open a file with another program from its menu, and the choice is kept for its type.",
+  "programsNone": "None yet. Choose Open with in the menu of a file, and the program is kept for its type.",
   "settingsLanguage": "Language",
   "languageSystem": "Device language",
   "settingsTheme": "Theme",
@@ -2850,6 +2866,23 @@
       }
     }
   },
+  "filesCopied": "{count, plural, one{1 item copied. Paste it in another folder or on another server.} other{{count} items copied. Paste them in another folder or on another server.}}",
+  "@filesCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pasteFiles": "{count, plural, one{Paste 1 item here} other{Paste {count} items here}}",
+  "@pasteFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "copiedFilesClosed": "The files you copied are no longer open. Open their folder and copy them again.",
   "copyToServer": "Copy to another server",
   "copyToServerTitle": "Copy to which server?",
   "copyToServerNone": "No other saved SSH host to copy to.",

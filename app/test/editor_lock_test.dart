@@ -68,6 +68,7 @@ void main() {
         vault.lock();
         await tester.pumpAndSettle();
         expect(find.byType(FileEditorPage), findsNothing);
+        expect(find.byKey(const ValueKey('editorStrip')), findsNothing);
         await tester.runAsync(() => vault.unlock(password));
         await tester.pumpAndSettle();
       }
@@ -86,7 +87,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await lockAndUnlock();
-      expect(find.byType(FileEditorPage), findsNothing, reason: 'nothing was left unsaved');
+      expect(browser.unsaved, isEmpty);
+      if (size == phoneSize) expect(find.byType(FileEditorPage), findsNothing, reason: 'nothing was left unsaved');
     });
   }
 }
