@@ -189,6 +189,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Two more terminal fonts in the app, Meslo LG S and Cascadia Code, and on Windows any other installed font by its name. The font can also be changed from the look of an open session.
 - Programs that ask for it can tell keys such as Shift+Enter, Ctrl+Enter, and Ctrl+Shift+letters apart (the kitty keyboard protocol and modifyOtherKeys), as Claude Code, Neovim, fish, and tmux do.
 - Programs in the terminal can draw a whole frame at once without flicker, reverse the screen, change its colours, and draw double, curly, dotted, and dashed underlines in their own colour. A tab gets its earlier title back when a program such as vim ends.
+- A line for typing commands under the terminal, for slow connections (Settings, Terminal, off until you turn it on): what you type stays on the device, with suggestions, until you press Enter. It steps aside for programs and for the server's questions, so it never holds a password that the server asked for.
 
 ### Changed
 

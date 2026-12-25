@@ -125,14 +125,14 @@ class TerminalSession extends ChangeNotifier {
     return text == null || _showsPassword(text) ? null : text;
   }
 
-  List<Suggestion> wordSuggestions(String typed) {
+  List<Suggestion> wordSuggestions(String typed, {bool asksServer = true}) {
     if (typed.trimLeft().length < shortestTyped) return const [];
     final word = ShellWord.last(typed);
     if (word == null) return const [];
     return [
       for (final option in optionsFor(word))
         Suggestion('$typed${option.substring(word.text.length)}', kind: SuggestionKind.option, wordLabel: option),
-      ..._pathSuggestions(word),
+      if (asksServer) ..._pathSuggestions(word),
     ];
   }
 
@@ -794,6 +794,8 @@ class TerminalSession extends ChangeNotifier {
     reconnection.lost(why, repeatable: repeatable);
     notifyListeners();
   }
+
+  bool get inFullScreen => _inFullScreen();
 
   bool _inFullScreen() => _mosh?.inFullScreen ?? terminal.isUsingAltBuffer;
 

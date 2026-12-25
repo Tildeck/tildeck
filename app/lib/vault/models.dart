@@ -885,6 +885,7 @@ class PreferencesEntry extends VaultEntry {
     this.fontSize,
     this.terminalType,
     this.autocomplete,
+    this.inputLine,
     this.detectSystem,
     this.serverHistory,
     this.autoLockMinutes,
@@ -927,6 +928,7 @@ class PreferencesEntry extends VaultEntry {
   final String? terminalType;
 
   final bool? autocomplete;
+  final bool? inputLine;
   final bool? detectSystem;
   final bool? serverHistory;
 
@@ -991,6 +993,7 @@ class PreferencesEntry extends VaultEntry {
     double? fontSize,
     String? terminalType,
     bool? autocomplete,
+    bool? inputLine,
     bool? detectSystem,
     bool? serverHistory,
     int? autoLockMinutes,
@@ -1027,6 +1030,7 @@ class PreferencesEntry extends VaultEntry {
     fontSize: fontSize ?? this.fontSize,
     terminalType: terminalType ?? this.terminalType,
     autocomplete: autocomplete ?? this.autocomplete,
+    inputLine: inputLine ?? this.inputLine,
     detectSystem: detectSystem ?? this.detectSystem,
     serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
@@ -1069,6 +1073,7 @@ class PreferencesEntry extends VaultEntry {
     'font_size': fontSize,
     'terminal_type': terminalType,
     'autocomplete': autocomplete,
+    'input_line': inputLine,
     'detect_system': detectSystem,
     'server_history': serverHistory,
     'auto_lock_minutes': autoLockMinutes,
@@ -1107,6 +1112,7 @@ class PreferencesEntry extends VaultEntry {
     fontSize: (d['font_size'] as num?)?.toDouble(),
     terminalType: d['terminal_type'] as String?,
     autocomplete: d['autocomplete'] as bool?,
+    inputLine: d['input_line'] as bool?,
     detectSystem: d['detect_system'] as bool?,
     serverHistory: d['server_history'] as bool?,
     // Only a listed choice: a synced value cannot make the lock wait for

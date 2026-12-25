@@ -1,0 +1,335 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart';
+
+import '../l10n/app_localizations.dart';
+import '../ssh/terminal_session.dart';
+import '../terminal/sticky_modifiers.dart';
+import '../theme.dart';
+
+class InputLineControl extends ChangeNotifier {
+  InputLineControl(this.session, {required this.terminalFocus, required this.isTyping, required this.earlierCommands}) {
+    text.addListener(notifyListeners);
+    session.addListener(_follow);
+    session.terminal.addListener(_outputArrived);
+  }
+
+  final TerminalSession session;
+  final FocusNode Function() terminalFocus;
+  final bool Function() isTyping;
+  final List<String> Function() earlierCommands;
+
+  static const _quiet = Duration(milliseconds: 150);
+
+  final text = TextEditingController();
+  final focus = FocusNode(debugLabel: 'inputLine');
+
+  bool _on = false;
+  bool _ready = false;
+  bool _awaitsOutput = false;
+  Timer? _settles;
+  int _recalled = 0;
+
+  bool get isShown => _on && session.state == SessionState.connected && !session.inFullScreen;
+
+  bool get isReady => _ready && isShown;
+
+  bool get hasFocus => isReady && focus.hasFocus;
+
+  set on(bool value) {
+    if (_on == value) return;
+    _on = value;
+    if (!value) text.clear();
+    _follow();
+  }
+
+  void _outputArrived() {
+    _awaitsOutput = false;
+    _settles?.cancel();
+    _settles = null;
+    _follow();
+  }
+
+  void _follow() {
+    if (session.atPasswordPrompt || session.commandLine.awaitsPassword || session.state != SessionState.connected) {
+      _forgetText();
+    }
+    final atPrompt = isShown && !_awaitsOutput && session.commandLine.atShellPrompt;
+    if (!atPrompt) {
+      _settles?.cancel();
+      _settles = null;
+      final keepsText = isShown && _ready && text.text.isNotEmpty;
+      if (!keepsText) _become(ready: false);
+    } else if (!_ready) {
+      _settles ??= Timer(_quiet, () {
+        _settles = null;
+        if (isShown && !_awaitsOutput && session.commandLine.atShellPrompt) _become(ready: true);
+      });
+    }
+  }
+
+  void _become({required bool ready}) {
+    if (_ready == ready) return;
+    _ready = ready;
+    notifyListeners();
+    takeFocus();
+  }
+
+  void takeFocus() {
+    if (isReady) {
+      if (terminalFocus().hasFocus && isTyping()) focus.requestFocus();
+    } else if (focus.hasFocus) {
+      terminalFocus().requestFocus();
+    }
+  }
+
+  void _forgetText() {
+    _recalled = 0;
+    if (text.text.isNotEmpty) text.clear();
+  }
+
+  void replace(String command) => text.value = TextEditingValue(
+    text: command,
+    selection: TextSelection.collapsed(offset: command.length),
+  );
+
+  void insert(String typed) {
+    final selection = text.selection.isValid ? text.selection : TextSelection.collapsed(offset: text.text.length);
+    text.value = TextEditingValue(
+      text: text.text.replaceRange(selection.start, selection.end, typed),
+      selection: TextSelection.collapsed(offset: selection.start + typed.length),
+    );
+  }
+
+  bool get caretAtEnd => text.selection.isCollapsed && text.selection.end == text.text.length;
+
+  bool get hasSelection => text.selection.isValid && !text.selection.isCollapsed;
+
+  void send() {
+    if (!isReady) return;
+    final command = text.text;
+    _forgetText();
+    _awaitsOutput = true;
+    if (command.trim().isEmpty) {
+      session.terminal.keyInput(TerminalKey.enter);
+    } else {
+      session.runTogether(command);
+    }
+    _follow();
+  }
+
+  void sendKey(TerminalKey key, {bool ctrl = false}) {
+    _forgetText();
+    session.terminal.keyInput(key, ctrl: ctrl);
+  }
+
+  void handToShell(TerminalKey key, {bool ctrl = false}) {
+    final typed = text.text;
+    _forgetText();
+    if (typed.isNotEmpty) session.complete(typed);
+    session.terminal.keyInput(key, ctrl: ctrl);
+  }
+
+  bool key(TerminalKey key, {bool shift = false, bool alt = false, bool ctrl = false}) {
+    if (!hasFocus) return false;
+    if (ctrl && !alt) return _controlKey(key);
+    if (alt || shift) return false;
+    switch (key) {
+      case TerminalKey.enter || TerminalKey.numpadEnter:
+        send();
+      case TerminalKey.tab:
+        handToShell(key);
+      case TerminalKey.arrowUp:
+        _recall(1);
+      case TerminalKey.arrowDown:
+        _recall(-1);
+      case TerminalKey.arrowLeft:
+        _moveTo(text.selection.start - 1);
+      case TerminalKey.arrowRight:
+        _moveTo(text.selection.end + 1);
+      case TerminalKey.home:
+        _moveTo(0);
+      case TerminalKey.end:
+        _moveTo(text.text.length);
+      case TerminalKey.backspace:
+        _erase(-1);
+      case TerminalKey.delete:
+        _erase(1);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _controlKey(TerminalKey key) {
+    switch (key) {
+      case TerminalKey.keyC || TerminalKey.keyL:
+        sendKey(key, ctrl: true);
+      case TerminalKey.keyD:
+        if (text.text.isEmpty) sendKey(key, ctrl: true);
+      case TerminalKey.keyR:
+        handToShell(key, ctrl: true);
+      case TerminalKey.keyU:
+        _forgetText();
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _moveTo(int offset) => text.selection = TextSelection.collapsed(offset: offset.clamp(0, text.text.length));
+
+  void _erase(int by) {
+    if (hasSelection) return insert('');
+    final at = text.selection.isValid ? text.selection.end : text.text.length;
+    final before = text.text.substring(0, at).characters, after = text.text.substring(at).characters;
+    final kept = by < 0 ? '${before.skipLast(1)}' : '$before';
+    text.value = TextEditingValue(
+      text: '$kept${by < 0 ? after : after.skip(1)}',
+      selection: TextSelection.collapsed(offset: kept.length),
+    );
+  }
+
+  void _recall(int by) {
+    final commands = earlierCommands().reversed.toList();
+    final at = (_recalled + by).clamp(0, commands.length);
+    if (at == _recalled) return;
+    replace(at == 0 ? '' : commands[at - 1]);
+    _recalled = at;
+  }
+
+  @override
+  void dispose() {
+    _settles?.cancel();
+    session.removeListener(_follow);
+    session.terminal.removeListener(_outputArrived);
+    text.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+}
+
+class InputLine extends StatelessWidget {
+  const InputLine({super.key, required this.control, required this.onKey, required this.onSend});
+
+  final InputLineControl control;
+  final KeyEventResult Function(FocusNode node, KeyEvent event) onKey;
+  final VoidCallback onSend;
+
+  static const _height = 50.0;
+  static const _font = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14, height: 1.4);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final ready = control.isReady;
+    return Material(
+      color: c.surface,
+      child: Container(
+        key: const ValueKey('inputLine'),
+        alignment: AlignmentDirectional.centerStart,
+        constraints: const BoxConstraints(minHeight: _height),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: c.line)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: ready
+            ? Directionality(
+                textDirection: TextDirection.ltr,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: c.brand),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        onKeyEvent: onKey,
+                        child: TextField(
+                          key: const ValueKey('inputLineField'),
+                          controller: control.text,
+                          focusNode: control.focus,
+                          minLines: 1,
+                          maxLines: 4,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.send,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          enableIMEPersonalizedLearning: false,
+                          textDirection: TextDirection.ltr,
+                          style: _font.copyWith(color: c.ink),
+                          inputFormatters: [_HeldKeys(control)],
+                          onEditingComplete: () {},
+                          onSubmitted: (_) => onSend(),
+                          decoration: InputDecoration(
+                            isCollapsed: true,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            hintText: t.inputLineHint,
+                            hintStyle: Theme.of(
+                              context,
+                            ).textTheme.bodyMedium!.copyWith(color: c.muted, fontSize: 14, height: 1.4),
+                            hintTextDirection: Directionality.of(context),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('inputLineSend'),
+                      tooltip: t.inputLineSend,
+                      icon: Icon(Icons.keyboard_return_rounded, size: 20, color: c.brand),
+                      onPressed: onSend,
+                    ),
+                  ],
+                ),
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 700),
+                  curve: const Interval(0.7, 1),
+                  builder: (context, opacity, text) => Opacity(opacity: opacity, child: text),
+                  child: Text(
+                    control.session.atPasswordPrompt ? t.inputLinePassword : t.inputLineBusy,
+                    key: const ValueKey('inputLineAside'),
+                    style: TextStyle(color: c.muted, fontSize: 13),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _HeldKeys extends TextInputFormatter {
+  _HeldKeys(this.control);
+
+  final InputLineControl control;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final modifiers = control.session.modifiers;
+    if (modifiers.ctrl == Latch.off && modifiers.alt == Latch.off) return newValue;
+    final typed = newValue.text.length - oldValue.text.length;
+    final end = newValue.selection.end;
+    if (typed != 1 || end < 1) return newValue;
+    final character = newValue.text.substring(end - 1, end);
+    scheduleMicrotask(() {
+      final key = modifiers.ctrl == Latch.off ? null : charToTerminalKey(latinKeyOf(character));
+      if (key != null && control.key(key, ctrl: true)) {
+        modifiers.take();
+      } else {
+        control.session.terminal.textInput(character);
+      }
+    });
+    return oldValue;
+  }
+}

@@ -18,6 +18,7 @@ class SuggestionPopup extends StatelessWidget {
     required this.suggestions,
     required this.marked,
     required this.onSuggestion,
+    this.inCorner = false,
   });
 
   final GlobalKey<TerminalViewState> view;
@@ -27,6 +28,7 @@ class SuggestionPopup extends StatelessWidget {
   final List<Suggestion> suggestions;
   final int marked;
   final ValueChanged<Suggestion> onSuggestion;
+  final bool inCorner;
 
   static const rowHeight = 30.0;
   static const _width = 420.0;
@@ -37,7 +39,7 @@ class SuggestionPopup extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return CustomSingleChildLayout(
-      delegate: _AtCursor(view, terminal, scroll, padding),
+      delegate: inCorner ? const _InCorner() : _AtCursor(view, terminal, scroll, padding),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
@@ -150,6 +152,24 @@ class _CursorMoves implements Listenable {
     terminal.removeListener(listener);
     scroll.removeListener(listener);
   }
+}
+
+class _InCorner extends SingleChildLayoutDelegate {
+  const _InCorner();
+
+  static const _edge = 6.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(
+    maxWidth: min(SuggestionPopup._width, max(0, constraints.maxWidth - 2 * _edge)),
+    maxHeight: max(SuggestionPopup.rowHeight, constraints.maxHeight - 2 * _edge),
+  );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(_edge, size.height - childSize.height - _edge);
+
+  @override
+  bool shouldRelayout(_InCorner old) => false;
 }
 
 class _AtCursor extends SingleChildLayoutDelegate {

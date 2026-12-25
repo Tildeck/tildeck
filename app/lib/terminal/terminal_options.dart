@@ -64,6 +64,7 @@ class TerminalOptions {
     this.autoReconnect = true,
     this.keywords = const KeywordRules(),
     this.autocomplete = true,
+    this.inputLine = false,
     this.rightClickPaste = true,
     this.confirmMultilinePaste = true,
     this.programClipboard = true,
@@ -100,6 +101,7 @@ class TerminalOptions {
               success: prefs.highlightSuccess ?? KeywordRules.defaultSuccess,
             ),
       autocomplete: prefs.autocomplete ?? true,
+      inputLine: prefs.inputLine ?? false,
       rightClickPaste: prefs.rightClickPaste ?? true,
       confirmMultilinePaste: prefs.confirmMultilinePaste ?? true,
       programClipboard: prefs.programClipboard ?? true,
@@ -127,6 +129,7 @@ class TerminalOptions {
   /// The words that stand out; null marks none.
   final KeywordRules? keywords;
   final bool autocomplete;
+  final bool inputLine;
   final bool rightClickPaste;
   final bool confirmMultilinePaste;
   final bool programClipboard;

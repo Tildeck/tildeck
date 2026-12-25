@@ -2,6 +2,7 @@ export 'src/terminal_view.dart';
 export 'src/ui/controller.dart';
 export 'src/ui/cursor_type.dart';
 export 'src/ui/gesture/touch_gestures.dart';
+export 'src/ui/input_map.dart';
 export 'src/ui/keyboard_visibility.dart';
 export 'src/ui/palette_builder.dart';
 export 'src/ui/pointer_input.dart';

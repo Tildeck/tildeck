@@ -23,6 +23,7 @@ import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import 'connection_log_view.dart';
+import 'input_line.dart';
 import 'mosh_silence.dart';
 import 'password_picker.dart';
 import 'paste_dialog.dart';
@@ -108,6 +109,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   FocusNode? _ownFocus;
   FocusNode get _terminalFocus => widget.focusNode ?? (_ownFocus ??= FocusNode());
   late final _search = TerminalSearch(session.terminal, session.controller);
+  late final _input = InputLineControl(
+    session,
+    terminalFocus: () => _terminalFocus,
+    isTyping: () => !widget.showKeyBar || _hardwareKeyboard || _keyboardHeight > 0,
+    earlierCommands: () => _earlierCommands,
+  );
   bool _searching = false;
   KeywordHighlighter? _keywords;
 
@@ -140,8 +147,10 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     HardwareKeyboard.instance.addHandler(_modifierChanged);
     session.terminal.onBell = _bell;
     session.terminal.onPrivateOSC = _programSequence;
-    _terminalFocus.addListener(_followShakes);
-    session.panel = (focus: _terminalFocus.requestFocus, run: (command) => _actionOf(command)?.call());
+    _terminalFocus.addListener(_focusMoved);
+    _input.focus.addListener(_followShakes);
+    _input.on = widget.options.inputLine;
+    session.panel = (focus: _focus, run: (command) => _actionOf(command)?.call());
     session.controller.addListener(_selectionChanged);
     _highlightKeywords();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -155,17 +164,26 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void didUpdateWidget(TerminalPanel old) {
     super.didUpdateWidget(old);
     if (old.focusNode != widget.focusNode) {
-      (old.focusNode ?? _ownFocus)?.removeListener(_followShakes);
-      _terminalFocus.addListener(_followShakes);
+      (old.focusNode ?? _ownFocus)?.removeListener(_focusMoved);
+      _terminalFocus.addListener(_focusMoved);
     }
     _followShakes();
+    final inputLineChanged = old.options.inputLine != widget.options.inputLine;
     final keywordsChanged = old.options.keywords != widget.options.keywords;
-    if (!keywordsChanged && old.options.autocomplete == widget.options.autocomplete) return;
+    if (!keywordsChanged && !inputLineChanged && old.options.autocomplete == widget.options.autocomplete) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (keywordsChanged) _highlightKeywords();
+      _input.on = widget.options.inputLine;
       session.followTyping(widget.options.autocomplete);
     });
+  }
+
+  void _focus() => _input.isReady ? _input.focus.requestFocus() : _terminalFocus.requestFocus();
+
+  void _focusMoved() {
+    _followShakes();
+    _input.takeFocus();
   }
 
   @override
@@ -174,6 +192,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final height = View.of(context).viewInsets.bottom;
     final risen = height > _keyboardHeight;
     _keyboardHeight = height;
+    if (risen) _input.takeFocus();
     if (!risen || !(_hardwareKeyboard || _keypad)) return;
     setState(() {
       _keypad = false;
@@ -188,7 +207,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final wanted =
         shakesSupported &&
         widget.options.shake != null &&
-        _terminalFocus.hasFocus &&
+        (_terminalFocus.hasFocus || _input.focus.hasFocus) &&
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
     if (wanted == (_shakes != null)) return;
@@ -276,7 +295,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_modifierChanged);
-    _terminalFocus.removeListener(_followShakes);
+    _terminalFocus.removeListener(_focusMoved);
+    _input.dispose();
     _shakes?.cancel();
     _keywords?.dispose();
     _flashTimer?.cancel();
@@ -317,6 +337,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final text = data?.text;
     if (text == null || text.isEmpty || !mounted || session.state != SessionState.connected) return;
     _pasted();
+    if (_input.hasFocus) return _input.insert(text.replaceAll('\r\n', '\n'));
     final runsLines = session.runsPastedLines && linesOf(text).length > 1;
     if (runsLines && widget.options.confirmMultilinePaste && !await confirmLines(context, text)) return;
     session.paste(text);
@@ -363,7 +384,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void _closeSearch() {
     _search.stop();
     setState(() => _searching = false);
-    _terminalFocus.requestFocus();
+    _focus();
   }
 
   void _find(String query) {
@@ -433,6 +454,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final alt = key.alt || held.alt;
     if (key.key case final terminalKey?) {
       _sendKey(terminalKey, ctrl: ctrl, alt: alt, shift: key.shift);
+    } else if (key.text case final text? when _input.hasFocus && !ctrl && !alt) {
+      _input.insert(text);
     } else if (key.text case final text?) {
       final typed = ctrl ? controlCharacter(text) ?? text : text;
       session.terminal.textInput(alt ? '\x1b$typed' : typed);
@@ -441,6 +464,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   }
 
   void _sendKey(TerminalKey key, {bool ctrl = false, bool alt = false, bool shift = false}) {
+    if (key == TerminalKey.enter && !ctrl && !alt && _input.hasFocus) {
+      _sendLine();
+      return;
+    }
+    if (_input.key(key, ctrl: ctrl, alt: alt, shift: shift)) return;
     if (!session.terminal.keyInput(key, ctrl: ctrl, alt: alt, shift: shift)) session.terminal.keyInput(key);
     _toEnd();
   }
@@ -453,16 +481,47 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   void _toggleKeypad() {
     if (_keypad) {
       setState(() => _keypad = false);
-      _view.currentState?.requestKeyboard();
+      _input.hasFocus ? _tellKeyboard('show') : _view.currentState?.requestKeyboard();
       return;
     }
     setState(() => _keypad = true);
-    _view.currentState?.closeKeyboard();
+    _closeKeyboard();
   }
 
   void _hideKeyboard() {
     setState(() => _keypad = false);
-    _view.currentState?.closeKeyboard();
+    _closeKeyboard();
+  }
+
+  void _closeKeyboard() => _input.hasFocus ? _tellKeyboard('hide') : _view.currentState?.closeKeyboard();
+
+  static void _tellKeyboard(String command) =>
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.$command'));
+
+  KeyEventResult _lineKeyPressed(FocusNode node, KeyEvent event) {
+    final result = _keyPressed(node, event);
+    if (result != KeyEventResult.ignored || event is KeyUpEvent) return result;
+    final keyboard = HardwareKeyboard.instance;
+    final ctrl = keyboard.isControlPressed;
+    final copies = ctrl && event.logicalKey == LogicalKeyboardKey.keyC && _input.hasSelection;
+    if (copies || keyboard.isAltPressed || keyboard.isShiftPressed) return result;
+    final key = keyToTerminalKey(event.logicalKey);
+    if (key == TerminalKey.enter || key == TerminalKey.numpadEnter) {
+      if (event is KeyDownEvent) _sendLine();
+      return KeyEventResult.handled;
+    }
+    final editsText = !ctrl && key != TerminalKey.arrowUp && key != TerminalKey.arrowDown && key != TerminalKey.tab;
+    if (key == null || editsText) return result;
+    return _input.key(key, ctrl: ctrl) ? KeyEventResult.handled : result;
+  }
+
+  Future<void> _sendLine() async {
+    final text = _input.text.text;
+    final asks = widget.options.confirmMultilinePaste && linesOf(text).length > 1;
+    if (asks && !await confirmLines(context, text)) return;
+    if (!mounted) return;
+    _input.send();
+    _toEnd();
   }
 
   KeyEventResult _keyPressed(FocusNode node, KeyEvent event) {
@@ -558,7 +617,8 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     if (!_choosable) return null;
     final chosen = _suggestions[_marked.clamp(0, _suggestions.length - 1)];
     return switch (key) {
-      LogicalKeyboardKey.arrowRight when session.commandLine.cursorAtEnd => () => _accept(chosen),
+      LogicalKeyboardKey.arrowRight when _input.hasFocus ? _input.caretAtEnd : session.commandLine.cursorAtEnd =>
+        () => _accept(chosen),
       LogicalKeyboardKey.tab when _marked >= 0 => () => _accept(chosen),
       LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _marked >= 0 => () => _accept(chosen),
       LogicalKeyboardKey.arrowDown when _popsUp && (_marked >= 0 || session.line.line != null) => () => _mark(1),
@@ -572,6 +632,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
 
   void _mark(int by) => setState(() => _marked = (_marked < 0 ? 0 : _marked + by) % _suggestions.length);
 
+  List<String> get _earlierCommands => [
+    ...session.history,
+    ...?widget.savedCommands?.call().reversed,
+    ...session.commands,
+  ];
+
   void _updateSuggestions() {
     final follows =
         session.state == SessionState.connected &&
@@ -579,7 +645,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         widget.options.autocomplete &&
         !session.suggestionsPaused &&
         !session.atPasswordPrompt;
-    final typed = follows && _dismissedLine != session.line.number ? session.lineToComplete() : null;
+    final inLine = _input.isReady && _input.text.text.isNotEmpty;
+    final typed = !follows || _dismissedLine == session.line.number
+        ? null
+        : inLine
+        ? _input.text.text
+        : session.lineToComplete();
     final choosing = _marked >= 0 && typed == _suggestedFor;
     if (choosing) return;
     _suggestedFor = typed;
@@ -588,27 +659,27 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         ? const []
         : suggest(
             typed,
-            typed.length < shortestTyped
-                ? const []
-                : [...session.history, ...?widget.savedCommands?.call().reversed, ...session.commands],
+            typed.length < shortestTyped ? const [] : _earlierCommands,
             snippets: widget.snippets,
-            words: session.wordSuggestions(typed),
+            words: session.wordSuggestions(typed, asksServer: !inLine),
             limit: _popsUp ? 8 : 6,
           );
   }
 
   Future<void> _accept(Suggestion suggestion) async {
     final snippet = suggestion.snippet;
-    if (snippet == null) return session.complete(suggestion.command);
+    if (snippet == null) return _complete(suggestion.command);
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
     final command = withoutEnterAtEnd(filled);
-    if (linesOf(command).length < 2) return session.complete(command);
+    if (_input.isReady || linesOf(command).length < 2) return _complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();
     session.paste(command);
   }
+
+  void _complete(String command) => _input.isReady ? _input.replace(command) : session.complete(command);
 
   TerminalLink? _linkAt(CellOffset cell) => linkAt(session.terminal, cell);
 
@@ -804,7 +875,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final c = context.colors;
     final theme = widget.theme;
     return ListenableBuilder(
-      listenable: Listenable.merge([session, session.textSize]),
+      listenable: Listenable.merge([session, session.textSize, _input]),
       builder: (context, _) {
         _updateSuggestions();
         final connected = session.state == SessionState.connected;
@@ -862,8 +933,9 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                       if (_popsUp && _suggestions.isNotEmpty)
                         Positioned.fill(
                           child: ListenableBuilder(
-                            listenable: _terminalFocus,
-                            builder: (context, popup) => _terminalFocus.hasFocus ? popup! : const SizedBox.shrink(),
+                            listenable: Listenable.merge([_terminalFocus, _input.focus]),
+                            builder: (context, popup) =>
+                                _terminalFocus.hasFocus || _input.hasFocus ? popup! : const SizedBox.shrink(),
                             child: Directionality(
                               textDirection: appDirection,
                               child: SuggestionPopup(
@@ -874,6 +946,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                                 suggestions: _suggestions,
                                 marked: _marked,
                                 onSuggestion: _accept,
+                                inCorner: _input.isReady,
                               ),
                             ),
                           ),
@@ -948,6 +1021,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                       onPassword: session.fillPassword,
                       onSuggestion: _accept,
                     ),
+                  ),
+                if (_input.isShown)
+                  Directionality(
+                    textDirection: appDirection,
+                    child: InputLine(control: _input, onKey: _lineKeyPressed, onSend: _sendLine),
                   ),
                 if (showsBar)
                   Directionality(

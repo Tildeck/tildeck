@@ -48,6 +48,12 @@ class CommandLine {
 
   bool get cursorAtEnd => _aroundCursor()?.after.trim().isEmpty ?? false;
 
+  bool get atShellPrompt {
+    if (_fullScreen()) return false;
+    _forgetFullScreenTyping();
+    return typed.line == '' && isShellPrompt(_aroundCursor()?.before ?? '');
+  }
+
   bool get awaitsPassword => _awaitsAnswerTo(isPasswordPrompt);
 
   bool get awaitsUsername => _awaitsAnswerTo(isLoginPrompt);

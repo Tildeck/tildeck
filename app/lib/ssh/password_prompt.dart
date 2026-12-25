@@ -10,6 +10,11 @@ final _oneTimeCode = _anyCase('one[- ]?time|einmal|verification|otp|token|authen
 
 final _loginEnd = _anyCase('(?:login|user ?name|user)\\s*[:\uff1a]\$');
 
+final _shellPrompt = _anyCase(r'^\u279c\s|(?<![0-9#=])[$#%>\p{S}\p{Co}\u00bb\u203a\u03bb\u276f\u2771]$');
+
+bool isShellPrompt(String line) =>
+    _shellPrompt.hasMatch(line.trimRight()) && !isPasswordPrompt(line) && !isYesNoQuestion(line);
+
 bool isLoginPrompt(String line) => _loginEnd.hasMatch(line.trimRight());
 
 bool isPasswordPrompt(String line) => _lineEnd.hasMatch(line.trimRight());
