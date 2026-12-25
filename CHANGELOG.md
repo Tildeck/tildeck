@@ -240,7 +240,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The recovery key is shown and confirmed before the account is created, so leaving that page, or a lock, never loses it.
 - An import ends by naming what it added, what was already saved, and what could not be used and why; jump hosts that were not saved are created, with every hop of ProxyJump.
 - The host editor starts with the address and needs only that; the password is always there, and the rest is in folded parts. On the desktop edits are saved as you type, with an undo; on the phone, leaving with changes asks first; and locking the vault saves a valid draft.
-- A startup snippet with variables asks for their values before the host connects, and the snippet editor explains variables.
+- A startup snippet with variables asks for their values before the host connects, and again when the host got a new address, and the snippet editor explains variables.
 - Editing a port forwarding rule that is running applies at once, only SSH hosts are offered for a rule, and deleting one can be undone.
 - A key's passphrase that is not saved is asked for when connecting, once until the vault locks.
 - Deleting a key or an identity names the hosts, groups and identities that use it first, and can be undone.
