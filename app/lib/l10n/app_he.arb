@@ -675,7 +675,7 @@
   "forwardNeedsSsh": "העברת פורטים צריכה שרת SSH",
   "forwardOpenInBrowser": "פתיחה בדפדפן",
   "forwardAutoStart": "הפעלה עם האפליקציה",
-  "forwardAutoStartHelp": "נדלק כשהכספת נפתחת אחרי ש-Tildeck עולה.",
+  "forwardAutoStartHelp": "נדלק כשהכספת נפתחת אחרי ש-Tildeck עולה. רק במכשיר הזה.",
   "forwardDeleted": "הכלל {name} נמחק",
   "forwardsDeleted": "{count, plural, =1{הכלל נמחק} other{{count} כללים נמחקו}}",
   "forwardErrorFailed": "אי אפשר היה להפעיל את הכלל.",

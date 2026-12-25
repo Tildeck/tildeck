@@ -1606,7 +1606,7 @@
   "forwardNeedsSsh": "Port forwarding needs an SSH host",
   "forwardOpenInBrowser": "Open in the browser",
   "forwardAutoStart": "Start with the app",
-  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts.",
+  "forwardAutoStartHelp": "Turns on when the vault opens after Tildeck starts. On this device only.",
   "forwardDeleted": "Deleted the rule {name}",
   "@forwardDeleted": {
     "placeholders": {

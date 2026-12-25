@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/files/sort_by.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/server_check.dart';
@@ -83,6 +84,12 @@ void main() {
         themeMode: ThemeMode.dark,
         backgroundLock: BackgroundLock.never,
         blockScreenshots: true,
+        filesShowHidden: true,
+        filesSort: SortBy.modified,
+        filesReversed: true,
+        textEditor: 'C:/Tools/Code.exe',
+        forwardsAtStart: {'f1', 'f2'},
+        toldBackgroundLimits: true,
       ),
     );
     final again = DeviceSettingsStore(resolveFile: () async => file);

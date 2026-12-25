@@ -270,9 +270,8 @@ void main() {
       final relay = await _Relay.to(host!, port);
       addTearDown(relay.close);
       TerminalSession session(String host, int port) {
-        final session = TerminalSession(
-          ConnectionTarget(host: host, port: port, username: user, password: password),
-        )..autoReconnect = false;
+        final session = TerminalSession(ConnectionTarget(host: host, port: port, username: user, password: password))
+          ..autoReconnect = false;
         addTearDown(session.dispose);
         unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), PromptLog().call));
         return session;

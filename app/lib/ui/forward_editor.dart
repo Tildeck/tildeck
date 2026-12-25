@@ -2,36 +2,69 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import '../settings/device_settings.dart';
+import '../settings/forwards_at_start.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'draft_editing.dart';
 import 'editor_panel.dart';
+import 'server_picker.dart' show HostField;
 
-Future<PortForwardEntry?> showForwardEditor(BuildContext context, Vault vault, {PortForwardEntry? rule}) async {
-  final (id, editor) = forwardEditor(vault, rule: rule);
+Future<PortForwardEntry?> showForwardEditor(
+  BuildContext context,
+  Vault vault,
+  DeviceSettingsStore settings, {
+  PortForwardEntry? rule,
+}) async {
+  final (id, editor) = forwardEditor(vault, settings, rule: rule);
   await showEditor(context, editor);
   return vault.entry<PortForwardEntry>(id);
 }
 
-(String, EditorBuilder) forwardEditor(Vault vault, {PortForwardEntry? rule, String? copyName}) {
+(String, EditorBuilder) forwardEditor(
+  Vault vault,
+  DeviceSettingsStore settings, {
+  PortForwardEntry? rule,
+  String? copyName,
+}) {
   final copied = rule != null && copyName != null;
   final id = copied ? vault.newId() : rule?.id ?? newEntryId<PortForwardEntry>(vault);
   final template = copied
-      ? VaultEntry.fromJson(id, rule.type, {...rule.dataJson(), 'name': copyName}) as PortForwardEntry
+      ? VaultEntry.fromJson(id, rule.type, {...rule.dataJson(), 'name': copyName, 'auto_start': false})
+            as PortForwardEntry
       : null;
   return (
     id,
-    ({onDone, guard}) => ForwardEditorPage(vault: vault, id: id, template: template, onDone: onDone, guard: guard),
+    ({onDone, guard}) => ForwardEditorPage(
+      vault: vault,
+      settings: settings,
+      id: id,
+      template: template,
+      startsAsCopy: copied && settings.value.startsHere(rule),
+      onDone: onDone,
+      guard: guard,
+    ),
   );
 }
 
 class ForwardEditorPage extends StatefulWidget {
-  const ForwardEditorPage({super.key, required this.vault, required this.id, this.template, this.onDone, this.guard});
+  const ForwardEditorPage({
+    super.key,
+    required this.vault,
+    required this.settings,
+    required this.id,
+    this.template,
+    this.startsAsCopy = false,
+    this.onDone,
+    this.guard,
+  });
 
   final Vault vault;
+  final DeviceSettingsStore settings;
   final String id;
   final PortForwardEntry? template;
+  final bool startsAsCopy;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -50,7 +83,8 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
   final _nameFocus = FocusNode();
   var _kind = ForwardKind.local;
   var _hostId = '';
-  var _autoStart = false;
+  var _startsForOlderVersions = false;
+  late var _startsHere = _savedStartsHere || widget.startsAsCopy;
 
   late final _isNew = vault.entry<PortForwardEntry>(entryId) == null;
 
@@ -106,7 +140,7 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
     _destPort.text = _portText(entry?.destPort);
     _kind = entry?.kind ?? ForwardKind.local;
     _hostId = entry?.hostId ?? _hosts.firstOrNull?.id ?? '';
-    _autoStart = entry?.autoStart ?? false;
+    _startsForOlderVersions = entry?.autoStart ?? false;
   }
 
   bool get _hasDestination => _kind != ForwardKind.dynamic;
@@ -125,8 +159,17 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
     bindPort: _portIn(_bindPort),
     destHost: _hasDestination ? _destHost.text.trim() : '',
     destPort: _hasDestination ? _portIn(_destPort) : 0,
-    autoStart: _autoStart,
+    autoStart: _startsForOlderVersions,
   );
+
+  bool get _savedStartsHere => widget.settings.value.startsHere(draft);
+
+  @override
+  bool get changedForThisDevice => _startsHere != _savedStartsHere;
+
+  @override
+  Future<void> saveForThisDevice() =>
+      widget.settings.update(widget.settings.value.startingHere(entryId, on: _startsHere, rules: vault.forwards));
 
   bool get _hostIsThere => _hosts.any((host) => host.id == _hostId);
 
@@ -156,7 +199,6 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
-    final hosts = _hosts;
     return asksBeforeLeaving(
       EditorScaffold(
         title: _isNew ? t.addForward : t.editForward,
@@ -172,14 +214,12 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
             decoration: InputDecoration(labelText: t.forwardNameLabel, hintText: t.forwardNameHint),
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
+          HostField(
             key: const ValueKey('forwardHost'),
-            initialValue: _hostIsThere ? _hostId : null,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: t.forwardHostLabel),
-            validator: (v) => v == null ? t.fieldRequired : null,
-            items: [for (final h in hosts) DropdownMenuItem(value: h.id, child: Text(h.name))],
-            onChanged: (v) => change(() => _hostId = v ?? ''),
+            vault: vault,
+            label: t.forwardHostLabel,
+            host: _hosts.where((host) => host.id == _hostId).firstOrNull,
+            onChanged: (host) => change(() => _hostId = host.id),
           ),
           const SizedBox(height: 14),
           SegmentedButton<ForwardKind>(
@@ -217,8 +257,8 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
             contentPadding: EdgeInsets.zero,
             title: Text(t.forwardAutoStart),
             subtitle: Text(t.forwardAutoStartHelp, style: TextStyle(color: context.colors.muted, fontSize: 12.5)),
-            value: _autoStart,
-            onChanged: (v) => change(() => _autoStart = v),
+            value: _startsHere,
+            onChanged: (v) => change(() => _startsHere = v),
           ),
         ],
       ),

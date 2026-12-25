@@ -1000,7 +1000,12 @@ void main() {
         screen(
           locale,
           mode,
-          PortForwardsPage(vault: vault, manager: manager, connect: (_, _) => throw UnimplementedError()),
+          PortForwardsPage(
+            vault: vault,
+            settings: DeviceSettingsStore(),
+            manager: manager,
+            connect: (_, _) => throw UnimplementedError(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1017,7 +1022,12 @@ void main() {
         screen(
           locale,
           mode,
-          PortForwardsPage(vault: vault, manager: manager, connect: (_, _) => throw UnimplementedError()),
+          PortForwardsPage(
+            vault: vault,
+            settings: DeviceSettingsStore(),
+            manager: manager,
+            connect: (_, _) => throw UnimplementedError(),
+          ),
         ),
       );
       await tester.pumpAndSettle();

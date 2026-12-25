@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
@@ -45,6 +46,7 @@ void main() {
       name: 'forwarding rule',
       page: (vault) => PortForwardsPage(
         vault: vault,
+        settings: DeviceSettingsStore(),
         manager: manager,
         connect: (_, _) =>
             ({required attended}) async => throw const ForwardCancelled(),

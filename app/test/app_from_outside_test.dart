@@ -290,7 +290,7 @@ void main() {
               PortForwardEntry(
                 id: 'rule-$id',
                 name: id,
-                hostId: id,
+                hostId: 'h1',
                 bindPort: 5433,
                 destHost: 'db',
                 destPort: 5432,

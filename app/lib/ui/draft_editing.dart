@@ -32,6 +32,8 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   void keepThroughLock(E draft) {}
   Iterable<VaultEntry> get savedAlongside => const [];
   Set<String> get filledInByTheApp => const {};
+  bool get changedForThisDevice => false;
+  Future<void> saveForThisDevice() async {}
   void showInvalidFields();
 
   Map<String, Object?> _givenToVault = const {};
@@ -54,7 +56,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   bool get savesWhileTyping => onPanelDone != null;
   bool get canUndo => _beforeEditing.isNotEmpty && (_isOnlyOurs || _stillOurs(_beforeEditing).isNotEmpty);
   bool get saveFailed => _saveFailed;
-  bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty;
+  bool get hasUnsavedChanges => _waitsForDisk || _changes.isNotEmpty || changedForThisDevice;
 
   Map<String, Object?> get _changes => {
     for (final MapEntry(:key, :value) in draft.dataJson().entries)
@@ -86,7 +88,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     _saveSoon?.cancel();
     if (vault.status != VaultStatus.unlocked) return true;
     final changes = _changes, alongside = savedAlongside.toList();
-    if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk) return true;
+    if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk && !changedForThisDevice) return true;
     final latest = vault.entry<E>(entryId)?.dataJson();
     if (changes.isNotEmpty) _wroteAllOfIt = latest == null || _isOnlyOurs;
     for (final key in changes.keys) {
@@ -103,7 +105,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     }
     final entries = [if (changes.isNotEmpty) _withLatest(changes), ...alongside];
     _givenToVault = draft.dataJson();
-    if (!await _reachesDisk(vault.putAll(entries))) return false;
+    if (!await _reachesDisk(Future.wait([vault.putAll(entries), saveForThisDevice()]))) return false;
     if (mounted) setState(() => _savedSinceOpened = true);
     return true;
   }
@@ -368,6 +370,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       if (draftIsValid) {
         final entry = _withLatest(_changes);
         scheduleMicrotask(() => vault.put(entry).ignore());
+        saveForThisDevice().ignore();
       } else {
         keepUnfinished(_withLatest(_changes) as E);
       }

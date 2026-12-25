@@ -292,6 +292,8 @@ class DeviceSettingsStore extends ChangeNotifier {
 
   DeviceSettings get value => _value;
 
+  late final Future<void> loaded = load();
+
   /// Reads the file; a missing or unreadable file leaves the defaults.
   Future<void> load() async {
     final resolve = resolveFile;

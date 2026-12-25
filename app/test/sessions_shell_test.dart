@@ -1044,6 +1044,90 @@ void main() {
     expect(knownHosts.held, isEmpty);
   });
 
+  group('rules that start with the app', () {
+    const synced = PortForwardEntry(
+      id: 'f1',
+      name: 'db',
+      hostId: 'nas',
+      bindPort: 5433,
+      destHost: 'db',
+      destPort: 5432,
+      autoStart: true,
+    );
+    const quiet = PortForwardEntry(id: 'f2', name: 'web', hostId: 'nas', bindPort: 8080, destHost: 'w', destPort: 80);
+    List<HostEntry> hosts() => [
+      for (final id in ['nas', 'lab'])
+        HostEntry(id: id, name: id, host: '$id.test', username: 'ops', password: testSecret()),
+    ];
+
+    Future<Set<String>> startedWith(WidgetTester tester, DeviceSettings device) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: hosts(),
+        rules: [synced, quiet],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+        device: device,
+      );
+      await shell.tap('nav-forwards');
+      return {
+        for (final name in ['db', 'web'])
+          if (tester.widget<Switch>(shell.key('forwardSwitch-$name')).value) name,
+      };
+    }
+
+    testWidgets('go on after the update on a device that had them', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings()), {'db'});
+    });
+
+    testWidgets('are only the ones this device was told to start', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings(forwardsAtStart: {'f2'})), {'web'});
+    });
+
+    testWidgets('are none on a new device', (tester) async {
+      expect(await startedWith(tester, const DeviceSettings(forwardsAtStart: {})), isEmpty);
+    });
+
+    testWidgets('are chosen in the editor for this device alone', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: hosts(),
+        rules: [synced],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+      );
+      expect(shell.settings.value.forwardsAtStart, {'f1'});
+      await shell.tap('nav-forwards');
+      await shell.tap('forwardMenu-db');
+      await shell.tap('editForward');
+      await shell.tap('forwardAutoStart');
+      await shell.settle(40);
+      expect(shell.settings.value.forwardsAtStart, isEmpty);
+      expect(shell.vault.forwards.single.autoStart, isTrue, reason: 'a device with an older version keeps it');
+    });
+
+    testWidgets('ask their questions one after the other', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        hosts: const [
+          HostEntry(id: 'nas', name: 'nas', host: 'nas.test', username: 'ops'),
+          HostEntry(id: 'lab', name: 'lab', host: 'lab.test', username: 'ops'),
+        ],
+        rules: const [
+          synced,
+          PortForwardEntry(id: 'f2', name: 'web', hostId: 'lab', bindPort: 8080, destHost: 'w', destPort: 80),
+        ],
+        connector: _NoSshConnector(null, MemoryKnownHosts()),
+        device: const DeviceSettings(forwardsAtStart: {'f1', 'f2'}),
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await shell.settle();
+      expect(find.text('Cancel'), findsNothing);
+    });
+  });
+
   testWidgets('erasing the vault ends its sessions and the Android connection service', (tester) async {
     final calls = recordBackgroundCalls(tester);
     final shell = await Shell.start(tester, size: phone);
