@@ -790,28 +790,33 @@ void main() {
       timeout: const Timeout(Duration(minutes: 2)),
     );
 
-    test(
-      'a file written in place and cut off says that it is only partly replaced, and can be tried again',
-      () async {
-        await run('mkdir closed && head -c 40000000 /dev/zero > closed/big.bin');
-        await run('touch -d 2020-01-01 closed/big.bin && chmod 555 closed');
-        final browser = await browse('/closed');
-        final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(40000000, 5));
-        final chosen = await localChoice([big.path]);
-        final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
-        (await question()).answer(ConflictAnswer.replace);
-        await until(() => going.done > 1 << 20);
-        await center.cancel(going);
-        expect((going.state, going.halfWritten), (TransferState.cancelled, '${browser.path}/big.bin'));
-        expect(going.canRetry, isTrue);
-        center.resume(going);
-        (await question()).answer(ConflictAnswer.replace);
-        expect((await going.finished).state, TransferState.done);
-        expect(going.halfWritten, isNull);
-        expect(await run(r"tr -d '\005' < closed/big.bin | wc -c"), '0');
-      },
-      timeout: const Timeout(Duration(minutes: 2)),
-    );
+    for (final throughLink in [false, true]) {
+      final what = throughLink ? 'a link to a file' : 'a file';
+      test(
+        '$what written in place and cut off says that it is only partly replaced, and can be tried again',
+        () async {
+          await run('mkdir closed && head -c 40000000 /dev/zero > closed/big.bin && ln -s closed/big.bin big.bin');
+          await run('touch -d 2020-01-01 closed/big.bin && chmod 555 closed');
+          final browser = await browse(throughLink ? '' : '/closed');
+          final written = await run('realpath closed/big.bin');
+          final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(40000000, 5));
+          final chosen = await localChoice([big.path]);
+          final going = center.copy(chosen.entries, from: here, to: browser.store, folder: browser.path!).single;
+          (await question()).answer(ConflictAnswer.replace);
+          await until(() => going.done > 1 << 20);
+          await center.cancel(going);
+          expect((going.state, going.halfWritten), (TransferState.cancelled, written));
+          expect(going.canRetry, isTrue);
+          if (throughLink) await run('chmod 755 closed');
+          center.resume(going);
+          (await question()).answer(ConflictAnswer.replace);
+          expect((await going.finished).state, TransferState.done);
+          expect(going.halfWritten, isNull);
+          expect(await run(r"tr -d '\005' < closed/big.bin | wc -c && readlink big.bin"), '0\nclosed/big.bin');
+        },
+        timeout: const Timeout(Duration(minutes: 2)),
+      );
+    }
 
     test('a file that changes while it is sent is sent again, whole', () async {
       final big = File('${local.path}/big.bin')..writeAsBytesSync(List.filled(60 << 20, 1));

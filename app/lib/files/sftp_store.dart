@@ -485,11 +485,11 @@ class SftpStore extends FileStore {
       }
       return draft.target;
     }
+    final target = await _written(sftp, draft.target, draft.replaces);
+    draft.mustNotCost(await info(target));
     if (draft.permissions case final mode? when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
       await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
     }
-    final target = await _written(sftp, draft.target, draft.replaces);
-    draft.mustNotCost(await info(target));
     if (draft.replaces != null && (await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {
       await _swap(sftp, draft.path, target);
       return target;

@@ -829,7 +829,7 @@ class TransferCenter extends ChangeNotifier {
     }
     if (result == null) return _discard(t, job);
     job.done = true;
-    if (job.halfWritten == job.draft!.target) job.halfWritten = null;
+    if (job.halfWritten == result) job.halfWritten = null;
     if (!t.entry.isDirectory) t.result = result;
     _progress(t);
   }

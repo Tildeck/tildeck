@@ -11,6 +11,7 @@ class ServerThatNeverReplaces implements SftpClient {
 
   final Map<String, String> files;
   final refusesToRename = <String>{};
+  final modes = <String, int>{};
 
   static Never _refuse(int code) => throw SftpStatusError(code, 'refused');
 
@@ -27,6 +28,9 @@ class ServerThatNeverReplaces implements SftpClient {
   @override
   Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async =>
       SftpFileAttrs(size: files[path]?.length ?? _refuse(SftpStatusCode.noSuchFile));
+
+  @override
+  Future<void> setStat(String path, SftpFileAttrs attrs) async => modes[path] = attrs.mode!.value;
 
   @override
   Future<void> remove(String filename) async {
@@ -74,6 +78,26 @@ void main() {
     await storeOn(server).commit(draft, 3);
     expect(server.files, {'/etc/app.conf': 'new'});
   });
+
+  test(
+    'a partial file can still be written when the user is asked again before it replaces a read-only file',
+    () async {
+      const readOnly = 0x124;
+      final server = ServerThatNeverReplaces({'/etc/app.conf': 'newer', draft.path: 'new'});
+      final store = storeOn(server);
+      final ofReadOnly = Draft(draft.path, draft.target, permissions: readOnly, replaces: approved);
+      await expectLater(store.commit(ofReadOnly, 3), throwsA(isA<FileProblemException>()));
+      expect(server.modes, isEmpty);
+      await store.commit(ofReadOnly.goingTo(draft.target, replaces: await store.info(draft.target)), 3);
+      expect(
+        [server.files, server.modes],
+        [
+          {'/etc/app.conf': 'new'},
+          {draft.path: readOnly},
+        ],
+      );
+    },
+  );
 
   test('a file that is not the one that was to be replaced stays, on a server and on this computer', () async {
     final server = ServerThatNeverReplaces({'/etc/app.conf': 'newer', draft.path: 'new'});
