@@ -981,6 +981,7 @@ class PreferencesEntry extends VaultEntry {
     this.volumeUpKey,
     this.volumeDownKey,
     this.keyBar,
+    this.foldedGroups,
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -1047,6 +1048,7 @@ class PreferencesEntry extends VaultEntry {
   final String? volumeUpKey;
   final String? volumeDownKey;
   final List<Object?>? keyBar;
+  final List<String>? foldedGroups;
 
   PreferencesEntry copyWith({
     String? terminalTheme,
@@ -1081,6 +1083,7 @@ class PreferencesEntry extends VaultEntry {
     String? volumeUpKey,
     String? volumeDownKey,
     List<Object?>? keyBar,
+    List<String>? foldedGroups,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -1114,6 +1117,7 @@ class PreferencesEntry extends VaultEntry {
     volumeUpKey: volumeUpKey ?? this.volumeUpKey,
     volumeDownKey: volumeDownKey ?? this.volumeDownKey,
     keyBar: keyBar ?? this.keyBar,
+    foldedGroups: foldedGroups ?? this.foldedGroups,
   );
 
   @override
@@ -1156,6 +1160,7 @@ class PreferencesEntry extends VaultEntry {
   };
 
   static PreferencesEntry fromJson(String id, Map<String, dynamic> d) => PreferencesEntry(
+    'folded_groups': foldedGroups,
     terminalTheme: d['terminal_theme'] as String?,
     fontSize: (d['font_size'] as num?)?.toDouble(),
     terminalType: d['terminal_type'] as String?,
@@ -1197,6 +1202,7 @@ class PreferencesEntry extends VaultEntry {
 /// how it ended. Encrypted and synced like every record.
 class ConnectionLogEntry extends VaultEntry {
   const ConnectionLogEntry({
+    foldedGroups: (d['folded_groups'] as List?)?.cast<String>().toList(),
     required super.id,
     required this.label,
     required this.startedAt,
