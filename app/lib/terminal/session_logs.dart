@@ -116,6 +116,7 @@ class SessionLogs extends ChangeNotifier {
   var _shownRecords = const <SessionLogEntry>[];
   SyncEngine? _engine;
   DateTime? _lastSync;
+  DateTime? _syncedAt;
   SyncAccount? _caughtUp;
   var _agreedWith = <SessionLogEntry>{};
   var _oldWaitForSync = true;
@@ -174,11 +175,21 @@ class SessionLogs extends ChangeNotifier {
     if (engine.running || engine.problem != null || engine.lastSynced == _lastSync) return;
     _lastSync = engine.lastSynced;
     if (_lastSync == null) return;
+    _syncedAt = clock.now();
     if (_oldWaitForSync && vault.isUnlocked) {
       _oldWaitForSync = false;
-      _deleteOld(syncedAs: vault.account).ignore();
+      deleteOld().ignore();
     }
     _sharing.run(_afterSync).ignore();
+  }
+
+  static const _bookmarksAreFreshFor = Duration(minutes: 1);
+
+  bool get _hasFreshBookmarks {
+    final at = _syncedAt;
+    if (at == null || _engine?.problem != null) return false;
+    final age = clock.now().difference(at);
+    return !age.isNegative && age < _bookmarksAreFreshFor;
   }
 
   Future<void> _afterSync() async {
@@ -193,14 +204,17 @@ class SessionLogs extends ChangeNotifier {
   Future<bool> _shareLastOfEachHost() async {
     await _openKey();
     final owners = LogOwners(vault), last = <String, SavedLog>{};
+    var allShared = true;
     for (final id in await _savedIds()) {
-      final log = await _savedLog(id);
+      final log = await _savedLog(id, mustBeReadable: true).onError<FileSystemException>((_, _) {
+        allShared = false;
+        return null;
+      });
       if (log == null || !log.readable || log.recording) continue;
       if (_synced.find(id) != null || log._info!.convertedAt != null) continue;
       final host = owners.hostOf(log)?.id;
       if (host != null && !(last[host]?.writtenAt.isAfter(log.writtenAt) ?? false)) last[host] = log;
     }
-    var allShared = true;
     for (final log in last.values) {
       if (!await _share(log.id)) allShared = false;
     }
@@ -233,7 +247,7 @@ class SessionLogs extends ChangeNotifier {
   Future<bool> _takePlaceOfLast(String id) async {
     final vaultId = vault.vaultId;
     await _openKey();
-    final log = await _savedLog(id);
+    final log = await _savedLog(id, mustBeReadable: true);
     final info = log?._info;
     if (log == null || info == null || log.recording || info.synced || info.convertedAt != null) return true;
     if (!_isLastOfItsHost(log)) return true;
@@ -554,7 +568,7 @@ class SessionLogs extends ChangeNotifier {
     }
   }
 
-  Future<SavedLog?> _savedLog(String id) async {
+  Future<SavedLog?> _savedLog(String id, {bool mustBeReadable = false}) async {
     final file = await (await _textFileOf(id)).stat();
     if (file.type != FileSystemEntityType.file) return null;
     if (_open[id] case final log?) {
@@ -566,8 +580,8 @@ class SessionLogs extends ChangeNotifier {
       info = await _infoOf(id);
     } on PathNotFoundException {
       return null;
-    } catch (_) {
-      if (!vault.isUnlocked) rethrow;
+    } catch (e) {
+      if (!vault.isUnlocked || mustBeReadable && e is FileSystemException) rethrow;
     }
     final inVault = _synced.find(id)?.note;
     return SavedLog(
@@ -631,14 +645,7 @@ class SessionLogs extends ChangeNotifier {
     await _deleteIfThere(await _textFileOf(id)).then((_) {}, onError: (_) {});
   }
 
-  Future<void> deleteOld() => _deleteOld();
-
-  bool _mayDeleteSynced(SyncAccount? syncedAs) => switch (vault.account) {
-    final account? => !_oldWaitForSync && account.isSameSignIn(syncedAs),
-    null => true,
-  };
-
-  Future<void> _deleteOld({SyncAccount? syncedAs}) => _upkeep.run(() async {
+  Future<void> deleteOld() => _upkeep.run(() async {
     var deleted = false;
     final days = await keepDays();
     if (folder == null || days == null || !vault.isUnlocked) return;
@@ -654,7 +661,7 @@ class SessionLogs extends ChangeNotifier {
             final synced = _synced.find(id);
             final note = synced?.note ?? info.note;
             if (note.bookmarked || !keptFrom.isBefore(oldest)) return;
-            if ((synced != null || info.synced) && !_mayDeleteSynced(syncedAs)) {
+            if ((synced != null || info.synced) && vault.account != null && !_hasFreshBookmarks) {
               _oldWaitForSync = true;
               return;
             }

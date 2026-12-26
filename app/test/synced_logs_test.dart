@@ -114,6 +114,10 @@ class _Unreadable extends Fake implements File {
   final File _file;
 
   @override
+  String get path => _file.path;
+  @override
+  Directory get parent => _file.parent;
+  @override
   Future<FileStat> stat() => _file.stat();
   @override
   Future<bool> exists() => _file.exists();
@@ -556,7 +560,7 @@ void main() {
       expect(await b.texts(), ['second\n']);
     });
 
-    test('made on another device is waited for also when a deletion was stuck since before the last lock', () async {
+    test('made on another device is waited for also when a deletion was stuck since the last sync', () async {
       Completer<int?>? stuck;
       final (a, b) = await twoDevices(keepDays: () => stuck?.future ?? Future.value(30));
       await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
@@ -566,11 +570,10 @@ void main() {
         await a.logs.deleteOld();
         final held = stuck = Completer();
         await a.sync();
-        a.vault.lock();
         await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
         await b.sync();
         server.offline = true;
-        expect(await a.vault.unlock(password), isTrue);
+        await a.sync();
         stuck = null;
         held.complete(30);
         await a.logs.deleteOld();
@@ -678,9 +681,6 @@ void main() {
       await a.logs.deleteOld();
       expect((await a.named('old\n')).isHere, isTrue);
       await a.logs.changeNote(await a.named('old\n'), bookmarked: false);
-      await a.logs.deleteOld();
-      expect((await a.named('old\n')).isHere, isTrue, reason: 'a sync comes first');
-      await a.sync();
       await a.logs.deleteOld();
       expect((await a.named('old\n')).isHere, isFalse, reason: 'only the synced copy is left');
     });
@@ -815,27 +815,30 @@ void main() {
     expect(await b.texts(), ['second\n']);
   });
 
-  test('a log that could not be read when its session ended is synced later', () async {
-    final (a, b) = await twoDevices();
-    await a.sync();
-    final open = await a.logs.start(label: 'ops@db.example.com', hostId: a.host, at: at);
-    open.add('text\n');
-    final log = (await a.logs.saved()).single;
-    await IOOverrides.runZoned(
-      () async {
-        await open.close();
-        await a.logs.shared;
-      },
-      createFile: (path) {
-        final file = Zone.root.run(() => File(path));
-        return path.endsWith('${log.id}.log') ? _Unreadable(file) : file;
-      },
-    );
-    expect(a.vault.sessionLogs, isEmpty);
-    await a.sync();
-    await b.sync();
-    expect(await b.texts(), ['text\n']);
-  });
+  for (final part in ['log', 'json']) {
+    test('a log whose .$part file could not be read when its session ended is synced later', () async {
+      final (a, b) = await twoDevices();
+      await a.sync();
+      final open = await a.logs.start(label: 'ops@db.example.com', hostId: a.host, at: at);
+      open.add('text\n');
+      final log = (await a.logs.saved()).single;
+      await IOOverrides.runZoned(
+        () async {
+          await open.close();
+          await a.logs.shared;
+          await a.sync();
+        },
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.endsWith('${log.id}.$part') ? _Unreadable(file) : file;
+        },
+      );
+      expect(a.vault.sessionLogs, isEmpty);
+      await a.sync();
+      await b.sync();
+      expect(await b.texts(), ['text\n']);
+    });
+  }
 
   test('logs go on syncing while the deletion of old ones is stuck', () async {
     final (a, b) = await twoDevices(keepDays: () => Completer<int?>().future);
