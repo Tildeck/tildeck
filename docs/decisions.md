@@ -286,7 +286,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A host whose key is on another device is offered up to three keys of this device, and its saved password when it has one | Servers limit the number of attempts, and the user keeps a way in | Agent |
 | Keys on a FIDO2 security key work over USB and NFC on Android and through the prompt of Windows. The choice of a PIN is off by default, and a touch is always required | The same defaults as `ssh-keygen` | Shlomi for the feature, Agent for the details |
 | On Android the security key is reached with Yubico's open source library, and the app asks for the NFC permission | Android's own interface for security keys accepts only web domains | Agent |
-| Reading `sk` keys uses internal files of `dartssh2` | Its public interface cannot read them, and the version is pinned | Agent |
+| Reading `sk` keys uses internal files of `dartssh2` | Its public interface cannot read them, and the lockfile holds the version | Shlomi |
 | A connection that such a key signed does not open again by itself, and a forward that starts by itself does not use a security key | It would ask the user for something they did not start | Agent |
 
 ## Encrypted session logs (2026-12-25)
