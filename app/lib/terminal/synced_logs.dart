@@ -52,12 +52,11 @@ class SyncedLogs {
 
   bool wouldBeLast(String hostId, DateTime endedAt) => _ofHost(hostId).every((log) => log.endedAt.isBefore(endedAt));
 
+  Iterable<SessionLogEntry> replaceableOf(String hostId) => _ofHost(hostId).where((log) => !log.note.bookmarked);
+
   Future<void> putLast(SessionLogEntry log) async {
     if (utf8.encode(jsonEncode(log.dataJson())).length > _mostDataBytes) return;
-    final replaced = [
-      for (final other in _ofHost(log.hostId))
-        if (!other.note.bookmarked) other.id,
-    ];
+    final replaced = [for (final other in replaceableOf(log.hostId)) other.id];
     final entry = log.note.bookmarked || replaced.isEmpty ? log : log.changed(id: replaced.removeAt(0));
     await _vault.putAll([entry], deleting: replaced);
   }
@@ -79,12 +78,12 @@ class SyncedLogs {
     if (gone.isNotEmpty) await _vault.putAll(const [], deleting: gone);
   }
 
-  Future<void> deleteReplaced() async {
+  Future<void> deleteReplaced(Set<SessionLogEntry> agreedWith) async {
     final lastOfHost = <String, SessionLogEntry>{};
     final replaced = [
       for (final log in _vault.sessionLogs)
         if (!identical(lastOfHost.putIfAbsent(log.hostId, () => log), log) || _vault.isDeletedForSure(log.hostId))
-          if (!log.note.bookmarked) log.id,
+          if (!log.note.bookmarked && agreedWith.contains(log)) log.id,
     ];
     if (replaced.isNotEmpty) await _vault.putAll(const [], deleting: replaced);
   }

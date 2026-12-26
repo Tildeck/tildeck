@@ -528,6 +528,23 @@ void main() {
       expect(encryptedIn(dir).listSync(), isEmpty);
     });
 
+    test('that could not delete a log still deletes the comment of one that is gone', () async {
+      final (logs, dir, vault) = await withVault([]);
+      final log = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain', note: '{"comment":"mine"}');
+      final leftover = await savePlainLog(dir, 'notes/2026-10-01 09-00-00 ops@gone.log', '{"comment":"left"}');
+      logs.dispose();
+      final stuck = SessionLogs(
+        vault,
+        folder: () async => encryptedIn(dir),
+        plainFolder: () async => _OnlyFile(_Undeletable(log), plainIn(dir)),
+      );
+      addTearDown(stuck.dispose);
+      await vault.erase();
+      await untilTrue(() => !leftover.existsSync());
+      expect(File('${plainIn(dir).path}/notes/2026-10-02 09-00-00 ops@old.log').existsSync(), isTrue);
+      expect(File('${encryptedIn(dir).path}/erasing-plain-logs').existsSync(), isTrue);
+    });
+
     test('deletes the logs also when nothing can be written about it', () async {
       final (logs, dir, vault) = await withVault([]);
       await saveLog(logs, 'ops@web', at, 'text');
