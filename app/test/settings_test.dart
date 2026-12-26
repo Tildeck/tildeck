@@ -242,10 +242,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('After 90 days').last);
     await tester.pumpAndSettle();
-    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30), reason: 'nothing is stored yet');
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (false, 30), reason: 'nothing is stored yet');
     await tester.tap(find.byKey(const ValueKey('saveSettings')));
     await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
-    expect((store.value.sessionLogs, store.value.sessionLogDays), (false, 90));
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 90));
   });
 
   testWidgets('the post-quantum key exchange is on, and can be turned off for all devices', (tester) async {
@@ -269,14 +269,14 @@ void main() {
     expect(PreferencesEntry.fromJson(PreferencesEntry.fixedId, stored).postQuantum, isFalse);
   });
 
-  test('logs turned off elsewhere stay off when other changes are saved', () async {
+  test('logs turned on from the logs page stay on when other changes are saved', () async {
     final store = DeviceSettingsStore();
     final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 7));
     addTearDown(draft.dispose);
-    await store.update(store.value.copyWith(sessionLogs: false));
-    expect(draft.device.sessionLogs, isFalse);
+    await store.update(store.value.copyWith(sessionLogs: true));
+    expect(draft.device.sessionLogs, isTrue);
     await draft.save();
-    expect((store.value.sessionLogs, store.value.sessionLogDays), (false, 7));
+    expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 7));
   });
 
   test('a synced lock time is only ever one of the choices', () {
@@ -401,14 +401,14 @@ void main() {
       final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 7));
       addTearDown(draft.dispose);
       final saving = draft.save();
-      final other = store.update(store.value.copyWith(sessionLogs: false));
+      final other = store.update(store.value.copyWith(sessionLogs: true));
       store.addListener(() => onDisk.add(file.readAsStringSync().contains('"session_log_days":7')));
       await Future.wait([saving, other]);
       expect(onDisk, [true]);
       final again = DeviceSettingsStore(resolveFile: () async => file);
       await again.load();
       for (final value in [store.value, again.value]) {
-        expect((value.sessionLogs, value.sessionLogDays), (false, 7));
+        expect((value.sessionLogs, value.sessionLogDays), (true, 7));
       }
     },
   );

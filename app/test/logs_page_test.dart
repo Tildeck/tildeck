@@ -297,7 +297,7 @@ void main() {
 
   testWidgets('a session is saved while saving is on, and its log is reached from the host', (tester) async {
     final dir = (await tester.runAsync(newLogs))!.$2;
-    final app = await Shell.start(tester, logFolder: dir);
+    final app = await Shell.start(tester, logFolder: dir, device: const DeviceSettings(sessionLogs: true));
     await app.tap('host-alpha');
     await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
     app.connector.last('alpha.test').send('router> show version\r\n');
@@ -312,7 +312,7 @@ void main() {
 
   testWidgets('a password the app typed stays out of the log also after the vault locks', (tester) async {
     final dir = (await tester.runAsync(newLogs))!.$2;
-    final app = await Shell.start(tester, logFolder: dir);
+    final app = await Shell.start(tester, logFolder: dir, device: const DeviceSettings(sessionLogs: true));
     await app.tap('host-alpha');
     await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
     await app.settle();
@@ -388,9 +388,29 @@ void main() {
     await tester.until(() => logFilesIn(dir).isEmpty, 'the old log to be deleted');
   });
 
-  testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {
+  testWidgets('a session leaves no log until saving is turned on', (tester) async {
     final dir = (await tester.runAsync(newLogs))!.$2;
     final app = await Shell.start(tester, logFolder: dir);
+    await app.tap('host-alpha');
+    await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
+    app.connector.last('alpha.test').send('before\r\n');
+    await app.settle();
+    expect(await tester.resultOf(app.logs!.saved), isEmpty);
+
+    await app.settings.update(app.settings.value.copyWith(sessionLogs: true));
+    await app.tap('newTab');
+    await app.tap('host-beta');
+    await app.until(() => app.connector.opened['beta.test'] != null, 'the next connection');
+    app.connector.last('beta.test').send('after\r\n');
+    await app.until(() => logFilesIn(dir).any((f) => f.lengthSync() > 0), 'the log');
+    await app.settings.update(app.settings.value.copyWith(sessionLogs: false));
+    await app.settle();
+    expect(await tester.resultOf(() => onlyTextIn(app.logs!)), 'after\n');
+  });
+
+  testWidgets('turning saving off also stops the logs of the open sessions', (tester) async {
+    final dir = (await tester.runAsync(newLogs))!.$2;
+    final app = await Shell.start(tester, logFolder: dir, device: const DeviceSettings(sessionLogs: true));
     await app.tap('host-alpha');
     await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
     app.connector.last('alpha.test').send('before\r\n');
@@ -407,7 +427,11 @@ void main() {
 
   testWidgets('closing the window ends the logs of the open sessions with their last words', (tester) async {
     final dir = (await tester.runAsync(newLogs))!.$2;
-    final app = await Shell.start(tester, logFolder: dir, device: const DeviceSettings(confirmClose: false));
+    final app = await Shell.start(
+      tester,
+      logFolder: dir,
+      device: const DeviceSettings(sessionLogs: true, confirmClose: false),
+    );
     await app.tap('host-alpha');
     await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
     app.connector.last('alpha.test').send('last words\r\n');
@@ -419,7 +443,7 @@ void main() {
 
   testWidgets('closing for an update ends the logs of the open sessions with their last words too', (tester) async {
     final dir = (await tester.runAsync(newLogs))!.$2;
-    final app = await Shell.start(tester, logFolder: dir);
+    final app = await Shell.start(tester, logFolder: dir, device: const DeviceSettings(sessionLogs: true));
     await app.tap('host-alpha');
     await app.until(() => app.connector.opened['alpha.test'] != null, 'the connection');
     await app.tap('nav-settings');

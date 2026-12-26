@@ -34,7 +34,7 @@ class DeviceSettings {
     this.backgroundLock = BackgroundLock.oneMinute,
     this.neverAutoLock = false,
     this.blockScreenshots = false,
-    this.sessionLogs = true,
+    this.sessionLogs = false,
     this.sessionLogDays = usualSessionLogDays,
     this.confirmClose = true,
     this.shortcuts = const AppShortcuts(),
@@ -179,7 +179,7 @@ class DeviceSettings {
     'background_lock': backgroundLock.name,
     'never_auto_lock': neverAutoLock,
     'block_screenshots': blockScreenshots,
-    'record_sessions': sessionLogs,
+    'session_logs': sessionLogs,
     'session_log_days': sessionLogDays ?? 0,
     'confirm_close': confirmClose,
     'shortcuts': shortcuts.toJson(),
@@ -223,11 +223,11 @@ class DeviceSettings {
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
       neverAutoLock: json['never_auto_lock'] == true,
       blockScreenshots: json['block_screenshots'] == true,
-      sessionLogs: json['record_sessions'] != false,
+      sessionLogs: json['session_logs'] == true,
       sessionLogDays: switch (json['session_log_days']) {
         final int days when sessionLogDayChoices.contains(days) => days,
         0 => null,
-        _ => _keptLogsForeverBefore(json) ? null : usualSessionLogDays,
+        _ => json['session_logs'] == true ? null : usualSessionLogDays,
       },
       confirmClose: json['confirm_close'] != false,
       shortcuts: AppShortcuts.fromJson(json['shortcuts']),
@@ -271,9 +271,6 @@ class DeviceSettings {
       localShellArguments: json['local_shell_arguments'] is String ? json['local_shell_arguments'] as String : '',
     );
   }
-
-  static bool _keptLogsForeverBefore(Map<String, dynamic> json) =>
-      !json.containsKey('record_sessions') && json['session_logs'] == true;
 
   @override
   bool operator ==(Object other) =>

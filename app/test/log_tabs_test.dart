@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/log_view_page.dart';
 import 'package:tildeck/ui/logs_page.dart';
@@ -22,6 +23,7 @@ void main() {
     return Shell.start(
       tester,
       size: size,
+      device: const DeviceSettings(sessionLogs: true),
       logFolder: (await tester.runAsync(newLogs))!.$2,
       withLogs: (logs) async {
         final at = DateTime(2026, 10, 1, 9, 5);
@@ -66,6 +68,7 @@ void main() {
   testWidgets('a log that cannot be opened for long does not hold the connection back', (tester) async {
     final shell = await Shell.start(
       tester,
+      device: const DeviceSettings(sessionLogs: true),
       logsOf: (vault) => SessionLogs(vault, folder: () => Completer<Directory>().future),
     );
     await shell.tap('host-beta');
