@@ -32,8 +32,8 @@ Readers receive the vault's key, because their app needs it to connect. The app 
 
 ## The server
 
-- New tables: teams, team members, shared vaults, shared vault access (account, role, the sealed `SVK`), the team log, invitations, and the member keys. Records keep their table and gain a `vault` column; an account's records are its personal vault (`vault` empty).
-- Sync works per vault: pull and push take a vault id; revision cursors are per vault and per device. The server checks the caller's role for pushes and returns only vaults the caller can read.
+- New tables: teams, team members, shared vaults, shared vault access (account, role, the sealed `SVK`), the team log, invitations, and the member keys. The records of shared vaults have a table of their own that belongs to the shared vault, with a revision counter for each vault, so that deleting an account does not delete what it wrote for others. The personal records and their sync stay as they are.
+- A shared vault syncs like the personal one, through its own routes and with its own cursor. A new key has a route of its own below `/api/sync/`, which takes the whole vault in one request and stores it in one transaction. The server checks the caller's role for pushes and returns only vaults the caller can read.
 - The admin panel lists teams and their members (metadata only), can remove an account from a team, and cannot add one: adding needs a key only a member's app has.
 - Rate limits and the activity log extend to invitations, role changes, and removals.
 
