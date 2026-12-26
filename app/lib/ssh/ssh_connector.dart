@@ -24,15 +24,6 @@ import 'watched_socket.dart';
 export 'charsets.dart';
 
 const modernAlgorithms = SSHAlgorithms(
-  kex: [
-    SSHKexType.x25519Rfc,
-    SSHKexType.x25519,
-    SSHKexType.nistp521,
-    SSHKexType.nistp384,
-    SSHKexType.nistp256,
-    SSHKexType.dhGexSha256,
-    SSHKexType.dh14Sha256,
-  ],
   cipher: [
     SSHCipherType.chacha20poly1305,
     SSHCipherType.aes256ctr,
@@ -345,6 +336,8 @@ class SshConnector {
   Duration? Function() keepAlive = () => defaultKeepAlive;
   static const defaultKeepAlive = Duration(seconds: 10);
 
+  bool Function() postQuantum = () => true;
+
   /// Shows a keyboard-interactive server's questions to the user; set by
   /// the screen that opens connections. Without it, only the saved password
   /// answers them.
@@ -614,7 +607,12 @@ class SshConnector {
       username: target.username,
       identities: identities.isEmpty ? null : [for (final identity in identities) identity.identity],
       algorithms: SSHAlgorithms(
-        kex: algorithms.kex,
+        kex: postQuantum()
+            ? algorithms.kex
+            : [
+                for (final kex in algorithms.kex)
+                  if (kex != SSHKexType.mlkem768x25519) kex,
+              ],
         hostkey: hostKeysPreferring(known, algorithms.hostkey),
         cipher: algorithms.cipher,
         mac: algorithms.mac,

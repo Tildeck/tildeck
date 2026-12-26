@@ -16,6 +16,7 @@ import '../vault/biometric_unlock.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
+import 'biometric_settings.dart';
 import 'erase_vault_page.dart';
 import 'first_run.dart';
 import 'password_pages.dart';
@@ -49,13 +50,8 @@ class VaultGate extends StatefulWidget {
   /// Biometric unlock on this device; null offers only the master password.
   final BiometricUnlock? biometrics;
 
-  /// Locks the vault after this long without a key press, a touch, or
-  /// typing into a terminal ([userActivity]). Null takes the time from the
-  /// vault's preferences.
   final Duration? autoLock;
 
-  /// This device's settings: when to lock after the app goes to the
-  /// background. Null never locks for that.
   final DeviceSettingsStore? settings;
 
   @override
@@ -83,6 +79,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_onKey);
     WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     userActivity.addListener(_touch);
+    widget.settings?.addListener(_settingsChanged);
     WidgetsBinding.instance.addObserver(this);
     _askForBiometric();
   }
@@ -123,6 +120,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_onKey);
     WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     userActivity.removeListener(_touch);
+    widget.settings?.removeListener(_settingsChanged);
     _idle?.cancel();
     super.dispose();
   }
@@ -152,6 +150,10 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  void _settingsChanged() {
+    if (_lockAfter != _chosenLockAfter) _touch();
+  }
+
   bool _onKey(KeyEvent _) {
     _touch();
     return false;
@@ -173,6 +175,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     final after = _lockAfter = _chosenLockAfter;
     if (_idledTooLong) return widget.vault.lock();
     _lastTouch = clock.now();
+    if (after == null) return;
     const oneMinute = Duration(minutes: 1);
     final step = after < oneMinute ? after : oneMinute;
     _idle = Timer.periodic(step, (timer) {
@@ -180,12 +183,14 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     });
   }
 
-  bool get _idledTooLong => switch (_lastTouch) {
-    null => false,
-    final last => clock.now().difference(last) >= _chosenLockAfter,
+  bool get _idledTooLong => switch ((_lastTouch, _chosenLockAfter)) {
+    (final last?, final after?) => clock.now().difference(last) >= after,
+    _ => false,
   };
 
-  Duration get _chosenLockAfter => widget.autoLock ?? widget.vault.preferences.autoLock;
+  bool get _neverIdleLocks => widget.settings?.value.neverAutoLock ?? false;
+
+  Duration? get _chosenLockAfter => widget.autoLock ?? (_neverIdleLocks ? null : widget.vault.preferences.autoLock);
 
   @override
   Widget build(BuildContext context) {
@@ -229,8 +234,6 @@ class UnlockPage extends StatefulWidget {
 
   final Vault vault;
 
-  /// Unlocking with a fingerprint, a face, or Windows Hello, when this
-  /// device has it turned on. Null offers only the master password.
   final BiometricUnlock? biometrics;
 
   final SyncServices? sync;
@@ -247,6 +250,7 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
   String? _problem;
   bool _biometric = false;
   String? _biometricProblem;
+  late final bool _screenLock = widget.vault.biometricTakesScreenLock;
 
   /// The biometric is asked when the app is next in front: this screen was
   /// built in the background (the vault locks as the app leaves), or the
@@ -295,6 +299,8 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
       _busy = true;
       _biometricProblem = null;
     });
+    final failed = _screenLock ? t.screenLockFailed : t.biometricFailed;
+    final invalidated = _screenLock ? t.screenLockInvalidated : t.biometricInvalidated;
     try {
       final text = BiometricPromptText(
         title: t.biometricPromptTitle,
@@ -303,7 +309,7 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
       );
       final ok = await biometrics.unlock(text);
       if (!ok && mounted && widget.vault.status == VaultStatus.locked && !widget.vault.biometricEnabled) {
-        setState(() => _biometricProblem = t.biometricFailed);
+        setState(() => _biometricProblem = failed);
       }
     } catch (e) {
       final failure = e is BiometricException ? e.failure : BiometricFailure.failed;
@@ -312,7 +318,7 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
       } else if (mounted) {
         setState(() {
           _biometric = widget.vault.biometricEnabled;
-          _biometricProblem = failure == BiometricFailure.invalidated ? t.biometricInvalidated : t.biometricFailed;
+          _biometricProblem = failure == BiometricFailure.invalidated ? invalidated : failed;
         });
       }
     } finally {
@@ -401,7 +407,8 @@ class _UnlockPageState extends State<UnlockPage> with WidgetsBindingObserver {
           OutlinedButton.icon(
             key: const ValueKey('unlockBiometric'),
             icon: Icon(Platform.isWindows ? Icons.face_rounded : Icons.fingerprint_rounded),
-            label: Text(Platform.isWindows ? t.unlockWindowsHello : t.unlockBiometric),
+            label: Text(waysToUnlock(t, screenLock: _screenLock), textAlign: TextAlign.center),
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
             onPressed: _busy ? null : _unlockWithBiometrics,
           ),
         ],

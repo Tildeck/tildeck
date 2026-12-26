@@ -63,9 +63,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Settings marks Account and sync while a new device waits for approval.
 - Replace a key in place, from the key's menu: every host, group, and identity that uses it takes the new key, and the old one is deleted with its certificate and passphrase.
 - Lock after 4, 8, or 12 hours without activity. A device with an older version locks after an hour.
+- On Windows, a computer can be set never to lock by itself. The choice stays on that computer and does not change the lock time of your other devices.
 - Keys: open a key to rename it, see its details and where it is used, and change, remove or forget its passphrase; search; generate ECDSA and RSA keys of every common size, with a passphrase; import OpenSSL's formats (PKCS#8, SEC1, PKCS#1), also protected ones, from the clipboard, a file, or a file dropped on the page.
 - Install a public key on a server with a check that the key really signs in before the host is switched to it; also on Windows servers, to another path, and never twice.
 - Per host: allow old algorithms, off by default, for old network devices and servers that support nothing newer.
+- A post-quantum key exchange (ML-KEM with X25519) with servers that support it, so that a connection recorded today stays secret. A switch in Settings, Terminal turns it off on all your devices.
 - A switch in Settings, Terminal that stops the command that detects the system of a new host. Amazon Linux is a system of its own.
 - A connection log in the tab, while connecting and after a failure: every step with its time, what was agreed with the server, its host key, and what it refused, to read or copy; and the host can be edited from there and connected to again.
 - When a sign-in is refused, or a host has nothing saved to sign in with, type another password or choose a saved key or identity in the same tab, and save it for the host once the server accepts it.
@@ -144,6 +146,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Encrypted backup: save the vault to one file, opened only with the master password, and restore what it has into a vault, without a sync server.
 - Snippet folders: a snippet can be put in a folder, and the snippets page lists them by folder.
 - Biometric unlock: a fingerprint or face on Android, Windows Hello on Windows, turned on per device in Settings, Security with the master password, which always keeps working too.
+- From Android 11 the phone's own PIN, pattern, or password opens the vault as well as a fingerprint or face, also on a phone that has only a code. Where biometric unlock is already on, turn it off and on again to use the code.
 - Identities: a username with a key or a password, saved once and chosen by any number of hosts or groups; changing it changes all of them.
 - Import hosts from an SSH configuration (~/.ssh/config, or a chosen file): names, addresses, users, ports, key files, and jump hosts, with the hosts already saved left out.
 - Settings in one place: general, terminal, security, master password, account and sync, and keyboard shortcuts, saved together with one bar. The language and theme are now remembered, the lock time can be chosen, and on Android the vault can lock when the app goes to the background and the app can be kept out of screenshots.

@@ -72,6 +72,18 @@ void main() {
           .data!,
   ];
 
+  testWidgets('connections follow the switch of the post-quantum key exchange, also while the vault is locked', (
+    tester,
+  ) async {
+    final shell = await Shell.start(tester);
+    expect(shell.connector.postQuantum(), isTrue);
+    await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(postQuantum: false)));
+    await shell.settle();
+    expect(shell.connector.postQuantum(), isFalse);
+    await shell.lock();
+    expect(shell.connector.postQuantum(), isFalse);
+  });
+
   group('on a phone', () {
     testWidgets('the key bar opens the snippets, the commands, and the appearance of the session', (tester) async {
       final shell = await Shell.start(tester, size: phone, keyBar: true);

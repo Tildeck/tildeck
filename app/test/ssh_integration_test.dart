@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/autocomplete.dart';
+import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/silence_watch.dart';
@@ -83,6 +84,24 @@ void main() {
       final second = await connector.connect(target(pass: password), promptHostKey: prompts.call);
       second.close();
       expect(prompts.statuses, [HostKeyStatus.unknown], reason: 'a trusted key connects without asking');
+    });
+
+    test('the key exchange is the post-quantum one, unless it is turned off', () async {
+      Future<String> agreed({required bool postQuantum}) async {
+        final log = ConnectionLog();
+        final connector = SshConnector(knownHosts: MemoryKnownHosts())..postQuantum = () => postQuantum;
+        final client = await connector.connect(
+          target(pass: password),
+          promptHostKey: PromptLog().call,
+          log: log,
+        );
+        addTearDown(client.close);
+        expect(utf8.decode(await client.run('echo tildeck-ok')).trim(), 'tildeck-ok');
+        return log.entries.singleWhere((entry) => entry.step == LogStep.keyExchange).detail;
+      }
+
+      expect(await agreed(postQuantum: true), 'mlkem768x25519-sha256');
+      expect(await agreed(postQuantum: false), 'curve25519-sha256');
     });
 
     test('a wrong password is an authentication failure', () async {

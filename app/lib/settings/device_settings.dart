@@ -32,6 +32,7 @@ class DeviceSettings {
     this.themeMode = ThemeMode.system,
     this.palette = ThemePalette.tildeck,
     this.backgroundLock = BackgroundLock.oneMinute,
+    this.neverAutoLock = false,
     this.blockScreenshots = false,
     this.sessionLogs = false,
     this.sessionLogDays,
@@ -62,6 +63,7 @@ class DeviceSettings {
   /// The app's look; [themeMode] picks its light or dark side.
   final ThemePalette palette;
   final BackgroundLock backgroundLock;
+  final bool neverAutoLock;
 
   /// Android: keeps the app out of screenshots, screen recordings, and the
   /// recent apps preview.
@@ -105,6 +107,7 @@ class DeviceSettings {
     ThemeMode? themeMode,
     ThemePalette? palette,
     BackgroundLock? backgroundLock,
+    bool? neverAutoLock,
     bool? blockScreenshots,
     bool? sessionLogs,
     int? Function()? sessionLogDays,
@@ -131,6 +134,7 @@ class DeviceSettings {
     themeMode: themeMode ?? this.themeMode,
     palette: palette ?? this.palette,
     backgroundLock: backgroundLock ?? this.backgroundLock,
+    neverAutoLock: neverAutoLock ?? this.neverAutoLock,
     blockScreenshots: blockScreenshots ?? this.blockScreenshots,
     sessionLogs: sessionLogs ?? this.sessionLogs,
     sessionLogDays: sessionLogDays != null ? sessionLogDays() : this.sessionLogDays,
@@ -167,6 +171,7 @@ class DeviceSettings {
     'theme': themeMode.name,
     'palette': palette.name,
     'background_lock': backgroundLock.name,
+    'never_auto_lock': neverAutoLock,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
     'session_log_days': ?sessionLogDays,
@@ -209,6 +214,7 @@ class DeviceSettings {
       themeMode: named(ThemeMode.values, json['theme']) ?? ThemeMode.system,
       palette: named(ThemePalette.values, json['palette']) ?? ThemePalette.tildeck,
       backgroundLock: named(BackgroundLock.values, json['background_lock']) ?? BackgroundLock.oneMinute,
+      neverAutoLock: json['never_auto_lock'] == true,
       blockScreenshots: json['block_screenshots'] == true,
       sessionLogs: json['session_logs'] == true,
       sessionLogDays: switch (json['session_log_days']) {
@@ -260,6 +266,7 @@ class DeviceSettings {
       other.themeMode == themeMode &&
       other.palette == palette &&
       other.backgroundLock == backgroundLock &&
+      other.neverAutoLock == neverAutoLock &&
       other.blockScreenshots == blockScreenshots &&
       other.sessionLogs == sessionLogs &&
       other.sessionLogDays == sessionLogDays &&
@@ -288,6 +295,7 @@ class DeviceSettings {
     themeMode,
     palette,
     backgroundLock,
+    neverAutoLock,
     blockScreenshots,
     sessionLogs,
     sessionLogDays,
@@ -311,10 +319,13 @@ class DeviceSettings {
 
 /// This device's settings, loaded once and written on every change.
 class DeviceSettingsStore extends ChangeNotifier {
-  DeviceSettingsStore({this.resolveFile, DeviceSettings initial = const DeviceSettings()}) : _value = initial;
+  DeviceSettingsStore({this.resolveFile, this.resolveEarlierFile, DeviceSettings initial = const DeviceSettings()})
+    : _value = initial;
 
   /// Null keeps the settings in memory only (tests).
   final Future<File> Function()? resolveFile;
+
+  final Future<File> Function()? resolveEarlierFile;
   DeviceSettings _value;
 
   DeviceSettings get value => _value;
@@ -326,7 +337,8 @@ class DeviceSettingsStore extends ChangeNotifier {
     final resolve = resolveFile;
     if (resolve == null) return;
     try {
-      final file = await resolve();
+      var file = await resolve();
+      if (!await file.exists()) file = await resolveEarlierFile?.call() ?? file;
       if (!await file.exists()) return;
       final json = jsonDecode(await file.readAsString());
       if (json is Map<String, dynamic>) {

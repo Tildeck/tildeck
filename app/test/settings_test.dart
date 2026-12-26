@@ -246,6 +246,27 @@ void main() {
     expect((store.value.sessionLogs, store.value.sessionLogDays), (true, 30));
   });
 
+  testWidgets('the post-quantum key exchange is on, and can be turned off for all devices', (tester) async {
+    final vault = await openVault(tester);
+    await tester.pumpWidget(
+      app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('postQuantumSwitch'));
+    await tester.scrollUntilVisible(toggle, 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saveSettings')));
+    await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+    expect(vault.preferences.postQuantum, isFalse);
+    final stored = vault.preferences.dataJson();
+    expect(PreferencesEntry.fromJson(PreferencesEntry.fixedId, stored).postQuantum, isFalse);
+  });
+
   test('logs turned on from the logs page stay on when other changes are saved', () async {
     final store = DeviceSettingsStore();
     final draft = SettingsDraft(await newVault([]), store)..setDevice(store.value.copyWith(sessionLogDays: () => 30));
@@ -311,7 +332,7 @@ void main() {
         final draft = SettingsDraft(vault, store);
         addTearDown(draft.dispose);
         draft
-          ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+          ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
           ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
         await expectLater(draft.save(), throwsA(isA<FileSystemException>()));
         expect(vault.preferences.autoLockMinutes, isNull);
@@ -326,7 +347,7 @@ void main() {
         vault.lock();
         await vault.unlock(password);
         expect(vault.preferences.autoLockMinutes, isNull);
-        draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: 60));
+        draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60));
         await draft.save();
         expect((draft.dirty, vault.preferences.autoLockMinutes), (false, 60));
       },
@@ -344,7 +365,7 @@ void main() {
       final draft = SettingsDraft(vault, store);
       addTearDown(draft.dispose);
       draft
-        ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+        ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
         ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
       final saving = expectLater(draft.save(), throwsA(isA<FileSystemException>()));
       vault.lock();
@@ -360,7 +381,7 @@ void main() {
     final draft = SettingsDraft(vault, store);
     addTearDown(draft.dispose);
     draft
-      ..setPrefs(draft.prefs.copyWith(autoLockMinutes: 60))
+      ..setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 60))
       ..setDevice(draft.device.copyWith(themeMode: ThemeMode.dark));
     final saving = draft.save();
     vault.lock();
@@ -600,9 +621,92 @@ void main() {
     expect(bar, findsNothing);
   });
 
+  testWidgets('on Windows a computer can be set never to lock, without changing the lock time of the others', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: () => 5)));
+    final file = File('${dir.path}/settings.json');
+    final store = DeviceSettingsStore(resolveFile: () async => file);
+    Widget page({required bool neverLockOption}) => app(
+      SettingsPage(
+        key: ValueKey(neverLockOption),
+        vault: vault,
+        settings: store,
+        sync: services(vault),
+        initial: SettingsCategory.security,
+        neverLockOption: neverLockOption,
+      ),
+    );
+    final never = find.byKey(const ValueKey('autoLock-never')), five = find.byKey(const ValueKey('autoLock-5'));
+    bool selected(Finder chip) => tester.widget<ChoiceChip>(chip).selected;
+    Future<void> choose(Finder chip) async {
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('saveSettings')));
+      await tester.until(() => find.byKey(const ValueKey('saveBar')).evaluate().isEmpty, 'the settings to be saved');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(page(neverLockOption: false));
+    await tester.pumpAndSettle();
+    expect(never, findsNothing);
+
+    await tester.pumpWidget(page(neverLockOption: true));
+    await tester.pumpAndSettle();
+    expect((selected(never), selected(five)), (false, true));
+    await tester.tap(find.byKey(const ValueKey('autoLock-720')));
+    await tester.pumpAndSettle();
+    await choose(never);
+    expect((selected(never), selected(five)), (true, false));
+    expect(vault.preferences.autoLockMinutes, 5);
+    final reopened = DeviceSettingsStore(resolveFile: () async => file);
+    await tester.runAsync(reopened.load);
+    expect(reopened.value.neverAutoLock, isTrue);
+
+    await choose(five);
+    expect((selected(never), selected(five)), (false, true));
+    expect((store.value.neverAutoLock, vault.preferences.autoLockMinutes), (false, 5));
+  });
+
+  testWidgets('never, chosen after another lock time that was not saved, leaves an unset lock time unset', (
+    tester,
+  ) async {
+    final vault = await openVault(tester);
+    final draft = SettingsDraft(vault, DeviceSettingsStore());
+    draft.setPrefs(draft.prefs.copyWith(autoLockMinutes: () => 720));
+    draft.neverAutoLock();
+    await tester.runAsync(draft.save);
+    expect(draft.store.value.neverAutoLock, isTrue);
+    expect(vault.preferences.autoLockMinutes, isNull);
+    draft.dispose();
+  });
+
+  test('settings are read from their earlier place until they are written to the new one', () async {
+    final before = File('${dir.path}/roaming.json'), local = File('${dir.path}/local/settings.json');
+    await before.writeAsString('{"theme": "dark", "forwards_at_start": []}');
+    DeviceSettingsStore store() =>
+        DeviceSettingsStore(resolveFile: () async => local, resolveEarlierFile: () async => before);
+    final first = store();
+    await first.load();
+    expect(first.value, const DeviceSettings(themeMode: ThemeMode.dark, forwardsAtStart: {}));
+    expect(await local.exists(), isFalse);
+    await first.update(first.value.copyWith(themeMode: ThemeMode.light, neverAutoLock: true));
+    expect(await before.readAsString(), isNot(contains('never_auto_lock')));
+
+    final again = store();
+    await again.load();
+    expect((again.value.themeMode, again.value.neverAutoLock), (ThemeMode.light, true));
+  });
+
   testWidgets("the vault locks after the preferences' time without activity", (tester) async {
     final vault = await openVault(tester);
-    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: 5)));
+    await tester.runAsync(() => vault.put(vault.preferences.copyWith(autoLockMinutes: () => 5)));
     await tester.pumpWidget(
       app(
         VaultGate(

@@ -241,6 +241,7 @@ class Vault extends ChangeNotifier {
   /// the Keystore encrypted it (its GCM nonce and ciphertext). Never synced.
   Sealed? _wrapBio;
   Sealed? _protectedBio;
+  bool _bioTakesScreenLock = false;
 
   SecureKey? _vaultKey;
   final _entries = <String, VaultEntry>{};
@@ -309,6 +310,7 @@ class Vault extends ChangeNotifier {
     _sealedLastAccount = lastAccount;
     _wrapBio = wrapBio;
     _protectedBio = protectedBio;
+    _bioTakesScreenLock = bio?['screen_lock'] == true;
     _records
       ..clear()
       ..addEntries(records.map((r) => MapEntry(r.id, r)));
@@ -600,30 +602,33 @@ class Vault extends ChangeNotifier {
   /// Whether this device can unlock the vault with biometrics.
   bool get biometricEnabled => _wrapBio != null;
 
+  bool get biometricTakesScreenLock => biometricEnabled && _bioTakesScreenLock;
+
   /// On Android, `BK` as the Keystore encrypted it; null elsewhere.
   Sealed? get biometricProtectedKey => _protectedBio;
 
-  /// Stores `wrap_bio` under [bk], and on Android the Keystore's [protectedKey].
-  Future<void> enableBiometric(SecureKey bk, {Sealed? protectedKey}) async {
+  Future<void> enableBiometric(SecureKey bk, {Sealed? protectedKey, bool screenLock = false}) async {
     final vaultKey = _requireUnlocked();
-    await _saveBiometric(crypto.wrapVaultKeyForBiometric(bk, vaultKey, _vaultId!), protectedKey);
+    await _saveBiometric(crypto.wrapVaultKeyForBiometric(bk, vaultKey, _vaultId!), protectedKey, screenLock);
   }
 
   /// Forgets biometric unlock on this device, locked or not.
   Future<void> disableBiometric() async {
     if (_wrapBio == null) return;
-    await _saveBiometric(null, null);
+    await _saveBiometric(null, null, false);
   }
 
-  Future<void> _saveBiometric(Sealed? wrap, Sealed? protectedKey) async {
-    final wrapBefore = _wrapBio, protectedBefore = _protectedBio;
+  Future<void> _saveBiometric(Sealed? wrap, Sealed? protectedKey, bool screenLock) async {
+    final wrapBefore = _wrapBio, protectedBefore = _protectedBio, screenLockBefore = _bioTakesScreenLock;
     _wrapBio = wrap;
     _protectedBio = protectedKey;
+    _bioTakesScreenLock = screenLock;
     try {
       await _save();
     } catch (_) {
       _wrapBio = wrapBefore;
       _protectedBio = protectedBefore;
+      _bioTakesScreenLock = screenLockBefore;
       rethrow;
     } finally {
       notifyListeners();
@@ -1276,7 +1281,12 @@ class Vault extends ChangeNotifier {
       'cursor': _cursor,
       if (_sealedAccount != null) 'account': _sealedAccount!.toJson(),
       if (_sealedLastAccount != null) 'last_account': _sealedLastAccount!.toJson(),
-      if (_wrapBio != null) 'biometric': {'wrap_bio': _wrapBio!.toJson(), 'protected_key': ?_protectedBio?.toJson()},
+      if (_wrapBio != null)
+        'biometric': {
+          'wrap_bio': _wrapBio!.toJson(),
+          'protected_key': ?_protectedBio?.toJson(),
+          if (_bioTakesScreenLock) 'screen_lock': true,
+        },
       'records': [
         for (final r in {..._records, for (final r in adding) r.id: r}.values) r.toJson(),
       ],

@@ -2181,6 +2181,8 @@
   "syncedToAllDevices": "The same on all your devices.",
   "autoLockLabel": "Lock after inactivity",
   "autoLockHelp": "The vault locks after this long without a key press or a touch. The same on all your devices.",
+  "autoLockHelpComputer": "The vault locks after this long without a key press or a touch. The time is the same on all your devices. \"Never\" applies only to this computer: the vault stays open until you lock it or close Tildeck.",
+  "autoLockNever": "Never",
   "minutesCount": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@minutesCount": {
     "placeholders": {
@@ -2232,12 +2234,18 @@
   "errorTotpRequired": "This account needs a code from the authenticator app as well.",
   "errorInvalidTotp": "That code is not right. Use the current one from the authenticator app.",
   "unlockBiometric": "Unlock with biometrics",
+  "unlockScreenLock": "Unlock with biometrics or screen lock",
+  "unlockScreenLockHelp": "Your fingerprint, your face, or this phone's PIN, pattern, or password opens the vault on this device. Anyone who knows the phone's code can open it. The master password always works too.",
+  "unlockScreenLockEnable": "Turn on unlocking with biometrics or screen lock",
+  "biometricOnlyHint": "This was turned on for biometrics only. Turn it off and on again to use the phone's code too.",
   "unlockWindowsHello": "Unlock with Windows Hello",
   "biometricPromptTitle": "Unlock Tildeck",
   "biometricPromptSubtitle": "Confirm it is you to open the vault.",
   "biometricPromptCancel": "Use the master password",
   "biometricFailed": "Biometric unlock did not work. Use the master password.",
   "biometricInvalidated": "Biometric unlock was turned off because this device's biometrics changed. Turn it on again in Settings.",
+  "screenLockFailed": "Unlocking this way did not work. Use the master password.",
+  "screenLockInvalidated": "This way of unlocking was turned off because the screen lock or the biometrics of this phone changed. Turn it on again in Settings.",
   "biometricSettingHelp": "Your fingerprint or face (on Windows, Windows Hello) opens the vault on this device. The master password always works too.",
   "biometricEnableTitle": "Turn on biometric unlock",
   "biometricEnableBody": "Enter the master password once to turn it on for this device.",
@@ -2866,6 +2874,8 @@
   "keepAliveLabel": "Keep idle connections open",
   "keepAliveHelp": "How often Tildeck sends a small signal to a quiet server, so a firewall does not close the connection.",
   "keepAliveOff": "Off",
+  "postQuantumLabel": "Post-quantum key exchange",
+  "postQuantumHelp": "Protects connections against being recorded now and broken by a future quantum computer, on servers that support it. Turn it off if a server drops the connection. The same on all your devices.",
   "keepAliveSeconds": "{count} seconds",
   "@keepAliveSeconds": {
     "placeholders": {

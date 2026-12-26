@@ -15,10 +15,12 @@ class BiometricUnlock {
   /// Null where the system offers nothing.
   final BiometricPlatform? platform;
 
-  Future<bool> available() async => await platform?.available() ?? false;
+  Future<UnlockSupport> support() async => await platform?.supportForNewKey() ?? UnlockSupport.none;
 
-  /// Whether the unlock screen offers it now.
-  Future<bool> offered() async => vault.biometricEnabled && await available();
+  Future<bool> available() async => await support() != UnlockSupport.none;
+
+  Future<bool> offered() async =>
+      vault.biometricEnabled && (await platform?.canUseKey(screenLock: vault.biometricTakesScreenLock) ?? false);
 
   /// Turns it on: [password] must be the master password. False when it
   /// is not. Throws [BiometricException] when the system refuses.
@@ -33,10 +35,10 @@ class BiometricUnlock {
     if (p.keepsKey) {
       final raw = crypto.newBiometricKey();
       try {
-        final (nonce, ciphertext) = await p.protect(vaultId, raw, text);
+        final (:nonce, :ciphertext, :screenLock) = await p.protect(vaultId, raw, text);
         final bk = crypto.biometricKey(raw);
         try {
-          await vault.enableBiometric(bk, protectedKey: Sealed(nonce, ciphertext));
+          await vault.enableBiometric(bk, protectedKey: Sealed(nonce, ciphertext), screenLock: screenLock);
         } finally {
           bk.dispose();
         }
@@ -68,7 +70,12 @@ class BiometricUnlock {
           await vault.disableBiometric();
           return false;
         }
-        bk = crypto.biometricKey(await p.release(vaultId, protectedKey.nonce, protectedKey.ciphertext, text));
+        final protected = (
+          nonce: protectedKey.nonce,
+          ciphertext: protectedKey.ciphertext,
+          screenLock: vault.biometricTakesScreenLock,
+        );
+        bk = crypto.biometricKey(await p.release(vaultId, protected, text));
       } else {
         bk = crypto.biometricKeyFromSignature(await p.sign(vaultId, VaultCrypto.biometricChallenge(vaultId)));
       }
