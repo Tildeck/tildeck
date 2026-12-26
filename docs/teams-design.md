@@ -10,7 +10,7 @@ Termius Team shares hosts, keys, identities, snippets, and port forwards among t
 - A team has one or more **shared vaults** ("Production", "Customers"). Each holds hosts, groups, identities, SSH keys, snippets and their folders, proxies, port forwarding rules, and trusted host keys. A member sees their personal vault and every shared vault they are given, side by side: the hosts list shows a vault switcher and, in "All vaults", a badge on each host for its vault.
 - **Roles per shared vault:** *reader* (uses entries: connects, runs snippets; cannot see saved passwords or private keys in the editor, though the app uses them to connect, see "What readers can and cannot do"), *editor* (adds and changes entries), *manager* (also adds and removes members of that vault). Team **owners** create shared vaults and manage team membership.
 - **Moving and copying:** an entry can be copied from the personal vault into a shared one (and back, by editors). A host in a shared vault can use an identity from the same vault only, so a shared host never points at someone's personal key, and a personal host cannot use an entry of a shared vault.
-- **Invitations:** an owner or manager invites an existing account by email; the invited member accepts in the app, and the person who invited them then chooses their vaults and roles and adds them. Admins of the server keep doing what they do today; they cannot read team vaults any more than personal ones.
+- **Invitations:** an owner or manager invites an email address, whose owner needs an account on the server to accept; the invited member accepts in the app, and the person who invited them then chooses their vaults and roles and adds them. Admins of the server keep doing what they do today; they cannot read team vaults any more than personal ones.
 
 ## Different from the design approved on 2026-12-17
 
@@ -24,7 +24,8 @@ The security model was written after this design, and changes it in these points
 - An account stops working with a team at once when it leaves or an administrator cuts it off. The vaults get a new key when a manager confirms.
 - An administrator can cut an account off from a team and take that back, but not remove a member, name an owner, or delete a team, not even one with nobody left to manage it.
 - An account's keys for teams can never be replaced. Someone whose keys were taken is removed and joins again with a new account and a new vault.
-- The person who is invited, added, or removed gets an email, when the server can send email.
+- An account that is invited, added, or removed gets an email, when the server can send email. An invited address without an account gets none.
+- When the server shows other keys for a known account, the app stops the team that names them instead of only warning.
 
 **Shared vaults**
 
@@ -32,7 +33,8 @@ The security model was written after this design, and changes it in these points
 - The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
 - Shared vaults are not part of a backup file.
 - When the server shows a team history that does not fit what a device has seen, the team stops on that device. Its entries can still be read, and copied to a new team.
-- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this. The devices used since the backup should sync first, because a team stops for good on a device whose newer changes the server did not get back in time.
+- After a new key, an entry that is missing or older than what a device had stays on that device, and the user sends it again or drops it. Waiting changes of someone who may no longer edit are dropped, and the app says so.
+- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this. The devices used since the backup should sync first, because a team stops for good on a device that knows of changes to members, roles, or vaults which the server did not get back in time.
 
 **What a shared host can use**
 
@@ -40,9 +42,12 @@ The security model was written after this design, and changes it in these points
 - A personal host cannot use an entry of a shared vault, for example a shared jump host.
 - For a shared host without a password or key, each user types a password or chooses a key of their own at every connection. The choice is not saved.
 - A port forwarding rule of a shared vault runs only when a user starts it.
-- Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one.
+- Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one. A host copied out of one comes without its group.
+- When a server's host key changes, a reader cannot accept the new one; an editor replaces it in the shared vault.
+- Agent forwarding on a shared host offers only keys of its vault.
+- The synced log of a shared host stays until the user deletes it, also when the host is deleted.
 
-**Limits:** 100 members and 50 shared vaults in a team, at most 10 existing teams created by one account, and 50 invitations a day for an account.
+**Limits:** 100 members and 50 shared vaults in a team, at most 10 existing teams created by one account, 50 invitations a day for an account, and 200 bytes for a team's name.
 
 ## What readers can and cannot do
 
