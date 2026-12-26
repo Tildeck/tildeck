@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/key_install.dart';
@@ -90,13 +88,6 @@ void main() {
       problem('-----BEGIN DSA PRIVATE KEY-----\nAAAA\n-----END DSA PRIVATE KEY-----'),
       PrivateKeyProblem.unsupported,
     );
-    for (final type in ['sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com']) {
-      final content = base64.encode(utf8.encode('openssh-key-v1\x00 none none $type'));
-      expect(
-        problem('-----BEGIN OPENSSH PRIVATE KEY-----\n$content\n-----END OPENSSH PRIVATE KEY-----'),
-        PrivateKeyProblem.onSecurityKey,
-      );
-    }
   });
 
   test('installing refuses a line that could break out of the quotes', () {

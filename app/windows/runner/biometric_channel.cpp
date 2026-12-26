@@ -3,10 +3,13 @@
 #include <flutter/standard_method_codec.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
+#include <winrt/Windows.Security.Cryptography.Core.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.Streams.h>
 
 #include <windows.h>
+
+#include <tbs.h>
 
 #include <atomic>
 #include <chrono>
@@ -35,11 +38,15 @@ using winrt::Windows::Security::Credentials::KeyCredentialCreationOption;
 using winrt::Windows::Security::Credentials::KeyCredentialManager;
 using winrt::Windows::Security::Credentials::KeyCredentialStatus;
 using winrt::Windows::Security::Cryptography::CryptographicBuffer;
+using winrt::Windows::Security::Cryptography::Core::
+    CryptographicPublicKeyBlobType;
+using winrt::Windows::Storage::Streams::IBuffer;
 
 using Result = flutter::MethodResult<EncodableValue>;
 
 constexpr char kChannelName[] = "tildeck/biometric";
 constexpr char kKeyPrefix[] = "tildeck-";
+constexpr char kDeviceKeyPrefix[] = "key-";
 
 // What a call finished with, built on the worker thread and delivered to
 // Flutter on the platform thread.
@@ -114,6 +121,18 @@ bool IsSupported() {
   return KeyCredentialManager::IsSupportedAsync().get();
 }
 
+bool HasTpm2() {
+  TPM_DEVICE_INFO info{};
+  return Tbsi_GetDeviceInfo(sizeof(info), &info) == TBS_SUCCESS &&
+         info.tpmVersion == TPM_VERSION_20;
+}
+
+EncodableValue Bytes(const IBuffer& buffer) {
+  winrt::com_array<uint8_t> bytes;
+  CryptographicBuffer::CopyToByteArray(buffer, bytes);
+  return EncodableValue(std::vector<uint8_t>(bytes.begin(), bytes.end()));
+}
+
 Outcome Unsupported() {
   return Error("unavailable", "Windows Hello is not set up on this device.");
 }
@@ -128,9 +147,7 @@ Outcome Sign(const KeyCredential& credential,
   if (signed_result.Status() != KeyCredentialStatus::Success) {
     return FromStatus(signed_result.Status(), missing_code);
   }
-  winrt::com_array<uint8_t> bytes;
-  CryptographicBuffer::CopyToByteArray(signed_result.Result(), bytes);
-  return Success(EncodableValue(std::vector<uint8_t>(bytes.begin(), bytes.end())));
+  return Success(Bytes(signed_result.Result()));
 }
 
 Outcome Enroll(const std::string& vault_id,
@@ -178,6 +195,36 @@ Outcome Remove(const std::string& vault_id) {
       return Success(EncodableValue());
     }
     return Error("failed", winrt::to_string(error.message()));
+  }
+}
+
+Outcome CreateDeviceKey(const std::string& name) {
+  if (!IsSupported() || !HasTpm2()) {
+    return Unsupported();
+  }
+  HelloToFront to_front;
+  auto created = KeyCredentialManager::RequestCreateAsync(
+                     KeyName(name), KeyCredentialCreationOption::FailIfExists)
+                     .get();
+  if (created.Status() != KeyCredentialStatus::Success) {
+    return FromStatus(created.Status(), "unavailable");
+  }
+  return Success(Bytes(created.Credential().RetrievePublicKey(
+      CryptographicPublicKeyBlobType::X509SubjectPublicKeyInfo)));
+}
+
+Outcome DeviceKeyState(const std::string& name) {
+  if (!IsSupported()) {
+    return Success(EncodableValue("missing"));
+  }
+  auto opened = KeyCredentialManager::OpenAsync(KeyName(name)).get();
+  switch (opened.Status()) {
+    case KeyCredentialStatus::Success:
+      return Success(EncodableValue("here"));
+    case KeyCredentialStatus::NotFound:
+      return Success(EncodableValue("missing"));
+    default:
+      return FromStatus(opened.Status(), "not_found");
   }
 }
 
@@ -271,6 +318,20 @@ void BiometricChannel::HandleMethodCall(
     return;
   }
 
+  if (method == "keySupport") {
+    RunOffPlatformThread(window_, shared, []() {
+      return Success(
+          EncodableValue(IsSupported() && HasTpm2() ? "available" : "none"));
+    });
+    return;
+  }
+
+  if (method == "createKey" || method == "keyState" ||
+      method == "signWithKey" || method == "removeKey") {
+    HandleDeviceKeyCall(call, std::move(shared));
+    return;
+  }
+
   if (method != "enroll" && method != "obtain" && method != "remove") {
     shared->NotImplemented();
     return;
@@ -302,5 +363,38 @@ void BiometricChannel::HandleMethodCall(
     RunOffPlatformThread(
         window_, shared,
         [id = *vault_id, data = *challenge]() { return Obtain(id, data); });
+  }
+}
+
+void BiometricChannel::HandleDeviceKeyCall(
+    const flutter::MethodCall<EncodableValue>& call,
+    std::shared_ptr<Result> result) {
+  const std::string& method = call.method_name();
+  const auto* args = std::get_if<EncodableMap>(call.arguments());
+  const std::string* id = args ? GetString(*args, "id") : nullptr;
+  if (!id || id->empty()) {
+    result->Error("failed", "Missing id.");
+    return;
+  }
+  const std::string name = kDeviceKeyPrefix + *id;
+
+  if (method == "createKey") {
+    RunOffPlatformThread(window_, std::move(result),
+                         [name]() { return CreateDeviceKey(name); });
+  } else if (method == "keyState") {
+    RunOffPlatformThread(window_, std::move(result),
+                         [name]() { return DeviceKeyState(name); });
+  } else if (method == "removeKey") {
+    RunOffPlatformThread(window_, std::move(result),
+                         [name]() { return Remove(name); });
+  } else {
+    const std::vector<uint8_t>* data = GetBytes(*args, "data");
+    if (!data || data->empty()) {
+      result->Error("failed", "Missing data.");
+      return;
+    }
+    RunOffPlatformThread(
+        window_, std::move(result),
+        [name, data = *data]() { return Obtain(name, data); });
   }
 }

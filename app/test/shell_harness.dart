@@ -7,10 +7,13 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/app.dart';
+import 'package:tildeck/platform/device_key_chips.dart';
+import 'package:tildeck/platform/security_keys.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
+import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/terminal/session_logs.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
@@ -72,6 +75,7 @@ class FakeConnector extends SshConnector {
     ConnectionTarget target, {
     required HostKeyPrompt promptHostKey,
     LoginPrompt? askLogin,
+    SignPrompt? askToSign = signWithoutAsking,
     void Function(SSHClient client)? onClient,
     void Function(String banner)? onBanner,
     ConnectionLog? log,
@@ -100,6 +104,7 @@ class Shell {
     Size size = const Size(1280, 800),
     List<HostEntry>? hosts,
     List<PortForwardEntry> rules = const [],
+    List<VaultEntry> entries = const [],
     String locale = 'en',
     ThemeMode mode = ThemeMode.light,
     SshConnector? connector,
@@ -107,6 +112,8 @@ class Shell {
     UpdateChecker? updates,
     SessionLogs logs = const SessionLogs(),
     DeviceSettings device = const DeviceSettings(),
+    DeviceKeyChips? deviceKeyChips,
+    SecurityKeys? securityKeys,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -121,8 +128,8 @@ class Shell {
       for (final host in hosts ?? [telnetHost('alpha'), telnetHost('beta'), telnetHost('gamma')]) {
         await v.put(host);
       }
-      for (final rule in rules) {
-        await v.put(rule);
+      for (final entry in [...rules, ...entries]) {
+        await v.put(entry);
       }
       return v;
     }))!;
@@ -140,6 +147,8 @@ class Shell {
         settings: settings,
         updates: updates,
         logs: logs,
+        deviceKeyChips: deviceKeyChips,
+        securityKeys: securityKeys,
       ),
     );
     final shell = Shell(tester, vault, secret, fake, settings);

@@ -116,6 +116,7 @@
   "logTryPassword": "Signing in with the password",
   "logTryKey": "Signing in with a key",
   "logTryQuestions": "Answering the server's questions",
+  "logConfirmKey": "Waiting for you to confirm the key",
   "logRefused": "The server refused",
   "logPartlyAccepted": "Accepted, and the server asks for one more step",
   "logSignedIn": "Signed in",
@@ -160,6 +161,9 @@
   "errConnKeyInvalid": "The private key could not be read. Paste the whole key, including the BEGIN and END lines.",
   "errConnKeyPassphraseRequired": "This key is protected by a passphrase. Enter it and connect again.",
   "errConnKeyPassphraseWrong": "The key passphrase is wrong.",
+  "errConnKeyNotConfirmed": "The key was not used. This sign-in needs your confirmation: connect again and confirm it.",
+  "errConnKeyUnavailable": "This device cannot confirm it is you right now. Lock and unlock it, then connect again.",
+  "errConnKeyGone": "The key no longer exists on this device. Create a new key and add it to the server.",
   "errConnDisconnected": "The connection closed unexpectedly.",
   "errMoshIndirect": "Mosh needs a direct connection, and this server is reached through a jump host or a proxy. Connect with SSH instead.",
   "errMoshMissing": "mosh-server was not found on the server. Install the mosh package there (sudo apt install mosh on Debian and Ubuntu), or put its full path in the host's Mosh command. Until then, connect with SSH.",
@@ -534,7 +538,6 @@
   "keyNotAKey": "This is not a private key. Paste the whole key, with its BEGIN and END lines.",
   "keyIsPublic": "This is the public half of a key. Import the private key, the file without .pub.",
   "keyUnsupported": "Tildeck cannot use this kind of key. Use Ed25519, ECDSA or RSA.",
-  "keyOnSecurityKey": "This key works only with a hardware security key, such as a YubiKey, which Tildeck does not support yet. Import another key.",
   "keyFileUnreadable": "{name} could not be read as a key: it is not a text file.",
   "@keyFileUnreadable": {
     "placeholders": {
@@ -901,6 +904,14 @@
   "eraseVaultHelp": "Delete everything saved in it here, and start over.",
   "eraseLocalBody": "Every host, password, key, snippet, and setting in this vault is deleted from this device for good. The only way to get them back is a backup file you saved.",
   "eraseSyncedBody": "The vault is deleted from this device. Your account's copy stays on the server, and signing in again with the master password or the recovery key brings it back.",
+  "eraseDeviceKeys": "{count, plural, =1{1 key exists only on this device. It is destroyed for good, and nothing brings it back.} other{{count} keys exist only on this device. They are destroyed for good, and nothing brings them back.}}",
+  "@eraseDeviceKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "eraseUnsynced": "{count, plural, =1{1 change made here has not reached the server and will be lost.} other{{count} changes made here have not reached the server and will be lost.}}",
   "@eraseUnsynced": {
     "placeholders": {
@@ -1722,6 +1733,110 @@
   "errLocalShell": "The shell could not start on this computer.",
   "generateKey": "Generate a key",
   "importKey": "Import a key",
+  "deviceKeyCreate": "Create a key that stays on this device",
+  "deviceKeyHelpAndroid": "The key is created in this device's secure hardware and cannot be copied, synced, or backed up. Every connection asks for your fingerprint or face. Adding a fingerprint or face, or removing the screen lock, destroys it. Keep another way into your servers.",
+  "deviceKeyHelpWindows": "The key is created in this computer's security chip and cannot be copied, synced, or backed up. Every connection asks for Windows Hello: face, fingerprint, or PIN. Resetting a forgotten PIN destroys it. Keep another way into your servers.",
+  "deviceKeyCreateFailed": "The key was not created. Try again.",
+  "deviceKeyNoHardware": "This device has no secure hardware for keys, so the key was not created.",
+  "deviceKeyHere": "Stays on this device",
+  "deviceKeyElsewhere": "Not on this device. Created on {device}.",
+  "@deviceKeyElsewhere": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceKeyLostAndroid": "This key no longer works. A change to the fingerprints, faces, or screen lock of this device destroys it, and so does erasing the vault. Create a new key and add it to your servers.",
+  "deviceKeyLostWindows": "This key no longer works. Resetting the Windows Hello PIN of this computer destroys it, and so does erasing the vault. Create a new key and add it to your servers.",
+  "deviceKeyUnavailable": "This device cannot check the key right now. Try again in a moment.",
+  "deviceKeyNotHere": "The key {key} was created on {device} and cannot be used here. Sign in another way.",
+  "@deviceKeyNotHere": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "keyWithDevice": "{key} ({device})",
+  "@keyWithDevice": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceKeyPromptTitle": "Confirm the connection",
+  "deviceKeyPromptSubtitle": "Use {key} for {address}",
+  "@deviceKeyPromptSubtitle": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "createOnSecurityKey": "Create on a security key",
+  "createOnSecurityKeyHelp": "The private part stays inside the physical key, and every sign-in needs a touch. The server needs OpenSSH 8.2 or newer.",
+  "securityKeyEcdsaHelp": "ECDSA: for older security keys that cannot make Ed25519 keys.",
+  "securityKeyPinSwitch": "Ask for the security key's PIN at every sign-in",
+  "securityKeyTitle": "Use your security key",
+  "securityKeyToSignIn": "To sign in to {server}",
+  "@securityKeyToSignIn": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "securityKeyToCreate": "To create the key",
+  "securityKeyForwarded": "{server} asks to sign with a key on your security key. Continue only if you started that.",
+  "@securityKeyForwarded": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "securityKeyWaitUsbNfc": "Plug the security key in, or hold it to the back of the phone. If it blinks, touch it.",
+  "securityKeyWaitUsb": "Plug the security key in. When it blinks, touch it.",
+  "securityKeyNfcOff": "NFC is off. Turn it on in the phone's settings to use the security key without a cable.",
+  "securityKeyWaitWindows": "Follow the Windows prompt.",
+  "securityKeyPin": "Security key PIN",
+  "securityKeyPinWrong": "Wrong PIN. {count, plural, =1{1 try left.} other{{count} tries left.}}",
+  "@securityKeyPinWrong": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "securityKeyPinWrongOnly": "Wrong PIN. Try again.",
+  "securityKeyPinLocked": "Too many wrong PINs. Take the security key away, connect it again, and try once more.",
+  "securityKeyPinBlocked": "The PIN of this security key is blocked. Only a reset opens it, and a reset erases every key on it.",
+  "securityKeyNoPin": "This security key has no PIN. Set one on a computer, then try again.",
+  "securityKeyOther": "This is not the security key that holds this SSH key. Connect the right one and try again.",
+  "securityKeyAlgorithm": "This security key cannot make this kind of key. Choose ECDSA, or turn the PIN off.",
+  "securityKeyTooOld": "This security key does not support FIDO2. Use another one.",
+  "securityKeyNotTouched": "The security key was not touched in time. Try again.",
+  "securityKeyLost": "The connection to the security key was lost. Keep it in place until this window closes.",
+  "securityKeyUnavailable": "This version of Windows cannot use security keys. Sign in another way.",
+  "securityKeyFailed": "The security key did not work. Take it away, connect it again, and try once more. {detail}",
+  "@securityKeyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "generateButton": "Generate",
   "keyEd25519Help": "Ed25519: short, fast, and accepted by every current server. The usual choice.",
   "keyRsaHelp": "RSA: for old servers that do not accept Ed25519. A long key takes a few seconds to make.",
@@ -2840,6 +2955,7 @@
     }
   },
   "backupIntro": "An encrypted copy of the vault in one file, for keeping or moving without a sync server. It opens only with the master password it was saved under. It holds hosts, keys, identities, snippets, and settings, not this device's sign-in.",
+  "backupDeviceKeys": "A key that stays on one device cannot be backed up. The file holds only its public half.",
   "backupExport": "Save an encrypted backup",
   "backupExportHelp": "Saved to Downloads on the desktop, and where you choose on a phone.",
   "backupImport": "Restore from a backup",

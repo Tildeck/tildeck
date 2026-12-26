@@ -62,4 +62,9 @@ dependencies {
     // BiometricPrompt with a Keystore CryptoObject: biometric unlock.
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.core:core-ktx:1.17.0")
+    // FIDO2 security keys over USB and NFC. Newer versions need compileSdk 37.
+    implementation("com.yubico.yubikit:android:3.1.0")
+    implementation("com.yubico.yubikit:fido:3.1.0") {
+        exclude(group = "com.squareup.moshi", module = "moshi")
+    }
 }

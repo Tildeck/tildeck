@@ -127,13 +127,22 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets('every bundled font is on the licences page', (tester) async {
+  testWidgets('every bundled font and Android library is on the licences page', (tester) async {
     registerBundledLicences();
     final entries = (await tester.runAsync(() => LicenseRegistry.licenses.toList()))!;
     for (final font in bundledFonts) {
       final licence = entries.where((entry) => entry.packages.contains(font.label));
       expect(licence, hasLength(1), reason: font.label);
       expect(licence.single.paragraphs.length, greaterThan(5), reason: font.label);
+    }
+    for (final (library, words) in [
+      ('YubiKit', 'Apache License'),
+      ('JSpecify', 'Apache License'),
+      ('SLF4J', 'QOS.ch'),
+    ]) {
+      final licence = entries.where((entry) => entry.packages.contains(library));
+      expect(licence, hasLength(1), reason: library);
+      expect(licence.single.paragraphs.map((paragraph) => paragraph.text).join(' '), contains(words), reason: library);
     }
   });
 

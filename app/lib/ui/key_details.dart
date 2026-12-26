@@ -9,6 +9,7 @@ import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
+import 'device_key.dart';
 import 'entry_users.dart';
 import 'form_section.dart';
 import 'key_editor.dart' show busyLabel;
@@ -57,7 +58,7 @@ class _KeyDetailsState extends State<_KeyDetails> {
         await changeUnlessReplaced(widget.vault, key, {'passphrase': typed});
       }
     } else {
-      KeyPassphrases.of(widget.vault).remember(key.privateKey, key.passphrase!);
+      KeyPassphrases.of(widget.vault).remember(key.privateKey!, key.passphrase!);
       await changeUnlessReplaced(widget.vault, key, {'passphrase': null});
     }
   }
@@ -80,9 +81,12 @@ class _KeyDetailsState extends State<_KeyDetails> {
       builder: (context, _) {
         final key = _key;
         if (key == null) return const SizedBox.shrink();
-        final info = KeyInfo.ofPublicKey(key.publicKey ?? '') ?? readKey(key.privateKey, passphrase: key.passphrase);
+        final privateKey = key.privateKey;
+        final info =
+            KeyInfo.ofPublicKey(key.publicKey ?? '') ??
+            (privateKey == null ? null : readKey(privateKey, passphrase: key.passphrase));
         final users = EntryUsers.of(widget.vault, {key.id});
-        final protected = privateKeyIsProtected(key.privateKey);
+        final protected = privateKey != null && privateKeyIsProtected(privateKey);
         return AlertDialog(
           title: Text(t.keyDetailsTitle),
           content: SizedBox(
@@ -107,30 +111,38 @@ class _KeyDetailsState extends State<_KeyDetails> {
                     _Detail(t.publicKeyLabel, info.publicKey, copied: t.publicKeyCopied, lines: 2),
                   ] else
                     Text(t.keyUnreadable, style: TextStyle(color: c.danger)),
-                  FormSectionTitle(t.keyPassphraseLabel),
-                  if (protected)
-                    SwitchListTile(
-                      key: const ValueKey('passphraseSaved'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(t.savePassphrase),
-                      subtitle: Text(
-                        key.passphrase == null ? t.passphraseAsked : t.passphraseSaved,
-                        style: TextStyle(color: c.muted, fontSize: 12.5),
-                      ),
-                      value: key.passphrase != null,
-                      onChanged: (v) => _setSaved(key, v),
+                  if (key.deviceKey case final deviceKey?)
+                    DeviceKeyStateBuilder(
+                      vault: widget.vault,
+                      keyEntry: key,
+                      builder: (_, state) => DeviceKeyPlace(device: deviceKey, state: state),
                     )
-                  else
-                    Text(t.keyWithoutPassphrase, style: TextStyle(color: c.muted, height: 1.4)),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      key: const ValueKey('changePassphrase'),
-                      icon: const Icon(Icons.password_rounded),
-                      label: Text(protected ? t.changeKeyPassphrase : t.setKeyPassphrase),
-                      onPressed: () => _change(key),
+                  else ...[
+                    FormSectionTitle(t.keyPassphraseLabel),
+                    if (protected)
+                      SwitchListTile(
+                        key: const ValueKey('passphraseSaved'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(t.savePassphrase),
+                        subtitle: Text(
+                          key.passphrase == null ? t.passphraseAsked : t.passphraseSaved,
+                          style: TextStyle(color: c.muted, fontSize: 12.5),
+                        ),
+                        value: key.passphrase != null,
+                        onChanged: (v) => _setSaved(key, v),
+                      )
+                    else
+                      Text(t.keyWithoutPassphrase, style: TextStyle(color: c.muted, height: 1.4)),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const ValueKey('changePassphrase'),
+                        icon: const Icon(Icons.password_rounded),
+                        label: Text(protected ? t.changeKeyPassphrase : t.setKeyPassphrase),
+                        onPressed: () => _change(key),
+                      ),
                     ),
-                  ),
+                  ],
                   FormSectionTitle(t.usedByTitle),
                   if (users.isEmpty)
                     Text(t.usedByNothing, style: TextStyle(color: c.muted))
@@ -237,8 +249,9 @@ class _ChangePassphraseState extends State<_ChangePassphrase> {
     final replaced = AppLocalizations.of(context).keyReplaced(key.name);
     final messenger = ScaffoldMessenger.of(context);
     final typed = KeyPassphrases.of(widget.vault);
-    final pem = (await exportKey(key.privateKey, passphrase: widget.current, newPassphrase: next)).trim();
-    final saved = key.passphrase != null || !privateKeyIsProtected(key.privateKey);
+    final privateKey = key.privateKey!;
+    final pem = (await exportKey(privateKey, passphrase: widget.current, newPassphrase: next)).trim();
+    final saved = key.passphrase != null || !privateKeyIsProtected(privateKey);
     if (!saved && next.isNotEmpty) typed.remember(pem, next);
     final changed = await changeUnlessReplaced(widget.vault, key, {
       'private_key': pem,

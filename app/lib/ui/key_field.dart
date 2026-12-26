@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../vault/device_keys.dart';
 import '../vault/vault.dart';
 import 'choice_field.dart';
+import 'device_key.dart';
 import 'key_editor.dart';
+import 'security_key_creator.dart';
+import 'security_key_dialog.dart';
 
 class KeyField extends StatelessWidget {
   const KeyField({
@@ -28,6 +32,7 @@ class KeyField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
+    final securityKeys = SecurityKeysScope.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -36,7 +41,7 @@ class KeyField extends StatelessWidget {
             fieldKey: fieldKey,
             label: t.keyLabel,
             value: value,
-            options: {for (final k in vault.keys) k.id: k.name},
+            options: {for (final k in vault.keys) k.id: keyLabel(t, k)},
             emptyLabel: emptyLabel,
             inherited: inherited,
             onChanged: onChanged,
@@ -64,6 +69,18 @@ class KeyField extends StatelessWidget {
                 value: () => showKeyEditor(context, vault),
                 child: Text(t.importKey),
               ),
+              if (DeviceKeys.of(vault).supported)
+                PopupMenuItem(
+                  key: ValueKey('${owner}DeviceKey'),
+                  value: () => showDeviceKeyCreator(context, vault),
+                  child: Text(t.deviceKeyCreate),
+                ),
+              if (securityKeys != null)
+                PopupMenuItem(
+                  key: ValueKey('${owner}SecurityKey'),
+                  value: () => showSecurityKeyCreator(context, vault, securityKeys),
+                  child: Text(t.createOnSecurityKey),
+                ),
             ],
           ),
         ),

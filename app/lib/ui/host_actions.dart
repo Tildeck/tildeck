@@ -10,6 +10,7 @@ import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
+import 'device_key.dart' show keyLabel;
 import 'entry_users.dart';
 import 'file_texts.dart';
 import 'group_dialogs.dart';
@@ -303,7 +304,7 @@ class _SignInChooser extends StatelessWidget {
                     ListTile(
                       key: ValueKey('signInWith-${key.id}'),
                       leading: const Icon(Icons.key_rounded),
-                      title: Text(key.name),
+                      title: Text(keyLabel(t, key)),
                       subtitle: key.keyType == null ? null : Text(key.keyType!),
                       onTap: () => Navigator.pop(context, key),
                     ),

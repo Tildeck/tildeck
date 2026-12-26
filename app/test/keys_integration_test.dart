@@ -105,12 +105,20 @@ void main() {
       final other = readKey(await generateKey(KeyKind.ed25519, crypto.sodium, 'other'))!;
       final admin = await connect(pass: password);
       addTearDown(admin.close);
-      addTearDown(() => run(admin, "sed -i '/lines\$/d' ~/.ssh/authorized_keys; rm -rf ~/keys-dir"));
+      addTearDown(() => run(admin, 'rm -rf ~/keys-home ~/keys-dir'));
 
-      await run(admin, "mkdir -p ~/.ssh; printf '# ${info.publicKey}' >> ~/.ssh/authorized_keys; chmod 777 ~/.ssh");
-      expect(await installKey(admin, info.publicKey), KeyInstallResult.added, reason: 'a comment is not the key');
-      expect(await run(admin, 'tail -n 1 ~/.ssh/authorized_keys'), info.publicKey);
-      expect(await run(admin, 'stat -c %a ~/.ssh ~/.ssh/authorized_keys'), '700\n600');
+      await run(
+        admin,
+        "mkdir -p ~/keys-home/.ssh && cd ~/keys-home/.ssh && printf '# ${info.publicKey}' > authorized_keys && chmod 777 .",
+      );
+      final script = base64.encode(utf8.encode(posixScript(info.publicKey)));
+      expect(
+        await run(admin, 'echo $script | base64 -d | HOME=~/keys-home sh -s'),
+        'tildeck-key-added',
+        reason: 'a comment is not the key',
+      );
+      expect(await run(admin, 'tail -n 1 ~/keys-home/.ssh/authorized_keys'), info.publicKey);
+      expect(await run(admin, 'stat -c %a ~/keys-home/.ssh ~/keys-home/.ssh/authorized_keys'), '700\n600');
 
       expect(await installKey(admin, info.publicKey, path: "~/keys-dir/it's mine"), KeyInstallResult.added);
       expect(await installKey(admin, other.publicKey, path: "~/keys-dir/it's mine"), KeyInstallResult.added);

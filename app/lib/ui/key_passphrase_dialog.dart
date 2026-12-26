@@ -14,16 +14,19 @@ Future<String?> keyPassphraseFor(BuildContext context, Vault vault, KeyEntry key
 }
 
 String? knownKeyPassphrase(Vault vault, KeyEntry key) =>
-    KeyPassphrases.of(vault)[key] ?? (privateKeyIsProtected(key.privateKey) ? null : '');
+    KeyPassphrases.of(vault)[key] ?? (_isProtected(key.privateKey) ? null : '');
+
+bool _isProtected(String? privateKey) => privateKey != null && privateKeyIsProtected(privateKey);
 
 Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key, {bool save = false}) async {
   final passphrases = KeyPassphrases.of(vault);
-  final typed = await askPassphraseOf(context, name: key.name, privateKey: key.privateKey, alwaysSaves: save);
+  final privateKey = key.privateKey!;
+  final typed = await askPassphraseOf(context, name: key.name, privateKey: privateKey, alwaysSaves: save);
   if (typed == null) return null;
   if (typed.save) {
     await changeUnlessReplaced(vault, key, {'passphrase': typed.passphrase});
   } else {
-    passphrases.remember(key.privateKey, typed.passphrase);
+    passphrases.remember(privateKey, typed.passphrase);
   }
   return typed.passphrase;
 }

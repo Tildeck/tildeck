@@ -148,6 +148,10 @@ class _BackupPanelState extends State<BackupPanel> {
       children: [
         if (!widget.saveOnly) ...[
           Text(t.backupIntro, style: TextStyle(color: c.muted, height: 1.5)),
+          if (widget.vault.keys.any((key) => key.deviceKey != null)) ...[
+            const SizedBox(height: 10),
+            Text(t.backupDeviceKeys, style: TextStyle(color: c.muted, height: 1.5)),
+          ],
           const SizedBox(height: 22),
         ],
         section(const ValueKey('backupExport'), Icons.save_alt_rounded, t.backupExport, t.backupExportHelp, _export),

@@ -91,6 +91,9 @@ flutter:
     - assets/fonts/meslo-lg-s/LICENSE.txt
     - assets/fonts/cascadia-code/OFL.txt
     - assets/fonts/nerd-symbols/LICENSE.txt
+    # The libraries behind security keys on Android (android/app/build.gradle.kts).
+    - assets/licences/apache-2.0.txt
+    - assets/licences/slf4j.txt
     # This build's version (lib/updates.dart).
     - pubspec.yaml
   fonts:

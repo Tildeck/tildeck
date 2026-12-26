@@ -28,9 +28,11 @@ import '../ssh/history_recorder.dart';
 import '../ssh/known_hosts.dart';
 import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
+import '../ssh/security_key_pair.dart';
 import '../ssh/serial.dart' show serialSupported;
 import '../ssh/shared_connection.dart';
 import '../ssh/shell_quote.dart' show goToFolder;
+import '../ssh/signer.dart' show SignRequest, SignerException, signWithoutAsking;
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../terminal/pane_tree.dart';
@@ -75,6 +77,7 @@ import 'paste_dialog.dart';
 import 'port_forwards_page.dart';
 import 'quick_connect.dart';
 import 'save_after_connecting.dart';
+import 'security_key_dialog.dart';
 import 'server_picker.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
@@ -226,6 +229,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _background.listen(onDisconnectAll: _disconnectAll, onOpen: _openFromNotification);
     widget.connector
       ..askLogin = _askLogin
+      ..useSecurityKey = _useSecurityKey
       ..keepAlive = _keepAlive
       ..postQuantum = () => _prefs.postQuantum ?? true;
     _readVault();
@@ -975,13 +979,30 @@ class _SessionsPageState extends State<SessionsPage> {
       ? showLoginPromptDialog(context, target: target, name: name, instruction: instruction, prompts: prompts)
       : null;
 
+  Future<Uint8List> _useSecurityKey(SecurityKeyPair key, SignRequest request) =>
+      widget.vault.whileUnlocked(until: request.closed, (span) async {
+        final keys = mounted ? SecurityKeysScope.of(context) : null;
+        final answer = await _questions.run(
+          () async => keys?.prompts.run(
+            () async =>
+                span.isOver || !mounted ? null : askSecurityKeyToSign(context, keys, key, request, during: span),
+          ),
+        );
+        if (answer == null || span.isOver) throw const SignerException(ConnectProblem.keyNotConfirmed);
+        return key.signature(authenticatorData: answer.authenticatorData, signature: answer.signature);
+      });
+
   void _keepKnowing(ConnectionTarget target) {
     final addresses = '${target.addresses}';
     _connectedAddresses.add(addresses);
     widget.connector.knownHosts.hold(addresses, target.addresses);
   }
 
-  Future<SSHClient> _connect(ConnectionTarget target, {void Function(SSHClient client)? onClient}) {
+  Future<SSHClient> _connect(
+    ConnectionTarget target, {
+    void Function(SSHClient client)? onClient,
+    bool attended = true,
+  }) {
     _keepKnowing(target);
     SSHClient? latest;
     Future<T> question<T>(T declined, Future<T> Function() ask, {Future<void> Function(T answer)? whenAnswered}) =>
@@ -1015,6 +1036,7 @@ class _SessionsPageState extends State<SessionsPage> {
             ),
       askLogin: ({required target, required name, required instruction, required prompts}) =>
           question(null, () => _askLogin(target: target, name: name, instruction: instruction, prompts: prompts)),
+      askToSign: attended ? signWithoutAsking : null,
     );
   }
 
@@ -1026,12 +1048,12 @@ class _SessionsPageState extends State<SessionsPage> {
 
   KnownHosts get _known => widget.connector.knownHosts;
 
-  RuleConnect _connectRule(BuildContext context, HostEntry host) {
+  RuleConnect _connectRule(BuildContext context, HostEntry host, {bool startsItself = false}) {
     ConnectionTarget? target;
     return ({required attended}) async {
       final signIn = target ??= await _targetOfRule(host);
       if (signIn == null) throw const ForwardCancelled();
-      if (attended) return _connect(signIn);
+      if (attended) return _connect(signIn, attended: !(startsItself && signIn.usesSecurityKey));
       _keepKnowing(signIn);
       return widget.connector.connect(
         signIn,
@@ -1074,7 +1096,7 @@ class _SessionsPageState extends State<SessionsPage> {
     await _forwards.startAll([
       for (final rule in rules)
         if (widget.vault.entry<HostEntry>(rule.hostId) case final host? when host.isSsh)
-          (rule, _connectRule(context, host)),
+          (rule, _connectRule(context, host, startsItself: true)),
     ], keepTrying: true);
   }
 
@@ -1328,7 +1350,7 @@ class _SessionsPageState extends State<SessionsPage> {
       lastTried = target;
       refusal = null;
       try {
-        final client = await _connect(target, onClient: opening);
+        final client = await _connect(target, onClient: opening, attended: attended);
         opened = target;
         return client;
       } on ConnectException catch (e) {

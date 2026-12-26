@@ -4,9 +4,11 @@ import '../l10n/app_localizations.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
+import '../vault/device_keys.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'device_key.dart';
 import 'key_passphrase_dialog.dart';
 import 'save_after_connecting.dart';
 import 'terminal_panel.dart' show connectProblemText;
@@ -27,10 +29,17 @@ const signInProblems = {
   ConnectProblem.keyInvalid,
   ConnectProblem.keyPassphraseRequired,
   ConnectProblem.keyPassphraseWrong,
+  ConnectProblem.keyGone,
 };
 
 bool canSignInAgain(TerminalSession session) =>
     session.isSsh && signInProblems.contains(session.problem) && session.target.hop(session.problemVia) != null;
+
+bool canSignInAnotherWay(TerminalSession session) =>
+    canSignInAgain(session) ||
+    session.isSsh &&
+        session.problem == ConnectProblem.keyNotConfirmed &&
+        session.target.hop(session.problemVia) != null;
 
 Future<ConnectionTarget?> signInAgain(
   BuildContext context,
@@ -76,12 +85,13 @@ class _SignInFormState extends State<_SignInForm> {
   late final _username = TextEditingController(text: widget.target.username);
   final _password = TextEditingController();
   late final _asksUsername = !widget.sameUser && (widget.refused != null || widget.target.username.isEmpty);
-  late final _asksHow = widget.refused != null || (widget.target.password == null && widget.target.privateKey == null);
+  late final _asksHow = widget.refused != null || (widget.target.password == null && !widget.target.usesKey);
   var _how = _How.password;
   late String? _keyId = _keys.firstOrNull?.id;
   late String? _identityId = _identities.firstOrNull?.id;
   var _save = false;
   String? _usernameError;
+  String? _keyError;
 
   IdentityEntry? get _identity =>
       _how == _How.identity ? _identities.where((identity) => identity.id == _identityId).firstOrNull : null;
@@ -129,6 +139,12 @@ class _SignInFormState extends State<_SignInForm> {
     };
     final passphrase = key == null ? null : await keyPassphraseFor(context, _vault, key);
     if (!mounted || key != null && passphrase == null) return;
+    if (key?.deviceKey != null) {
+      final state = await DeviceKeys.of(_vault).stateOf(key!);
+      if (!mounted) return;
+      final problem = deviceKeyProblemText(AppLocalizations.of(context), key, state);
+      if (problem != null) return setState(() => _keyError = problem);
+    }
     _sign(username, key: key, identity: identity, passphrase: passphrase);
   }
 
@@ -152,6 +168,7 @@ class _SignInFormState extends State<_SignInForm> {
                 privateKey: key?.privateKey,
                 passphrase: passphrase,
                 certificate: key?.certificate,
+                signers: [if (key?.deviceKey != null) deviceKeySigner(AppLocalizations.of(context), _vault, key!)],
                 onSignedIn: saveOnce,
               )
             : LoginDetails(
@@ -160,6 +177,7 @@ class _SignInFormState extends State<_SignInForm> {
                 privateKey: target.privateKey,
                 passphrase: target.passphrase,
                 certificate: target.certificate,
+                signers: target.signers,
                 onSignedIn: saveOnce,
               ),
         key: key,
@@ -202,7 +220,10 @@ class _SignInFormState extends State<_SignInForm> {
                     if (_identities.isNotEmpty) ButtonSegment(value: _How.identity, label: Text(t.identityLabel)),
                   ],
                   selected: {_how},
-                  onSelectionChanged: (s) => setState(() => _how = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _how = s.first;
+                    _keyError = null;
+                  }),
                 ),
               ],
               if (_asksUsername && _how != _How.identity) ...[
@@ -225,9 +246,23 @@ class _SignInFormState extends State<_SignInForm> {
                   key: const ValueKey('signInKey'),
                   initialValue: _keyId,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: t.keyLabel, contentPadding: context.shape.choicePadding),
-                  items: [for (final k in _keys) DropdownMenuItem(value: k.id, child: Text(k.name))],
-                  onChanged: (v) => setState(() => _keyId = v),
+                  decoration: InputDecoration(
+                    labelText: t.keyLabel,
+                    errorText: _keyError,
+                    errorMaxLines: 6,
+                    contentPadding: context.shape.choicePadding,
+                  ),
+                  items: [
+                    for (final k in _keys)
+                      DropdownMenuItem(
+                        value: k.id,
+                        child: Text(keyLabel(t, k), overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _keyId = v;
+                    _keyError = null;
+                  }),
                 ),
               ],
               if (_how == _How.identity) ...[
@@ -236,7 +271,12 @@ class _SignInFormState extends State<_SignInForm> {
                   key: const ValueKey('signInIdentity'),
                   initialValue: _identityId,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: t.identityLabel, contentPadding: context.shape.choicePadding),
+                  decoration: InputDecoration(
+                    labelText: t.identityLabel,
+                    errorText: _keyError,
+                    errorMaxLines: 6,
+                    contentPadding: context.shape.choicePadding,
+                  ),
                   items: [
                     for (final i in _identities)
                       DropdownMenuItem(
@@ -244,7 +284,10 @@ class _SignInFormState extends State<_SignInForm> {
                         child: Text('${i.name} (${i.username})', overflow: TextOverflow.ellipsis),
                       ),
                   ],
-                  onChanged: (v) => setState(() => _identityId = v),
+                  onChanged: (v) => setState(() {
+                    _identityId = v;
+                    _keyError = null;
+                  }),
                 ),
               ],
               if (_asksPassword) ...[

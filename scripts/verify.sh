@@ -13,7 +13,7 @@
 #             supported version and the one in the Compose files
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
-#   app       Dart format, flutter analyze, tests with golden images, debug APK
+#   app       Dart format, flutter analyze, tests with golden images, release APK
 #   contract  server/openapi.json and app/packages/tildeck_api match the server code
 #   guards    text (locales, Hebrew, dashes), Compose, secrets, line endings,
 #             file modes, the repository root, shellcheck, shfmt
@@ -393,7 +393,7 @@ verify_app() {
   section "app: one-time key files for the key import tests"
   make_test_key_files || return 1
 
-  section "app: format, analyze, tests and golden images, debug APK"
+  section "app: format, analyze, tests and golden images, release APK"
   # Formatting covers the code this repository owns; generated code (the API
   # client, gen-l10n output) is excluded. Single quotes on purpose: the
   # command substitution runs inside the container, not here.
@@ -407,8 +407,8 @@ verify_app() {
     flutter analyze
     echo "-- flutter test"
     flutter test
-    echo "-- flutter build apk --debug"
-    flutter build apk --debug --build-name='"$(version)"'
+    echo "-- flutter build apk --release"
+    flutter build apk --release --build-name='"$(version)"'
   ' || return 1
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/keys.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/local_files.dart';
@@ -13,12 +14,14 @@ import 'package:tildeck/ui/identities_page.dart';
 import 'package:tildeck/ui/key_editor.dart';
 import 'package:tildeck/ui/key_passphrase_dialog.dart';
 import 'package:tildeck/ui/keys_page.dart';
+import 'package:tildeck/vault/device_keys.dart';
 import 'package:tildeck/vault/key_passphrases.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_certificates.dart';
+import 'fake_device_keys.dart';
 import 'golden_test.dart' show screen;
 import 'keys_ui_test.dart' show waitFor;
 import 'test_secrets.dart';
@@ -79,7 +82,7 @@ void main() {
 
     await tester.tap(byKey('passphraseSaved'));
     await waitFor(tester, () => key().passphrase == null);
-    expect(readKey(key().privateKey), isNull, reason: 'the key stays protected');
+    expect(readKey(key().privateKey!), isNull, reason: 'the key stays protected');
 
     final next = testSecret();
     await tester.tap(byKey('changePassphrase'));
@@ -92,7 +95,7 @@ void main() {
     await tester.enterText(byKey('repeatPassphrase'), next);
     await tester.tap(byKey('savePassphraseChange'));
     await waitFor(tester, () => byKey('savePassphraseChange').evaluate().isEmpty);
-    expect(readKey(key().privateKey, passphrase: next)!.fingerprint, key().fingerprint);
+    expect(readKey(key().privateKey!, passphrase: next)!.fingerprint, key().fingerprint);
     expect(key().passphrase == null, isTrue, reason: 'it was not saved before either');
 
     await tester.tap(byKey('changePassphrase'));
@@ -101,7 +104,7 @@ void main() {
     await tester.tap(byKey('removePassphrase'));
     await waitFor(tester, () => byKey('removePassphrase').evaluate().isEmpty);
     expect(key().name, 'Named elsewhere');
-    expect(readKey(key().privateKey)!.fingerprint, key().fingerprint);
+    expect(readKey(key().privateKey!)!.fingerprint, key().fingerprint);
 
     await tester.enterText(byKey('renameKey'), 'Work laptop');
     await tester.tap(byKey('saveKeyName'));
@@ -278,7 +281,7 @@ void main() {
         old.changedBy({'certificate': certificateFor(old.publicKey!)}),
       ]),
     );
-    KeyPassphrases.of(vault).remember(old.privateKey, passphrase);
+    KeyPassphrases.of(vault).remember(old.privateKey!, passphrase);
     final next = (await tester.runAsync(() => generateKey(KeyKind.ed25519, vault.crypto.sodium, 'rotated')))!;
 
     await tester.pumpWidget(
@@ -485,60 +488,71 @@ void main() {
   });
 
   final env = Platform.environment;
-  testWidgets(
-    'a key is installed on a server, checked by signing in with it, and chosen for the host',
-    skip: env['TILDECK_TEST_SSH_HOST'] == null,
-    (tester) async {
-      final vault = await openVault(tester);
-      final password = env['TILDECK_TEST_SSH_PASSWORD'];
-      final host = HostEntry(
-        id: 'h',
-        name: 'test server',
-        host: env['TILDECK_TEST_SSH_HOST']!,
-        port: int.parse(env['TILDECK_TEST_SSH_PORT'] ?? '2222'),
-        username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
-        password: password,
-      );
-      await tester.runAsync(() async {
-        await vault.put(host);
-        await addKey(vault, name: 'New', pem: await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'new'));
-      });
-      final connector = SshConnector(knownHosts: MemoryKnownHosts());
-      Future<bool> trust({
-        required ConnectionTarget target,
-        required KnownHost presented,
-        required HostKeyStatus status,
-        KnownHost? previous,
-      }) async => true;
-      await tester.pumpWidget(
-        screen(
-          'en',
-          ThemeMode.light,
-          KeysPage(
-            vault: vault,
-            connect: (context, host) async =>
-                connector.connect((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
-            check: (context, host) async =>
-                connector.acceptsKey((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
+  for (final inHardware in [false, true]) {
+    testWidgets(
+      'a key ${inHardware ? 'of this device ' : ''}is installed on a server, checked, and chosen for the host',
+      skip: env['TILDECK_TEST_SSH_HOST'] == null,
+      (tester) async {
+        final vault = await openVault(tester);
+        final chips = FakeChips();
+        final password = env['TILDECK_TEST_SSH_PASSWORD'];
+        final host = HostEntry(
+          id: 'h',
+          name: 'test server',
+          host: env['TILDECK_TEST_SSH_HOST']!,
+          port: int.parse(env['TILDECK_TEST_SSH_PORT'] ?? '2222'),
+          username: env['TILDECK_TEST_SSH_USER'] ?? 'tildeck',
+          password: password,
+        );
+        await tester.runAsync(() async {
+          await vault.put(host);
+          if (inHardware) {
+            final keys = DeviceKeys.attach(vault, chips, DeviceSettingsStore());
+            addTearDown(keys.detach);
+            await keys.create('New');
+          } else {
+            await addKey(vault, name: 'New', pem: await generateKey(KeyKind.ed25519, vault.crypto.sodium, 'new'));
+          }
+        });
+        final connector = SshConnector(knownHosts: MemoryKnownHosts());
+        Future<bool> trust({
+          required ConnectionTarget target,
+          required KnownHost presented,
+          required HostKeyStatus status,
+          KnownHost? previous,
+        }) async => true;
+        await tester.pumpWidget(
+          screen(
+            'en',
+            ThemeMode.light,
+            KeysPage(
+              vault: vault,
+              connect: (context, host) async =>
+                  connector.connect((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
+              check: (context, host) async =>
+                  connector.acceptsKey((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
+            ),
           ),
-        ),
-      );
-      await tester.tap(byKey('keyMenu-New'));
-      await tester.pumpAndSettle();
-      await tester.tap(byKey('installKey'));
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        await tester.tap(byKey('installKeyButton'));
-        for (var i = 0; i < 300 && byKey('installWorks').evaluate().isEmpty; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump();
-        }
-      });
-      expect(byKey('installWorks'), findsOneWidget);
-      await tester.tap(byKey('useInstalledKey'));
-      await waitFor(tester, () => vault.hosts.single.auth == HostAuth.key);
-      expect(vault.hosts.single.keyId, vault.keys.single.id);
-      expect(vault.hosts.single.password == password, isTrue, reason: 'the password stays for going back');
-    },
-  );
+        );
+        if (inHardware) await waitFor(tester, () => find.text('Stays on this device').evaluate().isNotEmpty);
+        await tester.tap(byKey('keyMenu-New'));
+        await tester.pumpAndSettle();
+        await tester.tap(byKey('installKey'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(byKey('installKeyButton'));
+          for (var i = 0; i < 300 && byKey('installWorks').evaluate().isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        expect(byKey('installWorks'), findsOneWidget);
+        expect(chips.prompts, isEmpty);
+        await tester.tap(byKey('useInstalledKey'));
+        await waitFor(tester, () => vault.hosts.single.auth == HostAuth.key);
+        expect(vault.hosts.single.keyId, vault.keys.single.id);
+        expect(vault.hosts.single.password == password, isTrue, reason: 'the password stays for going back');
+      },
+    );
+  }
 }

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/signer.dart';
 import '../ssh/snippet_variables.dart';
 import '../ssh/ssh_connector.dart';
+import '../vault/device_keys.dart';
 import '../vault/host_settings.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'device_key.dart';
 import 'host_editor_page.dart';
 import 'key_passphrase_dialog.dart';
 import 'save_after_connecting.dart';
@@ -103,6 +106,26 @@ Future<void> _explain(BuildContext context, Vault vault, _BrokenReference broken
   await showHostEditor(context, vault, host);
 }
 
+const _mostDeviceKeysOffered = 3;
+
+Future<({List<ExternalSigner> signers, String? problem})> _deviceKeysFor(
+  AppLocalizations t,
+  Vault vault,
+  KeyEntry key,
+) async {
+  final keys = DeviceKeys.of(vault);
+  final state = await keys.stateOf(key);
+  final offered = switch (state) {
+    DeviceKeyState.here => [key],
+    DeviceKeyState.elsewhere => await keys.keysHere(atMost: _mostDeviceKeysOffered),
+    DeviceKeyState.lost || DeviceKeyState.unavailable => const <KeyEntry>[],
+  };
+  return (
+    signers: [for (final key in offered) deviceKeySigner(t, vault, key)],
+    problem: deviceKeyProblemText(t, key, state),
+  );
+}
+
 Future<ConnectionTarget?> _targetFor(
   BuildContext context,
   Vault vault,
@@ -142,6 +165,8 @@ Future<ConnectionTarget?> _targetFor(
       ? await keyPassphraseFor(context, vault, key)
       : knownKeyPassphrase(vault, key);
   if (!context.mounted || key != null && passphrase == null) return null;
+  final fromDevice = key?.deviceKey == null ? null : await _deviceKeysFor(AppLocalizations.of(context), vault, key!);
+  if (!context.mounted || fromDevice != null && vault.status != VaultStatus.unlocked) return null;
   final passphrases = KeyPassphrases.of(vault);
   final target = ConnectionTarget(
     host: address.host,
@@ -150,13 +175,17 @@ Future<ConnectionTarget?> _targetFor(
     password: signIn.password,
     privateKey: key?.privateKey,
     passphrase: passphrase,
-    certificate: key?.certificate,
+    certificate: key?.privateKey == null ? null : key?.certificate,
+    signers: fromDevice?.signers ?? const [],
     environment: asHop ? const {} : {...GroupSettings.of(vault, host.group).env, ...host.env},
     hostId: saved ? host.id : null,
     jump: jump,
     agentKeys: asHop || !session.agentForwarding
         ? null
-        : [for (final k in vault.keys) (privateKey: k.privateKey, passphrase: passphrases[k])],
+        : [
+            for (final k in vault.keys)
+              if (k.privateKey case final privateKey?) (privateKey: privateKey, passphrase: passphrases[k]),
+          ],
     proxy: proxy,
     terminalType: session.terminalType,
     charset: session.charset,
@@ -177,8 +206,8 @@ Future<ConnectionTarget?> _targetFor(
       ),
     );
   }
-  if (target.username.isNotEmpty && (target.password != null || key != null)) return target;
+  if (target.username.isNotEmpty && (target.password != null || target.usesKey)) return target;
   if (!asks) return null;
-  final chosen = await askSignIn(context, vault, target);
+  final chosen = await askSignIn(context, vault, target, refused: target.usesKey ? null : fromDevice?.problem);
   return chosen == null ? null : signingInAs(target, chosen);
 }

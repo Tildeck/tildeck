@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/sync/account_service.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/sync/sync_server.dart';
+import 'package:tildeck/vault/device_keys.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'account_support.dart';
+import 'fake_device_keys.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -318,6 +321,31 @@ void main() {
     expect(b.vault.hosts.single.name, 'Database');
     expect(await b.opensWith(password), isTrue);
   });
+
+  for (final bring in [false, true]) {
+    test(
+      'keys kept in the hardware outlive ${bring ? 'joining' : 'being replaced by'} the vault of an account',
+      () async {
+        await registered();
+        final b = await withOwnVault();
+        final chips = FakeChips();
+        final keys = DeviceKeys.attach(b.vault, chips, DeviceSettingsStore());
+        addTearDown(keys.detach);
+        final made = [await keys.create('One'), await keys.create('Two')];
+        final choice = await signInElsewhere(b);
+        await (bring ? choice.bringEntries() : choice.replaceVault());
+        b.vault.lock();
+        expect(await b.vault.unlock(password), isTrue);
+        expect(await keys.countHere(), 2);
+        expect(b.vault.keys.map((key) => key.publicKey), bring ? made.map((key) => key.publicKey) : isEmpty);
+        for (final key in b.vault.keys) {
+          expect(await keys.stateOf(key), DeviceKeyState.here);
+        }
+        await keys.idle();
+        expect(chips.keys, hasLength(2));
+      },
+    );
+  }
 
   test('leaving the choice removes the device from the account and keeps its vault', () async {
     await registered();

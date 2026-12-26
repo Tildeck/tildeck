@@ -16,6 +16,7 @@ import 'package:tildeck/vault/models.dart';
 import 'fake_line.dart' show screenOf;
 import 'shell_harness.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 final _env = Platform.environment;
 final _host = _env['TILDECK_TEST_SSH_HOST'];
@@ -155,13 +156,13 @@ void main() {
         testWidgets('goes to $what', (tester) async {
           await start(tester);
           final right = shell.vault.entry<HostEntry>('server')!;
-          await tester.runAsync(() => shell.vault.put(wrong(right)));
+          await tester.untilDone(() => shell.vault.put(wrong(right)), 'the change');
           await share(['uptime']);
           await shell.tap('shareToHost-server');
           await shell.until(() => shell.shows('trustHostKey') || shell.shows('reconnectNow'), 'the first answer');
           if (shell.shows('trustHostKey')) await shell.tap('trustHostKey');
           await shell.until(() => shell.shows('reconnectNow'), 'the failure');
-          await tester.runAsync(() => shell.vault.put(right));
+          await tester.untilDone(() => shell.vault.put(right), 'the change back');
           await shell.tap('reconnectNow');
           if (!arrives) await trust(tester);
           session = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session;

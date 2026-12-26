@@ -39,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var background: MethodChannel? = null
     private var network: NetworkChannel? = null
     private var shake: ShakeChannel? = null
+    private var securityKeys: SecurityKeyChannel? = null
     private var documents: DocumentsChannel? = null
     private var startedNow = false
 
@@ -83,6 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
         ConnectionService.hideWaiting(this)
         BiometricChannel(this, messenger)
         HostShortcuts(this, messenger)
+        securityKeys = SecurityKeyChannel(this, messenger)
         documents = DocumentsChannel(this, messenger).also { if (startedNow) takeShared(it, intent) }
         network = NetworkChannel(this, messenger)
         shake = ShakeChannel(this, messenger)
@@ -156,6 +158,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         ConnectionService.hide(this)
+        securityKeys?.close()
         network?.close()
         shake?.close()
         super.onDestroy()

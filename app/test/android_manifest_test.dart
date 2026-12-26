@@ -41,6 +41,13 @@ void main() {
     expect(activity('ShortcutActivity'), allOf(contains('exported="false"'), isNot(contains('intent-filter'))));
   });
 
+  test('security keys work over NFC, and a phone without NFC or USB can still install Tildeck', () {
+    expect(manifest, contains('android.permission.NFC'));
+    for (final feature in ['nfc', 'usb.host']) {
+      expect(manifest, contains('"android.hardware.$feature" android:required="false"'));
+    }
+  });
+
   test('open connections keep the phone awake', () {
     expect(manifest, contains('android.permission.WAKE_LOCK'));
   });

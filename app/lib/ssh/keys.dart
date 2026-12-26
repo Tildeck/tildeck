@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 import 'package:sodium/sodium_sumo.dart';
 
 import 'private_keys.dart';
+import 'security_key_pair.dart';
 
 enum KeyFamily { ed25519, ecdsa, rsa }
 
@@ -93,18 +94,18 @@ class KeyInfo {
   final String comment;
 
   factory KeyInfo.of(OpenSSHKeyPair pair, {String comment = ''}) =>
-      KeyInfo._fromBlob(pair.toPublicKey().encode(), comment.isEmpty ? pair.comment?.trim() ?? '' : comment);
+      KeyInfo.ofBlob(pair.toPublicKey().encode(), comment.isEmpty ? pair.comment?.trim() ?? '' : comment);
   static KeyInfo? ofPublicKey(String line) {
     final parts = line.trim().split(RegExp(r'\s+'));
     if (parts.length < 2) return null;
     try {
-      return KeyInfo._fromBlob(base64.decode(parts[1]), parts.skip(2).join(' '));
+      return KeyInfo.ofBlob(base64.decode(parts[1]), parts.skip(2).join(' '));
     } catch (_) {
       return null;
     }
   }
 
-  factory KeyInfo._fromBlob(Uint8List blob, String comment) {
+  factory KeyInfo.ofBlob(Uint8List blob, String comment) {
     final fields = <Uint8List>[];
     for (var at = 0; at < blob.length;) {
       final length = ByteData.sublistView(blob, at, at + 4).getUint32(0);
@@ -119,6 +120,7 @@ class KeyInfo {
       bits: switch (type) {
         'ssh-rsa' => _bitLength(fields[2]),
         'ssh-ed25519' => 256,
+        _ when SecurityKeyKind.ofType(type) != null => 256,
         _ => int.tryParse(RegExp(r'\d+$').stringMatch(type) ?? '') ?? 0,
       },
       fingerprint: 'SHA256:${base64.encode(digest).replaceAll('=', '')}',

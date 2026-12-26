@@ -49,3 +49,9 @@ class AsksBeforeClosing extends StatelessWidget {
     return discard ?? false;
   }
 }
+
+void closeRouteOf<T>(BuildContext context, [T? answer]) {
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return;
+  route.isCurrent ? Navigator.pop(context, answer) : Navigator.of(context).removeRoute(route, answer);
+}

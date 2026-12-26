@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/biometric.dart';
 import '../sync/sync_server.dart';
 import '../theme.dart';
 import '../vault/biometric_unlock.dart';
+import '../vault/device_keys.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'choice_card.dart';
@@ -27,8 +29,17 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
   final _word = TextEditingController();
   late final bool _hasAccount = widget.vault.hasAccount;
   late final int _unsent = widget.vault.waitingChanges;
+  int? _deviceKeys;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    DeviceKeys.of(widget.vault).countHere().then((count) {
+      if (mounted) setState(() => _deviceKeys = count);
+    }).ignore();
+  }
 
   @override
   void dispose() {
@@ -46,6 +57,7 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
       _error = null;
     });
     try {
+      await DeviceKeys.of(vault).destroyAll();
       if (vault.biometricEnabled) await widget.biometrics?.disable();
       await vault.erase();
       if (account != null) {
@@ -55,6 +67,8 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
             .onError<SyncFailure>((_, _) {})
             .ignore();
       }
+    } on BiometricException {
+      if (mounted) setState(() => _error = t.deviceKeyUnavailable);
     } catch (_) {
       if (mounted) setState(() => _error = t.eraseFailed);
     } finally {
@@ -73,6 +87,15 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
       children: [
         if (_hasAccount && _unsent > 0) ...[
           NoticeBox(icon: Icons.warning_amber_rounded, color: c.danger, text: t.eraseUnsynced(_unsent)),
+          const SizedBox(height: 16),
+        ],
+        if (_deviceKeys case final count? when count > 0) ...[
+          NoticeBox(
+            key: const ValueKey('eraseDeviceKeys'),
+            icon: Icons.warning_amber_rounded,
+            color: c.danger,
+            text: t.eraseDeviceKeys(count),
+          ),
           const SizedBox(height: 16),
         ],
         if (_hasAccount && widget.vault.account == null) ...[
@@ -101,7 +124,7 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
             return FilledButton(
               key: const ValueKey('eraseVault'),
               style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.page),
-              onPressed: typed && !_busy ? _erase : null,
+              onPressed: typed && !_busy && _deviceKeys != null ? _erase : null,
               child: Text(_busy ? t.working : t.eraseButton),
             );
           },

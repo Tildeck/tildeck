@@ -24,6 +24,7 @@ String logStepText(AppLocalizations t, LogEntry entry) => switch (entry.step) {
   LogStep.trySavedPassword => t.logTryPassword,
   LogStep.tryKey => t.logTryKey,
   LogStep.tryQuestions => t.logTryQuestions,
+  LogStep.confirmKey => t.logConfirmKey,
   LogStep.refused => t.logRefused,
   LogStep.partlyAccepted => t.logPartlyAccepted,
   LogStep.signedIn => t.logSignedIn,
