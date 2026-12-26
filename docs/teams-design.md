@@ -32,7 +32,7 @@ The security model was written after this design, and changes it in these points
 - The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
 - Shared vaults are not part of a backup file.
 - When the server shows a team history that does not fit what a device has seen, the team stops on that device. Its entries can still be read, and copied to a new team.
-- After the server is restored from a backup, a manager may have to confirm a new key for a vault before it can be changed again.
+- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this.
 
 **What a shared host can use**
 
