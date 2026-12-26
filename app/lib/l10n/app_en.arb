@@ -3293,7 +3293,7 @@
   },
   "logsEmptyOn": "Saving is on: the next session you open is saved here.",
   "logsEmptyOff": "Turn on Save session logs, here or in Settings, Terminal, and what the next sessions show is saved, encrypted.",
-  "logsOffKept": "Saving is off. The logs saved so far stay until you delete them.",
+  "logsOffKept": "Saving is off. What new sessions show is not saved.",
   "deleteAllLogs": "Delete all",
   "deleteLogsTitle": "{count, plural, =1{Delete the log?} other{Delete {count} logs?}}",
   "@deleteLogsTitle": {

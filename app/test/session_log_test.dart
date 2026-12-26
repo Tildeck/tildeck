@@ -112,24 +112,25 @@ void main() {
   });
 
   group('the settings of a device', () {
-    test('save sessions and keep them for a month, until the user chooses otherwise', () {
+    test('save no sessions until the user turns it on, and then keep them for a month', () {
       const fresh = DeviceSettings();
-      expect((fresh.sessionLogs, fresh.sessionLogDays), (true, 30));
+      expect((fresh.sessionLogs, fresh.sessionLogDays), (false, 30));
       expect(DeviceSettings.fromJson(fresh.toJson()), fresh);
-      final chosen = fresh.copyWith(sessionLogs: false, sessionLogDays: () => null);
+      final chosen = fresh.copyWith(sessionLogs: true, sessionLogDays: () => null);
       expect(DeviceSettings.fromJson(chosen.toJson()), chosen);
     });
 
-    test('from before turn saving on, and keep the time limit the user had', () {
+    test('from before keep what the user chose', () {
       (bool, int?) after(Map<String, Object?> saved) {
         final settings = DeviceSettings.fromJson(saved);
         return (settings.sessionLogs, settings.sessionLogDays);
       }
 
-      expect(after({'session_logs': false}), (true, 30));
+      expect(after({}), (false, 30));
+      expect(after({'session_logs': false}), (false, 30));
       expect(after({'session_logs': true}), (true, null), reason: 'it kept logs for ever');
       expect(after({'session_logs': true, 'session_log_days': 7}), (true, 7));
-      expect(after({'session_logs': false, 'session_log_days': 365}), (true, 365));
+      expect(after({'session_logs': false, 'session_log_days': 365}), (false, 365));
     });
 
     test('that cannot be read delete no logs', () async {
@@ -139,7 +140,7 @@ void main() {
         resolveFile: () async => File('${dir.path}/settings.json')..writeAsStringSync('{"sess'),
       );
       await store.loaded;
-      expect((store.value.sessionLogs, store.value.sessionLogDays), (true, null));
+      expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null));
     });
   });
 
