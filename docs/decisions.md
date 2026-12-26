@@ -316,3 +316,9 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | SSH, files, and port forwarding go through an agent. Telnet goes through it only behind an SSH jump host, and Mosh not at all | The server would be able to read Telnet, and Mosh needs UDP | Agent |
 | A server behind an agent has a trusted host key of its own for that agent. A key already trusted for the same address is compared first | Two networks can use the same address | Agent |
 | While the vault is locked, an open connection keeps the device token in memory to connect again. No new connection can be opened | A phone that sleeps would otherwise lose the session at each lock | Agent |
+
+## Teams (2026-12-26)
+
+| Decision | Why | Who |
+|---|---|---|
+| Teams and shared vaults are built before the first release | He asked to start them now | Shlomi |

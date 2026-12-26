@@ -322,7 +322,8 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 | Parity wave 1 (2026-12-24) | The gaps that an audit of 306 documented Termius capabilities found in the shell, terminal, vault, hosts, files, and keys | Done in code and tests; see the changelog and [decisions.md](decisions.md). Cloud accounts were tried only against fakes, and Mosh was not tried through a real network change |
 | Parity wave 2 (2026-12-24) | Workspaces as tabs, editable shortcuts, suggestions at the cursor, a font per host, lasting reconnection, links on Windows, files and pictures into a terminal, forms that keep what was typed, more imports, a page of session logs, and the Windows update | Done in code and tests; see the changelog and [decisions.md](decisions.md). |
 | After the first release | Serial over USB on Android, a second window, a PIN lock, a widget | Not started; most need a decision by Shlomi |
-| Not now | Teams: shared and multiple vaults, access control, shared session logs (Shlomi, 2026-10-01: not now, maybe later). The design for teams and shared vaults is approved ([teams-design.md](teams-design.md), 2026-12-17); building it starts after the first release | Deferred |
+| Before the first release | Teams: shared vaults and access control (Shlomi, 2026-12-26: start now). The design is approved ([teams-design.md](teams-design.md), 2026-12-17); the changes listed in it and the addition to the security model wait for approval before any code | In design |
+| Not now | Several personal vaults, shared session logs | Deferred |
 
 ### Snippets (2026-10-01)
 
