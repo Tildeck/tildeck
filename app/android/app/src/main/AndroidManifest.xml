@@ -68,6 +68,14 @@
                 <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
+        <!-- A tapped home screen shortcut. Only the system starts it, as Tildeck itself. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+        </activity>
         <service
             android:name=".ConnectionService"
             android:exported="false"

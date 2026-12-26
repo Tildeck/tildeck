@@ -225,6 +225,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Hidden files and the order of the list stay as you chose them, for files you open later too, on this device.
 - The hosts a snippet runs on are shown in its editor and can be chosen there.
 - On Android 13 and newer, Tildeck's language can also be chosen in the system's App languages.
+- On Android, a host's menu can put a shortcut to it on the home screen, under a name you write. A tap opens Tildeck and connects, after the unlock when the vault is locked. The name stays readable on the home screen while the vault is locked.
 
 ### Changed
 

@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/document_store.dart';
 import 'package:tildeck/platform/background_connections.dart';
+import 'package:tildeck/platform/host_shortcuts.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/connection_log.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
 
 import 'android_keyboard.dart';
 import 'golden_test.dart' show loadFonts;
@@ -19,6 +22,7 @@ import 'test_secrets.dart';
 
 const _documents = MethodChannel('tildeck/documents');
 const _background = MethodChannel('tildeck/background');
+const _shortcuts = MethodChannel('tildeck/shortcuts');
 
 void main() {
   setUpAll(loadFonts);
@@ -303,6 +307,131 @@ void main() {
     expect(shell.shows('host'), isFalse);
     await shell.unlock();
     expect(shell.shows('host'), isTrue);
+  });
+
+  group('a home screen shortcut', () {
+    String? opened;
+
+    setUp(() {
+      opened = null;
+      hostShortcutsSupported = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_shortcuts, (
+        call,
+      ) async {
+        if (call.method != 'takeOpened') return null;
+        final id = opened;
+        opened = null;
+        return id;
+      });
+    });
+    tearDown(() {
+      hostShortcutsSupported = Platform.isAndroid;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_shortcuts, null);
+    });
+
+    void leave(Shell shell) {
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        shell.tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    Future<void> comeBack(Shell shell, {String? through}) async {
+      opened = through;
+      for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        shell.tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await shell.settle();
+    }
+
+    int connections(Shell shell, String host) => shell.connector.opened['$host.test']?.length ?? 0;
+
+    testWidgets('that started the app connects to its host', (tester) async {
+      opened = 'beta';
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      expect(shell.connector.opened.keys, ['beta.test']);
+      expect(connections(shell, 'beta'), 1);
+    });
+
+    testWidgets('connects once when the app comes back, and not again at the next return', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await shell.tap('placeSettings');
+      leave(shell);
+      await comeBack(shell, through: 'alpha');
+      expect(connections(shell, 'alpha'), 1);
+      expect(shell.shows('placeSettings'), isFalse, reason: 'the session fills the screen');
+      leave(shell);
+      await comeBack(shell);
+      expect(connections(shell, 'alpha'), 1);
+    });
+
+    testWidgets('waits for the unlock and then connects once', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      await shell.lock();
+      leave(shell);
+      await comeBack(shell, through: 'gamma');
+      expect(shell.connector.opened, isEmpty);
+      leave(shell);
+      await comeBack(shell, through: 'alpha');
+      expect(shell.connector.opened, isEmpty);
+      await shell.unlock();
+      expect(shell.connector.opened.keys, ['alpha.test']);
+      expect(connections(shell, 'alpha'), 1);
+    });
+
+    testWidgets('waits for the unlock when the vault locks at the moment the app returns', (tester) async {
+      var away = Duration.zero;
+      await withClock(Clock(() => DateTime.utc(2026, 7).add(away)), () async {
+        final shell = await Shell.start(tester, size: const Size(360, 740));
+        await shell.tap('placeHosts');
+        leave(shell);
+        away = const Duration(hours: 13);
+        await comeBack(shell, through: 'alpha');
+        expect(shell.vault.status, VaultStatus.locked);
+        expect(shell.connector.opened, isEmpty);
+        await shell.unlock();
+        expect(connections(shell, 'alpha'), 1);
+      });
+    });
+
+    testWidgets('is kept when the vault locks while the app asks for it', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      final answer = Completer<String?>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_shortcuts, (_) => answer.future);
+      leave(shell);
+      await comeBack(shell);
+      await shell.lock();
+      answer.complete('alpha');
+      await shell.settle();
+      expect(shell.connector.opened, isEmpty);
+      await shell.unlock();
+      expect(connections(shell, 'alpha'), 1);
+    });
+
+    testWidgets('counts alone when it is the last of several before the unlock', (tester) async {
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      final answer = Completer<String?>();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_shortcuts, (_) => answer.future);
+      leave(shell);
+      await comeBack(shell);
+      await shell.lock();
+      answer.complete('gamma');
+      await shell.settle();
+      messenger.setMockMethodCallHandler(_shortcuts, (_) async => 'alpha');
+      leave(shell);
+      await comeBack(shell);
+      messenger.setMockMethodCallHandler(_shortcuts, (_) async => null);
+      await shell.unlock();
+      expect(shell.connector.opened.keys, ['alpha.test']);
+      expect(connections(shell, 'alpha'), 1);
+    });
+
+    testWidgets('of a host that is gone says so and connects to nothing', (tester) async {
+      opened = 'deleted';
+      final shell = await Shell.start(tester, size: const Size(360, 740));
+      expect(shell.connector.opened, isEmpty);
+      expect(find.textContaining('The host of this shortcut is not in your vault.'), findsOneWidget);
+    });
   });
 
   group('the notification', () {

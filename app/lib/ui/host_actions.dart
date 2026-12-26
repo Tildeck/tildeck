@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/host_shortcuts.dart';
 import '../ssh/ssh_command.dart';
 import '../vault/host_folders.dart';
 import '../vault/host_settings.dart';
@@ -13,6 +14,7 @@ import 'entry_users.dart';
 import 'file_texts.dart';
 import 'group_dialogs.dart';
 import 'identities_page.dart';
+import 'name_dialog.dart';
 import 'tags.dart';
 import 'undo.dart';
 
@@ -26,6 +28,7 @@ enum HostAction {
   select,
   move,
   duplicate,
+  homeScreen,
   copyCommand,
   copyLink,
   delete,
@@ -59,6 +62,8 @@ List<PopupMenuEntry<HostAction>> hostMenu(
   PopupMenuItem(key: const ValueKey('hostSelect'), value: HostAction.select, child: Text(t.selectAction)),
   PopupMenuItem(key: const ValueKey('hostMove'), value: HostAction.move, child: Text(t.moveToGroup)),
   PopupMenuItem(key: const ValueKey('hostDuplicate'), value: HostAction.duplicate, child: Text(t.duplicateAction)),
+  if (hostShortcutsSupported)
+    PopupMenuItem(key: const ValueKey('hostHomeScreen'), value: HostAction.homeScreen, child: Text(t.addToHomeScreen)),
   if (host.isSsh) ...[
     const PopupMenuDivider(),
     PopupMenuItem(key: const ValueKey('hostCopyCommand'), value: HostAction.copyCommand, child: Text(t.copySshCommand)),
@@ -85,6 +90,22 @@ Future<void> copyForHost(BuildContext context, String text) async {
   final messenger = ScaffoldMessenger.of(context);
   await Clipboard.setData(ClipboardData(text: text));
   messenger.showSnackBar(SnackBar(content: Text(t.copiedText(text))));
+}
+
+Future<void> addHostToHomeScreen(BuildContext context, HostEntry host) async {
+  final t = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  void refuse() => messenger.showSnackBar(SnackBar(content: Text(t.homeScreenTakesNoShortcuts)));
+  if (!await HostShortcuts.available()) return refuse();
+  if (!context.mounted) return;
+  final name = await showNameDialog(
+    context,
+    title: t.addToHomeScreen,
+    label: t.homeScreenName,
+    help: t.homeScreenNameHelp,
+  );
+  if (name == null) return;
+  if (!await HostShortcuts.pin(hostId: host.id, name: name)) refuse();
 }
 
 Future<void> _change(

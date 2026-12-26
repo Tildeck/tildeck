@@ -262,6 +262,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         await moveHostsWithDialog(context, vault, [host]);
       case HostAction.duplicate:
         await _duplicate([host]);
+      case HostAction.homeScreen:
+        await addHostToHomeScreen(context, host);
       case HostAction.copyCommand:
         await copyForHost(context, sshCommandFor(vault, host));
       case HostAction.copyLink:
