@@ -43,9 +43,8 @@ usage() {
 }
 
 remove_worktree() {
-  git worktree remove --force "$WT_DIR" >/dev/null 2>&1 || true
-  git worktree prune
   rm -rf "$WT_DIR"
+  git worktree remove --force "$WT_DIR" >/dev/null 2>&1 || true
 }
 
 db_revision() {
