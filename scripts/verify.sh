@@ -5,12 +5,15 @@
 #
 #   scripts/verify.sh                  full run: every area
 #   scripts/verify.sh --changed        only the areas changed against main (guards always run)
-#   scripts/verify.sh --area <name>    one area: server | panel | image | app | contract | guards
+#   scripts/verify.sh --area <name>    one area: server | agent | panel | image | app | contract | guards
 #   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI)
 #
 # Areas:
 #   server    ruff, and pytest against a throwaway PostgreSQL, the oldest
-#             supported version and the one in the Compose files
+#             supported version and the one in the Compose files; the relay
+#             tests run the real agent and OpenSSH
+#   agent     ruff, pytest, and the relay agent's image: non-root, and it
+#             refuses to start without real settings
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
 #   app       Dart format, flutter analyze, tests with golden images, release APK
@@ -29,7 +32,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 cd "$ROOT"
 
-AREAS_ALL="server panel image app contract guards"
+AREAS_ALL="server agent panel image app contract guards"
 RUN_ID="verify-$$-$(date +%s)"
 NET="tildeck-$RUN_ID"
 PG_CONTAINER="tildeck-$RUN_ID-db"
@@ -39,6 +42,8 @@ SSH_CONTAINER="tildeck-$RUN_ID-sshd"
 TELNET_CONTAINER="tildeck-$RUN_ID-telnetd"
 SERVER_TEST_IMAGE="tildeck-server:verify"
 SERVER_RUNTIME_IMAGE="tildeck-server:verify-runtime"
+AGENT_TEST_IMAGE="tildeck-agent:verify"
+AGENT_RUNTIME_IMAGE="tildeck-agent:verify-runtime"
 # The label on this run's key-file volume and the containers that use it,
 # set once its random value exists, so cleanup finds only what this run made.
 KEYS_LABEL=""
@@ -74,6 +79,8 @@ cleanup() {
   # would leave an anonymous volume behind.
   docker rm -f -v "$PG_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
+  # The agent first: it lives in the network of its server.
+  relay_test_containers | sort | xargs docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f -v "$SSH_CONTAINER" >/dev/null 2>&1 || true
   docker rm -f -v "$TELNET_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$SSH_NET" >/dev/null 2>&1 || true
@@ -106,10 +113,11 @@ changed_files() {
 # script library, the toolchain pins, the CI workflows) touches every area.
 areas_for() {
   local files="$1" areas="" shared='^(scripts/verify\.sh|scripts/lib/|scripts/toolchain/|\.github/workflows/|VERIFY_ALL)'
-  if grep -qE "^server/|$shared" <<<"$files"; then areas+=" server"; fi
+  if grep -qE "^(server|agent)/|$shared" <<<"$files"; then areas+=" server"; fi
+  if grep -qE "^agent/|$shared" <<<"$files"; then areas+=" agent"; fi
   if grep -qE "^panel/|$shared" <<<"$files"; then areas+=" panel"; fi
   if grep -qE "^(server/|panel/|VERSION$)|$shared" <<<"$files"; then areas+=" image"; fi
-  if grep -qE "^app/|$shared" <<<"$files"; then areas+=" app"; fi
+  if grep -qE "^(app/|agent/|server/.*relay)|$shared" <<<"$files"; then areas+=" app"; fi
   if grep -qE "^(server/|app/packages/tildeck_api/)|$shared" <<<"$files"; then areas+=" contract"; fi
   printf '%s guards\n' "$areas"
 }
@@ -136,7 +144,7 @@ select_areas() {
 
 verify_server() {
   section "server: build the test image"
-  docker build --target test -t "$SERVER_TEST_IMAGE" ./server || return 1
+  docker build --build-context agent=./agent --target test -t "$SERVER_TEST_IMAGE" ./server || return 1
 
   section "server: ruff"
   docker run --rm "$SERVER_TEST_IMAGE" ruff check app tests || return 1
@@ -176,6 +184,34 @@ server_tests() {
     "$SERVER_TEST_IMAGE" pytest -q || return 1
   docker rm -f -v "$PG_CONTAINER" >/dev/null || return 1
   docker network rm "$NET" >/dev/null || return 1
+}
+
+verify_agent() {
+  section "agent: build the test image"
+  docker build --target test -t "$AGENT_TEST_IMAGE" ./agent || return 1
+
+  section "agent: ruff and pytest"
+  docker run --rm "$AGENT_TEST_IMAGE" ruff check . || return 1
+  docker run --rm "$AGENT_TEST_IMAGE" ruff format --check . || return 1
+  docker run --rm "$AGENT_TEST_IMAGE" pytest -q || return 1
+
+  section "agent: runtime image, non-root user and a health check"
+  docker build --target runtime -t "$AGENT_RUNTIME_IMAGE" ./agent || return 1
+  local uid health answer
+  uid="$(docker run --rm "$AGENT_RUNTIME_IMAGE" id -u)" || return 1
+  health="$(docker image inspect --format '{{if .Config.Healthcheck}}{{join .Config.Healthcheck.Test " "}}{{end}}' "$AGENT_RUNTIME_IMAGE")" || return 1
+  if [[ "$uid" == 0 || "$health" != *"/tmp/connected"* ]]; then
+    err "The relay agent's image runs as UID $uid with the health check '$health'."
+    return 1
+  fi
+
+  section "agent: refuses the placeholder settings"
+  if answer="$(docker run --rm --env-file agent/.env.example "$AGENT_RUNTIME_IMAGE" 2>&1)" \
+    || [[ "$answer" != "Refusing to start: TILDECK_AGENT_TOKEN"* ]]; then
+    err "The relay agent did not refuse the placeholder token: $answer"
+    return 1
+  fi
+  log "agent image: UID $uid, health check, and no start with agent/.env.example"
 }
 
 verify_panel() {
@@ -294,6 +330,7 @@ start_test_sshd() {
     -e TILDECK_TEST_SSH_KEY_PASSPHRASE
     -e "TILDECK_TEST_MOSH_HOST=$SSH_CONTAINER"
   )
+  start_test_relay
 }
 
 # A throwaway Telnet server on the same network: BusyBox telnetd, which
@@ -386,7 +423,7 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH (with mosh-server) and Telnet servers for the connection tests"
+  section "app: throwaway OpenSSH (with mosh-server), relay, and Telnet servers for the connection tests"
   start_test_sshd || return 1
   start_test_telnetd || return 1
 
@@ -412,7 +449,7 @@ verify_app() {
   ' || return 1
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
-    TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE
+    TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE TILDECK_TEST_RELAY_TOKEN
 }
 
 verify_contract() {
@@ -445,7 +482,7 @@ verify_contract() {
 # scanner. It errs on the strict side: a quoted list of setting names on one
 # line also matches; write such a list one name per line.
 fixed_secret_lines() {
-  local q="[\"']" names="(POSTGRES_PASSWORD|CONFIG_ENCRYPTION_KEY)" found="" part status i
+  local q="[\"']" names="(POSTGRES_PASSWORD|CONFIG_ENCRYPTION_KEY|TILDECK_AGENT_TOKEN)" found="" part status i
   # Each value match ends with the character after the value (or the end of
   # the line), so the check below sees whether a placeholder stands alone.
   local term="([\"'[:space:],)\$/]|\$)"
@@ -521,7 +558,7 @@ verify_guards() {
     python3 scripts/check-text.py --stdin || ok=1
 
   section "guards: no build: in Compose files"
-  local compose_files=(docker-compose.yml docs/development/docker-compose-dev.example.yml)
+  local compose_files=(docker-compose.yml agent/docker-compose.yml docs/development/docker-compose-dev.example.yml)
   [[ -f docker-compose-dev.yml ]] && compose_files+=(docker-compose-dev.yml)
   if grep -nE '^\s*build:' "${compose_files[@]}"; then
     err "Compose files must not build images. The scripts and the publish workflow build them."
@@ -531,7 +568,7 @@ verify_guards() {
   fi
 
   section "guards: nothing machine-local or secret is tracked"
-  for f in .env docker-compose-dev.yml; do
+  for f in .env agent/.env docker-compose-dev.yml; do
     if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
       err "$f is tracked by Git. Remove it from the index."
       ok=1
@@ -628,7 +665,7 @@ while (($# > 0)); do
       shift
       ;;
     -h | --help)
-      sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)

@@ -124,8 +124,8 @@ class FileActions {
       from: from.browser.store,
       to: to.browser.store,
       folder: into,
-      fromLabel: from.title,
-      toLabel: to.title,
+      fromLabel: from.shownTitle,
+      toLabel: to.shownTitle,
     );
   }
 
@@ -151,7 +151,7 @@ class FileActions {
     final into = folder ?? to.browser.path;
     if (into == null || paths.isEmpty) return;
     final chosen = await localChoice(paths);
-    center.copy(chosen.entries, from: chosen.store, to: to.browser.store, folder: into, toLabel: to.title);
+    center.copy(chosen.entries, from: chosen.store, to: to.browser.store, folder: into, toLabel: to.shownTitle);
   }
 
   Future<void> upload(FilesSide to, {bool folder = false}) async {
@@ -161,7 +161,7 @@ class FileActions {
     try {
       final chosen = await (folder ? platform.folderToUpload() : platform.filesToUpload());
       if (chosen != null) {
-        center.copy(chosen.entries, from: chosen.store, to: store, folder: into, toLabel: to.title);
+        center.copy(chosen.entries, from: chosen.store, to: store, folder: into, toLabel: to.shownTitle);
       }
     } catch (e) {
       _sayProblem(e);
@@ -181,7 +181,7 @@ class FileActions {
         from: store,
         to: place.store,
         folder: place.folder,
-        fromLabel: from.title,
+        fromLabel: from.shownTitle,
         toLabel: place.label,
       );
       unawaited(_tellWhenDone(started));
@@ -232,7 +232,7 @@ class FileActions {
       );
       if (folder == null || entries.isEmpty) return;
       copy(from, entries, to, folder: folder);
-      if (_mounted) say(t.copyingTo(to.title));
+      if (_mounted) say(t.copyingTo(to.shownTitle));
     } finally {
       to.browser.dispose();
     }
@@ -361,13 +361,13 @@ class FileActions {
   }
 
   FavoriteFolderEntry? favorite(FilesSide side) =>
-      places?.vault.favoriteFolders(side.title).where((folder) => folder.path == side.browser.path).firstOrNull;
+      places?.vault.favoriteFolders(side.shownTitle).where((folder) => folder.path == side.browser.path).firstOrNull;
 
   Future<void> toggleFavorite(FilesSide side) async {
     final vault = places!.vault;
     final known = favorite(side);
     if (known != null) return vault.delete(known.id);
-    await vault.put(FavoriteFolderEntry(id: vault.newId(), server: side.title, path: side.browser.path!));
+    await vault.put(FavoriteFolderEntry(id: vault.newId(), server: side.shownTitle, path: side.browser.path!));
   }
 
   List<FileAction?> about(FilesSide side, List<RemoteEntry> entries, {FilesSide? other}) {
@@ -411,7 +411,7 @@ class FileActions {
       if (other != null)
         (
           id: 'copyOver',
-          label: t.copyToSide(other.title.isEmpty ? t.thisComputer : other.title),
+          label: t.copyToSide(other.shownTitle.isEmpty ? t.thisComputer : other.shownTitle),
           icon: Icons.swap_horiz_rounded,
           run: () => copy(side, entries, other),
         ),

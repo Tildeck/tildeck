@@ -17,7 +17,8 @@ from app.config import get_app_version, get_settings
 from app.db import async_session
 from app.mailer import SmtpMailer
 from app.protocol import ApiError, ErrorCode
-from app.routers import account, account_changes, admin, health, links, sync
+from app.relay import hub
+from app.routers import account, account_changes, admin, health, links, relay, sync
 
 # Uvicorn configures only its own loggers. Without this every app log line
 # below WARNING is dropped.
@@ -71,13 +72,14 @@ async def lifespan(app: FastAPI):
         await session.commit()
         await admins.ensure_setup_token(session)
     logger.info("Tildeck server %s started", get_app_version())
-    chores = asyncio.create_task(housekeeping.run(app))
+    background = [asyncio.create_task(housekeeping.run(app)), asyncio.create_task(hub.keep_rechecking())]
     try:
         yield
     finally:
-        chores.cancel()
-        with suppress(asyncio.CancelledError):
-            await chores
+        for task in background:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 def create_app() -> FastAPI:
@@ -124,6 +126,8 @@ def create_app() -> FastAPI:
     app.include_router(account.router)
     app.include_router(account_changes.router)
     app.include_router(sync.router)
+    app.include_router(relay.router)
+    app.include_router(relay.sockets)
     app.include_router(links.router)
     app.include_router(admin.router)
     # Last: the panel's catch-all route must not shadow any API route.

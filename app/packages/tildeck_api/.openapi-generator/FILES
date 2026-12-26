@@ -3,6 +3,7 @@ analysis_options.yaml
 lib/api.dart
 lib/api/account_api.dart
 lib/api/health_api.dart
+lib/api/relay_api.dart
 lib/api/sync_api.dart
 lib/api_client.dart
 lib/api_exception.dart
@@ -14,6 +15,7 @@ lib/auth/http_bearer_auth.dart
 lib/auth/oauth.dart
 lib/model/accepted.dart
 lib/model/account_view.dart
+lib/model/added_relay_agent.dart
 lib/model/claim_request.dart
 lib/model/conflict.dart
 lib/model/deletion_request.dart
@@ -27,6 +29,7 @@ lib/model/kdf_params.dart
 lib/model/liveness.dart
 lib/model/model_sealed.dart
 lib/model/new_password.dart
+lib/model/new_relay_agent.dart
 lib/model/password_change.dart
 lib/model/prelogin_request.dart
 lib/model/prelogin_response.dart
@@ -39,6 +42,7 @@ lib/model/recovery_key_change.dart
 lib/model/recovery_start.dart
 lib/model/recovery_wrap.dart
 lib/model/register_request.dart
+lib/model/relay_agent_view.dart
 lib/model/server_info.dart
 lib/model/signed_in.dart
 lib/model/signed_out_devices.dart

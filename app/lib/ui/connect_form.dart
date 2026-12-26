@@ -293,7 +293,7 @@ class _ConnectFormState extends State<ConnectForm> {
                         t.directConnection
                       else
                         t.viaHost([for (final id in _jumpHostIds) ?_vault.entry<HostEntry>(id)?.name].join(', ')),
-                      ?_vault.entry<ProxyEntry>(_proxyId)?.name,
+                      if (_jumpHostIds.isEmpty) ?proxyOrRelayName(t, _vault, _proxyId),
                     ].join(' · '),
                     children: [
                       JumpHostsField(

@@ -391,3 +391,55 @@ generate_api_client() {
   # ("Unable to read current working directory"). Re-enter it by path.
   cd "$ROOT" || return 1
 }
+
+# A real sync server with its database, and a real relay agent in front of
+# the test SSH server ($SSH_CONTAINER), for the tests that connect through a
+# relay agent. Every secret is made for this run and reaches the containers
+# through the environment of the docker client. The image is used by its id:
+# another run may move the tag. The agent accepts plain HTTP only from its
+# own machine, so it shares the server's network.
+relay_test_containers() {
+  local part
+  for part in db server agent; do printf '%s\n' "${SSH_CONTAINER/sshd/relay-$part}"; done
+}
+start_test_relay() {
+  local image db server agent db_password key account agent_token waited=0
+  { read -r db && read -r server && read -r agent; } < <(relay_test_containers) || return 1
+  db_password="$(random_hex 32)" || return 1
+  key="$(random_hex 32)" || return 1
+  image="$(docker build -q --build-context "agent=$ROOT/agent" --target test "$ROOT/server")" || return 1
+  POSTGRES_PASSWORD="$db_password" docker run -d --name "$db" --network "$SSH_NET" \
+    -e POSTGRES_USER=tildeck -e POSTGRES_PASSWORD -e POSTGRES_DB=tildeck \
+    "$(toolchain_image postgres)" >/dev/null || return 1
+  # Over TCP: the image answers on its socket already while it sets itself up.
+  until docker exec "$db" pg_isready -h 127.0.0.1 -U tildeck -d tildeck >/dev/null 2>&1; do
+    sleep 1
+    waited=$((waited + 1))
+    if ((waited >= 60)); then
+      err "The database of the relay test did not become ready within 60s."
+      return 1
+    fi
+  done
+  DATABASE_URL="postgresql+asyncpg://tildeck:$db_password@$db:5432/tildeck" CONFIG_ENCRYPTION_KEY="$key" \
+    docker run -d --name "$server" --network "$SSH_NET" \
+    -e DATABASE_URL -e CONFIG_ENCRYPTION_KEY -e REGISTRATION_MODE=invite -e PYTHONPATH=/app \
+    --health-interval 2s --health-timeout 5s --health-retries 60 \
+    --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health/ready', timeout=4)\"" \
+    "$image" uvicorn app.main:app --host 0.0.0.0 --port 8080 --no-proxy-headers \
+    --ws-per-message-deflate false --ws-max-size 65536 --ws-ping-timeout 600 >/dev/null || return 1
+  wait_healthy "$server" 120 || return 1
+  account="$(docker exec "$server" python tests/relay_test_account.py)" || return 1
+  read -r agent_token TILDECK_TEST_RELAY_AGENT TILDECK_TEST_RELAY_TOKEN TILDECK_TEST_RELAY_DEVICE <<<"$account"
+  export TILDECK_TEST_RELAY_TOKEN
+  TILDECK_AGENT_TOKEN="$agent_token" docker run -d --name "$agent" --network "container:$server" \
+    -e TILDECK_SERVER=http://127.0.0.1:8080 -e TILDECK_AGENT_TOKEN -e "TILDECK_ALLOW=$SSH_CONTAINER:2222" \
+    --health-interval 2s --health-timeout 5s --health-retries 30 --health-cmd "test -f /tmp/connected" \
+    "$image" python tests/tildeck_agent.py >/dev/null || return 1
+  wait_healthy "$agent" 60 || return 1
+  FLUTTER_DOCKER_ARGS+=(
+    -e "TILDECK_TEST_RELAY_SERVER=http://$server:8080"
+    -e "TILDECK_TEST_RELAY_AGENT=$TILDECK_TEST_RELAY_AGENT"
+    -e "TILDECK_TEST_RELAY_DEVICE=$TILDECK_TEST_RELAY_DEVICE"
+    -e TILDECK_TEST_RELAY_TOKEN
+  )
+}

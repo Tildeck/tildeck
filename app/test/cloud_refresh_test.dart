@@ -371,6 +371,7 @@ void main() {
     await vault.unlock(password);
     await pumpEventQueue();
     expect(vault.lastCloudRefresh('link'), isNotNull);
+    await vault.flush();
   });
 
   testWidgets('it looks again every few minutes while it is running', (tester) async {

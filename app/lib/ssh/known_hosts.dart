@@ -40,8 +40,12 @@ abstract class KnownHosts {
 
   void release(Object owner) {}
 
-  Future<HostKeyStatus> check(String host, int port, KnownHost presented) async {
-    final known = await lookup(host, port);
+  Future<void> trustSilently(String host, int port, KnownHost key) => trust(host, port, key);
+
+  Future<HostKeyStatus> check(String host, int port, KnownHost presented) async =>
+      statusOf(await lookup(host, port), presented);
+
+  static HostKeyStatus statusOf(KnownHost? known, KnownHost presented) {
     if (known == null) return HostKeyStatus.unknown;
     return known.fingerprint == presented.fingerprint ? HostKeyStatus.trusted : HostKeyStatus.changed;
   }
@@ -124,6 +128,16 @@ class VaultKnownHosts extends KnownHosts {
       fingerprint: key.fingerprint,
     ),
   );
+
+  @override
+  Future<void> trustSilently(String host, int port, KnownHost key) async {
+    if (!vault.isUnlocked) return;
+    try {
+      await trust(host, port, key);
+    } catch (_) {
+      return;
+    }
+  }
 
   /// Moves keys trusted before the vault existed (a plain JSON file of public
   /// fingerprints) into the vault, then removes the file.

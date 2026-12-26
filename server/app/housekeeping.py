@@ -8,7 +8,7 @@ from app import admins, clock, deletion
 from app.db import async_session
 from app.mailer import Mailer
 from app.models import Account, AdminSession, EmailToken
-from app.routers import account, admin
+from app.routers import account, admin, relay
 
 logger = logging.getLogger("tildeck.housekeeping")
 
@@ -29,6 +29,7 @@ async def tidy(mailer: Mailer) -> None:
     await forget_expired()
     account.limiter.forget_idle()
     admin.limiter.forget_idle()
+    relay.limiter.forget_idle()
 
 
 async def erase_due_accounts(mailer: Mailer) -> None:

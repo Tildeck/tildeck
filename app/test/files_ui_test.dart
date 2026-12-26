@@ -627,8 +627,7 @@ void main() {
       final vault = await openVault(tester);
       final places = ServerPlaces(
         vault: vault,
-        connect: (_) =>
-            (_, {required attended}) => throw const ConnectException(ConnectProblem.unreachable),
+        browse: (_) => filesOver((_, {required attended}) => throw const ConnectException(ConnectProblem.unreachable)),
         open: () => [(label: 'ops@db', files: () => FakeServerBrowser(other))],
       );
       await open(tester, size: deskSize, places: places);
@@ -695,7 +694,7 @@ void main() {
       await tester.runAsync(
         () => vault.put(const FavoriteFolderEntry(id: 'v1', server: 'my server', path: '/srv/deep/er')),
       );
-      final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());
+      final places = ServerPlaces(vault: vault, browse: (_) => throw UnimplementedError());
       await open(tester, size: phoneSize, places: places);
       final page = tester.state(find.byType(FilesPage));
       final actions = FileActions(
@@ -730,7 +729,7 @@ void main() {
       final ran = <(String, String)>[];
       final places = ServerPlaces(
         vault: vault,
-        connect: (_) => throw UnimplementedError(),
+        browse: (_) => throw UnimplementedError(),
         runInTerminal: (target, command) async => ran.add((target.host, command)),
       );
       server.addFile("/home/deploy/it's.conf", 'x');
@@ -750,7 +749,7 @@ void main() {
 
     testWidgets('a folder kept as a favourite is one click away, and belongs to its server', (tester) async {
       final vault = await openVault(tester);
-      final places = ServerPlaces(vault: vault, connect: (_) => throw UnimplementedError());
+      final places = ServerPlaces(vault: vault, browse: (_) => throw UnimplementedError());
       await open(tester, size: deskSize, places: places);
       await browser.goTo('logs');
       await tester.pumpAndSettle();

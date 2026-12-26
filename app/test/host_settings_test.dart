@@ -275,7 +275,7 @@ void main() {
     expect(ProxyChoice.of(vault, old).proxy?.id, 'proxy');
     expect(startupSnippetIdOf(vault, old), 'snippet');
     expect(jumpChainOf(vault, none), isEmpty);
-    expect(ProxyChoice.of(vault, none).proxy, isNull);
+    expect(ProxyChoice.of(vault, none).isNone, isTrue);
     expect(startupSnippetIdOf(vault, none), isNull);
   });
 

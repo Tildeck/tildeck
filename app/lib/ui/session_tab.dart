@@ -156,15 +156,21 @@ final class TerminalTab extends SessionTab {
 }
 
 final class FilesTab extends SessionTab {
-  FilesTab(this.browser, {required this.address, required this.terminalTarget, this.hostName, this.origin}) {
+  FilesTab(
+    this.browser, {
+    required this._address,
+    required Future<ConnectionTarget?> Function() terminalTarget,
+    this.hostName,
+    this.origin,
+  }) : _ownTerminalTarget = terminalTarget {
     _follow();
   }
 
   final FileBrowser browser;
-  final String address;
+  final String _address;
   final String? hostName;
   final ({TerminalSession session, ConnectionTarget target})? origin;
-  final Future<ConnectionTarget?> Function() terminalTarget;
+  final Future<ConnectionTarget?> Function() _ownTerminalTarget;
   final page = GlobalKey<FilesPageState>();
   VoidCallback? onClosed;
 
@@ -189,8 +195,15 @@ final class FilesTab extends SessionTab {
     _changes.notify();
   }
 
+  String get address => browser.serverTitle ?? _address;
+
+  bool get _showsOwn => browser.shownServers.contains(browser);
+
   bool isOver(TerminalSession session) =>
-      origin?.session == session && session.target.reachesSameServer(origin!.target);
+      _showsOwn && origin?.session == session && session.target.reachesSameServer(origin!.target);
+
+  Future<ConnectionTarget?> terminalTarget() =>
+      _showsOwn ? _ownTerminalTarget() : browser.shownServers.first.terminalTarget?.call() ?? Future.value();
 
   void disconnect() => browser.disconnect();
 

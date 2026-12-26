@@ -37,7 +37,7 @@ class _HistoryWriter {
 VoidCallback recordFilesHistory(
   Vault vault,
   FileBrowser browser, {
-  required String label,
+  required ({String label, String? agentId}) Function() server,
   String? hostId,
   DateTime Function() now = DateTime.now,
 }) {
@@ -53,6 +53,7 @@ VoidCallback recordFilesHistory(
     final connected = browser.store.connected;
     if (connected == (open != null)) return;
     if (!connected) return end(failed: browser.store.reconnection.problem != null);
+    final (:label, :agentId) = server();
     final entry = open = ConnectionLogEntry(
       id: vault.newId(),
       hostId: hostId,
@@ -61,6 +62,7 @@ VoidCallback recordFilesHistory(
       device: vault.account?.deviceName,
       protocol: ConnectionProtocol.ssh,
       files: true,
+      agentId: agentId,
     );
     write(entry);
   }
@@ -82,6 +84,7 @@ void recordHistory(Vault vault, TerminalSession session, {DateTime Function() no
     startedAt: now(),
     device: vault.account?.deviceName,
     protocol: session.target.protocol,
+    agentId: session.target.site?.agentId,
   );
 
   ConnectionLogEntry? open;

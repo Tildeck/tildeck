@@ -20,6 +20,7 @@ class AccountView {
     required this.emailVerified,
     required this.locale,
     this.pendingEmail,
+    this.relayAgentsAvailable = false,
     required this.totpEnabled,
     this.totpRequired = false,
     this.totpRequiredFrom,
@@ -42,6 +43,9 @@ class AccountView {
   /// A new address waiting to be confirmed
   String? pendingEmail;
 
+  /// This server lets accounts use relay agents
+  bool relayAgentsAvailable;
+
   bool totpEnabled;
 
   /// This server requires two-factor sign-in
@@ -59,6 +63,7 @@ class AccountView {
     other.emailVerified == emailVerified &&
     other.locale == locale &&
     other.pendingEmail == pendingEmail &&
+    other.relayAgentsAvailable == relayAgentsAvailable &&
     other.totpEnabled == totpEnabled &&
     other.totpRequired == totpRequired &&
     other.totpRequiredFrom == totpRequiredFrom;
@@ -73,12 +78,13 @@ class AccountView {
     (emailVerified.hashCode) +
     (locale.hashCode) +
     (pendingEmail == null ? 0 : pendingEmail!.hashCode) +
+    (relayAgentsAvailable.hashCode) +
     (totpEnabled.hashCode) +
     (totpRequired.hashCode) +
     (totpRequiredFrom == null ? 0 : totpRequiredFrom!.hashCode);
 
   @override
-  String toString() => 'AccountView[deletionDays=$deletionDays, devices=$devices, email=$email, emailChangeAvailable=$emailChangeAvailable, emailVerified=$emailVerified, locale=$locale, pendingEmail=$pendingEmail, totpEnabled=$totpEnabled, totpRequired=$totpRequired, totpRequiredFrom=$totpRequiredFrom]';
+  String toString() => 'AccountView[deletionDays=$deletionDays, devices=$devices, email=$email, emailChangeAvailable=$emailChangeAvailable, emailVerified=$emailVerified, locale=$locale, pendingEmail=$pendingEmail, relayAgentsAvailable=$relayAgentsAvailable, totpEnabled=$totpEnabled, totpRequired=$totpRequired, totpRequiredFrom=$totpRequiredFrom]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -93,6 +99,7 @@ class AccountView {
     } else {
       json[r'pending_email'] = null;
     }
+      json[r'relay_agents_available'] = this.relayAgentsAvailable;
       json[r'totp_enabled'] = this.totpEnabled;
       json[r'totp_required'] = this.totpRequired;
     if (this.totpRequiredFrom != null) {
@@ -135,6 +142,7 @@ class AccountView {
         emailVerified: mapValueOfType<bool>(json, r'email_verified')!,
         locale: mapValueOfType<String>(json, r'locale')!,
         pendingEmail: mapValueOfType<String>(json, r'pending_email'),
+        relayAgentsAvailable: mapValueOfType<bool>(json, r'relay_agents_available') ?? false,
         totpEnabled: mapValueOfType<bool>(json, r'totp_enabled')!,
         totpRequired: mapValueOfType<bool>(json, r'totp_required') ?? false,
         totpRequiredFrom: mapDateTime(json, r'totp_required_from', r''),

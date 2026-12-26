@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
 import '../one_at_a_time.dart';
+import '../vault/models.dart' show KnownHostEntry;
 import 'certificates.dart';
 import 'charsets.dart';
 import 'connection_log.dart';
@@ -19,6 +20,7 @@ import 'known_hosts.dart';
 import 'password_prompt.dart';
 import 'private_keys.dart';
 import 'proxy.dart';
+import 'relay.dart';
 import 'security_key_pair.dart';
 import 'serial_settings.dart';
 import 'signer.dart';
@@ -75,6 +77,7 @@ class ConnectionTarget {
     this.jump,
     this.agentKeys,
     this.proxy,
+    this.relay,
     this.protocol = ConnectionProtocol.ssh,
     this.localShell,
     this.localName,
@@ -126,6 +129,7 @@ class ConnectionTarget {
   /// The proxy to connect through, used only when this target is connected
   /// to directly; through a jump host, the jump host's own setting counts.
   final ProxyConfig? proxy;
+  final RelayRoute? relay;
 
   /// Telnet has no sign-in of its own: the server asks in the terminal,
   /// and [password] is offered at its prompt.
@@ -166,8 +170,16 @@ class ConnectionTarget {
 
   Iterable<(String, int)> get addresses sync* {
     yield (host, port);
+    if (site != null) yield (knownAs, port);
     if (jump case final jump?) yield* jump.addresses;
   }
+
+  RelayRoute? get site => jump == null ? relay : jump!.site;
+
+  String get knownAs => switch (site) {
+    final site? => KnownHostEntry.nameAt(host, site.agentId),
+    null => host,
+  };
 
   Iterable<Object> get _route sync* {
     yield (host, port);
@@ -175,6 +187,8 @@ class ConnectionTarget {
       yield* jump._route;
     } else if (proxy case final proxy?) {
       yield (proxy.kind, proxy.host, proxy.port);
+    } else if (relay case final relay?) {
+      yield relay.agentId;
     }
   }
 
@@ -242,6 +256,7 @@ class ConnectionTarget {
     jump: jump ?? this.jump,
     agentKeys: agentKeys,
     proxy: proxy,
+    relay: relay,
     protocol: protocol,
     localShell: localShell,
     localName: localName,
@@ -299,6 +314,16 @@ enum ConnectProblem {
   /// A serial port could not open: missing, or in use.
   serialFailed,
 
+  relayOffline,
+  relayMissing,
+  relayNotAllowed,
+  relayTurnedOff,
+  relayFull,
+  relayRateLimited,
+  relayServerFailing,
+  relayRefused,
+  relayUnsupported,
+
   moshIndirect,
 
   moshMissing,
@@ -328,12 +353,38 @@ class ConnectException implements Exception {
 
 final _signedInInteractively = Expando<bool>();
 final _signedByExternalKey = Expando<bool>();
+final _refusals = Expando<ConnectException? Function()>();
 
-ConnectException lostConnection(SSHClient client) =>
-    ConnectException(ConnectProblem.disconnected, null, null, _signedInInteractively[client] != true);
+ConnectException? refusalEnding(SSHClient? client) => client == null ? null : _refusals[client]?.call();
+
+ConnectException lostConnection(SSHClient client) => _endOf(client, repeatable: _signedInInteractively[client] != true);
 
 ConnectException droppedConnection(SSHClient? client) =>
-    ConnectException(ConnectProblem.disconnected, null, null, client == null || _signedByExternalKey[client] != true);
+    _endOf(client, repeatable: client == null || _signedByExternalKey[client] != true);
+
+ConnectException _endOf(SSHClient? client, {required bool repeatable}) {
+  final refusal = refusalEnding(client);
+  return ConnectException(
+    refusal?.problem ?? ConnectProblem.disconnected,
+    refusal?.detail,
+    refusal?.via,
+    repeatable && (refusal?.repeatable ?? true),
+  );
+}
+
+extension KeysOfTargets on KnownHosts {
+  Future<KnownHost?> keyOf(ConnectionTarget target) async =>
+      await lookup(target.knownAs, target.port) ??
+      (target.site == null ? null : await lookup(target.host, target.port));
+
+  Future<HostKeyStatus> checkFor(ConnectionTarget target, KnownHost presented) async {
+    final status = KnownHosts.statusOf(await keyOf(target), presented);
+    if (status == HostKeyStatus.trusted && await lookup(target.knownAs, target.port) == null) {
+      await trustSilently(target.knownAs, target.port, presented);
+    }
+    return status;
+  }
+}
 
 /// Asks the user whether to trust a host key. Called only for an unknown or
 /// a changed key; a trusted key connects without asking.
@@ -544,7 +595,7 @@ class SshConnector {
             ];
       if (target.needsConfirmation && signers.isEmpty) throw const ConnectException(ConnectProblem.keyNotConfirmed);
       final agentKeys = await _agentIdentities(target.agentKeys);
-      final known = await knownHosts.lookup(target.host, target.port);
+      final known = await knownHosts.keyOf(target);
       final socket = await _socketFor(target, via, log);
       return _handshake(
         target,
@@ -575,17 +626,22 @@ class SshConnector {
   Future<WatchedSocket> _socketFor(ConnectionTarget target, SSHClient? via, ConnectionLog log) async {
     final WatchedSocket socket;
     final proxy = target.proxy;
+    final relay = target.relay;
     log.add(target.label, LogStep.connecting, '${target.host}:${target.port}');
     if (via != null) {
       log.add(target.label, LogStep.throughJump, target.jump!.label);
     } else if (proxy != null) {
       log.add(target.label, LogStep.throughProxy, proxy.label);
+    } else if (relay != null) {
+      log.add(target.label, LogStep.throughRelay, relay.name);
     }
     try {
       socket = via != null
-          ? WatchedSocket(await via.forwardLocal(target.host, target.port).timeout(timeout))
+          ? WatchedSocket(await via.forwardLocal(target.host, target.port).timeout(timeout), refusal: _refusals[via])
           : proxy != null
           ? WatchedSocket(await connectThroughProxy(proxy, target.host, target.port, timeout: timeout))
+          : relay != null
+          ? await _throughRelay(relay, target)
           : await _direct(target);
     } on ProxyException catch (e) {
       throw switch (e.problem) {
@@ -609,6 +665,11 @@ class SshConnector {
     }
     log.add(target.label, LogStep.connected);
     return socket;
+  }
+
+  Future<WatchedSocket> _throughRelay(RelayRoute relay, ConnectionTarget target) async {
+    final socket = await connectThroughRelay(relay, target.host, target.port, timeout: timeout);
+    return WatchedSocket(socket, refusal: () => socket.refusal);
   }
 
   Future<WatchedSocket> _direct(ConnectionTarget target) async {
@@ -754,14 +815,14 @@ class SshConnector {
       onVerifyHostKey: (type, fingerprintBytes) async {
         final presented = KnownHost(type: type, fingerprint: utf8.decode(fingerprintBytes));
         log.add(server, LogStep.hostKey, '${presented.type} ${presented.fingerprint}');
-        final status = await knownHosts.check(target.host, target.port, presented);
+        final status = await knownHosts.checkFor(target, presented);
         if (status == HostKeyStatus.trusted) {
           log.add(server, LogStep.hostKeyKnown);
           waitForServer();
           return hostKeyAccepted = true;
         }
         log.add(server, LogStep.hostKeyAsked);
-        final previous = await knownHosts.lookup(target.host, target.port);
+        final previous = await knownHosts.keyOf(target);
         final accepted = await waitForUser(
           () => promptHostKey(target: target, presented: presented, status: status, previous: previous),
         );
@@ -770,12 +831,13 @@ class SshConnector {
           log.add(server, LogStep.hostKeyRefused);
           return false;
         }
-        await knownHosts.trust(target.host, target.port, presented);
+        await knownHosts.trust(target.knownAs, target.port, presented);
         log.add(server, LogStep.hostKeyTrusted);
         return hostKeyAccepted = true;
       },
     );
 
+    _refusals[client] = socket.refusal;
     waitForServer();
     onClient?.call(client);
     try {
@@ -788,6 +850,7 @@ class SshConnector {
       client.close();
       final repeatable = !watch.triedToSignIn;
       if (signerProblem case final problem?) throw ConnectException(problem, null, null, false);
+      if (socket.refusal?.call() case final refusal?) throw refusal;
       if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
       if (e is SSHAuthAbortError && (!hostKeyAccepted || !watch.triedToSignIn)) {

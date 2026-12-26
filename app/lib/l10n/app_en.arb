@@ -100,6 +100,7 @@
   "saveSignInHelp": "Saved in the vault once the server accepts it.",
   "logConnecting": "Connecting to",
   "logThroughProxy": "Through the proxy",
+  "logThroughRelay": "Through the relay agent",
   "logThroughJump": "Through the host",
   "logConnected": "Reached the server",
   "logOldAlgorithmsAllowed": "Old algorithms are allowed for this host",
@@ -165,10 +166,19 @@
   "errConnKeyUnavailable": "This device cannot confirm it is you right now. Lock and unlock it, then connect again.",
   "errConnKeyGone": "The key no longer exists on this device. Create a new key and add it to the server.",
   "errConnDisconnected": "The connection closed unexpectedly.",
-  "errMoshIndirect": "Mosh needs a direct connection, and this server is reached through a jump host or a proxy. Connect with SSH instead.",
+  "errMoshIndirect": "Mosh needs a direct connection, and this server is reached through a jump host, a proxy, or a relay agent. Connect with SSH instead.",
   "errMoshMissing": "mosh-server was not found on the server. Install the mosh package there (sudo apt install mosh on Debian and Ubuntu), or put its full path in the host's Mosh command. Until then, connect with SSH.",
   "errMoshFailed": "mosh-server did not start on the server. Check the Mosh command in the host's settings, or connect with SSH.",
   "errMoshBlocked": "Sign-in worked, but nothing came back over UDP. Open UDP ports 60000 to 61000 in the server's firewall, or connect with SSH.",
+  "errRelayOffline": "The relay agent is not connected to the sync server. Check that its container is running and has a network.",
+  "errRelayMissing": "This relay agent was removed from your account. Choose another way to reach this host in its settings.",
+  "errRelayNotAllowed": "The relay agent does not allow this address and port. Add them to its list, on the machine where it runs.",
+  "errRelayTurnedOff": "Relay agents are turned off on this sync server. Only its administrator can turn them on.",
+  "errRelayFull": "Your account has too many connections open through relay agents. Close some and try again.",
+  "errRelayRateLimited": "Your account opened too many connections through relay agents in a short time. Wait a few minutes and try again.",
+  "errRelayServerFailing": "The sync server has a problem with its database and opens no new connections. Try again in a moment.",
+  "errRelayRefused": "The sync server did not accept this device. Settings, Account and sync shows why.",
+  "errRelayUnsupported": "The sync server does not pass relay connections on. It may need an update, or its proxy does not allow WebSocket.",
   "connectWithSsh": "Connect with SSH",
   "lastContactSeconds": "Last contact {seconds} s ago",
   "@lastContactSeconds": {
@@ -209,6 +219,14 @@
   "@hostKeyChangedBody": {
     "placeholders": {
       "host": {
+        "type": "String"
+      }
+    }
+  },
+  "hostKeyThroughRelay": "This connection goes through the relay agent {name}. Another machine may have the same address there.",
+  "@hostKeyThroughRelay": {
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }
@@ -367,7 +385,7 @@
   },
   "partGroupAndTags": "Group and tags",
   "partProtocol": "Protocol",
-  "partRoute": "Jump hosts and proxy",
+  "partRoute": "Jump hosts, proxy, and relay",
   "partSession": "Terminal and startup",
   "partLookAndNotes": "Icon, color and notes",
   "alsoTelnet": "Also Telnet",
@@ -575,8 +593,24 @@
       }
     }
   },
-  "missingProxy": "The proxy of {host} was deleted. Choose another one, or no proxy, in its settings.",
+  "missingProxy": "The proxy or relay agent of {host} was deleted. Choose another one, or none, in its settings.",
   "@missingProxy": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "missingRelayAccount": "{host} is reached through a relay agent, which needs your account. Sign in under Settings, Account and sync, or choose another way in its settings.",
+  "@missingRelayAccount": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "telnetThroughRelay": "Telnet is not encrypted, so the sync server could read what you type to {host}, passwords included. Tildeck does not open it straight through a relay agent. Add an SSH jump host, or choose another way in its settings.",
+  "@telnetThroughRelay": {
     "placeholders": {
       "host": {
         "type": "String"
@@ -675,6 +709,49 @@
   "recoverySaved": "I saved my recovery key somewhere safe",
   "newRecoveryKeyTitle": "New recovery key",
   "newRecoveryKeyHelp": "If the one you have is lost, or someone may have seen it.",
+  "relayAgentsTitle": "Relay agents",
+  "relayAgentsHelp": "Reach machines on another network without a VPN.",
+  "relayAgentsIntro": "A relay agent is a small container that runs next to your machines and connects out to this server. Choose it for a host or a group, under Proxy or relay agent. The server sees the address and port of each connection, but not what is inside the SSH session.",
+  "relayAdd": "Add a relay agent",
+  "relayNameHelp": "The network it runs in, such as Home or Office. The server sees this name.",
+  "relayNameTooLong": "Use up to 100 characters.",
+  "relayTooMany": "Your account has the most relay agents it can have. Remove one to add another.",
+  "relaySignedOut": "This device was signed out of the account. Sign in again under Settings, Account and sync.",
+  "relayEmailNotConfirmed": "Confirm your email address first: open the link that was sent to it.",
+  "relayNone": "No relay agents yet.",
+  "relayOfflineSince": "Not connected. Last seen {time}",
+  "@relayOfflineSince": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "relayNeverConnected": "Not connected yet",
+  "relayNotOnServer": "Not on this server",
+  "relayNotInVault": "Not in this vault yet. If it stays this way, remove it and add it again.",
+  "relayRemove": "Remove the relay agent",
+  "relayRemoveTitle": "Remove {name}?",
+  "@relayRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "relayRemoveBody": "No new connection goes through it, and open ones end within about 15 seconds.",
+  "relaySetupTitle": "Set up {name}",
+  "@relaySetupTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "relaySetupIntro": "Run this on a machine with Docker that is always on, in the network you want to reach. The token is shown only now. If you lose it, remove the agent and add it again.",
+  "relaySetupFiles": "Get the files",
+  "relaySetupValues": "Put these lines in .env. In the last one, write the addresses and ports that it may reach, such as 192.168.1.10:22. Separate several with commas.",
+  "relaySetupStart": "Start it",
   "newRecoveryKeyIntro": "If your recovery key is lost, or someone may have seen it, replace it with a new one. The key you have keeps working until you have saved the new one and replaced it.",
   "newRecoveryKeyShow": "Show a new key",
   "newRecoveryKeySave": "Write the new key down or print it, and keep it somewhere safe. Tildeck shows it only now. If you still have the old key, keep it too until Tildeck says that it was replaced.",
@@ -1404,7 +1481,7 @@
   "groupSettingsIntro": "Hosts in this group use these settings wherever they leave a field empty. A host's own value always wins.",
   "groupPasswordHelp": "For hosts that have no password or key of their own.",
   "groupPortHelp": "For SSH hosts that name no port of their own.",
-  "groupMoshHelp": "Hosts of this group that connect through a jump host or a proxy keep using SSH.",
+  "groupMoshHelp": "Hosts of this group that connect through a jump host, a proxy, or a relay agent keep using SSH.",
   "groupAgentForwardingHelp": "Lets every server of this group sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on such a server can use them meanwhile: turn it on only for servers you trust.",
   "groupTelnetHelp": "For hosts of this group that connect with Telnet. The sign-in above is never sent over Telnet, because it is not encrypted.",
   "groupTelnetPasswordHelp": "For Telnet hosts that have no password of their own.",
@@ -1713,8 +1790,16 @@
   "agentForwardingHelp": "Lets this server sign in onward with your vault's keys while you are connected, like ssh -A. The keys stay on this device, but anyone with root on the server can use them meanwhile: turn it on only for servers you trust.",
   "allowOldAlgorithms": "Allow old algorithms",
   "allowOldAlgorithmsHelp": "Only for old devices that offer nothing better. SHA-1, MD5, ssh-rsa and CBC ciphers are weak: someone on the network may be able to break the connection.",
-  "proxyLabel": "Proxy",
-  "noProxy": "No proxy",
+  "proxyLabel": "Proxy or relay agent",
+  "noProxy": "No proxy or relay agent",
+  "relayOption": "{name} (relay agent)",
+  "@relayOption": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "addProxy": "New proxy",
   "editProxy": "Edit proxy",
   "proxyNameHint": "Office proxy",
@@ -2153,6 +2238,15 @@
   "uploadFiles": "Upload files",
   "knownHostsTitle": "Known hosts",
   "knownHostsIntro": "Servers whose keys you trusted, with the fingerprint each one showed. A server that later shows another key is stopped with a warning. Removing one makes the next connection ask again, as for a new server.",
+  "knownThroughRelay": "Through {name}",
+  "@knownThroughRelay": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "knownThroughRemovedRelay": "Through a removed relay agent",
   "noKnownHosts": "No trusted servers yet. A server's key is added the first time you connect and trust it.",
   "knownHostsRemoved": "{count, plural, =1{The key is no longer trusted.} other{{count} keys are no longer trusted.}}",
   "@knownHostsRemoved": {
@@ -3143,7 +3237,7 @@
   "backspaceIsCtrlH": "Backspace sends Ctrl+H",
   "backspaceIsCtrlHHelp": "For old devices where Backspace prints ^? instead of deleting.",
   "moshHelp": "Keeps the terminal going when the network changes or the device sleeps, and answers typing sooner on a slow network. The server needs the mosh package and open UDP ports.",
-  "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host or a proxy, so its terminal cannot open with Mosh.",
+  "moshNotThroughJump": "Mosh needs a direct connection. This host is reached through a jump host, a proxy, or a relay agent, so its terminal cannot open with Mosh.",
   "moshCommandLabel": "Mosh server command",
   "moshCommandHelp": "Runs on the server to start mosh-server. To choose its UDP ports, add for example:\n-p 60000:60010",
   "commandsTitle": "Commands",

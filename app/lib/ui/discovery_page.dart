@@ -84,7 +84,10 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
   }
 
   bool _isSaved(FoundServer server) => widget.vault.hosts.any(
-    (host) => host.host == server.address && withInheritedAddress(widget.vault, host).port == server.port,
+    (host) =>
+        host.host == server.address &&
+        withInheritedAddress(widget.vault, host).port == server.port &&
+        isReachedDirectly(widget.vault, host),
   );
 
   Future<void> _add(NetworkSearch search) async {
@@ -114,6 +117,7 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
     final host = quickHost(
       widget.vault,
       QuickTarget(host: server.address, port: server.port, username: _username.text.trim()),
+      directOnly: true,
     );
     final saved = widget.vault.entry<HostEntry>(host.id) != null;
     Navigator.of(context).pop();

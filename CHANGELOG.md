@@ -103,6 +103,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An administrator can require two-factor sign-in for every account, and change a user's email address, restore a deleted account, or erase it at once.
 - The admin panel's overview shows whether the public address and email are set up, and can show whether a newer release exists.
 - A guide for running the server: first start, HTTPS proxy, backups, restore, upgrades, and an existing PostgreSQL server ([docs/deployment.md](docs/deployment.md)).
+- Relay agents, on the sync server: a small container next to machines behind a router lets the approved devices of one account reach the SSH servers on its list, and only those. The server passes the encrypted connection on. People get an email when an agent is added to their account. Guides: [for the person who runs an agent](docs/relay-agent.md), and [the protocol](docs/relay-protocol.md).
+- Relay agents, in the app: reach the hosts of another network without a VPN. Settings, Account and sync, Relay agents adds one and shows its token once with the commands to run; the Proxy or relay agent field of a host or a group then sends its terminals, files, and port forwards through it. A session that drops comes back by itself, also while the vault is locked. Host keys are kept for each agent, because two networks can use the same address.
+- Update Tildeck on all your devices before you choose a relay agent for a host. An older version does not connect to such a host, and says that its proxy was deleted.
+- Existing servers: relay agents need WebSocket connections under `/api/relay/`. With nginx, add the new part from step 4 of [docs/deployment.md](docs/deployment.md) to the proxy; Caddy needs no change. Everything else works without it.
+- In the admin panel, a setting turns relay agents off for everyone (they are on by default), a user's page lists the user's agents and can remove one, and the activity log has every connection that goes through an agent.
 - `python -m app.reset_administrators` on the server lets an operator who lost the administrator's sign-in set up again.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
 - A Windows installer for the current user, without administrator rights, beside the zip; both include the Visual C++ runtime the app needs.
@@ -287,6 +292,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The clock and battery in Android's status bar can be seen on the light screens that create or restore a vault.
 - The message that the settings were saved makes room for the save bar when you change something else.
 - Two plus signs beside each other in a server's or a key's fingerprint are shown as two characters.
+- A terminal opened from a tab of files uses the host as it is saved now, not as it was when the tab opened.
 - Settings that could not be written to the device say so and stay to be saved again. Before, the save bar disappeared as if they were saved.
 - An import no longer writes the Windows account name into hosts that came without a username: they ask, or take their group's. Only the hosts of this computer's own `~/.ssh/config` still sign in as its user.
 - A SecureCRT session that connects through another one goes through the session it names, also when two folders hold sessions of the same name.

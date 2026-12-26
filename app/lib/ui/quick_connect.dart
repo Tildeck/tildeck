@@ -9,8 +9,8 @@ import '../vault/vault.dart';
 import 'command_palette.dart';
 import 'connect_form.dart';
 
-HostEntry quickHost(Vault vault, QuickTarget target) =>
-    savedHostAt(vault, target) ??
+HostEntry quickHost(Vault vault, QuickTarget target, {bool directOnly = false}) =>
+    savedHostAt(vault, target, directOnly: directOnly) ??
     HostEntry(
       id: vault.newId(),
       name: target.host,
@@ -24,6 +24,7 @@ HostEntry quickHost(Vault vault, QuickTarget target) =>
 HostEntry? hostOfConnection(Vault vault, ConnectionLogEntry connection) {
   final saved = vault.entry<HostEntry>(connection.hostId);
   if (saved != null) return saved;
+  if (connection.agentId != null) return null;
   final address = switch (connection.protocol) {
     ConnectionProtocol.serial || ConnectionProtocol.local => null,
     ConnectionProtocol.telnet => QuickTarget.parse('telnet://${connection.label}'),
@@ -33,13 +34,13 @@ HostEntry? hostOfConnection(Vault vault, ConnectionLogEntry connection) {
   return address == null ? null : quickHost(vault, address);
 }
 
-HostEntry? savedHostAt(Vault vault, QuickTarget target) {
+HostEntry? savedHostAt(Vault vault, QuickTarget target, {bool directOnly = false}) {
   final matches = [
     for (final host in vault.hosts)
       if ((target.telnet ? host.isTelnet : host.isSsh) && host.host.toLowerCase() == target.host.toLowerCase())
         if (withInheritedAddress(vault, host) case final address
             when address.port == target.portOrUsual && (target.username.isEmpty || address.username == target.username))
-          host,
+          if (!directOnly || isReachedDirectly(vault, host)) host,
   ];
   return target.username.isEmpty && matches.length > 1 ? null : matches.firstOrNull;
 }

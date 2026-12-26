@@ -75,6 +75,44 @@ class FakeSyncServer {
   bool get _twoFactorBlocks =>
       totpRequired && !totpEnabled && (dueByServerClock || !(totpDue?.isAfter(DateTime.now()) ?? false));
 
+  String version = '0.0.0';
+  bool relaysAvailable = false;
+  String? refusesRelays;
+  final relays = <Map<String, Object?>>[];
+  int? notRemovedWith;
+  String? lastRelayToken;
+  String afterRelayToken = '';
+
+  http.Response? _relays(String method, String path, Map<String, dynamic> body) {
+    if (path == '/api/relay/agents' && method == 'GET') {
+      return http.Response(jsonEncode(relays), 200, headers: {'content-type': 'application/json'});
+    }
+    if (path == '/api/relay/agents' && method == 'POST') {
+      if (refusesRelays case final code?) return _error(code == 'relay_too_many_agents' ? 409 : 403, code);
+      final agent = {
+        'id': 'agent-${relays.length + 1}',
+        'name': body['name'],
+        'created_at': '2026-12-25T09:00:00Z',
+        'last_seen_at': null,
+        'online': false,
+      };
+      relays.add(agent);
+      lastRelayToken = '${testSecret()}$afterRelayToken';
+      return http.Response(
+        jsonEncode({'agent': agent, 'token': lastRelayToken}),
+        201,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    if (path.startsWith('/api/relay/agents/') && method == 'DELETE') {
+      if (notRemovedWith case final status?) return http.Response('', status);
+      final before = relays.length;
+      relays.removeWhere((agent) => agent['id'] == path.split('/').last);
+      return relays.length == before ? _error(404, 'relay_agent_not_found') : http.Response('', 204);
+    }
+    return null;
+  }
+
   void expireToken(String deviceId) => tokens.remove(devices[deviceId]!['token']);
 
   void confirmEmail() {
@@ -127,7 +165,7 @@ class FakeSyncServer {
     paths.add(path);
     if (older && _newerCalls.contains(path)) return http.Response('{"detail":"Method Not Allowed"}', 405);
     if (path == '/api/info') {
-      return _json({'name': 'tildeck', 'version': '0.0.0', 'protocol_version': 1});
+      return _json({'name': 'tildeck', 'version': version, 'protocol_version': 1});
     }
     if (path == '/api/health/ready') return _json({'status': 'ok', 'database': 'ok', 'error': null});
     if (request.headers['Tildeck-Protocol'] != '1') return _error(400, 'unsupported_protocol');
@@ -175,6 +213,8 @@ class FakeSyncServer {
       return _error(403, 'totp_setup_required');
     }
 
+    if (_relays(request.method, path, body) case final answer?) return answer;
+
     if (request.method == 'GET' && path == '/api/account') {
       return _json({
         'email': account?['email'] ?? 'user@example.test',
@@ -189,6 +229,7 @@ class FakeSyncServer {
           'email_change_available': sendsEmail,
           'pending_email': pendingEmail,
           'deletion_days': deletionDays,
+          'relay_agents_available': relaysAvailable,
         },
         'devices': [
           for (final d in devices.values)

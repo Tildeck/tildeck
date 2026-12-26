@@ -50,6 +50,14 @@ class ErrorCode(StrEnum):
     # Email.
     email_unavailable = "email_unavailable"
     email_not_verified = "email_not_verified"
+    # Relay agents.
+    relay_disabled = "relay_disabled"
+    relay_agent_not_found = "relay_agent_not_found"
+    relay_agent_offline = "relay_agent_offline"
+    relay_address_not_allowed = "relay_address_not_allowed"
+    relay_address_unreachable = "relay_address_unreachable"
+    relay_too_many_agents = "relay_too_many_agents"
+    relay_too_many_connections = "relay_too_many_connections"
     # Admin panel.
     setup_not_needed = "setup_not_needed"
     invalid_setup_token = "invalid_setup_token"

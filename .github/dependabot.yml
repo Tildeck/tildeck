@@ -25,6 +25,16 @@ updates:
         versions: ["9.2.0"]
     open-pull-requests-limit: 5
 
+  - package-ecosystem: "uv"
+    directory: "/agent"
+    schedule: { interval: "weekly", day: "monday" }
+    cooldown: { default-days: 7 }
+    groups:
+      agent-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "npm"
     directory: "/panel"
     schedule: { interval: "weekly", day: "monday" }
@@ -73,6 +83,16 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       server-images:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The images the relay agent is built on (Python, uv).
+  - package-ecosystem: "docker"
+    directory: "/agent"
+    schedule: { interval: "weekly", day: "monday" }
+    cooldown: { default-days: 7 }
+    groups:
+      agent-images:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 

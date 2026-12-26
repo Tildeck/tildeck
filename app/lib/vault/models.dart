@@ -61,6 +61,7 @@ sealed class VaultEntry {
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
+    RelayEntry.recordType => RelayEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
     WorkspaceEntry.recordType => WorkspaceEntry.fromJson(id, data),
     SnippetFolderEntry.recordType => SnippetFolderEntry.fromJson(id, data),
@@ -499,10 +500,15 @@ class KnownHostEntry extends VaultEntry {
 
   static const recordType = 'known_host';
 
+  static String nameAt(String address, String agentId) => '$address/$agentId';
+
   final String host;
   final int port;
   final String keyType;
   final String fingerprint;
+
+  String get address => host.split('/').first;
+  String? get agentId => host.contains('/') ? host.split('/').last : null;
 
   @override
   String get type => recordType;
@@ -942,6 +948,24 @@ class ProxyEntry extends VaultEntry {
   ProxyConfig get config => ProxyConfig(kind: kind, host: host, port: port, username: username, password: password);
 }
 
+class RelayEntry extends VaultEntry {
+  const RelayEntry({required super.id, required this.name, required this.agentId});
+
+  static const recordType = 'relay';
+
+  final String name;
+  final String agentId;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'name': name, 'agent_id': agentId};
+
+  static RelayEntry fromJson(String id, Map<String, dynamic> d) =>
+      RelayEntry(id: id, name: d['name'] as String, agentId: d['agent_id'] as String);
+}
+
 /// Environment variables written one per line as NAME=value. Null when a
 /// line is not one; blank lines are skipped.
 Map<String, String>? parseEnv(String text) {
@@ -1281,6 +1305,7 @@ class ConnectionLogEntry extends VaultEntry {
     this.failed = false,
     this.protocol,
     this.files = false,
+    this.agentId,
   });
 
   static const recordType = 'connection';
@@ -1300,6 +1325,7 @@ class ConnectionLogEntry extends VaultEntry {
   final bool failed;
   final ConnectionProtocol? protocol;
   final bool files;
+  final String? agentId;
 
   ConnectionLogEntry ended(DateTime at, {required bool failed}) => ConnectionLogEntry(
     id: id,
@@ -1311,6 +1337,7 @@ class ConnectionLogEntry extends VaultEntry {
     failed: failed,
     protocol: protocol,
     files: files,
+    agentId: agentId,
   );
 
   @override
@@ -1326,6 +1353,7 @@ class ConnectionLogEntry extends VaultEntry {
     'failed': failed,
     if (protocol != null) 'protocol': protocol!.name,
     if (files) 'files': true,
+    'agent_id': ?agentId,
   };
 
   static ConnectionLogEntry fromJson(String id, Map<String, dynamic> d) => ConnectionLogEntry(
@@ -1338,6 +1366,7 @@ class ConnectionLogEntry extends VaultEntry {
     failed: d['failed'] as bool? ?? false,
     protocol: ConnectionProtocol.values.asNameMap()[d['protocol']],
     files: d['files'] == true,
+    agentId: d['agent_id'] as String?,
   );
 }
 

@@ -30,6 +30,11 @@ class Reconnection {
     ConnectProblem.unreachable,
     ConnectProblem.timeout,
     ConnectProblem.serialFailed,
+    ConnectProblem.relayOffline,
+    ConnectProblem.relayUnsupported,
+    ConnectProblem.relayServerFailing,
+    ConnectProblem.relayFull,
+    ConnectProblem.relayRateLimited,
   };
   static const computerSlept = Duration(seconds: 10);
 

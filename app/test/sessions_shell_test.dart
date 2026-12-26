@@ -1390,12 +1390,14 @@ void main() {
     await browser.start();
     expect((tab.state, tab.failed), (SessionState.closed, true));
 
-    final second = FakeServerBrowser(other);
+    final second = FakeServerBrowser(other)
+      ..terminalTarget = () async => const ConnectionTarget(host: 'db', username: 'ops');
     browser.sides
       ..add((browser: FakeLocalBrowser(FakeLocalStore()), title: ''))
       ..add((browser: second, title: 'ops@db'));
     browser.openedChanged();
     expect((tab.title, tab.titleIsAddress, tab.state), ('ops@db', true, SessionState.connected));
+    expect((await tab.terminalTarget())?.host, 'db', reason: 'the terminal opens on the server that is shown');
     told = 0;
     other.drop();
     expect(told, greaterThan(0));

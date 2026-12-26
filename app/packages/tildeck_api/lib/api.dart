@@ -30,10 +30,12 @@ part 'auth/http_bearer_auth.dart';
 
 part 'api/account_api.dart';
 part 'api/health_api.dart';
+part 'api/relay_api.dart';
 part 'api/sync_api.dart';
 
 part 'model/accepted.dart';
 part 'model/account_view.dart';
+part 'model/added_relay_agent.dart';
 part 'model/claim_request.dart';
 part 'model/conflict.dart';
 part 'model/deletion_request.dart';
@@ -47,6 +49,7 @@ part 'model/kdf_params.dart';
 part 'model/liveness.dart';
 part 'model/model_sealed.dart';
 part 'model/new_password.dart';
+part 'model/new_relay_agent.dart';
 part 'model/password_change.dart';
 part 'model/prelogin_request.dart';
 part 'model/prelogin_response.dart';
@@ -59,6 +62,7 @@ part 'model/recovery_key_change.dart';
 part 'model/recovery_start.dart';
 part 'model/recovery_wrap.dart';
 part 'model/register_request.dart';
+part 'model/relay_agent_view.dart';
 part 'model/server_info.dart';
 part 'model/signed_in.dart';
 part 'model/signed_out_devices.dart';

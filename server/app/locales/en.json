@@ -7,6 +7,8 @@
   "device_added_body": "The device \"{device}\" can now open your Tildeck vault on {server}.\n\nIf you did not add it, revoke it from one of your devices and change your master password.",
   "device_revoked_subject": "A device was removed from your Tildeck account",
   "device_revoked_body": "The device \"{device}\" was removed from your Tildeck account on {server} and can no longer sync.",
+  "relay_agent_added_subject": "A relay agent was added to your Tildeck account",
+  "relay_agent_added_body": "The relay agent \"{agent}\" was added to your Tildeck account on {server} from the device \"{device}\". Your devices can reach the machines that are listed at the agent through it.\n\nIf you did not add it, remove it in Tildeck, revoke that device, and change your master password.",
   "password_changed_subject": "Your Tildeck master password was changed",
   "password_changed_body": "The master password of your Tildeck account on {server} was changed.\n\nIf you did not change it, use your recovery key to take the account back. If the key does not work, contact the administrator of the server.",
   "recovery_used_subject": "Your Tildeck recovery key was used",

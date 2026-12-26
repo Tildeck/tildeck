@@ -1,0 +1,29 @@
+# Tildeck relay agent: runs beside the machines it gives access to.
+# docs/relay-agent.md explains the installation.
+#
+# It opens no port and stores nothing. Everything it reads comes from .env,
+# which .env.example documents. Compose itself needs one value from there:
+# the release to run.
+
+services:
+  agent:
+    image: ghcr.io/tildeck/tildeck-agent:${TILDECK_VERSION}
+    container_name: tildeck-agent
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    # Holds the file that the health check looks for.
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    env_file:
+      - .env

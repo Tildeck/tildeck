@@ -5,6 +5,7 @@ import 'ssh_connector.dart' show ConnectProblem;
 enum LogStep {
   connecting,
   throughProxy,
+  throughRelay,
   throughJump,
   connected,
   oldAlgorithmsAllowed,

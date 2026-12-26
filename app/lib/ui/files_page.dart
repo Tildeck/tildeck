@@ -178,7 +178,7 @@ class FilesPageState extends State<FilesPage> {
           run: () => _put(i, (browser: LocalBrowser(), title: '')),
         ),
       if (_sides.every((side) => side.browser != _main))
-        (id: 'main', label: widget.title, icon: Icons.dns_outlined, run: () => _put(i, _mainSide)),
+        (id: 'main', label: _mainSide.shownTitle, icon: Icons.dns_outlined, run: () => _put(i, _mainSide)),
       if (places != null) ...[
         for (final server in places.open())
           (
@@ -570,7 +570,8 @@ class FilesPageState extends State<FilesPage> {
     center: _center,
     child: EditorsOverFiles(
       editors: _editors,
-      titleOf: (browser) => _sides.where((side) => side.browser == browser).firstOrNull?.title ?? widget.title,
+      titleOf: (browser) =>
+          _sides.where((side) => side.browser == browser).firstOrNull?.shownTitle ?? _mainSide.shownTitle,
       onFiles: _showFiles,
       files: isDesktopLayout(context) ? _desktop(context) : _phone(context),
     ),

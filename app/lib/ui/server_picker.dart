@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/shared_connection.dart';
 import '../ssh/ssh_connector.dart' show ConnectionTarget;
+import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
@@ -53,35 +54,35 @@ FileBrowser filesOver(
   );
 }
 
+String labelAtSite(String address, String? agentName) => [address, ?agentName].join(' · ');
+
 typedef OpenServer = ({String label, FileBrowser Function() files});
 
+List<OpenServer> openServersOf(
+  Iterable<TerminalSession> sessions,
+  FileBrowser Function(TerminalSession session) filesOf,
+) {
+  final byLabel = {
+    for (final session in sessions)
+      if (session.isSsh && session.state == SessionState.connected)
+        labelAtSite(session.target.label, session.target.site?.name): session,
+  };
+  return [
+    for (final MapEntry(key: label, value: session) in byLabel.entries) (label: label, files: () => filesOf(session)),
+  ];
+}
+
 class ServerPlaces {
-  const ServerPlaces({
-    required this.vault,
-    required this.connect,
-    this.autoReconnect,
-    this.open = _none,
-    this.targetOf,
-    this.runInTerminal,
-  });
+  const ServerPlaces({required this.vault, required this.browse, this.open = _none, this.runInTerminal});
 
   final Vault vault;
-  final OpenConnection Function(HostEntry host) connect;
-  final bool Function()? autoReconnect;
+  final FileBrowser Function(HostEntry host) browse;
   final List<OpenServer> Function() open;
-  final Future<ConnectionTarget?> Function(HostEntry host)? targetOf;
   final void Function(ConnectionTarget target, String command)? runInTerminal;
 
   static List<OpenServer> _none() => const [];
 
-  ({FileBrowser browser, String title}) filesOf(HostEntry host) => (
-    browser: filesOver(connect(host), autoReconnect: autoReconnect)
-      ..terminalTarget = switch (targetOf) {
-        final targetOf? => () => targetOf(host),
-        null => null,
-      },
-    title: addressOf(host),
-  );
+  String titleOf(HostEntry host) => labelAtSite(addressOf(host), agentOf(vault, host)?.name);
 
   String addressOf(HostEntry host) => _addressIn(vault, host);
 
@@ -90,7 +91,7 @@ class ServerPlaces {
     builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
   )) {
     final OpenServer server => (browser: server.files(), title: server.label),
-    final HostEntry host => filesOf(host),
+    final HostEntry host => (browser: browse(host), title: titleOf(host)),
     _ => null,
   };
 }
