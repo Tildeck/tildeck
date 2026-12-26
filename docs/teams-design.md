@@ -32,9 +32,9 @@ The security model was written after this design, and changes it in these points
 - Losing access gives the whole vault a new key in one step, instead of encrypting old entries again one by one. A shared vault is limited to 8 MiB for this.
 - The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
 - Shared vaults are not part of a backup file.
-- When the server shows a team history that does not fit what a device has seen, the team stops on that device. Its entries can still be read, and copied to a new team.
 - After a new key, an entry that is missing or older than what a device had stays on that device, and the user sends it again or drops it. Waiting changes of someone who may no longer edit are dropped, and the app says so.
-- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this. The devices used since the backup should sync first, because a team stops for good on a device that knows of changes to members, roles, or vaults which the server did not get back in time.
+- After the server is restored from a backup, each device that knows newer changes asks its user before it goes on from the older state, and shows who has access again. Removals and other changes to the team since the backup have to be made again. Until a person who was removed is taken off again, the device sends nothing to that vault, unless its user lets them stay. The restore in deployment.md gets one more line for this.
+- A team or a shared vault that the server no longer has can still be read on the device, and copied to a new one.
 
 **What a shared host can use**
 
