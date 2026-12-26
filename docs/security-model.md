@@ -1,6 +1,6 @@
 # Tildeck Security Model
 
-Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. The paragraphs marked *Approved on 2026-12-24* were added and approved by him on that date. The paragraphs marked *Added on 2026-12-25* describe features he approved on that date: the phone's screen lock, no automatic lock on a Windows computer, the post-quantum key exchange, shortcuts on the Android home screen, keys that never leave the device, physical security keys, encrypted terminal logs, and relay agents. The sections *Device keys*, *Physical security keys (FIDO2)*, *Terminal logs*, and *Relay agents*, and the changes elsewhere that refer to them, are part of this. The code for each of them merges only after he approves its text. A change to this document needs his approval again before code that depends on it merges.
+Status: Approved by Shlomi on 2026-09-30. The designs for biometric unlock and two-factor sign-in for user accounts were added and approved by him on 2026-10-02. The paragraphs marked *Approved on 2026-12-24* were added and approved by him on that date. The paragraphs marked *Added on 2026-12-25* describe features he approved on that date: the phone's screen lock, no automatic lock on a Windows computer, the post-quantum key exchange, shortcuts on the Android home screen, keys that never leave the device, physical security keys, encrypted terminal logs, and relay agents. The sections *Device keys*, *Physical security keys (FIDO2)*, *Terminal logs*, and *Relay agents*, and the changes elsewhere that refer to them, are part of this. The code for each of them merges only after he approves its text. The section *Teams and shared vaults*, and the paragraphs elsewhere marked *Proposed on 2026-12-26*, wait for his approval. A change to this document needs his approval again before code that depends on it merges.
 
 This document defines how Tildeck protects users' SSH hosts, keys, and credentials: what is encrypted, with which keys, where each key lives, what the sync server and its operator can and cannot learn, and how accounts, devices, recovery, and sync work. For the vault and the account it uses only established primitives through an audited library; SSH connections use `dartssh2` ("SSH connections" below). Nothing here is a new cryptographic construction.
 
@@ -8,7 +8,7 @@ This document defines how Tildeck protects users' SSH hosts, keys, and credentia
 
 **Goals.**
 
-- Plaintext vault contents (hosts, usernames, passwords, private keys, known host keys, settings) exist only on the user's devices. One exception is the user's choice: for a host that is reached through a relay agent, the sync server learns its address and port (see [Relay agents](#relay-agents)). (*Added on 2026-12-25*.)
+- Plaintext vault contents (hosts, usernames, passwords, private keys, known host keys, settings) exist only on the user's devices. One exception is the user's choice: for a host that is reached through a relay agent, the sync server learns its address and port (see [Relay agents](#relay-agents)). (*Added on 2026-12-25*.) Entries that a user puts in a shared vault are also on the devices of its members (*proposed on 2026-12-26*).
 - The sync server and its operator cannot read or modify vault contents without detection.
 - A stolen database dump is only as weak as the user's master password, and the password is expensive to guess.
 - Every device can be revoked on its own.
@@ -16,7 +16,7 @@ This document defines how Tildeck protects users' SSH hosts, keys, and credentia
 
 **Non-goals.**
 
-- Hiding metadata from the server: it sees the account email, the number, size, and timing of records, and device names and last-seen times. For a connection through a relay agent, it also sees the address, the port, the time, and how much is sent.
+- Hiding metadata from the server: it sees the account email, the number, size, and timing of records, and device names and last-seen times. For a connection through a relay agent, it also sees the address, the port, the time, and how much is sent. Of teams, it sees their names, members, and roles, and who changed which record of a shared vault and when (*proposed on 2026-12-26*).
 - Protecting a device that is already compromised while the vault is unlocked.
 - Protecting against a malicious client build. Clients are installed from the project's GitHub Releases.
 
@@ -28,6 +28,8 @@ This document defines how Tildeck protects users' SSH hosts, keys, and credentia
 | Subkey derivation | BLAKE2b keyed KDF (`crypto_kdf_derive_from_key`) | libsodium |
 | Record and key encryption | XChaCha20-Poly1305 IETF AEAD (`crypto_aead_xchacha20poly1305_ietf`), random 24-byte nonces | libsodium |
 | Random bytes | `randombytes_buf` | libsodium |
+| Signatures of team members (*proposed on 2026-12-26*) | Ed25519 (`crypto_sign_detached`) | libsodium; on the server through PyNaCl |
+| Giving a shared vault's key to a member (*proposed on 2026-12-26*) | X25519 sealed box (`crypto_box_seal`) | libsodium |
 | Hashing for integrity checks | BLAKE2b (`crypto_generichash`) | libsodium |
 | Server-side password hashing | Argon2id | `argon2-cffi` (Python) |
 | Token storage on the server | SHA-256 of a 256-bit random token | Python standard library |
@@ -61,6 +63,9 @@ All keys are 32 bytes unless stated otherwise.
 | SSH device key | When the user creates one, per device | Created by the platform: the Android Keystore, or Windows Hello with a TPM | In that device's secure hardware only. Tildeck never holds the private key, not even in memory | Never. The public half syncs inside an encrypted record |
 | Logs key `LGK` | When a device records or converts its first terminal log | Random, sealed under `VK` | In the folder of the logs, sealed; in memory while the vault is unlocked | Never |
 | Log key `LK` | For every terminal log | Random, sealed under `LGK` | Beside its log, sealed; in memory while that log is recorded, also while the vault is locked, and while it is read | Never |
+| Account seed `AS` (*proposed on 2026-12-26*) | At the account's first use of teams | Random, sealed under `VK` | Memory while the vault is unlocked; stored only sealed | Only sealed |
+| Member keys: signing (Ed25519) and receiving (X25519) (*proposed on 2026-12-26*) | Whenever the vault is unlocked | `crypto_kdf(AS, id 1, context "tdteam01")` is the seed of the signing key, id 2 that of the receiving key | Memory while the vault is unlocked | Only the public halves |
+| Shared vault key `SVK` (*proposed on 2026-12-26*) | When a shared vault is created, and again whenever someone loses access to it | Random, sealed to each member's receiving key | Memory while the vault is unlocked; on the device sealed under `VK` | Only sealed |
 
 **Wrapped vault key.** The vault key is stored twice, each copy encrypted with XChaCha20-Poly1305 under a random nonce, and a third time on a device with biometric unlock turned on:
 
@@ -171,7 +176,7 @@ The associated data binds a ciphertext to its place: `ad = "tildeck:record:v1|" 
 - **What it does not change.** The TOTP secret is not part of the vault, and the server can read it. It is a second factor for the account (signing in, changing the password, recovery), not for the vault's encryption: the keys, the wraps, and what a master password or recovery key can decrypt are exactly as above.
 - **When the operator requires it.** (*Approved on 2026-12-24*.) A setting, off by default. An account without it can then sign in only to turn it on. Devices already signed in keep syncing for a grace the operator sets, and are then refused until it is on. A user cannot turn it off while it is required; an administrator still can.
 
-**Security notifications.** With SMTP configured, the account address is emailed when a device is added or revoked, the master password changes, the recovery key is used, or two-factor sign-in is turned on or off (by the user or by an administrator). *Approved on 2026-12-24*: also when the recovery key is replaced, an address change is requested or done, the other devices are signed out, and an account deletion is requested, taken back, or completed. An email is also sent when a relay agent is added. Emails are localized in English and Hebrew by the user's language and never contain secrets or links that sign the user in.
+**Security notifications.** With SMTP configured, the account address is emailed when a device is added or revoked, the master password changes, the recovery key is used, or two-factor sign-in is turned on or off (by the user or by an administrator). *Approved on 2026-12-24*: also when the recovery key is replaced, an address change is requested or done, the other devices are signed out, and an account deletion is requested, taken back, or completed. An email is also sent when a relay agent is added. *Proposed on 2026-12-26*: also when the account is invited to a team, added to one, or removed from one. Emails are localized in English and Hebrew by the user's language and never contain secrets or links that sign the user in.
 
 ## Sync
 
@@ -183,6 +188,89 @@ The associated data binds a ciphertext to its place: `ad = "tildeck:record:v1|" 
 - **Clarifications from implementing step 5 (2026-09-30).** A tombstone has no plaintext and so no `modified_at`: between an edit and a concurrent deletion, the edit wins, so no edit is lost; the deleting device can delete again. A record changed on a device stays at the server's version plus 1 however often it is edited before the server accepts it, because the server accepts only the next version. A pulled record at or below the version a device holds is ignored, so a stored version never goes down, and a pulled record that does not decrypt is reported and never replaces anything. A vault used before it had an account uploads each record as version 1 whatever its local version. A pending device may ask for its approval every few seconds: only wrong claim tokens count against the address's sign-in limit.
 - **A server that goes back.** A device remembers which records the server has had (accepted from it, or pulled). When the server answers a change by saying it never had such a record, or has an older version than it accepted, the device does not take its word: the change waits, and sync reports that the server went back (a restore from a backup, or a server serving old records on purpose, which would otherwise let it bring back old versions). Only the user, knowing the server was restored, offers the device's records to it again as new. A first upload, of records the server never had, is unchanged. (Approved by Shlomi on 2026-10-02, from the security review.)
 - The client pulls before it pushes, and after every sign-in, unlock, and reconnect.
+
+## Teams and shared vaults
+
+(*This section was proposed on 2026-12-26 and waits for approval*.) A team is a group of accounts on one server. It has shared vaults, which hold hosts, groups, identities, SSH keys, snippets and their folders, proxies, port forwarding rules, and trusted host keys, next to each member's personal vault. What users get is described in [teams-design.md](teams-design.md); this section defines how it is protected. Every hash and check value in it is 32 bytes unless stated otherwise.
+
+**What it promises.** The server and its operator cannot read a shared vault, add a member, raise a role, or change an entry unnoticed. Once a member's device has learned that someone lost access, nothing it writes afterwards can be read or changed by that person, not even with the server's help. The two limits that matter most: a first meeting of two accounts is only as safe as the comparison of their security numbers, and whoever can connect with a shared password or key can also copy it.
+
+**Member keys.**
+
+- At the first use of teams the app creates `AS` and sends the server `wrap_as = AEAD(VK, AS, ad = "tildeck:wrap:account-seed:v1|" + vault_id)` with the two public keys. The server stores them once and never replaces them: when two devices do this at the same time, the second one takes what the first one stored. Each device keeps a copy of `wrap_as`. A device that opens it calculates the public keys itself, and stops with a message when the server shows others for its own account.
+- The public keys are signed together: `Ed25519("tildeck:member-keys:v1|" + account_id + "|" + signing public key + "|" + receiving public key)`. This proves that one holder has both. It does not prove who the holder is.
+- **The security number** does that: eight groups of five digits. Each group is 5 bytes of the 40-byte BLAKE2b hash of the same text, modulo 100000. Two people compare their numbers over the phone or in person. The app offers it to the invited person before they accept, and to the person who invited before they add. Members who were never compared are shown as such.
+- For every member the user has met, the personal vault holds a record with the account, its address, its keys, and whether they were compared. An account's keys never change, so other keys for a known account are always refused. Another address for known keys, or another account for a known address, is shown with both, and the person counts as not compared.
+
+**The team log.** Everything about who belongs and what they may do is a list of signed events. The server keeps the list, and every member's app replays it from the start.
+
+- An event is a JSON document, kept as the exact bytes that were signed: `Ed25519("tildeck:team-event:v1|" + bytes)`. It holds a format number, the team's id, its number in the list, the hash of the event before it together with that event's signature, the account that makes it, and one change.
+- An event has one exact form. The server writes the fields it read again and accepts the event only when the bytes are the same, so unknown fields are refused. It checks signatures with libsodium, as the apps do. An app that meets a format or a change that it does not know asks for an update and changes nothing.
+- An owner may make every change: create the team with its name and the owner's public keys, rename it, add or remove a member, make a member an owner or no longer one, create, set, or delete a shared vault, and delete the team, which is always the last event. A manager of a shared vault may add a member to the team, and set that vault.
+- Setting a shared vault gives its generation, the check value of its key, and the full list of who may use it in which role.
+- An event also has to follow these rules:
+  1. A team always has an owner.
+  2. Only an account that is not a member can be added. The server also checks that the public keys are the ones it stores for that account.
+  3. A vault's list names only members, and names every owner as a manager. Someone therefore becomes an owner only after every vault names them, and stays a manager when they stop being an owner.
+  4. The generation and the check value change only together, and the generation by exactly one. They have to change when someone leaves the list or becomes a reader.
+  5. A member can be removed from the team only when no vault's list names them.
+- The server accepts an event only as the next one in the list, and only when the signature and the rules hold, so that a faulty app cannot break the list for the others. The apps check the same and do not rely on the server. When another event came first, the app takes the new list, applies the user's one change to it again, and never sends the old list again.
+- Each device remembers the newest event it has seen. A list that is shorter, or differs from it, or breaks a rule stops the team on that device, with a message, and nothing is taken from it. A stopped team stays readable, and its entries can be copied to a new team.
+- An event holds account ids and no email addresses, because it can never be changed or removed.
+
+**Joining a team.**
+
+1. An owner or a manager invites an email address. The answer never says whether an account with that address exists. The invitation can be accepted for 7 days and is shown to the account that has confirmed this address.
+2. The invited person sees the team's name, who invites, and that person's security number. Accepting creates their member keys when there are none, and writes a record into their personal vault: the team's id, the hash of its first event, and the account and keys of the person who invited them. The acceptance is sent only after the server has stored this record.
+3. The app of the person who invited shows the security number of the person who accepted, and adds them with one press: an event with their public keys, and an event and the sealed key for each shared vault that they get. When the person who invited is no longer there, someone else sends a new invitation.
+4. The new member's app checks the list from the first event, that this event has the hash it recorded, that the event which adds the user is signed with the recorded keys of the person who invited them, and that it holds the user's own public keys.
+
+An app opens a team only when the personal vault holds such a record, written when the user accepted an invitation or, with the user as the first owner, before creating the team. The server therefore cannot make up a team and place someone in it. Every new device makes the same checks. A record whose team the server does not have, and of which the device has no copy, is ignored.
+
+**The key of a shared vault.** `SVK` is sealed to each member with `crypto_box_seal`. A sealed box does not say who made it, so the event that sets the vault holds the check value `BLAKE2b(key = SVK, "tildeck:shared-vault-key:v1|" + team id + "|" + shared vault id + "|" + generation)`, and a member refuses a key that does not match it. Without this the server could give a member a key of its own and read what they write.
+
+**Shared records.** They work like personal ones, with these differences.
+
+- `ciphertext = AEAD(SVK, plaintext, ad = "tildeck:shared-record:v1|" + team id + "|" + shared vault id + "|" + generation + "|" + id + "|" + version)`.
+- Every member holds `SVK`, so the encryption does not show who wrote a record. Its author signs it: `Ed25519("tildeck:shared-record-signature:v1|" + team id + "|" + shared vault id + "|" + generation + "|" + id + "|" + version + "|" + deleted + "|" + author + "|" + nonce + "|" + BLAKE2b(ciphertext))`.
+- An app takes a record, or a deletion, only when its generation is the vault's current one, its author may now edit that vault, and the signature holds. When it does not fit, the app fetches the list first and then reports it. The server makes the same checks before it stores one.
+- The name of a shared vault is a record in it. The server sees only its id.
+
+**Losing access.** When someone leaves a vault's list or becomes a reader, the vault gets a new `SVK` and a new generation. This is one step for each vault: the app encrypts and signs every record again, deletions included, each at its next version with the same content, and uploads them. The server then replaces the old generation, stores the sealed keys, and adds the event, all together or not at all. When anything in the vault changed since the app read it, the server refuses, and the app starts again from the new state. No old generation is kept.
+
+- To remove someone from the team, the app first takes them off each vault and then removes them from the team. When it is interrupted, it shows which vaults remain.
+- A record that does not open is replaced by the last version that the app could read. When it has none, the record is left out, and the app names it before the change is made.
+- A device replaces its copy only when it has the whole new generation and the new key matches the check value. An entry that is missing from it, or whose version is not newer, stays and is reported.
+- Changes that others made offline are merged like any other conflict. Changes by someone who may no longer edit are dropped, and the app says so.
+- What the person already saw or copied stays with them, and what they changed stays in the vault. The app says that the passwords and keys on the servers themselves have to be changed, and that the addresses, proxies, trusted keys, and startup snippets this person changed should be checked first.
+- An app deletes a shared vault only for a valid signed event that takes its user off the list or deletes the vault or the team. The server still gives someone who was removed the list up to that event. On the server's word alone, the app keeps its copy, stops syncing it, and says so; the user can remove it by hand.
+- The server stops serving a disabled or deleted account, a revoked device, someone whom an administrator cut off, and someone who left, at once. It cannot change the key. Until a manager takes them off each vault and an owner removes them, the apps show that this is still to be done.
+
+**A server restored from a backup.** When the server's list is a shorter beginning of the app's list, any member's app sends the missing events back unchanged; their signatures prove them. A device also offers its copy of `wrap_as` when the server has none. When records or sealed keys were lost, the user confirms that the server was restored, and a manager's app gives the vault a new key from its own copy, as above. If the list went on differently in the meantime, the team stops.
+
+**Roles.** An *editor* adds, changes, and deletes entries. A *manager* also decides who has access. A *reader* connects and runs snippets. The app of a reader does not show or export saved passwords and private keys, but it holds them, because it needs them to connect. A reader who sets out to copy them can. The app says this where a reader is added. People who should not have a password need their own on the server.
+
+**What a shared host may use.** An editor decides where a shared host points, and could point it at a machine of their own. For that reason:
+
+- An entry uses only entries of its own vault, whether it names them by id or by group name. The saved passwords offered in its terminal, and the keys offered by agent forwarding, also come only from there. Nothing in a shared vault affects an entry outside it. An app ignores an entry in a shared vault of a kind that a shared vault cannot hold.
+- When a shared host has no password or key, the user types a password or chooses one of their own keys at each connection. The choice is not saved, and nothing of the personal vault is offered by itself.
+- A port forwarding rule in a shared vault runs only when a user starts it.
+- The trusted host key in the shared vault decides for its hosts, and editors write it. When there is none, the key that a reader trusts is kept in the reader's personal vault, marked with that shared vault, and counts only for its hosts.
+- History, terminal logs, and settings stay in each member's personal vault and are never shared.
+- Relay agents, linked cloud accounts, device keys, and security keys cannot be placed in a shared vault, and a shared host cannot be reached through a relay agent.
+- Copying an entry into a shared vault leaves out passwords and private keys unless the user chooses each one by name.
+
+**On the device.** Shared vaults open and lock together with the personal one. Their keys are stored sealed under `VK`, with `ad = "tildeck:wrap:shared-vault:v1|" + team id + "|" + shared vault id + "|" + generation`, and their records as they are synced. Signing out leaves them on the device, locked like the personal vault. Erasing the vault, or taking over another account's vault, deletes them. A backup file holds only the entries of the personal vault, without the records about teams and members, which belong to one account.
+
+**Limits.** A shared vault holds at most 8 MiB, signatures and deletions included, so that a new key fits into one request. A team has at most 100 members and 50 shared vaults. An account creates at most 10 teams and sends at most 50 invitations a day. Invitations, membership changes, and changes of access are written to the activity log.
+
+**What it does not protect against.**
+
+- **A server that replaces keys at the first meeting.** Whoever controls the running server can put themselves between two people who do not compare security numbers: they can be added in place of the invited person, or invite someone to a team of their own under a familiar name. The addresses beside members are the server's word; only the security number says who someone is.
+- **A server that hides a removal.** Until a member's device, new or old, learns that someone was removed, that person and the server together can read what the device writes, change what it shows, and, if the person was a manager or an owner, decide who has access there. The same is possible after someone leaves or is cut off, until the key changes.
+- **A member who acts in bad faith.** An editor can change or delete everything in the vault. Through a shared host an editor can also run commands as anyone who connects to it, with its startup snippet, and receive a password that someone types for it, by pointing it at another machine. A manager can give access to others and take it from everyone except owners. An owner can take the whole team.
+- **Someone who took the keys from an open vault.** Revoking the device ends its access to the server. Together with the server, or with a copy of its database, that person can still read the account's shared vaults and act as that member until the account is removed from the team. The member then joins with a new account.
+- **A team whose only owner is gone.** Nobody can take their place, not even an administrator. The app asks for a second owner, and asks the only owner to name another one or delete the team before they delete the account.
 
 ## Relay agents
 
@@ -203,15 +291,15 @@ A relay agent is a program that a user runs next to machines that the user's dev
 - Administrator accounts are separate from user accounts and cannot hold a vault. They sign in with a password (Argon2id on the server) and a mandatory TOTP code (RFC 6238). TOTP secrets are stored encrypted with the settings encryption key.
 - **First-run setup.** A fresh server prints a one-time setup token to its log and accepts the first administrator only with that token, so nobody can claim an exposed fresh server before the operator does.
 - Sessions use an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, expire after inactivity, and state-changing requests require a CSRF token.
-- Administrators can create, disable, and delete user accounts, revoke devices, turn two-factor sign-in off for an account whose user lost the authenticator, and see metadata (email, created, last seen, device names, record counts, storage used). They can also see and remove a user's relay agents (name, added, last seen, connected or not), but not their tokens or lists of addresses. No API returns ciphertext, wrapped keys, or hashes to the panel, and nothing in the panel can decrypt anything.
+- Administrators can create, disable, and delete user accounts, revoke devices, turn two-factor sign-in off for an account whose user lost the authenticator, and see metadata (email, created, last seen, device names, record counts, storage used). (*Proposed on 2026-12-26*.) They can see which teams exist, their names, members, and roles, and cut an account off from a team, but not add anyone to one or delete it. They can also see and remove a user's relay agents (name, added, last seen, connected or not), but not their tokens or lists of addresses. No API returns ciphertext, wrapped keys, or hashes to the panel, and nothing in the panel can decrypt anything.
 - Every administrative action is written to the activity log.
 - **Clarifications from implementing step 6 (2026-10-01).** A TOTP code is accepted once, within one 30-second step of drift either way; the last accepted step is stored. The setup token is 192 random bits, kept in memory as a hash, and replaced at each start until the first administrator exists; that administrator is created only after a code from the new TOTP secret is confirmed. Sessions are stored on the server as a hash of the cookie token and end after 30 idle minutes or 12 hours. "Create user accounts" means invitations: an administrator cannot create a vault's keys for a user.
 
 ## What a compromised server reveals
 
-An attacker with the full database and the settings encryption key gets email addresses, device names and timestamps, record counts and sizes (from which they can guess when the terminal sessions of one unnamed host ended, on which device, and about how much they showed), Argon2id hashes of `AK` and `RAK`, the wrapped vault keys, the names of relay agents and the SHA-256 of their tokens, the addresses that were opened through them (in the activity log), and the TOTP secrets of accounts with two-factor sign-in (which takes away that second factor, not the need for `AK`). To read a vault they must guess the master password (each guess costs one Argon2id derivation with the account's parameters) or the recovery key (256 bits, infeasible). They cannot sign in as a user without `AK`, and cannot forge or reorder records without detection.
+An attacker with the full database and the settings encryption key gets email addresses, device names and timestamps, record counts and sizes (from which they can guess when the terminal sessions of one unnamed host ended, on which device, and about how much they showed), Argon2id hashes of `AK` and `RAK`, the wrapped vault keys, the names of relay agents and the SHA-256 of their tokens, the addresses that were opened through them (in the activity log), and the TOTP secrets of accounts with two-factor sign-in (which takes away that second factor, not the need for `AK`). To read a vault they must guess the master password (each guess costs one Argon2id derivation with the account's parameters) or the recovery key (256 bits, infeasible). They cannot sign in as a user without `AK`, and cannot forge or reorder records without detection. (*Proposed on 2026-12-26*.) They also get the names of teams, their member lists, who changed which record of a shared vault, and its sealed keys. Any member's vault key opens the shared vaults of that member, so a shared vault is only as safe as the weakest master password among its members.
 
-An attacker who controls the running server can additionally withhold or delay records and see which account syncs when, and could serve a new user a fake pre-login salt. They can also connect to the addresses on the lists of the relay agents that are online, and stand between a device and an SSH server. There they cannot read or change anything unnoticed once the device knows the server's host key. On a first connection only comparing the fingerprint shows that another machine answered. They still never receive the master password or `PK`.
+An attacker who controls the running server can additionally withhold or delay records and see which account syncs when, and could serve a new user a fake pre-login salt. They can also connect to the addresses on the lists of the relay agents that are online, and stand between a device and an SSH server. There they cannot read or change anything unnoticed once the device knows the server's host key. On a first connection only comparing the fingerprint shows that another machine answered. They still never receive the master password or `PK`. (*Proposed on 2026-12-26*.) What they can do to teams is under [Teams and shared vaults](#teams-and-shared-vaults).
 
 ## SSH connections
 
@@ -256,6 +344,5 @@ No component logs passwords, keys, tokens, record contents, wrapped keys, or sec
 
 ## Open for later
 
-- Sharing records between accounts (teams).
 - Raising the Argon2id parameters as hardware improves.
 - An independent security review before the project is promoted beyond early adopters.
