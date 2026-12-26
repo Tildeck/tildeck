@@ -13,6 +13,7 @@ import 'package:tildeck/ssh/reconnection.dart';
 import 'package:tildeck/ssh/relay.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
+import 'package:tildeck/ui/files_page.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/quick_connect.dart';
@@ -311,6 +312,22 @@ void main() {
     });
   });
 
+  Future<void> openFilesOfFirstHost(Shell shell) async {
+    final tester = shell.tester;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await shell.settle();
+    await shell.tap('paletteItem-0');
+  }
+
+  Future<void> moveBehindTheAgent(Vault vault, HostEntry host) async {
+    await vault.setAccount(account(server: 'http://127.0.0.1:1'));
+    await vault.put(HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': office.id}));
+  }
+
   testWidgets('the terminal of files that never opened reaches the host as it is saved now', (tester) async {
     useRealSockets();
     final closed = (await tester.runAsync(() => ServerSocket.bind(InternetAddress.loopbackIPv4, 0)))!;
@@ -322,24 +339,50 @@ void main() {
       entries: const [office],
       hosts: [host],
     );
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await shell.settle();
-    await shell.tap('paletteItem-0');
+    await openFilesOfFirstHost(shell);
     await shell.until(() => shell.shows('filesRetry'), 'the server that does not answer');
-    await tester.untilDone(() async {
-      await shell.vault.setAccount(account(server: 'http://127.0.0.1:1'));
-      await shell.vault.put(HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': office.id}));
-    }, 'the host behind the agent');
+    await tester.untilDone(() => moveBehindTheAgent(shell.vault, host), 'the host behind the agent');
     await tester.tap(shell.key('tab-0'), buttons: kSecondaryButton);
     await shell.settle();
     await shell.tap('tabTerminal');
     await shell.until(() => find.byType(TerminalPanel).evaluate().isNotEmpty, 'the terminal');
     final opened = tester.widget<TerminalPanel>(find.byType(TerminalPanel)).session.target;
     expect((opened.host, opened.site?.agentId), ('127.0.0.1', office.agentId));
+    await tester.pumpWidget(const SizedBox());
+    await shell.settle();
+  });
+
+  testWidgets('files that are still connecting keep the name of the server they connect to', (tester) async {
+    useRealSockets();
+    final silent = (await tester.runAsync(() => ServerSocket.bind(InternetAddress.loopbackIPv4, 0)))!;
+    final sockets = <Socket>[];
+    silent.listen((socket) {
+      sockets.add(socket);
+      socket.listen((_) {}, onError: (_) {});
+    });
+    final host = machine('machine', at: '127.0.0.1', also: {'port': silent.port});
+    final shell = await Shell.start(
+      tester,
+      connector: SshConnector(knownHosts: MemoryKnownHosts()),
+      entries: const [office],
+      hosts: [host],
+    );
+    await openFilesOfFirstHost(shell);
+    await shell.until(() => sockets.isNotEmpty, 'the connection');
+    final files = tester.widget<FilesPage>(find.byType(FilesPage)).browser;
+    final name = files.serverTitle;
+    await tester.untilDone(() async {
+      await moveBehindTheAgent(shell.vault, host);
+      expect((await files.terminalTarget!())?.site?.agentId, office.agentId);
+    }, 'the terminal of the moved host');
+    expect((name, files.serverTitle), ('ops@127.0.0.1:${silent.port}', name));
+    await tester.runAsync(() async {
+      await silent.close();
+      for (final socket in sockets) {
+        socket.destroy();
+      }
+    });
+    await shell.until(() => shell.shows('filesRetry'), 'the end of the connection');
     await tester.pumpWidget(const SizedBox());
     await shell.settle();
   });

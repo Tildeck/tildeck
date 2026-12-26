@@ -1310,14 +1310,14 @@ class _SessionsPageState extends State<SessionsPage> {
       browser.serverTitle = _places.titleOf(host);
     }
 
+    HostEntry saved() => widget.vault.entry<HostEntry>(host.id) ?? host;
+
     Future<ConnectionTarget?> latest({required bool asks}) {
       if (!mounted) return Future.value();
-      final saved = widget.vault.entry<HostEntry>(host.id) ?? host;
-      if (opened == null) follow(saved);
       return connectionTargetFor(
         context,
         widget.vault,
-        saved,
+        saved(),
         protocol: ConnectionProtocol.ssh,
         startup: StartupSnippet.none,
         asks: asks,
@@ -1325,7 +1325,10 @@ class _SessionsPageState extends State<SessionsPage> {
     }
 
     browser = filesOver(
-      _keptOnItsServer(latest, onOpened: (target) => opened = target),
+      _keptOnItsServer(({required asks}) {
+        if (mounted && opened == null) follow(saved());
+        return latest(asks: asks);
+      }, onOpened: (target) => opened = target),
       autoReconnect: _reconnectsFiles,
     )..terminalTarget = () async => opened ?? await latest(asks: true);
     follow(host);

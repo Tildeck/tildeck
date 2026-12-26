@@ -88,6 +88,10 @@ class _ReadLater extends Fake implements File {
   final Future<void> Function() _first;
 
   @override
+  String get path => _file.path;
+  @override
+  Directory get parent => _file.parent;
+  @override
   Future<FileStat> stat() => _file.stat();
   @override
   Future<bool> exists() => _file.exists();
@@ -98,9 +102,9 @@ class _ReadLater extends Fake implements File {
   }
 
   @override
-  Future<String> readAsString({Encoding encoding = utf8}) async {
+  Future<Uint8List> readAsBytes() async {
     await _first();
-    return _file.readAsString(encoding: encoding);
+    return _file.readAsBytes();
   }
 }
 
@@ -109,6 +113,10 @@ class _Unreadable extends Fake implements File {
 
   final File _file;
 
+  @override
+  String get path => _file.path;
+  @override
+  Directory get parent => _file.parent;
   @override
   Future<FileStat> stat() => _file.stat();
   @override
@@ -459,6 +467,166 @@ void main() {
       );
     }
 
+    test('or a comment that still cannot be saved here keeps the next log from taking the place', () async {
+      final (a, b) = await twoDevices();
+      final first = await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+      await b.sync();
+      final inTheWay = await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
+      await a.sync();
+      await a.record('second\n', after(10));
+      await a.sync();
+      await a.unlockAgain();
+      expect(a.vault.sessionLogs.single.note.comment, 'Look here');
+      await inTheWay.delete();
+      await a.sync();
+      expect((await a.named('first\n')).note.comment, 'Look here');
+      await b.sync();
+      expect(await b.texts(), ['second\n']);
+    });
+
+    test('or a comment that cannot be saved here does not hold up the logs of other hosts', () async {
+      final (a, b) = await twoDevices();
+      final other = a.vault.newId();
+      await a.vault.put(HostEntry(id: other, name: 'Web', host: 'web.example.com', username: 'ops'));
+      final first = await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+      await b.sync();
+      await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
+      await a.sync();
+      await a.record('web\n', after(10), hostId: other, label: 'ops@web.example.com');
+      await a.sync();
+      await b.sync();
+      expect(await b.texts(), unorderedEquals(['first\n', 'web\n']));
+    });
+
+    test('or a comment is kept when the vault is locked while it is being saved', () async {
+      final (a, b) = await twoDevices();
+      final first = await a.record('first\n', after(1));
+      await a.sync();
+      final log = await a.named('first\n');
+      var locked = false;
+      await IOOverrides.runZoned(
+        () => a.logs.changeNote(log, comment: 'Look here'),
+        createFile: (path) {
+          if (path.endsWith('${first.id}.json.tmp') && !locked) {
+            locked = true;
+            a.vault.lock();
+          }
+          return Zone.root.run(() => File(path));
+        },
+      );
+      expect(locked, isTrue);
+      await a.unlockAgain();
+      await b.sync();
+      expect((await a.named('first\n')).note.comment, 'Look here');
+      expect((await b.named('first\n')).note.comment, 'Look here');
+    });
+
+    test('or a comment that arrives while the next log is just taking the place is kept', () async {
+      final (a, b) = await twoDevices();
+      await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      final open = await a.logs.start(label: 'ops@db.example.com', hostId: a.host, at: after(5));
+      open.add('second\n');
+      final second = (await a.logs.saved()).singleWhere((log) => log.recording);
+      var comments = 0;
+      await IOOverrides.runZoned(
+        () async {
+          await open.close();
+          await a.logs.shared;
+        },
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.endsWith('${second.id}.json')
+              ? _ReadLater(file, () async {
+                  if (comments == 8 || a.vault.sessionLogs.single.logId == second.id) return;
+                  await b.logs.changeNote(await b.named('first\n'), comment: '${++comments}');
+                  await b.device.engine.sync();
+                  await a.device.engine.sync();
+                })
+              : file;
+        },
+      );
+      expect(comments, greaterThan(1));
+      await a.sync();
+      expect((await a.named('first\n')).note.comment, '$comments');
+      await b.sync();
+      expect(await b.texts(), ['second\n']);
+    });
+
+    test('made on another device is waited for also when a deletion was stuck since the last sync', () async {
+      Completer<int?>? stuck;
+      final (a, b) = await twoDevices(keepDays: () => stuck?.future ?? Future.value(30));
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.sync();
+      await b.sync();
+      await withClock(Clock.fixed(DateTime.now().add(const Duration(days: 9))), () async {
+        await a.logs.deleteOld();
+        final held = stuck = Completer();
+        await a.sync();
+        await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
+        await b.sync();
+        server.offline = true;
+        await a.sync();
+        stuck = null;
+        held.complete(30);
+        await a.logs.deleteOld();
+        expect((await a.named('old\n')).isHere, isTrue);
+        server.offline = false;
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      final old = await a.named('old\n');
+      expect((old.isHere, old.note.bookmarked), (true, true));
+    });
+
+    test('removed on another device lets the old log be deleted at the first sync', () async {
+      final (a, b) = await twoDevices(keepDays: () async => 30);
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.logs.changeNote(await a.named('old\n'), bookmarked: true);
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('old\n'), bookmarked: false);
+      await b.sync();
+      await withClock(Clock.fixed(DateTime.now().add(const Duration(days: 9))), () async {
+        a.vault.lock();
+        server.offline = true;
+        expect(await a.vault.unlock(password), isTrue);
+        await a.logs.deleteOld();
+        server.offline = false;
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      expect((await a.named('old\n')).isHere, isFalse, reason: 'only the synced copy is left');
+    });
+
+    test('made on another device while this one lost its connection is waited for', () async {
+      final (a, b) = await twoDevices(keepDays: () async => 30);
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
+      await b.sync();
+      server.offline = true;
+      final later = DateTime.now().add(const Duration(days: 9));
+      await withClock(Clock.fixed(later), () async {
+        await a.record('new\n', later);
+        await a.logs.deleteOld();
+        expect((await a.named('old\n')).isHere, isTrue);
+        server.offline = false;
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      final old = await a.named('old\n');
+      expect((old.isHere, old.note.bookmarked), (true, true));
+    });
+
     test('that has not arrived yet is waited for also when a newer log took the place of the synced copy', () async {
       final (a, b) = await twoDevices(keepDays: () async => 30);
       await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
@@ -632,6 +800,43 @@ void main() {
           return path.startsWith(a.home.path) && isIt(path) ? _Unreadable(file) : file;
         },
       );
+    });
+  }
+
+  test('a log takes the place of one whose local copy was damaged', () async {
+    final (a, b) = await twoDevices();
+    final first = await a.record('first\n', after(1));
+    await a.sync();
+    File('${encryptedIn(a.home).path}/${first.id}.json').writeAsBytesSync([0xFF, 0xFE, 0xFF]);
+    await a.unlockAgain();
+    await a.record('second\n', after(10));
+    await a.sync();
+    await b.sync();
+    expect(await b.texts(), ['second\n']);
+  });
+
+  for (final part in ['log', 'json']) {
+    test('a log whose .$part file could not be read when its session ended is synced later', () async {
+      final (a, b) = await twoDevices();
+      await a.sync();
+      final open = await a.logs.start(label: 'ops@db.example.com', hostId: a.host, at: at);
+      open.add('text\n');
+      final log = (await a.logs.saved()).single;
+      await IOOverrides.runZoned(
+        () async {
+          await open.close();
+          await a.logs.shared;
+          await a.sync();
+        },
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.endsWith('${log.id}.$part') ? _Unreadable(file) : file;
+        },
+      );
+      expect(a.vault.sessionLogs, isEmpty);
+      await a.sync();
+      await b.sync();
+      expect(await b.texts(), ['text\n']);
     });
   }
 

@@ -136,11 +136,13 @@ void main() {
     test('that cannot be read delete no logs', () async {
       final dir = await Directory.systemTemp.createTemp('tildeck-settings');
       addTearDown(() => dir.delete(recursive: true));
-      final store = DeviceSettingsStore(
-        resolveFile: () async => File('${dir.path}/settings.json')..writeAsStringSync('{"sess'),
-      );
-      await store.loaded;
-      expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null));
+      for (final damaged in ['{"sess', 'null', '[]', '']) {
+        final store = DeviceSettingsStore(
+          resolveFile: () async => File('${dir.path}/settings.json')..writeAsStringSync(damaged),
+        );
+        await store.loaded;
+        expect((store.value.sessionLogs, store.value.sessionLogDays), (false, null), reason: damaged);
+      }
     });
   });
 
