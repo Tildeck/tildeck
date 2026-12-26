@@ -2,7 +2,7 @@
 
 Status: Approved by Shlomi on 2026-12-17 (proposed on 2026-10-02). On 2026-12-26 he decided to build it before the first release. Nothing is built yet. How teams are protected is defined in [Teams and shared vaults](security-model.md#teams-and-shared-vaults) of the security model, which waits for his approval and decides where the two documents differ.
 
-Termius Team shares hosts, keys, identities, snippets, and port forwards among the members of a team, with roles, and lets each member keep a personal vault beside it. This document designs the same for Tildeck while keeping what docs/security-model.md promises: the server and its operator never see plaintext, cannot change a vault without detection, and a member who leaves loses access to what changes after they leave.
+Termius Team shares hosts, keys, identities, snippets, and port forwards among the members of a team, with roles, and lets each member keep a personal vault beside it. This document designs the same for Tildeck while keeping what docs/security-model.md promises: the server and its operator never see plaintext, and cannot change a vault without detection. The security model defines what a member who leaves can still read.
 
 ## What users get
 
@@ -32,11 +32,11 @@ The security model was written after this design, and changes it in these points
 - The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
 - Shared vaults are not part of a backup file.
 - When the server shows a team history that does not fit what a device has seen, the team stops on that device. Its entries can still be read, and copied to a new team.
-- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this.
+- After the server is restored from a backup, a manager has to confirm a new key for each shared vault before it can be changed again. The restore in deployment.md gets one more line for this. The devices used since the backup should sync first, because a team stops for good on a device whose newer changes the server did not get back in time.
 
 **What a shared host can use**
 
-- Not shared: linked cloud accounts, relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot use a relay agent, a device key, or a security key.
+- Not shared: linked cloud accounts, relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot be reached through a relay agent.
 - A personal host cannot use an entry of a shared vault, for example a shared jump host.
 - For a shared host without a password or key, each user types a password or chooses a key of their own at every connection. The choice is not saved.
 - A port forwarding rule of a shared vault runs only when a user starts it.
