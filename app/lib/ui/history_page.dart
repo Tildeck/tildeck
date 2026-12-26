@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../l10n/app_localizations.dart';
+import '../repeated.dart';
 import '../settings/device_settings.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
@@ -44,16 +45,19 @@ class _HistoryPageState extends State<HistoryPage> {
   var _query = '';
   var _saved = const <SavedLog>[];
   Object? _newest;
+  late final _loading = Repeated(_loadLogs);
 
   @override
   void initState() {
     super.initState();
+    widget.logs?.addListener(_readLogs);
     vault.addListener(_onVault);
     _onVault();
   }
 
   @override
   void dispose() {
+    widget.logs?.removeListener(_readLogs);
     vault.removeListener(_onVault);
     super.dispose();
   }
@@ -66,7 +70,11 @@ class _HistoryPageState extends State<HistoryPage> {
     _readLogs();
   }
 
-  Future<void> _readLogs() async {
+  Future<void> _readLogs() => _loading.run();
+
+  Future<void> _loadLogs() async {
+    if (!mounted) return;
+    if (vault.status != VaultStatus.unlocked) return setState(() => _saved = const []);
     try {
       final saved = await widget.logs?.saved();
       if (saved != null && mounted) setState(() => _saved = saved);
@@ -81,7 +89,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _openLog(SavedLog log, LogOwners owners) async {
-    final address = owners.addressOf(log);
+    final address = log.address;
     final title = owners.hostOf(log)?.name ?? address;
     await openLogPage(
       context,

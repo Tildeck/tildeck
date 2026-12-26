@@ -491,10 +491,10 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Session logs (2026-10-02)
 
-- Settings, Terminal has Save session logs, off by default, kept on this device (not in the vault): each session's output is then saved as text, on the desktop in `Documents\Tildeck\logs` and on Android in the app's private storage, one file per session named by when it started and what it connects to (`2026-10-02 09-05-07 ops@web.example.com.log`). A page lists, searches, opens, and deletes them, and a limit for their age is a setting.
+- Settings, Terminal has the recording of session logs, off by default. Each session's output is kept encrypted with the vault, in `session_logs`: under `%LOCALAPPDATA%` on Windows, and in the app's `no_backup` folder on Android. A page lists, searches, opens, and deletes them, and they are deleted after 30 days unless the user chooses otherwise. The last log of each saved host is also a vault record, `session_log`, and syncs. The format and the keys are in the security model, *Terminal logs*; the code is in `app/lib/terminal/session_logs.dart`, `log_file.dart`, and `synced_logs.dart`, and `plain_logs.dart` converts the text files of earlier versions.
 - A log is what the screen showed as plain text: colors, cursor movement, titles, and other escape sequences and control characters are left out, and lines end with a line feed. What is typed and not echoed (a password at a prompt) is not in it; everything shown is.
-- Logs are not encrypted, and the setting says so. A log that cannot be written does not stop the session.
-- Tests: the cleaning; the setting off by default and kept; a Telnet session's output in its file, under its name.
+- A log that cannot be written does not stop the session.
+- Tests: the cleaning; the file format cut or damaged at any point; keys across a lock, another vault, and a damaged vault; the conversion of plain logs; the synced log of a host between two devices.
 
 ### Workspaces (2026-10-02)
 

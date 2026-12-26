@@ -125,7 +125,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A server's sign-in banner shows at the top of the terminal, as text only.
 - Per host: the terminal type it announces (xterm-256color, xterm, vt220, vt100, linux) and its character set (UTF-8 or Latin-1), for older devices.
 - Commands: a terminal's recent commands, this session's and the server's history, to run again or save as a snippet.
-- Session logs on the desktop: each session's output saved as plain text in Documents\Tildeck\logs, turned on in Settings, Terminal.
+- Session logs on the desktop: each session's output is saved, once this is turned on in Settings, Terminal.
 - Workspaces can be saved with their layout, sizes, tab names, and local terminals, and opened again from the hosts page or the command palette. A dot shows that an open one changed; save it to the same name or as a new one, and rename or remove it. All open tabs can be saved as one, too.
 - Type in several terminals at once: on the desktop in the panes of the workspace, each of which can be left out, and on a phone in the terminals you tick. Those that receive it have a red frame, a new terminal never joins by itself, and it ends when the vault locks. Snippets and commands you run go to the same terminals.
 - Run a snippet in all open terminals or in those you choose; its variables are asked for once.
@@ -200,9 +200,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An import unlocks a key file that has a passphrase, asked for once on its page, and brings the key and the gateway of MobaXterm sessions and the ForwardAgent of an SSH configuration.
 - On Android, a notification when a session in the background waits for a password, and a tap on the notification of the open connections leads to the only one, or to their list.
 - Settings, Terminal says when Android limits Tildeck in the background, and opens the system page where that is changed.
-- A page of session logs, opened from History, from a host's menu, or from Settings, Terminal: by date or by host, with a search in names and text. A log opens in a read-only page with find and copy; on the computer its folder opens, on a phone a copy is saved; and one, several, or all logs can be deleted.
-- Session logs on Android too, in the app's private storage and off until turned on. Phone backups leave them out, and erasing the device's vault deletes them.
-- A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal; without one they stay until deleted.
+- A page of session logs, opened from History, from a host's menu, or from Settings, Terminal: by date or by host, with a search in names and text. A log opens in a read-only page with find and copy; a copy can be saved as text; and one, several, or all logs can be deleted.
+- Session logs on Android too, in the app's private storage and off until turned on. Phone backups leave them out.
+- A limit for how long session logs are kept (a week, a month, 90 days, or a year), in Settings, Terminal, or no limit.
+- With an account, the last session log of each saved host syncs, encrypted, so it can be read on every device, also from its line in History. Of a long log the last 256 KB sync. A bookmarked log stays synced when the next one takes its place, and deleting a host deletes its synced log unless it is bookmarked. Update Tildeck on every device: an older version keeps synced logs but does not show them.
 - A search in History by name, address, or device, and a button on a connection's line that opens its session log.
 - On Windows, Update now: the installed app downloads the release's setup file, checks it against the checksum GitHub publishes, names the open connections and the files with unsaved changes, and then updates and opens again. A file that does not match is deleted. The portable app and Android open the releases page as before.
 - Double click or a long press in the terminal selects a whole address, path, or name, such as 192.168.1.5 or /var/log/syslog, also when it goes on in the next row.
@@ -231,6 +232,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- Session logs are encrypted with the vault, so they can be read only while it is unlocked. Saving them stays off until you turn it on in Settings, Terminal; where it was on, it stays on. Logs saved as plain text before are encrypted when you next unlock the vault, and the plain files are then deleted. On a computer, those from before a new vault stay as text in Documents, Tildeck, logs.
+- Session logs are deleted after 30 days, except bookmarked ones, unless you chose another time or that they stay.
+- Erasing the device's vault, or using only the account's vault when signing in, also deletes the session logs of the device; both screens say so.
+- Session logs on a computer are no longer files in Documents\Tildeck\logs. Save a copy, in the menu of a log, writes it as text to Downloads.
 - Starting with the app is now chosen on each device for a port forwarding rule. A device that already uses Tildeck goes on starting the rules that start today, until you turn them off there; a new device starts none, and a new rule starts only where you turned it on.
 - On Android, a folder chosen with Download to is used for that download only. The download folder in Settings, Files stays as it was.
 - The Midnight look is calmer: shades of its background separate the parts instead of lines, and on a computer the text, cards, and icons are smaller, with buttons and text fields of one height. A dot marks each host with a connected terminal, and the host editor shows the host's icon and name. A new installation starts with it; an existing one keeps its look.
@@ -270,7 +275,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - After a dropped connection, files and their transfers connect again on their own, like terminals (the same setting, waits, and limit), and what the drop cut off goes on from where it stopped, also when the files tab is closed or the vault is locked. They always go back to the server they were opened on, also when its host was edited meanwhile. Reconnecting by hand resumes it too, with the sign-in saved for that server now or the one that worked, and asks for another only after the server refused it; paused transfers stay paused.
 - Snippets, identities, and port forwarding rules are edited like hosts: beside the list and saved as you type on the desktop, with an undo, and on a page of their own on the phone.
 - A host in an SSH configuration that names no key file is linked to the first default key (id_rsa, id_ecdsa, id_ed25519) that exists, as ssh would use it.
-- Settings says that session logs are saved as text without encryption, and its button opens the page of session logs instead of the folder.
+- The button for session logs in Settings opens their page instead of the folder.
 
 ### Fixed
 

@@ -35,7 +35,7 @@ class DeviceSettings {
     this.neverAutoLock = false,
     this.blockScreenshots = false,
     this.sessionLogs = false,
-    this.sessionLogDays,
+    this.sessionLogDays = usualSessionLogDays,
     this.confirmClose = true,
     this.shortcuts = const AppShortcuts(),
     this.checkUpdates,
@@ -74,6 +74,7 @@ class DeviceSettings {
   final int? sessionLogDays;
 
   static const sessionLogDayChoices = [7, 30, 90, 365];
+  static const usualSessionLogDays = 30;
 
   final bool confirmClose;
   final AppShortcuts shortcuts;
@@ -179,7 +180,7 @@ class DeviceSettings {
     'never_auto_lock': neverAutoLock,
     'block_screenshots': blockScreenshots,
     'session_logs': sessionLogs,
-    'session_log_days': ?sessionLogDays,
+    'session_log_days': sessionLogDays ?? 0,
     'confirm_close': confirmClose,
     'shortcuts': shortcuts.toJson(),
     'check_updates': ?checkUpdates,
@@ -225,7 +226,8 @@ class DeviceSettings {
       sessionLogs: json['session_logs'] == true,
       sessionLogDays: switch (json['session_log_days']) {
         final int days when sessionLogDayChoices.contains(days) => days,
-        _ => null,
+        0 => null,
+        _ => json['session_logs'] == true ? null : usualSessionLogDays,
       },
       confirmClose: json['confirm_close'] != false,
       shortcuts: AppShortcuts.fromJson(json['shortcuts']),
@@ -359,11 +361,13 @@ class DeviceSettingsStore extends ChangeNotifier {
         notifyListeners();
       }
     } on FormatException {
-      // A damaged file: the defaults, rewritten at the next change.
+      _deleteNoLogs();
     } on FileSystemException {
-      // Unreadable: the defaults for this run.
+      _deleteNoLogs();
     }
   }
+
+  void _deleteNoLogs() => _value = _value.copyWith(sessionLogDays: () => null);
 
   final _writes = OneAtATime();
   DeviceSettings? _notOnDisk;

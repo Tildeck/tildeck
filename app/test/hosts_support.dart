@@ -30,7 +30,7 @@ Future<Vault> newVault(List<VaultEntry> entries, {String? password}) async {
   return vault;
 }
 
-Future<void> joinAccount(Vault mine, Vault account, String accountPassword) async {
+Future<void> joinAccount(Vault mine, Vault account, String accountPassword, {bool bringEntries = true}) async {
   final keys = await account.crypto.deriveKeys(accountPassword, account.kdf);
   await mine.switchTo(
     vaultId: account.vaultId,
@@ -46,7 +46,7 @@ Future<void> joinAccount(Vault mine, Vault account, String accountPassword) asyn
     ),
     records: account.storedRecords,
     cursor: 1,
-    bringEntries: true,
+    bringEntries: bringEntries,
   );
   keys.dispose();
 }

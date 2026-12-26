@@ -26,7 +26,7 @@ import 'golden_test.dart' show screen;
 import 'keys_ui_test.dart' show waitFor;
 import 'test_secrets.dart';
 
-class PickOne implements LocalFiles {
+class PickOne extends LocalFiles {
   PickOne(this.name, this.bytes);
   final String name;
   final List<int> bytes;

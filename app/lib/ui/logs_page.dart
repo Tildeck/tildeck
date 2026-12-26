@@ -5,10 +5,12 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../files/files_platform.dart';
 import '../l10n/app_localizations.dart';
+import '../repeated.dart';
 import '../settings/device_settings.dart';
 import '../ssh/local_files.dart';
 import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
+import '../terminal/synced_logs.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
@@ -21,6 +23,7 @@ import 'log_notes.dart';
 import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'search_box.dart';
+import 'while_unlocked.dart';
 
 Future<void> openLogs(
   BuildContext context, {
@@ -62,7 +65,7 @@ Future<int?> deleteLogs(BuildContext context, SessionLogs logs, List<SavedLog> c
   return left;
 }
 
-class LogsPage extends StatefulWidget {
+class LogsPage extends StatelessWidget {
   const LogsPage({
     super.key,
     required this.logs,
@@ -81,12 +84,23 @@ class LogsPage extends StatefulWidget {
   final LocalFiles files;
 
   @override
-  State<LogsPage> createState() => _LogsPageState();
+  Widget build(BuildContext context) => WhileUnlocked(vault: vault, child: _OpenLogsPage(this));
 }
 
-class _LogsPageState extends State<LogsPage> with ItemSelection {
-  late HostEntry? _host = widget.host;
-  late var _owners = LogOwners(widget.vault);
+class _OpenLogsPage extends StatefulWidget {
+  const _OpenLogsPage(this.page);
+
+  final LogsPage page;
+
+  @override
+  State<_OpenLogsPage> createState() => _OpenLogsPageState();
+}
+
+class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
+  SessionLogs get _logSource => widget.page.logs;
+
+  late HostEntry? _host = widget.page.host;
+  late var _owners = LogOwners(widget.page.vault);
   List<SavedLog>? _logs;
   var _unreadable = false;
   var _byHost = false;
@@ -97,32 +111,39 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
   StreamSubscription<(SavedLog, String)>? _search;
   final _lines = <String, String>{};
 
+  late final _loading = Repeated(_readLogs);
+
   @override
   void initState() {
     super.initState();
+    _logSource.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    _logSource.removeListener(_load);
     _typing?.cancel();
     _search?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load() => _loading.run();
+
+  Future<void> _readLogs() async {
+    if (!mounted) return;
     List<SavedLog>? found;
     try {
-      found = await widget.logs.saved();
+      found = await _logSource.saved();
     } catch (_) {
       found = null;
     }
     if (!mounted) return;
     setState(() {
-      _owners = LogOwners(widget.vault);
+      _owners = LogOwners(widget.page.vault);
       _logs = found;
       _unreadable = found == null;
-      selected = const {};
+      selected = selected.intersection({for (final log in found ?? const <SavedLog>[]) log.id});
     });
   }
 
@@ -136,9 +157,9 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
     });
     if (query.trim().isEmpty) return;
     _typing = Timer(const Duration(milliseconds: 250), () {
-      final search = widget.logs.containing(query, _ofHost).listen((found) {
+      final search = _logSource.containing(query, _ofHost).listen((found) {
         final (log, line) = found;
-        setState(() => _lines[log.name] = line);
+        setState(() => _lines[log.id] = line);
       });
       search.onDone(() => setState(() => _search = null));
       setState(() => _search = search);
@@ -152,24 +173,23 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
 
   List<SavedLog> get _shown => [
     for (final log in _ofHost)
-      if (_lines.containsKey(log.name) ||
-          matchesWords(_query, [_titleOf(log), _owners.addressOf(log), log.note.comment]))
-        log,
+      if (_lines.containsKey(log.id) || matchesWords(_query, [_titleOf(log), log.address, log.note.comment])) log,
   ];
 
-  String _titleOf(SavedLog log) => _owners.hostOf(log)?.name ?? _owners.addressOf(log);
+  String _titleOf(SavedLog log) =>
+      _owners.hostOf(log)?.name ?? (log.readable ? log.address : AppLocalizations.of(context).logUnreadable);
 
   Future<void> _open(SavedLog log) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => LogViewPage(
-          logs: widget.logs,
+          logs: _logSource,
           log: log,
           title: _titleOf(log),
-          address: _owners.addressOf(log),
-          find: _lines.containsKey(log.name) ? _query.trim() : null,
-          platform: widget.platform,
-          files: widget.files,
+          address: log.address,
+          find: _lines.containsKey(log.id) ? _query.trim() : null,
+          platform: widget.page.platform,
+          files: widget.page.files,
         ),
       ),
     );
@@ -177,7 +197,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
   }
 
   Future<void> _delete(List<SavedLog> logs) async {
-    if (await deleteLogs(context, widget.logs, logs) != null && mounted) await _load();
+    if (await deleteLogs(context, _logSource, logs) != null && mounted) await _load();
   }
 
   Future<void> _note(Future<LogNote?> Function() change) async {
@@ -187,22 +207,17 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
   @override
   List<String> get shownIds => [
     for (final log in _shown)
-      if (!log.recording) log.name,
+      if (!log.recording) log.id,
   ];
 
   @override
   void deleteSelected() => _delete([
     for (final log in _logs!)
-      if (selected.contains(log.name)) log,
+      if (selected.contains(log.id)) log,
   ]);
 
-  Future<void> _openFolder() async {
-    final dir = await (await widget.logs.folder()).create(recursive: true);
-    await widget.platform.openLocal(dir.path);
-  }
-
   Future<void> _turnOn() async {
-    await widget.settings.update(widget.settings.value.copyWith(sessionLogs: true));
+    await widget.page.settings.update(widget.page.settings.value.copyWith(sessionLogs: true));
     if (mounted) setState(() {});
   }
 
@@ -224,8 +239,6 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
           tooltip: t.moreActions,
           onSelected: (action) => action(),
           itemBuilder: (_) => [
-            if (widget.platform.hasLocalFiles)
-              PopupMenuItem(key: const ValueKey('openLogsFolder'), value: _openFolder, child: Text(t.openLogsFolder)),
             PopupMenuItem(
               key: const ValueKey('deleteShownLogs'),
               enabled: deletable.isNotEmpty,
@@ -248,7 +261,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
     }
     final host = _host;
     final none = host == null ? t.logsEmpty : t.logsEmptyOfHost(host.name);
-    if (widget.settings.value.sessionLogs) return EmptyPage(text: '$none ${t.logsEmptyOn}');
+    if (widget.page.settings.value.sessionLogs) return EmptyPage(text: '$none ${t.logsEmptyOn}');
     return EmptyPage(
       text: '$none ${t.logsEmptyOff}',
       action: FilledButton(key: const ValueKey('turnLogsOn'), onPressed: _turnOn, child: Text(t.sessionLogsLabel)),
@@ -267,7 +280,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!widget.settings.value.sessionLogs && host == null) ...[
+        if (!widget.page.settings.value.sessionLogs && host == null) ...[
           Container(
             key: const ValueKey('logsOff'),
             padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
@@ -383,24 +396,25 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
     final c = context.colors;
     final locale = localeOf(context);
     final host = _owners.hostOf(log);
-    final address = _owners.addressOf(log);
-    final line = _lines[log.name];
+    final address = log.address;
+    final line = _lines[log.id];
     final started = _byHost ? formatDate(log.startedAt, locale) : DateFormat.Hm(locale).format(log.startedAt);
     final details = [
       started,
-      if (!log.recording) durationText(t, log.writtenAt.difference(log.startedAt)),
+      if (log.otherDevice case final device?) t.logFromDevice(joinedNames([device])),
+      if (log.readable && !log.recording) durationText(t, log.writtenAt.difference(log.startedAt)),
       ltr(formatSize(log.size, locale)),
     ].join('  ·  ');
     final card = ItemCard(
-      tapKey: ValueKey('log-${log.name}'),
+      tapKey: ValueKey('log-${log.id}'),
       icon: Icons.article_outlined,
-      title: host?.name ?? address,
-      latinTitle: host == null,
-      selected: selected.contains(log.name),
+      title: _titleOf(log),
+      latinTitle: host == null && log.readable,
+      selected: selected.contains(log.id),
       onTap: () {
-        if (log.recording ? !selecting : !tapSelects(log.name)) _open(log);
+        if (log.recording ? !selecting : !tapSelects(log.id)) _open(log);
       },
-      onLongPress: log.recording ? null : () => toggleSelected(log.name),
+      onLongPress: log.recording ? null : () => toggleSelected(log.id),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -445,7 +459,7 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
       trailing: selecting
           ? null
           : PopupMenuButton<VoidCallback>(
-              key: ValueKey('logMenu-${log.name}'),
+              key: ValueKey('logMenu-${log.id}'),
               tooltip: t.moreActions,
               iconColor: c.muted,
               onSelected: (action) => action(),
@@ -454,10 +468,10 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
                 ...logNoteItems(
                   context,
                   log.note,
-                  onBookmark: () => _note(() => setLogBookmark(context, log, on: !log.note.bookmarked)),
-                  onComment: () => _note(() => editLogComment(context, log)),
+                  onBookmark: () => _note(() => setLogBookmark(context, _logSource, log, on: !log.note.bookmarked)),
+                  onComment: () => _note(() => editLogComment(context, _logSource, log)),
                 ),
-                logExportItem(context, log, platform: widget.platform, files: widget.files),
+                logCopyItem(context, _logSource, log, files: widget.page.files),
                 PopupMenuItem(
                   key: const ValueKey('deleteLog'),
                   enabled: !log.recording,
@@ -509,32 +523,31 @@ class _LogsPageState extends State<LogsPage> with ItemSelection {
   }
 }
 
-PopupMenuItem<VoidCallback> logExportItem(
+String logSyncedPart(AppLocalizations t, String locale) =>
+    t.logSyncedPart(ltr(formatSize(SyncedLogs.longestText, locale)));
+
+PopupMenuItem<VoidCallback> logCopyItem(
   BuildContext context,
+  SessionLogs logs,
   SavedLog log, {
-  required FilesPlatform platform,
   required LocalFiles files,
 }) {
   final t = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
+  final localeName = localeOf(context);
   void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
-
-  Future<void> show() async {
-    if (!await platform.showLocal(log.file.path)) say(t.logGone);
-  }
 
   Future<void> save() async {
     try {
-      final copy = await files.downloadTarget(log.name);
-      await log.file.copy(copy.path);
-      final kept = await files.keep(copy, log.name);
-      if (kept != null) say(t.logCopySaved(ltr(kept)));
+      var damaged = false;
+      final kept = await files.save(log.fileName, logs.copyOf(log, onDamaged: () => damaged = true));
+      if (kept == null) return;
+      final said = damaged ? t.logCopyDamaged(ltr(kept)) : t.logCopySaved(ltr(kept));
+      say(log.isOnlyTheEnd ? '$said\n${logSyncedPart(t, localeName)}' : said);
     } catch (_) {
       say(t.logCopyFailed);
     }
   }
 
-  return platform.hasLocalFiles
-      ? PopupMenuItem(key: const ValueKey('showLog'), value: show, child: Text(t.showInFolder))
-      : PopupMenuItem(key: const ValueKey('saveLogCopy'), value: save, child: Text(t.saveLogCopy));
+  return PopupMenuItem(key: const ValueKey('saveLogCopy'), value: save, child: Text(t.saveLogCopy));
 }

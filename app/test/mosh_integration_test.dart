@@ -14,12 +14,12 @@ import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ssh/watched_socket.dart';
-import 'package:tildeck/terminal/session_log.dart';
 import 'package:tildeck/terminal/session_marks.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:xterm/xterm.dart';
 
+import 'log_support.dart';
 import 'session_lifecycle_integration_test.dart' show RecordingConnector, recordBackground;
 import 'shell_harness.dart';
 
@@ -198,16 +198,15 @@ void main() {
       });
 
       test('the session log has the output, line by line', () async {
-        final dir = await Directory.systemTemp.createTemp('tildeck-mosh');
-        addTearDown(() => dir.delete(recursive: true));
+        final (logs, _) = await newLogs();
         final s = session(target());
-        final log = s.log = await SessionLog.open(dir, 'web', DateTime.now());
+        final log = s.log = await logs.start(label: 'web');
         unawaited(s.start(SshConnector(knownHosts: MemoryKnownHosts()), trust));
         await until(() => s.state == SessionState.connected, 'the connection', s.terminal);
         s.run('seq 501 505; exit');
         await until(() => s.state == SessionState.closed, 'the end', s.terminal);
         await log.close();
-        await until(() => log.file.readAsStringSync().contains('501\n502\n503\n504\n505\n'), 'the log', s.terminal);
+        expect(await onlyTextIn(logs), contains('501\n502\n503\n504\n505\n'));
       });
 
       test('its SSH connection closes once Mosh runs, and is never lent to files', () async {
@@ -230,12 +229,15 @@ void main() {
 
       test('commands are kept as typed or recalled, and hidden or full screen typing is not', () async {
         final s = await open(target());
-        await until(() => screen(s).trimRight().endsWith(r'$'), 'the first prompt', s.terminal);
+        Future<void> prompt() => until(() => screen(s).trimRight().endsWith(r'$'), 'the prompt', s.terminal);
+        await prompt();
         await type(s, r'echo "one-$((40 + 2))"');
         s.terminal.textInput('\r');
         await until(() => screen(s).contains('one-42'), 'the first command', s.terminal);
+        await prompt();
         s.run('uname -a');
         await until(() => screen(s).contains('Linux '), 'the second command', s.terminal);
+        await prompt();
         s.terminal
           ..keyInput(TerminalKey.arrowUp)
           ..keyInput(TerminalKey.arrowUp);

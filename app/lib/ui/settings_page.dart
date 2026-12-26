@@ -990,10 +990,7 @@ class _TerminalSettings extends StatelessWidget {
           value: draft.device.sessionLogs,
           onChanged: (v) => draft.setDevice(draft.device.copyWith(sessionLogs: v)),
           title: Text(t.sessionLogsLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(
-            '${touch ? t.sessionLogsHelpPhone : t.sessionLogsHelp} ${t.sessionLogsNotEncrypted}',
-            style: TextStyle(color: c.muted, fontSize: 13),
-          ),
+          subtitle: Text(t.sessionLogsHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         const SizedBox(height: 6),
         ChoiceField(

@@ -639,7 +639,7 @@
   "otherVaultReplace": "Use only the account's vault",
   "otherVaultReplaceHelp": "What is saved only on this device is deleted from it.",
   "otherVaultReplaceTitle": "Delete this device's vault?",
-  "otherVaultReplaceBody": "{hosts, plural, =0{Everything saved in this device's vault is deleted} =1{This device's vault is deleted, with 1 host and everything else in it} other{This device's vault is deleted, with {hosts} hosts and everything else in it}}, and the account's vault takes its place. To keep a copy, cancel and save a backup first, in Settings, Backup.",
+  "otherVaultReplaceBody": "{hosts, plural, =0{Everything saved in this device's vault is deleted} =1{This device's vault is deleted, with 1 host and everything else in it} other{This device's vault is deleted, with {hosts} hosts and everything else in it}}, and the account's vault takes its place. The session logs saved on this device are deleted too. To keep a copy of the vault, cancel and save a backup first, in Settings, Backup.",
   "@otherVaultReplaceBody": {
     "placeholders": {
       "hosts": {
@@ -3157,9 +3157,7 @@
   "noCommandsYet": "Commands run in this session, and the server's history, show here.",
   "saveAsSnippet": "Save as snippet",
   "sessionLogsLabel": "Save session logs",
-  "sessionLogsHelp": "What each session shows is saved as text in Documents\\Tildeck\\logs on this computer.",
-  "sessionLogsHelpPhone": "What each session shows is saved as text in the app's private storage on this device.",
-  "sessionLogsNotEncrypted": "Unlike the vault, the logs are not encrypted, and Tildeck never syncs them. A password you type is not in them unless the server shows it.",
+  "sessionLogsHelp": "What each session shows is kept on this device, encrypted with your vault. With an account, the last log of each saved host also syncs, encrypted. Everything the terminal shows is in it, also sensitive text. A password you type is not, unless the server shows it.",
   "logKeepLabel": "Delete old logs",
   "logKeepForever": "Never",
   "logKeepDays": "{days, plural, =1{After a day} other{After {days} days}}",
@@ -3170,9 +3168,8 @@
       }
     }
   },
-  "logKeepHelp": "Counted from the last output. Older logs are deleted when you save this, when Tildeck opens, and when a session starts. Bookmarked logs are kept.",
+  "logKeepHelp": "For the logs on this device, counted from the last output. Older ones are deleted when you save this, when you unlock Tildeck, and when a session starts. Bookmarked logs and the synced last log of each host are kept.",
   "openSessionLogs": "Open the session logs",
-  "openLogsFolder": "Open the logs folder",
   "logsTitle": "Session logs",
   "searchLogs": "Search names and text",
   "logsByDate": "By date",
@@ -3190,6 +3187,7 @@
   },
   "logsSearchingText": "Searching in the text",
   "logRecording": "Recording now",
+  "logUnreadable": "A log that cannot be opened",
   "logsEmpty": "No session logs yet.",
   "logsEmptyOfHost": "No session logs of {host} yet.",
   "@logsEmptyOfHost": {
@@ -3200,8 +3198,8 @@
     }
   },
   "logsEmptyOn": "Saving is on: the next session you open is saved here.",
-  "logsEmptyOff": "Turn on Save session logs, here or in Settings, Terminal, and what the next sessions show is saved on this device as text, not encrypted.",
-  "logsOffKept": "Saving is off. The logs saved so far stay until you delete them.",
+  "logsEmptyOff": "Turn on Save session logs, here or in Settings, Terminal, and what the next sessions show is saved, encrypted.",
+  "logsOffKept": "Saving is off. What new sessions show is not saved.",
   "deleteAllLogs": "Delete all",
   "deleteLogsTitle": "{count, plural, =1{Delete the log?} other{Delete {count} logs?}}",
   "@deleteLogsTitle": {
@@ -3211,7 +3209,7 @@
       }
     }
   },
-  "deleteLogsBody": "What they hold is deleted from this device for good. The connections stay in the history.",
+  "deleteLogsBody": "What they hold is deleted from this device for good, and from your account when it was synced. A device that recorded a log keeps its own copy. The connections stay in the history.",
   "logsDeleted": "{count, plural, =1{Log deleted} other{{count} logs deleted}}",
   "@logsDeleted": {
     "placeholders": {
@@ -3229,7 +3227,8 @@
     }
   },
   "logsUnreadable": "The logs folder could not be read. Check that Tildeck may open it, and try again.",
-  "logGone": "This log could not be opened. It may have been deleted or moved.",
+  "logGone": "This log could not be opened. It may have been deleted or damaged.",
+  "logDamaged": "A part of this log is damaged. Only what comes before it is shown.",
   "logBookmark": "Bookmark",
   "logBookmarkRemove": "Remove the bookmark",
   "logBookmarked": "Bookmarked",
@@ -3238,7 +3237,7 @@
   "logCommentEdit": "Edit the comment",
   "logCommentTitle": "Comment on the log",
   "logCommentLabel": "Comment",
-  "logCommentHelp": "Saved on this device beside the log, as text.",
+  "logCommentHelp": "Encrypted and saved with the log.",
   "logNoteNotSaved": "Not saved. The log may have been deleted, or the disk is full.",
   "logOf": "Log: {name}",
   "@logOf": {
@@ -3248,10 +3247,26 @@
       }
     }
   },
-  "logCut": "This log is long, so only its last {size} are shown and copied. The file has all of it.",
+  "logCut": "This log is long, so only its last {size} are shown and copied. Save a copy to get all of it.",
   "@logCut": {
     "placeholders": {
       "size": {
+        "type": "String"
+      }
+    }
+  },
+  "logSyncedPart": "Only the last {size} of this log were synced. The whole log was saved only on the device that recorded it.",
+  "@logSyncedPart": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "logFromDevice": "From {device}",
+  "@logFromDevice": {
+    "placeholders": {
+      "device": {
         "type": "String"
       }
     }
@@ -3261,6 +3276,14 @@
   "saveLogCopy": "Save a copy",
   "logCopySaved": "Copy saved: {name}",
   "@logCopySaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "logCopyDamaged": "Copy saved: {name}. A part of the log is damaged, and the copy ends before it.",
+  "@logCopyDamaged": {
     "placeholders": {
       "name": {
         "type": "String"

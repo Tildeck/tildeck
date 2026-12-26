@@ -38,6 +38,8 @@ class FakeSyncServer {
 
   int pushes = 0;
 
+  static const longestCiphertext = 1024 * 1024;
+
   /// Every request's path, in order.
   final paths = <String>[];
 
@@ -288,6 +290,8 @@ class FakeSyncServer {
     if (refuse != null) return _error(403, refuse!);
     if (path != '/api/sync/records') return _error(404, 'not_found');
     if (request.method == 'GET') return _pull(int.parse(request.url.queryParameters['since'] ?? '0'));
+    final sent = (body['changes'] as List).cast<Map<String, dynamic>>();
+    if (sent.any((r) => ((r['ct'] as String?)?.length ?? 0) > longestCiphertext)) return _error(422, 'invalid_request');
     return _push(body);
   }
 

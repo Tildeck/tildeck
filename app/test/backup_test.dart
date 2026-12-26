@@ -22,7 +22,7 @@ final other = testSecret();
 
 /// Downloads into a folder, and hands back the file written last when a file
 /// is picked.
-class FolderFiles implements LocalFiles {
+class FolderFiles extends LocalFiles {
   FolderFiles(this.dir);
 
   final Directory dir;
@@ -209,7 +209,7 @@ void main() {
   });
 }
 
-class _BrokenFiles implements LocalFiles {
+class _BrokenFiles extends LocalFiles {
   @override
   Future<File> downloadTarget(String name) async => throw const FileSystemException('disk full');
 

@@ -28,7 +28,7 @@ import 'mobaxterm_import_test.dart' show lockedZipOf, sessions, zipOf;
 import 'ssh_config_test.dart' show config;
 import 'test_secrets.dart';
 
-class FakeFiles implements LocalFiles {
+class FakeFiles extends LocalFiles {
   FakeFiles({this.picked, this.folder});
 
   final PickedFile? picked;

@@ -13,6 +13,12 @@ extension Waits on WidgetTester {
 
   Future<void> untilSaved(Vault vault) => untilDone(() => vault.putAll(const []), 'the vault to be saved');
 
+  Future<T> resultOf<T>(Future<T> Function() work) async {
+    late T result;
+    await untilDone(() async => result = await work(), 'the result');
+    return result;
+  }
+
   Future<void> untilDone(Future<void> Function() work, String what) async {
     var done = false;
     await runAsync(() async => work().whenComplete(() => done = true).ignore());

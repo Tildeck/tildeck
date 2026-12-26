@@ -199,25 +199,27 @@ class VaultCrypto {
     }
   }
 
-  /// `wrap_pw`: the vault key sealed under the key-encryption key.
-  Sealed wrapVaultKey(SecureKey kek, SecureKey vaultKey, String vaultId) => vaultKey.runUnlockedSync((bytes) {
+  Sealed _wrap(SecureKey by, SecureKey key, Uint8List ad) => key.runUnlockedSync((bytes) {
     final copy = Uint8List.fromList(bytes);
     try {
-      return _seal(kek, copy, _wrapAd(vaultId));
+      return _seal(by, copy, ad);
     } finally {
       copy.fillRange(0, copy.length, 0);
     }
   });
 
-  /// Throws [DecryptionFailed] for a wrong master password.
-  SecureKey unwrapVaultKey(SecureKey kek, Sealed wrapped, String vaultId) {
-    final bytes = _open(kek, wrapped, _wrapAd(vaultId));
+  SecureKey _unwrap(SecureKey by, Sealed wrapped, Uint8List ad) {
+    final bytes = _open(by, wrapped, ad);
     try {
       return SecureKey.fromList(sodium, bytes);
     } finally {
       bytes.fillRange(0, bytes.length, 0);
     }
   }
+
+  Sealed wrapVaultKey(SecureKey kek, SecureKey vaultKey, String vaultId) => _wrap(kek, vaultKey, _wrapAd(vaultId));
+
+  SecureKey unwrapVaultKey(SecureKey kek, Sealed wrapped, String vaultId) => _unwrap(kek, wrapped, _wrapAd(vaultId));
 
   /// A new random recovery key `RK`: 32 bytes, shown to the user once.
   Uint8List newRecoveryKey() => sodium.randombytes.buf(32);
@@ -240,24 +242,11 @@ class VaultCrypto {
 
   /// `wrap_rk`: the vault key sealed under the recovery wrapping key.
   Sealed wrapVaultKeyForRecovery(SecureKey rwk, SecureKey vaultKey, String vaultId) =>
-      vaultKey.runUnlockedSync((bytes) {
-        final copy = Uint8List.fromList(bytes);
-        try {
-          return _seal(rwk, copy, _recoveryWrapAd(vaultId));
-        } finally {
-          copy.fillRange(0, copy.length, 0);
-        }
-      });
+      _wrap(rwk, vaultKey, _recoveryWrapAd(vaultId));
 
   /// Throws [DecryptionFailed] for a wrong recovery key.
-  SecureKey unwrapVaultKeyForRecovery(SecureKey rwk, Sealed wrapped, String vaultId) {
-    final bytes = _open(rwk, wrapped, _recoveryWrapAd(vaultId));
-    try {
-      return SecureKey.fromList(sodium, bytes);
-    } finally {
-      bytes.fillRange(0, bytes.length, 0);
-    }
-  }
+  SecureKey unwrapVaultKeyForRecovery(SecureKey rwk, Sealed wrapped, String vaultId) =>
+      _unwrap(rwk, wrapped, _recoveryWrapAd(vaultId));
 
   // --- Biometric unlock (docs/security-model.md, "Biometric unlock") ---
 
@@ -296,24 +285,43 @@ class VaultCrypto {
 
   /// `wrap_bio`: the vault key sealed under `BK`.
   Sealed wrapVaultKeyForBiometric(SecureKey bk, SecureKey vaultKey, String vaultId) =>
-      vaultKey.runUnlockedSync((bytes) {
-        final copy = Uint8List.fromList(bytes);
-        try {
-          return _seal(bk, copy, _biometricAd(vaultId));
-        } finally {
-          copy.fillRange(0, copy.length, 0);
-        }
-      });
+      _wrap(bk, vaultKey, _biometricAd(vaultId));
 
   /// Throws [DecryptionFailed] when [bk] is not the key of [wrapped].
-  SecureKey unwrapVaultKeyForBiometric(SecureKey bk, Sealed wrapped, String vaultId) {
-    final bytes = _open(bk, wrapped, _biometricAd(vaultId));
-    try {
-      return SecureKey.fromList(sodium, bytes);
-    } finally {
-      bytes.fillRange(0, bytes.length, 0);
-    }
-  }
+  SecureKey unwrapVaultKeyForBiometric(SecureKey bk, Sealed wrapped, String vaultId) =>
+      _unwrap(bk, wrapped, _biometricAd(vaultId));
+
+  static Uint8List _logsKeyAd(String vaultId) => Uint8List.fromList(utf8.encode('tildeck:wrap:logs:v1|$vaultId'));
+
+  static Uint8List _logKeyAd(String logId) => Uint8List.fromList(utf8.encode('tildeck:wrap:log:v1|$logId'));
+
+  static Uint8List _logInfoAd(String logId) => Uint8List.fromList(utf8.encode('tildeck:log:info:v1|$logId'));
+
+  static Uint8List _logChunkAd(String logId, int index) =>
+      Uint8List.fromList(utf8.encode('tildeck:log:chunk:v1|$logId|$index'));
+
+  SecureKey newLogKey() => _aead.keygen();
+
+  Sealed wrapLogsKey(SecureKey vaultKey, SecureKey logsKey, String vaultId) =>
+      _wrap(vaultKey, logsKey, _logsKeyAd(vaultId));
+
+  SecureKey unwrapLogsKey(SecureKey vaultKey, Sealed wrapped, String vaultId) =>
+      _unwrap(vaultKey, wrapped, _logsKeyAd(vaultId));
+
+  Sealed wrapLogKey(SecureKey logsKey, SecureKey logKey, String logId) => _wrap(logsKey, logKey, _logKeyAd(logId));
+
+  SecureKey unwrapLogKey(SecureKey logsKey, Sealed wrapped, String logId) =>
+      _unwrap(logsKey, wrapped, _logKeyAd(logId));
+
+  Sealed sealLogInfo(SecureKey logKey, String logId, Uint8List info) => _seal(logKey, info, _logInfoAd(logId));
+
+  Uint8List openLogInfo(SecureKey logKey, String logId, Sealed sealed) => _open(logKey, sealed, _logInfoAd(logId));
+
+  Sealed sealLogChunk(SecureKey logKey, String logId, int index, Uint8List text) =>
+      _seal(logKey, text, _logChunkAd(logId, index));
+
+  Uint8List openLogChunk(SecureKey logKey, String logId, int index, Sealed sealed) =>
+      _open(logKey, sealed, _logChunkAd(logId, index));
 
   /// This device's own state (its sync account and device token), sealed
   /// under the vault key in the local vault file. It never syncs.

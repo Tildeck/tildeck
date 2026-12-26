@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import 'package:clock/clock.dart';
 
+import 'log_file.dart';
+import 'log_info.dart';
 import 'log_note.dart';
 
 final _escapes = RegExp(
@@ -10,66 +14,36 @@ final _escapes = RegExp(
 
 final _controls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
-Future<Directory> sessionLogsDirectory() async {
-  final separator = Platform.pathSeparator;
-  if (Platform.isAndroid) {
-    final leftOutOfPhoneBackups = '${(await getApplicationSupportDirectory()).parent.path}${separator}no_backup';
-    return Directory('$leftOutOfPhoneBackups${separator}logs');
-  }
-  return Directory('${(await getApplicationDocumentsDirectory()).path}${separator}Tildeck${separator}logs');
-}
-
 class SessionLog {
-  SessionLog._(this.file)
-    : _sink = file.openWrite(mode: FileMode.append),
-      _connections = connectionsOf(file).openWrite(mode: FileMode.append) {
-    _recording.add(file.path);
-    _sink.done.ignore();
-    _connections.done.ignore();
-  }
+  SessionLog(this._writer, this._info, {required this._save, required this._discard, required this._onClosed});
 
-  final File file;
-  final IOSink _sink;
-  final IOSink _connections;
-  bool _closed = false;
+  final LogWriter _writer;
+  final Future<void> Function(LogInfo info) _save;
+  final Future<void> Function() _discard;
+  final void Function() _onClosed;
+
+  LogInfo _info;
+  LogInfo get info => _info;
+
+  late DateTime _lastOutput = _info.startedAt;
+  DateTime get lastOutput => _lastOutput;
+
+  Future<void>? _closing;
   String _unfinished = '';
+
+  final _waiting = StringBuffer();
+  Timer? _due;
+  Future<void> _writes = Future.value();
+
+  static const longestWait = Duration(seconds: 1);
 
   final _passwords = <String>{};
   RegExp? _password;
   String _startOfPassword = '';
 
-  static final _recording = <String>{};
-  static bool isRecording(File file) => _recording.contains(file.path);
-
-  static File connectionsOf(File log) => File(
-    [log.parent.path, 'connections', log.path.substring(log.parent.path.length + 1)].join(Platform.pathSeparator),
-  );
-
   static final _unfinishedEscape = RegExp(r'\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()*+])?$');
   static const _longestEscape = 4096;
   static const _clipboard = '\x1b]52;';
-
-  static String addressInName(String label) => label.replaceAll(RegExp(r'[^A-Za-z0-9._@-]+'), '_');
-
-  static Future<SessionLog> open(Directory dir, String label, DateTime at) async {
-    await dir.create(recursive: true);
-    String two(int n) => n.toString().padLeft(2, '0');
-    final stamp = '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}-${two(at.minute)}-${two(at.second)}';
-    final name = '${dir.path}${Platform.pathSeparator}$stamp ${addressInName(label)}';
-    var file = File('$name.log');
-    for (var i = 2; ; i++) {
-      try {
-        await file.create(exclusive: true);
-        break;
-      } on PathExistsException {
-        file = File('$name ($i).log');
-      }
-    }
-    final connections = connectionsOf(file);
-    await connections.parent.create();
-    await connections.writeAsString('');
-    return SessionLog._(file);
-  }
 
   static RegExp _anyOf(Iterable<String> passwords) {
     final longestFirst = passwords.toList()..sort((a, b) => b.length.compareTo(a.length));
@@ -106,10 +80,27 @@ class SessionLog {
     });
   }
 
-  void addConnection(String entryId) => _connections.writeln(entryId);
+  void addConnection(String entryId) {
+    if (_closing != null) return;
+    _info = _info.copyWith(connections: [..._info.connections, entryId]);
+    _save(_info).ignore();
+  }
+
+  Future<LogNote> changeNote({bool? bookmarked, String? comment}) async {
+    final before = _info.note;
+    final note = (bookmarked: bookmarked ?? before.bookmarked, comment: comment ?? before.comment);
+    _info = _info.copyWith(note: note);
+    try {
+      await _save(_info);
+    } catch (_) {
+      _info = _info.copyWith(note: before);
+      rethrow;
+    }
+    return note;
+  }
 
   void add(String output) {
-    if (_closed) return;
+    if (_closing != null) return;
     final text = _unfinished + output;
     var end = _unfinishedEscape.firstMatch(text)?.start ?? text.length;
     _unfinished = text.substring(end);
@@ -121,27 +112,47 @@ class SessionLog {
         _unfinished = '';
       }
     }
-    _sink.write(_withoutControls(_withoutPasswords(_withoutEscapes(text.substring(0, end)))));
+    _write(_withoutControls(_withoutPasswords(_withoutEscapes(text.substring(0, end)))));
   }
 
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
+  void _write(String text) {
+    if (text.isEmpty) return;
+    _lastOutput = clock.now();
+    _waiting.write(text);
+    if (_waiting.length >= largestLogChunk) {
+      flush();
+    } else {
+      _due ??= Timer(longestWait, flush);
+    }
+  }
+
+  Future<void> flush() {
+    _due?.cancel();
+    _due = null;
+    if (_waiting.isEmpty) return _writes;
+    final text = utf8.encode('$_waiting');
+    _waiting.clear();
+    return _writes = _writes.then((_) => _writer.add(text)).then((_) {}, onError: (_) {});
+  }
+
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     final heldBack = _withoutControls(_startOfPassword);
-    if (heldBack.trim().length == 1) _sink.write(heldBack);
+    if (heldBack.trim().length == 1) _write(heldBack);
     try {
-      await _sink.close();
-      await _connections.close();
-      if (await file.length() == 0) {
-        await file.delete();
-        await connectionsOf(file).delete();
-        final note = logNoteFile(file);
-        if (await note.exists()) await note.delete();
+      await flush();
+      await _writer.close();
+      if (_writer.isEmpty) {
+        await _discard();
+      } else {
+        _info = _info.copyWith(endedAt: _lastOutput);
+        await _save(_info);
       }
     } on FileSystemException {
       return;
     } finally {
-      _recording.remove(file.path);
+      _onClosed();
     }
   }
 

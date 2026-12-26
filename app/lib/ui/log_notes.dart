@@ -5,29 +5,35 @@ import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
 
-Future<LogNote?> _change(BuildContext context, SavedLog log, {bool? bookmarked, String? comment}) async {
+Future<LogNote?> _change(
+  BuildContext context,
+  SessionLogs logs,
+  SavedLog log, {
+  bool? bookmarked,
+  String? comment,
+}) async {
   final t = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
-    return await changeLogNote(log.file, bookmarked: bookmarked, comment: comment);
+    return await logs.changeNote(log, bookmarked: bookmarked, comment: comment);
   } catch (_) {
     messenger.showSnackBar(SnackBar(content: Text(t.logNoteNotSaved)));
     return null;
   }
 }
 
-Future<LogNote?> setLogBookmark(BuildContext context, SavedLog log, {required bool on}) =>
-    _change(context, log, bookmarked: on);
+Future<LogNote?> setLogBookmark(BuildContext context, SessionLogs logs, SavedLog log, {required bool on}) =>
+    _change(context, logs, log, bookmarked: on);
 
-Future<LogNote?> editLogComment(BuildContext context, SavedLog log) async {
-  final now = await readLogNote(log.file);
+Future<LogNote?> editLogComment(BuildContext context, SessionLogs logs, SavedLog log) async {
+  final now = await logs.noteOf(log).onError<Object>((_, _) => log.note);
   if (!context.mounted) return null;
   final comment = await showDialog<String>(
     context: context,
     builder: (_) => _CommentDialog(comment: now.comment),
   );
   if (comment == null || !context.mounted) return null;
-  return _change(context, log, comment: comment);
+  return _change(context, logs, log, comment: comment);
 }
 
 List<PopupMenuEntry<VoidCallback>> logNoteItems(

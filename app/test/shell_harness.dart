@@ -23,6 +23,7 @@ import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'log_support.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
 
@@ -91,13 +92,14 @@ HostEntry telnetHost(String name) =>
     HostEntry(id: name, name: name, host: '$name.test', port: 23, username: '', protocol: ConnectionProtocol.telnet);
 
 class Shell {
-  Shell(this.tester, this.vault, this.secret, this.connector, this.settings);
+  Shell(this.tester, this.vault, this.secret, this.connector, this.settings, this.logs);
 
   final WidgetTester tester;
   final Vault vault;
   final String secret;
   final FakeConnector connector;
   final DeviceSettingsStore settings;
+  final SessionLogs? logs;
 
   static Future<Shell> start(
     WidgetTester tester, {
@@ -110,7 +112,9 @@ class Shell {
     SshConnector? connector,
     bool keyBar = false,
     UpdateChecker? updates,
-    SessionLogs logs = const SessionLogs(),
+    Directory? logFolder,
+    SessionLogs Function(Vault vault)? logsOf,
+    Future<void> Function(SessionLogs logs)? withLogs,
     DeviceSettings device = const DeviceSettings(),
     DeviceKeyChips? deviceKeyChips,
     SecurityKeys? securityKeys,
@@ -133,6 +137,12 @@ class Shell {
       }
       return v;
     }))!;
+    final logs = await tester.runAsync(() async {
+      if (logFolder == null) return logsOf?.call(vault);
+      final logs = logsIn(logFolder, vault);
+      await withLogs?.call(logs);
+      return logs;
+    });
     final fake = FakeConnector();
     final settings = DeviceSettingsStore(
       initial: device.copyWith(locale: () => Locale(locale), themeMode: mode),
@@ -151,7 +161,7 @@ class Shell {
         securityKeys: securityKeys,
       ),
     );
-    final shell = Shell(tester, vault, secret, fake, settings);
+    final shell = Shell(tester, vault, secret, fake, settings, logs);
     await shell.settle();
     return shell;
   }
