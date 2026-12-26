@@ -459,6 +459,46 @@ void main() {
       );
     }
 
+    test('or a comment that still cannot be saved here keeps the next log from taking the place', () async {
+      final (a, b) = await twoDevices();
+      final first = await a.record('first\n', after(1));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('first\n'), comment: 'Look here');
+      await b.sync();
+      final inTheWay = await Directory('${encryptedIn(a.home).path}/${first.id}.json.tmp').create();
+      await a.sync();
+      await a.record('second\n', after(10));
+      await a.sync();
+      expect(a.vault.sessionLogs.single.note.comment, 'Look here');
+      await inTheWay.delete();
+      await a.sync();
+      expect((await a.named('first\n')).note.comment, 'Look here');
+      await b.sync();
+      expect(await b.texts(), ['second\n']);
+    });
+
+    test('made on another device while this one lost its connection is waited for', () async {
+      final (a, b) = await twoDevices(keepDays: () async => 30);
+      await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
+      await a.sync();
+      await b.sync();
+      await b.logs.changeNote(await b.named('old\n'), bookmarked: true);
+      await b.sync();
+      server.offline = true;
+      final later = DateTime.now().add(const Duration(days: 9));
+      await withClock(Clock.fixed(later), () async {
+        await a.record('new\n', later);
+        await a.logs.deleteOld();
+        expect((await a.named('old\n')).isHere, isTrue);
+        server.offline = false;
+        await a.sync();
+        await a.logs.deleteOld();
+      });
+      final old = await a.named('old\n');
+      expect((old.isHere, old.note.bookmarked), (true, true));
+    });
+
     test('that has not arrived yet is waited for also when a newer log took the place of the synced copy', () async {
       final (a, b) = await twoDevices(keepDays: () async => 30);
       await a.record('old\n', DateTime.now().subtract(const Duration(days: 29)));
@@ -513,6 +553,9 @@ void main() {
       await a.logs.deleteOld();
       expect((await a.named('old\n')).isHere, isTrue);
       await a.logs.changeNote(await a.named('old\n'), bookmarked: false);
+      await a.logs.deleteOld();
+      expect((await a.named('old\n')).isHere, isTrue, reason: 'a sync comes first');
+      await a.sync();
       await a.logs.deleteOld();
       expect((await a.named('old\n')).isHere, isFalse, reason: 'only the synced copy is left');
     });

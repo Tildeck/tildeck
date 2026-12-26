@@ -1010,6 +1010,24 @@ void main() {
       expect(log.existsSync(), isFalse);
     });
 
+    for (final (event, happen) in <(String, Future<void> Function(SessionLogs, Vault))>[
+      ('the next unlock', unlockAgain),
+      ('an erase', (_, vault) => vault.erase()),
+    ]) {
+      test('that are gone but left a comment behind lose it when $event comes', () async {
+        final (logs, dir, vault) = await withVault([]);
+        final log = await savePlainLog(dir, name, 'text', connections: ['1'], note: '{"comment":"mine"}');
+        final beside = [
+          for (final folder in ['connections', 'notes']) File('${plainIn(dir).path}/$folder/$name'),
+        ];
+        final notOurs = await savePlainLog(dir, 'notes/mine.txt', 'mine');
+        await log.delete();
+        await happen(logs, vault);
+        await untilTrue(() => !beside.any((file) => file.existsSync()));
+        expect(notOurs.existsSync(), isTrue);
+      });
+    }
+
     test('have no complete copy until it was compared', () async {
       final (logs, dir, vault) = await withVault([]);
       final log = await savePlainLog(dir, name, 'text');

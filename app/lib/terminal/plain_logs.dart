@@ -48,6 +48,16 @@ class PlainLog {
 
   static String _nameOf(File file) => file.path.substring(file.path.lastIndexOf(Platform.pathSeparator) + 1);
 
+  static const _besideLogs = ['connections', 'notes'];
+
+  static Future<List<File>> leftoversIn(Directory folder) async => [
+    for (final name in _besideLogs)
+      if (Directory([folder.path, name].join(Platform.pathSeparator)) case final beside when await beside.exists())
+        await for (final entry in beside.list(followLinks: false))
+          if (entry is File && _name.hasMatch(_nameOf(entry)))
+            if (!await File([folder.path, _nameOf(entry)].join(Platform.pathSeparator)).exists()) entry,
+  ];
+
   static File _beside(File log, String folder) =>
       File([log.parent.path, folder, _nameOf(log)].join(Platform.pathSeparator));
 
@@ -86,7 +96,7 @@ class PlainLog {
 
   Future<void> delete() async {
     await file.delete().onError<PathNotFoundException>((_, _) => file);
-    for (final folder in const ['connections', 'notes']) {
+    for (final folder in _besideLogs) {
       await _beside(file, folder).delete().then((_) {}, onError: (_) {});
     }
   }
