@@ -116,8 +116,10 @@ class SessionLogs extends ChangeNotifier {
   var _shownRecords = const <SessionLogEntry>[];
   SyncEngine? _engine;
   DateTime? _lastSync;
+  DateTime? _syncedAt;
   SyncAccount? _caughtUp;
-  List<SessionLogEntry>? _agreedWith;
+  var _agreedWith = <SessionLogEntry>{};
+  var _oldWaitForSync = true;
 
   final _keyFile = OneAtATime();
   final _infoFiles = OneAtATime();
@@ -146,6 +148,7 @@ class SessionLogs extends ChangeNotifier {
     if (_status != VaultStatus.unlocked) {
       _forgetKey();
       _caughtUp = null;
+      _oldWaitForSync = true;
     }
     if (before == VaultStatus.locked && _status == VaultStatus.unlocked) _afterUnlock().ignore();
     if (folder != null && before == VaultStatus.loading && _status == VaultStatus.missing) {
@@ -171,51 +174,66 @@ class SessionLogs extends ChangeNotifier {
     final engine = _engine!;
     if (engine.running || engine.problem != null || engine.lastSynced == _lastSync) return;
     _lastSync = engine.lastSynced;
-    if (_lastSync != null) _sharing.run(_afterSync).ignore();
+    if (_lastSync == null) return;
+    _syncedAt = clock.now();
+    if (_oldWaitForSync && vault.isUnlocked) {
+      _oldWaitForSync = false;
+      deleteOld().ignore();
+    }
+    _sharing.run(_afterSync).ignore();
+  }
+
+  static const _bookmarksAreFreshFor = Duration(minutes: 1);
+
+  bool get _hasFreshBookmarks {
+    final at = _syncedAt;
+    if (at == null || _engine?.problem != null) return false;
+    final age = clock.now().difference(at);
+    return !age.isNegative && age < _bookmarksAreFreshFor;
   }
 
   Future<void> _afterSync() async {
     final account = vault.account;
     if (account == null || folder == null) return;
     await _agreeWithAllSynced();
-    await _synced.deleteReplaced();
+    await _synced.deleteReplaced(_agreedWith);
     if (account.isSameSignIn(_caughtUp)) return;
-    await _shareLastOfEachHost();
-    if (!account.isSameSignIn(vault.account)) return;
-    _caughtUp = account;
-    deleteOld().ignore();
+    if (await _shareLastOfEachHost() && account.isSameSignIn(vault.account)) _caughtUp = account;
   }
 
-  Future<void> _shareLastOfEachHost() async {
+  Future<bool> _shareLastOfEachHost() async {
     await _openKey();
     final owners = LogOwners(vault), last = <String, SavedLog>{};
+    var allShared = true;
     for (final id in await _savedIds()) {
-      final log = await _savedLog(id);
+      final log = await _savedLog(id, mustBeReadable: true).onError<FileSystemException>((_, _) {
+        allShared = false;
+        return null;
+      });
       if (log == null || !log.readable || log.recording) continue;
       if (_synced.find(id) != null || log._info!.convertedAt != null) continue;
       final host = owners.hostOf(log)?.id;
       if (host != null && !(last[host]?.writtenAt.isAfter(log.writtenAt) ?? false)) last[host] = log;
     }
     for (final log in last.values) {
-      await _share(log.id).onError<FileSystemException>((_, _) {});
+      if (!await _share(log.id)) allShared = false;
     }
+    return allShared;
   }
 
   Future<void> _agreeWithAllSynced() async {
-    final synced = vault.sessionLogs;
-    if (listEquals(synced, _agreedWith)) return;
+    final synced = vault.sessionLogs.toSet();
+    _agreedWith = _agreedWith.intersection(synced);
+    if (_agreedWith.length == synced.length) return;
     await _openKey();
-    var allSaved = true;
-    for (final id in {for (final log in synced) log.logId}) {
+    for (final log in synced.difference(_agreedWith)) {
       try {
-        await _agreeWithSynced(id);
-      } on PathNotFoundException {
-        continue;
-      } catch (_) {
-        allSaved = false;
+        await _agreeWithSynced(log.logId).onError<PathNotFoundException>((_, _) {});
+      } catch (e) {
+        if (e is FileSystemException || !vault.isUnlocked) continue;
       }
+      _agreedWith.add(log);
     }
-    if (allSaved) _agreedWith = synced;
   }
 
   Future<void> _agreeWithSynced(String id) async {
@@ -224,24 +242,28 @@ class SessionLogs extends ChangeNotifier {
     await _changeInfo(id, (info) => info.copyWith(note: _synced.find(id)?.note, synced: true));
   }
 
-  Future<void> _share(String id) async {
+  Future<bool> _share(String id) => _takePlaceOfLast(id).onError<FileSystemException>((_, _) => false);
+
+  Future<bool> _takePlaceOfLast(String id) async {
     final vaultId = vault.vaultId;
     await _openKey();
-    final log = await _savedLog(id);
+    final log = await _savedLog(id, mustBeReadable: true);
     final info = log?._info;
-    if (log == null || info == null || log.recording || info.synced || info.convertedAt != null) return;
-    if (!_isLastOfItsHost(log)) return;
+    if (log == null || info == null || log.recording || info.synced || info.convertedAt != null) return true;
+    if (!_isLastOfItsHost(log)) return true;
     final end = await _endOf(id, atLeast: SyncedLogs.longestText);
     final text = SyncedLogs.endOf(end.text);
     await _agreeWithAllSynced();
     final note = (await _infoOf(id)).note;
     final account = vault.account;
-    if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return;
+    if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return true;
+    final hostId = LogOwners(vault).hostOf(log)!.id;
+    if (!_agreedWith.containsAll(_synced.replaceableOf(hostId))) return false;
     await _synced.putLast(
       SessionLogEntry(
         id: vault.newId(),
         logId: id,
-        hostId: LogOwners(vault).hostOf(log)!.id,
+        hostId: hostId,
         label: info.label,
         startedAt: info.startedAt,
         endedAt: log.writtenAt,
@@ -258,6 +280,7 @@ class SessionLogs extends ChangeNotifier {
       ),
     );
     if (_synced.find(id) != null) await _agreeWithSynced(id);
+    return true;
   }
 
   bool _isLastOfItsHost(SavedLog log) => switch (LogOwners(vault).hostOf(log)) {
@@ -450,7 +473,7 @@ class SessionLogs extends ChangeNotifier {
   }
 
   Future<void> _shareClosed(String id) => _sharing.run(() async {
-    if (vault.account != null) await _share(id);
+    if (vault.account != null && !await _share(id)) _caughtUp = null;
   });
 
   Future<void> closeAll() async {
@@ -474,7 +497,7 @@ class SessionLogs extends ChangeNotifier {
   };
 
   Future<T> _withLog<T>(String id, T Function(SecureKey key, Sealed wrapped, LogInfo info) use) async {
-    final json = jsonDecode(await (await _infoFileOf(id)).readAsString()) as Map<String, dynamic>;
+    final json = jsonDecode(utf8.decode(await (await _infoFileOf(id)).readAsBytes())) as Map<String, dynamic>;
     final wrapped = Sealed.fromJson(json['key'] as Map<String, dynamic>);
     final key = _unwrapped(wrapped, id);
     try {
@@ -545,7 +568,7 @@ class SessionLogs extends ChangeNotifier {
     }
   }
 
-  Future<SavedLog?> _savedLog(String id) async {
+  Future<SavedLog?> _savedLog(String id, {bool mustBeReadable = false}) async {
     final file = await (await _textFileOf(id)).stat();
     if (file.type != FileSystemEntityType.file) return null;
     if (_open[id] case final log?) {
@@ -557,8 +580,8 @@ class SessionLogs extends ChangeNotifier {
       info = await _infoOf(id);
     } on PathNotFoundException {
       return null;
-    } catch (_) {
-      if (!vault.isUnlocked) rethrow;
+    } catch (e) {
+      if (!vault.isUnlocked || mustBeReadable && e is FileSystemException) rethrow;
     }
     final inVault = _synced.find(id)?.note;
     return SavedLog(
@@ -576,13 +599,14 @@ class SessionLogs extends ChangeNotifier {
     if (_open[log.id] case final open?) return open.changeNote(bookmarked: bookmarked, comment: comment);
     LogNote changed(LogNote now) => (bookmarked: bookmarked ?? now.bookmarked, comment: comment ?? now.comment);
     final id = log.id;
-    if (log.isHere) {
+    if (log.isHere && _synced.find(id) == null) {
       final here = await _changeInfo(id, (info) => info.copyWith(note: changed(_synced.find(id)?.note ?? info.note)));
       if (_synced.find(id) == null) return here.note;
     }
     final inVault = _synced.find(id) ?? (throw StateError('the log is gone'));
     final note = changed(inVault.note);
     await _synced.changeNote(id, note);
+    if (log.isHere) await _agreeWithSynced(id).then((_) {}, onError: (_) {});
     return note;
   }
 
@@ -635,9 +659,12 @@ class SessionLogs extends ChangeNotifier {
             final info = await _withLog(id, (_, _, info) => info);
             final keptFrom = info.convertedAt ?? info.endedAt ?? file.modified;
             final synced = _synced.find(id);
-            if ((synced != null || info.synced) && _awaitsFirstSync) return;
             final note = synced?.note ?? info.note;
             if (note.bookmarked || !keptFrom.isBefore(oldest)) return;
+            if ((synced != null || info.synced) && vault.account != null && !_hasFreshBookmarks) {
+              _oldWaitForSync = true;
+              return;
+            }
             await _deleteFilesNow(id);
             deleted = true;
           })
@@ -645,11 +672,6 @@ class SessionLogs extends ChangeNotifier {
     }
     if (deleted) _changed();
   });
-
-  bool get _awaitsFirstSync => switch (vault.account) {
-    final account? => !account.isSameSignIn(_caughtUp),
-    null => false,
-  };
 
   Future<void> _deleteHalves() async {
     for (final name in await _namesIn(await folder!())) {
@@ -672,7 +694,9 @@ class SessionLogs extends ChangeNotifier {
 
   Future<void> _encryptPlainLogs() async {
     if (await (await _plainLogsOfFormerVault).exists()) return;
-    final logs = await PlainLog.allIn(await plainFolder());
+    final folder = await plainFolder();
+    await _deleteLeftovers(folder).then((_) {}, onError: (_) {});
+    final logs = await PlainLog.allIn(folder);
     if (logs.isEmpty) return;
     await _openKey(create: true);
     final vaultId = vault.vaultId, owners = PlainLogOwners(vault);
@@ -808,10 +832,20 @@ class SessionLogs extends ChangeNotifier {
     if (await (await _erasePlainLogsMarker).exists()) await _deletePlainLogs();
   }
 
+  Future<void> _deleteLeftovers(Directory folder) async =>
+      _tryEach(await PlainLog.leftoversIn(folder), (file) => file.delete());
+
   Future<void> _deletePlainLogs() async {
-    if (!await (await _plainLogsOfFormerVault).exists()) {
-      await _tryEach(await _plainLogsWithinReach(), (log) => log.delete());
-    }
+    Future<bool> ofThisVault() async => !await (await _plainLogsOfFormerVault).exists();
+    await _tryEach(
+      [
+        () async => _tryEach(await _plainLogsWithinReach(), (log) => log.delete()),
+        () async => _deleteLeftovers(await plainFolder()),
+      ],
+      (step) async {
+        if (await ofThisVault()) await step();
+      },
+    );
     await _deleteIfThere(await _erasePlainLogsMarker);
   }
 

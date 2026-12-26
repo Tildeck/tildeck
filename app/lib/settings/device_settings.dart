@@ -356,10 +356,9 @@ class DeviceSettingsStore extends ChangeNotifier {
       if (!await file.exists()) file = await resolveEarlierFile?.call() ?? file;
       if (!await file.exists()) return;
       final json = jsonDecode(await file.readAsString());
-      if (json is Map<String, dynamic>) {
-        _value = DeviceSettings.fromJson(json);
-        notifyListeners();
-      }
+      if (json is! Map<String, dynamic>) return _deleteNoLogs();
+      _value = DeviceSettings.fromJson(json);
+      notifyListeners();
     } on FormatException {
       _deleteNoLogs();
     } on FileSystemException {

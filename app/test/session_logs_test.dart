@@ -528,6 +528,23 @@ void main() {
       expect(encryptedIn(dir).listSync(), isEmpty);
     });
 
+    test('that could not delete a log still deletes the comment of one that is gone', () async {
+      final (logs, dir, vault) = await withVault([]);
+      final log = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain', note: '{"comment":"mine"}');
+      final leftover = await savePlainLog(dir, 'notes/2026-10-01 09-00-00 ops@gone.log', '{"comment":"left"}');
+      logs.dispose();
+      final stuck = SessionLogs(
+        vault,
+        folder: () async => encryptedIn(dir),
+        plainFolder: () async => _OnlyFile(_Undeletable(log), plainIn(dir)),
+      );
+      addTearDown(stuck.dispose);
+      await vault.erase();
+      await untilTrue(() => !leftover.existsSync());
+      expect(File('${plainIn(dir).path}/notes/2026-10-02 09-00-00 ops@old.log').existsSync(), isTrue);
+      expect(File('${encryptedIn(dir).path}/erasing-plain-logs').existsSync(), isTrue);
+    });
+
     test('deletes the logs also when nothing can be written about it', () async {
       final (logs, dir, vault) = await withVault([]);
       await saveLog(logs, 'ops@web', at, 'text');
@@ -1009,6 +1026,24 @@ void main() {
       expect((await logs.saved()).single.note.comment, 'mine');
       expect(log.existsSync(), isFalse);
     });
+
+    for (final (event, happen) in <(String, Future<void> Function(SessionLogs, Vault))>[
+      ('the next unlock', unlockAgain),
+      ('an erase', (_, vault) => vault.erase()),
+    ]) {
+      test('that are gone but left a comment behind lose it when $event comes', () async {
+        final (logs, dir, vault) = await withVault([]);
+        final log = await savePlainLog(dir, name, 'text', connections: ['1'], note: '{"comment":"mine"}');
+        final beside = [
+          for (final folder in ['connections', 'notes']) File('${plainIn(dir).path}/$folder/$name'),
+        ];
+        final notOurs = await savePlainLog(dir, 'notes/mine.txt', 'mine');
+        await log.delete();
+        await happen(logs, vault);
+        await untilTrue(() => !beside.any((file) => file.existsSync()));
+        expect(notOurs.existsSync(), isTrue);
+      });
+    }
 
     test('have no complete copy until it was compared', () async {
       final (logs, dir, vault) = await withVault([]);
