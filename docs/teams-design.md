@@ -7,24 +7,42 @@ Termius Team shares hosts, keys, identities, snippets, and port forwards among t
 ## What users get
 
 - A **team** is a group of accounts on one server, created by any account and administered by its owners. An account belongs to any number of teams.
-- A team has one or more **shared vaults** ("Production", "Customers"). Each holds the same kinds of entries as a personal vault. A member sees their personal vault and every shared vault they are given, side by side: the hosts list shows a vault switcher and, in "All vaults", a badge on each host for its vault.
+- A team has one or more **shared vaults** ("Production", "Customers"). Each holds hosts, groups, identities, SSH keys, snippets and their folders, proxies, port forwarding rules, and trusted host keys. A member sees their personal vault and every shared vault they are given, side by side: the hosts list shows a vault switcher and, in "All vaults", a badge on each host for its vault.
 - **Roles per shared vault:** *reader* (uses entries: connects, runs snippets; cannot see saved passwords or private keys in the editor, though the app uses them to connect, see "What readers can and cannot do"), *editor* (adds and changes entries), *manager* (also adds and removes members of that vault). Team **owners** create shared vaults and manage team membership.
 - **Moving and copying:** an entry can be copied from the personal vault into a shared one (and back, by editors). A host in a shared vault can use an identity from the same vault only, so a shared host never points at someone's personal key, and a personal host cannot use an entry of a shared vault.
-- **Invitations:** an owner or manager invites an existing account by email; the invited member accepts in the app, and the person who invited them then adds them with one press. Admins of the server keep doing what they do today; they cannot read team vaults any more than personal ones.
+- **Invitations:** an owner or manager invites an existing account by email; the invited member accepts in the app, and the person who invited them then chooses their vaults and roles and adds them. Admins of the server keep doing what they do today; they cannot read team vaults any more than personal ones.
 
 ## Different from the design approved on 2026-12-17
 
 The security model was written after this design, and changes it in these points. They wait for approval together with it.
 
-- Losing access gives the whole vault a new key in one step, instead of encrypting old entries again one by one. No old key is kept, and a shared vault is limited to 8 MiB for this.
-- The fingerprint is a number of 40 digits instead of words, so it is the same in every language. It is compared by both sides, before accepting and before adding.
-- The person who invited is the one who adds. If they are away, someone else sends a new invitation.
-- Every owner is a manager of every shared vault.
-- A port forwarding rule of a shared vault runs only when a user starts it, and a shared host cannot use a relay agent, a device key, or a security key.
-- Owners can rename and delete a team, and delete a shared vault.
+**Members**
+
+- The fingerprint is a number of 40 digits instead of words, so it is the same in every language. Both sides compare it, before accepting and before adding.
+- The person who invited is the one who adds, and then chooses the vaults and roles. If they are away, someone else sends a new invitation. An invitation is valid for 7 days, and the app does not say when the address has no account.
+- Every owner is a manager of every shared vault. Owners can rename and delete a team, and delete a shared vault.
 - An account stops working with a team at once when it leaves or an administrator cuts it off. The vaults get a new key when a manager confirms.
-- Limits: 100 members and 50 shared vaults in a team, 10 teams created and 50 invitations a day for an account.
+- An administrator can cut an account off from a team and take that back, but not remove a member, name an owner, or delete a team, not even one with nobody left to manage it.
+- An account's keys for teams can never be replaced. Someone whose keys were taken is removed and joins again with a new account and a new vault.
 - The person who is invited, added, or removed gets an email, when the server can send email.
+
+**Shared vaults**
+
+- Losing access gives the whole vault a new key in one step, instead of encrypting old entries again one by one. A shared vault is limited to 8 MiB for this.
+- The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
+- Shared vaults are not part of a backup file.
+- When the server shows a team history that does not fit what a device has seen, the team stops on that device. Its entries can still be read, and copied to a new team.
+- After the server is restored from a backup, a manager may have to confirm a new key for a vault before it can be changed again.
+
+**What a shared host can use**
+
+- Not shared: linked cloud accounts, relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot use a relay agent, a device key, or a security key.
+- A personal host cannot use an entry of a shared vault, for example a shared jump host.
+- For a shared host without a password or key, each user types a password or chooses a key of their own at every connection. The choice is not saved.
+- A port forwarding rule of a shared vault runs only when a user starts it.
+- Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one.
+
+**Limits:** 100 members and 50 shared vaults in a team, at most 10 existing teams created by one account, and 50 invitations a day for an account.
 
 ## What readers can and cannot do
 
@@ -34,8 +52,8 @@ Readers receive the vault's key, because their app needs it to connect. The app 
 
 - New tables: teams, team members, shared vaults, shared vault access (account, role, the sealed `SVK`), the team log, invitations, and the member keys. The records of shared vaults have a table of their own that belongs to the shared vault, with a revision counter for each vault, so that deleting an account does not delete what it wrote for others. The personal records and their sync stay as they are.
 - A shared vault syncs like the personal one, through its own routes and with its own cursor. A new key has a route of its own below `/api/sync/`, which takes the whole vault in one request and stores it in one transaction. The server checks the caller's role for pushes and returns only vaults the caller can read.
-- The admin panel lists teams and their members (metadata only), can remove an account from a team, and cannot add one: adding needs a key only a member's app has.
-- Rate limits and the activity log extend to invitations, role changes, and removals.
+- The admin panel lists teams and their members (metadata only). It can cut an account off from a team, which stops the server from serving it, and take that back; the owners remove the member. It cannot add one: adding needs a key only a member's app has.
+- Creating teams and sending invitations are limited, and the activity log also records invitations, role changes, and removals.
 
 ## The app
 
@@ -45,7 +63,7 @@ Readers receive the vault's key, because their app needs it to connect. The app 
 
 ## Recovery and leaving
 
-- Recovery of a personal vault (with the recovery key) brings back the member keys, sealed under its key, so team access survives a forgotten master password.
+- Recovery of a personal vault (with the recovery key) brings back the member keys, which are derived from its key, so team access survives a forgotten master password.
 - An account that leaves a team, or is deleted, is no longer served by the server at once, and loses the key when a manager takes them off each vault; owners are warned that a team with a single owner cannot recover from that owner's loss, and asked to keep two.
 
 ## What it does not do
