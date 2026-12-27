@@ -1,7 +1,7 @@
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import audit, clock, settings_store, teams
+from app import audit, clock, settings_store
 from app.mailer import Mailer, notify
 from app.models import Account, Invite
 from app.protocol import ApiError, ErrorCode
@@ -72,6 +72,5 @@ async def erase(
     await session.execute(delete(Invite).where(Invite.email == email))
     await session.execute(delete(Account).where(Account.id == account.id))
     await session.commit()
-    await teams.erase_without_accounts(session)
     if tell_owner:
         await notify(mailer, session, to=email, locale=locale, kind="account_erased")

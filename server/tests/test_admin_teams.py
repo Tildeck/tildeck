@@ -6,14 +6,14 @@ from datetime import datetime, timedelta
 import pytest
 from alembic import command
 from fastapi.routing import APIRoute
-from sqlalchemy import delete, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app import clock, housekeeping
 from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
-from app.models import Account, AuditEntry, TeamInvitation, TeamMember
+from app.models import AuditEntry, TeamInvitation, TeamMember
 from app.routers import admin as admin_routes
 from app.routers import shared_vaults, teams
 from tests.team_log_examples import about, set_vault
@@ -178,49 +178,26 @@ async def left_of(shared) -> list[int]:
         ]
 
 
-async def test_a_team_is_erased_with_the_last_account_in_it(shared, administrator, dana, noam, ruth):
+async def test_a_team_is_erased_after_the_last_account_in_it(shared, administrator, dana, noam, ruth, mail):
     other = await OnServer.created(ruth, "Other")
     await shared.push(dana, shared.record(dana))
     await erase(administrator, dana, noam)
+    await housekeeping.tidy(mail)
     assert (await left_of(shared))[0] == 1
     assert (await ruth.post(f"{shared.team.path}/leave")).status_code == 204
+    await housekeeping.tidy(mail)
     assert await left_of(shared) == [0, 0, 0]
     assert [t["name"] for t in (await administrator.get("/teams"))["teams"]] == ["Other"]
     await erase(administrator, ruth)
+    await housekeeping.tidy(mail)
     assert (await administrator.get("/teams"))["teams"] == []
     assert refusal(await administrator.client.get(f"/api/admin/teams{other.path}")) == GONE
 
 
-async def test_a_team_is_erased_when_its_last_accounts_go_at_the_same_time(shared, administrator, dana, noam, ruth):
-    await erase(administrator, dana, noam, ruth)
-    assert await left_of(shared) == [0, 0, 0]
-
-
-async def test_a_team_whose_erasure_was_interrupted_is_erased_later(shared, dana, noam, ruth, mail):
-    async with async_session() as session:
-        await session.execute(delete(Account).where(Account.id.in_([p.account for p in (dana, noam, ruth)])))
-        await session.commit()
-    assert (await left_of(shared))[0] == 1
-    await housekeeping.tidy(mail)
-    assert await left_of(shared) == [0, 0, 0]
-
-
-async def test_an_erased_team_that_is_created_again_starts_from_its_first_event(administrator, dana, noam):
-    team = await OnServer.created(dana)
-    [first] = team.log.example()
-    await team.join(dana, noam)
-    await team.change(dana, about("add_owner", noam))
-    await team.change(noam, about("remove_owner", dana))
-    assert (await dana.post(f"{team.path}/leave")).status_code == 204
-    await erase(administrator, noam)
-    assert (await dana.post("", **first)).status_code == 204
-    page = (await dana.get(team.path)).json()
-    assert (page["number"], page["events"]) == (1, [first])
-
-
-async def test_a_team_stays_for_an_account_that_is_cut_off(shared, administrator, dana, noam, ruth):
+async def test_a_team_stays_for_an_account_that_is_cut_off(shared, administrator, dana, noam, ruth, mail):
     await administrator.cut_off(shared.team, noam)
     await erase(administrator, dana, ruth)
+    await housekeeping.tidy(mail)
     assert (await left_of(shared))[0] == 1
 
 

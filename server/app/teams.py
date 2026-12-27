@@ -3,7 +3,7 @@ from collections import OrderedDict
 
 from nacl.exceptions import CryptoError
 from nacl.signing import VerifyKey
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import settings_store, team_log
@@ -19,21 +19,6 @@ _replayed: OrderedDict[str, team_log.Team] = OrderedDict()
 
 async def is_on(session: AsyncSession) -> bool:
     return await settings_store.get_value(session, "teams") == "on"
-
-
-async def erase_without_accounts(session: AsyncSession) -> None:
-    with_account = (
-        select(TeamMember.team_id)
-        .join(Account, Account.id == TeamMember.account_id)
-        .where(TeamMember.team_id == Team.id, TeamMember.removed_by_event.is_(None), TeamMember.left_at.is_(None))
-    )
-    erased = await session.scalars(
-        delete(Team).where(~with_account.exists()).returning(Team.id).execution_options(synchronize_session=False)
-    )
-    team_ids = erased.all()
-    await session.commit()
-    for team_id in team_ids:
-        _replayed.pop(team_id, None)
 
 
 async def refuse_when_off(session: AsyncSession) -> None:

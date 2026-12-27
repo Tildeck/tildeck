@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,12 +11,12 @@ from app.routers.teams import close_invitations, id_in_path
 
 
 class TeamRow(BaseModel):
-    id: str = Field(description="In base64url without padding, as the routes take it")
+    id: str
     name: str
     created_at: datetime
     members: int
     vaults: int
-    managed: bool = Field(description="The server still serves one of its owners")
+    managed: bool
 
 
 class TeamList(BaseModel):
@@ -31,7 +31,7 @@ class VaultRole(BaseModel):
 
 class TeamMemberRow(BaseModel):
     account_id: str
-    email: str | None = Field(description="Absent when the account was deleted")
+    email: str | None
     owner: bool
     roles: list[VaultRole]
     joined_at: datetime | None
