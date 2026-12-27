@@ -107,6 +107,15 @@ class RelayAgent(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MemberKeys(Base):
+    __tablename__ = "member_keys"
+
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    signing_key: Mapped[str] = mapped_column(String(44))
+    receiving_key: Mapped[str] = mapped_column(String(44))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class EmailToken(Base):
     __tablename__ = "email_tokens"
 

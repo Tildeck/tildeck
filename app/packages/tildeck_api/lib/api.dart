@@ -32,6 +32,7 @@ part 'api/account_api.dart';
 part 'api/health_api.dart';
 part 'api/relay_api.dart';
 part 'api/sync_api.dart';
+part 'api/teams_api.dart';
 
 part 'model/accepted.dart';
 part 'model/account_view.dart';
@@ -47,7 +48,9 @@ part 'model/error_body.dart';
 part 'model/error_code.dart';
 part 'model/kdf_params.dart';
 part 'model/liveness.dart';
+part 'model/member_keys_view.dart';
 part 'model/model_sealed.dart';
+part 'model/new_member_keys.dart';
 part 'model/new_password.dart';
 part 'model/new_relay_agent.dart';
 part 'model/password_change.dart';

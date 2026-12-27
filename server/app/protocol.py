@@ -58,6 +58,7 @@ class ErrorCode(StrEnum):
     relay_address_unreachable = "relay_address_unreachable"
     relay_too_many_agents = "relay_too_many_agents"
     relay_too_many_connections = "relay_too_many_connections"
+    teams_disabled = "teams_disabled"
     # Admin panel.
     setup_not_needed = "setup_not_needed"
     invalid_setup_token = "invalid_setup_token"
