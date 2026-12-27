@@ -1,6 +1,6 @@
 # Teams: shared vaults (design)
 
-Status: Approved by Shlomi on 2026-12-17 (proposed on 2026-10-02). On 2026-12-26 he decided to build it before the first release. Nothing is built yet. How teams are protected is defined in [Teams and shared vaults](security-model.md#teams-and-shared-vaults) of the security model, which waits for his approval and decides where the two documents differ.
+Status: Approved by Shlomi on 2026-12-17 (proposed on 2026-10-02). On 2026-12-26 he decided to build it before the first release. Nothing is built yet. How teams are protected is defined in [Teams and shared vaults](security-model.md#teams-and-shared-vaults) of the security model, which he approved on 2026-12-27 and which decides where the two documents differ.
 
 Termius Team shares hosts, keys, identities, snippets, and port forwards among the members of a team, with roles, and lets each member keep a personal vault beside it. This document designs the same for Tildeck while keeping what docs/security-model.md promises: the server and its operator never see plaintext, and cannot change a vault without detection. The security model defines what a member who leaves can still read.
 
@@ -14,7 +14,7 @@ Termius Team shares hosts, keys, identities, snippets, and port forwards among t
 
 ## Different from the design approved on 2026-12-17
 
-The security model was written after this design, and changes it in these points. They wait for approval together with it.
+The security model was written after this design, and changes it in these points. Shlomi approved them on 2026-12-27.
 
 **Members**
 
@@ -23,6 +23,7 @@ The security model was written after this design, and changes it in these points
 - Every owner is a manager of every shared vault. Owners can rename and delete a team, and delete a shared vault.
 - An account stops working with a team at once when it leaves or an administrator cuts it off. The vaults get a new key when a manager confirms.
 - An administrator can cut an account off from a team and take that back, but not remove a member, name an owner, or delete a team, not even one with nobody left to manage it.
+- The operator can turn teams off for the whole server in the admin panel. They are on by default. Turning them off stops the sync of teams and deletes nothing.
 - An account's keys for teams can never be replaced. Someone whose keys were taken is removed and joins again with a new account and a new vault.
 - An account that is invited, added, or removed gets an email, when the server can send email. An invited address without an account gets none.
 - When the server shows other keys for a known account, the app stops the team that names them instead of only warning.
@@ -40,7 +41,7 @@ The security model was written after this design, and changes it in these points
 
 - Not shared: linked cloud accounts, relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot be reached through a relay agent.
 - A personal host cannot use an entry of a shared vault, for example a shared jump host.
-- For a shared host without a password or key, each user types a password or chooses a key of their own at every connection. The choice is not saved.
+- For a shared host without a password or key, each user types a password at every connection, or chooses a key of their own. The app remembers the chosen key for that host, and never the password.
 - A port forwarding rule of a shared vault runs only when a user starts it.
 - Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one. A host copied out of one comes without its group.
 - When a server's host key changes, a reader cannot accept the new one; an editor replaces it in the shared vault.
@@ -84,7 +85,7 @@ Readers receive the vault's key, because their app needs it to connect. The app 
 3. Removal with a new key for the whole vault; readers' restrictions in the UI.
 4. Admin panel views, activity log entries, and the app's Team section.
 
-Each phase is its own pull request with tests. The first one starts after the change to docs/security-model.md is approved.
+Each phase is its own pull request with tests. The change to docs/security-model.md was approved on 2026-12-27.
 
 ## Decisions (Shlomi, 2026-12-17)
 

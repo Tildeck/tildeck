@@ -322,3 +322,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Teams and shared vaults are built before the first release | He asked to start them now | Shlomi |
+| The addition to the security model for teams and shared vaults, and the differences from the first design listed in [teams-design.md](teams-design.md), are approved (2026-12-27) | He answered the list of rules and decisions | Shlomi |
+| The app remembers which of the user's own keys was chosen for a shared host, and never a typed password (2026-12-27) | Choosing again at every connection is tedious. An editor could point the host at a machine that receives the password, while a key only signs | Shlomi |
+| The operator can turn teams off for the whole server. They are on by default, and turning them off deletes nothing (2026-12-27) | They do nothing until a user creates a team | Shlomi |
