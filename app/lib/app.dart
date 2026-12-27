@@ -37,6 +37,7 @@ import 'ui/security_key_dialog.dart';
 import 'ui/sessions_page.dart';
 import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
+import 'ui/window_frame.dart';
 import 'update_installer.dart';
 import 'updates.dart';
 import 'vault/biometric_unlock.dart';
@@ -74,6 +75,7 @@ class TildeckApp extends StatefulWidget {
     this.updates,
     this.link,
     this.logs,
+    this.ownTitleBar,
   });
 
   /// The local vault. Null opens the one in the app support directory.
@@ -111,6 +113,8 @@ class TildeckApp extends StatefulWidget {
   final SessionLogs? logs;
 
   final String? link;
+
+  final bool? ownTitleBar;
 
   @override
   State<TildeckApp> createState() => _TildeckAppState();
@@ -347,7 +351,10 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
         over: context.colors.page,
         child: UpdateScope(
           updates: _updates,
-          child: SecurityKeysScope(keys: _securityKeys, child: child!),
+          child: SecurityKeysScope(
+            keys: _securityKeys,
+            child: widget.ownTitleBar ?? Platform.isWindows ? WindowFrame(child: child!) : child!,
+          ),
         ),
       ),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,

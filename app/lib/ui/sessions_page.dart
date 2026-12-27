@@ -96,6 +96,7 @@ import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
 import 'update_dialog.dart';
 import 'vault_sections.dart';
+import 'window_frame.dart';
 import 'workspace_chip.dart' show renameWorkspace;
 
 typedef _Place = ({String? folder, String? command});
@@ -161,6 +162,7 @@ class _SessionsPageState extends State<SessionsPage> {
   static const _labelledActionsMinWidth = 948.0;
   static const _everyActionMinWidth = 800.0;
   static const _narrowestTerminal = 400.0;
+  static const _narrowestTabsInTitleBar = 440.0;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   final _strip = <StripTab>[];
@@ -844,6 +846,13 @@ class _SessionsPageState extends State<SessionsPage> {
     final sidebar = _sidebarCollapsed ? DesktopSidebar.railWidth : DesktopSidebar.width;
     return media.size.width - media.padding.horizontal - sidebar;
   }
+
+  double get _tabBarWidth {
+    final besideButtons = _contentWidth - WindowFrame.buttonsWidth(context);
+    return besideButtons >= _narrowestTabsInTitleBar ? besideButtons : _contentWidth;
+  }
+
+  bool get _tabsInTitleBar => WindowFrame.isAround(context) && _tabBarWidth < _contentWidth;
 
   bool get _sidePanelFits => _contentWidth - DeviceSettings.narrowestSidePanel >= _narrowestTerminal;
 
@@ -2451,6 +2460,15 @@ class _SessionsPageState extends State<SessionsPage> {
         ),
         if (current is TerminalTab)
           ListenableBuilder(listenable: current.changes, builder: (context, _) => _desktopActions(current)),
+        if (_tabsInTitleBar)
+          Container(
+            width: WindowFrame.buttonsWidth(context),
+            height: tabBarHeight,
+            decoration: BoxDecoration(
+              color: context.colors.tabBand,
+              border: Border(bottom: BorderSide(color: context.colors.cardLine)),
+            ),
+          ),
       ],
     );
   }
@@ -2463,8 +2481,8 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = _workspaceOf(tab);
     final typing = _broadcast.contains(tab);
     if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
-    final labelled = _contentWidth >= _labelledActionsMinWidth;
-    final crowded = _contentWidth < _everyActionMinWidth;
+    final labelled = _tabBarWidth >= _labelledActionsMinWidth;
+    final crowded = _tabBarWidth < _everyActionMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
       child: labelled
@@ -2487,7 +2505,7 @@ class _SessionsPageState extends State<SessionsPage> {
               onPressed: onPressed,
             ),
     );
-    return Container(
+    final bar = Container(
       height: tabBarHeight,
       padding: const EdgeInsetsDirectional.only(end: 8),
       decoration: BoxDecoration(
@@ -2546,6 +2564,7 @@ class _SessionsPageState extends State<SessionsPage> {
         ],
       ),
     );
+    return TitleBarControl(child: bar);
   }
 
   DeskSection get _deskSection => _section == DeskSection.connections ? DeskSection.hosts : _section;
@@ -2580,6 +2599,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final corner = context.shape.contentCorner;
     final rounded = corner > 0 && _current == null;
     final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
+    final framed = WindowFrame.isAround(context);
     return StatusBarStyle(
       over: c.desk,
       child: Scaffold(
@@ -2591,7 +2611,7 @@ class _SessionsPageState extends State<SessionsPage> {
                 children: [
                   ColoredBox(
                     color: c.desk,
-                    child: SizedBox(width: double.infinity, height: MediaQuery.paddingOf(context).top),
+                    child: SizedBox(width: double.infinity, height: framed ? 0 : MediaQuery.paddingOf(context).top),
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -2610,7 +2630,11 @@ class _SessionsPageState extends State<SessionsPage> {
                             color: rounded ? c.desk : c.page,
                             child: Column(
                               children: [
-                                if (_tabs.isNotEmpty) _desktopBar(),
+                                if (_tabs.isNotEmpty) ...[
+                                  if (framed && !_tabsInTitleBar)
+                                    Container(height: WindowFrame.titleBarHeight, color: c.tabBand),
+                                  _desktopBar(),
+                                ],
                                 Expanded(
                                   key: const ValueKey('content'),
                                   child: ClipRRect(
@@ -2619,7 +2643,12 @@ class _SessionsPageState extends State<SessionsPage> {
                                     ),
                                     child: ColoredBox(
                                       color: c.page,
-                                      child: _besideSidePanel(_content(_sections(_deskSection))),
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          top: framed && _tabs.isEmpty ? WindowFrame.titleBarHeight : 0,
+                                        ),
+                                        child: _besideSidePanel(_content(_sections(_deskSection))),
+                                      ),
                                     ),
                                   ),
                                 ),

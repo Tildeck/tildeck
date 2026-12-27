@@ -238,6 +238,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- On Windows, Tildeck draws its own title bar in the style of the app: the tabs are part of it, and the buttons of the window are at its end, which is on the left in Hebrew. It moves, resizes, and snaps like any other window.
 - Session logs are encrypted with the vault, so they can be read only while it is unlocked. Saving them stays off until you turn it on in Settings, Terminal; where it was on, it stays on. Logs saved as plain text before are encrypted when you next unlock the vault, and the plain files are then deleted. On a computer, those from before a new vault stay as text in Documents, Tildeck, logs.
 - Session logs are deleted after 30 days, except bookmarked ones, unless you chose another time or that they stay.
 - Erasing the device's vault, or using only the account's vault when signing in, also deletes the session logs of the device; both screens say so.

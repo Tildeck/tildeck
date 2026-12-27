@@ -806,6 +806,13 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 - Moving to another sync server, signing in again, and uploading after a restored server compare entries by their last edit, so a newer edit is never replaced by an older one. After a server restore, two devices that changed the same entry to the same version still settle only when one of them uploads its copy: comparing pulled entries by edit time would change the security model and needs Shlomi's approval.
 - A server restore is noticed at sign-in, at unlock, and during sync, except when other devices have pushed the server's revision past this device's position before it checks. Closing that needs the account's revision in every pull answer.
 
+### The title bar on Windows (2026-12-27)
+
+- `app/windows/runner/title_bar.cpp` removes the caption from the window and keeps its frame, so the shadow, the borders, and snapping stay those of Windows. It answers for the top border and the maximize button, and carries out what the app asks for: moving, minimizing, maximizing, closing, and the window's menu.
+- `WindowFrame` (`app/lib/ui/window_frame.dart`) is around the whole app on Windows. It draws the three buttons above every page, dialog, and the lock screen, and gives pages the height of the bar as top padding, as a phone's status bar does. The tabs and the sidebar use that height themselves.
+- Everything in the height of the bar moves the window, except what is inside a `TitleBarControl`. A new button there needs one.
+- Tests: `app/test/window_frame_test.dart`, and goldens of the hosts, the tabs, and the lock screen.
+
 ## Required workflow contracts
 
 The four Bash scripts run in WSL with `#!/usr/bin/env bash`, LF line endings, and executable file modes. Each resolves the repository root from its own location.

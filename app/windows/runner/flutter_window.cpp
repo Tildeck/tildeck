@@ -19,6 +19,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  title_bar_ = std::make_unique<TitleBar>(GetHandle());
+  ::SetWindowPos(GetHandle(), nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE);
   show_command_ = RestoreWindowPlacement(GetHandle());
 
   RECT frame = GetClientArea();
@@ -46,6 +50,10 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (title_bar_ && title_bar_->HandleMethodCall(call)) {
+          result->Success();
+          return;
+        }
         const auto* dark = std::get_if<bool>(call.arguments());
         if (call.method_name() != "setDark" || dark == nullptr) {
           result->NotImplemented();
@@ -56,6 +64,8 @@ bool FlutterWindow::OnCreate() {
       });
   clipboard_channel_ = std::make_unique<ClipboardChannel>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  title_bar_->Attach(flutter_controller_->view()->GetNativeWindow(),
+                     window_channel_.get());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -71,6 +81,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  title_bar_ = nullptr;
   link_channel_ = nullptr;
   window_channel_ = nullptr;
   biometric_channel_ = nullptr;
@@ -105,6 +116,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   if (message == WM_CLOSE || (message == WM_ENDSESSION && wparam)) {
     SaveWindowPlacement(hwnd);
+  }
+
+  if (title_bar_) {
+    if (const auto result =
+            title_bar_->HandleWindowMessage(message, wparam, lparam)) {
+      return *result;
+    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

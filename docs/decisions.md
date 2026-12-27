@@ -325,3 +325,11 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The addition to the security model for teams and shared vaults, and the differences from the first design listed in [teams-design.md](teams-design.md), are approved (2026-12-27) | He answered the list of rules and decisions | Shlomi |
 | The app remembers which of the user's own keys was chosen for a shared host, and never a typed password (2026-12-27) | Choosing again at every connection is tedious. An editor could point the host at a machine that receives the password, while a key only signs | Shlomi |
 | The operator can turn teams off for the whole server. They are on by default, and turning them off deletes nothing (2026-12-27) | They do nothing until a user creates a team | Shlomi |
+
+## The title bar on Windows (2026-12-27)
+
+| Decision | Why | Who |
+|---|---|---|
+| Tildeck draws its own title bar on Windows. The row of tabs is the bar, and the sidebar reaches the top of the window. This replaces the decision of 2026-12-25 to keep the bar of Windows | He asked for a window that is part of the app's design, and chose this over a separate bar above the tabs | Shlomi |
+| In Hebrew the buttons of the window are on the left | On the right they would cover the sidebar | Shlomi |
+| The bar is code of our own in the Windows runner, without a package | The menu of snap layouts in Windows 11 needs the runner to answer for the maximize button | Agent |

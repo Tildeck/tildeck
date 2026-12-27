@@ -10,6 +10,7 @@
 
 #include "biometric_channel.h"
 #include "clipboard_channel.h"
+#include "title_bar.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -41,6 +42,8 @@ class FlutterWindow : public Win32Window {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  std::unique_ptr<TitleBar> title_bar_;
 
   std::unique_ptr<ClipboardChannel> clipboard_channel_;
 };

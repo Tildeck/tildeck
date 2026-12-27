@@ -118,6 +118,7 @@ class Shell {
     DeviceSettings device = const DeviceSettings(),
     DeviceKeyChips? deviceKeyChips,
     SecurityKeys? securityKeys,
+    bool? ownTitleBar,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -159,6 +160,7 @@ class Shell {
         logs: logs,
         deviceKeyChips: deviceKeyChips,
         securityKeys: securityKeys,
+        ownTitleBar: ownTitleBar,
       ),
     );
     final shell = Shell(tester, vault, secret, fake, settings, logs);
