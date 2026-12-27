@@ -32,6 +32,18 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 cd "$ROOT"
 
+use_windows_worktree_in_wsl() {
+  local git_dir
+  [[ -f .git ]] || return 0
+  command -v wslpath >/dev/null 2>&1 || return 0
+  git_dir="$(sed -n 's/^gitdir: //p' .git)"
+  [[ "$git_dir" =~ ^[A-Za-z]:[\\/] ]] || return 0
+  GIT_DIR="$(wslpath -u "$git_dir")"
+  GIT_WORK_TREE="$ROOT"
+  export GIT_DIR GIT_WORK_TREE
+}
+use_windows_worktree_in_wsl
+
 AREAS_ALL="server agent panel image app contract guards"
 RUN_ID="verify-$$-$(date +%s)"
 NET="tildeck-$RUN_ID"
