@@ -185,6 +185,8 @@ class ApiClient {
           return value is DateTime ? value : DateTime.tryParse(value);
         case 'Accepted':
           return Accepted.fromJson(value);
+        case 'AccessNotice':
+          return AccessNotice.fromJson(value);
         case 'AccountView':
           return AccountView.fromJson(value);
         case 'AddedRelayAgent':
@@ -207,6 +209,8 @@ class ApiClient {
           return ErrorBody.fromJson(value);
         case 'ErrorCode':
           return ErrorCodeTypeTransformer().decode(value);
+        case 'Inviter':
+          return Inviter.fromJson(value);
         case 'KdfParams':
           return KdfParams.fromJson(value);
         case 'Liveness':
@@ -215,12 +219,22 @@ class ApiClient {
           return MemberKeysView.fromJson(value);
         case 'ModelSealed':
           return ModelSealed.fromJson(value);
+        case 'NewEvent':
+          return NewEvent.fromJson(value);
+        case 'NewGeneration':
+          return NewGeneration.fromJson(value);
+        case 'NewInvitation':
+          return NewInvitation.fromJson(value);
         case 'NewMemberKeys':
           return NewMemberKeys.fromJson(value);
+        case 'NewNotice':
+          return NewNotice.fromJson(value);
         case 'NewPassword':
           return NewPassword.fromJson(value);
         case 'NewRelayAgent':
           return NewRelayAgent.fromJson(value);
+        case 'NewSharedRecord':
+          return NewSharedRecord.fromJson(value);
         case 'PasswordChange':
           return PasswordChange.fromJson(value);
         case 'PreloginRequest':
@@ -235,6 +249,8 @@ class ApiClient {
           return PushResponse.fromJson(value);
         case 'Readiness':
           return Readiness.fromJson(value);
+        case 'ReceivedInvitation':
+          return ReceivedInvitation.fromJson(value);
         case 'RecoveryComplete':
           return RecoveryComplete.fromJson(value);
         case 'RecoveryKeyChange':
@@ -247,8 +263,26 @@ class ApiClient {
           return RegisterRequest.fromJson(value);
         case 'RelayAgentView':
           return RelayAgentView.fromJson(value);
+        case 'SentInvitation':
+          return SentInvitation.fromJson(value);
         case 'ServerInfo':
           return ServerInfo.fromJson(value);
+        case 'SharedAccepted':
+          return SharedAccepted.fromJson(value);
+        case 'SharedConflict':
+          return SharedConflict.fromJson(value);
+        case 'SharedPull':
+          return SharedPull.fromJson(value);
+        case 'SharedPush':
+          return SharedPush.fromJson(value);
+        case 'SharedPushResult':
+          return SharedPushResult.fromJson(value);
+        case 'SharedRecordView':
+          return SharedRecordView.fromJson(value);
+        case 'SharedVaultCursor':
+          return SharedVaultCursor.fromJson(value);
+        case 'SignedEvent':
+          return SignedEvent.fromJson(value);
         case 'SignedIn':
           return SignedIn.fromJson(value);
         case 'SignedOutDevices':
@@ -261,6 +295,14 @@ class ApiClient {
           return StoredRecord.fromJson(value);
         case 'SyncRecord':
           return SyncRecord.fromJson(value);
+        case 'TeamPage':
+          return TeamPage.fromJson(value);
+        case 'TeamPerson':
+          return TeamPerson.fromJson(value);
+        case 'TeamSummary':
+          return TeamSummary.fromJson(value);
+        case 'TeamsOverview':
+          return TeamsOverview.fromJson(value);
         case 'TotpCode':
           return TotpCode.fromJson(value);
         case 'TotpEnrollment':
