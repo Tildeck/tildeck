@@ -106,24 +106,24 @@ void main() {
       final vault = open('one');
       await vault.load();
       await vault.create(password);
-      final first = vault.memberKeys();
-      addTearDown(first.dispose);
+      final before = vault.memberKeys, public = before.public;
+      expect(vault.memberKeys, same(before));
       vault.lock();
-      expect(vault.memberKeys, throwsStateError);
+      expect(() => vault.memberKeys, throwsStateError);
+      expect(() => crypto.signEvent(before, Uint8List(1)), throwsStateError);
       expect(await vault.unlock(password), isTrue);
-      final again = vault.memberKeys();
-      addTearDown(again.dispose);
-      expect(again.public, first.public);
-      final member = await TeamMember.publish(server, fake.tokenA, first);
+      expect(vault.memberKeys.public, public);
+      final member = await TeamMember.publish(server, fake.tokenA, vault.memberKeys);
       expect(member.account, FakeSyncServer.accountId);
-      await TeamMember.publish(server, fake.tokenB, again);
+      await TeamMember.publish(server, fake.tokenB, vault.memberKeys);
 
       final other = open('two');
       await other.load();
       await other.create(password);
-      final otherKeys = other.memberKeys();
-      addTearDown(otherKeys.dispose);
-      await expectLater(TeamMember.publish(server, fake.tokenA, otherKeys), throwsA(isA<OtherMemberKeysOnServer>()));
+      await expectLater(
+        TeamMember.publish(server, fake.tokenA, other.memberKeys),
+        throwsA(isA<OtherMemberKeysOnServer>()),
+      );
     });
   });
 
@@ -172,6 +172,37 @@ void main() {
       expect(() => byNoam(log, const RenameTeam('Mine')), broken('only owners make this change'));
       expect(log.events, hasLength(2));
       expect(byDana(log, const RenameTeam('Ours')).team.name, 'Ours');
+    });
+
+    test('the state cannot be changed from outside', () {
+      final state = SharedVaultState(
+        generation: 1,
+        check: crypto.randomText(),
+        access: {account('dana'): TeamRole.manager},
+      );
+      final team = byDana(newTeam(), CreateVault(VaultCrypto.newId(), state)).team;
+      expect(() => team.members.clear(), throwsUnsupportedError);
+      expect(() => team.owners.clear(), throwsUnsupportedError);
+      expect(() => team.vaults.clear(), throwsUnsupportedError);
+      expect(() => team.vaults.values.single.access.clear(), throwsUnsupportedError);
+    });
+
+    test('a team has at most 100 members and 50 shared vaults', () {
+      var log = newTeam();
+      AddMember member(int number) =>
+          AddMember('00000000-0000-4000-8000-${'$number'.padLeft(12, '0')}', keys['noam']!.public);
+      CreateVault vault() => CreateVault(
+        VaultCrypto.newId(),
+        SharedVaultState(generation: 1, check: crypto.randomText(), access: {account('dana'): TeamRole.manager}),
+      );
+      for (var number = 0; number < 99; number++) {
+        log = byDana(log, member(number));
+      }
+      for (var number = 0; number < 50; number++) {
+        log = byDana(log, vault());
+      }
+      expect(() => byDana(log, member(99)), broken('the most members a team can have'));
+      expect(() => byDana(log, vault()), broken('the most shared vaults a team can have'));
     });
 
     test('a name with half of a surrogate pair is refused', () {

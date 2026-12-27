@@ -5,6 +5,9 @@ class ServerWentBack implements Exception {
   const ServerWentBack();
 }
 
+const _mostMembers = 100;
+const _mostVaults = 50;
+
 class Team {
   const Team._({
     required this.id,
@@ -41,8 +44,8 @@ class Team {
       number: 1,
       head: id,
       name: event.change.name,
-      members: {event.account: keys},
-      owners: {event.account},
+      members: Map.unmodifiable({event.account: keys}),
+      owners: Set.unmodifiable({event.account}),
       vaults: const {},
       knownKeys: {event.account: keys},
       deletedVaults: const {},
@@ -81,6 +84,7 @@ class Team {
         );
         _require(!members.containsKey(account), 'already a member');
         _require((_knownKeys[account] ?? keys) == keys, 'a former member with other keys');
+        _require(members.length < _mostMembers, 'the most members a team can have');
         return _with(members: {...members, account: keys}, knownKeys: {..._knownKeys, account: keys});
       case SetVault(:final vault, :final state):
         final before = vaults[vault];
@@ -114,6 +118,7 @@ class Team {
         onlyOwners();
         _require(!vaults.containsKey(vault) && !_deletedVaults.contains(vault), 'the vault exists or existed');
         _require(state.generation == 1, 'generations are counted from 1');
+        _require(vaults.length < _mostVaults, 'the most shared vaults a team can have');
         return _withVault(vault, state);
       case DeleteVault(:final vault):
         onlyOwners();
@@ -158,9 +163,9 @@ class Team {
     number: number ?? this.number,
     head: head ?? this.head,
     name: name ?? this.name,
-    members: members ?? this.members,
-    owners: owners ?? this.owners,
-    vaults: vaults ?? this.vaults,
+    members: members == null ? this.members : Map.unmodifiable(members),
+    owners: owners == null ? this.owners : Set.unmodifiable(owners),
+    vaults: vaults == null ? this.vaults : Map.unmodifiable(vaults),
     knownKeys: knownKeys ?? _knownKeys,
     deletedVaults: deletedVaults ?? _deletedVaults,
     deleted: deleted ?? this.deleted,
@@ -176,7 +181,11 @@ class TeamLog {
 
   static TeamLog replay(TeamCrypto crypto, List<SignedTeamEvent> events) {
     if (events.isEmpty) throw const BrokenTeamList('no events');
-    return TeamLog._(crypto, [events.first], Team._start(crypto, events.first))._followedBy(events.skip(1));
+    return TeamLog._(
+      crypto,
+      List.unmodifiable([events.first]),
+      Team._start(crypto, events.first),
+    )._followedBy(events.skip(1));
   }
 
   static TeamLog create(TeamCrypto crypto, {required String name, required String account, required MemberKeys keys}) {

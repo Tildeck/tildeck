@@ -58,7 +58,6 @@ class ErrorCode(StrEnum):
     relay_address_unreachable = "relay_address_unreachable"
     relay_too_many_agents = "relay_too_many_agents"
     relay_too_many_connections = "relay_too_many_connections"
-    # Teams.
     teams_disabled = "teams_disabled"
     team_not_found = "team_not_found"
     team_changed = "team_changed"

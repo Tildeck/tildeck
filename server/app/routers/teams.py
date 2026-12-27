@@ -23,6 +23,7 @@ from app.models import (
 from app.protocol import ApiError, ErrorCode, require_protocol
 from app.routers.account import Caller, current_device, locked_account, refuse_unverified, signed_in_errors
 from app.team_log import (
+    MOST_MEMBERS,
     AddMember,
     AddOwner,
     CreateVault,
@@ -38,9 +39,6 @@ from app.team_log import (
 
 router = APIRouter(prefix="/api/teams", tags=["teams"], dependencies=[Depends(require_protocol)])
 
-MEMBERS_PER_TEAM = 100
-VAULTS_PER_TEAM = 50
-TEAM_NAME_BYTES = 200
 TEAMS_CREATED_PER_ACCOUNT = 10
 INVITATIONS_PER_DAY = 50
 INVITATION_DAYS = timedelta(days=7)
@@ -111,7 +109,7 @@ class NewEvent(BaseModel):
     signature: Signature
     sealed_keys: dict[AccountId, SealedKey] = Field(
         default_factory=dict,
-        max_length=MEMBERS_PER_TEAM,
+        max_length=MOST_MEMBERS,
         description="With an event that creates or sets a shared vault: its key, sealed to everyone it newly names",
     )
 
@@ -388,7 +386,6 @@ async def create_team(
     if await session.get(Team, team_id) is not None:
         return Response(status_code=204)
     await _refuse_other_keys(session, account.id, team.members[account.id])
-    _refuse_long_name(team.name)
     created = await session.scalar(
         select(func.count()).select_from(Team).where(Team.created_by == account.id, Team.deleted_at.is_(None))
     )
@@ -411,11 +408,6 @@ async def _refuse_other_keys(session: AsyncSession, account_id: str, keys: team_
         team_log.text_of(keys.signing),
         team_log.text_of(keys.receiving),
     ):
-        raise ApiError(422, ErrorCode.team_event_refused)
-
-
-def _refuse_long_name(name: str) -> None:
-    if not 1 <= len(name.encode()) <= TEAM_NAME_BYTES:
         raise ApiError(422, ErrorCode.team_event_refused)
 
 
@@ -450,7 +442,7 @@ def _record(
     responses=signed_in_errors(
         ACCOUNT_CANNOT_USE_TEAMS,
         NO_SUCH_TEAM,
-        (409, "Another event came first, a limit is reached, or the last owner cannot stop being one"),
+        (409, "Another event came first, or the last owner cannot stop being one"),
         (422, "The event does not follow the rules, or misses a sealed key"),
     ),
 )
@@ -505,7 +497,6 @@ async def _carry_out(
         raise ApiError(422, ErrorCode.team_event_refused)
     match change:
         case RenameTeam():
-            _refuse_long_name(change.name)
             _record(session, author, team_id, "team_renamed", old_value=before.name, new_value=after.name)
         case DeleteTeam():
             await session.execute(update(Team).where(Team.id == team_id).values(deleted_at=clock.now()))
@@ -513,8 +504,6 @@ async def _carry_out(
             await _close_invitations(session, TeamInvitation.team_id == team_id)
             _record(session, author, team_id, "team_deleted", old_value=before.name)
         case AddMember():
-            if len(after.members) > MEMBERS_PER_TEAM:
-                raise ApiError(409, ErrorCode.team_limit_reached)
             await _admit(session, author, team_id, change)
             _record(session, author, team_id, "team_member_added", new_value=await _name(session, change.account))
             return "team_added", change.account
@@ -534,8 +523,6 @@ async def _carry_out(
                 raise ApiError(409, ErrorCode.team_last_owner)
             _record(session, author, team_id, "team_owner_removed", old_value=await _name(session, change.account))
         case CreateVault():
-            if len(after.vaults) > VAULTS_PER_TEAM:
-                raise ApiError(409, ErrorCode.team_limit_reached)
             if await session.get(SharedVault, change.vault) is not None:
                 raise ApiError(422, ErrorCode.team_event_refused)
             session.add(SharedVault(id=change.vault, team_id=team_id, revision=0))

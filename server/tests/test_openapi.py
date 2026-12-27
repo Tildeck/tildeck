@@ -16,7 +16,10 @@ def test_committed_contract_matches_the_server():
 
 
 OPERATIONS = [
-    r for router in (account, account_changes, sync, relay, teams, shared_vaults) for r in router.router.routes if isinstance(r, APIRoute)
+    r
+    for router in (account, account_changes, sync, relay, teams, shared_vaults)
+    for r in router.router.routes
+    if isinstance(r, APIRoute)
 ]
 
 
