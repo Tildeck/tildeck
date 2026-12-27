@@ -58,5 +58,11 @@
   "totp_disabled_subject": "Two-factor sign-in is off for your Tildeck account",
   "totp_disabled_body": "Two-factor sign-in was turned off for your Tildeck account on {server}.\n\nIf you did not do this, change your master password and turn it on again.",
   "totp_reset_subject": "An administrator turned off two-factor sign-in",
-  "totp_reset_body": "An administrator of {server} turned off two-factor sign-in for your Tildeck account, usually because the authenticator app was lost.\n\nYou can turn it on again in Settings, Security. If you did not ask for this, contact the administrator."
+  "totp_reset_body": "An administrator of {server} turned off two-factor sign-in for your Tildeck account, usually because the authenticator app was lost.\n\nYou can turn it on again in Settings, Security. If you did not ask for this, contact the administrator.",
+  "team_invited_subject": "You were invited to a team in Tildeck",
+  "team_invited_body": "{by} invited you to a team in Tildeck on {server}.\n\nOpen Tildeck on one of your devices to see the invitation. It can be accepted for 7 days. If you do not know who this is, you can ignore this message.",
+  "team_added_subject": "You were added to a team in Tildeck",
+  "team_added_body": "{by} added you to the team \"{team}\" in Tildeck on {server}. The vaults that are shared with you appear on your devices.",
+  "team_removed_subject": "You were removed from a team in Tildeck",
+  "team_removed_body": "{by} removed you from the team \"{team}\" in Tildeck on {server}. Its shared vaults are deleted from your devices."
 }
