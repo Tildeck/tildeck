@@ -394,6 +394,16 @@ async def test_leaving_closes_the_invitations_that_nobody_can_finish(shared, noa
     assert (await lior.overview())["received"] == (await maya.overview())["received"] == []
 
 
+async def test_removing_someone_closes_the_invitations_they_sent(shared, dana, noam, ruth, client, mail):  # noqa: F811
+    lior = await member(client, mail, "lior")
+    accepted = await shared.team.invite(noam, lior)
+    assert (await lior.post(f"/invitations/{accepted}/accept")).status_code == 204
+    access = {dana: "manager", ruth: "editor"}
+    assert (await shared.replace_key(dana, access, [], revision=0)).status_code == 204
+    await shared.team.change(dana, about("remove_member", noam))
+    assert (await noam.overview())["sent"] == (await lior.overview())["received"] == []
+
+
 async def test_a_member_without_a_vault_to_manage_cannot_invite(dana, noam):
     team = await OnServer.created(dana)
     await team.join(dana, noam)
@@ -602,17 +612,18 @@ async def test_a_long_vault_is_read_in_pages(dana, monkeypatch):
     assert (seen, pages, since) == ([record["id"] for record in records], 3, 5)
 
 
-async def test_a_device_reads_a_vault_as_it_is_between_two_changes(dana):
+async def test_a_device_reads_a_team_as_it_is_between_two_changes(dana, noam):
     team = await OnServer.created(dana)
     shared = await team.new_vault(dana, {dana: "manager"})
     await shared.push(dana, shared.record(dana))
     async with async_session() as session:
-        await teams.shared_vault(session, shared.id, dana.account, to_change=True)
-        reading = asyncio.create_task(shared.pull(dana))
-        assert not (await asyncio.wait({reading}, timeout=0.3))[0]
+        await teams.locked_team(session, team.id, to_change=True)
+        reading = [asyncio.create_task(read) for read in (shared.pull(dana), dana.overview(), team.invite(dana, noam))]
+        assert not (await asyncio.wait(reading, timeout=0.3))[0]
         await session.commit()
-    page = (await reading).json()
+    page = (await reading[0]).json()
     assert (len(page["records"]), page["revision"]) == (1, 1)
+    await asyncio.gather(*reading[1:])
 
 
 async def test_turning_teams_off_answers_nothing_and_deletes_nothing(dana, panel, monkeypatch):  # noqa: F811
@@ -721,6 +732,7 @@ async def test_an_editor_becomes_a_reader(shared, dana, noam, ruth):
     assert (await shared.pull(ruth)).status_code == 200
     roles = {dana: "manager", noam: "manager", ruth: "reader"}
     assert (await shared.replace_key(dana, roles, [], revision=0)).status_code == 204
+    assert (await shared.notice(noam, ruth, stays_as_reader=True)).status_code == 204
     assert (await shared.team.summary(dana))["notices"] == []
     assert (await shared.pull(ruth)).json()["generation"] == 2
 

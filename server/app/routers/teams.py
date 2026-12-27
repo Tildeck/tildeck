@@ -232,12 +232,14 @@ async def overview(caller: Caller = Depends(team_caller), session: AsyncSession 
     memberships = await session.scalars(
         select(TeamMember).where(TeamMember.account_id == account.id, TeamMember.left_at.is_(None))
     )
-    return TeamsOverview(
+    answer = TeamsOverview(
         restore_number=await teams.restore_number(session),
         teams=[await _summary(session, member) for member in memberships.all()],
         received=await _received(session, account),
         sent=await _sent(session, account),
     )
+    await session.commit()
+    return answer
 
 
 async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
@@ -251,7 +253,7 @@ async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
             people=[],
             notices=[],
         )
-    team = await teams.replayed(session, member.team_id)
+    team = await teams.locked_team(session, member.team_id, to_change=False)
     rows = await session.execute(
         select(SharedVault, SharedVaultKey.sealed_key)
         .join(SharedVaultKey, SharedVaultKey.vault_id == SharedVault.id)
@@ -564,6 +566,9 @@ async def _carry_out(
                 .where(TeamMember.team_id == team_id, TeamMember.account_id == change.account)
                 .values(removed_by_event=after.number)
             )
+            await _close_invitations(
+                session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == change.account
+            )
             _record(session, author, team_id, "team_member_removed", old_value=await _name(session, change.account))
             return "team_removed", change.account
         case AddOwner():
@@ -737,7 +742,7 @@ async def _team_to_invite_to(session: AsyncSession, team_id: str, inviter: Accou
     member = await teams.membership(session, team_id, inviter.id)
     if member.removed_by_event is not None:
         raise ApiError(404, ErrorCode.team_not_found)
-    team = await teams.replayed(session, team_id)
+    team = await teams.locked_team(session, team_id, to_change=False)
     if not teams.may_invite(team, inviter.id):
         raise ApiError(403, ErrorCode.team_role_required)
     return team
@@ -817,6 +822,8 @@ async def announce_end_of_access(
         raise ApiError(404, ErrorCode.team_member_not_found)
     if account_id in team.owners:
         raise ApiError(403, ErrorCode.team_role_required)
+    if body.stays_as_reader and team.vaults[vault_id].access[account_id] == "reader":
+        return Response(status_code=204)
     key = (vault_id, account_id, caller.account.id)
     name = await _name(session, account_id)
     notice = await session.get(SharedVaultNotice, key)

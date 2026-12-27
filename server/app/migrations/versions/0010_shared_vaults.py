@@ -19,10 +19,6 @@ def _team() -> sa.Column:
     return sa.Column("team_id", sa.String(length=44), sa.ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
 
 
-def _vault() -> sa.Column:
-    return _id("vault_id")
-
-
 def _of_vault() -> sa.ForeignKeyConstraint:
     return sa.ForeignKeyConstraint(["vault_id"], ["shared_vaults.id"], ondelete="CASCADE")
 
@@ -79,7 +75,7 @@ def upgrade() -> None:
     op.create_index("ix_shared_vaults_team_id", "shared_vaults", ["team_id"])
     op.create_table(
         "shared_vault_keys",
-        _vault(),
+        _id("vault_id"),
         _id("account_id"),
         sa.Column("sealed_key", sa.String(length=108), nullable=False),
         _of_vault(),
@@ -87,7 +83,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "shared_vault_notices",
-        _vault(),
+        _id("vault_id"),
         _id("account_id"),
         _id("given_by"),
         sa.Column("stays_as_reader", sa.Boolean(), nullable=False),
@@ -96,7 +92,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "shared_records",
-        _vault(),
+        _id("vault_id"),
         _id("id"),
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("revision", sa.BigInteger(), nullable=False),

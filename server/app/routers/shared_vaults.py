@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from anyio import to_thread
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,13 +23,14 @@ from app.routers.teams import (
     ACCOUNT_CANNOT_USE_TEAMS,
     NewEvent,
     Signature,
+    VaultId,
     base64_of,
     propose,
     record_access,
     store_keys,
     team_caller,
 )
-from app.team_log import ID_PATTERN, PublicKeys, SetVault
+from app.team_log import PublicKeys, SetVault
 
 router = APIRouter(
     prefix="/api/sync/vaults",
@@ -39,7 +40,6 @@ router = APIRouter(
 )
 
 VAULT_BYTES = 8 * 1024 * 1024
-VaultId = Annotated[str, Path(pattern=ID_PATTERN)]
 NO_SUCH_VAULT = (404, "The account has no such shared vault")
 
 
