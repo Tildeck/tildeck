@@ -6,17 +6,19 @@ import 'package:sodium/sodium_sumo.dart';
 typedef PublicMemberKeys = ({String signing, String receiving});
 
 class MemberKeys {
-  MemberKeys(this._signing, this._receiving);
+  MemberKeys(KeyPair signing, KeyPair receiving)
+    : public = (signing: base64.encode(signing.publicKey), receiving: base64.encode(receiving.publicKey)),
+      _held = (signing: signing.secretKey, receiving: receiving.secretKey);
 
-  final KeyPair _signing;
-  final KeyPair _receiving;
+  final PublicMemberKeys public;
+  ({SecureKey signing, SecureKey receiving})? _held;
 
-  PublicMemberKeys get public =>
-      (signing: base64.encode(_signing.publicKey), receiving: base64.encode(_receiving.publicKey));
+  ({SecureKey signing, SecureKey receiving}) get _secret => _held ?? (throw StateError('the vault is locked'));
 
   void dispose() {
-    _signing.dispose();
-    _receiving.dispose();
+    _held?.signing.dispose();
+    _held?.receiving.dispose();
+    _held = null;
   }
 }
 
@@ -65,7 +67,7 @@ class TeamCrypto {
   String eventHash(Uint8List event) => base64.encode(_sodium.crypto.genericHash(message: event, outLen: _hashLength));
 
   Uint8List signEvent(MemberKeys keys, Uint8List event) =>
-      _sodium.crypto.sign.detached(message: _signedEvent(event), secretKey: keys._signing.secretKey);
+      _sodium.crypto.sign.detached(message: _signedEvent(event), secretKey: keys._secret.signing);
 
   bool eventSignatureHolds(PublicMemberKeys keys, Uint8List event, Uint8List signature) =>
       signature.length == _sodium.crypto.sign.bytes &&

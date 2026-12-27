@@ -1,17 +1,21 @@
 import base64
-import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
 
+from nacl.encoding import RawEncoder
 from nacl.exceptions import CryptoError
+from nacl.hash import blake2b
 from nacl.signing import VerifyKey
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PlainValidator, TypeAdapter
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, PlainValidator, TypeAdapter
 
 FORMAT = 1
 SIGNATURE_CONTEXT = b"tildeck:team-event:v1|"
 LARGEST_NUMBER = 2**53 - 1
+LONGEST_NAME_IN_BYTES = 200
+MOST_MEMBERS = 100
+MOST_VAULTS = 50
 
 
 class EventRefused(Exception):
@@ -33,6 +37,13 @@ def thirty_two_bytes(value: object) -> bytes:
     return decoded
 
 
+def _short_enough(name: str) -> str:
+    if len(name.encode()) > LONGEST_NAME_IN_BYTES:
+        raise ValueError("too long")
+    return name
+
+
+type Name = Annotated[str, AfterValidator(_short_enough)]
 type Bytes32 = Annotated[bytes, PlainValidator(thirty_two_bytes), PlainSerializer(text_of)]
 type Id = Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
 type Count = Annotated[int, Field(ge=1, le=LARGEST_NUMBER)]
@@ -45,14 +56,14 @@ class _Strict(BaseModel):
 
 class CreateTeam(_Strict):
     type: Literal["create_team"]
-    name: str
+    name: Name
     signing_key: Bytes32
     receiving_key: Bytes32
 
 
 class RenameTeam(_Strict):
     type: Literal["rename_team"]
-    name: str
+    name: Name
 
 
 class DeleteTeam(_Strict):
@@ -164,7 +175,7 @@ def canonical(value: object) -> bytes:
 
 
 def digest(event: bytes) -> bytes:
-    return hashlib.blake2b(event, digest_size=32).digest()
+    return blake2b(event, digest_size=32, encoder=RawEncoder)
 
 
 def decode(event: bytes) -> Event:
@@ -257,6 +268,7 @@ def _changed(team: Team, author: str, change: LaterChange) -> Team:
         case CreateVault():
             _require(change.vault not in team.vaults.keys() | team.deleted_vaults, "the vault exists or existed")
             _require(change.generation == 1, "generations are counted from 1")
+            _require(len(team.vaults) < MOST_VAULTS, "the most shared vaults a team can have")
             return _with_vault(team, change)
         case DeleteVault():
             _require(change.vault in team.vaults, "no such vault")
@@ -271,6 +283,7 @@ def _with_member(team: Team, change: AddMember) -> Team:
     keys = PublicKeys(change.signing_key, change.receiving_key)
     _require(change.account not in team.members, "already a member")
     _require(team.known_keys.get(change.account, keys) == keys, "a former member with other keys")
+    _require(len(team.members) < MOST_MEMBERS, "the most members a team can have")
     return replace(
         team,
         members={**team.members, change.account: keys},

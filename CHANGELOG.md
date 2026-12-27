@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Teams, for operators: a setting in the admin panel (or `TEAMS`) that allows or stops teams and shared vaults on the server. It is on by default, and turning it off deletes nothing. The feature itself is not in the app yet.
 - Session logs open as a tab on a computer or a tablet, and beside the terminal from its menu, so a log can be read while you work.
 - Session logs can be bookmarked and commented. A bookmarked log stays when old logs are deleted.
 - Moving a tab and resizing a terminal in a split can have keys of their own, and the command palette has everything the menu of a tab has.

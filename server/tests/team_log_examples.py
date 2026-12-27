@@ -9,6 +9,7 @@ from nacl.signing import SigningKey
 
 FILE = Path(__file__).with_name("team_log_examples.json")
 HEBREW_TEAM_NAME = json.loads((Path(__file__).parents[1] / "app/locales/he.json").read_text("utf-8"))["verify_subject"]
+LONGEST_NAME = "\u20ac" * 66 + ".."
 VAULT = "0b7a1c52-6a0e-4a53-9f0e-3f6f6a0f5d01"
 OTHER_VAULT = "c4d1f0aa-2f0b-4b38-8d6c-6a1f3a7e9b02"
 
@@ -151,6 +152,8 @@ def accepted() -> dict[str, Log]:
         "a new team": team,
         "a name in Hebrew": Log.created(HEBREW_TEAM_NAME),
         "a name with every kind of escape": Log.created('\\"/\b\f\n\r\t\x00\x1f\x7f\u2028 \U0001f511'),
+        "a name that starts with an invisible character": Log.created("\ufeffOperations"),
+        "the longest name": Log.created(LONGEST_NAME),
         "renamed": team.then(DANA, {"type": "rename_team", "name": HEBREW_TEAM_NAME}),
         "a member": pair,
         "a shared vault": shared,
@@ -197,6 +200,8 @@ def refused() -> dict[str, Log]:
     return {
         "signed by someone else": Log([*team.events, *Log(team.events).signed(NOAM, document).events[1:]]),
         "signed for another purpose": team.raw(DANA, text, context=b"tildeck:shared-record-signature:v1|"),
+        "a name that is too long": Log.created(LONGEST_NAME + "."),
+        "a new name that is too long": team.then(DANA, {**rename, "name": LONGEST_NAME + "."}),
         "a signature that is too short": Log([*team.events, (text, team.raw(DANA, text).events[-1][1][:-1])]),
         "changed after signing": Log(
             [*team.events, (text.replace(b"Other", b"Osher"), team.raw(DANA, text).events[-1][1])]

@@ -244,7 +244,16 @@ class Vault extends ChangeNotifier {
   Sealed? _protectedBio;
   bool _bioTakesScreenLock = false;
 
-  SecureKey? _vaultKey;
+  SecureKey? _openVaultKey;
+  MemberKeys? _memberKeys;
+
+  SecureKey? get _vaultKey => _openVaultKey;
+  set _vaultKey(SecureKey? key) {
+    _memberKeys?.dispose();
+    _memberKeys = null;
+    _openVaultKey = key;
+  }
+
   final _entries = <String, VaultEntry>{};
 
   /// Records that failed to decrypt at unlock or when pulled: changed on
@@ -1054,7 +1063,7 @@ class Vault extends ChangeNotifier {
   Sealed wrapForRecovery(SecureKey recoveryWrapKey) =>
       crypto.wrapVaultKeyForRecovery(recoveryWrapKey, _requireUnlocked(), _vaultId!);
 
-  MemberKeys memberKeys() => TeamCrypto(crypto.sodium).memberKeys(_heldKey);
+  MemberKeys get memberKeys => _memberKeys ??= TeamCrypto(crypto.sodium).memberKeys(_heldKey);
 
   Sealed sealLogsKey(SecureKey logsKey) => crypto.wrapLogsKey(_heldKey, logsKey, _vaultId!);
 

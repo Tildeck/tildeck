@@ -146,10 +146,10 @@ class SharedVaultState {
       SharedVaultState(
         generation: _count(generation),
         check: _hash(check),
-        access: {
+        access: Map.unmodifiable({
           for (final MapEntry(:key, :value) in access.entries)
             _id(key): TeamRole.values.asNameMap()[value] ?? (throw _notAnEvent),
-        },
+        }),
       ),
     _ => throw _notAnEvent,
   };
@@ -278,6 +278,8 @@ class LaterTeamEvent extends TeamEvent {
 }
 
 const _notAnEvent = BrokenTeamList('not an event');
+const _longestNameInBytes = 200;
+final _halfOfASurrogatePair = RegExp(r'[\ud800-\udfff]', unicode: true);
 const _largestNumber = 9007199254740991;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
@@ -300,7 +302,8 @@ String _hash(String text) {
   return bytes.length == 32 && base64.encode(bytes) == text ? text : throw _notAnEvent;
 }
 
-String _name(String name) => utf8.decode(utf8.encode(name)) == name ? name : throw _notAnEvent;
+String _name(String name) =>
+    !_halfOfASurrogatePair.hasMatch(name) && utf8.encode(name).length <= _longestNameInBytes ? name : throw _notAnEvent;
 
 Uint8List _canonical(Map<String, Object> json) => Uint8List.fromList(utf8.encode(jsonEncode(_sorted(json))));
 

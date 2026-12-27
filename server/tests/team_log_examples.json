@@ -93,6 +93,50 @@
    }
   },
   {
+   "name": "a name that starts with an invisible character",
+   "events": [
+    {
+     "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiLvu79PcGVyYXRpb25zIiwicmVjZWl2aW5nX2tleSI6IncvRGcrNHUwNTlPTHQ5ZWdMZkt0NjBZQmhoSi9zK0E2NGxpTFU5cDlFeVE9Iiwic2lnbmluZ19rZXkiOiJxZzhCOVpKeS8vdVViTm5sYXArY3NMZGJlRFhJZWtCM0hLdWdtbEV1ZWpBPSIsInR5cGUiOiJjcmVhdGVfdGVhbSJ9LCJmb3JtYXQiOjEsIm51bWJlciI6MSwicmFuZG9tIjoid2czenN4T09vMTRobEt0MW1wQmRxMURvVXZHUjZacVdFT0lQTEpJUEVNOD0ifQ==",
+     "signature": "/OY9TmZUEJlWo13wVxuJSnaOLRYYI11AA27PR2YIi9EZeXOLl0HVFS4SAQBOWoeb4fc2Q6S+tBfwtonrcX0tBw=="
+    }
+   ],
+   "team": {
+    "id": "CbqyWNDprkIpGsQFQteKoPqXUb1tfqp6F3xpxHqwk/0=",
+    "number": 1,
+    "name": "77u/T3BlcmF0aW9ucw==",
+    "members": [
+     "1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11"
+    ],
+    "owners": [
+     "1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11"
+    ],
+    "vaults": {},
+    "deleted": false
+   }
+  },
+  {
+   "name": "the longest name",
+   "events": [
+    {
+     "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiLigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqwuLiIsInJlY2VpdmluZ19rZXkiOiJ3L0RnKzR1MDU5T0x0OWVnTGZLdDYwWUJoaEovcytBNjRsaUxVOXA5RXlRPSIsInNpZ25pbmdfa2V5IjoicWc4QjlaSnkvL3VVYk5ubGFwK2NzTGRiZURYSWVrQjNIS3VnbWxFdWVqQT0iLCJ0eXBlIjoiY3JlYXRlX3RlYW0ifSwiZm9ybWF0IjoxLCJudW1iZXIiOjEsInJhbmRvbSI6IndnM3pzeE9PbzE0aGxLdDFtcEJkcTFEb1V2R1I2WnFXRU9JUExKSVBFTTg9In0=",
+     "signature": "08+QgVv/nVDRq3MqVzUTnLP0peHH89yX6Jlmgk1OPB2kn39V/7porUWFtYcvYXT9r3kyQufYM1ZTsF7nbhfKCA=="
+    }
+   ],
+   "team": {
+    "id": "NZbucz30zojOvtsr57ja0LOtvsdAWdXtb3/+kjeu3u8=",
+    "number": 1,
+    "name": "4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKs4oKsLi4=",
+    "members": [
+     "1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11"
+    ],
+    "owners": [
+     "1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11"
+    ],
+    "vaults": {},
+    "deleted": false
+   }
+  },
+  {
    "name": "renamed",
    "events": [
     {
@@ -844,6 +888,28 @@
     {
      "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiJPdGhlciIsInR5cGUiOiJyZW5hbWVfdGVhbSJ9LCJmb3JtYXQiOjEsIm51bWJlciI6MiwicHJldmlvdXMiOiIrSE1ENVZkNVFka1JIK1NTdzFINW1QZGxKQWNFNEJFS0pwbkZPL2I4aXBBPSIsInRlYW0iOiIrSE1ENVZkNVFka1JIK1NTdzFINW1QZGxKQWNFNEJFS0pwbkZPL2I4aXBBPSJ9",
      "signature": "ycDW7fI50qYB2PWG+Row6QLPr9T25gvV+vJlKVky/b2ECF9+BLel42it9yJd2v3Tvbmddd2gieIwXcCu7V8nDQ=="
+    }
+   ]
+  },
+  {
+   "name": "a name that is too long",
+   "events": [
+    {
+     "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiLigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqwuLi4iLCJyZWNlaXZpbmdfa2V5Ijoidy9EZys0dTA1OU9MdDllZ0xmS3Q2MFlCaGhKL3MrQTY0bGlMVTlwOUV5UT0iLCJzaWduaW5nX2tleSI6InFnOEI5Wkp5Ly91VWJObmxhcCtjc0xkYmVEWElla0IzSEt1Z21sRXVlakE9IiwidHlwZSI6ImNyZWF0ZV90ZWFtIn0sImZvcm1hdCI6MSwibnVtYmVyIjoxLCJyYW5kb20iOiJ3ZzN6c3hPT28xNGhsS3QxbXBCZHExRG9VdkdSNlpxV0VPSVBMSklQRU04PSJ9",
+     "signature": "s4RCwHuLJBS/444y8KRJKPF4Y9e/s1o1axGu6Y0ObZPkjtJpdQJBuwgXrn8D5xYzxnPSJJ1RrdWeGKX5YeoLCw=="
+    }
+   ]
+  },
+  {
+   "name": "a new name that is too long",
+   "events": [
+    {
+     "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiJPcGVyYXRpb25zIiwicmVjZWl2aW5nX2tleSI6IncvRGcrNHUwNTlPTHQ5ZWdMZkt0NjBZQmhoSi9zK0E2NGxpTFU5cDlFeVE9Iiwic2lnbmluZ19rZXkiOiJxZzhCOVpKeS8vdVViTm5sYXArY3NMZGJlRFhJZWtCM0hLdWdtbEV1ZWpBPSIsInR5cGUiOiJjcmVhdGVfdGVhbSJ9LCJmb3JtYXQiOjEsIm51bWJlciI6MSwicmFuZG9tIjoid2czenN4T09vMTRobEt0MW1wQmRxMURvVXZHUjZacVdFT0lQTEpJUEVNOD0ifQ==",
+     "signature": "yiurqpxFP4wzaZKEfUjey2cTDQNAOwyHtpUie+uqbihF+3v6wVY2xg6wbEEbGRiBCjbD92feud+QWSyE7dtIAA=="
+    },
+    {
+     "event": "eyJhY2NvdW50IjoiMWYwYzJmNTYtN2E1NS00ZDBiLThmMzUtMGE0ZjVkMGMxYTExIiwiY2hhbmdlIjp7Im5hbWUiOiLigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqzigqwuLi4iLCJ0eXBlIjoicmVuYW1lX3RlYW0ifSwiZm9ybWF0IjoxLCJudW1iZXIiOjIsInByZXZpb3VzIjoiK0hNRDVWZDVRZGtSSCtTU3cxSDVtUGRsSkFjRTRCRUtKcG5GTy9iOGlwQT0iLCJ0ZWFtIjoiK0hNRDVWZDVRZGtSSCtTU3cxSDVtUGRsSkFjRTRCRUtKcG5GTy9iOGlwQT0ifQ==",
+     "signature": "EXDqIlRXvvR9TFgzMNtTRqh+1zwheVTKRwa6m+QBVhFQ1pBiQZqqLqEafxDbSlck9pVsjaYXDIIMA3BWtCakBw=="
     }
    ]
   },

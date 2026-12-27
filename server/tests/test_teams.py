@@ -1,8 +1,23 @@
+import asyncio
+
 import pytest
 
 from app import team_log
 from app.team_log import EventRefused
-from tests.team_log_examples import FILE, Log, accepted, b64, examples, needs_update, refused, replay
+from tests.team_log_examples import (
+    DANA,
+    FILE,
+    NOAM,
+    Log,
+    accepted,
+    add,
+    b64,
+    create,
+    examples,
+    needs_update,
+    refused,
+    replay,
+)
 from tests.test_accounts import b64 as random_text
 from tests.test_accounts import mail  # noqa: F401
 from tests.test_admin import clean, panel, set_up  # noqa: F401
@@ -34,6 +49,31 @@ def test_the_server_refuses_what_a_newer_app_writes(name):
         replay(needs_update()[name])
 
 
+def test_a_team_has_at_most_100_members_and_50_vaults():
+    log = Log.created()
+    team = replay(log)
+
+    def then(change):
+        nonlocal log, team
+        log = log.then(DANA, change)
+        team = team_log.follow(team, *log.events[-1])
+
+    def member(number):
+        return add(NOAM, account=f"00000000-0000-4000-8000-{number:012}")
+
+    def vault(number):
+        return create({DANA: "manager"}, id=f"00000000-0000-4000-9000-{number:012}")
+
+    for number in range(99):
+        then(member(number))
+    for number in range(50):
+        then(vault(number))
+    assert (len(team.members), len(team.vaults)) == (100, 50)
+    for one_more in (member(99), vault(50)):
+        with pytest.raises(EventRefused):
+            team_log.follow(team, *log.then(DANA, one_more).events[-1])
+
+
 def test_a_document_that_is_nested_too_deep_is_refused():
     with pytest.raises(EventRefused):
         team_log.decode(b"[" * 500_000)
@@ -55,6 +95,13 @@ async def test_the_first_published_keys_stay(client, mail):  # noqa: F811
     account_id = answer.json()["account_id"]
     for keys in (first, other):
         assert (await publish(client, auth, keys)).json() == {"account_id": account_id, **first}
+
+
+async def test_two_devices_that_publish_at_once_get_the_same_keys(client, mail):  # noqa: F811
+    auth = await signed_up(client, mail)
+    answers = await asyncio.gather(*(publish(client, auth, new_keys()) for _ in range(5)))
+    assert [answer.status_code for answer in answers] == [200] * 5
+    assert len({answer.json()["signing_key"] for answer in answers}) == 1
 
 
 async def test_every_account_has_its_own_keys(client, mail):  # noqa: F811
