@@ -202,7 +202,7 @@
     "cutOffBody": "The server stops sending this team to the account, and taking changes from it, at once. What the person already has stays readable to them. The owners should then remove them from the team, which gives its shared vaults a new key. Until then you can take the cut-off back.",
     "takeBack": "Take back",
     "takeBackTitle": "Take back the cut-off of {email}?",
-    "takeBackBody": "The account can use this team again, with the same roles. Invitations they had sent stay closed."
+    "takeBackBody": "The server gives this team to the account again, with the roles it has in the team now. Invitations they had sent stay closed."
   },
   "settings": {
     "title": "Settings",

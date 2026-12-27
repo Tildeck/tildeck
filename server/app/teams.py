@@ -27,8 +27,13 @@ async def erase_without_accounts(session: AsyncSession) -> None:
         .join(Account, Account.id == TeamMember.account_id)
         .where(TeamMember.team_id == Team.id, TeamMember.removed_by_event.is_(None), TeamMember.left_at.is_(None))
     )
-    await session.execute(delete(Team).where(~with_account.exists()).execution_options(synchronize_session=False))
+    erased = await session.scalars(
+        delete(Team).where(~with_account.exists()).returning(Team.id).execution_options(synchronize_session=False)
+    )
+    team_ids = erased.all()
     await session.commit()
+    for team_id in team_ids:
+        _replayed.pop(team_id, None)
 
 
 async def refuse_when_off(session: AsyncSession) -> None:

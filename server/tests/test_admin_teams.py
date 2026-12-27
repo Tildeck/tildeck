@@ -6,14 +6,14 @@ from datetime import datetime, timedelta
 import pytest
 from alembic import command
 from fastapi.routing import APIRoute
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app import clock
+from app import clock, housekeeping
 from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
-from app.models import AuditEntry, TeamInvitation, TeamMember
+from app.models import Account, AuditEntry, TeamInvitation, TeamMember
 from app.routers import admin as admin_routes
 from app.routers import shared_vaults, teams
 from tests.team_log_examples import about, set_vault
@@ -194,6 +194,28 @@ async def test_a_team_is_erased_with_the_last_account_in_it(shared, administrato
 async def test_a_team_is_erased_when_its_last_accounts_go_at_the_same_time(shared, administrator, dana, noam, ruth):
     await erase(administrator, dana, noam, ruth)
     assert await left_of(shared) == [0, 0, 0]
+
+
+async def test_a_team_whose_erasure_was_interrupted_is_erased_later(shared, dana, noam, ruth, mail):
+    async with async_session() as session:
+        await session.execute(delete(Account).where(Account.id.in_([p.account for p in (dana, noam, ruth)])))
+        await session.commit()
+    assert (await left_of(shared))[0] == 1
+    await housekeeping.tidy(mail)
+    assert await left_of(shared) == [0, 0, 0]
+
+
+async def test_an_erased_team_that_is_created_again_starts_from_its_first_event(administrator, dana, noam):
+    team = await OnServer.created(dana)
+    [first] = team.log.example()
+    await team.join(dana, noam)
+    await team.change(dana, about("add_owner", noam))
+    await team.change(noam, about("remove_owner", dana))
+    assert (await dana.post(f"{team.path}/leave")).status_code == 204
+    await erase(administrator, noam)
+    assert (await dana.post("", **first)).status_code == 204
+    page = (await dana.get(team.path)).json()
+    assert (page["number"], page["events"]) == (1, [first])
 
 
 async def test_a_team_stays_for_an_account_that_is_cut_off(shared, administrator, dana, noam, ruth):
@@ -417,6 +439,7 @@ async def test_while_teams_are_off_an_administrator_still_sees_and_changes_them(
 
 
 ATTEMPTS = {
+    "read": (lambda s, by, other: by.get(s.team.path), NO_TEAM),
     "push": (lambda s, by, other: s.push(by, s.record(by)), NO_VAULT),
     "pull": (lambda s, by, other: s.pull(by), NO_VAULT),
     "invite": (lambda s, by, other: by.post(f"{s.team.path}/invitations", email="x@example.test"), NO_TEAM),

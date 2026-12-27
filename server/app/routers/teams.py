@@ -358,8 +358,8 @@ async def read_team(
     caller: Caller = Depends(team_caller),
     session: AsyncSession = Depends(get_db),
 ) -> TeamPage:
+    team = await teams.locked_team(session, team_id, to_change=False)
     member = await teams.membership(session, team_id, caller.account.id)
-    team = await teams.replayed(session, team_id)
     number = member.removed_by_event or team.number
     events = await session.scalars(
         select(TeamEvent)

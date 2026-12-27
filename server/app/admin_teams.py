@@ -64,9 +64,8 @@ def _existing_teams():
     return select(Team).where(Team.deleted_at.is_(None))
 
 
-async def _existing_team(session: AsyncSession, team_id: str, *, to_change: bool = False) -> Team:
-    query = _existing_teams().where(Team.id == team_id)
-    team = await session.scalar(query.with_for_update() if to_change else query)
+async def _locked_team(session: AsyncSession, team_id: str, *, to_change: bool) -> Team:
+    team = await session.scalar(_existing_teams().where(Team.id == team_id).with_for_update(read=not to_change))
     if team is None:
         raise ApiError(404, ErrorCode.not_found)
     return team
@@ -102,7 +101,7 @@ async def every_team(session: AsyncSession) -> TeamList:
 
 
 async def one_team(session: AsyncSession, team_id: str) -> TeamDetail:
-    team = await _existing_team(session, team_id)
+    team = await _locked_team(session, team_id, to_change=False)
     state = await teams.replayed(session, team_id)
     row = _row(team, state, await _served_members(session, TeamMember.team_id == team_id))
     return TeamDetail(
@@ -181,7 +180,7 @@ async def teams_of(session: AsyncSession, account_id: str) -> list[UserTeam]:
 
 
 async def set_cut_off(session: AsyncSession, team_id: str, account_id: str, *, cut_off: bool, actor: str) -> None:
-    await _existing_team(session, team_id, to_change=True)
+    await _locked_team(session, team_id, to_change=True)
     member = await session.get(TeamMember, (team_id, account_id))
     account = await session.get(Account, account_id)
     if member is None or member.removed_by_event is not None or account is None:
