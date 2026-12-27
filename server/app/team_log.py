@@ -10,7 +10,6 @@ from nacl.hash import blake2b
 from nacl.signing import VerifyKey
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, PlainValidator, TypeAdapter
 
-FORMAT = 1
 SIGNATURE_CONTEXT = b"tildeck:team-event:v1|"
 LARGEST_NUMBER = 2**53 - 1
 LONGEST_NAME_IN_BYTES = 200
