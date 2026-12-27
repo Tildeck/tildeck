@@ -51,6 +51,7 @@ def upgrade() -> None:
         _team(),
         _id("account_id"),
         sa.Column("removed_by_event", sa.Integer(), nullable=True),
+        _time("left_at", nullable=True),
         sa.PrimaryKeyConstraint("team_id", "account_id"),
     )
     op.create_index("ix_team_members_account", "team_members", ["account_id"])
@@ -83,6 +84,15 @@ def upgrade() -> None:
         sa.Column("sealed_key", sa.String(length=108), nullable=False),
         _of_vault(),
         sa.PrimaryKeyConstraint("vault_id", "account_id"),
+    )
+    op.create_table(
+        "shared_vault_notices",
+        _vault(),
+        _id("account_id"),
+        _id("given_by"),
+        sa.Column("stays_as_reader", sa.Boolean(), nullable=False),
+        _of_vault(),
+        sa.PrimaryKeyConstraint("vault_id", "account_id", "given_by"),
     )
     op.create_table(
         "shared_records",

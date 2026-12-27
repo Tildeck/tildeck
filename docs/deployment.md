@@ -225,6 +225,7 @@ SQL
     trap go_back EXIT
     in_postgres "pg_restore --exit-on-error --no-owner -d restore_$id" < "$file"
     in_postgres "psql -qd restore_$id -c 'UPDATE accounts SET revision = greatest(revision, (extract(epoch FROM now()) * 1e6)::bigint)'"
+    in_postgres "psql -qd restore_$id -c 'UPDATE restore_number SET value = gen_random_uuid()'"
     put_in_place "restore_$id" "before_$id"
     docker compose up -d --wait
     trap - EXIT
@@ -328,6 +329,7 @@ After a restore, run this in the restored database before the server starts on i
 
 ```sql
 UPDATE accounts SET revision = greatest(revision, (extract(epoch FROM now()) * 1e6)::bigint);
+UPDATE restore_number SET value = gen_random_uuid();
 ```
 
 ## A reverse proxy in a container

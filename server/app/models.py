@@ -147,6 +147,7 @@ class TeamMember(Base):
     team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
     account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     removed_by_event: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class TeamInvitation(Base):
@@ -180,6 +181,15 @@ class SharedVaultKey(Base):
     vault_id: Mapped[str] = mapped_column(ForeignKey("shared_vaults.id", ondelete="CASCADE"), primary_key=True)
     account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     sealed_key: Mapped[str] = mapped_column(String(108))
+
+
+class SharedVaultNotice(Base):
+    __tablename__ = "shared_vault_notices"
+
+    vault_id: Mapped[str] = mapped_column(ForeignKey("shared_vaults.id", ondelete="CASCADE"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    given_by: Mapped[str] = mapped_column(String(36), primary_key=True)
+    stays_as_reader: Mapped[bool] = mapped_column(Boolean)
 
 
 class SharedRecord(Base):

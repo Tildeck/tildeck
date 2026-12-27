@@ -1,5 +1,4 @@
 import base64
-import hashlib
 from collections import OrderedDict
 
 from nacl.exceptions import CryptoError
@@ -8,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import settings_store, team_log
-from app.models import Account, RestoreNumber, SharedVault, Team, TeamEvent, TeamMember
+from app.models import Account, RestoreNumber, SharedVault, SharedVaultNotice, Team, TeamEvent, TeamMember
 from app.protocol import ApiError, ErrorCode
 
 RECORD_SIGNATURE_CONTEXT = "tildeck:shared-record-signature:v1"
@@ -52,7 +51,7 @@ async def replayed(session: AsyncSession, team_id: str) -> team_log.Team:
 
 async def membership(session: AsyncSession, team_id: str, account_id: str) -> TeamMember:
     member = await session.get(TeamMember, (team_id, account_id), populate_existing=True)
-    if member is None:
+    if member is None or member.left_at is not None:
         raise ApiError(404, ErrorCode.team_not_found)
     return member
 
@@ -71,15 +70,29 @@ async def shared_vault(
     vault = await session.get(SharedVault, vault_id)
     if vault is None:
         raise ApiError(404, ErrorCode.shared_vault_not_found)
+    team_id = vault.team_id
     if to_change:
-        team = await locked_team(session, vault.team_id, to_change=False)
+        team = await locked_team(session, team_id, to_change=False)
         vault = await session.get(SharedVault, vault_id, with_for_update=True, populate_existing=True)
     else:
-        team = await replayed(session, vault.team_id)
+        team = await replayed(session, team_id)
     state = team.vaults.get(vault_id)
-    if vault is None or state is None or team.deleted or account_id not in state.access:
+    left_at = await session.scalar(
+        select(TeamMember.left_at).where(TeamMember.team_id == team_id, TeamMember.account_id == account_id)
+    )
+    if vault is None or state is None or account_id not in state.access or left_at is not None:
         raise ApiError(404, ErrorCode.shared_vault_not_found)
     return team, vault
+
+
+async def refuse_when_access_ends(session: AsyncSession, team: team_log.Team, vault_id: str, account_id: str) -> None:
+    notice = await session.scalar(
+        select(SharedVaultNotice.vault_id)
+        .where(SharedVaultNotice.vault_id == vault_id, SharedVaultNotice.account_id == account_id)
+        .limit(1)
+    )
+    if notice is not None and account_id not in team.owners:
+        raise ApiError(403, ErrorCode.team_role_required)
 
 
 async def people(session: AsyncSession, account_ids: list[str]) -> dict[str, Account]:
@@ -111,7 +124,7 @@ def record_signature_holds(
     ct: str,
     signature: str,
 ) -> bool:
-    content = team_log.text_of(hashlib.blake2b(base64.b64decode(ct), digest_size=32).digest())
+    content = team_log.text_of(team_log.digest(base64.b64decode(ct)))
     signed = (
         RECORD_SIGNATURE_CONTEXT,
         team_id,

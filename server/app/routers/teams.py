@@ -15,6 +15,7 @@ from app.models import (
     MemberKeys,
     SharedVault,
     SharedVaultKey,
+    SharedVaultNotice,
     Team,
     TeamEvent,
     TeamInvitation,
@@ -67,6 +68,11 @@ def base64_of(length: int):
     return AfterValidator(check)
 
 
+def _is_base64(value: str) -> str:
+    base64.b64decode(value, validate=True)
+    return value
+
+
 PublicKey = Annotated[str, AfterValidator(_public_key)]
 Signature = Annotated[str, base64_of(64)]
 SealedKey = Annotated[str, base64_of(80)]
@@ -101,11 +107,7 @@ class SignedEvent(BaseModel):
 
 
 class NewEvent(BaseModel):
-    event: Annotated[
-        str,
-        Field(max_length=EVENT_CHARACTERS),
-        AfterValidator(lambda v: v if base64.b64decode(v, validate=True) else v),
-    ]
+    event: Annotated[str, Field(max_length=EVENT_CHARACTERS), AfterValidator(_is_base64)]
     signature: Signature
     sealed_keys: dict[AccountId, SealedKey] = Field(
         default_factory=dict,
@@ -124,11 +126,26 @@ class SharedVaultCursor(BaseModel):
     sealed_key: str
 
 
+class TeamPerson(BaseModel):
+    account_id: str
+    email: str | None = Field(description="Absent when the account was deleted")
+    state: Literal["active", "disabled", "deleted", "left"]
+
+
+class AccessNotice(BaseModel):
+    vault_id: str
+    account_id: str
+    given_by: str
+    stays_as_reader: bool
+
+
 class TeamSummary(BaseModel):
     team_id: str
     number: int = Field(description="The number of the newest event the account may read")
     head: str = Field(description="The hash of that event")
     vaults: list[SharedVaultCursor]
+    people: list[TeamPerson]
+    notices: list[AccessNotice] = Field(description="Access that ends once someone gives the vault a new key")
 
 
 class Inviter(BaseModel):
@@ -162,16 +179,9 @@ class TeamsOverview(BaseModel):
     sent: list[SentInvitation]
 
 
-class TeamPerson(BaseModel):
-    account_id: str
-    email: str | None = Field(description="Absent when the account was deleted")
-    state: Literal["active", "disabled", "deleted"]
-
-
 class TeamPage(BaseModel):
     number: int
     events: list[SignedEvent]
-    people: list[TeamPerson]
 
 
 class NewInvitation(BaseModel):
@@ -219,7 +229,9 @@ async def publish_member_keys(
 )
 async def overview(caller: Caller = Depends(team_caller), session: AsyncSession = Depends(get_db)) -> TeamsOverview:
     account = caller.account
-    memberships = await session.scalars(select(TeamMember).where(TeamMember.account_id == account.id))
+    memberships = await session.scalars(
+        select(TeamMember).where(TeamMember.account_id == account.id, TeamMember.left_at.is_(None))
+    )
     return TeamsOverview(
         restore_number=await teams.restore_number(session),
         teams=[await _summary(session, member) for member in memberships.all()],
@@ -232,7 +244,12 @@ async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
     if member.removed_by_event is not None:
         last = await session.get(TeamEvent, (member.team_id, member.removed_by_event))
         return TeamSummary(
-            team_id=member.team_id, number=last.number, head=team_log.text_of(team_log.digest(last.event)), vaults=[]
+            team_id=member.team_id,
+            number=last.number,
+            head=team_log.text_of(team_log.digest(last.event)),
+            vaults=[],
+            people=[],
+            notices=[],
         )
     team = await teams.replayed(session, member.team_id)
     rows = await session.execute(
@@ -255,6 +272,8 @@ async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
             for vault, sealed_key in rows
             if vault.id in team.vaults
         ],
+        people=await _people(session, member.team_id, team),
+        notices=await _notices(session, member.team_id, team),
     )
 
 
@@ -341,22 +360,44 @@ async def read_team(
         events=[
             SignedEvent(event=team_log.text_of(row.event), signature=team_log.text_of(row.signature)) for row in events
         ],
-        people=[] if member.removed_by_event else await _people(session, team),
     )
 
 
-async def _people(session: AsyncSession, team: team_log.Team) -> list[TeamPerson]:
+async def _people(session: AsyncSession, team_id: str, team: team_log.Team) -> list[TeamPerson]:
     accounts_by_id = await teams.people(session, list(team.members))
+    left = set(
+        await session.scalars(
+            select(TeamMember.account_id).where(TeamMember.team_id == team_id, TeamMember.left_at.is_not(None))
+        )
+    )
 
-    def state(account: Account | None) -> str:
+    def state(id: str, account: Account | None) -> str:
         if account is None or account.erase_at is not None:
             return "deleted"
+        if id in left:
+            return "left"
         return "disabled" if account.disabled_at is not None else "active"
 
     return [
-        TeamPerson(account_id=id, email=account.email if account else None, state=state(account))
+        TeamPerson(account_id=id, email=account.email if account else None, state=state(id, account))
         for id in sorted(team.members)
         for account in [accounts_by_id.get(id)]
+    ]
+
+
+async def _notices(session: AsyncSession, team_id: str, team: team_log.Team) -> list[AccessNotice]:
+    rows = await session.scalars(
+        select(SharedVaultNotice)
+        .join(SharedVault, SharedVault.id == SharedVaultNotice.vault_id)
+        .where(SharedVault.team_id == team_id)
+        .order_by(SharedVaultNotice.vault_id, SharedVaultNotice.account_id, SharedVaultNotice.given_by)
+    )
+    return [
+        AccessNotice(
+            vault_id=row.vault_id, account_id=row.account_id, given_by=row.given_by, stays_as_reader=row.stays_as_reader
+        )
+        for row in rows
+        if row.account_id not in team.owners
     ]
 
 
@@ -455,6 +496,20 @@ async def change_team(
     session: AsyncSession = Depends(get_db),
 ) -> Response:
     account = await locked_account(session, caller)
+    proposed = await propose(session, team_id, account, body)
+    if proposed is None:
+        return Response(status_code=204)
+    document, before, after = proposed
+    tell = await _carry_out(session, account, team_id, document.change, before, after, body.sealed_keys)
+    await session.commit()
+    if tell is not None:
+        background.add_task(_tell, request.app.state.mailer, *tell, team=after.name, by=account.email)
+    return Response(status_code=204)
+
+
+async def propose(
+    session: AsyncSession, team_id: str, account: Account, body: NewEvent
+) -> tuple[team_log.LaterEvent, team_log.Team, team_log.Team] | None:
     before = await teams.locked_team(session, team_id, to_change=True)
     member = await teams.membership(session, team_id, account.id)
     event, signature = body.raw()
@@ -467,7 +522,7 @@ async def change_team(
     if document.number <= before.number:
         stored = await session.get(TeamEvent, (team_id, document.number))
         if stored.event == event:
-            return Response(status_code=204)
+            return None
     if member.removed_by_event is not None:
         raise ApiError(404, ErrorCode.team_not_found)
     if document.number != before.number + 1 or document.previous != before.head:
@@ -477,11 +532,7 @@ async def change_team(
     except EventRefused:
         raise ApiError(422, ErrorCode.team_event_refused) from None
     session.add(TeamEvent(team_id=team_id, number=after.number, event=event, signature=signature))
-    tell = await _carry_out(session, account, team_id, document.change, before, after, body.sealed_keys)
-    await session.commit()
-    if tell is not None:
-        background.add_task(_tell, request.app.state.mailer, *tell, team=after.name, by=account.email)
-    return Response(status_code=204)
+    return document, before, after
 
 
 async def _carry_out(
@@ -518,8 +569,8 @@ async def _carry_out(
         case AddOwner():
             _record(session, author, team_id, "team_owner_added", new_value=await _name(session, change.account))
         case RemoveOwner():
-            owners = await teams.people(session, list(after.owners))
-            if not any(teams.is_served(owner) for owner in owners.values()):
+            owners = await _people(session, team_id, after)
+            if not any(owner.state == "active" for owner in owners if owner.account_id in after.owners):
                 raise ApiError(409, ErrorCode.team_last_owner)
             _record(session, author, team_id, "team_owner_removed", old_value=await _name(session, change.account))
         case CreateVault():
@@ -527,14 +578,15 @@ async def _carry_out(
                 raise ApiError(422, ErrorCode.team_event_refused)
             session.add(SharedVault(id=change.vault, team_id=team_id, revision=0))
             await session.flush()
-            _store_keys(session, change.vault, sealed_keys, needed=change.access.keys())
-            await _record_access(session, author, team_id, "shared_vault_created", change.vault, {}, change.access)
+            store_keys(session, change.vault, sealed_keys, needed=change.access.keys())
+            await record_access(session, author, team_id, "shared_vault_created", change.vault, {}, change.access)
         case SetVault():
             old = before.vaults[change.vault]
             if change.generation != old.generation:
                 raise ApiError(422, ErrorCode.team_event_refused)
-            _store_keys(session, change.vault, sealed_keys, needed=change.access.keys() - old.access.keys())
-            await _record_access(
+            await teams.refuse_when_access_ends(session, before, change.vault, author.id)
+            store_keys(session, change.vault, sealed_keys, needed=change.access.keys() - old.access.keys())
+            await record_access(
                 session, author, team_id, "shared_vault_access_changed", change.vault, old.access, change.access
             )
         case DeleteVault():
@@ -563,7 +615,7 @@ async def _admit(session: AsyncSession, author: Account, team_id: str, change: A
     if member is None:
         session.add(TeamMember(team_id=team_id, account_id=change.account))
     else:
-        member.removed_by_event = None
+        member.removed_by_event = member.left_at = None
 
 
 async def _close_invitations(session: AsyncSession, *which) -> None:
@@ -572,7 +624,7 @@ async def _close_invitations(session: AsyncSession, *which) -> None:
     )
 
 
-def _store_keys(session: AsyncSession, vault_id: str, sealed_keys: dict[str, str], *, needed: set[str]) -> None:
+def store_keys(session: AsyncSession, vault_id: str, sealed_keys: dict[str, str], *, needed: set[str]) -> None:
     if sealed_keys.keys() != needed:
         raise ApiError(422, ErrorCode.team_event_refused)
     for account_id, sealed_key in sealed_keys.items():
@@ -584,7 +636,7 @@ async def _name(session: AsyncSession, account_id: str) -> str:
     return account.email if account else account_id
 
 
-async def _record_access(
+async def record_access(
     session: AsyncSession, author: Account, team_id: str, action: str, vault_id: str, old: dict, new: dict
 ) -> None:
     changed = sorted(id for id in old.keys() | new.keys() if old.get(id) != new.get(id))
@@ -708,5 +760,129 @@ async def accept(
     if invitation.accepted_by is None:
         invitation.accepted_by = account.id
         _record(session, account, invitation.team_id, "team_invitation_accepted", new_value=account.email)
+    await session.commit()
+    return Response(status_code=204)
+
+
+VaultId = Annotated[str, Path(max_length=36)]
+OtherAccountId = Annotated[str, Path(max_length=36)]
+
+
+class NewNotice(BaseModel):
+    stays_as_reader: bool
+
+
+async def _managed_vault(session: AsyncSession, team_id: str, vault_id: str, caller: Caller) -> team_log.Team:
+    account = await locked_account(session, caller)
+    team, vault = await teams.shared_vault(session, vault_id, account.id, to_change=True)
+    if vault.team_id != team_id:
+        raise ApiError(404, ErrorCode.shared_vault_not_found)
+    if not team.manages(account.id, vault_id):
+        raise ApiError(403, ErrorCode.team_role_required)
+    await teams.refuse_when_access_ends(session, team, vault_id, account.id)
+    return team
+
+
+@router.put(
+    "/{team_id}/vaults/{vault_id}/notices/{account_id}",
+    status_code=204,
+    operation_id="announceEndOfAccess",
+    summary="Say that a member loses a shared vault or becomes a reader, before the vault gets a new key",
+    description="From then on the server takes nothing more from that member for the vault. It has no effect on an"
+    " owner.",
+    responses=signed_in_errors(ACCOUNT_CANNOT_USE_TEAMS, (404, "The account has no such shared vault or member")),
+)
+async def announce_end_of_access(
+    team_id: TeamId,
+    vault_id: VaultId,
+    account_id: OtherAccountId,
+    body: NewNotice,
+    caller: Caller = Depends(team_caller),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    team = await _managed_vault(session, team_id, vault_id, caller)
+    if account_id not in team.vaults[vault_id].access:
+        raise ApiError(404, ErrorCode.team_member_not_found)
+    if account_id in team.owners:
+        raise ApiError(403, ErrorCode.team_role_required)
+    key = (vault_id, account_id, caller.account.id)
+    notice = await session.get(SharedVaultNotice, key)
+    if notice is not None:
+        notice.stays_as_reader = body.stays_as_reader
+    else:
+        session.add(
+            SharedVaultNotice(
+                vault_id=vault_id,
+                account_id=account_id,
+                given_by=caller.account.id,
+                stays_as_reader=body.stays_as_reader,
+            )
+        )
+        _record(
+            session,
+            caller.account,
+            team_id,
+            "shared_vault_access_ends",
+            old_value=await _name(session, account_id),
+            new_value=vault_id,
+        )
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/{team_id}/vaults/{vault_id}/notices/{account_id}",
+    status_code=204,
+    operation_id="takeBackEndOfAccess",
+    summary="Take the account's own notice back, or every notice about the member as an owner",
+    responses=signed_in_errors(ACCOUNT_CANNOT_USE_TEAMS, (404, "The account has no such shared vault")),
+)
+async def take_back_end_of_access(
+    team_id: TeamId,
+    vault_id: VaultId,
+    account_id: OtherAccountId,
+    caller: Caller = Depends(team_caller),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    team = await _managed_vault(session, team_id, vault_id, caller)
+    mine = [] if caller.account.id in team.owners else [SharedVaultNotice.given_by == caller.account.id]
+    gone = await session.execute(
+        delete(SharedVaultNotice).where(
+            SharedVaultNotice.vault_id == vault_id, SharedVaultNotice.account_id == account_id, *mine
+        )
+    )
+    if gone.rowcount:
+        _record(
+            session,
+            caller.account,
+            team_id,
+            "shared_vault_access_stays",
+            old_value=await _name(session, account_id),
+            new_value=vault_id,
+        )
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/{team_id}/leave",
+    status_code=204,
+    operation_id="leaveTeam",
+    summary="Leave a team; the server stops serving it to the account at once",
+    responses=signed_in_errors(
+        ACCOUNT_CANNOT_USE_TEAMS, NO_SUCH_TEAM, (409, "An owner has to stop being one before leaving")
+    ),
+)
+async def leave(
+    team_id: TeamId, caller: Caller = Depends(team_caller), session: AsyncSession = Depends(get_db)
+) -> Response:
+    account = await locked_account(session, caller)
+    team = await teams.locked_team(session, team_id, to_change=True)
+    member = await teams.membership(session, team_id, account.id)
+    if member.removed_by_event is None:
+        if account.id in team.owners and not team.deleted:
+            raise ApiError(409, ErrorCode.team_owner_cannot_leave)
+        _record(session, account, team_id, "team_left", old_value=account.email)
+    member.left_at = clock.now()
     await session.commit()
     return Response(status_code=204)

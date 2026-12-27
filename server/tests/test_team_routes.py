@@ -103,6 +103,12 @@ class OnServer:
     def path(self) -> str:
         return "/" + self.id.rstrip("=").replace("+", "-").replace("/", "_")
 
+    async def summary(self, by: Member) -> dict:
+        return next(team for team in (await by.overview())["teams"] if team["team_id"] == self.id)
+
+    async def people(self, by: Member) -> dict:
+        return {p["account_id"]: (p["email"], p["state"]) for p in (await self.summary(by))["people"]}
+
     async def send(self, by: Member, change: dict, sealed_keys: dict | None = None):
         log = self.log.then(by, change)
         answer = await by.post(f"{self.path}/events", **log.example()[-1], sealed_keys=sealed_keys or {})
@@ -172,6 +178,27 @@ class SharedVault:
             headers=by.auth,
         )
 
+    async def notice(self, by: Member, about: Member, *, stays_as_reader=False):
+        path = f"/api/teams{self.team.path}/vaults/{self.id}/notices/{about.account}"
+        return await by.client.put(path, json={"stays_as_reader": stays_as_reader}, headers=by.auth)
+
+    async def take_back(self, by: Member, about: Member):
+        path = f"/api/teams{self.team.path}/vaults/{self.id}/notices/{about.account}"
+        return await by.client.delete(path, headers=by.auth)
+
+    def again(self, by: Member, record: dict, generation=2) -> dict:
+        return self.record(by, record["id"], record["version"], record["deleted"], generation)
+
+    async def replace_key(self, by: Member, access: dict, records: list, *, revision, generation=2, **other):
+        self.key = secrets.token_bytes(32)
+        change = set_vault(access, id=self.id, generation=generation, key=f"{self.id} {generation}")
+        log = self.team.log.then(by, change)
+        body = {**log.example()[-1], "sealed_keys": self.sealed_to(access), "revision": revision, "records": records}
+        answer = await by.client.put(f"/api/sync/vaults/{self.id}/key", json=body | other, headers=by.auth)
+        if answer.status_code == 204:
+            self.team.log = log
+        return answer
+
     async def pull(self, by: Member, since=0):
         return await by.client.get(f"/api/sync/vaults/{self.id}/records?since={since}", headers=by.auth)
 
@@ -198,9 +225,9 @@ async def test_two_people_share_a_vault_from_the_invitation_to_the_records(dana,
     [cursor] = summary["vaults"]
     assert (cursor["vault_id"], cursor["generation"], cursor["revision"]) == (shared.id, 1, 0)
 
-    page = (await noam.get(team.path)).json()
-    assert page["events"] == team.log.example()
-    assert {(p["account_id"], p["email"], p["state"]) for p in page["people"]} == {
+    assert summary["notices"] == []
+    assert (await noam.get(team.path)).json()["events"] == team.log.example()
+    assert {(p["account_id"], p["email"], p["state"]) for p in summary["people"]} == {
         (dana.account, dana.email, "active"),
         (noam.account, noam.email, "active"),
     }
@@ -401,7 +428,7 @@ async def test_the_last_owner_who_can_still_sign_in_stays_an_owner(client, dana,
     disabled = await panel.post(f"/api/admin/users/{noam.account}/disable", headers=csrf)
     assert disabled.status_code == 204
     assert refusal(await team.send(dana, about("remove_owner", dana))) == (409, "team_last_owner")
-    assert {p["state"] for p in (await dana.get(team.path)).json()["people"]} == {"active", "disabled"}
+    assert await team.people(dana) == {dana.account: (dana.email, "active"), noam.account: (noam.email, "disabled")}
     await panel.post(f"/api/admin/users/{noam.account}/enable", headers=csrf)
     await team.change(dana, about("remove_owner", dana))
 
@@ -415,7 +442,7 @@ async def test_someone_who_was_removed_reads_the_list_up_to_that_event(dana, noa
     [summary] = (await noam.overview())["teams"]
     assert (summary["number"], summary["head"]) == (3, b64(digest(team.log.events[2][0])))
     page = (await noam.get(team.path)).json()
-    assert (page["events"], page["people"], page["number"]) == (until_removed, [], 3)
+    assert (page["events"], page["number"], summary["people"]) == (until_removed, 3, [])
     assert (await noam.get(team.path, after=3)).json()["events"] == []
     assert refusal(await noam.post(f"{team.path}/invitations", email="x@example.test")) == (404, "team_not_found")
     assert mail.sent[-1].to == noam.email and "removed" in mail.sent[-1].subject
@@ -453,8 +480,7 @@ async def test_what_a_deleted_account_wrote_stays(client, dana, noam, panel, mon
     csrf, _ = await set_up(panel, monkeypatch)
     assert (await panel.delete(f"/api/admin/users/{noam.account}", headers=csrf)).status_code == 204
     assert (await shared.pull(dana)).json()["records"][0]["author"] == noam.account
-    people = {p["account_id"]: (p["email"], p["state"]) for p in (await dana.get(team.path)).json()["people"]}
-    assert people[noam.account] == (None, "deleted")
+    assert (await team.people(dana))[noam.account] == (None, "deleted")
 
 
 async def test_a_reader_reads_and_an_editor_writes(dana, noam):
@@ -619,3 +645,159 @@ async def test_the_state_in_memory_is_the_state_of_the_database(dana):
         assert await teams.replayed(session, team.id) == remembered
         assert await session.scalar(select(Team.deleted_at).where(Team.id == team.id)) is None
     assert remembered.head == team_log.digest(team.log.events[-1][0])
+
+
+@pytest.fixture
+async def shared(dana, noam, ruth):
+    team = await OnServer.created(dana)
+    await team.join(dana, noam)
+    await team.join(dana, ruth)
+    return await team.new_vault(dana, {dana: "manager", noam: "manager", ruth: "editor"})
+
+
+async def test_a_member_loses_a_vault_and_the_others_go_on_with_a_new_key(shared, dana, noam, ruth):
+    live, gone = shared.record(ruth), shared.record(noam)
+    await shared.push(ruth, live)
+    await shared.push(noam, gone)
+    gone = shared.record(noam, gone["id"], version=2, deleted=True)
+    await shared.push(noam, gone)
+    before = (await shared.pull(dana)).json()
+
+    assert (await shared.notice(dana, ruth)).status_code == 204
+    assert refusal(await shared.push(ruth, shared.record(ruth))) == (403, "team_role_required")
+    [notice] = (await shared.team.summary(noam))["notices"]
+    assert (notice["account_id"], notice["given_by"]) == (ruth.account, dana.account)
+
+    records = [shared.again(noam, record) for record in (live, gone)]
+    two = {dana: "manager", noam: "manager"}
+    assert (await shared.replace_key(noam, two, records, revision=before["revision"])).status_code == 204
+    after = (await shared.pull(dana)).json()
+    assert (after["generation"], after["revision"]) == (2, before["revision"] + 2)
+    assert [{k: r[k] for k in records[0]} for r in after["records"]] == records
+    assert {r["author"] for r in after["records"]} == {noam.account}
+    summary = await shared.team.summary(noam)
+    assert (summary["notices"], summary["vaults"][0]["generation"]) == ([], 2)
+    assert refusal(await shared.pull(ruth)) == (404, "shared_vault_not_found")
+    assert (await shared.team.summary(ruth))["vaults"] == []
+    assert (await ruth.get(shared.team.path)).json()["events"] == shared.team.log.example()
+    assert (await shared.push(dana, shared.record(dana, generation=2), generation=2)).status_code == 200
+    assert refusal(await shared.push(dana, shared.record(dana))) == (409, "shared_vault_changed")
+
+
+async def test_an_editor_becomes_a_reader(shared, dana, noam, ruth):
+    assert (await shared.notice(dana, ruth, stays_as_reader=True)).status_code == 204
+    assert (await shared.pull(ruth)).status_code == 200
+    roles = {dana: "manager", noam: "manager", ruth: "reader"}
+    assert (await shared.replace_key(dana, roles, [], revision=0)).status_code == 204
+    assert (await shared.team.summary(dana))["notices"] == []
+    assert (await shared.pull(ruth)).json()["generation"] == 2
+
+
+async def test_a_notice_stands_until_the_person_really_lost_the_access(shared, dana, noam, ruth):
+    await shared.notice(dana, ruth)
+    roles = {dana: "manager", noam: "manager", ruth: "reader"}
+    assert (await shared.replace_key(dana, roles, [], revision=0)).status_code == 204
+    assert len((await shared.team.summary(dana))["notices"]) == 1
+
+
+async def test_a_new_key_is_refused_when_anything_changed_since_it_was_prepared(shared, dana, noam, ruth):
+    first, second = shared.record(ruth), shared.record(ruth)
+    await shared.push(ruth, first, second)
+    two = {dana: "manager", noam: "manager"}
+    good = [shared.again(dana, first), shared.again(dana, second)]
+    unknown = shared.record(dana, generation=2)
+    newer = shared.record(dana, first["id"], version=2, generation=2)
+    deleted = shared.record(dana, first["id"], deleted=True, generation=2)
+    changed = (409, "shared_vault_changed")
+    assert refusal(await shared.replace_key(dana, two, good, revision=1)) == changed
+    for wrong in (unknown, newer, deleted):
+        assert refusal(await shared.replace_key(dana, two, [wrong, good[1]], revision=2)) == changed
+    invalid = (422, "invalid_request")
+    assert refusal(await shared.replace_key(dana, two, [good[0], good[0]], revision=2)) == invalid
+    old_signature = shared.again(dana, first, generation=1)
+    assert refusal(await shared.replace_key(dana, two, [old_signature], revision=2)) == invalid
+    assert refusal(await shared.replace_key(dana, two, [shared.again(noam, first)], revision=2)) == invalid
+    refused = (422, "team_event_refused")
+    assert refusal(await shared.replace_key(dana, two, good, revision=2, sealed_keys={})) == refused
+    assert refusal(await shared.replace_key(dana, two, good, revision=2, generation=1)) == refused
+    page = (await shared.pull(ruth)).json()
+    assert (page["generation"], [r["id"] for r in page["records"]]) == (1, [first["id"], second["id"]])
+    assert (await shared.replace_key(dana, two, good[:1], revision=2)).status_code == 204
+    assert [r["id"] for r in (await shared.pull(noam)).json()["records"]] == [first["id"]]
+
+
+async def test_a_new_key_whose_answer_was_lost_can_be_sent_again(shared, dana, noam):
+    two = {dana: "manager", noam: "manager"}
+    assert (await shared.replace_key(dana, two, [], revision=0)).status_code == 204
+    event = shared.team.log.example()[-1]
+    body = {**event, "sealed_keys": shared.sealed_to(two), "revision": 0, "records": []}
+    again = await dana.client.put(f"/api/sync/vaults/{shared.id}/key", json=body, headers=dana.auth)
+    assert again.status_code == 204
+    assert (await shared.team.summary(dana))["number"] == len(shared.team.log.events)
+
+
+async def test_a_change_that_arrives_during_a_new_key_is_kept_or_refused_and_never_lost(shared, dana, noam, ruth):
+    record = shared.record(ruth)
+    replaced, pushed = await asyncio.gather(
+        shared.replace_key(dana, {dana: "manager", noam: "manager", ruth: "editor"}, [], revision=0),
+        shared.push(ruth, record),
+    )
+    kept = [r["id"] for r in (await shared.pull(dana)).json()["records"]]
+    if replaced.status_code == 204:
+        assert (refusal(pushed), kept) == ((409, "shared_vault_changed"), [])
+    else:
+        assert (refusal(replaced), pushed.status_code, kept) == ((409, "shared_vault_changed"), 200, [record["id"]])
+
+
+async def test_who_may_announce_and_take_back_the_end_of_access(shared, dana, noam, ruth):
+    role = (403, "team_role_required")
+    assert refusal(await shared.notice(ruth, noam)) == role
+    assert refusal(await shared.notice(noam, dana)) == role
+    assert (await shared.notice(dana, noam)).status_code == 204
+    assert refusal(await shared.notice(noam, ruth)) == role
+    assert refusal(await shared.take_back(noam, noam)) == role
+    answer = await shared.replace_key(noam, {dana: "manager", noam: "manager"}, [], revision=0)
+    assert refusal(answer) == role
+    access = {dana: "manager", noam: "manager", ruth: "manager"}
+    assert refusal(await shared.team.send(noam, set_vault(access, id=shared.id, key=shared.id))) == role
+    assert (await shared.take_back(dana, noam)).status_code == 204
+    assert (await shared.push(noam, shared.record(noam))).status_code == 200
+
+    assert (await shared.notice(noam, ruth)).status_code == 204
+    assert (await shared.notice(dana, ruth)).status_code == 204
+    assert (await shared.take_back(noam, ruth)).status_code == 204
+    assert [n["given_by"] for n in (await shared.team.summary(dana))["notices"]] == [dana.account]
+
+
+async def test_a_notice_has_no_effect_on_someone_who_became_an_owner(shared, dana, noam):
+    assert (await shared.notice(dana, noam)).status_code == 204
+    await shared.team.change(dana, about("add_owner", noam))
+    assert (await shared.team.summary(dana))["notices"] == []
+    assert (await shared.push(noam, shared.record(noam))).status_code == 200
+
+
+async def test_leaving_takes_effect_at_once_and_the_others_do_the_rest(shared, dana, noam, ruth):
+    team = shared.team
+    assert refusal(await dana.post(f"{team.path}/leave")) == (409, "team_owner_cannot_leave")
+    assert (await ruth.post(f"{team.path}/leave")).status_code == 204
+    assert (await ruth.overview())["teams"] == []
+    not_found = (404, "team_not_found")
+    assert refusal(await ruth.get(team.path)) == refusal(await ruth.post(f"{team.path}/leave")) == not_found
+    assert refusal(await shared.pull(ruth)) == (404, "shared_vault_not_found")
+    assert refusal(await shared.push(ruth, shared.record(ruth))) == (404, "shared_vault_not_found")
+    assert (await team.people(dana))[ruth.account] == (ruth.email, "left")
+    invited = await dana.post(f"{team.path}/invitations", email=ruth.email)
+    assert refusal(invited) == (409, "team_member_exists")
+
+    assert (await shared.replace_key(dana, {dana: "manager", noam: "manager"}, [], revision=0)).status_code == 204
+    await team.change(dana, about("remove_member", ruth))
+    await team.join(dana, ruth)
+    assert (await team.people(ruth))[ruth.account] == (ruth.email, "active")
+
+
+async def test_a_team_id_of_another_team_does_not_reach_a_vault(shared, dana, noam, ruth):
+    other = await OnServer.created(dana)
+    elsewhere = SharedVault(other, shared.id)
+    assert refusal(await elsewhere.notice(dana, ruth)) == (404, "shared_vault_not_found")
+    assert refusal(await elsewhere.replace_key(dana, {dana: "manager"}, [], revision=0))[0] in (404, 409, 422)
+    assert (await shared.pull(ruth)).json()["generation"] == 1

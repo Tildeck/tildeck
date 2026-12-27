@@ -1,13 +1,14 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from anyio import to_thread
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock, teams
 from app.db import get_db
-from app.models import SharedRecord
+from app.models import SharedRecord, SharedVault, SharedVaultKey, SharedVaultNotice
 from app.protocol import ApiError, ErrorCode, require_protocol
 from app.routers.account import Caller, locked_account, signed_in_errors
 from app.routers.sync import (
@@ -18,7 +19,17 @@ from app.routers.sync import (
     UUID_PATTERN,
     SignedInBeforeTheBody,
 )
-from app.routers.teams import ACCOUNT_CANNOT_USE_TEAMS, Signature, base64_of, team_caller
+from app.routers.teams import (
+    ACCOUNT_CANNOT_USE_TEAMS,
+    NewEvent,
+    Signature,
+    base64_of,
+    propose,
+    record_access,
+    store_keys,
+    team_caller,
+)
+from app.team_log import PublicKeys, SetVault
 
 router = APIRouter(
     prefix="/api/sync/vaults",
@@ -60,6 +71,11 @@ class SharedPush(BaseModel):
     changes: list[NewSharedRecord] = Field(max_length=MAX_CHANGES)
 
 
+class NewGeneration(NewEvent):
+    revision: int = Field(ge=0, description="The vault's revision that the records were read at")
+    records: list[NewSharedRecord]
+
+
 class SharedConflict(BaseModel):
     id: str
     reason: Literal["version_conflict"]
@@ -80,6 +96,26 @@ class SharedPushResult(BaseModel):
 
 def _size_of(column):
     return func.octet_length(column) + BYTES_BESIDE_CIPHERTEXT
+
+
+def _refuse_other_signatures(
+    records: list[NewSharedRecord], keys: PublicKeys, author: str, team_id: str, vault_id: str, generation: int
+) -> None:
+    for record in records:
+        if not teams.record_signature_holds(
+            keys,
+            team_id=team_id,
+            vault_id=vault_id,
+            generation=generation,
+            record_id=record.id,
+            version=record.version,
+            deleted=record.deleted,
+            author=author,
+            nonce=record.nonce,
+            ct=record.ct,
+            signature=record.signature,
+        ):
+            raise ApiError(422, ErrorCode.invalid_request)
 
 
 def _view(record: SharedRecord) -> SharedRecordView:
@@ -164,26 +200,15 @@ async def push(
     state = team.vaults[vault_id]
     if state.access[account.id] == "reader":
         raise ApiError(403, ErrorCode.team_role_required)
+    await teams.refuse_when_access_ends(session, team, vault_id, account.id)
     if body.generation != state.generation:
         raise ApiError(409, ErrorCode.shared_vault_changed)
     changes = {change.id: change for change in body.changes}
     if len(changes) != len(body.changes):
         raise ApiError(422, ErrorCode.invalid_request)
-    for change in body.changes:
-        if not teams.record_signature_holds(
-            team.members[account.id],
-            team_id=vault.team_id,
-            vault_id=vault_id,
-            generation=state.generation,
-            record_id=change.id,
-            version=change.version,
-            deleted=change.deleted,
-            author=account.id,
-            nonce=change.nonce,
-            ct=change.ct,
-            signature=change.signature,
-        ):
-            raise ApiError(422, ErrorCode.invalid_request)
+    _refuse_other_signatures(
+        body.changes, team.members[account.id], account.id, vault.team_id, vault_id, state.generation
+    )
     existing = {
         record.id: record
         for record in await session.scalars(
@@ -227,3 +252,87 @@ async def push(
     revision = vault.revision
     await session.commit()
     return SharedPushResult(accepted=accepted, conflicts=conflicts, revision=revision)
+
+
+@router.put(
+    "/{vault_id}/key",
+    status_code=204,
+    operation_id="replaceSharedVaultKey",
+    summary="Give a shared vault a new key: the signed event, the sealed keys, and every record encrypted again",
+    description="Everything is stored together or not at all. Records that are left out are gone.",
+    responses=signed_in_errors(
+        ACCOUNT_CANNOT_USE_TEAMS,
+        NO_SUCH_VAULT,
+        (409, "Another event came first, or a record of the vault changed since the device read it"),
+        (422, "The event does not follow the rules, or a signature or a sealed key is missing or wrong"),
+    ),
+)
+async def replace_key(
+    vault_id: VaultId,
+    body: NewGeneration,
+    caller: Caller = Depends(team_caller),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    account = await locked_account(session, caller)
+    team_id = await session.scalar(select(SharedVault.team_id).where(SharedVault.id == vault_id))
+    if team_id is None:
+        raise ApiError(404, ErrorCode.shared_vault_not_found)
+    proposed = await propose(session, team_id, account, body)
+    if proposed is None:
+        return Response(status_code=204)
+    document, before, after = proposed
+    change = document.change
+    if not isinstance(change, SetVault) or change.vault != vault_id:
+        raise ApiError(422, ErrorCode.team_event_refused)
+    old = before.vaults[vault_id]
+    if change.generation == old.generation:
+        raise ApiError(422, ErrorCode.team_event_refused)
+    await teams.refuse_when_access_ends(session, before, vault_id, account.id)
+    vault = await session.get(SharedVault, vault_id, with_for_update=True, populate_existing=True)
+    stored = {
+        id: (version, deleted)
+        for id, version, deleted in await session.execute(
+            select(SharedRecord.id, SharedRecord.version, SharedRecord.deleted).where(SharedRecord.vault_id == vault_id)
+        )
+    }
+    if body.revision != vault.revision or any(
+        stored.get(record.id) != (record.version, record.deleted) for record in body.records
+    ):
+        raise ApiError(409, ErrorCode.shared_vault_changed)
+    if len({record.id for record in body.records}) != len(body.records):
+        raise ApiError(422, ErrorCode.invalid_request)
+    await to_thread.run_sync(
+        _refuse_other_signatures,
+        body.records,
+        after.members[account.id],
+        account.id,
+        team_id,
+        vault_id,
+        change.generation,
+    )
+    await session.execute(delete(SharedRecord).where(SharedRecord.vault_id == vault_id))
+    await session.execute(delete(SharedVaultKey).where(SharedVaultKey.vault_id == vault_id))
+    first = vault.revision + 1
+    vault.revision += max(len(body.records), 1)
+    if body.records:
+        await session.execute(
+            insert(SharedRecord),
+            [
+                record.model_dump() | {"vault_id": vault_id, "revision": revision, "author": account.id}
+                for revision, record in enumerate(body.records, first)
+            ],
+        )
+    store_keys(session, vault_id, body.sealed_keys, needed=change.access.keys())
+    readers = [id for id, role in change.access.items() if role == "reader"]
+    await session.execute(
+        delete(SharedVaultNotice).where(
+            SharedVaultNotice.vault_id == vault_id,
+            or_(
+                SharedVaultNotice.account_id.not_in(change.access.keys()),
+                SharedVaultNotice.account_id.in_(readers) & SharedVaultNotice.stays_as_reader,
+            ),
+        )
+    )
+    await record_access(session, account, team_id, "shared_vault_key_replaced", vault_id, old.access, change.access)
+    await session.commit()
+    return Response(status_code=204)
