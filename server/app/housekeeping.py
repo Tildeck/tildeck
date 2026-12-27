@@ -8,7 +8,7 @@ from sqlalchemy import and_, delete, or_, select
 from app import admins, clock, deletion
 from app.db import async_session
 from app.mailer import Mailer
-from app.models import Account, AdminSession, EmailToken, TeamInvitation
+from app.models import Account, AdminSession, EmailToken, Team, TeamInvitation, TeamMember
 from app.routers import account, admin, relay
 
 logger = logging.getLogger("tildeck.housekeeping")
@@ -28,6 +28,7 @@ async def run(app: FastAPI) -> None:
 async def tidy(mailer: Mailer) -> None:
     await erase_due_accounts(mailer)
     await forget_expired()
+    await erase_teams_without_accounts()
     account.limiter.forget_idle()
     admin.limiter.forget_idle()
     relay.limiter.forget_idle()
@@ -77,4 +78,15 @@ async def forget_expired() -> None:
                 ),
             )
         )
+        await session.commit()
+
+
+async def erase_teams_without_accounts() -> None:
+    with_account = (
+        select(TeamMember.team_id)
+        .join(Account, Account.id == TeamMember.account_id)
+        .where(TeamMember.team_id == Team.id, TeamMember.removed_by_event.is_(None), TeamMember.left_at.is_(None))
+    )
+    async with async_session() as session:
+        await session.execute(delete(Team).where(~with_account.exists()))
         await session.commit()

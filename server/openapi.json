@@ -1826,6 +1826,7 @@
             "title": "Email"
           },
           "state": {
+            "description": "An account that an administrator cut off from the team is also given as left",
             "enum": [
               "active",
               "disabled",
