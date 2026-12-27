@@ -43,7 +43,7 @@ void LeaveRoomForAutoHiddenTaskbar(const RECT& window, RECT* client) {
   }
 }
 
-}  // namespace
+}
 
 TitleBar::TitleBar(HWND window) : window_(window) {}
 

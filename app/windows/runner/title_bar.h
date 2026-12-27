@@ -51,4 +51,4 @@ class TitleBar {
   bool maximized_ = false;
 };
 
-#endif  // RUNNER_TITLE_BAR_H_
+#endif
