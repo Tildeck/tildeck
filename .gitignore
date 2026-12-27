@@ -35,6 +35,7 @@ app/.flutter-plugins-dependencies
 app/**/.dart_tool/
 app/**/build/
 app/android/.gradle/
+app/third_party/flutter_pty/android/.cxx/
 app/android/local.properties
 app/android/key.properties
 app/android/app/*.jks
