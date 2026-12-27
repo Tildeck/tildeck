@@ -198,7 +198,7 @@ def refused() -> dict[str, Log]:
 
     first = json.loads(team.events[0][0])
     return {
-        "signed by someone else": Log([*team.events, *Log(team.events).signed(NOAM, document).events[1:]]),
+        "signed by someone else": team.signed(NOAM, document),
         "signed for another purpose": team.raw(DANA, text, context=b"tildeck:shared-record-signature:v1|"),
         "a name that is too long": Log.created(LONGEST_NAME + "."),
         "a new name that is too long": team.then(DANA, {**rename, "name": LONGEST_NAME + "."}),
