@@ -53,6 +53,8 @@ void main() {
     await tester.pump();
   }
 
+  bool menuIsOpen(WidgetTester tester) => find.byWidgetPredicate((w) => w is PopupMenuEntry).evaluate().isNotEmpty;
+
   for (final (locale, left) in [('en', false), ('he', true)]) {
     testWidgets('the window buttons are at the end of the bar, clear of the tabs ($locale)', (tester) async {
       final shell = await start(tester, locale: locale, terminals: 3);
@@ -90,13 +92,29 @@ void main() {
     final shell = await start(tester);
     await dragFrom(tester, const Offset(900, 20));
     await dragFrom(tester, const Offset(100, 6));
-    expect(asked(), ['startDrag', 'startDrag']);
+    await dragFrom(tester, Offset(tester.getRect(shell.key('minimizeWindow')).left - 4, 20));
+    expect(asked(), ['startDrag', 'startDrag', 'startDrag']);
 
     calls.clear();
     await dragFrom(tester, tester.getCenter(shell.key('tab-0')));
     await dragFrom(tester, tester.getCenter(shell.key('openCommands')));
     await shell.tap('toggleSidebar');
     await shell.tap('newTab');
+    expect(asked(), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a click on the bar or on a tab closes an open menu', (tester) async {
+    final shell = await start(tester, terminals: 2);
+    for (final at in [const Offset(900, 20), tester.getCenter(shell.key('tab-0'))]) {
+      await tester.tapAt(tester.getCenter(shell.key('tab-1')), buttons: kSecondaryButton);
+      await shell.settle();
+      expect(menuIsOpen(tester), isTrue);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+      await shell.settle();
+      expect(menuIsOpen(tester), isFalse);
+    }
     expect(asked(), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });

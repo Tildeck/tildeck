@@ -22,10 +22,10 @@ bool HasAutoHiddenTaskbar(UINT edge, const RECT& monitor) {
   return ::SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &data) != 0;
 }
 
-void LeaveRoomForAutoHiddenTaskbar(HWND window, RECT* client) {
+void LeaveRoomForAutoHiddenTaskbar(const RECT& window, RECT* client) {
   MONITORINFO monitor = {};
   monitor.cbSize = sizeof(monitor);
-  if (!::GetMonitorInfo(::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+  if (!::GetMonitorInfo(::MonitorFromRect(&window, MONITOR_DEFAULTTONEAREST),
                         &monitor)) {
     return;
   }
@@ -123,9 +123,11 @@ std::optional<LRESULT> TitleBar::HandleWindowMessage(UINT message,
       TRACKMOUSEEVENT leave = {sizeof(leave), TME_LEAVE | TME_NONCLIENT,
                                window_, 0};
       ::TrackMouseEvent(&leave);
-      if (maximize_button_state_ == ButtonState::kIdle) {
-        SetMaximizeButtonState(ButtonState::kHovered);
-      }
+      press_began_on_maximize_button_ =
+          press_began_on_maximize_button_ && ::GetKeyState(VK_LBUTTON) < 0;
+      SetMaximizeButtonState(press_began_on_maximize_button_
+                                 ? ButtonState::kPressed
+                                 : ButtonState::kHovered);
       return 0;
     }
     case WM_NCMOUSELEAVE:
@@ -133,6 +135,7 @@ std::optional<LRESULT> TitleBar::HandleWindowMessage(UINT message,
       break;
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK:
+      press_began_on_maximize_button_ = on_maximize_button;
       if (on_maximize_button) {
         SetMaximizeButtonState(ButtonState::kPressed);
         return 0;
@@ -140,9 +143,10 @@ std::optional<LRESULT> TitleBar::HandleWindowMessage(UINT message,
       break;
     case WM_NCLBUTTONUP:
       if (on_maximize_button) {
-        if (maximize_button_state_ == ButtonState::kPressed) {
+        if (press_began_on_maximize_button_) {
           ToggleMaximized();
         }
+        press_began_on_maximize_button_ = false;
         SetMaximizeButtonState(ButtonState::kHovered);
         return 0;
       }
@@ -167,16 +171,16 @@ int TitleBar::FrameThickness() const {
 
 LRESULT TitleBar::RemoveCaption(WPARAM wparam, LPARAM lparam) const {
   RECT& client = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
-  const LONG window_top = client.top;
+  const RECT window = client;
   const LRESULT result =
       ::DefWindowProc(window_, WM_NCCALCSIZE, wparam, lparam);
   if (result != 0) {
     return result;
   }
-  client.top = window_top;
+  client.top = window.top;
   if (::IsZoomed(window_)) {
     client.top += FrameThickness();
-    LeaveRoomForAutoHiddenTaskbar(window_, &client);
+    LeaveRoomForAutoHiddenTaskbar(window, &client);
   }
   return 0;
 }
@@ -213,8 +217,9 @@ void TitleBar::StartDrag() const {
 }
 
 void TitleBar::ShowSystemMenu() const {
-  HMENU menu = ::GetSystemMenu(window_, FALSE);
-  const bool maximized = ::IsZoomed(window_) != FALSE;
+  const HWND window = window_;
+  HMENU menu = ::GetSystemMenu(window, FALSE);
+  const bool maximized = ::IsZoomed(window) != FALSE;
   const auto enable = [menu](UINT item, bool enabled) {
     ::EnableMenuItem(menu, item,
                      MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -227,9 +232,9 @@ void TitleBar::ShowSystemMenu() const {
   ::GetCursorPos(&cursor);
   const int command =
       ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x,
-                       cursor.y, 0, window_, nullptr);
+                       cursor.y, 0, window, nullptr);
   if (command != 0) {
-    ::PostMessage(window_, WM_SYSCOMMAND, command, 0);
+    ::PostMessage(window, WM_SYSCOMMAND, command, 0);
   }
 }
 

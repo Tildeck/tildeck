@@ -2485,27 +2485,29 @@ class _SessionsPageState extends State<SessionsPage> {
     final crowded = _tabBarWidth < _everyActionMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
-      child: labelled
-          ? OutlinedButton.icon(
-              key: ValueKey(key),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: TitleBarControl(
+        child: labelled
+            ? OutlinedButton.icon(
+                key: ValueKey(key),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onPressed,
+                icon: Icon(icon, size: 18),
+                label: Text(label),
+              )
+            : IconButton(
+                key: ValueKey(key),
+                tooltip: label,
                 visualDensity: VisualDensity.compact,
+                icon: Icon(icon, size: 20),
+                onPressed: onPressed,
               ),
-              onPressed: onPressed,
-              icon: Icon(icon, size: 18),
-              label: Text(label),
-            )
-          : IconButton(
-              key: ValueKey(key),
-              tooltip: label,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(icon, size: 20),
-              onPressed: onPressed,
-            ),
+      ),
     );
-    final bar = Container(
+    return Container(
       height: tabBarHeight,
       padding: const EdgeInsetsDirectional.only(end: 8),
       decoration: BoxDecoration(
@@ -2515,30 +2517,36 @@ class _SessionsPageState extends State<SessionsPage> {
       child: Row(
         children: [
           if (workspace != null || _newestAloneBesides(tab) != null)
-            IconButton(
-              key: const ValueKey('splitView'),
-              tooltip: workspace == null || workspace.focusMode ? t.splitView : t.focusView,
-              isSelected: workspace != null && !workspace.focusMode,
-              icon: const Icon(Icons.vertical_split_outlined),
-              selectedIcon: const Icon(Icons.vertical_split),
-              onPressed: () => _toggleLayout(tab),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('splitView'),
+                tooltip: workspace == null || workspace.focusMode ? t.splitView : t.focusView,
+                isSelected: workspace != null && !workspace.focusMode,
+                icon: const Icon(Icons.vertical_split_outlined),
+                selectedIcon: const Icon(Icons.vertical_split),
+                onPressed: () => _toggleLayout(tab),
+              ),
             ),
           if (!crowded && workspace != null && workspace.panes.length < PaneNode.most)
-            IconButton(
-              key: const ValueKey('addHostBeside'),
-              tooltip: t.addHostBeside,
-              icon: const Icon(Icons.add_to_queue_rounded),
-              onPressed: () => _addHostBeside(tab),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('addHostBeside'),
+                tooltip: t.addHostBeside,
+                icon: const Icon(Icons.add_to_queue_rounded),
+                onPressed: () => _addHostBeside(tab),
+              ),
             ),
           if (workspace != null || typing)
-            IconButton(
-              key: const ValueKey('broadcast'),
-              tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
-              isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
-              icon: const Icon(Icons.cell_tower_outlined),
-              selectedIcon: Icon(Icons.cell_tower, color: c.danger),
-              onPressed: () =>
-                  workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('broadcast'),
+                tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
+                isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
+                icon: const Icon(Icons.cell_tower_outlined),
+                selectedIcon: Icon(Icons.cell_tower, color: c.danger),
+                onPressed: () =>
+                    workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
+              ),
             ),
           if (typing && !crowded)
             Padding(
@@ -2549,11 +2557,13 @@ class _SessionsPageState extends State<SessionsPage> {
               ),
             ),
           if (!crowded && workspace != null && _isUnsaved(workspace))
-            IconButton(
-              key: const ValueKey('saveWorkspace'),
-              tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
-              icon: const Icon(Icons.save_outlined),
-              onPressed: () => _saveWorkspace(workspace),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('saveWorkspace'),
+                tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
+                icon: const Icon(Icons.save_outlined),
+                onPressed: () => _saveWorkspace(workspace),
+              ),
             ),
           if (connected) ...[
             action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
@@ -2564,7 +2574,6 @@ class _SessionsPageState extends State<SessionsPage> {
         ],
       ),
     );
-    return TitleBarControl(child: bar);
   }
 
   DeskSection get _deskSection => _section == DeskSection.connections ? DeskSection.hosts : _section;

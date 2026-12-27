@@ -47,6 +47,7 @@ class TitleBar {
   flutter::MethodChannel<flutter::EncodableValue>* channel_ = nullptr;
   RECT maximize_button_ = {};
   ButtonState maximize_button_state_ = ButtonState::kIdle;
+  bool press_began_on_maximize_button_ = false;
   bool maximized_ = false;
 };
 

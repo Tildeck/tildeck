@@ -101,12 +101,19 @@ void main() {
 
   for (final (locale, size) in [
     for (final locale in ['en', 'he'])
-      for (final size in const [Size(480, 480), Size(640, 720), Size(1180, 720)]) (locale, size),
+      for (final size in const [Size(480, 400), Size(640, 720), Size(1180, 720)]) (locale, size),
   ]) {
     testWidgets('the open tab has room beside every button (${size.width.toInt()} $locale)', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       try {
-        final shell = await start(tester, ['alpha', 'beta', 'gamma'], size: size, locale: locale, ownTitleBar: true);
+        final shell = await start(
+          tester,
+          ['alpha', 'beta', 'gamma'],
+          size: Size(size.width, 800),
+          locale: locale,
+          ownTitleBar: true,
+        );
+        await shell.resize(size);
         await shell.tap('splitView');
         await shell.tap('broadcast');
         expect(tester.takeException(), isNull);

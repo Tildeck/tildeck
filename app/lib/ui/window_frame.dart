@@ -169,8 +169,11 @@ class _RenderAroundTitleBarControls extends RenderProxyBox {
   }
 
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      size.contains(position) && !_onControl(position) && super.hitTest(result, position: position);
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (size.contains(position) && !_onControl(position)) super.hitTest(result, position: position);
+    const hidesTheContent = false;
+    return hidesTheContent;
+  }
 }
 
 enum _Glyph { minimize, maximize, restore, close }
