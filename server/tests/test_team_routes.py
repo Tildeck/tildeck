@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 
 from app import clock, housekeeping, team_log, teams
 from app.db import async_session, engine
-from app.models import Account, AuditEntry, SharedRecord, SharedVaultKey, Team, TeamInvitation
+from app.models import Account, AuditEntry, SharedRecord, SharedVaultKey, Team, TeamInvitation, TeamMember
 from app.routers import shared_vaults
 from tests.team_log_examples import Log, Person, about, add, b64, create, digest, set_vault
 from tests.test_accounts import mail  # noqa: F401
@@ -851,6 +851,19 @@ async def test_leaving_takes_effect_at_once_and_the_others_do_the_rest(shared, d
     await team.change(dana, about("remove_member", ruth))
     await team.join(dana, ruth)
     assert (await team.people(ruth))[ruth.account] == (ruth.email, "active")
+
+
+async def test_a_summary_that_waited_for_the_removal_shows_the_removal(shared, dana, noam, ruth):
+    async with async_session() as session:
+        await teams.locked_team(session, shared.team.id, to_change=True)
+        reading = [asyncio.create_task(one.overview()) for one in (noam, ruth)]
+        await asyncio.wait(reading, timeout=0.3)
+        (await session.get(TeamMember, (shared.team.id, noam.account))).removed_by_event = 3
+        (await session.get(TeamMember, (shared.team.id, ruth.account))).left_at = clock.now()
+        await session.commit()
+    of_noam, of_ruth = await asyncio.gather(*reading)
+    [summary] = of_noam["teams"]
+    assert (summary["number"], summary["people"], of_ruth["teams"]) == (3, [], [])
 
 
 async def test_a_team_id_of_another_team_does_not_reach_a_vault(shared, dana, noam, ruth):

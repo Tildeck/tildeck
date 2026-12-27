@@ -229,12 +229,13 @@ async def publish_member_keys(
 )
 async def overview(caller: Caller = Depends(team_caller), session: AsyncSession = Depends(get_db)) -> TeamsOverview:
     account = caller.account
-    memberships = await session.scalars(
-        select(TeamMember).where(TeamMember.account_id == account.id, TeamMember.left_at.is_(None))
+    team_ids = await session.scalars(
+        select(TeamMember.team_id).where(TeamMember.account_id == account.id, TeamMember.left_at.is_(None))
     )
+    summaries = [await _summary(session, account.id, team_id) for team_id in team_ids.all()]
     answer = TeamsOverview(
         restore_number=await teams.restore_number(session),
-        teams=[await _summary(session, member) for member in memberships.all()],
+        teams=[summary for summary in summaries if summary is not None],
         received=await _received(session, account),
         sent=await _sent(session, account),
     )
@@ -242,26 +243,29 @@ async def overview(caller: Caller = Depends(team_caller), session: AsyncSession 
     return answer
 
 
-async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
+async def _summary(session: AsyncSession, account_id: str, team_id: str) -> TeamSummary | None:
+    team = await teams.locked_team(session, team_id, to_change=False)
+    member = await session.get(TeamMember, (team_id, account_id), populate_existing=True)
+    if member.left_at is not None:
+        return None
     if member.removed_by_event is not None:
-        last = await session.get(TeamEvent, (member.team_id, member.removed_by_event))
+        last = await session.get(TeamEvent, (team_id, member.removed_by_event))
         return TeamSummary(
-            team_id=member.team_id,
+            team_id=team_id,
             number=last.number,
             head=team_log.text_of(team_log.digest(last.event)),
             vaults=[],
             people=[],
             notices=[],
         )
-    team = await teams.locked_team(session, member.team_id, to_change=False)
     rows = await session.execute(
         select(SharedVault, SharedVaultKey.sealed_key)
         .join(SharedVaultKey, SharedVaultKey.vault_id == SharedVault.id)
-        .where(SharedVault.team_id == member.team_id, SharedVaultKey.account_id == member.account_id)
+        .where(SharedVault.team_id == team_id, SharedVaultKey.account_id == account_id)
         .order_by(SharedVault.id)
     )
     return TeamSummary(
-        team_id=member.team_id,
+        team_id=team_id,
         number=team.number,
         head=team_log.text_of(team.head),
         vaults=[
@@ -274,8 +278,8 @@ async def _summary(session: AsyncSession, member: TeamMember) -> TeamSummary:
             for vault, sealed_key in rows
             if vault.id in team.vaults
         ],
-        people=await _people(session, member.team_id, team),
-        notices=await _notices(session, member.team_id, team),
+        people=await _people(session, team_id, team),
+        notices=await _notices(session, team_id, team),
     )
 
 
