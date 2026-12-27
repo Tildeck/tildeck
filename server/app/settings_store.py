@@ -120,6 +120,14 @@ REGISTRY: dict[str, SettingSpec] = {
             choices=("off", "on"),
             description="Whether users may reach machines through relay agents and this server",
         ),
+        SettingSpec(
+            key="teams",
+            env_var="TEAMS",
+            default="on",
+            kind="choice",
+            choices=("off", "on"),
+            description="Whether users may create teams and use shared vaults; off deletes nothing",
+        ),
     )
 }
 

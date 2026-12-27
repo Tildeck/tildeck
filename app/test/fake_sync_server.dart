@@ -83,6 +83,9 @@ class FakeSyncServer {
   String? lastRelayToken;
   String afterRelayToken = '';
 
+  static const accountId = '1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11';
+  Map<String, dynamic>? memberKeys;
+
   http.Response? _relays(String method, String path, Map<String, dynamic> body) {
     if (path == '/api/relay/agents' && method == 'GET') {
       return http.Response(jsonEncode(relays), 200, headers: {'content-type': 'application/json'});
@@ -215,6 +218,9 @@ class FakeSyncServer {
 
     if (_relays(request.method, path, body) case final answer?) return answer;
 
+    if (request.method == 'PUT' && path == '/api/teams/keys') {
+      return _json({'account_id': accountId, ...memberKeys ??= body});
+    }
     if (request.method == 'GET' && path == '/api/account') {
       return _json({
         'email': account?['email'] ?? 'user@example.test',

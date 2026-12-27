@@ -211,8 +211,12 @@ class ApiClient {
           return KdfParams.fromJson(value);
         case 'Liveness':
           return Liveness.fromJson(value);
+        case 'MemberKeysView':
+          return MemberKeysView.fromJson(value);
         case 'ModelSealed':
           return ModelSealed.fromJson(value);
+        case 'NewMemberKeys':
+          return NewMemberKeys.fromJson(value);
         case 'NewPassword':
           return NewPassword.fromJson(value);
         case 'NewRelayAgent':

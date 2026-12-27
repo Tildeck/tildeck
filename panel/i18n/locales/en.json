@@ -203,6 +203,10 @@
         "label": "Relay agents",
         "help": "Whether users may reach machines on other networks through a relay agent and this server. Their SSH traffic passes through this server encrypted, and the activity log shows the address and port of each connection."
       },
+      "teams": {
+        "label": "Teams",
+        "help": "Whether users may create teams and share hosts, keys, and snippets with each other through this server. Turning it off stops the sync of shared vaults and deletes nothing."
+      },
       "smtp_host": {
         "label": "SMTP server",
         "help": "The host name of the mail server."
@@ -263,6 +267,10 @@
         "on": "On"
       },
       "relay_agents": {
+        "off": "Off",
+        "on": "On"
+      },
+      "teams": {
         "off": "Off",
         "on": "On"
       },

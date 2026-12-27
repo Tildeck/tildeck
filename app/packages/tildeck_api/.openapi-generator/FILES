@@ -5,6 +5,7 @@ lib/api/account_api.dart
 lib/api/health_api.dart
 lib/api/relay_api.dart
 lib/api/sync_api.dart
+lib/api/teams_api.dart
 lib/api_client.dart
 lib/api_exception.dart
 lib/api_helper.dart
@@ -27,7 +28,9 @@ lib/model/error_body.dart
 lib/model/error_code.dart
 lib/model/kdf_params.dart
 lib/model/liveness.dart
+lib/model/member_keys_view.dart
 lib/model/model_sealed.dart
+lib/model/new_member_keys.dart
 lib/model/new_password.dart
 lib/model/new_relay_agent.dart
 lib/model/password_change.dart

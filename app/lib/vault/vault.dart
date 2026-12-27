@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import '../teams/team_crypto.dart';
 import 'entry_merge.dart';
 import 'models.dart';
 import 'take_back.dart';
@@ -1052,6 +1053,8 @@ class Vault extends ChangeNotifier {
   /// `wrap_rk` for this vault under a recovery wrapping key.
   Sealed wrapForRecovery(SecureKey recoveryWrapKey) =>
       crypto.wrapVaultKeyForRecovery(recoveryWrapKey, _requireUnlocked(), _vaultId!);
+
+  MemberKeys memberKeys() => TeamCrypto(crypto.sodium).memberKeys(_heldKey);
 
   Sealed sealLogsKey(SecureKey logsKey) => crypto.wrapLogsKey(_heldKey, logsKey, _vaultId!);
 
