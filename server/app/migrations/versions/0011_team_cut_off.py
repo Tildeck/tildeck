@@ -10,6 +10,11 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("team_members", sa.Column("joined_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("team_members", sa.Column("cut_off_at", sa.DateTime(timezone=True), nullable=True))
+    op.alter_column("team_invitations", "team_id", nullable=True)
+    op.drop_constraint("team_invitations_team_id_fkey", "team_invitations", type_="foreignkey")
+    op.create_foreign_key(
+        "team_invitations_team_id_fkey", "team_invitations", "teams", ["team_id"], ["id"], ondelete="SET NULL"
+    )
 
 
 def downgrade() -> None:

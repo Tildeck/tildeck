@@ -13,7 +13,7 @@ from sqlalchemy.pool import NullPool
 from app import clock, housekeeping
 from app.db import async_session, engine
 from app.migrations_runner import make_config, upgrade_to_head
-from app.models import AuditEntry, TeamInvitation, TeamMember
+from app.models import AuditEntry, Team, TeamInvitation, TeamMember
 from app.routers import admin as admin_routes
 from app.routers import shared_vaults, teams
 from tests.team_log_examples import about, set_vault
@@ -192,6 +192,20 @@ async def test_a_team_is_erased_after_the_last_account_in_it(shared, administrat
     await housekeeping.tidy(mail)
     assert (await administrator.get("/teams"))["teams"] == []
     assert refusal(await administrator.client.get(f"/api/admin/teams{other.path}")) == GONE
+
+
+async def test_erasing_a_team_does_not_give_its_owner_more_invitations(dana, mail, monkeypatch):
+    monkeypatch.setattr(teams, "INVITATIONS_PER_DAY", 1)
+    team = await OnServer.created(dana)
+    assert (await dana.post(f"{team.path}/invitations", email="a@example.test")).status_code == 201
+    await team.change(dana, {"type": "delete_team"})
+    assert (await dana.post(f"{team.path}/leave")).status_code == 204
+    await housekeeping.tidy(mail)
+    async with async_session() as session:
+        assert await session.get(Team, team.id) is None
+    another = await OnServer.created(dana, "Another")
+    refused = await dana.post(f"{another.path}/invitations", email="b@example.test")
+    assert refusal(refused) == (429, "rate_limited")
 
 
 async def test_a_team_stays_for_an_account_that_is_cut_off(shared, administrator, dana, noam, ruth, mail):
