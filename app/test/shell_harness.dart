@@ -118,6 +118,7 @@ class Shell {
     DeviceSettings device = const DeviceSettings(),
     DeviceKeyChips? deviceKeyChips,
     SecurityKeys? securityKeys,
+    bool? ownTitleBar,
     ({PersonalVault vault, String password})? opened,
   }) async {
     tester.view.physicalSize = size;
@@ -162,6 +163,7 @@ class Shell {
         logs: logs,
         deviceKeyChips: deviceKeyChips,
         securityKeys: securityKeys,
+        ownTitleBar: ownTitleBar,
       ),
     );
     final shell = Shell(tester, vault, secret, fake, settings, logs);

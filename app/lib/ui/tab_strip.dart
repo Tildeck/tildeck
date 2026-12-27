@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'session_tab.dart';
+import 'window_frame.dart';
 
 const tabBarHeight = 44.0;
 
@@ -272,13 +273,15 @@ class _TabStripState extends State<TabStrip> {
     _revealCurrent();
     Widget button(String key, IconData icon, String tooltip, VoidCallback? onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 2, bottom: 4),
-      child: IconButton(
-        key: ValueKey(key),
-        tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        iconSize: 20,
-        icon: Icon(icon),
-        onPressed: onPressed,
+      child: TitleBarControl(
+        child: IconButton(
+          key: ValueKey(key),
+          tooltip: tooltip,
+          visualDensity: VisualDensity.compact,
+          iconSize: 20,
+          icon: Icon(icon),
+          onPressed: onPressed,
+        ),
       ),
     );
     final tabs = Listener(
@@ -288,7 +291,9 @@ class _TabStripState extends State<TabStrip> {
         child: SingleChildScrollView(
           controller: _scroll,
           scrollDirection: Axis.horizontal,
-          child: Row(children: [for (final (i, tab) in widget.tabs.indexed) _reorderable(i, tab)]),
+          child: Row(
+            children: [for (final (i, tab) in widget.tabs.indexed) TitleBarControl(child: _reorderable(i, tab))],
+          ),
         ),
       ),
     );

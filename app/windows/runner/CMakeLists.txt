@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
   "single_instance.cpp"
+  "title_bar.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_placement.cpp"
@@ -38,6 +39,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
 # C++/WinRT (Windows Hello for biometric unlock). It needs C++20: under C++17
 # it includes <experimental/coroutine>, which newer MSVC releases refuse.
 target_link_libraries(${BINARY_NAME} PRIVATE "WindowsApp.lib")

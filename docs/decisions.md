@@ -329,3 +329,11 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A copied host has no group. What its groups gave it is written into the copy | A group with the same name in the other vault could change how the copy connects | Agent |
 | A reader's own trusted server keys, and the key a user chose for a shared host, are kept in the personal vault | They belong to the person and sync to their own devices, and a reader cannot write to the shared vault | Agent |
 | Folded groups and remembered run targets of a shared vault are not stored | They would change the vault for everyone | Agent |
+
+## The title bar on Windows (2026-12-27)
+
+| Decision | Why | Who |
+|---|---|---|
+| Tildeck draws its own title bar on Windows. The row of tabs is the bar, and the sidebar reaches the top of the window. This replaces the decision of 2026-12-25 to keep the bar of Windows | He asked for a window that is part of the app's design, and chose this over a separate bar above the tabs | Shlomi |
+| In Hebrew the buttons of the window are on the left | On the right they would cover the sidebar | Shlomi |
+| The bar is code of our own in the Windows runner, without a package | The menu of snap layouts in Windows 11 needs the runner to answer for the maximize button | Agent |

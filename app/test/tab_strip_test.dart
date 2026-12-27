@@ -18,9 +18,11 @@ void main() {
     List<String> names, {
     Size size = const Size(1280, 800),
     String locale = 'en',
+    bool? ownTitleBar,
   }) async {
     final shell = await Shell.start(
       tester,
+      ownTitleBar: ownTitleBar,
       size: size,
       locale: locale,
       hosts: [for (final name in names) telnetHost(name)],
@@ -104,7 +106,14 @@ void main() {
     testWidgets('the open tab has room beside every button (${size.width.toInt()} $locale)', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       try {
-        final shell = await start(tester, ['alpha', 'beta', 'gamma'], size: size, locale: locale);
+        final shell = await start(
+          tester,
+          ['alpha', 'beta', 'gamma'],
+          size: Size(size.width, 800),
+          locale: locale,
+          ownTitleBar: true,
+        );
+        await shell.resize(size);
         await shell.tap('splitView');
         await shell.tap('broadcast');
         expect(tester.takeException(), isNull);

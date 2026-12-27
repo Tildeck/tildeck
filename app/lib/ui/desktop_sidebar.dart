@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
 import '../theme.dart';
+import 'window_frame.dart';
 
 const _widerThanPhone = 600.0;
 const _tallerThanPhoneOnItsSide = 480.0;
@@ -91,6 +92,7 @@ class DesktopSidebar extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: context.colors.desk,
     child: SafeArea(
+      top: !WindowFrame.isAround(context),
       right: Directionality.of(context) == TextDirection.rtl,
       left: Directionality.of(context) == TextDirection.ltr,
       child: SizedBox(width: collapsed ? railWidth : width, child: collapsed ? _rail(context) : _full(context)),
@@ -99,13 +101,15 @@ class DesktopSidebar extends StatelessWidget {
 
   Widget _toggle(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return IconButton(
-      key: const ValueKey('toggleSidebar'),
-      tooltip: _withKeys(collapsed ? t.showSidebar : t.hideSidebar, toggleKeys),
-      color: context.colors.deskMuted,
-      visualDensity: VisualDensity.compact,
-      icon: Icon(collapsed ? Icons.menu_rounded : Icons.menu_open_rounded, size: 20),
-      onPressed: onToggle,
+    return TitleBarControl(
+      child: IconButton(
+        key: const ValueKey('toggleSidebar'),
+        tooltip: _withKeys(collapsed ? t.showSidebar : t.hideSidebar, toggleKeys),
+        color: context.colors.deskMuted,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(collapsed ? Icons.menu_rounded : Icons.menu_open_rounded, size: 20),
+        onPressed: onToggle,
+      ),
     );
   }
 
@@ -192,7 +196,9 @@ class DesktopSidebar extends StatelessWidget {
       children: [
         const SizedBox(height: 6),
         _toggle(context),
-        _action(context, 'openPalette', Icons.search_rounded, _withKeys(t.paletteTitle, findKeys), onFind),
+        TitleBarControl(
+          child: _action(context, 'openPalette', Icons.search_rounded, _withKeys(t.paletteTitle, findKeys), onFind),
+        ),
         const SizedBox(height: 6),
         _line(context),
         Expanded(

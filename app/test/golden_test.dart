@@ -1246,6 +1246,33 @@ void main() {
     });
   }
 
+  for (final (palette, locale, mode) in [
+    (ThemePalette.midnight, 'he', ThemeMode.dark),
+    (ThemePalette.midnight, 'en', ThemeMode.light),
+    (ThemePalette.tildeck, 'en', ThemeMode.dark),
+  ]) {
+    testWidgets('the window bar in ${palette.name} $locale ${mode.name}', (tester) async {
+      final shell = await Shell.start(
+        tester,
+        locale: locale,
+        mode: mode,
+        device: DeviceSettings(palette: palette),
+        ownTitleBar: true,
+      );
+      Future<void> matches(String name) => expectLater(
+        find.byType(TildeckApp),
+        matchesGoldenFile('goldens/window_bar_${name}_${palette.name}_${locale}_${mode.name}.png'),
+      );
+      await matches('hosts');
+      await shell.tap('host-alpha');
+      await shell.tap('nav-hosts');
+      await shell.tap('host-beta');
+      await matches('tabs');
+      await shell.lock();
+      await matches('locked');
+    }, variant: onWindows);
+  }
+
   for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
     testWidgets('a workspace on the desktop $locale ${mode.name}', (tester) async {
       final names = {'web': 'Web 01', 'db': 'Database', 'cache': 'Cache', 'edge': 'Edge router'};

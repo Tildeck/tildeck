@@ -99,6 +99,7 @@ import 'transfers_view.dart';
 import 'update_dialog.dart';
 import 'vault_sections.dart';
 import 'vault_switcher.dart' show vaultNameOf;
+import 'window_frame.dart';
 import 'workspace_chip.dart' show renameWorkspace;
 
 typedef _Place = ({String? folder, String? command});
@@ -164,6 +165,7 @@ class _SessionsPageState extends State<SessionsPage> {
   static const _labelledActionsMinWidth = 948.0;
   static const _everyActionMinWidth = 800.0;
   static const _narrowestTerminal = 400.0;
+  static const _narrowestTabsInTitleBar = 440.0;
   static final _dropSupported = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   final _strip = <StripTab>[];
@@ -850,6 +852,13 @@ class _SessionsPageState extends State<SessionsPage> {
     final sidebar = _sidebarCollapsed ? DesktopSidebar.railWidth : DesktopSidebar.width;
     return media.size.width - media.padding.horizontal - sidebar;
   }
+
+  double get _tabBarWidth {
+    final besideButtons = _contentWidth - WindowFrame.buttonsWidth(context);
+    return besideButtons >= _narrowestTabsInTitleBar ? besideButtons : _contentWidth;
+  }
+
+  bool get _tabsInTitleBar => WindowFrame.isAround(context) && _tabBarWidth < _contentWidth;
 
   bool get _sidePanelFits => _contentWidth - DeviceSettings.narrowestSidePanel >= _narrowestTerminal;
 
@@ -2501,6 +2510,15 @@ class _SessionsPageState extends State<SessionsPage> {
         ),
         if (current is TerminalTab)
           ListenableBuilder(listenable: current.changes, builder: (context, _) => _desktopActions(current)),
+        if (_tabsInTitleBar)
+          Container(
+            width: WindowFrame.buttonsWidth(context),
+            height: tabBarHeight,
+            decoration: BoxDecoration(
+              color: context.colors.tabBand,
+              border: Border(bottom: BorderSide(color: context.colors.cardLine)),
+            ),
+          ),
       ],
     );
   }
@@ -2513,29 +2531,31 @@ class _SessionsPageState extends State<SessionsPage> {
     final workspace = _workspaceOf(tab);
     final typing = _broadcast.contains(tab);
     if (!connected && !typing && workspace == null && _newestAloneBesides(tab) == null) return const SizedBox.shrink();
-    final labelled = _contentWidth >= _labelledActionsMinWidth;
-    final crowded = _contentWidth < _everyActionMinWidth;
+    final labelled = _tabBarWidth >= _labelledActionsMinWidth;
+    final crowded = _tabBarWidth < _everyActionMinWidth;
     Widget action(String key, IconData icon, String label, VoidCallback onPressed) => Padding(
       padding: const EdgeInsetsDirectional.only(start: 8),
-      child: labelled
-          ? OutlinedButton.icon(
-              key: ValueKey(key),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: TitleBarControl(
+        child: labelled
+            ? OutlinedButton.icon(
+                key: ValueKey(key),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onPressed,
+                icon: Icon(icon, size: 18),
+                label: Text(label),
+              )
+            : IconButton(
+                key: ValueKey(key),
+                tooltip: label,
                 visualDensity: VisualDensity.compact,
+                icon: Icon(icon, size: 20),
+                onPressed: onPressed,
               ),
-              onPressed: onPressed,
-              icon: Icon(icon, size: 18),
-              label: Text(label),
-            )
-          : IconButton(
-              key: ValueKey(key),
-              tooltip: label,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(icon, size: 20),
-              onPressed: onPressed,
-            ),
+      ),
     );
     return Container(
       height: tabBarHeight,
@@ -2547,30 +2567,36 @@ class _SessionsPageState extends State<SessionsPage> {
       child: Row(
         children: [
           if (workspace != null || _newestAloneBesides(tab) != null)
-            IconButton(
-              key: const ValueKey('splitView'),
-              tooltip: workspace == null || workspace.focusMode ? t.splitView : t.focusView,
-              isSelected: workspace != null && !workspace.focusMode,
-              icon: const Icon(Icons.vertical_split_outlined),
-              selectedIcon: const Icon(Icons.vertical_split),
-              onPressed: () => _toggleLayout(tab),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('splitView'),
+                tooltip: workspace == null || workspace.focusMode ? t.splitView : t.focusView,
+                isSelected: workspace != null && !workspace.focusMode,
+                icon: const Icon(Icons.vertical_split_outlined),
+                selectedIcon: const Icon(Icons.vertical_split),
+                onPressed: () => _toggleLayout(tab),
+              ),
             ),
           if (!crowded && workspace != null && workspace.panes.length < PaneNode.most)
-            IconButton(
-              key: const ValueKey('addHostBeside'),
-              tooltip: t.addHostBeside,
-              icon: const Icon(Icons.add_to_queue_rounded),
-              onPressed: () => _addHostBeside(tab),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('addHostBeside'),
+                tooltip: t.addHostBeside,
+                icon: const Icon(Icons.add_to_queue_rounded),
+                onPressed: () => _addHostBeside(tab),
+              ),
             ),
           if (workspace != null || typing)
-            IconButton(
-              key: const ValueKey('broadcast'),
-              tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
-              isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
-              icon: const Icon(Icons.cell_tower_outlined),
-              selectedIcon: Icon(Icons.cell_tower, color: c.danger),
-              onPressed: () =>
-                  workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('broadcast'),
+                tooltip: typing ? t.broadcastOn(_broadcast.length) : t.broadcastInput,
+                isSelected: workspace?.panes.any(_broadcast.contains) ?? typing,
+                icon: const Icon(Icons.cell_tower_outlined),
+                selectedIcon: Icon(Icons.cell_tower, color: c.danger),
+                onPressed: () =>
+                    workspace == null ? setState(() => _typeTogether(const {})) : _toggleBroadcast(workspace),
+              ),
             ),
           if (typing && !crowded)
             Padding(
@@ -2581,11 +2607,13 @@ class _SessionsPageState extends State<SessionsPage> {
               ),
             ),
           if (!crowded && workspace != null && _isUnsaved(workspace))
-            IconButton(
-              key: const ValueKey('saveWorkspace'),
-              tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
-              icon: const Icon(Icons.save_outlined),
-              onPressed: () => _saveWorkspace(workspace),
+            TitleBarControl(
+              child: IconButton(
+                key: const ValueKey('saveWorkspace'),
+                tooltip: _savedOf(workspace) == null ? t.saveAsNewWorkspace : t.saveWorkspaceTo(workspace.name ?? ''),
+                icon: const Icon(Icons.save_outlined),
+                onPressed: () => _saveWorkspace(workspace),
+              ),
             ),
           if (connected) ...[
             action('openSnippetPicker', Icons.code_rounded, t.snippetsTitle, () => _showSide(SidePanelView.snippets)),
@@ -2630,6 +2658,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final corner = context.shape.contentCorner;
     final rounded = corner > 0 && _current == null;
     final sidebarOnLeft = Directionality.of(context) == TextDirection.ltr;
+    final framed = WindowFrame.isAround(context);
     return StatusBarStyle(
       over: c.desk,
       child: Scaffold(
@@ -2641,7 +2670,7 @@ class _SessionsPageState extends State<SessionsPage> {
                 children: [
                   ColoredBox(
                     color: c.desk,
-                    child: SizedBox(width: double.infinity, height: MediaQuery.paddingOf(context).top),
+                    child: SizedBox(width: double.infinity, height: framed ? 0 : MediaQuery.paddingOf(context).top),
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -2660,7 +2689,11 @@ class _SessionsPageState extends State<SessionsPage> {
                             color: rounded ? c.desk : c.page,
                             child: Column(
                               children: [
-                                if (_tabs.isNotEmpty) _desktopBar(),
+                                if (_tabs.isNotEmpty) ...[
+                                  if (framed && !_tabsInTitleBar)
+                                    Container(height: WindowFrame.titleBarHeight, color: c.tabBand),
+                                  _desktopBar(),
+                                ],
                                 Expanded(
                                   key: const ValueKey('content'),
                                   child: ClipRRect(
@@ -2669,7 +2702,12 @@ class _SessionsPageState extends State<SessionsPage> {
                                     ),
                                     child: ColoredBox(
                                       color: c.page,
-                                      child: _besideSidePanel(_content(_sections(_deskSection))),
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          top: framed && _tabs.isEmpty ? WindowFrame.titleBarHeight : 0,
+                                        ),
+                                        child: _besideSidePanel(_content(_sections(_deskSection))),
+                                      ),
                                     ),
                                   ),
                                 ),
