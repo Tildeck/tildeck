@@ -23,6 +23,7 @@ class TeamPerson {
   /// Absent when the account was deleted
   String? email;
 
+  /// An account that an administrator cut off from the team is also given as left
   TeamPersonStateEnum state;
 
   @override
@@ -129,7 +130,7 @@ class TeamPerson {
   };
 }
 
-
+/// An account that an administrator cut off from the team is also given as left
 enum TeamPersonStateEnum {
   active._(r'active'),
   disabled._(r'disabled'),
