@@ -77,11 +77,20 @@ Future<void> showNewHostEditor(BuildContext context, Vault vault, {HostEntry? te
 );
 
 class HostEditorPage extends StatefulWidget {
-  const HostEditorPage({super.key, required this.vault, this.host, this.template, this.onDone, this.guard});
+  const HostEditorPage({
+    super.key,
+    required this.vault,
+    this.host,
+    this.template,
+    this.onVault,
+    this.onDone,
+    this.guard,
+  });
 
   final Vault vault;
   final HostEntry? host;
   final HostEntry? template;
+  final ValueChanged<Vault>? onVault;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -425,6 +434,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        vaultField(widget.onVault),
                         _address(t, group),
                         const SizedBox(height: 14),
                         TextFormField(

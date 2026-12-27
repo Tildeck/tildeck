@@ -8,9 +8,11 @@ import '../ssh/port_forwarding.dart';
 import '../ssh/ssh_connector.dart' show ConnectException;
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/shown_vaults.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'copy_to_vault.dart';
 import 'editor_panel.dart';
 import 'forward_editor.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
@@ -18,6 +20,7 @@ import 'item_card.dart';
 import 'item_selection.dart';
 import 'terminal_panel.dart' show connectProblemText;
 import 'undo.dart';
+import 'vault_switcher.dart';
 
 export 'forward_editor.dart' show showForwardEditor;
 
@@ -35,22 +38,24 @@ String forwardProblemText(AppLocalizations t, PortForwardEntry rule, ForwardProb
       ForwardProblem.failed => t.forwardErrorFailed,
     };
 
-String forwardStatusText(AppLocalizations t, PortForwardEntry rule, ForwardManager manager) {
-  final active = manager.active(rule.id);
+String forwardStatusText(AppLocalizations t, String id, PortForwardEntry rule, ForwardManager manager) {
+  final active = manager.active(id);
   if (active != null) {
     final address = rule.kind == ForwardKind.remote ? t.forwardOnServer : rule.bindHost;
     return t.forwardListening('$address:${active.boundPort}');
   }
-  final problem = manager.problemOf(rule.id);
-  final reason = problem == null ? null : forwardProblemText(t, rule, problem, manager.causeOf(rule.id));
-  final retryIn = manager.retryIn(rule.id);
+  final problem = manager.problemOf(id);
+  final reason = problem == null ? null : forwardProblemText(t, rule, problem, manager.causeOf(id));
+  final retryIn = manager.retryIn(id);
   if (retryIn != null) {
-    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(rule.id))}';
+    return '$reason ${t.reconnectingIn(retryIn, manager.attemptOf(id))}';
   }
-  return manager.isOn(rule.id) ? t.statusConnecting : reason ?? t.forwardStopped;
+  return manager.isOn(id) ? t.statusConnecting : reason ?? t.forwardStopped;
 }
 
-typedef ConnectRule = RuleConnect Function(BuildContext context, HostEntry host);
+typedef RulePlace = ({Vault vault, PortForwardEntry rule});
+
+typedef ConnectRule = RuleConnect Function(BuildContext context, HostPlace place);
 
 class PortForwardsPage extends StatefulWidget {
   const PortForwardsPage({
@@ -61,7 +66,7 @@ class PortForwardsPage extends StatefulWidget {
     required this.connect,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final DeviceSettingsStore settings;
   final ForwardManager manager;
   final ConnectRule connect;
@@ -73,15 +78,23 @@ class PortForwardsPage extends StatefulWidget {
 class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection, EditorPanel {
   final _doubleClick = DoubleClick();
 
-  Vault get _vault => widget.vault;
+  PersonalVault get _vault => widget.vault;
   ForwardManager get _manager => widget.manager;
+  ShownVaults get _shown => ShownVaults.of(_vault);
+
+  List<RulePlace> get _rules => [
+    for (final vault in _shown.all)
+      for (final rule in vault.forwards) (vault: vault, rule: rule),
+  ];
+
+  static String _idOf(RulePlace place) => place.vault.refTo(place.rule.id);
 
   @override
-  List<String> get shownIds => [for (final rule in _vault.forwards) rule.id];
+  List<String> get shownIds => [for (final place in _rules) _idOf(place)];
 
-  List<PortForwardEntry> get _selectedRules => [
-    for (final rule in _vault.forwards)
-      if (selected.contains(rule.id)) rule,
+  List<RulePlace> get _selectedRules => [
+    for (final place in _rules)
+      if (selected.contains(_idOf(place))) place,
   ];
 
   @override
@@ -89,49 +102,53 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
     super.initState();
     reopenUnfinished<PortForwardEntry>(
       _vault,
-      (id) =>
-          ({onDone, guard}) =>
-              ForwardEditorPage(vault: _vault, settings: widget.settings, id: id, onDone: onDone, guard: guard),
-      open: _openAndApply,
+      (vault, id) => _openAndApply(
+        vault,
+        id,
+        ({onDone, guard}) =>
+            ForwardEditorPage(vault: vault, settings: widget.settings, id: id, onDone: onDone, guard: guard),
+      ),
     );
   }
 
-  HostEntry? _hostOf(PortForwardEntry rule) => switch (_vault.entry<HostEntry>(rule.hostId)) {
-    final host? when host.isSsh => host,
+  HostPlace? _hostOf(RulePlace place) => switch (place.vault.entry<HostEntry>(place.rule.hostId)) {
+    final host? when host.isSsh => place.vault.at(host),
     _ => null,
   };
 
-  void _add() {
-    final (id, editor) = forwardEditor(_vault, widget.settings);
-    openEditor(id, editor);
+  void _add(Vault vault) {
+    final (id, editor) = forwardEditor(vault, widget.settings, onVault: _add);
+    openEditor(vault.refTo(id), editor, vault: vault);
   }
 
-  void _duplicate(PortForwardEntry rule) {
+  void _duplicate(RulePlace place) {
+    final (:vault, :rule) = place;
     final (id, editor) = forwardEditor(
-      _vault,
+      vault,
       widget.settings,
       rule: rule,
       copyName: AppLocalizations.of(context).copyName(rule.name),
     );
-    openEditor(id, editor);
+    openEditor(vault.refTo(id), editor, vault: vault);
   }
 
-  void _edit(PortForwardEntry rule) {
-    final (id, editor) = forwardEditor(_vault, widget.settings, rule: rule);
-    _openAndApply(id, editor);
+  void _edit(RulePlace place) {
+    final (id, editor) = forwardEditor(place.vault, widget.settings, rule: place.rule);
+    _openAndApply(place.vault, id, editor);
   }
 
-  Future<void> _openAndApply(String id, EditorBuilder editor) async {
+  Future<void> _openAndApply(Vault vault, String ruleId, EditorBuilder editor) async {
     final app = Navigator.of(context).context;
-    await openEditor(id, editor);
+    final id = vault.refTo(ruleId);
+    await openEditor(id, editor, vault: vault);
     await _vault.whenUnlocked();
     final running = _manager.runningRule(id);
-    final saved = _vault.entry<PortForwardEntry>(id);
+    final saved = vault.entry<PortForwardEntry>(ruleId);
     if (running == null || saved == null || _worksTheSame(saved, running)) return;
-    final host = _hostOf(saved);
+    final host = _hostOf((vault: vault, rule: saved));
     if (host == null) return _manager.stop(id);
     if (!app.mounted) return;
-    await _manager.restart(saved, connect: saved.hostId == running.hostId ? null : widget.connect(app, host));
+    await _manager.restart(id, saved, connect: saved.hostId == running.hostId ? null : widget.connect(app, host));
   }
 
   static bool _worksTheSame(PortForwardEntry a, PortForwardEntry b) =>
@@ -142,39 +159,46 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
       a.destHost == b.destHost &&
       a.destPort == b.destPort;
 
-  void _toggle(PortForwardEntry rule) {
-    if (_manager.isOn(rule.id)) {
-      _manager.stop(rule.id);
-    } else if (_hostOf(rule) case final host?) {
-      _manager.start(rule, widget.connect(context, host));
+  RuleToRun? _toRun(RulePlace place) => switch (_hostOf(place)) {
+    final host? => (id: _idOf(place), rule: place.rule, connect: widget.connect(context, host)),
+    null => null,
+  };
+
+  void _toggle(RulePlace place) {
+    if (_manager.isOn(_idOf(place))) {
+      _manager.stop(_idOf(place));
+    } else if (_toRun(place) case final rule?) {
+      _manager.start(rule);
     }
   }
 
-  Future<void> _start(List<PortForwardEntry> rules) async {
+  Future<void> _start(List<RulePlace> places) async {
     clearSelection();
-    await _manager.startAll([
-      for (final rule in rules)
-        if (_hostOf(rule) case final host?) (rule, widget.connect(context, host)),
-    ]);
+    await _manager.startAll([for (final place in places) ?_toRun(place)]);
   }
 
-  Future<void> _stop(List<PortForwardEntry> rules) async {
+  Future<void> _stop(List<RulePlace> places) async {
     clearSelection();
-    await Future.wait([for (final rule in rules) _manager.stop(rule.id)]);
+    await Future.wait([for (final place in places) _manager.stop(_idOf(place))]);
   }
 
-  Future<void> _delete(List<PortForwardEntry> rules) async {
-    if (rules.isEmpty) return;
+  Future<void> _delete(List<RulePlace> places) async {
+    if (places.isEmpty || places.any((place) => !place.vault.takesChanges)) return;
     final t = AppLocalizations.of(context);
     final show = undoOf(context);
-    final takeBack = await changeForNow(_vault, deleting: rules);
+    final takeBack = await deleteFromVaults([for (final (:vault, :rule) in places) (vault: vault, entry: rule)]);
     if (mounted) clearSelection();
-    show(rules.length == 1 ? t.forwardDeleted(rules.single.name) : t.forwardsDeleted(rules.length), takeBack);
-    await Future.wait([for (final rule in rules) _manager.stop(rule.id)]);
+    show(places.length == 1 ? t.forwardDeleted(places.single.rule.name) : t.forwardsDeleted(places.length), takeBack);
+    await Future.wait([for (final place in places) _manager.stop(_idOf(place))]);
   }
 
   @override
   void deleteSelected() => _delete(_selectedRules);
+
+  VoidCallback? _onAdd({required bool noHost}) => switch (_shown.forNewEntries) {
+    final vault? when !noHost => () => _add(vault),
+    _ => null,
+  };
 
   PreferredSizeWidget _bar(AppLocalizations t, {required bool noHost}) {
     if (!selecting) {
@@ -186,19 +210,29 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
             child: HeaderAddButton(
               key: const ValueKey('addForward'),
               label: t.addForward,
-              onPressed: noHost ? null : _add,
+              onPressed: _onAdd(noHost: noHost),
             ),
           ),
         ],
       );
     }
     final rules = _selectedRules;
+    final changeable = rules.every((place) => place.vault.takesChanges);
+    final vaults = {for (final place in rules) place.vault};
     return selectionAppBar([
-      if (rules.any((rule) => !_manager.isOn(rule.id) && _hostOf(rule) != null))
+      if (rules.any((place) => !_manager.isOn(_idOf(place)) && _hostOf(place) != null))
         SelectionAction('startSelected', Icons.play_arrow_rounded, t.startForward, () => _start(rules)),
-      if (rules.any((rule) => _manager.isOn(rule.id)))
+      if (rules.any((place) => _manager.isOn(_idOf(place))))
         SelectionAction('stopSelected', Icons.stop_rounded, t.stopForward, () => _stop(rules)),
-      SelectionAction('deleteSelected', Icons.delete_outline_rounded, t.deleteAction, deleteSelected, danger: true),
+      if (vaults.length == 1 && mayCopyFrom(vaults.single))
+        SelectionAction(
+          'copyToVaultSelected',
+          Icons.content_copy_rounded,
+          t.copyToVault,
+          () => copyToVaultWithDialog(context, vaults.single, [for (final place in rules) place.rule]),
+        ),
+      if (changeable)
+        SelectionAction('deleteSelected', Icons.delete_outline_rounded, t.deleteAction, deleteSelected, danger: true),
     ]);
   }
 
@@ -206,34 +240,37 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_vault, _manager, widget.settings]),
+      listenable: Listenable.merge([_vault, _shown, _manager, widget.settings]),
       builder: (context, _) {
-        forgetMissing((id) => _vault.entry<PortForwardEntry>(id) != null);
-        final noHost = !_vault.hosts.any((h) => h.isSsh);
-        final rules = _vault.forwards;
+        final rules = _rules, ids = {...shownIds};
+        forgetMissing(ids.contains);
+        final noHost = !_shown.all.any((vault) => vault.hosts.any((host) => host.isSsh));
         return endsSelectionFirst(
           besideEditor(
             closed: !_vault.isUnlocked,
             Scaffold(
               appBar: _bar(t, noHost: noHost),
-              body: rules.isEmpty
-                  ? EmptyPage(
-                      text: noHost ? t.forwardsNeedHost : t.noForwardsYet,
-                      action: noHost
-                          ? FilledButton.icon(
-                              key: const ValueKey('forwardsAddHost'),
-                              icon: const Icon(Icons.add, size: 18),
-                              label: Text(t.addHost),
-                              onPressed: () => showNewHostEditor(context, _vault),
-                            )
-                          : null,
-                    )
-                  : ListView.separated(
-                      padding: listPadding(context),
-                      itemCount: rules.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) => _card(t, rules[i]),
-                    ),
+              body: withVaultSwitcher(
+                _vault,
+                rules.isEmpty
+                    ? EmptyPage(
+                        text: noHost ? t.forwardsNeedHost : t.noForwardsYet,
+                        action: noHost
+                            ? FilledButton.icon(
+                                key: const ValueKey('forwardsAddHost'),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: Text(t.addHost),
+                                onPressed: () => showNewHostEditor(context, _shown.forNewEntries ?? _vault),
+                              )
+                            : null,
+                      )
+                    : ListView.separated(
+                        padding: listPadding(context),
+                        itemCount: rules.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, i) => _card(t, rules[i]),
+                      ),
+              ),
             ),
           ),
         );
@@ -241,38 +278,51 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
     );
   }
 
-  Widget _card(AppLocalizations t, PortForwardEntry rule) => _RuleCard(
-    rule: rule,
-    vault: _vault,
-    manager: _manager,
-    startsHere: widget.settings.value.startsHere(rule),
-    selected: selected.contains(rule.id),
-    open: idInPanel == rule.id,
-    onToggle: () => _toggle(rule),
-    onTap: () {
-      if (!tapSelects(rule.id) && _doubleClick.completes(rule.id)) _toggle(rule);
-    },
-    onLongPress: () => toggleSelected(rule.id),
-    menu: PopupMenuButton<VoidCallback>(
-      key: ValueKey('forwardMenu-${rule.name}'),
-      tooltip: t.moreActions,
-      onSelected: (run) => run(),
-      itemBuilder: (_) => [
-        PopupMenuItem(key: const ValueKey('editForward'), value: () => _edit(rule), child: Text(t.editAction)),
-        PopupMenuItem(
-          key: const ValueKey('selectItem'),
-          value: () => toggleSelected(rule.id),
-          child: Text(t.selectAction),
-        ),
-        PopupMenuItem(
-          key: const ValueKey('duplicateForward'),
-          value: () => _duplicate(rule),
-          child: Text(t.duplicateAction),
-        ),
-        PopupMenuItem(value: () => _delete([rule]), child: Text(t.deleteAction)),
-      ],
-    ),
-  );
+  Widget _card(AppLocalizations t, RulePlace place) {
+    final (:vault, :rule) = place;
+    final id = _idOf(place);
+    return _RuleCard(
+      rule: rule,
+      vault: vault,
+      manager: _manager,
+      startsHere: vault is PersonalVault && widget.settings.value.startsHere(rule),
+      selected: selected.contains(id),
+      open: idInPanel == id,
+      onToggle: () => _toggle(place),
+      onTap: () {
+        if (!tapSelects(id) && _doubleClick.completes(id)) _toggle(place);
+      },
+      onLongPress: () => toggleSelected(id),
+      menu: PopupMenuButton<VoidCallback>(
+        key: ValueKey('forwardMenu-${rule.name}'),
+        tooltip: t.moreActions,
+        onSelected: (run) => run(),
+        itemBuilder: (_) => [
+          if (vault.takesChanges)
+            PopupMenuItem(key: const ValueKey('editForward'), value: () => _edit(place), child: Text(t.editAction)),
+          PopupMenuItem(
+            key: const ValueKey('selectItem'),
+            value: () => toggleSelected(id),
+            child: Text(t.selectAction),
+          ),
+          if (vault.takesChanges) ...[
+            PopupMenuItem(
+              key: const ValueKey('duplicateForward'),
+              value: () => _duplicate(place),
+              child: Text(t.duplicateAction),
+            ),
+            if (mayCopyFrom(vault))
+              PopupMenuItem(
+                key: const ValueKey('forwardCopyToVault'),
+                value: () => copyToVaultWithDialog(context, vault, [rule]),
+                child: Text(t.copyToVault),
+              ),
+            PopupMenuItem(value: () => _delete([place]), child: Text(t.deleteAction)),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _RuleCard extends StatelessWidget {
@@ -304,12 +354,13 @@ class _RuleCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final id = vault.refTo(rule.id);
     final host = vault.entry<HostEntry>(rule.hostId);
-    final active = manager.active(rule.id);
-    final on = manager.isOn(rule.id);
+    final active = manager.active(id);
+    final on = manager.isOn(id);
     final usable = host != null && host.isSsh;
-    final offBecauseOfHost = !on && manager.problemOf(rule.id) == null && host != null && !host.isSsh;
-    final status = offBecauseOfHost ? t.forwardNeedsSsh : forwardStatusText(t, rule, manager);
+    final offBecauseOfHost = !on && manager.problemOf(id) == null && host != null && !host.isSsh;
+    final status = offBecauseOfHost ? t.forwardNeedsSsh : forwardStatusText(t, id, rule, manager);
     final kindLabel = switch (rule.kind) {
       ForwardKind.local => t.forwardLocal,
       ForwardKind.remote => t.forwardRemote,
@@ -368,6 +419,7 @@ class _RuleCard extends StatelessWidget {
                                   ),
                                   child: Text(kindLabel, style: TextStyle(fontSize: 12, color: c.brand)),
                                 ),
+                                ?VaultBadge.of(vault),
                                 if (startsHere)
                                   Tooltip(
                                     message: t.forwardAutoStart,
@@ -387,10 +439,7 @@ class _RuleCard extends StatelessWidget {
                             Text(
                               '${host?.name ?? t.forwardHostMissing}  ·  $status',
                               key: ValueKey('forwardStatus-${rule.name}'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: manager.problemOf(rule.id) != null ? c.danger : c.muted,
-                              ),
+                              style: TextStyle(fontSize: 12, color: manager.problemOf(id) != null ? c.danger : c.muted),
                             ),
                           ],
                         ),

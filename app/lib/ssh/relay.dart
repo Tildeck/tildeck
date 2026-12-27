@@ -15,7 +15,7 @@ import 'ssh_connector.dart' show ConnectException, ConnectProblem;
 class RelayRoute {
   RelayRoute({required this.agentId, required this.name, required SyncAccount this._account}) : _vault = null;
 
-  RelayRoute.of(Vault vault, RelayEntry relay)
+  RelayRoute.of(PersonalVault vault, RelayEntry relay)
     : agentId = relay.agentId,
       name = relay.name,
       _vault = vault,
@@ -23,7 +23,7 @@ class RelayRoute {
 
   final String agentId;
   final String name;
-  final Vault? _vault;
+  final PersonalVault? _vault;
   SyncAccount? _account;
 
   SyncAccount? get account {

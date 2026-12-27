@@ -26,7 +26,7 @@ String? deviceKeyProblemText(AppLocalizations t, KeyEntry key, DeviceKeyState st
   DeviceKeyState.unavailable => t.deviceKeyUnavailable,
 };
 
-ExternalSigner deviceKeySigner(AppLocalizations t, Vault vault, KeyEntry key) => DeviceKeys.of(vault).signer(
+ExternalSigner deviceKeySigner(AppLocalizations t, Vault vault, KeyEntry key) => DeviceKeys.of(vault.personal).signer(
   key,
   (server) => BiometricPromptText(
     title: t.deviceKeyPromptTitle,
@@ -71,7 +71,7 @@ class _DeviceKeyStateBuilderState extends State<DeviceKeyStateBuilder> {
 
   Future<void> _look() async {
     final key = widget.keyEntry;
-    final state = key.deviceKey == null ? null : await DeviceKeys.of(widget.vault).stateOf(key);
+    final state = key.deviceKey == null ? null : await DeviceKeys.of(widget.vault.personal).stateOf(key);
     if (mounted && key.deviceKey?.id == widget.keyEntry.deviceKey?.id && state != _state) {
       setState(() => _state = state);
     }
@@ -138,7 +138,7 @@ class _CreateDeviceKeyState extends State<_CreateDeviceKey> {
       _failure = null;
     });
     try {
-      final entry = await DeviceKeys.of(widget.vault).create(_name.text.trim());
+      final entry = await DeviceKeys.of(widget.vault.personal).create(_name.text.trim());
       if (mounted) closeRouteOf(context, entry.id);
     } catch (e) {
       if (mounted) setState(() => _failure = e is BiometricException ? e.failure : BiometricFailure.failed);

@@ -15,9 +15,10 @@ import 'item_card.dart' show roomForNavigationButtons;
 import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'logs_page.dart';
-import 'quick_connect.dart' show hostOfConnection;
+import 'quick_connect.dart' show placeOfConnection;
 import 'search_box.dart';
 import 'undo.dart';
+import 'vault_switcher.dart';
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({
@@ -29,9 +30,9 @@ class HistoryPage extends StatefulWidget {
     this.settings,
   });
 
-  final Vault vault;
-  final void Function(HostEntry host) onReconnect;
-  final void Function(HostEntry host)? onFiles;
+  final PersonalVault vault;
+  final void Function(HostPlace place) onReconnect;
+  final void Function(HostPlace place)? onFiles;
   final SessionLogs? logs;
   final DeviceSettingsStore? settings;
 
@@ -40,7 +41,7 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  Vault get vault => widget.vault;
+  PersonalVault get vault => widget.vault;
 
   var _query = '';
   var _saved = const <SavedLog>[];
@@ -90,7 +91,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _openLog(SavedLog log, LogOwners owners) async {
     final address = log.address;
-    final title = owners.hostOf(log)?.name ?? address;
+    final title = owners.hostOf(log)?.host.name ?? address;
     await openLogPage(
       context,
       title: AppLocalizations.of(context).logOf(title),
@@ -151,7 +152,7 @@ class _HistoryPageState extends State<HistoryPage> {
           final owners = LogOwners(vault);
           final shown = [
             for (final (i, entry) in history.indexed)
-              if (matchesWords(_query, [?vault.entry<HostEntry>(entry.hostId)?.name, entry.label, ?entry.device]))
+              if (matchesWords(_query, [?vault.placeOf(entry.hostId)?.host.name, entry.label, ?entry.device]))
                 (i, entry),
           ];
           return ListView.separated(
@@ -187,9 +188,9 @@ class _HistoryPageState extends State<HistoryPage> {
               }
               final (i, entry) = shown[row - 1];
               final log = owners.logOf(entry, _saved);
-              final saved = vault.entry<HostEntry>(entry.hostId);
-              final host = hostOfConnection(vault, entry);
-              final unsaved = host != null && vault.entry<HostEntry>(host.id) == null;
+              final saved = vault.placeOf(entry.hostId)?.host;
+              final place = placeOfConnection(vault, entry), host = place?.host;
+              final unsaved = host != null && place!.vault.entry<HostEntry>(host.id) == null;
               final start = Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
               final when = DateFormat.yMMMd(locale).add_Hm().format(entry.startedAt.toLocal());
               final details = [
@@ -224,6 +225,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (saved != null) ?VaultBadge.of(place!.vault),
                     if (log != null)
                       IconButton(
                         key: ValueKey('historyLog-$i'),
@@ -243,11 +245,11 @@ class _HistoryPageState extends State<HistoryPage> {
                       SizedBox(width: 48, child: Icon(Icons.replay_rounded, color: c.muted)),
                   ],
                 ),
-                onTap: host == null
+                onTap: place == null
                     ? null
                     : () {
                         Navigator.maybePop(context);
-                        (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(host);
+                        (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(place);
                       },
               );
             },

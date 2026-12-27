@@ -10,7 +10,7 @@ import 'vault_crypto.dart';
 class BiometricUnlock {
   BiometricUnlock(this.vault, this.platform);
 
-  final Vault vault;
+  final PersonalVault vault;
 
   /// Null where the system offers nothing.
   final BiometricPlatform? platform;

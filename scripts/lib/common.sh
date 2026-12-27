@@ -429,8 +429,9 @@ start_test_relay() {
     --ws-per-message-deflate false --ws-max-size 65536 --ws-ping-timeout 600 >/dev/null || return 1
   wait_healthy "$server" 120 || return 1
   account="$(docker exec "$server" python tests/relay_test_account.py)" || return 1
-  read -r agent_token TILDECK_TEST_RELAY_AGENT TILDECK_TEST_RELAY_TOKEN TILDECK_TEST_RELAY_DEVICE <<<"$account"
-  export TILDECK_TEST_RELAY_TOKEN
+  read -r agent_token TILDECK_TEST_RELAY_AGENT TILDECK_TEST_RELAY_TOKEN TILDECK_TEST_RELAY_DEVICE \
+    TILDECK_TEST_TEAM_INVITES <<<"$account"
+  export TILDECK_TEST_RELAY_TOKEN TILDECK_TEST_TEAM_INVITES
   TILDECK_AGENT_TOKEN="$agent_token" docker run -d --name "$agent" --network "container:$server" \
     -e TILDECK_SERVER=http://127.0.0.1:8080 -e TILDECK_AGENT_TOKEN -e "TILDECK_ALLOW=$SSH_CONTAINER:2222" \
     --health-interval 2s --health-timeout 5s --health-retries 30 --health-cmd "test -f /tmp/connected" \
@@ -441,5 +442,6 @@ start_test_relay() {
     -e "TILDECK_TEST_RELAY_AGENT=$TILDECK_TEST_RELAY_AGENT"
     -e "TILDECK_TEST_RELAY_DEVICE=$TILDECK_TEST_RELAY_DEVICE"
     -e TILDECK_TEST_RELAY_TOKEN
+    -e TILDECK_TEST_TEAM_INVITES
   )
 }

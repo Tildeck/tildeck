@@ -21,7 +21,7 @@ void main() {
     const GroupEntry(id: 'g2', name: 'Prod/Web', username: 'web'),
   ];
 
-  Map<String, String> places(Vault vault) => {
+  Map<String, String> places(PersonalVault vault) => {
     for (final h in vault.hosts) h.id: h.group,
     for (final g in vault.groups) g.id: g.name,
   };

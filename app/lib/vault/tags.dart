@@ -1,9 +1,11 @@
 import 'take_back.dart';
 import 'vault.dart';
 
-Map<String, int> tagCounts(Vault vault) {
+Map<String, int> tagCounts(Vault vault) => tagCountsIn([vault]);
+
+Map<String, int> tagCountsIn(Iterable<Vault> vaults) {
   final counts = <String, int>{};
-  for (final host in vault.hosts) {
+  for (final host in vaults.expand((vault) => vault.hosts)) {
     for (final tag in host.tags.toSet()) {
       counts[tag] = (counts[tag] ?? 0) + 1;
     }

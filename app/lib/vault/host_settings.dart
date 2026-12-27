@@ -109,6 +109,8 @@ class SignIn {
   final String username;
   final String? password;
   final String? keyId;
+
+  bool get isLeftToTheUser => password == null && keyId == null;
 }
 
 IdentityEntry? identityUsedBy(Vault vault, HostEntry host) {
@@ -179,7 +181,7 @@ class JumpRoute {
     final seen = {host.id};
     var current = host;
     while (true) {
-      final ids = _jumpHostIdsOf(vault, current);
+      final ids = idsOf(vault, current);
       if (ids.isEmpty) return JumpRoute(hops);
       for (final id in ids.reversed) {
         final next = vault.entry<HostEntry>(id);
@@ -194,7 +196,7 @@ class JumpRoute {
   final List<HostEntry> nearestFirst;
   final HostEntry? brokenAt;
 
-  static List<String> _jumpHostIdsOf(Vault vault, HostEntry host) {
+  static List<String> idsOf(Vault vault, HostEntry host) {
     if (host.noJumpHost) return const [];
     if (host.jumpHostId != null) return host.jumpHostIds;
     final fromGroup = GroupSettings.of(vault, host.group).jumpHostIds?.value ?? const [];

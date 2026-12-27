@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:sodium/sodium_sumo.dart';
 
+import '../teams/team_crypto.dart' show SharedVaultPlace;
+
 /// The cryptography of docs/security-model.md, and nothing else: libsodium
 /// primitives with the exact contexts and associated data the model defines.
 /// A change here is a change to the security model and needs its approval.
@@ -343,4 +345,14 @@ class VaultCrypto {
   /// belong to this vault, record, and version.
   Uint8List decryptRecord(SecureKey vaultKey, String vaultId, String recordId, int version, Sealed sealed) =>
       _open(vaultKey, sealed, _recordAd(vaultId, recordId, version));
+
+  static Uint8List _sharedRecordAd(SharedVaultPlace place, String recordId, int version) => Uint8List.fromList(
+    utf8.encode('tildeck:shared-record:v1|${place.team}|${place.vault}|${place.generation}|$recordId|$version'),
+  );
+
+  Sealed encryptSharedRecord(SecureKey sharedKey, SharedVaultPlace place, String id, int version, Uint8List plain) =>
+      _seal(sharedKey, plain, _sharedRecordAd(place, id, version));
+
+  Uint8List decryptSharedRecord(SecureKey sharedKey, SharedVaultPlace place, String id, int version, Sealed sealed) =>
+      _open(sharedKey, sealed, _sharedRecordAd(place, id, version));
 }

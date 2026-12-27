@@ -89,6 +89,8 @@ import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'status_bar_style.dart';
 import 'tab_strip.dart';
+import 'team_notices.dart' show EndedAccessNotice, TeamAttentionLine;
+import 'team_page.dart';
 import 'terminal_appearance.dart';
 import 'terminal_chooser.dart';
 import 'terminal_panel.dart';
@@ -96,6 +98,7 @@ import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
 import 'update_dialog.dart';
 import 'vault_sections.dart';
+import 'vault_switcher.dart' show vaultNameOf;
 import 'workspace_chip.dart' show renameWorkspace;
 
 typedef _Place = ({String? folder, String? command});
@@ -118,7 +121,7 @@ class SessionsPage extends StatefulWidget {
     required this.logs,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final SshConnector connector;
   final SyncServices sync;
   final DeviceSettingsStore settings;
@@ -185,7 +188,6 @@ class _SessionsPageState extends State<SessionsPage> {
   late final AppLifecycleListener _lifecycle;
 
   PreferencesEntry _prefs = const PreferencesEntry();
-  List<SnippetEntry> _snippets = const [];
   final _settingsPage = GlobalKey<SettingsPageState>();
   bool _onTop = true;
   bool _confirming = false;
@@ -258,13 +260,18 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _takeSharesInTurn() => _shares = _shares.whenComplete(_takeShares);
 
+  Future<void> _whenVaultsOpen() async => switch (widget.sync.teams) {
+    final teams? => await teams.whenOpen(),
+    null => await widget.vault.whenUnlocked(),
+  };
+
   Future<void> _takeShares() async {
-    await widget.vault.whenUnlocked();
+    await _whenVaultsOpen();
     if (!mounted) return;
     for (final shared in await _attachments.fromOtherApps()) {
       bool given;
       do {
-        await widget.vault.whenUnlocked();
+        await _whenVaultsOpen();
         if (!mounted) return;
         given = await _give(shared);
       } while (!given && !widget.vault.isUnlocked);
@@ -360,7 +367,6 @@ class _SessionsPageState extends State<SessionsPage> {
   void _readVault() {
     if (!widget.vault.isUnlocked) return;
     _prefs = widget.vault.preferences;
-    _snippets = widget.vault.snippets;
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
       tab.session.readServerHistory(_prefs.readsServerHistory);
@@ -382,7 +388,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _stopDeletedForwards() {
     final deleted = [
       for (final id in _forwards.runningIds)
-        if (widget.vault.entry<PortForwardEntry>(id) == null) id,
+        if (widget.vault.allVaults.every((vault) => vault.forwards.every((rule) => vault.refTo(rule.id) != id))) id,
     ];
     for (final id in deleted) {
       _forwards.stop(id).ignore();
@@ -795,14 +801,14 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _openFromShortcut() async {
     if (!hostShortcutsSupported) return;
     _tappedHost = await HostShortcuts.takeOpened() ?? _tappedHost;
-    await widget.vault.whenUnlocked();
+    await _whenVaultsOpen();
     final id = _tappedHost;
     _tappedHost = null;
     if (id == null || !mounted) return;
     _leavePages();
-    final host = widget.vault.entry<HostEntry>(id);
-    if (host == null) return _say(AppLocalizations.of(context).homeScreenHostGone);
-    await _connectHost(host);
+    final place = widget.vault.placeOf(id);
+    if (place == null) return _say(AppLocalizations.of(context).homeScreenHostGone);
+    await _connectHost(place);
   }
 
   void _disconnectAll() {
@@ -974,9 +980,18 @@ class _SessionsPageState extends State<SessionsPage> {
     required KnownHost presented,
     required HostKeyStatus status,
     KnownHost? previous,
-  }) async => mounted
-      ? showHostKeyDialog(context, target: target, presented: presented, status: status, previous: previous)
-      : false;
+  }) async {
+    final (:mayTrust, status: _, previous: _) = await _known.checkFor(target, presented);
+    if (!mounted) return false;
+    return showHostKeyDialog(
+      context,
+      target: target,
+      presented: presented,
+      status: status,
+      previous: previous,
+      mayTrust: mayTrust,
+    );
+  }
 
   Future<List<String>?> _askLogin({
     required ConnectionTarget target,
@@ -1036,10 +1051,10 @@ class _SessionsPageState extends State<SessionsPage> {
           : question(
               false,
               () async =>
-                  await _known.checkFor(target, presented) == HostKeyStatus.trusted ||
+                  (await _known.checkFor(target, presented)).status == HostKeyStatus.trusted ||
                   await _askHostKey(target: target, presented: presented, status: status, previous: previous),
               whenAnswered: (trusted) async {
-                if (trusted) await _known.trust(target.knownAs, target.port, presented);
+                if (trusted) await _known.trust(target.knownAddress, presented);
               },
             ),
       askLogin: ({required target, required name, required instruction, required prompts}) =>
@@ -1048,18 +1063,18 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<SSHClient> _connectFor(BuildContext context, HostEntry host) async {
-    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
+  Future<SSHClient> _connectFor(BuildContext context, HostPlace place) async {
+    final target = await _targetOf(place, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
     if (target == null) throw const ForwardException(ForwardProblem.connectFailed);
     return _connect(target);
   }
 
   KnownHosts get _known => widget.connector.knownHosts;
 
-  RuleConnect _connectRule(BuildContext context, HostEntry host, {bool startsItself = false}) {
+  RuleConnect _connectRule(BuildContext context, HostPlace place, {bool startsItself = false}) {
     ConnectionTarget? target;
     return ({required attended}) async {
-      final signIn = target ??= await _targetOfRule(host);
+      final signIn = target ??= await _targetOfRule(place);
       if (signIn == null) throw const ForwardCancelled();
       if (attended) return _connect(signIn, attended: !(startsItself && signIn.usesSecurityKey));
       _keepKnowing(signIn);
@@ -1071,12 +1086,12 @@ class _SessionsPageState extends State<SessionsPage> {
     };
   }
 
-  Future<ConnectionTarget?> _targetOfRule(HostEntry host) async {
+  Future<ConnectionTarget?> _targetOfRule(HostPlace place) async {
     if (!mounted) return null;
     Future<ConnectionTarget?> of({required bool asks}) => connectionTargetFor(
       context,
-      widget.vault,
-      host,
+      widget.vault.latestOf(place).vault,
+      place.host,
       protocol: ConnectionProtocol.ssh,
       startup: StartupSnippet.none,
       asks: asks,
@@ -1104,36 +1119,36 @@ class _SessionsPageState extends State<SessionsPage> {
     await _forwards.startAll([
       for (final rule in rules)
         if (widget.vault.entry<HostEntry>(rule.hostId) case final host? when host.isSsh)
-          (rule, _connectRule(context, host, startsItself: true)),
+          (id: rule.id, rule: rule, connect: _connectRule(context, widget.vault.at(host), startsItself: true)),
     ], keepTrying: true);
   }
 
-  Future<bool> _keyOpens(BuildContext context, HostEntry host) async {
-    final target = await _targetOf(host, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
+  Future<bool> _keyOpens(BuildContext context, HostPlace place) async {
+    final target = await _targetOf(place, protocol: ConnectionProtocol.ssh, startup: StartupSnippet.none);
     return target != null && await widget.connector.acceptsKey(target, promptHostKey: _askHostKey);
   }
 
   Future<ConnectionTarget?> _targetOf(
-    HostEntry host, {
+    HostPlace place, {
     ConnectionProtocol? protocol,
     StartupSnippet startup = StartupSnippet.askForValues,
     ConnectionTarget? reconnecting,
   }) => connectionTargetFor(
     context,
-    widget.vault,
-    host,
+    place.vault,
+    place.host,
     protocol: protocol,
     startup: startup,
     reconnecting: reconnecting,
   );
 
-  Future<void> _connectHost(HostEntry host) async {
-    final target = await _targetOf(host);
+  Future<void> _connectHost(HostPlace place) async {
+    final target = await _targetOf(place);
     if (target != null && mounted && widget.vault.isUnlocked) _open(target);
   }
 
   TerminalTab _open(ConnectionTarget target, {String? runOnce, SessionTab? after}) {
-    final host = widget.vault.entry<HostEntry>(target.hostId);
+    final place = widget.vault.placeOf(target.hostId), host = place?.host;
     final options = TerminalOptions.of(_prefs);
     final session = TerminalSession(target, scrollback: options.scrollback)
       ..vault = widget.vault
@@ -1145,13 +1160,15 @@ class _SessionsPageState extends State<SessionsPage> {
       ..hostName = host?.name
       ..os = host?.os
       ..tint = host?.tint;
-    if (host != null) session.onCommand = (command) => _commands.add(host.id, command);
+    if (target.hostId case final hostRef? when host != null) {
+      session.onCommand = (command) => _commands.add(hostRef, command);
+    }
     if (host != null && host.os == null && host.isSsh && (widget.vault.preferences.detectSystem ?? true)) {
       session.onOsDetected = (os) {
-        final latest = widget.vault.entry<HostEntry>(host.id);
-        if (latest == null || latest.os != null) return;
+        final (:vault, host: latest) = widget.vault.latestOf(place!);
+        if (vault.entry<HostEntry>(latest.id) == null || latest.os != null || !vault.takesChanges) return;
         final detected = HostEntry.fromJson(latest.id, {...latest.dataJson(), 'os': os.name});
-        widget.vault.putAll(const [], refreshed: [detected]).ignore();
+        vault.putAll(const [], refreshed: [detected]).ignore();
       };
     }
     final tab = TerminalTab(session);
@@ -1194,12 +1211,12 @@ class _SessionsPageState extends State<SessionsPage> {
     }
   }
 
-  Widget _logsOf(HostEntry? host) =>
+  Widget _logsOf(HostPlace? host) =>
       LogsPage(logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
 
-  void _openLogsOf(HostEntry host) => isDesktopLayout(context)
-      ? _openLogTab(AppLocalizations.of(context).logOf(host.name), (_) => _logsOf(host))
-      : openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: host);
+  void _openLogsOf(HostPlace place) => isDesktopLayout(context)
+      ? _openLogTab(AppLocalizations.of(context).logOf(place.host.name), (_) => _logsOf(place))
+      : openLogs(context, logs: widget.logs, vault: widget.vault, settings: widget.settings, host: place);
 
   Future<void> _openLogTab(String title, LogPageBuilder page) {
     final tab = LogTab(title, page);
@@ -1217,7 +1234,7 @@ class _SessionsPageState extends State<SessionsPage> {
       logs: widget.logs,
       vault: widget.vault,
       settings: widget.settings,
-      host: widget.vault.entry<HostEntry>(tab.session.target.hostId),
+      host: widget.vault.placeOf(tab.session.target.hostId),
     );
   }
 
@@ -1237,15 +1254,24 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<ConnectionTarget?> _savedTarget(TerminalSession session) async {
-    final host = widget.vault.entry<HostEntry>(session.target.hostId);
-    if (host == null) {
-      return canSignInAgain(session) ? _signInAgain(session) : session.target;
+    final place = widget.vault.placeOf(session.target.hostId);
+    if (place == null) {
+      return _maySignInAgain(session) && canSignInAgain(session) ? _signInAgain(session) : session.target;
     }
-    return _targetOf(host, protocol: session.target.protocol, reconnecting: session.target);
+    return _targetOf(place, protocol: session.target.protocol, reconnecting: session.target);
   }
 
-  Future<ConnectionTarget?> _signInAgain(TerminalSession session) =>
-      signInAgain(context, widget.vault, session.target, problem: session.problem!, via: session.problemVia);
+  Future<ConnectionTarget?> _signInAgain(TerminalSession session) => signInAgain(
+    context,
+    _vaultOf(session.target)!,
+    session.target,
+    problem: session.problem!,
+    via: session.problemVia,
+  );
+
+  Vault? _vaultOf(ConnectionTarget target) => widget.vault.vaultWith(target.sharedVault);
+
+  bool _maySignInAgain(TerminalSession session) => _vaultOf(session.target) != null;
 
   Future<void> _reconnect(SessionTab tab) async {
     switch (tab) {
@@ -1294,30 +1320,33 @@ class _SessionsPageState extends State<SessionsPage> {
 
   late final _places = ServerPlaces(
     vault: widget.vault,
-    browse: (host) => _browse(host).browser,
+    browse: (place) => _browse(place).browser,
     runInTerminal: (target, command) => _open(target, runOnce: command, after: _current),
     open: () => openServersOf(_terminals.map((tab) => tab.session), _browserOf),
   );
 
   bool _reconnectsFiles() => TerminalOptions.of(_prefs).autoReconnect;
 
-  ({FileBrowser browser, ConnectionTarget? Function() opened, _FilesServer Function() server}) _browse(HostEntry host) {
+  ({FileBrowser browser, ConnectionTarget? Function() opened, _FilesServer Function() server}) _browse(
+    HostPlace place,
+  ) {
     ConnectionTarget? opened;
     late final FileBrowser browser;
     late _FilesServer server;
-    void follow(HostEntry host) {
-      server = (label: _places.addressOf(host), agentId: agentOf(widget.vault, host)?.agentId);
-      browser.serverTitle = _places.titleOf(host);
+    void follow(HostPlace place) {
+      server = (label: _places.addressOf(place), agentId: agentOf(place.vault, place.host)?.agentId);
+      browser.serverTitle = _places.titleOf(place);
     }
 
-    HostEntry saved() => widget.vault.entry<HostEntry>(host.id) ?? host;
+    HostPlace saved() => widget.vault.latestOf(place);
 
     Future<ConnectionTarget?> latest({required bool asks}) {
       if (!mounted) return Future.value();
+      final (:vault, :host) = saved();
       return connectionTargetFor(
         context,
-        widget.vault,
-        saved(),
+        vault,
+        host,
         protocol: ConnectionProtocol.ssh,
         startup: StartupSnippet.none,
         asks: asks,
@@ -1331,7 +1360,7 @@ class _SessionsPageState extends State<SessionsPage> {
       }, onOpened: (target) => opened = target),
       autoReconnect: _reconnectsFiles,
     )..terminalTarget = () async => opened ?? await latest(asks: true);
-    follow(host);
+    follow(place);
     return (browser: browser, opened: () => opened, server: () => server);
   }
 
@@ -1358,10 +1387,10 @@ class _SessionsPageState extends State<SessionsPage> {
           : null;
       final target = fromHost != null || mustAsk
           ? fromHost
-          : refusal != null && attended && mounted && widget.vault.isUnlocked
+          : refusal != null && attended && mounted && widget.vault.isUnlocked && _vaultOf(lastTried!) != null
           ? await signInAgain(
               context,
-              widget.vault,
+              _vaultOf(lastTried!)!,
               lastTried!,
               problem: refusal!.problem,
               via: refusal!.via,
@@ -1423,23 +1452,24 @@ class _SessionsPageState extends State<SessionsPage> {
     shown == null ? _add(_filesOf(session)) : _select(shown);
   }
 
-  void _openHostFiles(HostEntry host) {
-    final (:browser, :opened, :server) = _browse(host);
-    final saved = widget.vault.entry<HostEntry>(host.id) != null;
+  void _openHostFiles(HostPlace place) {
+    final (:browser, :opened, :server) = _browse(place);
+    final (:vault, :host) = place;
+    final saved = vault.entry<HostEntry>(host.id) != null;
     _addFiles(
       FilesTab(
         browser,
-        address: _places.titleOf(host),
+        address: _places.titleOf(place),
         hostName: saved ? host.name : null,
-        terminalTarget: () => _terminalOf(host, opened()),
+        terminalTarget: () => _terminalOf(place, opened()),
       ),
       server: server,
-      hostId: saved ? host.id : null,
+      hostId: saved ? vault.refTo(host.id) : null,
     );
   }
 
-  Future<ConnectionTarget?> _terminalOf(HostEntry host, ConnectionTarget? files) async {
-    final target = await _targetOf(widget.vault.entry<HostEntry>(host.id) ?? host);
+  Future<ConnectionTarget?> _terminalOf(HostPlace place, ConnectionTarget? files) async {
+    final target = await _targetOf(widget.vault.latestOf(place));
     final leadsElsewhere =
         files != null && target?.protocol == ConnectionProtocol.ssh && !target!.reachesSameAddress(files);
     return leadsElsewhere ? files : target;
@@ -1455,7 +1485,7 @@ class _SessionsPageState extends State<SessionsPage> {
         terminalTarget: same,
       ),
       server: () => (label: target.label, agentId: target.site?.agentId),
-      hostId: widget.vault.entry<HostEntry>(target.hostId)?.id,
+      hostId: widget.vault.placeOf(target.hostId) == null ? null : target.hostId,
     );
   }
 
@@ -1471,8 +1501,17 @@ class _SessionsPageState extends State<SessionsPage> {
     if (target != null && mounted) _open(target, after: _tabs.contains(files) ? files : null);
   }
 
+  List<SnippetPlace> _snippetsFor(TerminalSession session) {
+    bool isOfItsVault(SnippetPlace place) => place.vault.sharedId == session.target.sharedVault;
+    final all = [
+      for (final vault in widget.vault.allVaults)
+        for (final snippet in vault.snippets) (vault: vault, snippet: snippet),
+    ];
+    return [...all.where(isOfItsVault), ...all.where((place) => !isOfItsVault(place))];
+  }
+
   Future<void> _runSnippet(TerminalSession session) async {
-    final choice = await showSnippetPicker(context, widget.vault);
+    final choice = await showSnippetPicker(context, widget.vault, sharedVault: session.target.sharedVault);
     if (choice != null && mounted) await _useSnippet(session, choice);
   }
 
@@ -1524,7 +1563,7 @@ class _SessionsPageState extends State<SessionsPage> {
     draft.dispose();
   }
 
-  Future<void> _runOnHosts(SnippetEntry snippet, List<HostEntry> hosts) async {
+  Future<void> _runOnHosts(SnippetEntry snippet, List<HostPlace> hosts) async {
     final command = await snippetCommandToRun(context, snippet);
     if (command == null || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -1535,7 +1574,7 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  Future<bool> _openSideBySide(List<HostEntry> hosts) async {
+  Future<bool> _openSideBySide(List<HostPlace> hosts) async {
     WorkspaceTab? into;
     if (isDesktopLayout(context) && _workspaces.isNotEmpty) {
       final chosen = await askWhichWorkspace(context, _workspaces.toList());
@@ -1592,7 +1631,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _pickServer({
     required String hint,
-    required void Function(HostEntry host) onHost,
+    required void Function(HostPlace place) onHost,
     List<PaletteItem> open = const [],
     List<PaletteItem> others = const [],
     bool sshOnly = false,
@@ -1602,7 +1641,7 @@ class _SessionsPageState extends State<SessionsPage> {
       context,
       [
         ...open,
-        for (final host in _recentHostsFirst)
+        for (final (:host, :vault) in _recentHostsFirst)
           if (host.isSsh || !sshOnly)
             PaletteItem(
               icon: sshOnly ? Icons.folder_outlined : Icons.dns_outlined,
@@ -1610,28 +1649,35 @@ class _SessionsPageState extends State<SessionsPage> {
               detail: ltr(host.label),
               kind: t.paletteConnect,
               target: PaletteTarget.server,
-              run: () => onHost(host),
+              run: () => onHost((vault: vault, host: host)),
             ),
         ...others,
       ],
       hint: hint,
       quick: (query) => sshOnly && (QuickTarget.parse(query)?.telnet ?? true)
           ? null
-          : quickConnectItem(t, widget.vault, query, (target) => onHost(quickHost(widget.vault, target))),
+          : quickConnectItem(
+              t,
+              widget.vault,
+              query,
+              (target) => onHost(widget.vault.at(quickHost(widget.vault, target))),
+            ),
     );
   }
 
-  List<HostEntry> get _recentHostsFirst {
+  List<HostPlace> get _allHosts => [for (final vault in widget.vault.allVaults) ...vault.hosts.map(vault.at)];
+
+  List<HostPlace> get _recentHostsFirst {
     final used = {for (final entry in widget.vault.history) ?entry.hostId};
     return [
-      for (final id in used) ?widget.vault.entry<HostEntry>(id),
-      ...widget.vault.hosts.where((host) => !used.contains(host.id)),
+      for (final ref in used) ?widget.vault.placeOf(ref),
+      ..._allHosts.where((place) => !used.contains(place.vault.refTo(place.host.id))),
     ];
   }
 
   Future<void> _openTogether(
-    List<HostEntry> hosts,
-    Future<ConnectionTarget?> Function(HostEntry host) targetOf, {
+    List<HostPlace> hosts,
+    Future<ConnectionTarget?> Function(HostPlace place) targetOf, {
     String? runOnce,
     bool sideBySide = true,
     WorkspaceTab? into,
@@ -1655,7 +1701,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final target = tab.session.target;
     return switch (target.localShell) {
       final shell? => WorkspaceEntry.idOfLocalShell(shell.id),
-      null => widget.vault.entry<HostEntry>(target.hostId)?.id,
+      null => widget.vault.placeOf(target.hostId) == null ? null : target.hostId,
     };
   }
 
@@ -1806,13 +1852,13 @@ class _SessionsPageState extends State<SessionsPage> {
     var missing = 0;
     for (final (i, id) in saved.hostIds.indexed) {
       if (_disconnects != disconnects) break;
-      final host = widget.vault.entry<HostEntry>(id);
-      final local = host == null ? _localTarget(id) : null;
-      if (host == null && local == null) {
+      final place = widget.vault.placeOf(id);
+      final local = place == null ? _localTarget(id) : null;
+      if (place == null && local == null) {
         missing++;
         continue;
       }
-      final target = local ?? await _targetOf(host!);
+      final target = local ?? await _targetOf(place!);
       if (!mounted) return;
       if (target == null) continue;
       opened[i] = _openWhereItWas(
@@ -1908,7 +1954,7 @@ class _SessionsPageState extends State<SessionsPage> {
     AppLocalizations.of(context),
     widget.vault,
     query,
-    (target) => _connectHost(quickHost(widget.vault, target)),
+    (target) => _connectHost(widget.vault.at(quickHost(widget.vault, target))),
   );
 
   void _openPalette() {
@@ -1917,14 +1963,14 @@ class _SessionsPageState extends State<SessionsPage> {
     final connected = current is TerminalTab && current.state == SessionState.connected ? current.session : null;
     showCommandPalette(context, [
       ..._tabItems,
-      for (final host in widget.vault.hosts)
+      for (final (:host, :vault) in _allHosts)
         PaletteItem(
           icon: Icons.dns_outlined,
           title: host.name,
           detail: ltr(host.label),
           kind: t.paletteConnect,
           target: PaletteTarget.server,
-          run: () => _connectHost(host),
+          run: () => _connectHost((vault: vault, host: host)),
         ),
       for (final workspace in widget.vault.workspaces)
         PaletteItem(
@@ -1946,21 +1992,24 @@ class _SessionsPageState extends State<SessionsPage> {
       for (final (tab, action) in _onlyInMenus)
         if (_describe(t, action, tab) case (_, final icon, final label))
           PaletteItem(icon: icon, title: label, kind: t.paletteAction, run: () => _act(action, tab)),
-      for (final host in widget.vault.hosts)
+      for (final (:host, :vault) in _allHosts)
         if (host.isSsh)
           PaletteItem(
             icon: Icons.folder_outlined,
             title: t.filesOfHost(host.name),
             detail: ltr(host.label),
             kind: t.openFiles,
-            run: () => _openHostFiles(host),
+            run: () => _openHostFiles((vault: vault, host: host)),
           ),
       if (connected != null)
-        for (final snippet in _snippets)
+        for (final (:vault, :snippet) in _snippetsFor(connected))
           PaletteItem(
             icon: Icons.code_rounded,
             title: snippet.name,
-            detail: ltr(linesOf(snippet.command).first),
+            detail: [
+              ltr(linesOf(snippet.command).first),
+              if (vault is SharedVault) vaultNameOf(t, vault),
+            ].join('  ·  '),
             kind: t.paletteRunSnippet,
             target: PaletteTarget.snippet,
             run: () => _useSnippet(connected, RunHere(snippet)),
@@ -2282,10 +2331,10 @@ class _SessionsPageState extends State<SessionsPage> {
   );
 
   List<String> _savedCommandsOf(TerminalSession session) {
-    final host = widget.vault.entry<HostEntry>(session.target.hostId);
-    return host == null || !_commands.isOn
+    final hostRef = session.target.hostId;
+    return hostRef == null || widget.vault.placeOf(hostRef) == null || !_commands.isOn
         ? const []
-        : [for (final ran in _commands.commands(hostId: host.id)) ran.command];
+        : [for (final ran in _commands.commands(hostId: hostRef)) ran.command];
   }
 
   Widget _terminalPanel(TerminalTab tab) {
@@ -2301,7 +2350,7 @@ class _SessionsPageState extends State<SessionsPage> {
         showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
         notice: SaveOffer(vault: widget.vault, session: session),
         onReconnect: () => _reconnect(tab),
-        onSignInAgain: () => _reconnectTo(tab, _signInAgain(session)),
+        onSignInAgain: _maySignInAgain(session) ? () => _reconnectTo(tab, _signInAgain(session)) : null,
         onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
         onPlainSsh: () {
           tab.withoutMosh = true;
@@ -2309,8 +2358,9 @@ class _SessionsPageState extends State<SessionsPage> {
         },
         theme: sessionTheme(widget.vault, session).theme,
         fontSize: sessionFontSize(widget.vault, session),
-        snippets: _snippets,
-        identities: widget.vault.identities,
+        snippets: [for (final place in _snippetsFor(session)) place.snippet],
+        identities: _vaultOf(session.target)?.identities ?? const [],
+        mayShowPasswords: widget.vault.vaultWith(session.target.sharedVault)?.takesChanges ?? false,
         options: TerminalOptions.of(_prefs, font: sessionFont(widget.vault, session)),
         savedCommands: () => _savedCommandsOf(session),
         isAppShortcut: _takesKey,
@@ -2697,7 +2747,7 @@ class _SessionsPageState extends State<SessionsPage> {
     over: over,
     hasKeypad: widget.showKeyBar,
     logs: widget.settings.value.sessionLogs || view == SidePanelView.logs
-        ? _logsOf(widget.vault.entry<HostEntry>(session.target.hostId))
+        ? _logsOf(widget.vault.placeOf(session.target.hostId))
         : null,
     onView: (view) => setState(() => _side = view),
     onSnippet: (choice) => _useSnippet(session, choice),
@@ -2733,6 +2783,23 @@ class _SessionsPageState extends State<SessionsPage> {
       onOpenSideBySide: _openSideBySide,
       onQuickFiles: _openTargetFiles,
       connected: _connectedHosts,
+      notice: switch (widget.sync.teams) {
+        final teams? => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            EndedAccessNotice(teams: teams),
+            TeamAttentionLine(
+              teams: teams,
+              onOpen: (team) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TeamPage(teams: teams, teamId: team.id),
+                ),
+              ),
+            ),
+          ],
+        ),
+        null => null,
+      },
     ),
     DeskSection.keys => KeysPage(vault: widget.vault, connect: _connectFor, check: _keyOpens),
     DeskSection.identities => IdentitiesPage(vault: widget.vault),

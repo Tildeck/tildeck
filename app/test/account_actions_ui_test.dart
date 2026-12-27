@@ -34,7 +34,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
 
-  Future<void> start(WidgetTester tester, Vault vault) => tester.pumpWidget(
+  Future<void> start(WidgetTester tester, PersonalVault vault) => tester.pumpWidget(
     TildeckApp(
       vault: vault,
       commonPasswords: CommonPasswords({}),
@@ -46,7 +46,7 @@ void main() {
     ),
   );
 
-  Future<void> leave(WidgetTester tester, Vault vault) async {
+  Future<void> leave(WidgetTester tester, PersonalVault vault) async {
     await tester.pumpWidget(const SizedBox());
     var written = false;
     unawaited(vault.flush().then((_) => written = true));
@@ -71,7 +71,7 @@ void main() {
     await tester.until(() => find.text(text).evaluate().isNotEmpty, 'the text "$text"');
   }
 
-  Future<Vault> openAccount(WidgetTester tester, {bool syncs = true}) async {
+  Future<PersonalVault> openAccount(WidgetTester tester, {bool syncs = true}) async {
     final vault = (await tester.runAsync(() async => (await registered()).$1.handOver()))!;
     await start(tester, vault);
     await tap(tester, 'openSync');
@@ -329,7 +329,7 @@ void main() {
     await leave(tester, vault);
   });
 
-  Future<Vault> openDeleted(WidgetTester tester) async {
+  Future<PersonalVault> openDeleted(WidgetTester tester) async {
     final vault = (await tester.runAsync(() async {
       final (a, _) = await registered();
       await a.accounts.deleteAccount(password: password, shownDays: server.deletionDays);

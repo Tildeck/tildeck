@@ -11,6 +11,7 @@ import 'package:tildeck/ssh/signer.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'own_vault_support.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
 
@@ -124,12 +125,14 @@ void main() {
     addTearDown(manager.dispose);
     ConnectProblem? failure;
     final clients = <SSHClient>[];
-    await manager.start(rule, ({required attended}) async {
-      if (failure case final problem?) throw ConnectException(problem);
-      final client = SignedInClient();
-      clients.add(client);
-      return client;
-    });
+    await manager.start(
+      ownRule(rule, ({required attended}) async {
+        if (failure case final problem?) throw ConnectException(problem);
+        final client = SignedInClient();
+        clients.add(client);
+        return client;
+      }),
+    );
     expect(manager.active(rule.id), isNotNull);
 
     failure = ConnectProblem.unreachable;
@@ -165,14 +168,11 @@ void main() {
         PortForwardEntry(id: id, name: id, hostId: host, bindPort: 0, destHost: 'g', destPort: 3000);
     final starting = manager.startAll([
       for (final rule in [on('office', 'a'), on('office', 'b')])
-        (
-          rule,
-          ({required attended}) {
-            asked.add(rule.id);
-            return office.future;
-          },
-        ),
-      (on('home', 'c'), ({required attended}) async => SignedInClient()),
+        ownRule(rule, ({required attended}) {
+          asked.add(rule.id);
+          return office.future;
+        }),
+      ownRule(on('home', 'c'), ({required attended}) async => SignedInClient()),
     ]);
     await settled();
     expect(manager.active('c'), isNotNull);
@@ -187,7 +187,7 @@ void main() {
     addTearDown(manager.dispose);
     final clients = [SignedInClient(), LostClient(), SignedInClient()];
     var used = 0;
-    await manager.start(rule, ({required attended}) async => clients[used++]);
+    await manager.start(ownRule(rule, ({required attended}) async => clients[used++]));
     clients.first.close();
     await settled();
     Reconnection.tryAllNow();
@@ -220,7 +220,7 @@ void main() {
 
     Future<void> droppedWith(List<RefusingClient> next) async {
       clients = [RefusingClient(refuses: false), ...next];
-      await manager.start(remote, ({required attended}) async => clients[used++]);
+      await manager.start(ownRule(remote, ({required attended}) async => clients[used++]));
       expect(manager.active(remote.id), isNotNull);
       clients.first.close();
       await settled();
@@ -265,7 +265,7 @@ void main() {
 
     test('ends the rule when the user has just started it', () async {
       clients = [RefusingClient()];
-      await manager.start(remote, ({required attended}) async => clients[used++]);
+      await manager.start(ownRule(remote, ({required attended}) async => clients[used++]));
       expect((manager.isOn(remote.id), clients.single.isClosed), (false, true));
       expect(manager.problemOf(remote.id), ForwardProblem.refusedByServer);
     });

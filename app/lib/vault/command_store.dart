@@ -12,7 +12,7 @@ class CommandStore {
     _vault.beforeClosing.add(_saveBeforeClosing);
   }
 
-  final Vault _vault;
+  final PersonalVault _vault;
   final _unsaved = <String, List<RanCommand>>{};
   Timer? _timer;
   Future<void>? _saving;
@@ -62,7 +62,7 @@ class CommandStore {
     if (!isOn) return;
     final histories = <CommandHistoryEntry>[];
     for (final MapEntry(key: hostId, value: commands) in batch.entries) {
-      if (_vault.entry<HostEntry>(hostId) == null) continue;
+      if (_vault.placeOf(hostId) == null) continue;
       final kept = _vault.commandHistories.where((h) => h.hostId == hostId && h.device == _device).firstOrNull;
       final all = [...?kept?.commands];
       _merge(all, commands);
@@ -76,7 +76,7 @@ class CommandStore {
     }
     final ofDeletedHosts = [
       for (final history in _vault.commandHistories)
-        if (_vault.entry<HostEntry>(history.hostId) == null) history.id,
+        if (_vault.hasLost(history.hostId)) history.id,
     ];
     if (histories.isEmpty && ofDeletedHosts.isEmpty) return;
     try {
@@ -115,7 +115,7 @@ class CommandStore {
     return clearSaved(_vault);
   }
 
-  static Future<void> clearSaved(Vault vault) =>
+  static Future<void> clearSaved(PersonalVault vault) =>
       vault.putAll(const [], deleting: [for (final history in vault.commandHistories) history.id]);
 
   void dispose() {

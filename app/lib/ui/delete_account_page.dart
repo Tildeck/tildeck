@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:tildeck_api/api.dart' show TeamPersonStateEnum;
 
 import '../l10n/app_localizations.dart';
 import '../sync/sync_server.dart';
+import '../teams/shared_team.dart';
 import '../theme.dart';
 import 'account_page.dart';
 import 'backup_page.dart';
+import 'file_texts.dart' show joinedNames;
 import 'password_pages.dart';
 import 'two_factor.dart';
 import 'vault_screen.dart';
@@ -26,6 +29,16 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
   late int _days = widget.days;
   bool _busy = false;
   String? _error;
+
+  List<SharedTeam> get _teams => widget.services.teams?.teams ?? const [];
+
+  static bool _isOnlyOwner(SharedTeam team) =>
+      team.isOwner &&
+      team.team.owners.every(
+        (owner) =>
+            owner == team.account ||
+            (team.person(owner)?.state ?? TeamPersonStateEnum.active) != TeamPersonStateEnum.active,
+      );
 
   @override
   void dispose() {
@@ -93,6 +106,14 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         fact(Icons.cloud_off_rounded, _days == 0 ? t.deleteAccountAtOnce : t.deleteAccountGrace(_days)),
         fact(Icons.lock_outline_rounded, t.deleteAccountVaultStays),
         fact(Icons.key_off_rounded, t.deleteAccountKeyEnds),
+        if (_teams.isNotEmpty) fact(Icons.group_off_outlined, t.teamNoticeDeleteAccount),
+        if (_teams.where(_isOnlyOwner).map((team) => team.team.name) case final names when names.isNotEmpty)
+          NoticeBox(
+            key: const ValueKey('onlyOwner'),
+            icon: Icons.warning_amber_rounded,
+            color: c.danger,
+            text: t.teamNoticeOnlyOwner(joinedNames(names)),
+          ),
         const SizedBox(height: 10),
         Divider(color: c.line),
         const SizedBox(height: 18),

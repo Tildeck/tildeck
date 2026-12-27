@@ -1,5 +1,4 @@
 import 'host_settings.dart';
-import 'models.dart';
 import 'vault.dart';
 
 class KnownPasswords {
@@ -11,7 +10,7 @@ class KnownPasswords {
     Iterable<String> typed = const [],
   }) : all = {
          ...typed,
-         for (final saved in [signedInWith, ...?vault?._passwordsOn(hostId, address)])
+         for (final saved in [signedInWith, ...?vault?.personal._passwordsOn(hostId, address)])
            if (saved != null && saved.length >= _shortestToldFromAWord) saved,
        };
 
@@ -22,13 +21,18 @@ class KnownPasswords {
   bool areIn(String text) => all.any(text.contains);
 }
 
-extension on Vault {
-  Iterable<String?> _passwordsOn(String? hostId, String? address) {
-    final host = entry<HostEntry>(hostId);
+extension on PersonalVault {
+  Iterable<String?> _passwordsOn(String? hostRef, String? address) {
+    final place = placeOf(hostRef);
     return [
-      for (final identity in identities) identity.password,
-      for (final sameServer in {?host, ...hostsAt(address ?? host?.host ?? '')})
-        for (final way in [sameServer, sameServer.overTelnet]) SignIn.of(this, way).password,
+      for (final vault in {this, ?place?.vault}) ...[
+        for (final identity in vault.identities) identity.password,
+        for (final sameServer in {
+          if (vault == place?.vault) ?place?.host,
+          ...vault.hostsAt(address ?? place?.host.host ?? ''),
+        })
+          for (final way in [sameServer, sameServer.overTelnet]) SignIn.of(vault, way).password,
+      ],
     ];
   }
 }

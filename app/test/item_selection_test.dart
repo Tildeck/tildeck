@@ -16,9 +16,11 @@ import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/ui/snippets_page.dart';
 import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/vault.dart';
 
 import 'golden_test.dart' show loadFonts;
 import 'hosts_support.dart';
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -90,8 +92,8 @@ void main() {
         vault: vault,
         settings: DeviceSettingsStore(),
         manager: manager,
-        connect: (_, host) => ({required attended}) async {
-          asked.add(host.id);
+        connect: (_, place) => ({required attended}) async {
+          asked.add(place.host.id);
           throw const ConnectException(ConnectProblem.disconnected);
         },
       ),
@@ -108,14 +110,14 @@ void main() {
 
     final waiting = Completer<SSHClient>();
     for (final rule in vault.forwards.take(2)) {
-      unawaited(manager.start(rule, ({required attended}) => waiting.future));
+      unawaited(manager.start(ownRule(rule, ({required attended}) => waiting.future)));
     }
     await tester.pumpAndSettle();
     await tester.selectAllWithKeys();
     await tester.tapKey('stopSelected');
     expect(manager.running, 0);
 
-    unawaited(manager.start(vault.forwards.first, ({required attended}) => waiting.future));
+    unawaited(manager.start(ownRule(vault.forwards.first, ({required attended}) => waiting.future)));
     await tester.selectAllWithKeys();
     await tester.tapKey('deleteSelected');
     expect((vault.forwards.length, manager.running), (0, 0), reason: 'a deleted rule does not go on running');
@@ -231,13 +233,13 @@ void main() {
 
   testWidgets('a right click on a group opens its menu', (tester) async {
     final vault = await tester.vaultWith([sampleHost('a', group: 'Lab'), sampleHost('b', group: 'Lab')]);
-    final opened = <HostEntry>[];
+    final opened = <HostPlace>[];
     await tester.showHosts(vault, onConnectAll: opened.addAll);
     await tester.tap(byKey('group-Lab'), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(byKey('groupRename'), findsOneWidget);
     await tester.tapKey('groupOpenAll');
-    expect(opened.map((host) => host.id), ['a', 'b']);
+    expect(opened.map((place) => place.host.id), ['a', 'b']);
   });
 
   testWidgets('with the setting on, one click selects a host and a double click connects', (tester) async {
@@ -289,7 +291,7 @@ void main() {
           desktop: true,
           onConnect: (_) {},
           onOpenSideBySide: (hosts) async {
-            beside.add([for (final host in hosts) host.id]);
+            beside.add([for (final place in hosts) place.host.id]);
             return true;
           },
         ),

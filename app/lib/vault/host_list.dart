@@ -40,11 +40,11 @@ class HostList {
     final hosts = vault.hosts;
     final when = switch (sort) {
       HostSort.name => null,
-      HostSort.lastUsed => {for (final entry in vault.history.reversed) ?entry.hostId: entry.startedAt},
-      HostSort.added => {for (final h in hosts) h.id: ?h.createdAt},
+      HostSort.lastUsed => {for (final entry in vault.personal.history.reversed) ?entry.hostId: entry.startedAt},
+      HostSort.added => {for (final h in hosts) vault.refTo(h.id): ?h.createdAt},
     };
     if (when == null) return hosts;
-    int newestFirst(HostEntry a, HostEntry b) => switch ((when[a.id], when[b.id])) {
+    int newestFirst(HostEntry a, HostEntry b) => switch ((when[vault.refTo(a.id)], when[vault.refTo(b.id)])) {
       (final x?, final y?) => y.compareTo(x),
       (null, null) => 0,
       (null, _) => 1,

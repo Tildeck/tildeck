@@ -24,7 +24,7 @@ final devices = <Device>[];
 
 class Device {
   Device(this.name)
-    : vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json')) {
+    : vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json')) {
     engine = SyncEngine(
       vault: vault,
       serverFor: (a) => SyncServer(a, client: server.client),
@@ -37,7 +37,7 @@ class Device {
   }
 
   final String name;
-  final Vault vault;
+  final PersonalVault vault;
   late final SyncEngine engine;
   late final AccountService accounts;
 
@@ -51,7 +51,7 @@ class Device {
     return engine.details!.twoFactorOn;
   }
 
-  Vault handOver() {
+  PersonalVault handOver() {
     engine.dispose();
     devices.remove(this);
     return vault;
@@ -59,7 +59,7 @@ class Device {
 
   Future<bool> opensWith(String secret) async {
     vault.lock();
-    final reopened = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+    final reopened = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
     await reopened.load();
     final ok = await reopened.unlock(secret);
     if (ok) await vault.unlock(secret);

@@ -32,7 +32,8 @@ class KeyField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final securityKeys = SecurityKeysScope.of(context);
+    final holdsHardwareKeys = vault is PersonalVault;
+    final securityKeys = holdsHardwareKeys ? SecurityKeysScope.of(context) : null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -69,7 +70,7 @@ class KeyField extends StatelessWidget {
                 value: () => showKeyEditor(context, vault),
                 child: Text(t.importKey),
               ),
-              if (DeviceKeys.of(vault).supported)
+              if (holdsHardwareKeys && DeviceKeys.of(vault.personal).supported)
                 PopupMenuItem(
                   key: ValueKey('${owner}DeviceKey'),
                   value: () => showDeviceKeyCreator(context, vault),

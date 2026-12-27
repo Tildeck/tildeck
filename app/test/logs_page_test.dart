@@ -66,7 +66,7 @@ void main() {
   late SessionLogs logs;
   late Directory dir;
   late DeviceSettingsStore settings;
-  late Vault vault;
+  late PersonalVault vault;
 
   Future<void> show(
     WidgetTester tester, {
@@ -91,7 +91,16 @@ void main() {
     }
     settings = DeviceSettingsStore(initial: DeviceSettings(sessionLogs: on));
     await tester.pumpWidget(
-      localized(LogsPage(logs: logs, vault: vault, settings: settings, host: host, platform: platform, files: files)),
+      localized(
+        LogsPage(
+          logs: logs,
+          vault: vault,
+          settings: settings,
+          host: host == null ? null : vault.at(host),
+          platform: platform,
+          files: files,
+        ),
+      ),
     );
     await tester.until(() => find.byType(CircularProgressIndicator).evaluate().isEmpty, 'the logs');
   }

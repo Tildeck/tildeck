@@ -34,14 +34,14 @@ Future<void> until(WidgetTester tester, bool Function() done) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-Future<Vault> openVault(WidgetTester tester, Size size) async {
+Future<PersonalVault> openVault(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-snippets')))!;
   addTearDown(() => dir.delete(recursive: true));
   return (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await v.load();
     await v.create(testSecret());
     for (final (name, group) in [('Alpha', 'Web'), ('Beta', 'Web'), ('Gamma', '')]) {
@@ -68,7 +68,7 @@ Future<Vault> openVault(WidgetTester tester, Size size) async {
   }))!;
 }
 
-Widget app(Vault vault) => TildeckApp(
+Widget app(PersonalVault vault) => TildeckApp(
   vault: vault,
   commonPasswords: CommonPasswords({}),
   checker: ServerChecker(),
@@ -90,7 +90,7 @@ StringBuffer listen(TerminalSession session) {
 void main() {
   setUpAll(loadFonts);
 
-  Future<Vault> page(WidgetTester tester, Size size) async {
+  Future<PersonalVault> page(WidgetTester tester, Size size) async {
     final vault = await openVault(tester, size);
     await tester.pumpWidget(screen('en', ThemeMode.light, SnippetsPage(vault: vault)));
     await tester.pumpAndSettle();

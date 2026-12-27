@@ -15,7 +15,7 @@ import 'test_secrets.dart';
 
 void main() {
   late File file;
-  late Vault vault;
+  late PersonalVault vault;
   late String password;
   late CommandStore store;
 
@@ -24,7 +24,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     file = File('${dir.path}/vault.json');
     password = testSecret();
-    vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+    vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => file);
     addTearDown(() => vault.flush());
     await vault.load();
     await vault.create(password);
@@ -50,7 +50,7 @@ void main() {
     await store.save();
     expect(await file.readAsString(), isNot(contains('nginx')));
 
-    final again = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+    final again = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => file);
     await again.load();
     await again.unlock(password);
     final reopened = CommandStore(again);
@@ -133,6 +133,20 @@ void main() {
     store.add('db', 'pg_isready');
     await store.save();
     expect(vault.commandHistories.single.hostId, 'db');
+  });
+
+  test('the commands of a shared host stay while its vault is not on this device', () async {
+    await vault.put(
+      const CommandHistoryEntry(
+        id: 'shared',
+        hostId: 'production/web',
+        device: '',
+        commands: [(command: 'uptime', at: 1)],
+      ),
+    );
+    store.add('db', 'pg_isready');
+    await store.save();
+    expect({for (final history in vault.commandHistories) history.hostId}, {'production/web', 'db'});
   });
 
   test('the password of an identity is left out of the history of a server, a word shorter than it is not', () async {

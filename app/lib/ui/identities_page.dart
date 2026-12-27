@@ -3,55 +3,82 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'copy_to_vault.dart';
 import 'editor_panel.dart';
 import 'entry_users.dart';
 import 'identity_editor.dart';
 import 'item_card.dart';
 import 'item_selection.dart';
 import 'search_box.dart';
+import 'vault_switcher.dart';
 
 export 'identity_editor.dart' show showIdentityEditor;
+
+typedef IdentityPlace = EntryPlace<IdentityEntry>;
 
 class IdentitiesPage extends StatefulWidget {
   const IdentitiesPage({super.key, required this.vault});
 
-  final Vault vault;
+  final PersonalVault vault;
 
   @override
   State<IdentitiesPage> createState() => _IdentitiesPageState();
 }
 
 class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, EditorPanel {
-  Vault get _vault => widget.vault;
+  PersonalVault get _vault => widget.vault;
+  ShownVaults get _shownVaults => ShownVaults.of(_vault);
 
   var _query = '';
 
-  List<IdentityEntry> get _shown => [
-    for (final identity in _vault.identities)
-      if (matchesWords(_query, [identity.name, identity.username, _vault.entry<KeyEntry>(identity.keyId)?.name ?? '']))
-        identity,
+  static String _idOf(IdentityPlace place) => place.vault.refTo(place.entry.id);
+
+  List<IdentityPlace> get _identities => [
+    for (final vault in _shownVaults.all)
+      for (final identity in vault.identities) (vault: vault, entry: identity),
+  ];
+
+  List<IdentityPlace> get _shown => [
+    for (final place in _identities)
+      if (place case (:final vault, entry: final identity)
+          when matchesWords(_query, [
+            identity.name,
+            identity.username,
+            vault.entry<KeyEntry>(identity.keyId)?.name ?? '',
+          ]))
+        place,
+  ];
+
+  List<IdentityPlace> get _selectedIdentities => [
+    for (final place in _identities)
+      if (selected.contains(_idOf(place))) place,
   ];
 
   @override
-  List<String> get shownIds => [for (final identity in _shown) identity.id];
+  List<String> get shownIds => [
+    for (final place in _shown)
+      if (place.vault.takesChanges) _idOf(place),
+  ];
 
   @override
   void initState() {
     super.initState();
-    reopenUnfinished<IdentityEntry>(_vault, (id) => identityEditor(_vault, id).$2);
+    reopenUnfinished<IdentityEntry>(_vault, _open);
   }
 
-  void _open([String? existing]) {
-    final (id, editor) = identityEditor(_vault, existing);
-    openEditor(id, editor);
+  void _open(Vault vault, String id) => openEditor(vault.refTo(id), identityEditor(vault, id).$2, vault: vault);
+
+  void _add(Vault vault) {
+    final (id, editor) = identityEditor(vault, null, null, _add);
+    openEditor(vault.refTo(id), editor, vault: vault);
   }
 
-  Future<void> _delete(List<IdentityEntry> identities) async {
+  Future<void> _delete(List<IdentityPlace> identities) async {
     final deleted = await deleteEntries(
       context,
-      _vault,
       identities,
       nameOf: (identity) => identity.name,
       consequence: AppLocalizations.of(context).deleteUsedIdentity,
@@ -60,18 +87,20 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
   }
 
   @override
-  void deleteSelected() => _delete([
-    for (final identity in _vault.identities)
-      if (selected.contains(identity.id)) identity,
-  ]);
+  void deleteSelected() => _delete(_selectedIdentities);
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: _vault,
+      listenable: Listenable.merge([_vault, _shownVaults]),
       builder: (context, _) {
-        forgetMissing((id) => _vault.entry<IdentityEntry>(id) != null);
+        final changeable = {
+          for (final place in _identities)
+            if (place.vault.takesChanges) _idOf(place),
+        };
+        forgetMissing(changeable.contains);
+        final forNewIdentities = _shownVaults.forNewEntries;
         final shown = _shown;
         return endsSelectionFirst(
           besideEditor(
@@ -79,6 +108,7 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
             Scaffold(
               appBar: selecting
                   ? selectionAppBar([
+                      ?copySelectedToVault(context, _selectedIdentities),
                       SelectionAction(
                         'deleteSelected',
                         Icons.delete_outline_rounded,
@@ -90,24 +120,31 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
                   : AppBar(
                       title: Text(t.identitiesTitle),
                       actions: [
-                        HeaderAddButton(key: const ValueKey('addIdentity'), label: t.addIdentity, onPressed: _open),
+                        HeaderAddButton(
+                          key: const ValueKey('addIdentity'),
+                          label: t.addIdentity,
+                          onPressed: forNewIdentities == null ? null : () => _add(forNewIdentities),
+                        ),
                         const SizedBox(width: 12),
                       ],
                     ),
-              body: _vault.identities.isEmpty
-                  ? EmptyPage(text: t.noIdentitiesYet)
-                  : ListView(
-                      padding: listPadding(context),
-                      children: [
-                        ListSearch(
-                          fieldKey: const ValueKey('searchIdentities'),
-                          hint: t.searchIdentities,
-                          onChanged: (query) => setState(() => _query = query),
-                        ),
-                        if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: context.colors.muted)),
-                        ItemGrid(children: [for (final identity in shown) _card(t, identity)]),
-                      ],
-                    ),
+              body: withVaultSwitcher(
+                _vault,
+                _identities.isEmpty && _query.isEmpty
+                    ? EmptyPage(text: t.noIdentitiesYet)
+                    : ListView(
+                        padding: listPadding(context),
+                        children: [
+                          ListSearch(
+                            fieldKey: const ValueKey('searchIdentities'),
+                            hint: t.searchIdentities,
+                            onChanged: (query) => setState(() => _query = query),
+                          ),
+                          if (shown.isEmpty) Text(t.noMatches, style: TextStyle(color: context.colors.muted)),
+                          ItemGrid(children: [for (final place in shown) _card(t, place)]),
+                        ],
+                      ),
+              ),
             ),
           ),
         );
@@ -115,39 +152,51 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
     );
   }
 
-  Widget _card(AppLocalizations t, IdentityEntry identity) => ItemCard(
-    tapKey: ValueKey('identity-${identity.name}'),
-    icon: Icons.badge_outlined,
-    title: identity.name,
-    subtitle: Text(
-      '${identityCredentials(t, _vault, identity)} · ${t.identityHostCount(_vault.hosts.where((h) => h.identityId == identity.id).length)}',
-    ),
-    selected: selected.contains(identity.id),
-    open: idInPanel == identity.id,
-    onTap: () {
-      if (!tapSelects(identity.id)) _open(identity.id);
-    },
-    onLongPress: () => toggleSelected(identity.id),
-    trailing: PopupMenuButton<VoidCallback>(
-      key: ValueKey('identityMenu-${identity.name}'),
-      tooltip: t.moreActions,
-      iconSize: 18,
-      iconColor: context.colors.muted,
-      onSelected: (run) => run(),
-      itemBuilder: (_) => [
-        PopupMenuItem(value: () => _open(identity.id), child: Text(t.editAction)),
+  Widget _card(AppLocalizations t, IdentityPlace place) {
+    final (:vault, entry: identity) = place;
+    final id = _idOf(place), changeable = vault.takesChanges;
+    final hostCount = vault.hosts.where((host) => host.identityId == identity.id).length;
+    return ItemCard(
+      tapKey: ValueKey('identity-${identity.name}'),
+      icon: Icons.badge_outlined,
+      title: identity.name,
+      subtitle: withVaultBadge(
+        vault,
+        Text('${identityCredentials(t, vault, identity)} · ${t.identityHostCount(hostCount)}'),
+      ),
+      selected: selected.contains(id),
+      open: idInPanel == id,
+      onTap: !changeable
+          ? null
+          : () {
+              if (!tapSelects(id)) _open(vault, identity.id);
+            },
+      onLongPress: changeable ? () => toggleSelected(id) : null,
+      trailing: changeable ? _menu(t, place) : null,
+    );
+  }
+
+  Widget _menu(AppLocalizations t, IdentityPlace place) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('identityMenu-${place.entry.name}'),
+    tooltip: t.moreActions,
+    iconSize: 18,
+    iconColor: context.colors.muted,
+    onSelected: (run) => run(),
+    itemBuilder: (_) => [
+      PopupMenuItem(value: () => _open(place.vault, place.entry.id), child: Text(t.editAction)),
+      if (mayCopyToVault(place))
         PopupMenuItem(
-          key: const ValueKey('selectItem'),
-          value: () => toggleSelected(identity.id),
-          child: Text(t.selectAction),
+          key: const ValueKey('identityCopyToVault'),
+          value: () => copyToVaultWithDialog(context, place.vault, [place.entry]),
+          child: Text(t.copyToVault),
         ),
-        PopupMenuItem(
-          key: const ValueKey('deleteIdentity'),
-          value: () => _delete([identity]),
-          child: Text(t.deleteAction),
-        ),
-      ],
-    ),
+      PopupMenuItem(
+        key: const ValueKey('selectItem'),
+        value: () => toggleSelected(_idOf(place)),
+        child: Text(t.selectAction),
+      ),
+      PopupMenuItem(key: const ValueKey('deleteIdentity'), value: () => _delete([place]), child: Text(t.deleteAction)),
+    ],
   );
 }
 

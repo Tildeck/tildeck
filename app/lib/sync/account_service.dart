@@ -153,7 +153,7 @@ class OtherVault {
 class AccountService {
   AccountService({required this.vault, required this.engine});
 
-  final Vault vault;
+  final PersonalVault vault;
   final SyncEngine engine;
 
   /// A readable default for this device's name in the account's devices list.

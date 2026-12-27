@@ -29,6 +29,7 @@ enum HostAction {
   select,
   move,
   duplicate,
+  copyToVault,
   homeScreen,
   copyCommand,
   copyLink,
@@ -40,6 +41,8 @@ List<PopupMenuEntry<HostAction>> hostMenu(
   HostEntry host, {
   required bool files,
   required bool logs,
+  bool changes = true,
+  bool copies = false,
 }) => [
   if (host.telnet == null)
     PopupMenuItem(key: const ValueKey('hostConnect'), value: HostAction.connect, child: Text(t.connectButton))
@@ -59,10 +62,14 @@ List<PopupMenuEntry<HostAction>> hostMenu(
     PopupMenuItem(key: const ValueKey('hostFiles'), value: HostAction.files, child: Text(t.filesTitle)),
   if (logs) PopupMenuItem(key: const ValueKey('hostLogs'), value: HostAction.logs, child: Text(t.logsTitle)),
   const PopupMenuDivider(),
-  PopupMenuItem(key: const ValueKey('hostEdit'), value: HostAction.edit, child: Text(t.editAction)),
+  if (changes) PopupMenuItem(key: const ValueKey('hostEdit'), value: HostAction.edit, child: Text(t.editAction)),
   PopupMenuItem(key: const ValueKey('hostSelect'), value: HostAction.select, child: Text(t.selectAction)),
-  PopupMenuItem(key: const ValueKey('hostMove'), value: HostAction.move, child: Text(t.moveToGroup)),
-  PopupMenuItem(key: const ValueKey('hostDuplicate'), value: HostAction.duplicate, child: Text(t.duplicateAction)),
+  if (changes) ...[
+    PopupMenuItem(key: const ValueKey('hostMove'), value: HostAction.move, child: Text(t.moveToGroup)),
+    PopupMenuItem(key: const ValueKey('hostDuplicate'), value: HostAction.duplicate, child: Text(t.duplicateAction)),
+  ],
+  if (copies)
+    PopupMenuItem(key: const ValueKey('hostCopyToVault'), value: HostAction.copyToVault, child: Text(t.copyToVault)),
   if (hostShortcutsSupported)
     PopupMenuItem(key: const ValueKey('hostHomeScreen'), value: HostAction.homeScreen, child: Text(t.addToHomeScreen)),
   if (host.isSsh) ...[
@@ -70,8 +77,10 @@ List<PopupMenuEntry<HostAction>> hostMenu(
     PopupMenuItem(key: const ValueKey('hostCopyCommand'), value: HostAction.copyCommand, child: Text(t.copySshCommand)),
     PopupMenuItem(key: const ValueKey('hostCopyLink'), value: HostAction.copyLink, child: Text(t.copySshLink)),
   ],
-  const PopupMenuDivider(),
-  PopupMenuItem(key: const ValueKey('hostDelete'), value: HostAction.delete, child: Text(t.deleteAction)),
+  if (changes) ...[
+    const PopupMenuDivider(),
+    PopupMenuItem(key: const ValueKey('hostDelete'), value: HostAction.delete, child: Text(t.deleteAction)),
+  ],
 ];
 
 SshAddress _addressOf(Vault vault, HostEntry host) {
@@ -93,7 +102,7 @@ Future<void> copyForHost(BuildContext context, String text) async {
   messenger.showSnackBar(SnackBar(content: Text(t.copiedText(text))));
 }
 
-Future<void> addHostToHomeScreen(BuildContext context, HostEntry host) async {
+Future<void> addHostToHomeScreen(BuildContext context, HostPlace place) async {
   final t = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
   void refuse() => messenger.showSnackBar(SnackBar(content: Text(t.homeScreenTakesNoShortcuts)));
@@ -106,7 +115,7 @@ Future<void> addHostToHomeScreen(BuildContext context, HostEntry host) async {
     help: t.homeScreenNameHelp,
   );
   if (name == null) return;
-  if (!await HostShortcuts.pin(hostId: host.id, name: name)) refuse();
+  if (!await HostShortcuts.pin(hostId: place.vault.refTo(place.host.id), name: name)) refuse();
 }
 
 Future<void> _change(

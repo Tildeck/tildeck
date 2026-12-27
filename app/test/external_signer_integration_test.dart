@@ -24,6 +24,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_device_keys.dart';
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 final env = Platform.environment;
@@ -159,7 +160,10 @@ void main() {
       test('signs in with the key $name keeps in its hardware', () async {
         final dir = await Directory.systemTemp.createTemp('tildeck-hardware-key');
         addTearDown(() => dir.delete(recursive: true));
-        final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        final vault = PersonalVault(
+          crypto: VaultCrypto.load(),
+          resolveFile: () async => File('${dir.path}/vault.json'),
+        );
         await vault.load();
         await vault.create(testSecret());
         final chips = FakeChips(newKey: newKey);
@@ -298,11 +302,13 @@ void main() {
             destPort: 9,
           );
           final clients = <SSHClient>[];
-          await manager.start(rule, ({required attended}) async {
-            final client = await connect(target(), askUser: attended);
-            clients.add(client);
-            return client;
-          });
+          await manager.start(
+            ownRule(rule, ({required attended}) async {
+              final client = await connect(target(), askUser: attended);
+              clients.add(client);
+              return client;
+            }),
+          );
           expect(manager.active(rule.id), isNotNull);
           unawaited(clients.single.run(dropConnection).then<void>((_) {}, onError: (_) {}));
           await eventually(() => manager.active(rule.id) == null);

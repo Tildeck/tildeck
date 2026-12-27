@@ -58,7 +58,7 @@ PickedFile fileOf(String name, String text) => PickedFile(name, null, () => Stre
 
 void main() {
   Future<ImportResult> importAll(
-    Vault vault,
+    PersonalVault vault,
     ImportFound found, {
     Set<String>? only,
     Future<String?> Function(String path)? readKeyFile,
@@ -72,7 +72,7 @@ void main() {
     readKeyFile: readKeyFile ?? (_) async => null,
   );
 
-  Map<String, HostEntry> byName(Vault vault) => {for (final h in vault.hosts) h.name: h};
+  Map<String, HostEntry> byName(PersonalVault vault) => {for (final h in vault.hosts) h.name: h};
 
   test("a PuTTY session's .ppk key comes in when it has no passphrase", skip: keyFilesSkip, () async {
     final vault = await newVault([]);
@@ -291,7 +291,7 @@ void main() {
   });
 
   group('a gateway that is saved with another key', () {
-    late Vault vault;
+    late PersonalVault vault;
     late Map<String, String> files;
     setUp(() async {
       vault = await newVault([
@@ -550,7 +550,7 @@ void main() {
     }
   });
 
-  for (final (name, add) in <(String, Future<Object> Function(Vault vault, String pem, String passphrase))>[
+  for (final (name, add) in <(String, Future<Object> Function(PersonalVault vault, String pem, String passphrase))>[
     (
       'an import',
       (vault, pem, passphrase) => importFound(
@@ -642,7 +642,7 @@ void main() {
     expect(await source.readKeyFile('~/share'), isNotNull);
   });
 
-  Future<void> open(WidgetTester tester, Vault vault, ImportSource source) async {
+  Future<void> open(WidgetTester tester, PersonalVault vault, ImportSource source) async {
     await tester.pumpWidget(
       localized(
         Builder(
@@ -742,7 +742,7 @@ void main() {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-full')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
       await vault.create(testSecret());
       return vault;
@@ -831,7 +831,7 @@ void main() {
     ];
     await open(tester, vault, const ImportSource(environment: {}));
     await appears(tester, 'importEmpty');
-    tester.widget<FileDrop>(find.byType(FileDrop)).onDropped(paths);
+    tester.widget<FileDrop>(find.byType(FileDrop)).onDropped!(paths);
     await appears(tester, 'import-web');
     expect(byKey('import-web'), findsOneWidget);
     expect(find.text('\u2068backup.zip\u2069'), findsOneWidget);

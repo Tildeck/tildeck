@@ -36,7 +36,7 @@ class _Copies extends LocalFiles {
 void main() {
   final at = DateTime(2026, 10, 2, 9, 5);
   final password = testSecret();
-  late Vault vault;
+  late PersonalVault vault;
   late SessionLogs logs;
   late String here;
 

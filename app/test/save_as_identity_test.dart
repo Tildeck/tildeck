@@ -23,7 +23,7 @@ void main() {
         protocol: protocol,
       );
 
-  Future<Vault> openEditor(WidgetTester tester, List<HostEntry> hosts) async {
+  Future<PersonalVault> openEditor(WidgetTester tester, List<HostEntry> hosts) async {
     final vault = await tester.vaultWith(hosts);
     tester.window(phoneScreen);
     await tester.pumpWidget(localized(HostEditorPage(vault: vault, host: hosts.first)));

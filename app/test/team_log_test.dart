@@ -13,6 +13,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_sync_server.dart';
+import 'fake_team_server.dart';
 import 'test_secrets.dart';
 
 final examples = jsonDecode(File('../server/tests/team_log_examples.json').readAsStringSync()) as Map<String, dynamic>;
@@ -99,8 +100,10 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('tildeck_member_keys');
       addTearDown(() => dir.deleteSync(recursive: true));
       final password = testSecret();
-      Vault open(String name) => Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name'));
-      final fake = FakeSyncServer();
+      PersonalVault open(String name) =>
+          PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name'));
+      final teams = FakeTeamServer(crypto), fake = FakeSyncServer()..teams = teams;
+      teams.accounts[fake.accountId] = FakeAccount(fake.accountId, 'user@example.test');
       final server = SyncServer('https://sync.example.test', client: fake.client);
 
       final vault = open('one');
@@ -114,7 +117,7 @@ void main() {
       expect(await vault.unlock(password), isTrue);
       expect(vault.memberKeys.public, public);
       final member = await TeamMember.publish(server, fake.tokenA, vault.memberKeys);
-      expect(member.account, FakeSyncServer.accountId);
+      expect(member.account, fake.accountId);
       await TeamMember.publish(server, fake.tokenB, vault.memberKeys);
 
       final other = open('two');

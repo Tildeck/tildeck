@@ -10,6 +10,7 @@ import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 final password = testSecret();
@@ -17,16 +18,16 @@ final password = testSecret();
 late Directory dir;
 File get vaultFile => File('${dir.path}/vault.json');
 
-Vault openVault() => Vault(crypto: VaultCrypto.load(), resolveFile: () async => vaultFile);
+PersonalVault openVault() => PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => vaultFile);
 
-Future<Vault> newVault() async {
+Future<PersonalVault> newVault() async {
   final vault = openVault();
   await vault.load();
   await vault.create(password);
   return vault;
 }
 
-Future<Vault> reopen() async {
+Future<PersonalVault> reopen() async {
   final vault = openVault();
   await vault.load();
   return vault;
@@ -54,9 +55,7 @@ void writeFile(Map<String, dynamic> j) => vaultFile.writeAsStringSync(jsonEncode
 Map<String, dynamic> recordOf(Map<String, dynamic> j, String id) =>
     (j['records'] as List).cast<Map<String, dynamic>>().firstWhere((r) => r['id'] == id);
 
-/// The vault as if the server had accepted every change: reopened and
-/// unlocked, with nothing dirty, so the next edit is the next version.
-Future<Vault> synced() async {
+Future<PersonalVault> synced() async {
   final j = readFile();
   for (final r in (j['records'] as List).cast<Map<String, dynamic>>()) {
     r['dirty'] = false;
@@ -295,7 +294,7 @@ void main() {
 
   test('a vault file from a newer version is reported and never touched', () async {
     await newVault();
-    writeFile(readFile()..['format'] = Vault.formatVersion + 1);
+    writeFile(readFile()..['format'] = PersonalVault.formatVersion + 1);
     final before = vaultFile.readAsStringSync();
     final vault = await reopen();
     expect((vault.status, vault.problem), (VaultStatus.unreadable, VaultProblem.newerVersion));
@@ -371,12 +370,12 @@ Future<void> main(List<String> args) async {
     final known = VaultKnownHosts(vault);
     const keyA = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:aaaa');
     const keyB = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:bbbb');
-    expect(await known.check('Example.com', 22, keyA), HostKeyStatus.unknown);
-    await known.trust('example.com', 22, keyA);
-    expect(await known.check('EXAMPLE.com', 22, keyA), HostKeyStatus.trusted);
-    expect(await known.check('example.com', 22, keyB), HostKeyStatus.changed);
-    expect(await known.check('example.com', 2222, keyA), HostKeyStatus.unknown);
-    await known.trust('example.com', 22, keyB);
+    expect(await known.checkOwn('Example.com', 22, keyA), HostKeyStatus.unknown);
+    await known.trustOwn('example.com', 22, keyA);
+    expect(await known.checkOwn('EXAMPLE.com', 22, keyA), HostKeyStatus.trusted);
+    expect(await known.checkOwn('example.com', 22, keyB), HostKeyStatus.changed);
+    expect(await known.checkOwn('example.com', 2222, keyA), HostKeyStatus.unknown);
+    await known.trustOwn('example.com', 22, keyB);
     expect(vault.knownHosts, hasLength(1), reason: 'replacing a key keeps one record per host');
 
     final legacy = File('${dir.path}/known_hosts.json')
@@ -388,7 +387,7 @@ Future<void> main(List<String> args) async {
     expect(await known.importLegacyFile(legacy), 1);
     expect(legacy.existsSync(), isFalse);
     expect(
-      await known.check('old.example.com', 2222, const KnownHost(type: 'ssh-rsa', fingerprint: 'SHA256:cccc')),
+      await known.checkOwn('old.example.com', 2222, const KnownHost(type: 'ssh-rsa', fingerprint: 'SHA256:cccc')),
       HostKeyStatus.trusted,
     );
     expect(vaultFile.readAsStringSync().contains('old.example.com'), isFalse);
@@ -410,15 +409,15 @@ Future<void> main(List<String> args) async {
     final known = VaultKnownHosts(vault);
     const trusted = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:aaaa');
     const other = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:bbbb');
-    await known.trust('files.example.com', 22, trusted);
-    await known.trust('held.example.com', 22, trusted);
-    known.hold('a tab', [('held.example.com', 22), ('new.example.com', 22)]);
+    await known.trustOwn('files.example.com', 22, trusted);
+    await known.trustOwn('held.example.com', 22, trusted);
+    known.hold('a tab', [ownAddress('held.example.com', 22), ownAddress('new.example.com', 22)]);
     vault.lock();
 
     HostKeyStatus? status;
-    final checked = known.check('files.example.com', 22, other).then((s) => status = s);
-    expect(await known.check('held.example.com', 22, other), HostKeyStatus.changed);
-    expect(await known.check('new.example.com', 22, other), HostKeyStatus.unknown);
+    final checked = known.checkOwn('files.example.com', 22, other).then((s) => status = s);
+    expect(await known.checkOwn('held.example.com', 22, other), HostKeyStatus.changed);
+    expect(await known.checkOwn('new.example.com', 22, other), HostKeyStatus.unknown);
     expect(status, isNull, reason: 'it waits for the unlock');
     await vault.unlock(password);
     await checked;
@@ -428,8 +427,8 @@ Future<void> main(List<String> args) async {
   group('entries that are written all or none', () {
     const web = HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops');
     const db = HostEntry(id: 'db', name: 'Database', host: 'db.test', username: 'ops');
-    Iterable<String> names(Vault vault) => vault.hosts.map((host) => host.name);
-    Future<Vault> fromDisk() async {
+    Iterable<String> names(PersonalVault vault) => vault.hosts.map((host) => host.name);
+    Future<PersonalVault> fromDisk() async {
       final vault = await reopen();
       await vault.unlock(password);
       return vault;

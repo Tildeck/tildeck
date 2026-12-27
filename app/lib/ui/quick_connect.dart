@@ -21,17 +21,17 @@ HostEntry quickHost(Vault vault, QuickTarget target, {bool directOnly = false}) 
       protocol: target.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
     );
 
-HostEntry? hostOfConnection(Vault vault, ConnectionLogEntry connection) {
-  final saved = vault.entry<HostEntry>(connection.hostId);
+HostPlace? placeOfConnection(PersonalVault vault, ConnectionLogEntry connection) {
+  final saved = vault.placeOf(connection.hostId);
   if (saved != null) return saved;
-  if (connection.agentId != null) return null;
+  if (connection.agentId != null || (connection.hostId?.contains('/') ?? false)) return null;
   final address = switch (connection.protocol) {
     ConnectionProtocol.serial || ConnectionProtocol.local => null,
     ConnectionProtocol.telnet => QuickTarget.parse('telnet://${connection.label}'),
     ConnectionProtocol.ssh => QuickTarget.parse('ssh://${connection.label}') ?? QuickTarget.parse(connection.label),
     null => QuickTarget.parse(connection.label),
   };
-  return address == null ? null : quickHost(vault, address);
+  return address == null ? null : vault.at(quickHost(vault, address));
 }
 
 HostEntry? savedHostAt(Vault vault, QuickTarget target, {bool directOnly = false}) {

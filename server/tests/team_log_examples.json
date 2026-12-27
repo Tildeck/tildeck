@@ -2092,5 +2092,58 @@
     }
    ]
   }
+ ],
+ "shared_records": [
+  {
+   "name": "an entry",
+   "team_id": "+HMD5Vd5QdkRH+SSw1H5mPdlJAcE4BEKJpnFO/b8ipA=",
+   "vault_id": "0b7a1c52-6a0e-4a53-9f0e-3f6f6a0f5d01",
+   "generation": 1,
+   "key_label": "example shared vault key 1",
+   "check": "kAiAX1p58HOvGlAUAQMHS69+YiMuxSsYbttL+zf7B9Q=",
+   "sealed_to_noam": "iVc1SRUY05rhGHGtjMT3iTPO4Ow413iPjmcAcMo+YjdbI91O3R9d69bV9eM7xPMRcbzutKtLKT8EJic3OAnKtn3zAsEvUgiNjpBUYewS5nE=",
+   "text": "{\"v\":1,\"type\":\"snippet\",\"data\":{}}",
+   "record_id": "5d1e6f70-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
+   "version": 1,
+   "deleted": false,
+   "author": "1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11",
+   "nonce": "fQyg/sgsWzcZdndntqo4m1/a1typPS5x",
+   "ct": "8xf+v5dmlzFegQWoYc3vuIWIsEJ4dwHmkM19t484ANMweMMHcxxVYDiywqqpGKWRAE8=",
+   "signature": "CTrDgy5XI/ta7ZYSBNAFKy07wmbnwd9e5eeHxZu/RRGl75xyy5Gwa6/PiMKhKntraawhDwuYz9ZU4VxvTzAjBQ=="
+  },
+  {
+   "name": "a later version of another generation",
+   "team_id": "+HMD5Vd5QdkRH+SSw1H5mPdlJAcE4BEKJpnFO/b8ipA=",
+   "vault_id": "0b7a1c52-6a0e-4a53-9f0e-3f6f6a0f5d01",
+   "generation": 2,
+   "key_label": "example shared vault key 2",
+   "check": "buMhKJ31jB4728r0QcAou0xmEgH6Bq7gKWNtBC3Su4M=",
+   "sealed_to_noam": "iVc1SRUY05rhGHGtjMT3iTPO4Ow413iPjmcAcMo+YjdjcDQ/pQKvcvF4QAEmjrdEZBn+MD4tZI7n+eFZDGD5ir1ZIk8wSlOIKXPNQYCjLVQ=",
+   "text": "\u05d0\u05d9\u05e9\u05d5\u05e8 \u05db\u05ea\u05d5\u05d1\u05ea \u05d4\u05de\u05d9\u05d9\u05dc \u05e9\u05dc\u05da \u05d1-Tildeck",
+   "record_id": "5d1e6f70-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
+   "version": 70000,
+   "deleted": false,
+   "author": "2a9e3b77-10c4-4e8e-9d21-5b7c8e6f2b22",
+   "nonce": "iAkqW1dGJpT27vMLFrYZzBEubn7gYMlI",
+   "ct": "54kTloZ8IKpyF6FcNT+XPX+a4HFjtylzaoAT3nreeZnvMMRYfgL3UI/gGPLsgF3vKa0rQRRy0vrV0VjkVGaZipOp",
+   "signature": "ESjjI1zzRa22QRt7/bJ8pqO0KUo5nOyJA5uFVjrz/ScHI+cuyho2NWJELxxnSF/wQkg5PABNONOG0nYKf9avCw=="
+  },
+  {
+   "name": "a deletion",
+   "team_id": "+HMD5Vd5QdkRH+SSw1H5mPdlJAcE4BEKJpnFO/b8ipA=",
+   "vault_id": "0b7a1c52-6a0e-4a53-9f0e-3f6f6a0f5d01",
+   "generation": 1,
+   "key_label": "example shared vault key 1",
+   "check": "kAiAX1p58HOvGlAUAQMHS69+YiMuxSsYbttL+zf7B9Q=",
+   "sealed_to_noam": "iVc1SRUY05rhGHGtjMT3iTPO4Ow413iPjmcAcMo+YjdbI91O3R9d69bV9eM7xPMRcbzutKtLKT8EJic3OAnKtn3zAsEvUgiNjpBUYewS5nE=",
+   "text": "{\"deleted\":true}",
+   "record_id": "5d1e6f70-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
+   "version": 2,
+   "deleted": true,
+   "author": "2a9e3b77-10c4-4e8e-9d21-5b7c8e6f2b22",
+   "nonce": "n2XWEErucImX0s+6pWeGsOhVkuL1TJWA",
+   "ct": "GHY98TsOcbdp0bxnMxf0VcPlufH8Trp40UtgyQ+HgCY=",
+   "signature": "LqGZdO2DKs+4gUlV3BycRYMpxEoYs2OReA62tHbbevEakH45jw7GLvO+duW57mle264We2CDfu2t/9glsBvVAw=="
+  }
  ]
 }

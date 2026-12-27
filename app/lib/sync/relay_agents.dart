@@ -33,9 +33,9 @@ class RelayAgents {
 
   static final _ofVault = Expando<RelayAgents>();
 
-  static RelayAgents of(Vault vault) => _ofVault[vault] ??= RelayAgents._(vault);
+  static RelayAgents of(PersonalVault vault) => _ofVault[vault] ??= RelayAgents._(vault);
 
-  final Vault _vault;
+  final PersonalVault _vault;
   SyncServer Function(String address) serverFor = SyncServer.new;
 
   static const _signedOut = SyncFailure(401, 'unauthorized');

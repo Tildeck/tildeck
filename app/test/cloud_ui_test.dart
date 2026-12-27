@@ -36,7 +36,7 @@ void main() {
 
   setUp(() => clouds = FakeClouds());
 
-  Future<Vault> open(WidgetTester tester, List<VaultEntry> entries, {bool desktop = true}) async {
+  Future<PersonalVault> open(WidgetTester tester, List<VaultEntry> entries, {bool desktop = true}) async {
     final vault = await tester.vaultWith(entries);
     CloudRefresher.use(CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now));
     await tester.showHosts(vault, desktop: desktop);

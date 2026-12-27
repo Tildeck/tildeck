@@ -112,7 +112,8 @@ void main() {
   test('preferences are one encrypted record that comes back after a lock', () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-prefs');
     addTearDown(() => dir.delete(recursive: true));
-    Vault open() => Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    PersonalVault open() =>
+        PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     final vault = open();
     await vault.load();
     final password = testSecret();

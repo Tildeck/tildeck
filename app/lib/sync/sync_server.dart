@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:tildeck_api/api.dart' as api;
 
 import '../server_check.dart';
 import '../teams/team_crypto.dart' show PublicMemberKeys;
+import '../teams/team_event.dart' show SignedTeamEvent;
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart';
 
@@ -85,6 +87,7 @@ class AccountDetails {
   bool get twoFactorRequired => _view.totpRequired;
   DateTime? get twoFactorDue => _view.totpRequiredFrom;
   bool get relaysAvailable => _view.relayAgentsAvailable;
+  bool get teamsAvailable => _view.teamsAvailable;
 }
 
 class PullPage {
@@ -92,6 +95,11 @@ class PullPage {
   final List<StoredRecord> records;
   final int revision;
   final bool more;
+}
+
+class SharedPullPage extends PullPage {
+  const SharedPullPage(this.generation, super.records, super.revision, super.more);
+  final int generation;
 }
 
 class PushResult {
@@ -129,6 +137,7 @@ class SyncServer {
   api.SyncApi get _sync => api.SyncApi(_client);
   api.RelayApi get _relay => api.RelayApi(_client);
   api.TeamsApi get _teams => api.TeamsApi(_client);
+  api.SharedVaultsApi get _sharedVaults => api.SharedVaultsApi(_client);
 
   static String _bearer(String token) => 'Bearer $token';
 
@@ -328,6 +337,169 @@ class SyncServer {
   Future<api.MemberKeysView> publishMemberKeys(String token, PublicMemberKeys keys) => _call(
     () => _teams.publishMemberKeys(
       api.NewMemberKeys(signingKey: keys.signing, receivingKey: keys.receiving),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<api.TeamsOverview> teams(String token) =>
+      _call(() => _teams.teamsOverview(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  static String _inPath(String teamId) => teamId.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+  Future<List<SignedTeamEvent>> teamEvents(String token, String teamId, {int after = 0}) async {
+    final events = <SignedTeamEvent>[];
+    while (true) {
+      final page = await _call(
+        () => _teams.readTeam(
+          _inPath(teamId),
+          after: after + events.length,
+          tildeckProtocol: kProtocolVersion,
+          authorization: _bearer(token),
+        ),
+      );
+      for (final event in page.events) {
+        events.add(SignedTeamEvent(base64.decode(event.event), base64.decode(event.signature)));
+      }
+      if (page.events.isEmpty || after + events.length >= page.number) return events;
+    }
+  }
+
+  static api.NewEvent _eventOut(SignedTeamEvent event, Map<String, Uint8List> sealedKeys) => api.NewEvent(
+    event: b64(event.bytes),
+    signature: b64(event.signature),
+    sealedKeys: sealedKeys.map((account, key) => MapEntry(account, b64(key))),
+  );
+
+  Future<void> createTeam(String token, SignedTeamEvent event) => _call(
+    () =>
+        _teams.createTeam(_eventOut(event, const {}), tildeckProtocol: kProtocolVersion, authorization: _bearer(token)),
+  );
+
+  Future<void> changeTeam(
+    String token,
+    String teamId,
+    SignedTeamEvent event, {
+    Map<String, Uint8List> sealedKeys = const {},
+  }) => _call(
+    () => _teams.changeTeam(
+      _inPath(teamId),
+      _eventOut(event, sealedKeys),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> leaveTeam(String token, String teamId) =>
+      _call(() => _teams.leaveTeam(_inPath(teamId), tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<api.SentInvitation> inviteToTeam(String token, String teamId, String email) => _call(
+    () => _teams.inviteToTeam(
+      _inPath(teamId),
+      api.NewInvitation(email: email),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> acceptTeamInvitation(String token, String invitationId) => _call(
+    () => _teams.acceptTeamInvitation(invitationId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)),
+  );
+
+  Future<void> announceEndOfAccess(
+    String token,
+    String teamId,
+    String vaultId,
+    String accountId, {
+    required bool staysAsReader,
+  }) => _call(
+    () => _teams.announceEndOfAccess(
+      _inPath(teamId),
+      vaultId,
+      accountId,
+      api.NewNotice(staysAsReader: staysAsReader),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> takeBackEndOfAccess(String token, String teamId, String vaultId, String accountId) => _call(
+    () => _teams.takeBackEndOfAccess(
+      _inPath(teamId),
+      vaultId,
+      accountId,
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  static StoredRecord _sharedRecordIn(api.SharedRecordView r) => StoredRecord(
+    id: r.id,
+    version: r.version,
+    deleted: r.deleted,
+    sealed: Sealed(base64.decode(r.nonce), base64.decode(r.ct)),
+    author: r.author,
+    signature: base64.decode(r.signature),
+  );
+
+  static api.NewSharedRecord _sharedRecordOut(StoredRecord r) => api.NewSharedRecord(
+    id: r.id,
+    version: r.version,
+    deleted: r.deleted,
+    nonce: b64(r.sealed!.nonce),
+    ct: b64(r.sealed!.ciphertext),
+    signature: b64(r.signature!),
+  );
+
+  Future<SharedPullPage> pullShared(String token, String vaultId, int since) async {
+    final res = await _call(
+      () => _sharedVaults.pullSharedRecords(
+        vaultId,
+        since: since,
+        tildeckProtocol: kProtocolVersion,
+        authorization: _bearer(token),
+      ),
+    );
+    return SharedPullPage(res.generation, [for (final r in res.records) _sharedRecordIn(r)], res.revision, res.more);
+  }
+
+  Future<PushResult> pushShared(String token, String vaultId, int generation, List<StoredRecord> changes) async {
+    final res = await _call(
+      () => _sharedVaults.pushSharedRecords(
+        vaultId,
+        api.SharedPush(generation: generation, changes: [for (final change in changes) _sharedRecordOut(change)]),
+        tildeckProtocol: kProtocolVersion,
+        authorization: _bearer(token),
+      ),
+    );
+    final sent = {for (final c in changes) c.id: c};
+    return PushResult(
+      [
+        for (final a in res.accepted)
+          if (sent[a.id] case final c? when c.version == a.version) c,
+      ],
+      [for (final c in res.conflicts) (c.id, c.current == null ? null : _sharedRecordIn(c.current!))],
+      res.revision,
+    );
+  }
+
+  Future<void> replaceSharedKey(
+    String token,
+    String vaultId,
+    SignedTeamEvent event, {
+    required Map<String, Uint8List> sealedKeys,
+    required int revision,
+    required List<StoredRecord> records,
+  }) => _call(
+    () => _sharedVaults.replaceSharedVaultKey(
+      vaultId,
+      api.NewGeneration(
+        event: b64(event.bytes),
+        signature: b64(event.signature),
+        sealedKeys: sealedKeys.map((account, key) => MapEntry(account, b64(key))),
+        revision: revision,
+        records: [for (final record in records) _sharedRecordOut(record)],
+      ),
       tildeckProtocol: kProtocolVersion,
       authorization: _bearer(token),
     ),

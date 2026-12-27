@@ -29,7 +29,7 @@ String relayErrorText(AppLocalizations t, Object error) => switch (error) {
 
 Future<bool> confirmRemovingRelay(
   BuildContext context,
-  Vault vault, {
+  PersonalVault vault, {
   required String agentId,
   required String name,
 }) async =>
@@ -42,7 +42,7 @@ Future<bool> confirmRemovingRelay(
 class _RemoveRelay extends StatefulWidget {
   const _RemoveRelay({required this.vault, required this.agentId, required this.name});
 
-  final Vault vault;
+  final PersonalVault vault;
   final String agentId;
   final String name;
 
@@ -118,7 +118,7 @@ class _RemoveRelayState extends State<_RemoveRelay> {
 class RelayAgentsPage extends StatefulWidget {
   const RelayAgentsPage({super.key, required this.vault, this.refreshEvery = const Duration(seconds: 5)});
 
-  final Vault vault;
+  final PersonalVault vault;
   final Duration refreshEvery;
 
   @override

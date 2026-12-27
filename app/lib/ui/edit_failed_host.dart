@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../ssh/terminal_session.dart';
-import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'host_editor_page.dart';
 
-HostEntry? failedHostOf(Vault vault, TerminalSession session) =>
-    vault.entry<HostEntry>((session.target.hop(session.problemVia) ?? session.target).hostId);
+HostPlace? failedHostOf(PersonalVault vault, TerminalSession session) =>
+    switch (vault.placeOf((session.target.hop(session.problemVia) ?? session.target).hostId)) {
+      final place? when place.vault.takesChanges => place,
+      _ => null,
+    };
 
-Future<bool> editFailedHost(BuildContext context, Vault vault, TerminalSession session) async {
-  final failed = failedHostOf(vault, session)!;
-  await showHostEditor(context, vault, failed);
-  return vault.entry<HostEntry>(session.target.hostId) != null && !identical(vault.entry<HostEntry>(failed.id), failed);
+Future<bool> editFailedHost(BuildContext context, PersonalVault vault, TerminalSession session) async {
+  final failed = failedHostOf(vault, session);
+  if (failed == null) return false;
+  await showHostEditor(context, failed.vault, failed.host);
+  return vault.placeOf(session.target.hostId) != null && !identical(vault.latestOf(failed).host, failed.host);
 }

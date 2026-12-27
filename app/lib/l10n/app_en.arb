@@ -3525,5 +3525,874 @@
       }
     }
   },
-  "disconnectAll": "Disconnect all"
+  "disconnectAll": "Disconnect all",
+  "allVaults": "All vaults",
+  "personalVault": "Personal",
+  "unnamedVault": "Shared vault",
+  "vaultLabel": "Vault",
+  "ownKeyForSharedHost": "{name} (your own key)",
+  "@ownKeyForSharedHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hostKeyReaderCannotReplace": "This server belongs to a shared vault in which you cannot make changes. Ask someone who can edit the vault to check the new key and accept it.",
+  "copyToVault": "Copy to another vault",
+  "copyComesAlong": "Comes along",
+  "copySecrets": "Passwords and private keys",
+  "copySecretsHelp": "Only what you tick is copied. Without its password or key, the copy asks how to sign in at each connection.",
+  "copyPasswordOf": "Password of {name}",
+  "@copyPasswordOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyTelnetPasswordOf": "Telnet password of {name}",
+  "@copyTelnetPasswordOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyPrivateKeyOf": "Private key: {name}",
+  "@copyPrivateKeyOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyPrivateKeyWithPassphraseOf": "Private key: {name}, with its saved passphrase",
+  "@copyPrivateKeyWithPassphraseOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyPrivateKeyHelp": "If you do not tick it, the key is not copied at all.",
+  "copyProxyPasswordHelp": "If you do not tick it, enter it in the copied proxy before you connect.",
+  "copyLeftOut": "Left out",
+  "copyLeftOutDeviceKey": "{name}: this key stays on the device that created it.",
+  "@copyLeftOutDeviceKey": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyLeftOutSecurityKey": "{name}: a key on a security key cannot be in a shared vault.",
+  "@copyLeftOutSecurityKey": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "copyLeftOutRelay": "{name}: a relay agent cannot be in a shared vault. Without it, the connection to {hosts} will be direct.",
+  "@copyLeftOutRelay": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "copyLeftOutCloud": "{name}: a cloud account cannot be in a shared vault. It will not update the copy of {hosts}.",
+  "@copyLeftOutCloud": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "copyLeftOutRoute": "The jump host or proxy of {hosts} is no longer in this vault. The copy connects without it.",
+  "@copyLeftOutRoute": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "copyDone": "Copied to {vault}",
+  "@copyDone": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "sharedKeySecurityKey": "This key works only with its security key, so a shared vault cannot hold it. Save it in your personal vault.",
+  "sharedKeyPasswordWhenAsked": "This password belongs to a shared vault in which you cannot make changes. It can be entered only when the server asks for a password.",
+  "sharedKeyTrustedByYou": "Trusted only by you, not by the whole vault",
+  "sharedSnippetNoHosts": "There are no SSH hosts in this vault yet. A snippet runs on the hosts of its own vault.",
+  "teamTitle": "Team",
+  "teamIntro": "A team shares hosts, keys, and snippets in shared vaults, next to your personal one. They are encrypted on the members' devices, and the sync server cannot read them.",
+  "teamNeedsAccount": "A team needs an account on a Tildeck server. Sign in or create one first, then come back here.",
+  "teamOpenAccount": "Go to Account and sync",
+  "teamOff": "Teams are turned off on this sync server, and only its administrator can turn them on. The shared vaults on this device stay, but do not sync.",
+  "teamUnavailable": "This sync server is too old for teams. Ask whoever runs it to update it.",
+  "teamOtherKeysOnServer": "The sync server has other team keys for your account than this vault has, so teams are stopped on this device. This happens when the account was used with another vault before, or when someone changed them on the server. Ask whoever runs it. Team keys cannot be replaced, so using teams from this vault takes a new account.",
+  "teamLoading": "Looking for your teams",
+  "teamNone": "You are not in a team yet. Create one, or ask someone to invite your address.",
+  "teamYours": "Your teams",
+  "teamNew": "New team",
+  "teamNameLabel": "Team name",
+  "teamNameHelp": "The administrator of the sync server can see this name.",
+  "teamNameTooLong": "This name is too long.",
+  "teamPeopleCount": "{count, plural, =1{1 member} other{{count} members}}",
+  "@teamPeopleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamVaultCount": "{count, plural, =0{no shared vaults} =1{1 shared vault} other{{count} shared vaults}}",
+  "@teamVaultCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamStoppedMark": "Stopped on this device. Open it to see why.",
+  "teamUnopened": "A team could not be opened. {why}",
+  "@teamUnopened": {
+    "placeholders": {
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNeedsNewerApp": "It uses something that this version of Tildeck does not know. Update the app.",
+  "teamBrokenList": "The list of members that the sync server sent does not hold together, so nothing was taken from it. Tell an owner of the team and whoever runs the server.",
+  "teamOtherKeysInList": "It lists other keys for someone you know, so nothing was taken from it. Check with that person before you go on.",
+  "teamAddedByOther": "You were added by someone other than the person whose invitation you accepted. Ask for a new invitation from the person who adds you.",
+  "teamYourNumber": "Your security number",
+  "teamYourNumberHelp": "Read it out in a call or a meeting when a teammate wants to compare it. If they see the same number, nobody is posing as you.",
+  "teamNumberLater": "It appears here once you create a team or accept an invitation.",
+  "teamReceived": "Invitations for you",
+  "teamInvitedBy": "From {person}. Valid until {date}.",
+  "@teamInvitedBy": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "teamAcceptedWaits": "You accepted. Now {person} has to add you to the team.",
+  "@teamAcceptedWaits": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamAccept": "Accept",
+  "teamAcceptTitle": "Join {team}?",
+  "@teamAcceptTitle": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamAcceptIntro": "{person} invites you to this team. Before you accept, check that it is really them:",
+  "@teamAcceptIntro": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamCompareHow": "Compare this number with {person} in a call or a meeting, not by email. They find theirs under Settings, Team. If it differs, someone may be posing as them: stop, and tell whoever runs the sync server.",
+  "@teamCompareHow": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNumber": "Security number",
+  "teamMatches": "It matches",
+  "teamAcceptWithout": "Accept without comparing",
+  "teamAddWithout": "Continue without comparing",
+  "teamCompared": "You compared this number.",
+  "teamOtherAddresses": "You know this account under another address too: {addresses}. Ask the person whether both are theirs.",
+  "@teamOtherAddresses": {
+    "placeholders": {
+      "addresses": {
+        "type": "String"
+      }
+    }
+  },
+  "teamAddressOfAnother": "You know another account with this address. Ask the person which one they use now.",
+  "teamAcceptedTitle": "One step is left",
+  "teamAcceptedBody": "{person} now has to add you to the team and choose what you can do in it. They can compare your security number with you first:",
+  "@teamAcceptedBody": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamRename": "Rename the team",
+  "teamPeople": "Members",
+  "teamYou": "You",
+  "teamOwner": "Owner",
+  "teamNotCompared": "Not compared",
+  "teamLeftMark": "Left, or cut off by the server's administrator",
+  "teamDisabledMark": "Account disabled",
+  "teamDeletedMark": "Account deleted",
+  "teamUnknownPerson": "Unknown person",
+  "teamStillHasKey": "The sync server gives this person nothing any more, but they still have the keys of the shared vaults. The vaults get new keys when an owner removes them from the team.",
+  "teamRoleReader": "Reader",
+  "teamRoleEditor": "Editor",
+  "teamRoleManager": "Manager",
+  "teamRoleNone": "No access",
+  "teamReaderHelp": "Connects and runs snippets. The app hides the saved passwords and keys, but a reader can still extract them from their own device.",
+  "teamEditorHelp": "Also adds, changes, and deletes entries.",
+  "teamManagerHelp": "Also decides who has access to the vault.",
+  "teamOwnPasswords": "Someone who should not have a password needs one of their own on the server itself.",
+  "teamRoleTitle": "{person} in {vault}",
+  "@teamRoleTitle": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamVaults": "Shared vaults",
+  "teamNoVaults": "There is no shared vault here for you yet.",
+  "teamNewVault": "New shared vault",
+  "teamVaultNameLabel": "Vault name",
+  "teamNewVaultHelp": "At first only the owners have access. Open the vault to give access to others.",
+  "teamVaultNeedsKey": "Needs a new key",
+  "teamSent": "Invitations you sent",
+  "teamSentUntil": "Not accepted yet. Valid until {date}.",
+  "@teamSentUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "teamSentAccepted": "Accepted. Now add them to the team.",
+  "teamInvite": "Invite",
+  "teamInviteTitle": "Invite to {team}",
+  "@teamInviteTitle": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamInviteHelp": "Only an account on this sync server can accept, within 7 days. The app does not tell you whether this address has one.",
+  "teamAddTitle": "Add {person}",
+  "@teamAddTitle": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamAddIntro": "{person} accepted. Before you add them, check that it is really them:",
+  "@teamAddIntro": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamChooseRoles": "Choose what {person} can do in each vault:",
+  "@teamChooseRoles": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamRolesRemain": "{person} is in the team, but did not get every role you chose:",
+  "@teamRolesRemain": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamGiveRoles": "Give the chosen roles",
+  "teamOnlyOwner": "You are the only owner. If you lose your account, nobody can take your place, not even the administrator of the sync server, and nobody can manage this team again. Make someone else an owner too: two owners are better than one.",
+  "teamOnlyOwnerStays": "The only owner cannot leave, because nobody could manage the team. Make someone else an owner first, or delete the team.",
+  "teamLeave": "Leave the team",
+  "teamLeaveTitle": "Leave {team}?",
+  "@teamLeaveTitle": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamLeaveBody": "Its shared vaults are deleted from your devices. Coming back takes a new invitation.",
+  "teamUnsent": "{count, plural, =1{1 change was not sent yet and will be lost.} other{{count} changes were not sent yet and will be lost.}}",
+  "@teamUnsent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamDelete": "Delete the team",
+  "teamDeleteTitle": "Delete {team}?",
+  "@teamDeleteTitle": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamDeleteBody": "Its shared vaults are deleted for every member, with everything in them. This cannot be undone.",
+  "teamMakeOwner": "Make an owner",
+  "teamMakeOwnerTitle": "Make {person} an owner?",
+  "@teamMakeOwnerTitle": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamMakeOwnerBody": "An owner can do everything in the team: manage every shared vault, add and remove people, also you, and delete the team.",
+  "teamEndOwnership": "End ownership",
+  "teamEndOwnershipTitle": "End the ownership of {person}?",
+  "@teamEndOwnershipTitle": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamEndOwnershipBody": "This account stays in the team, as a manager of every shared vault. Only an owner can make it an owner again.",
+  "teamRemove": "Remove from the team",
+  "teamRemoveTitle": "Remove {person} from the team?",
+  "@teamRemoveTitle": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamRemoveNoVaults": "This person has no shared vault, so nothing else changes.",
+  "teamLosesAccess": "{count, plural, =1{{person} loses this access, and the vault gets a new key:} other{{person} loses this access, and each vault gets a new key:}}",
+  "@teamLosesAccess": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamCouldCopy": "{person} could have copied the passwords and keys. When this is done, change them on the servers themselves.",
+  "@teamCouldCopy": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamCouldEdit": "{person} could also edit. Before you change passwords, check the addresses, proxies, trusted host keys, and startup snippets in the vault.",
+  "@teamCouldEdit": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamHostsToChange": "{count, plural, =1{1 host in these vaults} other{{count} hosts in these vaults}}",
+  "@teamHostsToChange": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamChangeNow": "Now change the passwords and keys on these servers:",
+  "teamAccessEnded": "The key was replaced",
+  "teamLeaveOut": "{count, plural, =1{{vault}: the server's copy of 1 entry cannot be opened, or nobody with the right to edit signed it, so it will not be in the vault under its new key. What this device has of it stays here, and you can send it again.} other{{vault}: the server's copies of {count} entries cannot be opened, or nobody with the right to edit signed them, so they will not be in the vault under its new key. What this device has of them stays here, and you can send them again.}}",
+  "@teamLeaveOut": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamGoOnWithout": "Go on without them",
+  "teamAccess": "Who has access",
+  "teamYourRole": "Your role: {role}",
+  "@teamYourRole": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "teamRenameVault": "Rename the vault",
+  "teamDeleteVault": "Delete the vault",
+  "teamDeleteVaultBody": "It is deleted for every member, with everything in it. This cannot be undone.",
+  "teamEnding": "{by} ended the access of {person}. This is finished once the vault gets a new key.",
+  "@teamEnding": {
+    "placeholders": {
+      "by": {
+        "type": "String"
+      },
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamEndingToReader": "{by} made {person} a reader. This is finished once the vault gets a new key.",
+  "@teamEndingToReader": {
+    "placeholders": {
+      "by": {
+        "type": "String"
+      },
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamEndingYours": "{by} reduced your access to this vault. Your changes in it are not sent any more.",
+  "@teamEndingYours": {
+    "placeholders": {
+      "by": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNewKey": "Give the vault a new key",
+  "teamNewKeyTitle": "Give {vault} a new key?",
+  "@teamNewKeyTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamTakeBack": "Take it back",
+  "teamVaultOtherKey": "The key of this vault does not fit the list of the team, so the vault stays closed here. Ask one of its managers to give it a new key.",
+  "teamVaultNotOnServer": "The sync server does not give you this vault any more. The copy on this device stays, but does not sync.",
+  "teamVaultFull": "This vault is full. New changes stay on this device until something is deleted from the vault.",
+  "teamErrorUnanswered": "The sync server did not answer, so this may already be done. Look at the team again before you repeat it.",
+  "teamErrorNotSignedIn": "The vault was locked or signed out meanwhile. Open it, sign in, and try again.",
+  "teamErrorNotStored": "The sync server did not take a change that has to come first, so nothing was done. Look under Settings, Account and sync, and try again.",
+  "teamErrorOtherKeys": "The sync server shows other keys for this person than the ones you know, so nothing was done. Check with them, and tell whoever runs the server.",
+  "teamErrorVaultNotOpen": "This vault is not up to date on this device yet. Wait for the next sync and try again.",
+  "teamErrorMeanwhile": "Others are changing the team right now. Try again in a moment.",
+  "teamErrorRefused": "The team does not take this change as it is now. Look at the team again: someone may have changed it.",
+  "teamErrorLimit": "You already created 10 teams, the most that an account can have. Delete one to create another.",
+  "teamErrorRole": "Your role does not allow this any more. Ask an owner of the team.",
+  "teamErrorMemberExists": "Someone with this address is already in the team.",
+  "teamErrorGone": "This team is not here any more. It was deleted, or you are not in it.",
+  "teamErrorPersonGone": "This person is not in the team or the vault any more.",
+  "teamErrorVaultGone": "This vault is not here any more. It was deleted, or you have no access to it.",
+  "teamErrorInvitation": "This invitation is not valid any more. A new one has to be sent.",
+  "teamErrorLastOwner": "The other owners cannot use the sync server now, so this one has to stay. Make someone else an owner first.",
+  "teamErrorKeysMissing": "The sync server does not have your team keys yet. Sync under Settings, Account and sync, and try again.",
+  "teamErrorInvitationsToday": "You sent the most invitations that an account can send in a day. Try again tomorrow.",
+  "teamNoticeWentBackTitle": "The server has another list of this team",
+  "teamNoticeWentBack": "The server may have been restored from a backup. See what changed, then go on.",
+  "teamNoticeReview": "Review and go on",
+  "teamNoticeBrokenTitle": "The server's list of this team is not valid",
+  "teamNoticeBroken": "This device did not accept the list, because someone may have changed it on the server. Ask whoever runs the server to check it.",
+  "teamNoticeOtherKeysTitle": "A person in this team has other keys than before",
+  "teamNoticeOtherKeys": "The keys of an account never change, so someone may be posing as a person you know. Tell the owners of the team and whoever runs the server.",
+  "teamNoticeAddedByOtherTitle": "Someone else added you to this team",
+  "teamNoticeAddedByOther": "You accepted an invitation from another person, or the list names other keys for you. Ask whoever invited you if they know about this.",
+  "teamNoticeNewerAppTitle": "This team needs a newer Tildeck",
+  "teamNoticeNewerApp": "Someone changed the team with a newer version. Update Tildeck on this device.",
+  "teamNoticeNotOnServerTitle": "The server does not have this team",
+  "teamNoticeNotOnServer": "It no longer has the team, or no longer gives it to you.",
+  "teamNoticeStopped": "For now, nothing is sent or received for this team. What is on this device can still be used.",
+  "teamNoticeCopyFirst": "To keep entries in any case, copy them to your personal vault.",
+  "teamNoticeRemove": "Remove from my devices",
+  "teamNoticeRemoveHere": "Remove from this device",
+  "teamNoticeRemoveTitle": "Remove {name}?",
+  "@teamNoticeRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeRemoveBody": "The team and its shared vaults are deleted from this device, with changes that were not sent. Your other devices delete them when they sync.",
+  "teamNoticeRemoveVaultBody": "The shared vault is deleted from this device, with changes that were not sent.",
+  "teamNoticeRestoredTitle": "Restored team",
+  "teamNoticeRestoredIntro": "The server's list of {team} is not the one that this device knows. That happens when the server was restored from a backup. Ask whoever runs the server if it was. If not, do not go on: someone may be tampering with it.",
+  "@teamNoticeRestoredIntro": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostTitle": "Changes that are gone",
+  "teamNoticeLostHelp": "To have them again, make them again. Start with the people who were removed.",
+  "teamNoticeLostNone": "No change to members, roles, or vaults is gone.",
+  "teamNoticeLeftSince": "People who left or were cut off since the backup are not listed here. They count as members until someone removes them.",
+  "teamNoticeAgainTitle": "More access than before",
+  "teamNoticeAgainHelp": "On the server, these people can use more than on this device's list.",
+  "teamNoticeAgainNone": "Nobody has more access than before.",
+  "teamNoticeAgainMember": "In the team, without a shared vault",
+  "teamNoticeEntriesStay": "Entries on this device that differ from the server's stay here until you send or drop them.",
+  "teamNoticeSure": "I know that the server was restored from a backup",
+  "teamNoticeGoOn": "Go on",
+  "teamNoticeLostRenamed": "The team was renamed to {name}",
+  "@teamNoticeLostRenamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostTeamDeleted": "The team was deleted",
+  "teamNoticeLostAdded": "{who} was added to the team",
+  "@teamNoticeLostAdded": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostRemoved": "{who} was removed from the team",
+  "@teamNoticeLostRemoved": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostOwner": "{who} became an owner",
+  "@teamNoticeLostOwner": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostNoOwner": "{who} stopped being an owner",
+  "@teamNoticeLostNoOwner": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostVaultCreated": "The shared vault {vault} was created",
+  "@teamNoticeLostVaultCreated": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostVaultDeleted": "The shared vault {vault} was deleted",
+  "@teamNoticeLostVaultDeleted": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostRole": "{who} became {role, select, reader{a reader} editor{an editor} other{a manager}} in {vault}",
+  "@teamNoticeLostRole": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      },
+      "role": {
+        "type": "String"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostTakenOff": "{who} was taken off {vault}",
+  "@teamNoticeLostTakenOff": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLostNewKey": "{vault} got a new key",
+  "@teamNoticeLostNewKey": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEntry": "Entry",
+  "teamNoticeVaultKeyTitle": "The key of {vault} is not the right one",
+  "@teamNoticeVaultKeyTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeVaultKey": "The server sent another key than the one the team's list names, and this device does not use it. Nothing is sent or received for this vault. Tell a manager of the vault and whoever runs the server.",
+  "teamNoticeVaultGoneTitle": "The server does not have {vault}",
+  "@teamNoticeVaultGoneTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeVaultGone": "It no longer has this vault, or no longer gives it to you. Nothing is sent, and what is on this device can still be used.",
+  "teamNoticeVaultFullTitle": "{vault} is full",
+  "@teamNoticeVaultFullTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeVaultFull": "A shared vault holds up to 8 MB. Your changes wait on this device. Delete entries that nobody needs, or use another shared vault for some of them.",
+  "teamNoticeEndingTitle": "Your access to {vault} is ending",
+  "@teamNoticeEndingTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEnding": "The server says that a manager is taking you off this vault. Your changes are not sent any more.",
+  "teamNoticeEndingReader": "The server says that a manager is making you a reader of this vault. Your changes are not sent any more.",
+  "teamNoticeStillHasKeyTitle": "Nothing is sent to {vault} for now",
+  "@teamNoticeStillHasKeyTitle": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeStillHasKey": "The vault still has a key from before these people were removed: {who}. They could read what you send.",
+  "@teamNoticeStillHasKey": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeStillHasKeyRemove": "Remove them again to give the vault a new key, or let them stay.",
+  "teamNoticeStillHasKeyNew": "Give the vault a new key, or let them keep this one.",
+  "teamNoticeStillHasKeyAsk": "Ask an owner of the team or a manager of the vault to remove them again, or let them stay.",
+  "teamNoticeRemoveAgain": "Remove again",
+  "teamNoticeNewKey": "Give a new key",
+  "teamNoticeLetStay": "Let them stay",
+  "teamNoticeRemoveAgainTitle": "Remove {who} again?",
+  "@teamNoticeRemoveAgainTitle": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeRemoveAgainBody": "They lose the access that they had lost before, and the vault gets a new key. They keep what they already saw or copied, so change the passwords and keys on the servers too.",
+  "teamNoticeLetStayTitle": "Let {who} stay?",
+  "@teamNoticeLetStayTitle": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeLetStayBody": "They can read everything that you send from now on, also passwords that were changed because they were removed.",
+  "teamNoticeLeftOutTitle": "{count, plural, =1{Leave out 1 entry?} other{Leave out {count} entries?}}",
+  "@teamNoticeLeftOutTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamNoticeKeptTitle": "{count, plural, =1{1 entry in {vault} differs from the server} other{{count} entries in {vault} differ from the server}}",
+  "@teamNoticeKeptTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeKept": "This device keeps its version until you choose what stays.",
+  "teamNoticeKeptOpen": "Choose what stays",
+  "teamNoticeKeptHelp": "Send puts the version of this device in the vault for everyone. Drop deletes it, and this device takes what the server has.",
+  "teamNoticeKeptReader": "Drop deletes the version of this device and takes what the server has. Only someone who can edit the vault can send one.",
+  "teamNoticeKeptNone": "Nothing is left to choose.",
+  "teamNoticeHere": "On this device",
+  "teamNoticeOnServer": "On the server",
+  "teamNoticeDeletedHere": "Deleted",
+  "teamNoticeNotThere": "Not there",
+  "teamNoticeMadeBy": "By {who}",
+  "@teamNoticeMadeBy": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeNewer": "Newer",
+  "teamNoticeOtherDetails": "The name and address are the same, and other details differ.",
+  "teamNoticeSend": "Send",
+  "teamNoticeDrop": "Drop",
+  "teamNoticeSendAll": "Send all",
+  "teamNoticeDropAll": "Drop all",
+  "teamNoticeDropTitle": "{count, plural, =1{Drop this version?} other{Drop {count} versions?}}",
+  "@teamNoticeDropTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamNoticeDropBody": "What this device has of it is deleted and cannot be brought back.",
+  "teamNoticeSendOlderTitle": "Send older versions?",
+  "teamNoticeSendOlderBody": "{count, plural, =1{1 entry is newer on the server.} other{{count} entries are newer on the server.}} Sending replaces what the server has, for everyone.",
+  "@teamNoticeSendOlderBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamNoticeRefusedTitle": "{count, plural, =1{1 entry of {vault} was not accepted} other{{count} entries of {vault} were not accepted}}",
+  "@teamNoticeRefusedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeRefused": "The server's copy cannot be opened, or nobody with the right to edit signed it. This device does not use it. Tell a manager of the vault.",
+  "teamNoticeDroppedTitle": "{count, plural, =1{1 change in {vault} was not sent} other{{count} changes in {vault} were not sent}}",
+  "@teamNoticeDroppedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeDropped": "You were made a reader before that, so this device deleted what was waiting.",
+  "teamNoticeOk": "OK",
+  "teamNoticeEndedTitle": "Access that ended",
+  "teamNoticeEndedTeamDeleted": "The team {team} was deleted.",
+  "@teamNoticeEndedTeamDeleted": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEndedTakenOffTeam": "You were removed from the team {team}.",
+  "@teamNoticeEndedTakenOffTeam": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEndedVaultDeleted": "The shared vault {vault} of {team} was deleted.",
+  "@teamNoticeEndedVaultDeleted": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      },
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEndedTakenOffVault": "You were taken off the shared vault {vault} of {team}.",
+  "@teamNoticeEndedTakenOffVault": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      },
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "teamNoticeEndedDropped": "{count, plural, =1{1 change was not sent.} other{{count} changes were not sent.}}",
+  "@teamNoticeEndedDropped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamNoticeEndedCopies": "The copies on this device were deleted.",
+  "teamNoticeAttention": "A shared vault needs your attention",
+  "teamNoticeEraseToo": "The shared vaults of your teams are deleted from this device with it, also changes that were not sent.",
+  "teamNoticeOtherAccount": "With another account than before, the shared vaults of your teams are deleted from this device. First copy the entries that you want to keep to your personal vault.",
+  "teamNoticeOtherVault": "Either way, the shared vaults of your teams are deleted from this device. To keep entries of them, cancel and copy them to your personal vault first.",
+  "teamNoticeDeleteAccount": "Your teams stop syncing at once too, and other members have to remove you from them. What you saved in shared vaults stays there.",
+  "teamNoticeOnlyOwner": "You are the only owner of {teams}. After this nobody can manage it or take your place. First make someone else an owner, or delete the team.",
+  "@teamNoticeOnlyOwner": {
+    "placeholders": {
+      "teams": {
+        "type": "String"
+      }
+    }
+  },
+  "teamsStopped": "Shared vaults do not sync now",
+  "teamUnreadable": "The teams on this device can't be read. A newer version of Tildeck may have written them, so update the app. Nothing was deleted.",
+  "teamOtherAccount": "On the sync server, this address now belongs to another account than before, so teams are stopped on this device. This happens when an account was deleted and created again. The shared vaults of the earlier account stay on this device until you remove them.",
+  "teamOtherAccountRemove": "Remove the earlier shared vaults",
+  "teamOtherAccountRemoveBody": "The shared vaults of the earlier account are deleted from this device, with changes that were not sent. To keep entries, first copy them to your personal vault. After that you can use teams with the new account.",
+  "teamNewKeyBody": "Everyone who may use the vault gets the new key. Entries of the server that cannot be opened are left out, and you can send them again from this device.",
+  "teamRemovalRemains": "Removing {person} from the team did not finish. They still have the shared vaults that are not done yet.",
+  "@teamRemovalRemains": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "teamFinishRemoval": "Finish the removal"
 }

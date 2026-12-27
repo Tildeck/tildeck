@@ -32,7 +32,7 @@ class KeyPassphrases {
 
 Future<bool> changeUnlessReplaced(Vault vault, KeyEntry key, Map<String, Object?> change) async {
   final latest = vault.entry<KeyEntry>(key.id);
-  if (latest == null || latest.privateKey != key.privateKey) return false;
+  if (latest == null || latest.privateKey != key.privateKey || !vault.takesChanges) return false;
   await changeForNow(vault, entries: [latest.changedBy(change)]);
   return true;
 }

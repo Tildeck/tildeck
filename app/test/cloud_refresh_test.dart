@@ -15,7 +15,7 @@ import 'test_secrets.dart';
 
 void main() {
   late FakeClouds clouds;
-  late Vault vault;
+  late PersonalVault vault;
   late CloudRefresher refresher;
 
   CloudLinkEntry link({

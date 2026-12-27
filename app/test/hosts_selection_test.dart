@@ -29,12 +29,15 @@ void main() {
       if (byKey('selected-$id').evaluate().isNotEmpty) id,
   };
 
-  Map<String, String> groups(Vault vault) => {for (final h in vault.hosts) h.id: h.group};
+  Map<String, String> groups(PersonalVault vault) => {for (final h in vault.hosts) h.id: h.group};
 
   testWidgets('Ctrl, Shift and Ctrl+A select hosts, and Escape lets go', (tester) async {
     final vault = await tester.vaultWith(hosts());
     final together = <HostEntry>[];
-    final opened = await tester.showHosts(vault, onConnectAll: together.addAll);
+    final opened = await tester.showHosts(
+      vault,
+      onConnectAll: (places) => together.addAll(places.map((place) => place.host)),
+    );
     await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-a');
     await tester.tapHolding(LogicalKeyboardKey.controlLeft, 'host-c');
     expect(selected(tester), {'a', 'c'});
@@ -195,7 +198,7 @@ void main() {
   for (final (entry, open, field, save, elsewhere) in [
     (
       const SnippetEntry(id: 'e', name: 'Before', command: 'uptime'),
-      (BuildContext context, Vault vault) => showSnippetEditor(context, vault, snippet: vault.entry('e')),
+      (BuildContext context, PersonalVault vault) => showSnippetEditor(context, vault, snippet: vault.entry('e')),
       'snippetName',
       'saveSnippet',
       {
@@ -204,21 +207,21 @@ void main() {
     ),
     (
       const IdentityEntry(id: 'e', name: 'Before', username: 'ops'),
-      (BuildContext context, Vault vault) => showIdentityEditor(context, vault, identity: vault.entry('e')),
+      (BuildContext context, PersonalVault vault) => showIdentityEditor(context, vault, identity: vault.entry('e')),
       'identityName',
       'saveIdentity',
       {'username': 'deploy'},
     ),
     (
       const ProxyEntry(id: 'e', name: 'Before', host: 'proxy.test', port: 1080),
-      (BuildContext context, Vault vault) => showProxyEditor(context, vault, proxy: vault.entry('e')),
+      (BuildContext context, PersonalVault vault) => showProxyEditor(context, vault, proxy: vault.entry('e')),
       'proxyName',
       'saveProxy',
       {'port': 3128},
     ),
     (
       const PortForwardEntry(id: 'e', name: 'Before', hostId: 'a', bindPort: 8080, destHost: 'db.test', destPort: 5432),
-      (BuildContext context, Vault vault) =>
+      (BuildContext context, PersonalVault vault) =>
           showForwardEditor(context, vault, DeviceSettingsStore(), rule: vault.entry('e')),
       'forwardName',
       'saveForward',

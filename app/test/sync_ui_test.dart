@@ -32,7 +32,7 @@ final oldToken = testSecret();
 void main() {
   late Directory dir;
   late FakeSyncServer server;
-  final shownVaults = <Vault>{};
+  final shownVaults = <PersonalVault>{};
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('tildeck-sync-ui');
@@ -40,7 +40,7 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  Widget app(Vault vault) {
+  Widget app(PersonalVault vault) {
     shownVaults.add(vault);
     return TildeckApp(
       key: ObjectKey(vault),
@@ -100,7 +100,7 @@ void main() {
     addTearDown(tester.view.reset);
     // The first device has a vault with a host, and no account yet.
     final a = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
       await v.create(password);
       await v.put(HostEntry(id: v.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
@@ -151,7 +151,7 @@ void main() {
 
     // The second device has no vault: it signs in and waits for approval.
     final b = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/b.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/b.json'));
       await v.load();
       return v;
     }))!;
@@ -180,7 +180,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
       await v.create(password);
       final keys = (await v.passwordKeys(password))!;
@@ -240,7 +240,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
       await v.create(password);
       await v.put(HostEntry(id: v.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
@@ -296,7 +296,7 @@ void main() {
       'the change',
     );
     final reopened = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
       return v.unlock(thirdPassword);
     }))!;
@@ -308,7 +308,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/a.json'));
       await v.load();
       await v.create(password);
       return v;
@@ -340,14 +340,14 @@ void main() {
     expect(server.devices['phone']!['status'], 'active');
   });
 
-  Future<(Vault, String?)> vaultWith(
+  Future<(PersonalVault, String?)> vaultWith(
     WidgetTester tester,
     String name,
     String host, {
     required String secret,
     bool registered = false,
   }) async => (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
     await v.load();
     await v.create(secret);
     await v.put(HostEntry(id: v.newId(), name: host, host: '$name.example.com', username: 'ops'));
@@ -371,7 +371,7 @@ void main() {
     return (v, key);
   }))!;
 
-  Future<void> signInToTheOtherVault(WidgetTester tester, Vault mine) async {
+  Future<void> signInToTheOtherVault(WidgetTester tester, PersonalVault mine) async {
     await tester.pumpWidget(app(mine));
     await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
     await tester.tap(find.byKey(const ValueKey('openSync')));
@@ -530,7 +530,7 @@ void main() {
     tall(tester);
     final (_, key) = await vaultWith(tester, 'a', 'Database', secret: password, registered: true);
     final empty = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/new.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/new.json'));
       await v.load();
       return v;
     }))!;

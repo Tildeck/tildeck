@@ -29,7 +29,7 @@ class ConnectionsPage extends StatelessWidget {
     required this.onOpenForwards,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final List<SessionTab> tabs;
   final ForwardManager forwards;
   final ConnectRule connectRule;
@@ -56,8 +56,10 @@ class ConnectionsPage extends StatelessWidget {
       listenable: Listenable.merge([vault, forwards, TransferCenter.instance]),
       builder: (context, _) {
         final rules = [
-          for (final rule in vault.forwards)
-            if (forwards.isOn(rule.id) || forwards.problemOf(rule.id) != null) rule,
+          for (final place in vault.allVaults)
+            for (final rule in place.forwards)
+              if (place.refTo(rule.id) case final id when forwards.isOn(id) || forwards.problemOf(id) != null)
+                (vault: place, rule: rule),
         ];
         final transferring = this.transferring();
         if (tabs.isEmpty && rules.isEmpty && transferring.isEmpty) return _empty(context);
@@ -84,7 +86,7 @@ class ConnectionsPage extends StatelessWidget {
                 ],
                 if (rules.isNotEmpty) ...[
                   heading(t.forwardsTitle),
-                  _card(c, [for (final rule in rules) _forward(context, rule)]),
+                  _card(c, [for (final (:vault, :rule) in rules) _forward(context, vault, rule)]),
                 ],
                 const SizedBox(height: 20),
                 Align(
@@ -133,11 +135,12 @@ class ConnectionsPage extends StatelessWidget {
     );
   }
 
-  Widget _forward(BuildContext context, PortForwardEntry rule) {
+  Widget _forward(BuildContext context, Vault vault, PortForwardEntry rule) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final running = forwards.active(rule.id);
-    final failed = !forwards.isOn(rule.id);
+    final id = vault.refTo(rule.id);
+    final running = forwards.active(id);
+    final failed = !forwards.isOn(id);
     final host = vault.entry<HostEntry>(rule.hostId);
     return ListTile(
       key: ValueKey('connectionForward-${rule.name}'),
@@ -159,7 +162,7 @@ class ConnectionsPage extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
-        forwardStatusText(t, rule, forwards),
+        forwardStatusText(t, id, rule, forwards),
         style: TextStyle(color: failed ? c.danger : c.muted, fontSize: 13),
       ),
       trailing: Row(
@@ -170,13 +173,13 @@ class ConnectionsPage extends StatelessWidget {
               key: ValueKey('retryForward-${rule.name}'),
               tooltip: t.tryAgain,
               icon: const Icon(Icons.refresh_rounded, size: 22),
-              onPressed: () => forwards.start(rule, connectRule(context, host)),
+              onPressed: () => forwards.start((id: id, rule: rule, connect: connectRule(context, vault.at(host)))),
             ),
           IconButton(
             key: ValueKey('stopForward-${rule.name}'),
             tooltip: failed ? t.removeFromList : t.stopForward,
             icon: Icon(failed ? Icons.close_rounded : Icons.stop_circle_outlined, size: failed ? 20 : 22),
-            onPressed: () => forwards.stop(rule.id),
+            onPressed: () => forwards.stop(id),
           ),
         ],
       ),

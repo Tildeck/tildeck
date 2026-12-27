@@ -15,7 +15,7 @@ import 'vault_screen.dart';
 class EraseVaultPage extends StatefulWidget {
   const EraseVaultPage({super.key, required this.vault, this.sync, this.biometrics});
 
-  final Vault vault;
+  final PersonalVault vault;
   final SyncServices? sync;
   final BiometricUnlock? biometrics;
 
@@ -28,6 +28,7 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
   late final bool _hasAccount = widget.vault.hasAccount;
   late final int _unsent = widget.vault.waitingChanges;
   int? _deviceKeys;
+  bool _hasSharedVaults = false;
   bool _busy = false;
   String? _error;
 
@@ -36,6 +37,9 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
     super.initState();
     DeviceKeys.of(widget.vault).countHere().then((count) {
       if (mounted) setState(() => _deviceKeys = count);
+    }).ignore();
+    widget.sync?.teams?.hasCopies.then((has) {
+      if (mounted) setState(() => _hasSharedVaults = has);
     }).ignore();
   }
 
@@ -101,6 +105,14 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
           const SizedBox(height: 16),
         ],
         Text(t.eraseLogsToo, style: TextStyle(color: c.muted, height: 1.5)),
+        if (_hasSharedVaults) ...[
+          const SizedBox(height: 16),
+          Text(
+            t.teamNoticeEraseToo,
+            key: const ValueKey('eraseSharedVaults'),
+            style: TextStyle(color: c.muted, height: 1.5),
+          ),
+        ],
         const SizedBox(height: 16),
         TextField(
           key: const ValueKey('eraseWord'),
@@ -133,7 +145,7 @@ class _EraseVaultPageState extends State<EraseVaultPage> {
 class ForgotPasswordPage extends StatelessWidget {
   const ForgotPasswordPage({super.key, required this.vault, this.sync, this.biometrics});
 
-  final Vault vault;
+  final PersonalVault vault;
   final SyncServices? sync;
   final BiometricUnlock? biometrics;
 
