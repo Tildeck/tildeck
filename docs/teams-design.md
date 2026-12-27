@@ -33,7 +33,7 @@ The security model was written after this design, and changes it in these points
 - The app of someone who leaves or is removed deletes its copy of the shared vault. What a deleted account wrote in one stays there.
 - Shared vaults are not part of a backup file.
 - After a new key, an entry that is missing or older than what a device had stays on that device, and the user sends it again or drops it. Waiting changes of someone who may no longer edit are dropped, and the app says so.
-- After the server is restored from a backup, each device that knows newer changes asks its user before it goes on from the older state, and shows who has access again. Removals and other changes to the team since the backup have to be made again. Until a person who was removed is taken off again, the device sends nothing to that vault, unless its user lets them stay. The restore in deployment.md gets one more line for this.
+- After the server is restored from a backup, every team stops on each device until its user confirms the restore. The app then goes on from the older state, and shows who has access again. Changes to a team since the backup, also removals, people who left, and cut-offs, have to be made again, and entries deleted since are back. The newer entries that a device still has stay there until an editor sends or drops them. While a person who was removed has the key of a vault, the device sends nothing to it, unless its user lets them stay. Both ways to restore in deployment.md get one more line for this.
 - A team or a shared vault that the server no longer has can still be read on the device, and copied to a new one.
 
 **What a shared host can use**
