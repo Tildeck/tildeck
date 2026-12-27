@@ -83,6 +83,10 @@ def _team_id(in_path: str) -> str:
     return in_path.replace("-", "+").replace("_", "/") + "="
 
 
+def id_in_path(team_id: str) -> str:
+    return team_id.replace("+", "-").replace("/", "_").rstrip("=")
+
+
 TeamId = Annotated[
     str,
     Path(pattern=r"^[A-Za-z0-9_-]{43}$", description="The team's id in base64url without padding"),
@@ -129,7 +133,9 @@ class SharedVaultCursor(BaseModel):
 class TeamPerson(BaseModel):
     account_id: str
     email: str | None = Field(description="Absent when the account was deleted")
-    state: Literal["active", "disabled", "deleted", "left"]
+    state: Literal["active", "disabled", "deleted", "left"] = Field(
+        description="An account that an administrator cut off from the team is also given as left"
+    )
 
 
 class AccessNotice(BaseModel):
@@ -230,7 +236,7 @@ async def publish_member_keys(
 async def overview(caller: Caller = Depends(team_caller), session: AsyncSession = Depends(get_db)) -> TeamsOverview:
     account = caller.account
     team_ids = await session.scalars(
-        select(TeamMember.team_id).where(TeamMember.account_id == account.id, TeamMember.left_at.is_(None))
+        select(TeamMember.team_id).where(TeamMember.account_id == account.id, teams.IS_IN_TEAM)
     )
     summaries = [await _summary(session, account.id, team_id) for team_id in team_ids.all()]
     answer = TeamsOverview(
@@ -245,8 +251,8 @@ async def overview(caller: Caller = Depends(team_caller), session: AsyncSession 
 
 async def _summary(session: AsyncSession, account_id: str, team_id: str) -> TeamSummary | None:
     team = await teams.locked_team(session, team_id, to_change=False)
-    member = await session.get(TeamMember, (team_id, account_id), populate_existing=True)
-    if member.left_at is not None:
+    member = await teams.served_member(session, team_id, account_id)
+    if member is None:
         return None
     if member.removed_by_event is not None:
         last = await session.get(TeamEvent, (team_id, member.removed_by_event))
@@ -372,9 +378,7 @@ async def read_team(
 async def _people(session: AsyncSession, team_id: str, team: team_log.Team) -> list[TeamPerson]:
     accounts_by_id = await teams.people(session, list(team.members))
     left = set(
-        await session.scalars(
-            select(TeamMember.account_id).where(TeamMember.team_id == team_id, TeamMember.left_at.is_not(None))
-        )
+        await session.scalars(select(TeamMember.account_id).where(TeamMember.team_id == team_id, ~teams.IS_IN_TEAM))
     )
 
     def state(id: str, account: Account | None) -> str:
@@ -441,7 +445,7 @@ async def create_team(
     session.add(Team(id=team_id, created_by=account.id, created_at=clock.now()))
     await session.flush()
     session.add(TeamEvent(team_id=team_id, number=1, event=event, signature=signature))
-    session.add(TeamMember(team_id=team_id, account_id=account.id))
+    session.add(TeamMember(team_id=team_id, account_id=account.id, joined_at=clock.now()))
     _record(session, account, team_id, "team_created", new_value=team.name)
     await session.commit()
     return Response(status_code=204)
@@ -558,7 +562,7 @@ async def _carry_out(
         case DeleteTeam():
             await session.execute(update(Team).where(Team.id == team_id).values(deleted_at=clock.now()))
             await session.execute(delete(SharedVault).where(SharedVault.team_id == team_id))
-            await _close_invitations(session, TeamInvitation.team_id == team_id)
+            await close_invitations(session, TeamInvitation.team_id == team_id)
             _record(session, author, team_id, "team_deleted", old_value=before.name)
         case AddMember():
             await _admit(session, author, team_id, change)
@@ -568,9 +572,9 @@ async def _carry_out(
             await session.execute(
                 update(TeamMember)
                 .where(TeamMember.team_id == team_id, TeamMember.account_id == change.account)
-                .values(removed_by_event=after.number)
+                .values(removed_by_event=after.number, cut_off_at=None)
             )
-            await _close_invitations(
+            await close_invitations(
                 session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == change.account
             )
             _record(session, author, team_id, "team_member_removed", old_value=await _name(session, change.account))
@@ -620,7 +624,7 @@ async def _admit(session: AsyncSession, author: Account, team_id: str, change: A
     if not teams.is_served(account):
         raise ApiError(404, ErrorCode.team_invitation_not_found)
     await _refuse_other_keys(session, change.account, team_log.PublicKeys(change.signing_key, change.receiving_key))
-    await _close_invitations(
+    await close_invitations(
         session,
         TeamInvitation.team_id == team_id,
         or_(
@@ -630,12 +634,13 @@ async def _admit(session: AsyncSession, author: Account, team_id: str, change: A
     )
     member = await session.get(TeamMember, (team_id, change.account))
     if member is None:
-        session.add(TeamMember(team_id=team_id, account_id=change.account))
+        session.add(TeamMember(team_id=team_id, account_id=change.account, joined_at=clock.now()))
     else:
         member.removed_by_event = member.left_at = None
+        member.joined_at = clock.now()
 
 
-async def _close_invitations(session: AsyncSession, *which) -> None:
+async def close_invitations(session: AsyncSession, *which) -> None:
     await session.execute(
         update(TeamInvitation).where(TeamInvitation.closed_at.is_(None), *which).values(closed_at=clock.now())
     )
@@ -743,10 +748,10 @@ async def invite(
 
 
 async def _team_to_invite_to(session: AsyncSession, team_id: str, inviter: Account) -> team_log.Team:
+    team = await teams.locked_team(session, team_id, to_change=False)
     member = await teams.membership(session, team_id, inviter.id)
     if member.removed_by_event is not None:
         raise ApiError(404, ErrorCode.team_not_found)
-    team = await teams.locked_team(session, team_id, to_change=False)
     if not teams.may_invite(team, inviter.id):
         raise ApiError(403, ErrorCode.team_role_required)
     return team
@@ -906,6 +911,6 @@ async def leave(
             raise ApiError(409, ErrorCode.team_owner_cannot_leave)
         _record(session, account, team_id, "team_left", old_value=account.email)
     member.left_at = clock.now()
-    await _close_invitations(session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == account.id)
+    await close_invitations(session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == account.id)
     await session.commit()
     return Response(status_code=204)

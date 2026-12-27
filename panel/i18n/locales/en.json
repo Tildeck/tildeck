@@ -16,6 +16,7 @@
   "nav": {
     "overview": "Overview",
     "users": "Users",
+    "teams": "Teams",
     "settings": "Settings",
     "activity": "Activity",
     "invites": "Invitations"
@@ -163,6 +164,45 @@
     "totpOff": "Turn off two-factor sign-in",
     "totpTitle": "Turn off two-factor sign-in for {email}?",
     "totpBody": "Do this only when the owner lost the authenticator app and asked you, after checking it is really them. Signing in will need only the master password until they turn it on again. They get an email about it, and the activity log records it."
+  },
+  "teams": {
+    "title": "Teams",
+    "intro": "The teams on this server, their members, and their roles. Shared vaults are encrypted on the members' devices: you see how much they store, never what.",
+    "search": "Search by name",
+    "empty": "No teams yet.",
+    "noMatch": "No team matches this search.",
+    "name": "Name",
+    "members": "Members",
+    "vaults": "Shared vaults",
+    "managed": "Active",
+    "unmanaged": "Nobody left to manage it",
+    "memberCount": "{n} member | {n} members",
+    "vaultCount": "{n} shared vault | {n} shared vaults",
+    "off": "Teams are turned off on this server. Shared vaults do not sync until you turn them on again in the settings. Nothing was deleted."
+  },
+  "team": {
+    "back": "All teams",
+    "summary": "Team summary",
+    "deletedAccount": "Deleted account",
+    "owner": "Owner",
+    "left": "Left",
+    "cutOffMark": "Cut off",
+    "joinedOn": "Joined {date}",
+    "leftOn": "left {date}",
+    "cutOffOn": "cut off {date}",
+    "roles": {
+      "reader": "Reader",
+      "editor": "Editor",
+      "manager": "Manager"
+    },
+    "vaultsNote": "The names of shared vaults are encrypted, so the server knows only their ids.",
+    "noVaults": "This team has no shared vaults.",
+    "cutOff": "Cut off",
+    "cutOffTitle": "Cut {email} off from this team?",
+    "cutOffBody": "The server stops sending this team to the account, and taking changes from it, at once. What the person already has stays readable to them. The owners should then remove them from the team, which gives its shared vaults a new key. Until then you can take the cut-off back.",
+    "takeBack": "Take back",
+    "takeBackTitle": "Take back the cut-off of {email}?",
+    "takeBackBody": "The account can use this team again, with the same roles. Invitations they had sent stay closed."
   },
   "settings": {
     "title": "Settings",
@@ -341,6 +381,8 @@
       "shared_vault_access_changed": "Access to a shared vault changed",
       "shared_vault_deleted": "Shared vault deleted",
       "team_left": "Member left a team",
+      "team_member_cut_off": "Member cut off from a team",
+      "team_member_cut_off_taken_back": "Cut-off from a team taken back",
       "shared_vault_access_ends": "Access to a shared vault is to end",
       "shared_vault_access_stays": "Access to a shared vault stays after all",
       "shared_vault_key_replaced": "Shared vault got a new key",

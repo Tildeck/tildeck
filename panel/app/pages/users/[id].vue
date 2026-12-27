@@ -7,6 +7,7 @@ const errorText = useErrorText()
 
 interface DeviceRow { id: string, name: string, status: 'pending' | 'active' | 'revoked', created_at: string, last_seen_at: string | null }
 interface AgentRow { id: string, name: string, created_at: string, last_seen_at: string | null, online: boolean }
+interface TeamRow { id: string, name: string, owner: boolean, joined_at: string | null, left_at: string | null, cut_off_at: string | null }
 interface UserDetail {
   id: string
   email: string
@@ -22,6 +23,8 @@ interface UserDetail {
   totp_enabled: boolean
   device_list: DeviceRow[]
   relay_agents: AgentRow[]
+  teams_on: boolean
+  teams: TeamRow[]
 }
 
 const id = computed(() => String(route.params.id))
@@ -295,6 +298,34 @@ const statusClass: Record<DeviceRow['status'], string> = {
             >
               {{ t('user.revoke') }}
             </button>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="user.teams.length"
+        class="flex flex-col gap-3"
+      >
+        <h2 class="text-xl font-bold">
+          {{ t('teams.title') }}
+        </h2>
+        <TeamsOff v-if="!user.teams_on" />
+        <ul class="card divide-y divide-line">
+          <li
+            v-for="team in user.teams"
+            :key="team.id"
+            class="flex flex-wrap items-center gap-3 px-4 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <NuxtLink
+                :to="`/teams/${team.id}`"
+                class="break-words font-semibold text-ink hover:text-brand"
+              >
+                <bdi>{{ team.name }}</bdi>
+              </NuxtLink>
+              <MembershipDates :member="team" />
+            </div>
+            <MembershipBadges :member="team" />
           </li>
         </ul>
       </section>

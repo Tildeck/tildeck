@@ -265,7 +265,7 @@ To put a whole vault back, its owner chooses one device, the one with the newest
 
 Then choose **Upload this device's copy** if it is offered. Do this on one device only: another one could replace newer entries with its older ones.
 
-Accounts that were deleted after the dump was made exist again: delete them again in the panel.
+Accounts that were deleted after the dump was made exist again: delete them again in the panel. Accounts that you cut off from a team after that have the team again: cut them off again too.
 
 ## Upgrade
 

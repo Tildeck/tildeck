@@ -12,6 +12,7 @@ from app.protocol import ApiError, ErrorCode
 
 RECORD_SIGNATURE_CONTEXT = "tildeck:shared-record-signature:v1"
 TEAMS_KEPT_IN_MEMORY = 1000
+IS_IN_TEAM = TeamMember.left_at.is_(None) & TeamMember.cut_off_at.is_(None)
 
 _replayed: OrderedDict[str, team_log.Team] = OrderedDict()
 
@@ -49,9 +50,17 @@ async def replayed(session: AsyncSession, team_id: str) -> team_log.Team:
     return team
 
 
+async def served_member(session: AsyncSession, team_id: str, account_id: str) -> TeamMember | None:
+    return await session.scalar(
+        select(TeamMember)
+        .where(TeamMember.team_id == team_id, TeamMember.account_id == account_id, IS_IN_TEAM)
+        .execution_options(populate_existing=True)
+    )
+
+
 async def membership(session: AsyncSession, team_id: str, account_id: str) -> TeamMember:
-    member = await session.get(TeamMember, (team_id, account_id), populate_existing=True)
-    if member is None or member.left_at is not None:
+    member = await served_member(session, team_id, account_id)
+    if member is None:
         raise ApiError(404, ErrorCode.team_not_found)
     return member
 
@@ -75,10 +84,8 @@ async def shared_vault(
     lock = {"read": not to_change}
     vault = await session.get(SharedVault, vault_id, with_for_update=lock, populate_existing=True)
     state = team.vaults.get(vault_id)
-    left_at = await session.scalar(
-        select(TeamMember.left_at).where(TeamMember.team_id == team_id, TeamMember.account_id == account_id)
-    )
-    if vault is None or state is None or account_id not in state.access or left_at is not None:
+    member = await served_member(session, team_id, account_id)
+    if vault is None or state is None or account_id not in state.access or member is None:
         raise ApiError(404, ErrorCode.shared_vault_not_found)
     return team, vault
 

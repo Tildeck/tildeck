@@ -15,7 +15,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, audit, clock, deletion, mailer, release_check, settings_store, totp_policy
+from app import (
+    accounts,
+    admin_teams,
+    admins,
+    audit,
+    clock,
+    deletion,
+    mailer,
+    release_check,
+    settings_store,
+    teams,
+    totp_policy,
+)
 from app.accounts import RateLimiter, client_address
 from app.config import get_app_version
 from app.db import get_db
@@ -25,6 +37,7 @@ from app.release_check import ReleaseState
 from app.routers.account import mail_account, revoke_device
 from app.routers.account_changes import set_address
 from app.routers.relay import RelayAgentView, agents_of, remove_agent
+from app.routers.teams import TeamId
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
@@ -264,6 +277,8 @@ class UserDetail(UserRow):
     totp_enabled: bool
     device_list: list[DeviceRow]
     relay_agents: list[RelayAgentView]
+    teams_on: bool
+    teams: list[admin_teams.UserTeam]
 
 
 async def _accounts_and_rows(session: AsyncSession, account_id: str | None = None) -> list[tuple[Account, UserRow]]:
@@ -352,6 +367,8 @@ async def get_user(
             for d in device_list
         ],
         relay_agents=await agents_of(session, account.id),
+        teams_on=await teams.is_on(session),
+        teams=await admin_teams.teams_of(session, account.id),
     )
 
 
@@ -491,6 +508,42 @@ async def remove_relay_agent(
     if agent is None:
         raise ApiError(404, ErrorCode.not_found)
     await remove_agent(session, agent, actor=caller.name, source="admin")
+    return Response(status_code=204)
+
+
+@router.get("/teams", response_model=admin_teams.TeamList)
+async def list_teams(
+    caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+) -> admin_teams.TeamList:
+    return await admin_teams.every_team(session)
+
+
+@router.get("/teams/{team_id}", response_model=admin_teams.TeamDetail)
+async def get_team(
+    team_id: TeamId, caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)
+) -> admin_teams.TeamDetail:
+    return await admin_teams.one_team(session, team_id)
+
+
+@router.post("/teams/{team_id}/members/{account_id}/cut-off", status_code=204)
+async def cut_off_member(
+    team_id: TeamId,
+    account_id: str,
+    caller: Caller = Depends(current_admin),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    await admin_teams.set_cut_off(session, team_id, account_id, cut_off=True, actor=caller.name)
+    return Response(status_code=204)
+
+
+@router.post("/teams/{team_id}/members/{account_id}/take-back", status_code=204)
+async def take_back_cut_off(
+    team_id: TeamId,
+    account_id: str,
+    caller: Caller = Depends(current_admin),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    await admin_teams.set_cut_off(session, team_id, account_id, cut_off=False, actor=caller.name)
     return Response(status_code=204)
 
 
