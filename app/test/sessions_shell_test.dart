@@ -1425,7 +1425,7 @@ class _HeldHosts extends MemoryKnownHosts {
   final held = <Object>{};
 
   @override
-  void hold(Object owner, Iterable<(String, int)> addresses) => held.add(owner);
+  void hold(Object owner, Iterable<HostAddress> addresses) => held.add(owner);
 
   @override
   void release(Object owner) => held.remove(owner);

@@ -7,15 +7,18 @@ import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'host_actions.dart';
+import 'copy_to_vault.dart';
 import 'host_avatar.dart';
 import 'mouse_drag.dart';
 import 'tags.dart';
+import 'vault_switcher.dart';
 
 enum HostCardShape { card, row }
 
 class DraggedHosts {
-  const DraggedHosts(this.hosts);
+  const DraggedHosts(this.vault, this.hosts);
 
+  final Vault vault;
   final List<HostEntry> hosts;
 }
 
@@ -65,13 +68,23 @@ class _HostCardState extends State<HostCard> {
   var _hover = false;
 
   HostEntry get _host => widget.host;
+  String get _ref => widget.vault.refTo(_host.id);
+
+  List<PopupMenuEntry<HostAction>> _menu(AppLocalizations t) => hostMenu(
+    t,
+    _host,
+    files: widget.files,
+    logs: widget.logs,
+    changes: widget.vault.takesChanges,
+    copies: mayCopyFrom(widget.vault),
+  );
 
   Future<void> _contextMenu(Offset at) async {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<HostAction>(
       context: context,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-      items: hostMenu(AppLocalizations.of(context), _host, files: widget.files, logs: widget.logs),
+      items: _menu(AppLocalizations.of(context)),
     );
     if (action != null) widget.onAction(action);
   }
@@ -83,7 +96,7 @@ class _HostCardState extends State<HostCard> {
     if (dragged == null) return card;
     final hosts = dragged();
     return MouseDrag(
-      data: DraggedHosts(hosts),
+      data: DraggedHosts(widget.vault, hosts),
       icon: Icons.dns_outlined,
       label: hosts.length == 1 ? hosts.single.name : AppLocalizations.of(context).hostsCounted(hosts.length),
       onMove: (position) => widget.onDragUpdate?.call(position),
@@ -165,7 +178,7 @@ class _HostCardState extends State<HostCard> {
   }
 
   Widget _tappable({BorderRadius? borderRadius, required Widget child}) => InkWell(
-    key: ValueKey('host-${_host.id}'),
+    key: ValueKey('host-$_ref'),
     borderRadius: borderRadius,
     onTap: widget.onTap,
     onSecondaryTapUp: (d) => _contextMenu(d.globalPosition),
@@ -174,10 +187,10 @@ class _HostCardState extends State<HostCard> {
   );
 
   Widget _avatar(double size) {
-    if (!widget.selected) return HostAvatar.of(_host, key: ValueKey('avatar-${_host.id}'), size: size);
+    if (!widget.selected) return HostAvatar.of(_host, key: ValueKey('avatar-$_ref'), size: size);
     final c = context.colors;
     return Container(
-      key: ValueKey('selected-${_host.id}'),
+      key: ValueKey('selected-$_ref'),
       width: size,
       height: size,
       decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(size * 0.27)),
@@ -190,12 +203,12 @@ class _HostCardState extends State<HostCard> {
     if (connected == null || !context.shape.layered) return const SizedBox.shrink();
     return ValueListenableBuilder(
       valueListenable: connected,
-      builder: (context, hosts, _) => !hosts.contains(_host.id)
+      builder: (context, hosts, _) => !hosts.contains(_ref)
           ? const SizedBox.shrink()
           : Tooltip(
               message: AppLocalizations.of(context).statusConnected,
               child: Container(
-                key: ValueKey('connected-${_host.id}'),
+                key: ValueKey('connected-$_ref'),
                 width: 8,
                 height: 8,
                 margin: const EdgeInsetsDirectional.only(start: 8),
@@ -208,12 +221,12 @@ class _HostCardState extends State<HostCard> {
   Widget _menuButton(BuildContext context) {
     final t = AppLocalizations.of(context);
     return PopupMenuButton<HostAction>(
-      key: ValueKey('hostMenu-${_host.id}'),
+      key: ValueKey('hostMenu-$_ref'),
       tooltip: t.moreActions,
       iconSize: 18,
       iconColor: context.colors.muted,
       onSelected: widget.onAction,
-      itemBuilder: (_) => hostMenu(t, _host, files: widget.files, logs: widget.logs),
+      itemBuilder: (_) => _menu(t),
     );
   }
 
@@ -240,14 +253,14 @@ class _HostCardState extends State<HostCard> {
           style: TextStyle(color: c.muted, fontSize: context.shape.smallText(12.5)),
         ),
         if (jumpChainOf(widget.vault, host) case [final nearest, ...])
-          Text(t.viaHost(nearest.name), key: ValueKey('via-${host.id}'), overflow: TextOverflow.ellipsis, style: small),
+          Text(t.viaHost(nearest.name), key: ValueKey('via-$_ref'), overflow: TextOverflow.ellipsis, style: small),
         if (host.cloud case CloudOrigin(
           :final provider,
           :final linkId,
           :final absence?,
         ) when widget.vault.entry<CloudLinkEntry>(linkId) != null)
           Row(
-            key: ValueKey('absent-${host.id}'),
+            key: ValueKey('absent-$_ref'),
             children: [
               Icon(Icons.cloud_off_outlined, size: 13, color: absence == CloudAbsence.gone ? c.danger : c.muted),
               const SizedBox(width: 4),
@@ -264,7 +277,7 @@ class _HostCardState extends State<HostCard> {
           Tooltip(
             message: host.notes,
             child: Row(
-              key: ValueKey('notes-${host.id}'),
+              key: ValueKey('notes-$_ref'),
               children: [
                 Icon(Icons.sticky_note_2_outlined, size: 13, color: c.muted),
                 const SizedBox(width: 4),
@@ -274,6 +287,10 @@ class _HostCardState extends State<HostCard> {
               ],
             ),
           ),
+        if (VaultBadge.of(widget.vault) case final badge?) ...[
+          const SizedBox(height: 6),
+          Align(alignment: AlignmentDirectional.centerStart, child: badge),
+        ],
         if (host.tags.isNotEmpty) ...[
           const SizedBox(height: 6),
           Wrap(

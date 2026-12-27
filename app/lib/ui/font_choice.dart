@@ -59,12 +59,12 @@ class FontDropdown extends StatelessWidget {
   const FontDropdown({super.key, required this.value, required this.onChanged});
 
   final String value;
-  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) => FontChoice(
     value: value,
-    onChanged: (family) => onChanged(family!),
+    onChanged: (family) => onChanged!(family!),
     builder: (fonts, choose) => DropdownButtonFormField<String>(
       key: const ValueKey('terminalFont'),
       initialValue: value,
@@ -81,7 +81,7 @@ class FontDropdown extends StatelessWidget {
             ),
           ),
       ],
-      onChanged: choose,
+      onChanged: onChanged == null ? null : choose,
     ),
   );
 }

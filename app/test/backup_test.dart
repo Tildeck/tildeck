@@ -46,8 +46,8 @@ void main() {
   setUp(() async => dir = await Directory.systemTemp.createTemp('tildeck-backup'));
   tearDown(() => dir.delete(recursive: true));
 
-  Future<Vault> vaultNamed(String name, String secret) async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+  Future<PersonalVault> vaultNamed(String name, String secret) async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
     await v.load();
     await v.create(secret);
     return v;

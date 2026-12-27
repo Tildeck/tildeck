@@ -22,12 +22,12 @@ import 'waits.dart';
 
 typedef _Form = ({
   String name,
-  Widget Function(Vault vault) page,
+  Widget Function(PersonalVault vault) page,
   String add,
   Map<String, String> unfinished,
   Map<String, String> rest,
-  List<VaultEntry> Function(Vault vault) saved,
-  Future<void> Function(BuildContext context, Vault vault, VaultEntry entry) edit,
+  List<VaultEntry> Function(PersonalVault vault) saved,
+  Future<void> Function(BuildContext context, PersonalVault vault, VaultEntry entry) edit,
 });
 
 void main() {
@@ -75,7 +75,7 @@ void main() {
       .text;
 
   for (final form in forms) {
-    Future<(Vault, String)> open(WidgetTester tester, Size size) async {
+    Future<(PersonalVault, String)> open(WidgetTester tester, Size size) async {
       tester.window(size);
       final password = testSecret();
       final vault = (await tester.runAsync(() => newVault([sampleHost('web')], password: password)))!;
@@ -263,7 +263,10 @@ void main() {
   group('starting a rule with the app', () {
     const rule = PortForwardEntry(id: 'r', name: 'Db', hostId: 'web', bindPort: 9000, destHost: 'db', destPort: 1);
 
-    Future<(Vault, DeviceSettingsStore, String)> openRules(WidgetTester tester, {DeviceSettingsStore? store}) async {
+    Future<(PersonalVault, DeviceSettingsStore, String)> openRules(
+      WidgetTester tester, {
+      DeviceSettingsStore? store,
+    }) async {
       tester.window(desktopWindow);
       final password = testSecret();
       final settings = store ?? DeviceSettingsStore();
@@ -394,7 +397,7 @@ void main() {
     expect(byKey('keepEditing'), findsOneWidget);
   });
 
-  for (final (name, field, open) in <(String, String, Future<Object?> Function(BuildContext, Vault))>[
+  for (final (name, field, open) in <(String, String, Future<Object?> Function(BuildContext, PersonalVault))>[
     ('an imported key', 'keyPem', showKeyEditor),
     ('a new key', 'newKeyPassphrase', showKeyGenerator),
     ('a proxy', 'proxyPassword', showProxyEditor),

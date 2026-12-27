@@ -82,7 +82,7 @@ class ProxyField extends StatelessWidget {
                   onPressed: () async {
                     final removed = await confirmRemovingRelay(
                       context,
-                      vault,
+                      vault.personal,
                       agentId: chosenRelay.agentId,
                       name: chosenRelay.name,
                     );

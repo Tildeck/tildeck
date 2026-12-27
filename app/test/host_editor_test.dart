@@ -47,7 +47,7 @@ void main() {
     expect((web().name, web().host), ('web', 'web.example.com'));
   });
 
-  Future<void> editElsewhere(WidgetTester tester, Vault vault, String id, Map<String, Object?> change) async {
+  Future<void> editElsewhere(WidgetTester tester, PersonalVault vault, String id, Map<String, Object?> change) async {
     final entry = vault.entry<VaultEntry>(id)!;
     await tester.runAsync(() => vault.put(VaultEntry.fromJson(id, entry.type, {...entry.dataJson(), ...change})));
     await tester.pumpAndSettle();
@@ -135,32 +135,32 @@ void main() {
     expect((group.username, group.port), ('office', 2200));
   });
 
-  Future<Directory> fillDisk(WidgetTester tester, Vault vault) async =>
+  Future<Directory> fillDisk(WidgetTester tester, PersonalVault vault) async =>
       (await tester.runAsync(() async => Directory('${(await vault.resolveFile()).path}.$pid.tmp').create()))!;
 
-  Future<void> openNewHostPanel(WidgetTester tester, Vault vault) async {
+  Future<void> openNewHostPanel(WidgetTester tester, PersonalVault vault) async {
     await tester.showHosts(vault);
     await tester.tapKey('addHost');
   }
 
-  Future<void> openNewHostDialog(WidgetTester tester, Vault vault) async {
+  Future<void> openNewHostDialog(WidgetTester tester, PersonalVault vault) async {
     tester.window(desktopWindow);
     await tester.pumpWidget(localized(const Scaffold()));
     showNewHostEditor(tester.element(find.byType(Scaffold)), vault).ignore();
     await tester.pumpAndSettle();
   }
 
-  Future<void> openGroupPanel(WidgetTester tester, Vault vault) async {
+  Future<void> openGroupPanel(WidgetTester tester, PersonalVault vault) async {
     await tester.showHosts(vault);
     await tester.tapKey('groupSettings-Office');
   }
 
-  Future<void> openHostPanel(WidgetTester tester, Vault vault) async {
+  Future<void> openHostPanel(WidgetTester tester, PersonalVault vault) async {
     await tester.showHosts(vault);
     await openEditor(tester, 'web');
   }
 
-  Future<void> openHostDialog(WidgetTester tester, Vault vault) async {
+  Future<void> openHostDialog(WidgetTester tester, PersonalVault vault) async {
     tester.window(desktopWindow);
     await tester.pumpWidget(localized(const Scaffold()));
     showHostEditor(tester.element(find.byType(Scaffold)), vault, vault.entry<HostEntry>('web')!).ignore();
@@ -360,12 +360,13 @@ void main() {
     });
   }
 
-  Future<HostEntry> onDisk(WidgetTester tester, Vault vault, String password) async => (await tester.runAsync(() async {
-    vault.lock();
-    await vault.load();
-    await vault.unlock(password);
-    return vault.entry<HostEntry>('web')!;
-  }))!;
+  Future<HostEntry> onDisk(WidgetTester tester, PersonalVault vault, String password) async =>
+      (await tester.runAsync(() async {
+        vault.lock();
+        await vault.load();
+        await vault.unlock(password);
+        return vault.entry<HostEntry>('web')!;
+      }))!;
 
   testWidgets('an edit that did not reach the disk says so, stays in the form, and is saved again', (tester) async {
     final password = testSecret();

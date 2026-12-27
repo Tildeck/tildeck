@@ -95,7 +95,7 @@ class Shell {
   Shell(this.tester, this.vault, this.secret, this.connector, this.settings, this.logs);
 
   final WidgetTester tester;
-  final Vault vault;
+  final PersonalVault vault;
   final String secret;
   final FakeConnector connector;
   final DeviceSettingsStore settings;
@@ -113,31 +113,34 @@ class Shell {
     bool keyBar = false,
     UpdateChecker? updates,
     Directory? logFolder,
-    SessionLogs Function(Vault vault)? logsOf,
+    SessionLogs Function(PersonalVault vault)? logsOf,
     Future<void> Function(SessionLogs logs)? withLogs,
     DeviceSettings device = const DeviceSettings(),
     DeviceKeyChips? deviceKeyChips,
     SecurityKeys? securityKeys,
     bool? ownTitleBar,
+    ({PersonalVault vault, String password})? opened,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final secret = testSecret();
-    final vault = (await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('tildeck-shell');
-      addTearDown(() => dir.delete(recursive: true));
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
-      await v.load();
-      await v.create(secret);
-      for (final host in hosts ?? [telnetHost('alpha'), telnetHost('beta'), telnetHost('gamma')]) {
-        await v.put(host);
-      }
-      for (final entry in [...rules, ...entries]) {
-        await v.put(entry);
-      }
-      return v;
-    }))!;
+    final secret = opened?.password ?? testSecret();
+    final vault =
+        opened?.vault ??
+        (await tester.runAsync(() async {
+          final dir = await Directory.systemTemp.createTemp('tildeck-shell');
+          addTearDown(() => dir.delete(recursive: true));
+          final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+          await v.load();
+          await v.create(secret);
+          for (final host in hosts ?? [telnetHost('alpha'), telnetHost('beta'), telnetHost('gamma')]) {
+            await v.put(host);
+          }
+          for (final entry in [...rules, ...entries]) {
+            await v.put(entry);
+          }
+          return v;
+        }))!;
     final logs = await tester.runAsync(() async {
       if (logFolder == null) return logsOf?.call(vault);
       final logs = logsIn(logFolder, vault);

@@ -21,7 +21,13 @@ bool _isProtected(String? privateKey) => privateKey != null && privateKeyIsProte
 Future<String?> askKeyPassphrase(BuildContext context, Vault vault, KeyEntry key, {bool save = false}) async {
   final passphrases = KeyPassphrases.of(vault);
   final privateKey = key.privateKey!;
-  final typed = await askPassphraseOf(context, name: key.name, privateKey: privateKey, alwaysSaves: save);
+  final typed = await askPassphraseOf(
+    context,
+    name: key.name,
+    privateKey: privateKey,
+    alwaysSaves: save,
+    maySave: vault.takesChanges,
+  );
   if (typed == null) return null;
   if (typed.save) {
     await changeUnlessReplaced(vault, key, {'passphrase': typed.passphrase});
@@ -37,10 +43,17 @@ Future<KeyUnlock?> askPassphraseOf(
   required String privateKey,
   bool alwaysSaves = false,
   bool canSkip = false,
+  bool maySave = true,
 }) => showDialog<KeyUnlock>(
   context: context,
   barrierDismissible: !canSkip,
-  builder: (_) => _KeyPassphraseDialog(name: name, privateKey: privateKey, alwaysSaves: alwaysSaves, canSkip: canSkip),
+  builder: (_) => _KeyPassphraseDialog(
+    name: name,
+    privateKey: privateKey,
+    alwaysSaves: alwaysSaves,
+    canSkip: canSkip,
+    maySave: maySave,
+  ),
 );
 
 class _KeyPassphraseDialog extends StatefulWidget {
@@ -49,12 +62,14 @@ class _KeyPassphraseDialog extends StatefulWidget {
     required this.privateKey,
     required this.alwaysSaves,
     required this.canSkip,
+    required this.maySave,
   });
 
   final String name;
   final String privateKey;
   final bool alwaysSaves;
   final bool canSkip;
+  final bool maySave;
 
   @override
   State<_KeyPassphraseDialog> createState() => _KeyPassphraseDialogState();
@@ -116,7 +131,7 @@ class _KeyPassphraseDialogState extends State<_KeyPassphraseDialog> {
                 errorText: _wrong ? t.keyPassphraseWrong : null,
               ),
             ),
-            if (!widget.alwaysSaves)
+            if (!widget.alwaysSaves && widget.maySave)
               SwitchListTile(
                 key: const ValueKey('savePassphrase'),
                 contentPadding: EdgeInsets.zero,

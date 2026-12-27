@@ -13,6 +13,7 @@ import 'package:tildeck/vault/imported_host.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'hosts_support.dart';
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 String publicKey(String type) => base64.encode([0, 0, 0, type.length, ...type.codeUnits, ...testBytes(32)]);
@@ -77,10 +78,10 @@ old.example.com ssh-dss $rsa
     expect(result.unusable, [(name: 'web.example.com', issue: ImportIssue.otherKeyTrusted)]);
     final known = VaultKnownHosts(vault);
     KnownHost presented(String type, String key) => KnownHost(type: type, fingerprint: fingerprintOf(key));
-    expect(await known.check('web.example.com', 22, presented('ssh-ed25519', other)), HostKeyStatus.trusted);
-    expect(await known.check('web.example.com', 22, presented('ssh-ed25519', ed)), HostKeyStatus.changed);
+    expect(await known.checkOwn('web.example.com', 22, presented('ssh-ed25519', other)), HostKeyStatus.trusted);
+    expect(await known.checkOwn('web.example.com', 22, presented('ssh-ed25519', ed)), HostKeyStatus.changed);
     expect(
-      await known.check('db.example.com', 22, presented('rsa-sha2-256', rsa)),
+      await known.checkOwn('db.example.com', 22, presented('rsa-sha2-256', rsa)),
       HostKeyStatus.trusted,
       reason: 'the same key, whichever signature the server chose',
     );
@@ -107,7 +108,7 @@ old.example.com ssh-dss $rsa
       ('ssh-ed25519', 'ssh-ed25519'),
     ]) {
       final hosts = MemoryKnownHosts();
-      await hosts.trust(sshHost!, port, KnownHost(type: known, fingerprint: 'SHA256:another'));
+      await hosts.trustOwn(sshHost!, port, KnownHost(type: known, fingerprint: 'SHA256:another'));
       final types = <String>[];
       final connecting = SshConnector(knownHosts: hosts).connect(
         ConnectionTarget(host: sshHost, port: port, username: 'nobody', password: testSecret()),

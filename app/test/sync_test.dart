@@ -38,7 +38,7 @@ class Device {
   }
 
   final String name;
-  final Vault vault;
+  final PersonalVault vault;
   final Clock clock;
   final SyncEngine engine;
 
@@ -48,7 +48,7 @@ class Device {
   Future<void> sync() => engine.sync();
 }
 
-SyncEngine engineFor(Vault vault) => SyncEngine(
+SyncEngine engineFor(PersonalVault vault) => SyncEngine(
   vault: vault,
   serverFor: (a) => SyncServer(a, client: server.client),
   // Only explicit syncs in these tests.
@@ -57,8 +57,11 @@ SyncEngine engineFor(Vault vault) => SyncEngine(
   interval: const Duration(days: 1),
 );
 
-Vault vaultAt(String name, Clock clock) =>
-    Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'), clock: clock.call);
+PersonalVault vaultAt(String name, Clock clock) => PersonalVault(
+  crypto: VaultCrypto.load(),
+  resolveFile: () async => File('${dir.path}/$name.json'),
+  clock: clock.call,
+);
 
 SyncAccount accountFor(String token, String deviceName) => SyncAccount(
   server: address,

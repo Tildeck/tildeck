@@ -52,7 +52,7 @@ class SyncEngine extends ChangeNotifier {
     vault.addListener(_onVault);
   }
 
-  final Vault vault;
+  final PersonalVault vault;
   final SyncServer Function(String address) _serverFor;
   final Duration changeDelay;
 
@@ -69,7 +69,6 @@ class SyncEngine extends ChangeNotifier {
 
   /// [records] in pushes within [pushLimit] and [pushBytes]. A record over
   /// [pushBytes] on its own goes alone.
-  @visibleForTesting
   static List<List<StoredRecord>> pushChunks(List<StoredRecord> records) {
     final chunks = <List<StoredRecord>>[];
     var chunk = <StoredRecord>[];
@@ -91,6 +90,8 @@ class SyncEngine extends ChangeNotifier {
   /// Rounds of pushing per sync: a conflict won locally is pushed again in
   /// the next round, so one round is rarely followed by more than one.
   static const _pushRounds = 3;
+
+  Future<void> Function(SyncServer server, SyncAccount account)? afterOwnVault;
 
   static const detailsLifetime = Duration(minutes: 2);
 
@@ -249,10 +250,14 @@ class SyncEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _sendChangesSoon() {
-    if (problem != null || vault.waitingChanges == 0) return;
+  void syncSoon() {
+    if (problem != null || !_signedInAndOpen) return;
     _changeTimer?.cancel();
     _changeTimer = Timer(changeDelay, sync);
+  }
+
+  void _sendChangesSoon() {
+    if (vault.waitingChanges > 0) syncSoon();
   }
 
   /// Runs one sync. A request while one runs queues exactly one more, and
@@ -317,6 +322,8 @@ class SyncEngine extends ChangeNotifier {
         await _receive(server, account);
         await _sendAndSeeWhetherServerWentBack(server, account);
       }
+      await afterOwnVault?.call(server, account);
+      if (!account.isSameSignIn(vault.account)) return;
       _confirmRevision = false;
       if (problem == SyncProblem.twoFactorRequired) _detailsAt = null;
       problem = vault.serverBehind.isEmpty ? null : SyncProblem.serverBehind;

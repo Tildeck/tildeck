@@ -19,20 +19,35 @@ Future<String?> showIdentityEditor(
   return vault.entry<IdentityEntry>(id)?.id;
 }
 
-(String, EditorBuilder) identityEditor(Vault vault, [String? existing, IdentityEntry? template]) {
+(String, EditorBuilder) identityEditor(
+  Vault vault, [
+  String? existing,
+  IdentityEntry? template,
+  ValueChanged<Vault>? onVault,
+]) {
   final id = existing ?? template?.id ?? newEntryId<IdentityEntry>(vault);
   return (
     id,
-    ({onDone, guard}) => IdentityEditorPage(vault: vault, id: id, template: template, onDone: onDone, guard: guard),
+    ({onDone, guard}) =>
+        IdentityEditorPage(vault: vault, id: id, template: template, onVault: onVault, onDone: onDone, guard: guard),
   );
 }
 
 class IdentityEditorPage extends StatefulWidget {
-  const IdentityEditorPage({super.key, required this.vault, required this.id, this.template, this.onDone, this.guard});
+  const IdentityEditorPage({
+    super.key,
+    required this.vault,
+    required this.id,
+    this.template,
+    this.onVault,
+    this.onDone,
+    this.guard,
+  });
 
   final Vault vault;
   final String id;
   final IdentityEntry? template;
+  final ValueChanged<Vault>? onVault;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -131,6 +146,7 @@ class _IdentityEditorPageState extends State<IdentityEditorPage>
             missing: draftName.isEmpty ? t.nameMissing : t.usernameMissing,
           ),
           children: [
+            vaultField(widget.onVault),
             TextFormField(
               key: const ValueKey('identityName'),
               controller: _name,

@@ -4,7 +4,6 @@ import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/command_store.dart';
-import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'search_box.dart';
 import 'snippet_editor.dart';
@@ -19,7 +18,7 @@ List<String> recentCommands(TerminalSession session, {Iterable<String>? saved, i
 
 Future<void> showCommandHistory(
   BuildContext context,
-  Vault vault,
+  PersonalVault vault,
   TerminalSession session, {
   CommandStore? store,
 }) => showModalBottomSheet<void>(
@@ -48,7 +47,7 @@ Future<void> showCommandHistory(
   ),
 );
 
-Future<void> confirmClearCommands(BuildContext context, Vault vault, {CommandStore? store}) async {
+Future<void> confirmClearCommands(BuildContext context, PersonalVault vault, {CommandStore? store}) async {
   final t = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final agreed = await showDialog<bool>(
@@ -74,7 +73,7 @@ Future<void> confirmClearCommands(BuildContext context, Vault vault, {CommandSto
 class CommandList extends StatefulWidget {
   const CommandList({super.key, required this.vault, required this.session, this.store, this.onUsed});
 
-  final Vault vault;
+  final PersonalVault vault;
   final TerminalSession session;
   final CommandStore? store;
 
@@ -117,7 +116,7 @@ class _CommandListState extends State<CommandList> {
               ]
             : [
                 for (final saved in store.commands())
-                  if (widget.vault.entry<HostEntry>(saved.hostId) case final host?
+                  if (widget.vault.placeOf(saved.hostId)?.host case final host?
                       when !session.showsPassword(saved.command))
                     (host: host.name, command: saved.command),
               ];

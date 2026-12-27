@@ -33,14 +33,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  Future<Vault> open(WidgetTester tester, HostEntry host) async {
+  Future<PersonalVault> open(WidgetTester tester, HostEntry host) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-signin')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(host);

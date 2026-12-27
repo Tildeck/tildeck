@@ -31,6 +31,7 @@ import 'sync/relay_agents.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_server.dart';
 import 'terminal/session_logs.dart';
+import 'teams/teams.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/security_key_dialog.dart';
@@ -78,8 +79,7 @@ class TildeckApp extends StatefulWidget {
     this.ownTitleBar,
   });
 
-  /// The local vault. Null opens the one in the app support directory.
-  final Vault? vault;
+  final PersonalVault? vault;
 
   /// Null loads the built-in list from the app's assets.
   final CommonPasswords? commonPasswords;
@@ -135,10 +135,11 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
         initial: DeviceSettings(locale: widget.initialLocale, themeMode: widget.initialThemeMode),
       );
   late final ServerChecker _checker = widget.checker ?? ServerChecker();
-  late final Vault _vault =
-      widget.vault ?? Vault(crypto: VaultCrypto.load(), resolveFile: () => _supportFile('vault.json'));
+  late final PersonalVault _vault =
+      widget.vault ?? PersonalVault(crypto: VaultCrypto.load(), resolveFile: () => _supportFile('vault.json'));
   SyncServer _serverFor(String address) => SyncServer(address, client: widget.syncClient);
   late final SyncEngine _engine = SyncEngine(vault: _vault, serverFor: _serverFor);
+  late final Teams _teams = Teams(_vault, _engine);
   SyncServices? _syncServices;
 
   /// Built once the common password list has loaded: new master passwords
@@ -147,6 +148,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     vault: _vault,
     engine: _engine,
     accounts: AccountService(vault: _vault, engine: _engine),
+    teams: _teams,
     checker: _checker,
     commonPasswords: common,
   );
@@ -187,7 +189,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _engine; // Syncs from the first unlock on.
+    _teams;
     CloudRefresher.of(_vault).pullFirst = () async {
       await _engine.sync();
       return _engine.problem == null;
@@ -308,6 +310,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault.removeListener(_onVault);
     _deviceKeys.detach();
     CloudRefresher.of(_vault).stop();
+    _teams.dispose();
     _engine.dispose();
     _unfinished?.dispose();
     _networkReturn.dispose();

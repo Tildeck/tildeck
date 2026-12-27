@@ -27,6 +27,7 @@ Future<PortForwardEntry?> showForwardEditor(
   DeviceSettingsStore settings, {
   PortForwardEntry? rule,
   String? copyName,
+  ValueChanged<Vault>? onVault,
 }) {
   final copied = rule != null && copyName != null;
   final id = copied ? vault.newId() : rule?.id ?? newEntryId<PortForwardEntry>(vault);
@@ -41,7 +42,8 @@ Future<PortForwardEntry?> showForwardEditor(
       settings: settings,
       id: id,
       template: template,
-      startsAsCopy: copied && settings.value.startsHere(rule),
+      startsAsCopy: copied && vault is PersonalVault && settings.value.startsHere(rule),
+      onVault: onVault,
       onDone: onDone,
       guard: guard,
     ),
@@ -56,6 +58,7 @@ class ForwardEditorPage extends StatefulWidget {
     required this.id,
     this.template,
     this.startsAsCopy = false,
+    this.onVault,
     this.onDone,
     this.guard,
   });
@@ -65,6 +68,7 @@ class ForwardEditorPage extends StatefulWidget {
   final String id;
   final PortForwardEntry? template;
   final bool startsAsCopy;
+  final ValueChanged<Vault>? onVault;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -129,6 +133,8 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
     _nameFocus.dispose();
   }
 
+  bool get _mayStartWithTheApp => vault is PersonalVault;
+
   static String _portText(int? port) => port == null || port == 0 ? '' : '$port';
 
   @override
@@ -169,11 +175,13 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
   set onThisDevice(bool on) => _startsHere = on;
 
   @override
-  bool get savedOnThisDevice => widget.settings.value.startsHere(draft);
+  bool get savedOnThisDevice => _mayStartWithTheApp && widget.settings.value.startsHere(draft);
 
   @override
-  Future<void> saveForThisDevice() =>
-      widget.settings.update(widget.settings.value.startingHere(entryId, on: _startsHere, rules: vault.forwards));
+  Future<void> saveForThisDevice() async {
+    if (!_mayStartWithTheApp) return;
+    await widget.settings.update(widget.settings.value.startingHere(entryId, on: _startsHere, rules: vault.forwards));
+  }
 
   bool get _hostIsThere => _hosts.any((host) => host.id == _hostId);
 
@@ -210,6 +218,7 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
         onClose: savesWhileTyping ? closePanel : null,
         footer: editorFooter(saveKey: const ValueKey('saveForward'), missing: _missing(t)),
         children: [
+          vaultField(widget.onVault),
           TextFormField(
             key: const ValueKey('forwardName'),
             controller: _name,
@@ -255,15 +264,17 @@ class _ForwardEditorPageState extends State<ForwardEditorPage>
             const SizedBox(height: 14),
             _addressAndPort(t, 'Dest', t.forwardDestination, _destHost, _destPort),
           ],
-          const SizedBox(height: 6),
-          SwitchListTile(
-            key: const ValueKey('forwardAutoStart'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(t.forwardAutoStart),
-            subtitle: Text(t.forwardAutoStartHelp, style: TextStyle(color: context.colors.muted, fontSize: 12.5)),
-            value: _startsHere,
-            onChanged: (v) => change(() => _startsHere = v),
-          ),
+          if (_mayStartWithTheApp) ...[
+            const SizedBox(height: 6),
+            SwitchListTile(
+              key: const ValueKey('forwardAutoStart'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(t.forwardAutoStart),
+              subtitle: Text(t.forwardAutoStartHelp, style: TextStyle(color: context.colors.muted, fontSize: 12.5)),
+              value: _startsHere,
+              onChanged: (v) => change(() => _startsHere = v),
+            ),
+          ],
         ],
       ),
     );

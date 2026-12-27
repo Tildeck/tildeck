@@ -123,7 +123,7 @@ void main() {
             onConnect: (_) => fail('marking does not connect'),
             onConnectAll: (_) {},
             onOpenSideBySide: (hosts) async {
-              sideBySide.add([for (final host in hosts) host.host]);
+              sideBySide.add([for (final place in hosts) place.host.host]);
               return true;
             },
           ),

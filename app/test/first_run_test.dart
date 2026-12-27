@@ -19,7 +19,7 @@ import 'backup_test.dart' show FolderFiles;
 import 'biometric_test.dart' show FakeBiometrics;
 import 'test_secrets.dart';
 
-class BrokenVault extends Vault {
+class BrokenVault extends PersonalVault {
   BrokenVault({required super.crypto, required super.resolveFile});
 
   @override
@@ -33,9 +33,9 @@ void main() {
   tearDown(() => dir.delete(recursive: true));
 
   File vaultFile() => File('${dir.path}/vault.json');
-  Vault openVault() => Vault(crypto: VaultCrypto.load(), resolveFile: () async => vaultFile());
+  PersonalVault openVault() => PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => vaultFile());
 
-  Future<Vault> loaded(WidgetTester tester, {bool create = false, List<VaultEntry> entries = const []}) async =>
+  Future<PersonalVault> loaded(WidgetTester tester, {bool create = false, List<VaultEntry> entries = const []}) async =>
       (await tester.runAsync(() async {
         final vault = openVault();
         await vault.load();
@@ -56,7 +56,7 @@ void main() {
     home: home,
   );
 
-  Widget gate(Vault vault, {BiometricUnlock? biometrics}) => app(
+  Widget gate(PersonalVault vault, {BiometricUnlock? biometrics}) => app(
     VaultGate(
       vault: vault,
       commonPasswords: CommonPasswords({}),
@@ -149,7 +149,7 @@ void main() {
     phone(tester);
     final files = FolderFiles(dir);
     await tester.runAsync(() async {
-      final other = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/other.json'));
+      final other = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/other.json'));
       await other.load();
       await other.create(password);
       await other.put(const HostEntry(id: 'h1', name: 'Database', host: 'db.example.com', username: 'ops'));

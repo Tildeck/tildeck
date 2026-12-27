@@ -20,6 +20,7 @@ import '../vault/vault.dart';
 import 'asks_before_closing.dart';
 import 'entry_users.dart';
 import 'form_section.dart';
+import 'vault_switcher.dart';
 
 export '../vault/new_key.dart' show newKeyEntry;
 
@@ -27,6 +28,10 @@ typedef KeyFile = ({String name, String? text});
 
 class KeyChangedElsewhere implements Exception {
   const KeyChangedElsewhere();
+}
+
+class KeyStaysWithItsOwner implements Exception {
+  const KeyStaysWithItsOwner();
 }
 
 const _largestKeyFile = 256 * 1024;
@@ -57,6 +62,7 @@ Future<KeyEntry> addKey(
     savePassphrase: savePassphrase,
     id: replacing?.id,
   );
+  if (vault is SharedVault && !SharedVault.canHold(entry)) throw const KeyStaysWithItsOwner();
   if (replacing == null) {
     await changeForNow(vault, entries: [entry]);
   } else {
@@ -87,9 +93,10 @@ Future<String?> showKeyEditor(
   LocalFiles files = const DeviceFiles(),
   KeyFile? file,
   KeyEntry? replacing,
+  bool choosesVault = false,
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _ImportKey(vault: vault, files: files, file: file, replacing: replacing),
+  builder: (_) => _ImportKey(vault: vault, files: files, file: file, replacing: replacing, choosesVault: choosesVault),
 );
 
 Widget dialogProblem(BuildContext context, String problem) => Padding(
@@ -98,15 +105,16 @@ Widget dialogProblem(BuildContext context, String problem) => Padding(
   child: Text(problem, style: TextStyle(color: context.colors.danger)),
 );
 
-Future<String?> showKeyGenerator(BuildContext context, Vault vault) => showDialog<String>(
+Future<String?> showKeyGenerator(BuildContext context, Vault vault, {bool choosesVault = false}) => showDialog<String>(
   context: context,
-  builder: (_) => _GenerateKey(vault: vault),
+  builder: (_) => _GenerateKey(vault: vault, choosesVault: choosesVault),
 );
 
 class _GenerateKey extends StatefulWidget {
-  const _GenerateKey({required this.vault});
+  const _GenerateKey({required this.vault, required this.choosesVault});
 
   final Vault vault;
+  final bool choosesVault;
 
   @override
   State<_GenerateKey> createState() => _GenerateKeyState();
@@ -118,6 +126,7 @@ class _GenerateKeyState extends State<_GenerateKey> {
   final _passphrase = TextEditingController();
   final _repeat = TextEditingController();
   late final _typedIn = [_name, _passphrase, _repeat];
+  late var _vault = widget.vault;
   var _kind = KeyKind.ed25519;
   var _save = true;
   var _working = false;
@@ -141,9 +150,9 @@ class _GenerateKeyState extends State<_GenerateKey> {
     final passphrase = _passphrase.text;
     try {
       final entry = await addKey(
-        widget.vault,
+        _vault,
         name: name,
-        pem: generateKey(_kind, widget.vault.crypto.sodium, name, passphrase: passphrase),
+        pem: generateKey(_kind, _vault.crypto.sodium, name, passphrase: passphrase),
         passphrase: passphrase,
         savePassphrase: _save,
       );
@@ -175,6 +184,10 @@ class _GenerateKeyState extends State<_GenerateKey> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 6),
+                  VaultField(
+                    vault: _vault,
+                    onChanged: widget.choosesVault && !_working ? (chosen) => setState(() => _vault = chosen) : null,
+                  ),
                   TextFormField(
                     key: const ValueKey('keyName'),
                     controller: _name,
@@ -284,12 +297,13 @@ class _SavePassphrase extends StatelessWidget {
 }
 
 class _ImportKey extends StatefulWidget {
-  const _ImportKey({required this.vault, required this.files, this.file, this.replacing});
+  const _ImportKey({required this.vault, required this.files, this.file, this.replacing, required this.choosesVault});
 
   final Vault vault;
   final LocalFiles files;
   final KeyFile? file;
   final KeyEntry? replacing;
+  final bool choosesVault;
 
   @override
   State<_ImportKey> createState() => _ImportKeyState();
@@ -301,6 +315,7 @@ class _ImportKeyState extends State<_ImportKey> {
   final _pem = TextEditingController();
   final _passphrase = TextEditingController();
   late final _typedIn = [_name, _pem, _passphrase];
+  late var _vault = widget.vault;
   var _savePassphrase = true;
   var _protected = false;
   var _working = false;
@@ -376,7 +391,7 @@ class _ImportKeyState extends State<_ImportKey> {
     });
     try {
       final entry = await addKey(
-        widget.vault,
+        _vault,
         name: _name.text.trim(),
         pem: _pem.text,
         passphrase: _protected ? _passphrase.text : '',
@@ -390,6 +405,8 @@ class _ImportKeyState extends State<_ImportKey> {
       }
     } on KeyChangedElsewhere {
       if (mounted) setState(() => _problem = t.keyChangedElsewhere);
+    } on KeyStaysWithItsOwner {
+      if (mounted) setState(() => _problem = t.sharedKeySecurityKey);
     } on FileSystemException {
       if (mounted) setState(() => _problem = t.vaultNotCreated);
     } finally {
@@ -420,13 +437,22 @@ class _ImportKeyState extends State<_ImportKey> {
                 children: [
                   if (widget.replacing case final replaced?) ...[
                     Text(t.replaceKeyHelp, style: TextStyle(color: c.muted, height: 1.4)),
-                    if (EntryUsers.of(widget.vault, {replaced.id}) case final users when !users.isEmpty) ...[
+                    if (EntryUsers.of(_vault, {replaced.id}) case final users when !users.isEmpty) ...[
                       FormSectionTitle(t.usedByTitle),
                       EntryUsersList(key: const ValueKey('usedBy'), users: users),
                     ],
                     const SizedBox(height: 8),
                   ],
                   const SizedBox(height: 6),
+                  VaultField(
+                    vault: _vault,
+                    onChanged: widget.choosesVault && !_working
+                        ? (chosen) => setState(() {
+                            _vault = chosen;
+                            _look();
+                          })
+                        : null,
+                  ),
                   TextFormField(
                     key: const ValueKey('keyName'),
                     controller: _name,

@@ -20,6 +20,9 @@ class TeamNeedsNewerApp implements Exception {
 
 enum TeamRole { reader, editor, manager }
 
+bool takesAccessAway(TeamRole? now, TeamRole? next) =>
+    now != null && (next == null || (next == TeamRole.reader && now != TeamRole.reader));
+
 class SignedTeamEvent {
   const SignedTeamEvent(this.bytes, this.signature);
 

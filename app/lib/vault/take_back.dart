@@ -81,6 +81,17 @@ Future<TakeBack> changeForNow(
   return takeBack;
 }
 
+Future<TakeBack> deleteFromVaults(Iterable<({Vault vault, VaultEntry entry})> places) async {
+  final byVault = <Vault, List<VaultEntry>>{};
+  for (final (:vault, :entry) in places) {
+    (byVault[vault] ??= []).add(entry);
+  }
+  final takeBacks = [
+    for (final MapEntry(key: vault, value: deleting) in byVault.entries) await changeForNow(vault, deleting: deleting),
+  ];
+  return () => Future.wait([for (final takeBack in takeBacks) takeBack()]);
+}
+
 Iterable<SessionLogEntry> _logsGoingWith(Vault vault, Iterable<VaultEntry> deleting) {
   final hosts = {for (final host in deleting.whereType<HostEntry>()) host.id};
   return vault.sessionLogs.where((log) => !log.note.bookmarked && hosts.contains(log.hostId));

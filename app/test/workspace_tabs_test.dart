@@ -253,7 +253,7 @@ void main() {
       await shell.tap('splitView');
       final open = tester.widget<HostsPage>(find.byType(HostsPage, skipOffstage: false)).onOpenSideBySide!;
       open([
-        for (final name in ['gamma', 'delta', 'alpha']) shell.vault.entry<HostEntry>(name)!,
+        for (final name in ['gamma', 'delta', 'alpha']) shell.vault.at(shell.vault.entry<HostEntry>(name)!),
       ]);
       await shell.settle();
       await shell.tap('newWorkspace');
@@ -261,7 +261,7 @@ void main() {
       expect(find.byType(TerminalPanel), findsNWidgets(3));
 
       await shell.resize(const Size(360, 740));
-      open([shell.vault.entry<HostEntry>('beta')!]);
+      open([shell.vault.at(shell.vault.entry<HostEntry>('beta')!)]);
       await shell.settle();
       expect(shell.connector.opened['beta.test'], hasLength(2));
       expect(shell.shows('sessionBack'), isTrue);

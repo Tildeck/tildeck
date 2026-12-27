@@ -25,7 +25,7 @@ import 'test_secrets.dart';
 Finder byKey(String key) => find.byKey(ValueKey(key));
 
 void main() {
-  late Vault vault;
+  late PersonalVault vault;
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 20; i++) {
@@ -45,7 +45,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     const nothingListens = 1;
     vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(

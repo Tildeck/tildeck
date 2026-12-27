@@ -46,9 +46,8 @@ void main() {
 
   bool shown(Finder f) => f.evaluate().isNotEmpty;
 
-  /// A vault on this device, and the account on the server holding it.
-  Future<Vault> accountVault(WidgetTester tester, String name) async => (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+  Future<PersonalVault> accountVault(WidgetTester tester, String name) async => (await tester.runAsync(() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
     await v.load();
     await v.create(password);
     final keys = (await v.passwordKeys(password))!;
@@ -71,7 +70,7 @@ void main() {
     server.totpEnabled = true;
 
     final b = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/b.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/b.json'));
       await v.load();
       return v;
     }))!;

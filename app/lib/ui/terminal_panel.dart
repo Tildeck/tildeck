@@ -49,6 +49,7 @@ class TerminalPanel extends StatefulWidget {
     this.fontSize = defaultFontSize,
     this.snippets = const [],
     this.identities = const [],
+    this.mayShowPasswords = true,
     this.savedCommands,
     this.options = const TerminalOptions(),
     this.focusNode,
@@ -77,6 +78,7 @@ class TerminalPanel extends StatefulWidget {
   final double fontSize;
   final List<SnippetEntry> snippets;
   final List<IdentityEntry> identities;
+  final bool mayShowPasswords;
   final List<String> Function()? savedCommands;
 
   final TerminalOptions options;
@@ -422,8 +424,11 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
 
   VoidCallback? get _typePassword =>
       session.state == SessionState.connected && savedPasswords(session, widget.identities).isNotEmpty
-      ? () => choosePassword(context, session, widget.identities)
+      ? _choosePassword
       : null;
+
+  Future<void> _choosePassword() =>
+      choosePassword(context, session, widget.identities, mayShow: widget.mayShowPasswords);
 
   Set<KeyAction> get _keyActions => {
     if (widget.onSnippets != null) KeyAction.snippets,
@@ -452,7 +457,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
       case KeyAction.attach:
         return widget.onAttach?.call();
       case KeyAction.password:
-        choosePassword(context, session, widget.identities);
+        _choosePassword();
         return;
       case KeyAction.clear:
         return _clear();

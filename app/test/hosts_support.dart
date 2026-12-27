@@ -16,21 +16,25 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
 
-final _vaults = <Vault>{};
+final _vaults = <PersonalVault>{};
 
-Future<Vault> newVault(List<VaultEntry> entries, {String? password}) async {
+Future<PersonalVault> newVault(List<VaultEntry> entries, {String? password}) async {
   final dir = await Directory.systemTemp.createTemp('tildeck-hosts');
   addTearDown(() => dir.delete(recursive: true));
-  final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+  final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
   await vault.load();
   await vault.create(password ?? testSecret());
   await vault.putAll(entries);
-  _vaults.add(vault);
-  addTearDown(() => _vaults.remove(vault));
+  savedWith(vault);
   return vault;
 }
 
-Future<void> joinAccount(Vault mine, Vault account, String accountPassword, {bool bringEntries = true}) async {
+Future<void> joinAccount(
+  PersonalVault mine,
+  PersonalVault account,
+  String accountPassword, {
+  bool bringEntries = true,
+}) async {
   final keys = await account.crypto.deriveKeys(accountPassword, account.kdf);
   await mine.switchTo(
     vaultId: account.vaultId,
@@ -49,6 +53,11 @@ Future<void> joinAccount(Vault mine, Vault account, String accountPassword, {boo
     bringEntries: bringEntries,
   );
   keys.dispose();
+}
+
+void savedWith(PersonalVault vault) {
+  _vaults.add(vault);
+  addTearDown(() => _vaults.remove(vault));
 }
 
 HostEntry sampleHost(String id, {String? name, String group = '', List<String> tags = const []}) => HostEntry(
@@ -84,12 +93,12 @@ extension HostsTester on WidgetTester {
     addTearDown(view.reset);
   }
 
-  Future<Vault> vaultWith(List<VaultEntry> entries) async => (await runAsync(() => newVault(entries)))!;
+  Future<PersonalVault> vaultWith(List<VaultEntry> entries) async => (await runAsync(() => newVault(entries)))!;
 
   Future<List<ConnectionTarget>> showHosts(
-    Vault vault, {
+    PersonalVault vault, {
     bool desktop = true,
-    ValueChanged<List<HostEntry>>? onConnectAll,
+    ValueChanged<List<HostPlace>>? onConnectAll,
   }) async {
     window(desktop ? desktopWindow : phoneScreen);
     final opened = <ConnectionTarget>[];
@@ -144,7 +153,7 @@ extension HostsTester on WidgetTester {
     await pumpAndSettle();
   }
 
-  Future<void> untilUnlocked(Vault vault, String password) async {
+  Future<void> untilUnlocked(PersonalVault vault, String password) async {
     await untilDone(() => vault.unlock(password), 'the vault to open');
     await pumpAndSettle();
   }

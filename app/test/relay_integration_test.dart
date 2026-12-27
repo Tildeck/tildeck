@@ -16,6 +16,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'fake_line.dart' show screenOf;
+import 'own_vault_support.dart';
 
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
@@ -116,8 +117,8 @@ void main() {
       final client = await SshConnector(knownHosts: keys).connect(machine(), promptHostKey: trust);
       addTearDown(client.close);
       expect(utf8.decode(await client.run('echo through-the-agent')).trim(), 'through-the-agent');
-      expect(await keys.lookup(machine().knownAs, port), isNotNull);
-      expect(await keys.lookup(host!, port), isNull);
+      expect(await keys.lookupOwn(machine().knownAs, port), isNotNull);
+      expect(await keys.lookupOwn(host!, port), isNull);
     });
 
     test('files go up and come back unchanged', () async {

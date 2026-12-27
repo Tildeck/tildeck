@@ -29,11 +29,17 @@ String newEntryId<E extends VaultEntry>(Vault vault) =>
     vault.unfinished<E>().where((kept) => vault.entry<E>(kept.draft.id) == null).firstOrNull?.draft.id ?? vault.newId();
 
 class _OpenEditor {
-  _OpenEditor(this.id, this.build);
+  _OpenEditor(this.id, this.build, this.vault);
 
   final String id;
+  final Vault? vault;
   final EditorBuilder build;
   final closed = Completer<void>();
+
+  bool get hasNoVault => switch (vault) {
+    final SharedVault shared => shared.status != VaultStatus.unlocked,
+    _ => false,
+  };
 }
 
 mixin EditorPanel<W extends StatefulWidget> on State<W> {
@@ -43,29 +49,28 @@ mixin EditorPanel<W extends StatefulWidget> on State<W> {
   bool get editsInPanel => isDesktopLayout(context);
   String? get idInPanel => _editor?.id;
 
-  Future<void> openEditor(String id, EditorBuilder editor) async {
+  Future<void> openEditor(String id, EditorBuilder editor, {Vault? vault}) async {
     if (!editsInPanel) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => editor()));
       return;
     }
     if (!await editorGuard.mayLeave() || !mounted) return;
-    final opened = _OpenEditor(id, editor);
+    final opened = _OpenEditor(id, editor, vault);
     _replaceEditor(opened);
     await opened.closed.future;
   }
 
-  void showEditorFirst(String id, EditorBuilder editor) => _editor = _OpenEditor(id, editor);
+  void showEditorFirst(String id, EditorBuilder editor, {Vault? vault}) => _editor = _OpenEditor(id, editor, vault);
 
-  void reopenUnfinished<E extends VaultEntry>(
-    Vault vault,
-    EditorBuilder Function(String id) editorOf, {
-    Future<void> Function(String id, EditorBuilder editor)? open,
-  }) {
-    final id = vault.unfinished<E>().firstOrNull?.draft.id;
-    if (id == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) (open ?? openEditor)(id, editorOf(id));
-    });
+  void reopenUnfinished<E extends VaultEntry>(PersonalVault personal, void Function(Vault vault, String id) reopen) {
+    for (final vault in personal.allVaults) {
+      final id = vault.unfinished<E>().firstOrNull?.draft.id;
+      if (id == null || !vault.takesChanges) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reopen(vault, id);
+      });
+      return;
+    }
   }
 
   Future<bool> leaveEditor() async {
@@ -91,7 +96,7 @@ mixin EditorPanel<W extends StatefulWidget> on State<W> {
 
   Widget besideEditor(Widget list, {bool closed = false}) => LayoutBuilder(
     builder: (context, box) {
-      final editor = closed ? null : _editor;
+      final editor = closed || (_editor?.hasNoVault ?? false) ? null : _editor;
       final both = box.maxWidth >= _panelWidth + _narrowestList;
       final listWidth = editor != null && both ? box.maxWidth - _panelWidth : box.maxWidth;
       return Stack(

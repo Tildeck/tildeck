@@ -17,7 +17,8 @@ class Team {
     required this.members,
     required this.owners,
     required this.vaults,
-    required this._knownKeys,
+    required this.knownKeys,
+    required this.addedBy,
     required this._deletedVaults,
     required this.deleted,
   });
@@ -29,7 +30,8 @@ class Team {
   final Map<String, PublicMemberKeys> members;
   final Set<String> owners;
   final Map<String, SharedVaultState> vaults;
-  final Map<String, PublicMemberKeys> _knownKeys;
+  final Map<String, PublicMemberKeys> knownKeys;
+  final Map<String, ({String account, PublicMemberKeys keys})> addedBy;
   final Set<String> _deletedVaults;
   final bool deleted;
 
@@ -47,7 +49,8 @@ class Team {
       members: Map.unmodifiable({event.account: keys}),
       owners: Set.unmodifiable({event.account}),
       vaults: const {},
-      knownKeys: {event.account: keys},
+      knownKeys: Map.unmodifiable({event.account: keys}),
+      addedBy: Map.unmodifiable({event.account: (account: event.account, keys: keys)}),
       deletedVaults: const {},
       deleted: false,
     );
@@ -83,9 +86,13 @@ class Team {
           'only owners and managers add members',
         );
         _require(!members.containsKey(account), 'already a member');
-        _require((_knownKeys[account] ?? keys) == keys, 'a former member with other keys');
+        _require((knownKeys[account] ?? keys) == keys, 'a former member with other keys');
         _require(members.length < _mostMembers, 'the most members a team can have');
-        return _with(members: {...members, account: keys}, knownKeys: {..._knownKeys, account: keys});
+        return _with(
+          members: {...members, account: keys},
+          knownKeys: {...knownKeys, account: keys},
+          addedBy: {...addedBy, account: (account: author, keys: members[author]!)},
+        );
       case SetVault(:final vault, :final state):
         final before = vaults[vault];
         if (before == null) throw const BrokenTeamList('no such vault');
@@ -128,10 +135,9 @@ class Team {
   }
 
   static void _checkGeneration(String author, SharedVaultState before, SharedVaultState after) {
-    final someoneLosesAccess = before.access.entries.any((entry) {
-      final role = after.access[entry.key];
-      return role == null || (role == TeamRole.reader && entry.value != TeamRole.reader);
-    });
+    final someoneLosesAccess = before.access.entries.any(
+      (entry) => takesAccessAway(entry.value, after.access[entry.key]),
+    );
     if (after.generation == before.generation) {
       _require(after.check == before.check, 'another key needs another generation');
       _require(!someoneLosesAccess, 'losing access needs a new key');
@@ -156,6 +162,7 @@ class Team {
     Set<String>? owners,
     Map<String, SharedVaultState>? vaults,
     Map<String, PublicMemberKeys>? knownKeys,
+    Map<String, ({String account, PublicMemberKeys keys})>? addedBy,
     Set<String>? deletedVaults,
     bool? deleted,
   }) => Team._(
@@ -166,7 +173,8 @@ class Team {
     members: members == null ? this.members : Map.unmodifiable(members),
     owners: owners == null ? this.owners : Set.unmodifiable(owners),
     vaults: vaults == null ? this.vaults : Map.unmodifiable(vaults),
-    knownKeys: knownKeys ?? _knownKeys,
+    knownKeys: knownKeys == null ? this.knownKeys : Map.unmodifiable(knownKeys),
+    addedBy: addedBy == null ? this.addedBy : Map.unmodifiable(addedBy),
     deletedVaults: deletedVaults ?? _deletedVaults,
     deleted: deleted ?? this.deleted,
   );
@@ -185,7 +193,7 @@ class TeamLog {
       crypto,
       List.unmodifiable([events.first]),
       Team._start(crypto, events.first),
-    )._followedBy(events.skip(1));
+    ).followedBy(events.skip(1));
   }
 
   static TeamLog create(TeamCrypto crypto, {required String name, required String account, required MemberKeys keys}) {
@@ -205,7 +213,7 @@ class TeamLog {
       account: account,
       change: change,
     ).encode();
-    return _followedBy([SignedTeamEvent(event, _crypto.signEvent(keys, event))]);
+    return followedBy([SignedTeamEvent(event, _crypto.signEvent(keys, event))]);
   }
 
   TeamLog continuedBy(List<SignedTeamEvent> fromServer) {
@@ -213,10 +221,22 @@ class TeamLog {
     for (final (index, event) in events.indexed) {
       if (!event.sameAs(fromServer[index])) throw const ServerWentBack();
     }
-    return _followedBy(fromServer.skip(events.length));
+    return followedBy(fromServer.skip(events.length));
   }
 
-  TeamLog _followedBy(Iterable<SignedTeamEvent> later) => later.isEmpty
+  Iterable<TeamChange> get changes => events.map((event) => TeamEvent.decode(event.bytes).change);
+
+  Iterable<({String vault, SharedVaultState state})> get vaultStates sync* {
+    for (final change in changes) {
+      switch (change) {
+        case CreateVault(:final vault, :final state) || SetVault(:final vault, :final state):
+          yield (vault: vault, state: state);
+        default:
+      }
+    }
+  }
+
+  TeamLog followedBy(Iterable<SignedTeamEvent> later) => later.isEmpty
       ? this
       : TeamLog._(
           _crypto,

@@ -32,6 +32,13 @@ class EntryUsers {
     );
   }
 
+  factory EntryUsers.inAll(Iterable<EntryUsers> parts) => EntryUsers._(
+    hosts: [for (final part in parts) ...part.hosts],
+    groups: [for (final part in parts) ...part.groups],
+    identities: [for (final part in parts) ...part.identities],
+    forwards: [for (final part in parts) ...part.forwards],
+  );
+
   const EntryUsers._({required this.hosts, required this.groups, required this.identities, required this.forwards});
 
   final List<String> hosts;

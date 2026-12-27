@@ -18,27 +18,58 @@ Future<String?> showSnippetEditor(
   String? command,
   String folder = '',
 }) async {
-  final (id, editor) = snippetEditor(vault, snippet: snippet, command: command, folder: folder);
-  await showEditor(context, editor);
+  Vault? chosen;
+  VoidCallback? close;
+  final (id, editor) = snippetEditor(
+    vault,
+    snippet: snippet,
+    command: command,
+    folder: folder,
+    onVault: (other) {
+      chosen = other;
+      close?.call();
+    },
+  );
+  await showEditor(context, ({onDone, guard}) {
+    close = onDone;
+    return editor(onDone: onDone, guard: guard);
+  });
+  if (chosen case final other? when context.mounted) return showSnippetEditor(context, other);
   return vault.entry<SnippetEntry>(id)?.id;
 }
 
-(String, EditorBuilder) snippetEditor(Vault vault, {SnippetEntry? snippet, String? command, String folder = ''}) {
+(String, EditorBuilder) snippetEditor(
+  Vault vault, {
+  SnippetEntry? snippet,
+  String? command,
+  String folder = '',
+  ValueChanged<Vault>? onVault,
+}) {
   final prefilled = command != null || folder.isNotEmpty;
   final id = snippet?.id ?? (prefilled ? vault.newId() : newEntryId<SnippetEntry>(vault));
   final template = prefilled ? SnippetEntry(id: id, name: '', command: command ?? '', folder: folder) : null;
   return (
     id,
-    ({onDone, guard}) => SnippetEditorPage(vault: vault, id: id, template: template, onDone: onDone, guard: guard),
+    ({onDone, guard}) =>
+        SnippetEditorPage(vault: vault, id: id, template: template, onVault: onVault, onDone: onDone, guard: guard),
   );
 }
 
 class SnippetEditorPage extends StatefulWidget {
-  const SnippetEditorPage({super.key, required this.vault, required this.id, this.template, this.onDone, this.guard});
+  const SnippetEditorPage({
+    super.key,
+    required this.vault,
+    required this.id,
+    this.template,
+    this.onVault,
+    this.onDone,
+    this.guard,
+  });
 
   final Vault vault;
   final String id;
   final SnippetEntry? template;
+  final ValueChanged<Vault>? onVault;
   final VoidCallback? onDone;
   final EditorGuard? guard;
 
@@ -151,6 +182,7 @@ class _SnippetEditorPageState extends State<SnippetEditorPage>
           missing: draftName.isEmpty ? t.nameMissing : t.commandMissing,
         ),
         children: [
+          vaultField(widget.onVault),
           TextFormField(
             key: const ValueKey('snippetName'),
             controller: _name,

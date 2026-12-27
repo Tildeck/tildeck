@@ -64,6 +64,7 @@ import 'fake_certificates.dart';
 import 'fake_files.dart';
 import 'fake_sync_server.dart';
 import 'log_support.dart';
+import 'own_vault_support.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
@@ -165,10 +166,9 @@ const sampleRecoveryKey = 'K7QD-2M9X-VH4T-8RWC-ZP3N-6YJB-F1GE-5SAK-0T8M-QW2D-HX7
 /// The master password of [sampleVault], new for each run.
 final sampleMasterPassword = testSecret();
 
-/// A vault with sample hosts in two groups, unlocked or locked.
-Future<Vault> sampleVault({required bool unlocked}) async {
+Future<PersonalVault> sampleVault({required bool unlocked}) async {
   final dir = await Directory.systemTemp.createTemp('tildeck-golden');
-  final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+  final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
   await vault.load();
   await vault.create(sampleMasterPassword);
   final key = KeyEntry(id: 'k1', name: 'Laptop Ed25519', privateKey: testSecret());
@@ -212,7 +212,7 @@ Future<Vault> sampleVault({required bool unlocked}) async {
   return vault;
 }
 
-Widget app(Vault vault, String locale, ThemeMode mode) => TildeckApp(
+Widget app(PersonalVault vault, String locale, ThemeMode mode) => TildeckApp(
   vault: vault,
   commonPasswords: CommonPasswords({'1q2w3e4r5t6y'}),
   checker: ServerChecker(client: readyServer),
@@ -268,8 +268,7 @@ Widget samplePage({required bool phone}) => FilesPage(
   localBrowser: phone ? null : FakeLocalBrowser(sampleComputer()),
 );
 
-/// Sync for [vault] against an in-memory server; syncing only on request.
-SyncServices syncServices(Vault vault, FakeSyncServer server) {
+SyncServices syncServices(PersonalVault vault, FakeSyncServer server) {
   final engine = SyncEngine(
     vault: vault,
     serverFor: (address) => SyncServer(address, client: server.client),
@@ -354,7 +353,7 @@ void main() {
       phone(tester);
       final vault = (await tester.runAsync(() async {
         if (name == 'unlock') return sampleVault(unlocked: false);
-        final v = Vault(
+        final v = PersonalVault(
           crypto: VaultCrypto.load(),
           resolveFile: () async => File('${Directory.systemTemp.createTempSync('tildeck-golden').path}/vault.json'),
         );
@@ -692,12 +691,12 @@ void main() {
       final vault = (await tester.runAsync(() async {
         final v = await sampleVault(unlocked: true);
         final known = VaultKnownHosts(v);
-        await known.trust(
+        await known.trustOwn(
           'prod-web-01.example.com',
           22,
           const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:3kDbQ0yq8pZs1m8o5kqf2m5bN7r0A9dEo6wQz1cX4sY'),
         );
-        await known.trust(
+        await known.trustOwn(
           'db.internal.example.com',
           2222,
           const KnownHost(
@@ -980,7 +979,10 @@ void main() {
         );
         first.engine.dispose();
         final dir = await Directory.systemTemp.createTemp('tildeck-golden');
-        final empty = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        final empty = PersonalVault(
+          crypto: VaultCrypto.load(),
+          resolveFile: () async => File('${dir.path}/vault.json'),
+        );
         await empty.load();
         return syncServices(empty, server).accounts.signIn(
           address: 'https://sync.example.com',
@@ -1008,7 +1010,7 @@ void main() {
   }
 
   for (final (locale, mode) in [('en', ThemeMode.light), ('he', ThemeMode.dark)]) {
-    Future<Vault> withRules() async {
+    Future<PersonalVault> withRules() async {
       final vault = await sampleVault(unlocked: true);
       for (final rule in const [
         PortForwardEntry(
@@ -1043,8 +1045,10 @@ void main() {
       // A rule whose host could not be reached shows why.
       await tester.runAsync(
         () => manager.start(
-          vault.forwards.firstWhere((r) => r.id == 'f2'),
-          ({required attended}) => throw const SocketException('down'),
+          ownRule(
+            vault.forwards.firstWhere((r) => r.id == 'f2'),
+            ({required attended}) => throw const SocketException('down'),
+          ),
         ),
       );
       await tester.pumpWidget(

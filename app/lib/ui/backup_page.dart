@@ -33,7 +33,7 @@ class BackupPanel extends StatefulWidget {
     this.saveOnly = false,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final LocalFiles files;
   final DateTime Function() clock;
   final bool saveOnly;

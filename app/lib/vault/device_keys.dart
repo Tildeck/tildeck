@@ -21,18 +21,18 @@ enum DeviceKeyState { here, lost, elsewhere, unavailable }
 class DeviceKeys {
   DeviceKeys._(this.vault, this._chips, this._settings);
 
-  factory DeviceKeys.attach(Vault vault, DeviceKeyChips? chips, DeviceSettingsStore settings) {
+  factory DeviceKeys.attach(PersonalVault vault, DeviceKeyChips? chips, DeviceSettingsStore settings) {
     final keys = _ofVault[vault] = DeviceKeys._(vault, chips, settings);
     vault.addListener(keys._vaultChanged);
     keys._vaultChanged();
     return keys;
   }
 
-  static DeviceKeys of(Vault vault) => _ofVault[vault] ??= DeviceKeys._(vault, null, DeviceSettingsStore());
+  static DeviceKeys of(PersonalVault vault) => _ofVault[vault] ??= DeviceKeys._(vault, null, DeviceSettingsStore());
 
   static final _ofVault = Expando<DeviceKeys>();
 
-  final Vault vault;
+  final PersonalVault vault;
   final DeviceKeyChips? _chips;
   final DeviceSettingsStore _settings;
   final _changes = OneAtATime();

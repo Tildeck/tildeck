@@ -13,7 +13,9 @@ import '../theme.dart';
 import '../vault/device_keys.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
+import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
+import 'copy_to_vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'device_key.dart';
 import 'entry_users.dart';
@@ -27,16 +29,18 @@ import 'key_passphrase_dialog.dart';
 import 'security_key_creator.dart';
 import 'security_key_dialog.dart';
 import 'search_box.dart';
+import 'vault_switcher.dart';
 
 export 'key_editor.dart' show showKeyEditor, showKeyGenerator;
 export 'key_install_dialog.dart' show HostConnect, KeyCheck;
 
+typedef KeyPlace = EntryPlace<KeyEntry>;
+
 class KeysPage extends StatefulWidget {
   const KeysPage({super.key, required this.vault, this.connect, this.check, this.files = const DeviceFiles()});
 
-  final Vault vault;
+  final PersonalVault vault;
 
-  /// For installing a key on a saved host; null hides it.
   final HostConnect? connect;
   final KeyCheck? check;
   final LocalFiles files;
@@ -46,32 +50,52 @@ class KeysPage extends StatefulWidget {
 }
 
 class _KeysPageState extends State<KeysPage> with ItemSelection {
-  Vault get vault => widget.vault;
+  PersonalVault get _vault => widget.vault;
+  ShownVaults get _shownVaults => ShownVaults.of(_vault);
 
   var _query = '';
 
-  /// Keys saved before their public half was kept: read once, here.
-  final _read = <String, KeyInfo?>{};
+  final _readWithoutPublicKey = <String, KeyInfo?>{};
 
-  KeyInfo? _info(KeyEntry key) {
+  KeyInfo? _info(KeyPlace place) {
+    final key = place.entry;
     if (key.publicKey != null) {
       return KeyInfo.ofPublicKey(key.publicKey!);
     }
-    return _read.putIfAbsent(key.id, () => readKey(key.privateKey!, passphrase: key.passphrase, comment: key.name));
+    return _readWithoutPublicKey.putIfAbsent(
+      _idOf(place),
+      () => readKey(key.privateKey!, passphrase: key.passphrase, comment: key.name),
+    );
   }
 
-  List<KeyEntry> get _shown => [
-    for (final key in vault.keys)
-      if (matchesWords(_query, [key.name, key.keyType ?? '', key.fingerprint ?? '', key.publicKey ?? ''])) key,
+  static String _idOf(KeyPlace place) => place.vault.refTo(place.entry.id);
+
+  List<KeyPlace> get _keys => [
+    for (final vault in _shownVaults.all)
+      for (final key in vault.keys) (vault: vault, entry: key),
+  ];
+
+  List<KeyPlace> get _shown => [
+    for (final place in _keys)
+      if (place.entry case final key
+          when matchesWords(_query, [key.name, key.keyType ?? '', key.fingerprint ?? '', key.publicKey ?? '']))
+        place,
+  ];
+
+  List<KeyPlace> get _selectedKeys => [
+    for (final place in _keys)
+      if (selected.contains(_idOf(place))) place,
   ];
 
   @override
-  List<String> get shownIds => [for (final key in _shown) key.id];
+  List<String> get shownIds => [
+    for (final place in _shown)
+      if (place.vault.takesChanges) _idOf(place),
+  ];
 
-  Future<void> _delete(List<KeyEntry> keys) async {
+  Future<void> _delete(List<KeyPlace> keys) async {
     final deleted = await deleteEntries(
       context,
-      vault,
       keys,
       nameOf: (key) => key.name,
       consequence: AppLocalizations.of(context).deleteUsedKey,
@@ -80,17 +104,14 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
   }
 
   @override
-  void deleteSelected() => _delete([
-    for (final key in vault.keys)
-      if (selected.contains(key.id)) key,
-  ]);
+  void deleteSelected() => _delete(_selectedKeys);
 
   void _message(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _add() async {
+  Future<void> _add(Vault vault) async {
     final t = AppLocalizations.of(context);
-    final securityKeys = SecurityKeysScope.of(context);
-    // A sheet from the bottom on a phone; a small dialog on the desktop.
+    final holdsHardwareKeys = vault is PersonalVault;
+    final securityKeys = holdsHardwareKeys ? SecurityKeysScope.of(context) : null;
     Widget choices(BuildContext context) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -107,7 +128,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
             title: Text(t.importKey),
             onTap: () => Navigator.pop(context, 'import'),
           ),
-          if (DeviceKeys.of(vault).supported)
+          if (holdsHardwareKeys && DeviceKeys.of(vault).supported)
             ListTile(
               key: const ValueKey('createDeviceKeyChoice'),
               leading: const Icon(Icons.phonelink_lock_outlined),
@@ -133,30 +154,34 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     if (!mounted || choice == null) return;
     switch (choice) {
       case 'generate':
-        await showKeyGenerator(context, vault);
+        await showKeyGenerator(context, vault, choosesVault: true);
       case 'device':
         await showDeviceKeyCreator(context, vault);
       case 'securityKey':
         await showSecurityKeyCreator(context, vault, securityKeys!);
       default:
-        await showKeyEditor(context, vault, files: widget.files);
+        await showKeyEditor(context, vault, files: widget.files, choosesVault: true);
     }
   }
 
-  Future<void> _replace(KeyEntry key) async {
+  Future<void> _replace(KeyPlace place) async {
+    final (:vault, entry: key) = place;
     final said = AppLocalizations.of(context).keyReplaced(key.name);
     if (await showKeyEditor(context, vault, files: widget.files, replacing: key) != null && mounted) _message(said);
   }
 
   Future<void> _dropped(List<String> paths) async {
+    final vault = _shownVaults.forNewEntries;
+    if (vault == null) return;
     for (final path in paths) {
       final read = await readKeyFile(await droppedFile(path));
       if (!mounted) return;
-      await showKeyEditor(context, vault, files: widget.files, file: read);
+      await showKeyEditor(context, vault, files: widget.files, file: read, choosesVault: true);
     }
   }
 
-  Future<void> _export(KeyEntry key) async {
+  Future<void> _export(KeyPlace place) async {
+    final (:vault, entry: key) = place;
     final t = AppLocalizations.of(context);
     final current = await keyPassphraseFor(context, vault, key);
     if (current == null || !mounted) return;
@@ -176,7 +201,6 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     }
   }
 
-  /// Like ssh-keygen's: id_ed25519, id_rsa, and the key's name after it.
   static String _fileName(KeyEntry key) {
     final kind = switch (key.keyType) {
       'ssh-ed25519' => 'ed25519',
@@ -189,15 +213,12 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     return name.isEmpty ? 'id_$kind' : 'id_${kind}_$name';
   }
 
-  /// [details] and, under them, what the key's certificate allows.
   Widget _withCertificate(BuildContext context, KeyEntry key, Widget details) {
     final certificate = key.certificate == null ? null : readCertificate(key.certificate!);
     if (certificate == null) return details;
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    // With the year: an expiry date without one is ambiguous.
     final date = DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format;
-    // Usernames keep their own order inside a Hebrew sentence.
     final principals = certificate.principals.isEmpty
         ? t.certificateAnyUser
         : '\u2066${certificate.principals.join(', ')}\u2069';
@@ -225,13 +246,19 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: vault,
+      listenable: Listenable.merge([_vault, _shownVaults]),
       builder: (context, _) {
-        forgetMissing((id) => vault.entry<KeyEntry>(id) != null);
+        final changeable = {
+          for (final place in _keys)
+            if (place.vault.takesChanges) _idOf(place),
+        };
+        forgetMissing(changeable.contains);
+        final forNewKeys = _shownVaults.forNewEntries;
         return endsSelectionFirst(
           Scaffold(
             appBar: selecting
                 ? selectionAppBar([
+                    ?copySelectedToVault(context, _selectedKeys),
                     SelectionAction(
                       'deleteSelected',
                       Icons.delete_outline_rounded,
@@ -243,11 +270,22 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
                 : AppBar(
                     title: Text(t.keysTitle),
                     actions: [
-                      HeaderAddButton(key: const ValueKey('addKey'), label: t.addKey, onPressed: _add),
+                      HeaderAddButton(
+                        key: const ValueKey('addKey'),
+                        label: t.addKey,
+                        onPressed: forNewKeys == null ? null : () => _add(forNewKeys),
+                      ),
                       const SizedBox(width: 8),
                     ],
                   ),
-            body: FileDrop(label: t.dropToImportKey, onDropped: _dropped, child: _list(context)),
+            body: withVaultSwitcher(
+              _vault,
+              FileDrop(
+                label: t.dropToImportKey,
+                onDropped: forNewKeys == null ? null : _dropped,
+                child: _list(context),
+              ),
+            ),
           ),
         );
       },
@@ -258,8 +296,8 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final shown = _shown;
-    if (vault.keys.isEmpty) {
-      return EmptyPage(text: canDropFiles ? t.noKeysYetDrop : t.noKeysYet);
+    if (_keys.isEmpty && _query.isEmpty) {
+      return EmptyPage(text: canDropFiles && _shownVaults.forNewEntries != null ? t.noKeysYetDrop : t.noKeysYet);
     }
     return ListView(
       padding: listPadding(context),
@@ -273,144 +311,136 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
         ItemGrid(
           minWidth: 420,
           children: [
-            for (final key in shown)
+            for (final place in shown)
               DeviceKeyStateBuilder(
-                key: ValueKey(key.id),
-                vault: vault,
-                keyEntry: key,
-                builder: (context, deviceKeyState) {
-                  final info = _info(key);
-                  return ItemCard(
-                    key: ValueKey('key-${key.name}'),
-                    tapKey: ValueKey('openKey-${key.name}'),
-                    selected: selected.contains(key.id),
-                    onTap: () {
-                      if (!tapSelects(key.id)) showKeyDetails(context, vault, key.id);
-                    },
-                    onLongPress: () => toggleSelected(key.id),
-                    icon: Icons.key_rounded,
-                    iconColor: info == null ? c.danger : null,
-                    title: key.name,
-                    subtitle: info == null
-                        ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
-                        : _withCertificate(
-                            context,
-                            key,
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  '${info.type}\n${info.fingerprint}',
-                                  textDirection: TextDirection.ltr,
-                                  textAlign: Directionality.of(context) == TextDirection.rtl
-                                      ? TextAlign.right
-                                      : TextAlign.left,
-                                  style: const TextStyle(
-                                    fontFamily: 'JetBrainsMono',
-                                    fontSize: 11.5,
-                                    height: 1.4,
-                                    fontFeatures: everyCharacterApart,
-                                  ),
-                                ),
-                                if (key.deviceKey case final deviceKey?)
-                                  DeviceKeyPlace(
-                                    key: ValueKey('deviceKey-${key.name}'),
-                                    device: deviceKey,
-                                    state: deviceKeyState,
-                                  ),
-                              ],
-                            ),
-                          ),
-                    trailing: PopupMenuButton<String>(
-                      key: ValueKey('keyMenu-${key.name}'),
-                      iconSize: 18,
-                      iconColor: c.muted,
-                      onSelected: (action) async {
-                        switch (action) {
-                          case 'details':
-                            await showKeyDetails(context, vault, key.id);
-                          case 'copy':
-                            await Clipboard.setData(ClipboardData(text: info!.publicKey));
-                            _message(t.publicKeyCopied);
-                          case 'install':
-                            await showInstallKey(
-                              context,
-                              vault,
-                              key,
-                              info!.publicKey,
-                              connect: widget.connect!,
-                              check: widget.check!,
-                            );
-                          case 'export':
-                            await _export(key);
-                          case 'replace':
-                            await _replace(key);
-                          case 'certificate':
-                            await showDialog<void>(
-                              context: context,
-                              builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
-                            );
-                          case 'removeCertificate':
-                            await changeUnlessReplaced(vault, key, {'certificate': null});
-                          case 'delete':
-                            await _delete([key]);
-                          case 'select':
-                            toggleSelected(key.id);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          key: const ValueKey('keyDetails'),
-                          value: 'details',
-                          child: Text(t.keyDetailsTitle),
-                        ),
-                        if (info != null) ...[
-                          PopupMenuItem(
-                            key: const ValueKey('copyPublicKey'),
-                            value: 'copy',
-                            child: Text(t.copyPublicKey),
-                          ),
-                          if (widget.connect != null &&
-                              widget.check != null &&
-                              (key.deviceKey == null || deviceKeyState == DeviceKeyState.here))
-                            PopupMenuItem(
-                              key: const ValueKey('installKey'),
-                              value: 'install',
-                              child: Text(t.installKey),
-                            ),
-                          if (key.privateKey != null)
-                            PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
-                          if (key.certificate == null)
-                            PopupMenuItem(
-                              key: const ValueKey('addCertificate'),
-                              value: 'certificate',
-                              child: Text(t.addCertificate),
-                            )
-                          else
-                            PopupMenuItem(
-                              key: const ValueKey('removeCertificate'),
-                              value: 'removeCertificate',
-                              child: Text(t.removeCertificate),
-                            ),
-                        ],
-                        if (key.privateKey != null)
-                          PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
-                        PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
-                        PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
-                      ],
-                    ),
-                  );
-                },
+                key: ValueKey(_idOf(place)),
+                vault: place.vault,
+                keyEntry: place.entry,
+                builder: (context, deviceKeyState) => _card(context, place, deviceKeyState),
               ),
           ],
         ),
       ],
     );
   }
+
+  Widget _card(BuildContext context, KeyPlace place, DeviceKeyState? deviceKeyState) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    final (:vault, entry: key) = place;
+    final id = _idOf(place), info = _info(place), changeable = vault.takesChanges;
+    return ItemCard(
+      key: ValueKey('key-${key.name}'),
+      tapKey: ValueKey('openKey-${key.name}'),
+      selected: selected.contains(id),
+      onTap: () {
+        if (!changeable || !tapSelects(id)) showKeyDetails(context, vault, key.id);
+      },
+      onLongPress: changeable ? () => toggleSelected(id) : null,
+      icon: Icons.key_rounded,
+      iconColor: info == null ? c.danger : null,
+      title: key.name,
+      subtitle: withVaultBadge(
+        vault,
+        info == null
+            ? Text(t.keyUnreadable, style: TextStyle(color: c.danger))
+            : _withCertificate(
+                context,
+                key,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${info.type}\n${info.fingerprint}',
+                      textDirection: TextDirection.ltr,
+                      textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+                      style: const TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 11.5,
+                        height: 1.4,
+                        fontFeatures: everyCharacterApart,
+                      ),
+                    ),
+                    if (key.deviceKey case final deviceKey?)
+                      DeviceKeyPlace(key: ValueKey('deviceKey-${key.name}'), device: deviceKey, state: deviceKeyState),
+                  ],
+                ),
+              ),
+      ),
+      trailing: _menu(context, place, info, deviceKeyState),
+    );
+  }
+
+  Widget _menu(BuildContext context, KeyPlace place, KeyInfo? info, DeviceKeyState? deviceKeyState) {
+    final t = AppLocalizations.of(context);
+    final (:vault, entry: key) = place;
+    final changeable = vault.takesChanges;
+    return PopupMenuButton<String>(
+      key: ValueKey('keyMenu-${key.name}'),
+      iconSize: 18,
+      iconColor: context.colors.muted,
+      onSelected: (action) async {
+        switch (action) {
+          case 'details':
+            await showKeyDetails(context, vault, key.id);
+          case 'copy':
+            await Clipboard.setData(ClipboardData(text: info!.publicKey));
+            _message(t.publicKeyCopied);
+          case 'install':
+            await showInstallKey(context, vault, key, info!.publicKey, connect: widget.connect!, check: widget.check!);
+          case 'export':
+            await _export(place);
+          case 'replace':
+            await _replace(place);
+          case 'certificate':
+            await showDialog<void>(
+              context: context,
+              builder: (_) => _AddCertificate(vault: vault, keyEntry: key, files: widget.files),
+            );
+          case 'removeCertificate':
+            await changeUnlessReplaced(vault, key, {'certificate': null});
+          case 'copyToVault':
+            await copyToVaultWithDialog(context, vault, [key]);
+          case 'delete':
+            await _delete([place]);
+          case 'select':
+            toggleSelected(_idOf(place));
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(key: const ValueKey('keyDetails'), value: 'details', child: Text(t.keyDetailsTitle)),
+        if (info != null) ...[
+          PopupMenuItem(key: const ValueKey('copyPublicKey'), value: 'copy', child: Text(t.copyPublicKey)),
+          if (widget.connect != null &&
+              widget.check != null &&
+              (key.deviceKey == null || deviceKeyState == DeviceKeyState.here))
+            PopupMenuItem(key: const ValueKey('installKey'), value: 'install', child: Text(t.installKey)),
+          if (changeable) ...[
+            if (key.privateKey != null)
+              PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
+            if (key.certificate == null)
+              PopupMenuItem(key: const ValueKey('addCertificate'), value: 'certificate', child: Text(t.addCertificate))
+            else
+              PopupMenuItem(
+                key: const ValueKey('removeCertificate'),
+                value: 'removeCertificate',
+                child: Text(t.removeCertificate),
+              ),
+          ],
+        ],
+        if (changeable) ...[
+          if (key.privateKey != null)
+            PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
+          if (mayCopyToVault(place))
+            PopupMenuItem(key: const ValueKey('keyCopyToVault'), value: 'copyToVault', child: Text(t.copyToVault)),
+          PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
+          PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
+        ],
+      ],
+    );
+  }
 }
 
-/// Asks for a passphrase for an exported key file. Returns it (empty for
-/// none), or null when cancelled.
 class _ExportKey extends StatefulWidget {
   const _ExportKey();
 
@@ -464,7 +494,6 @@ class _ExportKeyState extends State<_ExportKey> {
   }
 }
 
-/// Adds an OpenSSH certificate to a key, pasted or from its -cert.pub file.
 class _AddCertificate extends StatefulWidget {
   const _AddCertificate({required this.vault, required this.keyEntry, required this.files});
 

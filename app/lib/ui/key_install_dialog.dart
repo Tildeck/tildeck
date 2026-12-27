@@ -12,9 +12,9 @@ import 'key_editor.dart' show busyLabel;
 import 'key_passphrase_dialog.dart';
 import 'terminal_panel.dart' show connectProblemText;
 
-typedef HostConnect = Future<SSHClient> Function(BuildContext context, HostEntry host);
+typedef HostConnect = Future<SSHClient> Function(BuildContext context, HostPlace place);
 
-typedef KeyCheck = Future<bool> Function(BuildContext context, HostEntry host);
+typedef KeyCheck = Future<bool> Function(BuildContext context, HostPlace place);
 
 HostEntry hostUsingKey(Vault vault, HostEntry host, KeyEntry key) => HostEntry.fromJson(host.id, {
   ...host.dataJson(),
@@ -95,7 +95,7 @@ class _InstallKeyState extends State<_InstallKey> {
     });
     SSHClient? client;
     try {
-      client = await widget.connect(context, host);
+      client = await widget.connect(context, widget.vault.at(host));
       await installKey(client, widget.publicKey, path: _path.text);
     } on ConnectException catch (e) {
       return _failed(connectProblemText(t, e.problem));
@@ -111,7 +111,7 @@ class _InstallKeyState extends State<_InstallKey> {
     var works = false;
     try {
       final withKeyOnly = hostUsingKey(widget.vault, host, widget.keyEntry).copyWith(password: () => null);
-      works = await widget.check(context, withKeyOnly);
+      works = await widget.check(context, widget.vault.at(withKeyOnly));
     } on ConnectException {
       works = false;
     }
@@ -123,7 +123,8 @@ class _InstallKeyState extends State<_InstallKey> {
     final t = AppLocalizations.of(context);
     final host = _host;
     final done = _stage == _Stage.works || _stage == _Stage.refused;
-    final already = host != null && SignIn.of(widget.vault, host).keyId == widget.keyEntry.id;
+    final maySwitch =
+        widget.vault.takesChanges && host != null && SignIn.of(widget.vault, host).keyId != widget.keyEntry.id;
     return AlertDialog(
       title: Text(t.installKey),
       content: SizedBox(
@@ -132,7 +133,7 @@ class _InstallKeyState extends State<_InstallKey> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: done ? _result(t, host!, already: already) : _choice(t),
+            children: done ? _result(t, host!, maySwitch: maySwitch) : _choice(t),
           ),
         ),
       ),
@@ -143,7 +144,7 @@ class _InstallKeyState extends State<_InstallKey> {
                 onPressed: () => Navigator.pop(context),
                 child: Text(t.close),
               ),
-              if (_stage == _Stage.works && !already)
+              if (_stage == _Stage.works && maySwitch)
                 FilledButton(
                   key: const ValueKey('useInstalledKey'),
                   onPressed: () async {
@@ -214,7 +215,7 @@ class _InstallKeyState extends State<_InstallKey> {
     ];
   }
 
-  List<Widget> _result(AppLocalizations t, HostEntry host, {required bool already}) {
+  List<Widget> _result(AppLocalizations t, HostEntry host, {required bool maySwitch}) {
     final c = context.colors;
     final works = _stage == _Stage.works;
     return [
@@ -235,7 +236,7 @@ class _InstallKeyState extends State<_InstallKey> {
           ),
         ],
       ),
-      if (works && !already) ...[
+      if (works && maySwitch) ...[
         const SizedBox(height: 12),
         Text(t.useKeyForHostHelp, style: TextStyle(color: c.muted, height: 1.4)),
       ],

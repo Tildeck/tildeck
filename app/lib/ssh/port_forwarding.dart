@@ -77,8 +77,12 @@ Future<ActiveForward> startForward(PortForwardEntry rule, SSHClient client) asyn
 
 typedef RuleConnect = Future<SSHClient> Function({required bool attended});
 
+typedef RuleToRun = ({String id, PortForwardEntry rule, RuleConnect connect});
+
 class _Run {
-  _Run(this.rule, this.connect, {required this.keepTrying});
+  _Run(this.id, this.rule, this.connect, {required this.keepTrying});
+
+  final String id;
 
   final PortForwardEntry rule;
   final RuleConnect connect;
@@ -111,12 +115,12 @@ class ForwardManager extends ChangeNotifier {
   ForwardProblem? problemOf(String id) => _problems[id]?.$1;
   ConnectException? causeOf(String id) => _problems[id]?.$2;
 
-  Future<void> start(PortForwardEntry rule, RuleConnect connect) => startAll([(rule, connect)]);
+  Future<void> start(RuleToRun rule) => startAll([rule]);
 
-  Future<void> startAll(Iterable<(PortForwardEntry, RuleConnect)> rules, {bool keepTrying = false}) async {
+  Future<void> startAll(Iterable<RuleToRun> rules, {bool keepTrying = false}) async {
     final runs = [
-      for (final (rule, connect) in rules)
-        if (!isOn(rule.id)) _begin(rule, connect, keepTrying: keepTrying),
+      for (final rule in rules)
+        if (!isOn(rule.id)) _begin(rule, keepTrying: keepTrying),
     ];
     _changed();
     final byHost = <String, List<_Run>>{};
@@ -133,8 +137,9 @@ class ForwardManager extends ChangeNotifier {
     ]);
   }
 
-  _Run _begin(PortForwardEntry rule, RuleConnect connect, {required bool keepTrying}) {
-    final run = _runs[rule.id] = _Run(rule, connect, keepTrying: keepTrying);
+  _Run _begin(RuleToRun toRun, {required bool keepTrying}) {
+    final (:id, :rule, :connect) = toRun;
+    final run = _runs[id] = _Run(id, rule, connect, keepTrying: keepTrying);
     run.reconnection = Reconnection(
       allowed: () => run.keepTrying,
       again: () {
@@ -144,11 +149,11 @@ class ForwardManager extends ChangeNotifier {
       changed: _changed,
       now: now,
     );
-    _problems.remove(rule.id);
+    _problems.remove(id);
     return run;
   }
 
-  bool _current(_Run run) => _runs[run.rule.id] == run;
+  bool _current(_Run run) => _runs[run.id] == run;
 
   Future<void> _open(_Run run, {required bool attended}) async {
     try {
@@ -162,10 +167,10 @@ class ForwardManager extends ChangeNotifier {
         ..active = active
         ..keepTrying = true
         ..reconnection.connected();
-      _problems.remove(run.rule.id);
+      _problems.remove(run.id);
       unawaited(client.done.then((_) => _dropped(run), onError: (_) => _dropped(run)));
     } on ForwardCancelled {
-      if (_current(run)) _runs.remove(run.rule.id);
+      if (_current(run)) _runs.remove(run.id);
     } on ForwardException catch (e) {
       _failed(run, e.problem);
     } on ConnectException catch (e) {
@@ -186,7 +191,7 @@ class ForwardManager extends ChangeNotifier {
 
   void _failed(_Run run, ForwardProblem problem, [ConnectException? cause]) {
     if (!_current(run)) return;
-    _problems[run.rule.id] = (problem, cause);
+    _problems[run.id] = (problem, cause);
     final reconnection = run.reconnection;
     final heldByDroppedConnection = reconnection.attempt > 0 && problem == ForwardProblem.refusedByServer;
     reconnection.lost(
@@ -194,7 +199,7 @@ class ForwardManager extends ChangeNotifier {
       repeatable: cause?.repeatable ?? true,
     );
     if (reconnection.waiting != null) return;
-    _runs.remove(run.rule.id);
+    _runs.remove(run.id);
     run.client?.close();
   }
 
@@ -207,11 +212,11 @@ class ForwardManager extends ChangeNotifier {
     run?.client?.close();
   }
 
-  Future<void> restart(PortForwardEntry rule, {RuleConnect? connect}) async {
-    final run = _runs[rule.id];
+  Future<void> restart(String id, PortForwardEntry rule, {RuleConnect? connect}) async {
+    final run = _runs[id];
     if (run == null) return;
-    await stop(rule.id);
-    await start(rule, connect ?? run.connect);
+    await stop(id);
+    await start((id: id, rule: rule, connect: connect ?? run.connect));
   }
 
   Future<void> stopAll() async {

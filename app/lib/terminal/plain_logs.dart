@@ -118,7 +118,7 @@ class PlainLogOwners {
 
   static String _addressInName(String label) => label.replaceAll(RegExp(r'[^A-Za-z0-9._@-]+'), '_');
 
-  final Vault _vault;
+  final PersonalVault _vault;
   final _hosts = <String, (HostEntry, String)>{};
   final _connections = <String, List<ConnectionLogEntry>>{};
 

@@ -75,23 +75,23 @@ List<OpenServer> openServersOf(
 class ServerPlaces {
   const ServerPlaces({required this.vault, required this.browse, this.open = _none, this.runInTerminal});
 
-  final Vault vault;
-  final FileBrowser Function(HostEntry host) browse;
+  final PersonalVault vault;
+  final FileBrowser Function(HostPlace place) browse;
   final List<OpenServer> Function() open;
   final void Function(ConnectionTarget target, String command)? runInTerminal;
 
   static List<OpenServer> _none() => const [];
 
-  String titleOf(HostEntry host) => labelAtSite(addressOf(host), agentOf(vault, host)?.name);
+  String titleOf(HostPlace place) => labelAtSite(addressOf(place), agentOf(place.vault, place.host)?.name);
 
-  String addressOf(HostEntry host) => _addressIn(vault, host);
+  String addressOf(HostPlace place) => _addressIn(place.vault, place.host);
 
   Future<FilesSide?> pick(BuildContext context, {required String title}) async => switch (await showDialog<Object>(
     context: context,
-    builder: (_) => _ServerPicker(vault: vault, open: open(), title: title),
+    builder: (_) => _ServerPicker(vaults: vault.allVaults, open: open(), title: title),
   )) {
     final OpenServer server => (browser: server.files(), title: server.label),
-    final HostEntry host => (browser: browse(host), title: titleOf(host)),
+    final HostPlace place => (browser: browse(place), title: titleOf(place)),
     _ => null,
   };
 }
@@ -107,9 +107,9 @@ class HostField extends StatelessWidget {
   Future<void> _choose(BuildContext context) async {
     final chosen = await showDialog<Object>(
       context: context,
-      builder: (_) => _ServerPicker(vault: vault, open: const [], title: label, chosen: host?.id),
+      builder: (_) => _ServerPicker(vaults: [vault], open: const [], title: label, chosen: host?.id),
     );
-    if (chosen is HostEntry && context.mounted) onChanged(chosen);
+    if (chosen is HostPlace && context.mounted) onChanged(chosen.host);
   }
 
   @override
@@ -158,9 +158,9 @@ class _HostPlace extends StatelessWidget {
 }
 
 class _ServerPicker extends StatefulWidget {
-  const _ServerPicker({required this.vault, required this.open, required this.title, this.chosen});
+  const _ServerPicker({required this.vaults, required this.open, required this.title, this.chosen});
 
-  final Vault vault;
+  final List<Vault> vaults;
   final List<OpenServer> open;
   final String title;
   final String? chosen;
@@ -176,14 +176,15 @@ class _ServerPickerState extends State<_ServerPicker> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final vault = widget.vault;
     final open = [
       for (final server in widget.open)
         if (matchesWords(_query, [server.label])) server,
     ];
     final hosts = [
-      for (final host in vault.hosts)
-        if (host.isSsh && matchesWords(_query, [host.name, host.group, _addressIn(vault, host), ...host.tags])) host,
+      for (final vault in widget.vaults)
+        for (final host in vault.hosts)
+          if (host.isSsh && matchesWords(_query, [host.name, host.group, _addressIn(vault, host), ...host.tags]))
+            vault.at(host),
     ];
     Widget heading(String text) => Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
@@ -229,14 +230,14 @@ class _ServerPickerState extends State<_ServerPicker> {
                             onTap: () => Navigator.pop(context, server),
                           ),
                         if (open.isNotEmpty && hosts.isNotEmpty) heading(t.savedServers),
-                        for (final host in hosts)
+                        for (final (:vault, :host) in hosts)
                           ListTile(
                             key: ValueKey('copyTarget-${host.name}'),
                             leading: Icon(Icons.dns_outlined, color: c.brand),
                             title: Text(host.name),
                             subtitle: _HostPlace(vault: vault, host: host),
                             trailing: host.id == widget.chosen ? Icon(Icons.check_rounded, color: c.brand) : null,
-                            onTap: () => Navigator.pop(context, host),
+                            onTap: () => Navigator.pop(context, vault.at(host)),
                           ),
                       ],
                     ),

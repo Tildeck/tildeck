@@ -96,7 +96,7 @@ class SessionLogs extends ChangeNotifier {
       ..afterMoving = _moved;
   }
 
-  final Vault vault;
+  final PersonalVault vault;
 
   final Future<Directory> Function()? folder;
   final Future<Directory> Function() plainFolder;
@@ -212,7 +212,7 @@ class SessionLogs extends ChangeNotifier {
       });
       if (log == null || !log.readable || log.recording) continue;
       if (_synced.find(id) != null || log._info!.convertedAt != null) continue;
-      final host = owners.hostOf(log)?.id;
+      final host = owners.refOf(log);
       if (host != null && !(last[host]?.writtenAt.isAfter(log.writtenAt) ?? false)) last[host] = log;
     }
     for (final log in last.values) {
@@ -257,7 +257,7 @@ class SessionLogs extends ChangeNotifier {
     final note = (await _infoOf(id)).note;
     final account = vault.account;
     if (!_isOpen(vaultId) || account == null || !_isLastOfItsHost(log)) return true;
-    final hostId = LogOwners(vault).hostOf(log)!.id;
+    final hostId = LogOwners(vault).refOf(log)!;
     if (!_agreedWith.containsAll(_synced.replaceableOf(hostId))) return false;
     await _synced.putLast(
       SessionLogEntry(
@@ -283,8 +283,8 @@ class SessionLogs extends ChangeNotifier {
     return true;
   }
 
-  bool _isLastOfItsHost(SavedLog log) => switch (LogOwners(vault).hostOf(log)) {
-    final host? => _synced.wouldBeLast(host.id, log.writtenAt),
+  bool _isLastOfItsHost(SavedLog log) => switch (LogOwners(vault).refOf(log)) {
+    final host? => _synced.wouldBeLast(host, log.writtenAt),
     null => false,
   };
 
@@ -360,7 +360,7 @@ class SessionLogs extends ChangeNotifier {
 
   bool _isOpen(String vaultId) => vault.isUnlocked && vault.vaultId == vaultId;
 
-  static _LogsKeys? _keysIn(Uint8List text, Vault vault) {
+  static _LogsKeys? _keysIn(Uint8List text, PersonalVault vault) {
     final keys = <SecureKey>[];
     try {
       final json = jsonDecode(utf8.decode(text)) as Map<String, dynamic>;
@@ -378,7 +378,7 @@ class SessionLogs extends ChangeNotifier {
     }
   }
 
-  static Future<void> _writeKeys(File file, Vault vault, _LogsKeys logsKeys) {
+  static Future<void> _writeKeys(File file, PersonalVault vault, _LogsKeys logsKeys) {
     final [key, ...more] = [for (final key in logsKeys.keys) vault.sealLogsKey(key).toJson()];
     return _writeWhole(file, {
       'v': 1,
@@ -390,7 +390,7 @@ class SessionLogs extends ChangeNotifier {
 
   static Future<void> _setAside(File file) => file.rename('${file.path}.${VaultCrypto.newId()}');
 
-  Future<void> _sealKeyFor(Vault next, Map<String, String> movedIds) async {
+  Future<void> _sealKeyFor(PersonalVault next, Map<String, String> movedIds) async {
     if (folder == null) return;
     await _openKey();
     if (_logsKeys == null) return;
@@ -965,14 +965,14 @@ class SessionLogs extends ChangeNotifier {
 class LogOwners {
   const LogOwners(this._vault);
 
-  final Vault _vault;
+  final PersonalVault _vault;
 
-  HostEntry? hostOf(SavedLog log) =>
-      _vault.entry<HostEntry>(log.hostId) ??
-      log.connections
-          .map((id) => _vault.entry<HostEntry>(_vault.entry<ConnectionLogEntry>(id)?.hostId))
-          .nonNulls
-          .firstOrNull;
+  HostPlace? hostOf(SavedLog log) => _vault.placeOf(refOf(log));
+
+  String? refOf(SavedLog log) => [
+    log.hostId,
+    for (final id in log.connections) _vault.entry<ConnectionLogEntry>(id)?.hostId,
+  ].nonNulls.where((ref) => _vault.placeOf(ref) != null).firstOrNull;
 
   SavedLog? logOf(ConnectionLogEntry connection, List<SavedLog> newestFirst) =>
       newestFirst.where((log) => log.connections.contains(connection.id)).firstOrNull;

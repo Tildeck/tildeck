@@ -44,7 +44,7 @@ Widget app(Widget home) => MaterialApp(
   home: home,
 );
 
-SyncServices services(Vault vault) {
+SyncServices services(PersonalVault vault) {
   final server = FakeSyncServer();
   final engine = SyncEngine(
     vault: vault,
@@ -67,8 +67,8 @@ void main() {
   setUp(() async => dir = await Directory.systemTemp.createTemp('tildeck-settings'));
   tearDown(() => dir.delete(recursive: true));
 
-  Future<Vault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+  Future<PersonalVault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await v.load();
     await v.create(password);
     return v;

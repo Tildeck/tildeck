@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ssh/snippet_variables.dart';
@@ -6,6 +7,8 @@ import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'search_box.dart';
+
+typedef SnippetPlace = ({Vault vault, SnippetEntry snippet});
 
 const snippetStyle = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.4);
 
@@ -97,7 +100,70 @@ class _VariablesDialogState extends State<_VariablesDialog> {
   }
 }
 
+class SnippetPreview extends StatelessWidget {
+  const SnippetPreview(this.command, {super.key, this.maxHeight = 200});
+
+  final String command;
+  final double maxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: c.well,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.line),
+      ),
+      child: SingleChildScrollView(
+        child: Text(command, textDirection: TextDirection.ltr, style: snippetStyle),
+      ),
+    );
+  }
+}
+
+Future<void> copySnippet(BuildContext context, SnippetEntry snippet) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final copied = AppLocalizations.of(context).copied;
+  await Clipboard.setData(ClipboardData(text: snippet.command));
+  messenger.showSnackBar(SnackBar(content: Text(copied)));
+}
+
+Future<void> showSnippet(BuildContext context, SnippetEntry snippet, {VoidCallback? onRun}) => showDialog<void>(
+  context: context,
+  builder: (dialog) {
+    final t = AppLocalizations.of(dialog);
+    void choose(VoidCallback run) {
+      Navigator.pop(dialog);
+      run();
+    }
+
+    return AlertDialog(
+      title: Text(snippet.name),
+      content: SizedBox(width: 460, child: SnippetPreview(snippet.command, maxHeight: 360)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t.close)),
+        TextButton(
+          key: const ValueKey('copyShownSnippet'),
+          onPressed: () => choose(() => copySnippet(context, snippet)),
+          child: Text(t.copy),
+        ),
+        if (onRun != null)
+          FilledButton(
+            key: const ValueKey('runShownSnippet'),
+            onPressed: () => choose(onRun),
+            child: Text(t.runOnHosts),
+          ),
+      ],
+    );
+  },
+);
+
 List<HostEntry> _runnable(Vault vault) => vault.hosts.where((h) => h.isSsh).toList();
+
+String _noHosts(AppLocalizations t, Vault vault) => vault is SharedVault ? t.sharedSnippetNoHosts : t.noHostsYet;
 
 List<HostEntry> snippetHosts(Vault vault, List<String> targets) =>
     _runnable(vault).where((h) => targets.contains(h.id)).toList();
@@ -110,6 +176,7 @@ Future<List<String>?> editSnippetHosts(BuildContext context, Vault vault, List<S
       return _HostChooser(
         hosts: _runnable(vault),
         targets: targets,
+        empty: _noHosts(t, vault),
         title: t.snippetHostsTitle,
         action: (_) => t.done,
         canBeNone: true,
@@ -119,7 +186,7 @@ Future<List<String>?> editSnippetHosts(BuildContext context, Vault vault, List<S
   return hosts == null ? null : [for (final h in hosts) h.id];
 }
 
-Future<List<HostEntry>?> chooseSnippetHosts(BuildContext context, Vault vault, SnippetEntry snippet) async {
+Future<List<HostPlace>?> chooseSnippetHosts(BuildContext context, Vault vault, SnippetEntry snippet) async {
   final hosts = await showDialog<List<HostEntry>>(
     context: context,
     builder: (context) {
@@ -127,6 +194,7 @@ Future<List<HostEntry>?> chooseSnippetHosts(BuildContext context, Vault vault, S
       return _HostChooser(
         hosts: _runnable(vault),
         targets: snippet.targets,
+        empty: _noHosts(t, vault),
         title: t.runOnHostsTitle(snippet.name),
         action: t.runOnHostsButton,
       );
@@ -134,14 +202,17 @@ Future<List<HostEntry>?> chooseSnippetHosts(BuildContext context, Vault vault, S
   );
   if (hosts == null) return null;
   final latest = vault.entry<SnippetEntry>(snippet.id);
-  if (latest != null) await vault.put(latest.copyWith(targets: [for (final h in hosts) h.id]));
-  return hosts;
+  if (latest != null && vault is PersonalVault) {
+    await vault.put(latest.copyWith(targets: [for (final h in hosts) h.id]));
+  }
+  return hosts.map(vault.at).toList();
 }
 
 class _HostChooser extends StatefulWidget {
   const _HostChooser({
     required this.hosts,
     required this.targets,
+    required this.empty,
     required this.title,
     required this.action,
     this.canBeNone = false,
@@ -149,6 +220,7 @@ class _HostChooser extends StatefulWidget {
 
   final List<HostEntry> hosts;
   final List<String> targets;
+  final String empty;
   final String title;
   final String Function(int count) action;
   final bool canBeNone;
@@ -199,7 +271,7 @@ class _HostChooserState extends State<_HostChooser> {
       content: SizedBox(
         width: 480,
         child: widget.hosts.isEmpty
-            ? Text(t.noHostsYet)
+            ? Text(widget.empty)
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [

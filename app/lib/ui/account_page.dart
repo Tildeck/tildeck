@@ -10,6 +10,7 @@ import '../server_check.dart';
 import '../sync/account_service.dart';
 import '../sync/sync_engine.dart';
 import '../sync/sync_server.dart';
+import '../teams/teams.dart';
 import '../theme.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
@@ -21,7 +22,6 @@ import 'other_vault_view.dart';
 import 'two_factor.dart';
 import 'vault_screen.dart';
 
-/// Everything the sync screens need.
 class SyncServices {
   const SyncServices({
     required this.vault,
@@ -29,13 +29,15 @@ class SyncServices {
     required this.accounts,
     required this.checker,
     required this.commonPasswords,
+    this.teams,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final SyncEngine engine;
   final AccountService accounts;
   final ServerChecker checker;
   final CommonPasswords commonPasswords;
+  final Teams? teams;
 }
 
 String momentText(AppLocalizations t, DateTime time) => DateFormat.yMMMd(t.localeName).add_Hm().format(time.toLocal());
@@ -404,6 +406,15 @@ class _AccountFormState extends State<AccountForm> {
             widget.allowRegister ? t.syncIntro : t.signInIntro,
             style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5),
           ),
+          if (widget.services.vault.sharedVaults.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            NoticeBox(
+              key: const ValueKey('sharedVaultsLeave'),
+              icon: Icons.warning_amber_rounded,
+              color: c.danger,
+              text: t.teamNoticeOtherAccount,
+            ),
+          ],
           const SizedBox(height: 28),
           // Addresses and email are Latin content end to end: always LTR,
           // even in a Hebrew interface.

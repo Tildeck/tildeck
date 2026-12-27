@@ -11,13 +11,13 @@ import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
 
-Future<(SessionLogs, Directory)> newLogs({Vault? vault, Future<int?> Function()? keepDays}) async {
+Future<(SessionLogs, Directory)> newLogs({PersonalVault? vault, Future<int?> Function()? keepDays}) async {
   final dir = await Directory.systemTemp.createTemp('tildeck-logs');
   addTearDown(() => dir.delete(recursive: true));
   return (logsIn(dir, vault ?? await newVault([]), keepDays: keepDays), dir);
 }
 
-SessionLogs logsIn(Directory dir, Vault vault, {Future<int?> Function()? keepDays}) => SessionLogs(
+SessionLogs logsIn(Directory dir, PersonalVault vault, {Future<int?> Function()? keepDays}) => SessionLogs(
   vault,
   folder: () async => encryptedIn(dir),
   plainFolder: () async => plainIn(dir),

@@ -403,7 +403,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('tildeck-reconnect');
       addTearDown(() => dir.delete(recursive: true));
       final secret = testSecret();
-      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
       await vault.create(secret);
       var clock = DateTime.utc(2026, 10, 1, 9);

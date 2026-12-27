@@ -9,7 +9,7 @@ import 'vault_screen.dart';
 class UnreadableVaultPage extends StatefulWidget {
   const UnreadableVaultPage({super.key, required this.vault, this.openLink = openLinkOutside});
 
-  final Vault vault;
+  final PersonalVault vault;
   final OpenLink openLink;
 
   @override

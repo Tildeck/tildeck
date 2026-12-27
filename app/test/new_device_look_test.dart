@@ -23,7 +23,8 @@ void main() {
     final vault = (await tester.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp('tildeck-look');
       addTearDown(() => dir.delete(recursive: true));
-      Vault open() => Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      PersonalVault open() =>
+          PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       if (withVault) {
         final vault = open();
         await vault.load();

@@ -19,8 +19,8 @@ import 'waits.dart';
 
 late Directory dir;
 
-Future<Vault> newVault() async {
-  final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+Future<PersonalVault> newVault() async {
+  final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
   await vault.load();
   await vault.create(testSecret());
   return vault;
@@ -78,7 +78,7 @@ void main() {
         HistoryPage(
           vault: vault,
           onReconnect: (_) => opened.add('terminal'),
-          onFiles: (host) => opened.add('files of ${host.id}'),
+          onFiles: (place) => opened.add('files of ${place.host.id}'),
         ),
       ),
     );
@@ -112,7 +112,7 @@ void main() {
     );
     final opened = <HostEntry>[];
     tester.window(phoneScreen);
-    await tester.pumpWidget(localized(HistoryPage(vault: vault, onReconnect: opened.add)));
+    await tester.pumpWidget(localized(HistoryPage(vault: vault, onReconnect: (place) => opened.add(place.host))));
     await tester.pumpAndSettle();
     expect(find.text('root@10.0.0.7:2222'), findsOneWidget, reason: 'the address is written once');
     for (var i = 0; i < 5; i++) {
@@ -256,7 +256,7 @@ void main() {
   test('the history keeps the newest connections up to its limit', () async {
     final vault = await newVault();
     final start = DateTime.utc(2026, 1, 1);
-    for (var i = 0; i < Vault.historyLimit + 3; i++) {
+    for (var i = 0; i < PersonalVault.historyLimit + 3; i++) {
       await vault.logConnection(
         ConnectionLogEntry(
           id: vault.newId(),
@@ -266,8 +266,8 @@ void main() {
       );
     }
     final history = vault.history;
-    expect(history, hasLength(Vault.historyLimit));
-    expect(history.first.label, 'c${Vault.historyLimit + 2}', reason: 'newest first');
+    expect(history, hasLength(PersonalVault.historyLimit));
+    expect(history.first.label, 'c${PersonalVault.historyLimit + 2}', reason: 'newest first');
     expect(history.last.label, 'c3', reason: 'the three oldest are gone');
     // Hundreds of encrypted saves: slow on a loaded machine.
   }, timeout: const Timeout(Duration(minutes: 3)));

@@ -14,9 +14,11 @@ import '../vault/groups.dart';
 import '../vault/host_folders.dart';
 import '../vault/host_list.dart';
 import '../vault/models.dart';
+import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
 import 'cloud_group_line.dart';
 import 'connect_host.dart';
+import 'copy_to_vault.dart';
 import 'editor_panel.dart';
 import 'group_dialogs.dart';
 import 'group_editor_page.dart';
@@ -30,6 +32,7 @@ import 'mouse_drag.dart';
 import 'quick_connect.dart';
 import 'scroll_into_view.dart';
 import 'tags.dart';
+import 'vault_switcher.dart';
 import 'workspace_chip.dart';
 
 export '../vault/host_list.dart' show hostMatches;
@@ -54,9 +57,10 @@ class HostsPage extends StatefulWidget {
     this.onOpenSideBySide,
     this.onQuickFiles,
     this.connected,
+    this.notice,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final void Function(ConnectionTarget target) onConnect;
 
   /// The shells for local terminals; null looks for them on the desktop.
@@ -71,22 +75,24 @@ class HostsPage extends StatefulWidget {
   /// The search field's focus, for the new connection shortcut.
   final FocusNode? searchFocus;
 
-  final ValueChanged<HostEntry>? onFiles;
-  final ValueChanged<HostEntry>? onLogs;
+  final ValueChanged<HostPlace>? onFiles;
+  final ValueChanged<HostPlace>? onLogs;
   final ValueChanged<WorkspaceEntry>? onOpenWorkspace;
   final DeviceSettingsStore? settings;
-  final ValueChanged<List<HostEntry>>? onConnectAll;
-  final Future<bool> Function(List<HostEntry> hosts)? onOpenSideBySide;
+  final ValueChanged<List<HostPlace>>? onConnectAll;
+  final Future<bool> Function(List<HostPlace> hosts)? onOpenSideBySide;
   final ValueChanged<ConnectionTarget>? onQuickFiles;
   final ValueListenable<Set<String>>? connected;
+  final Widget? notice;
 
   @override
   State<HostsPage> createState() => _HostsPageState();
 }
 
 class DraggedGroup {
-  const DraggedGroup(this.path);
+  const DraggedGroup(this.vault, this.path);
 
+  final Vault vault;
   final String path;
 }
 
@@ -97,10 +103,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   var _filterTags = const <String>{};
   bool _dragging = false;
-  String? _dropGroup;
+  (Vault, String)? _dropGroup;
   int _highlighted = 0;
 
-  Vault get vault => widget.vault;
+  PersonalVault get vault => widget.vault;
+  ShownVaults get _shown => ShownVaults.of(vault);
 
   late final _found = localTerminalsSupported ? findLocalShells() : const <LocalShell>[];
 
@@ -109,33 +116,43 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final found => shellsFor(widget.settings?.value ?? const DeviceSettings(), found),
   };
 
-  Set<String> get _collapsed => foldedGroups(vault).toSet();
-
   String get _query => _search.text;
   bool get _filtered => _query.trim().isNotEmpty || _filterTags.isNotEmpty;
 
-  HostList _hostList() =>
-      HostList.of(vault, query: _query, tags: _filterTags, sort: vault.preferences.hostSort ?? HostSort.name);
+  HostList _hostListOf(Vault place) =>
+      HostList.of(place, query: _query, tags: _filterTags, sort: vault.preferences.hostSort ?? HostSort.name);
 
-  List<String> _shownGroups(HostList list) => [
-    for (final group in list.groups)
-      if (_filtered || !headerHidden(group, _collapsed)) group,
-  ];
-
-  bool _hostsShown(String group) => _filtered || !hostsHidden(group, _collapsed);
-
-  List<HostEntry> _visibleHosts() {
-    final list = _hostList();
+  List<String> _shownGroups(Vault place, HostList list) {
+    final collapsed = foldedGroups(place).toSet();
     return [
-      for (final group in _shownGroups(list))
-        if (_hostsShown(group)) ...list.hostsIn(group),
+      for (final group in list.groups)
+        if (_filtered || !headerHidden(group, collapsed)) group,
     ];
   }
 
-  List<HostEntry> get _selectedHosts => [
-    for (final host in vault.hosts)
-      if (selected.contains(host.id)) host,
+  bool _hostsShown(Vault place, String group) => _filtered || !hostsHidden(group, foldedGroups(place).toSet());
+
+  List<HostPlace> _visibleHosts() => [
+    for (final place in _shown.all)
+      if (_hostListOf(place) case final list)
+        for (final group in _shownGroups(place, list))
+          if (_hostsShown(place, group))
+            for (final host in list.hostsIn(group)) place.at(host),
   ];
+
+  static String _refOf(HostPlace place) => place.vault.refTo(place.host.id);
+
+  List<HostPlace> get _selectedHosts => [
+    for (final place in vault.allVaults)
+      for (final host in place.hosts)
+        if (selected.contains(place.refTo(host.id))) place.at(host),
+  ];
+
+  ({Vault vault, List<HostEntry> hosts})? get _changeableSelection {
+    final places = _selectedHosts, vaults = {for (final place in places) place.vault};
+    if (vaults.length != 1 || !vaults.single.takesChanges) return null;
+    return (vault: vaults.single, hosts: [for (final place in places) place.host]);
+  }
 
   @override
   bool get selectsWithKeyboard => widget.desktop;
@@ -144,14 +161,17 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   bool get editsInPanel => widget.desktop;
 
   @override
-  List<String> get shownIds => [for (final host in _visibleHosts()) host.id];
+  List<String> get shownIds => [for (final place in _visibleHosts()) _refOf(place)];
 
   @override
   void initState() {
     super.initState();
-    if (widget.desktop && unfinishedHost(vault) != null) {
-      final id = unfinishedHost(vault)!.id;
-      showEditorFirst(id, _hostEditor(host: vault.entry<HostEntry>(id)));
+    if (!widget.desktop) return;
+    for (final place in vault.allVaults) {
+      final id = unfinishedHost(place)?.id;
+      if (id == null) continue;
+      showEditorFirst(place.refTo(id), _hostEditor(place, host: place.entry<HostEntry>(id)), vault: place);
+      return;
     }
   }
 
@@ -162,21 +182,22 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     super.dispose();
   }
 
-  void _tap(HostEntry host) {
+  void _tap(HostPlace place) {
+    final id = _refOf(place);
     final waitsForDouble = widget.desktop && (vault.preferences.connectOnDoubleClick ?? false);
     final withEnter = HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.enter);
-    if (tapSelects(host.id, addsToSelection: !waitsForDouble)) return;
-    if (waitsForDouble && !withEnter && !_doubleClick.completes(host.id)) return selectOnly(host.id);
+    if (tapSelects(id, addsToSelection: !waitsForDouble)) return;
+    if (waitsForDouble && !withEnter && !_doubleClick.completes(id)) return selectOnly(id);
     if (waitsForDouble) clearSelection();
-    _connect(host);
+    _connect(place);
   }
 
-  Future<void> _connect(HostEntry host, {ConnectionProtocol? protocol}) async {
-    final target = await connectionTargetFor(context, vault, host, protocol: protocol);
+  Future<void> _connect(HostPlace place, {ConnectionProtocol? protocol}) async {
+    final target = await connectionTargetFor(context, place.vault, place.host, protocol: protocol);
     if (target != null) widget.onConnect(target);
   }
 
-  Future<void> _connectAll(List<HostEntry> hosts) async {
+  Future<void> _connectAll(List<HostPlace> hosts) async {
     if (hosts.isEmpty || !await _confirmOpening(hosts.length) || !mounted) return;
     widget.onConnectAll!(hosts);
   }
@@ -202,74 +223,94 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     return confirmed ?? false;
   }
 
-  void _openSideBySide(List<HostEntry> hosts) async {
+  void _openSideBySide(List<HostPlace> hosts) async {
     if (!await _confirmOpening(hosts.length) || !mounted) return;
     if (await widget.onOpenSideBySide!(hosts) && mounted) clearSelection();
   }
 
-  EditorBuilder _hostEditor({HostEntry? host, HostEntry? template}) =>
-      ({onDone, guard}) => HostEditorPage(vault: vault, host: host, template: template, onDone: onDone, guard: guard);
+  EditorBuilder _hostEditor(Vault place, {HostEntry? host, HostEntry? template}) =>
+      ({onDone, guard}) => HostEditorPage(
+        vault: place,
+        host: host,
+        template: template,
+        onVault: (chosen) => _addHost(vault: chosen),
+        onDone: onDone,
+        guard: guard,
+      );
 
-  Future<void> _edit(HostEntry host) => openEditor(host.id, _hostEditor(host: host));
+  Future<void> _edit(HostPlace place) =>
+      openEditor(_refOf(place), _hostEditor(place.vault, host: place.host), vault: place.vault);
 
-  void _addHost({String group = ''}) => openEditor(
-    '',
-    _hostEditor(
-      template: group.isEmpty ? null : HostEntry(id: vault.newId(), name: '', group: group, host: '', username: ''),
-    ),
-  );
+  Future<void> _addHost({Vault? vault, String group = ''}) async {
+    final place = vault ?? _shown.forNewEntries;
+    if (place == null) return;
+    await openEditor(
+      '',
+      _hostEditor(
+        place,
+        template: group.isEmpty ? null : HostEntry(id: place.newId(), name: '', group: group, host: '', username: ''),
+      ),
+      vault: place,
+    );
+  }
 
-  Future<void> _editGroup(String group) => openEditor(
+  Future<void> _editGroup(Vault place, String group) => openEditor(
     _groupId(group),
-    ({onDone, guard}) => GroupEditorPage(vault: vault, name: group, onDone: onDone, guard: guard),
+    ({onDone, guard}) => GroupEditorPage(vault: place, name: group, onDone: onDone, guard: guard),
+    vault: place,
   );
 
   static String _groupId(String group) => 'group:$group';
 
-  Future<void> _duplicate(List<HostEntry> hosts) async {
-    final copies = await duplicateHosts(context, vault, hosts);
+  Future<void> _duplicate(Vault place, List<HostEntry> hosts) async {
+    final copies = await duplicateHosts(context, place, hosts);
     if (!mounted) return;
     if (copies.length == 1) {
-      await _edit(copies.single);
+      await _edit(place.at(copies.single));
     } else {
-      select([for (final copy in copies) copy.id]);
+      select([for (final copy in copies) place.refTo(copy.id)]);
     }
   }
 
   @override
   Future<void> deleteSelected() async {
     if (_selectedUnsaved.isNotEmpty) return;
-    if (await deleteHosts(context, vault, _selectedHosts) && mounted) clearSelection();
+    if (_changeableSelection case (:final vault, :final hosts)?) {
+      if (await deleteHosts(context, vault, hosts) && mounted) clearSelection();
+    }
   }
 
-  Future<void> _onAction(HostAction action, HostEntry host) async {
+  Future<void> _onAction(HostAction action, HostPlace place) async {
+    final (vault: from, :host) = place;
     switch (action) {
       case HostAction.connect:
-        await _connect(host);
+        await _connect(place);
       case HostAction.connectSsh:
-        await _connect(host, protocol: ConnectionProtocol.ssh);
+        await _connect(place, protocol: ConnectionProtocol.ssh);
       case HostAction.connectTelnet:
-        await _connect(host, protocol: ConnectionProtocol.telnet);
+        await _connect(place, protocol: ConnectionProtocol.telnet);
       case HostAction.files:
-        widget.onFiles?.call(host);
+        widget.onFiles?.call(place);
       case HostAction.logs:
-        widget.onLogs?.call(host);
+        widget.onLogs?.call(place);
       case HostAction.edit:
-        await _edit(host);
+        await _edit(place);
       case HostAction.select:
-        toggleSelected(host.id);
+        toggleSelected(_refOf(place));
       case HostAction.move:
-        await moveHostsWithDialog(context, vault, [host]);
+        await moveHostsWithDialog(context, from, [host]);
       case HostAction.duplicate:
-        await _duplicate([host]);
+        await _duplicate(from, [host]);
+      case HostAction.copyToVault:
+        await copyToVaultWithDialog(context, from, [host]);
       case HostAction.homeScreen:
-        await addHostToHomeScreen(context, host);
+        await addHostToHomeScreen(context, place);
       case HostAction.copyCommand:
-        await copyForHost(context, sshCommandFor(vault, host));
+        await copyForHost(context, sshCommandFor(from, host));
       case HostAction.copyLink:
-        await copyForHost(context, sshLinkFor(vault, host));
+        await copyForHost(context, sshLinkFor(from, host));
       case HostAction.delete:
-        await deleteHosts(context, vault, [host]);
+        await deleteHosts(context, from, [host]);
     }
   }
 
@@ -282,17 +323,19 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         : {..._filterTags, tag};
   });
 
-  void _toggleFolder(String path) => foldGroup(vault, path, folded: !_collapsed.contains(path));
+  void _toggleFolder(Vault place, String path) => foldGroup(place, path, folded: !foldedGroups(place).contains(path));
 
   void _setPreferences(PreferencesEntry preferences) => vault.put(preferences);
 
-  Future<void> _connectQuickly(QuickTarget target) => _connect(quickHost(vault, target));
+  Future<void> _connectQuickly(QuickTarget target) => _connect(vault.at(quickHost(vault, target)));
 
   QuickTarget? _quickTarget() {
     final target = QuickTarget.parse(_query);
     if (target == null || !target.mayBeSearch) return target;
     final saved = savedHostAt(vault, target);
-    return saved != null && _visibleHosts().any((host) => host.id == saved.id) ? null : target;
+    return saved != null && _visibleHosts().any((place) => place.vault == vault && place.host.id == saved.id)
+        ? null
+        : target;
   }
 
   List<Object> _results() {
@@ -315,7 +358,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     if (_dragScroll.controller.hasClients) _dragScroll.controller.jumpTo(0);
     final typed = _query.trim().toLowerCase();
     final whole = _results().indexWhere(
-      (found) => found is HostEntry && (found.host.toLowerCase() == typed || found.name.toLowerCase() == typed),
+      (found) =>
+          found is HostPlace && (found.host.host.toLowerCase() == typed || found.host.name.toLowerCase() == typed),
     );
     setState(() => _highlighted = max(whole, 0));
   }
@@ -334,8 +378,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   void _submitSearch(String _) {
     switch (_marked) {
-      case final HostEntry host:
-        _connect(host);
+      case final HostPlace place:
+        _connect(place);
       case final QuickTarget target:
         _connectQuickly(target);
     }
@@ -343,37 +387,37 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   static const _recentShown = 10;
 
-  Map<String, HostEntry> _recent() {
-    final hosts = <String, HostEntry>{};
+  Map<String, HostPlace> _recent() {
+    final hosts = <String, HostPlace>{};
     final addresses = <String>{};
     for (final entry in vault.history) {
       if (hosts.length == _recentShown) break;
-      if (vault.entry<HostEntry>(entry.hostId) == null &&
+      if (vault.placeOf(entry.hostId) == null &&
           !addresses.add('${entry.protocol?.name} ${entry.agentId} ${entry.label}')) {
         continue;
       }
-      final host = hostOfConnection(vault, entry);
-      if (host != null) hosts.putIfAbsent(_isSaved(host) ? host.id : _unsavedId(host), () => host);
+      final place = placeOfConnection(vault, entry);
+      if (place != null) hosts.putIfAbsent(_isSaved(place) ? _refOf(place) : _unsavedId(place.host), () => place);
     }
     return hosts;
   }
 
-  bool _isSaved(HostEntry host) => vault.entry<HostEntry>(host.id) != null;
+  bool _isSaved(HostPlace place) => place.vault.entry<HostEntry>(place.host.id) != null;
 
   static String _unsavedId(HostEntry host) => 'unsaved:${host.protocol.name}:${host.label}';
 
-  List<HostEntry> get _selectedUnsaved => [
-    if (selected.any((id) => vault.entry<HostEntry>(id) == null))
-      for (final MapEntry(key: id, value: host) in _recent().entries)
-        if (!_isSaved(host) && selected.contains(id)) host,
+  List<HostPlace> get _selectedUnsaved => [
+    if (selected.any((id) => vault.placeOf(id) == null))
+      for (final MapEntry(key: id, value: place) in _recent().entries)
+        if (!_isSaved(place) && selected.contains(id)) place,
   ];
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([vault, widget.settings]),
+    listenable: Listenable.merge([vault, _shown, widget.settings]),
     builder: (context, _) {
       final recent = _recent();
-      forgetMissing((id) => vault.entry<HostEntry>(id) != null || recent.containsKey(id));
+      forgetMissing((id) => vault.placeOf(id) != null || recent.containsKey(id));
       return endsSelectionFirst(widget.desktop ? besideEditor(_desktop(context)) : _phone(context));
     },
   );
@@ -482,6 +526,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return [
+      ?widget.notice,
       if (vault.damaged.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -551,8 +596,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     ];
   }
 
-  List<Widget> _recentChips(BuildContext context, Map<String, HostEntry> recent) => [
-    for (final MapEntry(key: id, value: host) in recent.entries)
+  List<Widget> _recentChips(BuildContext context, Map<String, HostPlace> recent) => [
+    for (final MapEntry(key: id, value: place) in recent.entries)
       GestureDetector(
         onLongPress: () => toggleSelected(id),
         child: InputChip(
@@ -560,9 +605,9 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           avatar: Icon(Icons.history_rounded, size: 18, color: context.colors.brand),
           showCheckmark: false,
           selected: selected.contains(id),
-          label: _isSaved(host) ? Text(host.name) : Text(host.label, textDirection: TextDirection.ltr),
+          label: _isSaved(place) ? Text(place.host.name) : Text(place.host.label, textDirection: TextDirection.ltr),
           onPressed: () {
-            if (!tapSelects(id)) _connect(host);
+            if (!tapSelects(id)) _connect(place);
           },
         ),
       ),
@@ -592,13 +637,15 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         final iconsOnly = width < 520;
         final actions = [
           if (_shells.isNotEmpty) _localTerminalButton(),
-          IconButton(
-            key: const ValueKey('importHosts'),
-            tooltip: t.importExportTitle,
-            icon: const Icon(Icons.download_rounded),
-            onPressed: _import,
-          ),
-          const SizedBox(width: 8),
+          if (_showsPersonal) ...[
+            IconButton(
+              key: const ValueKey('importHosts'),
+              tooltip: t.importExportTitle,
+              icon: const Icon(Icons.download_rounded),
+              onPressed: _import,
+            ),
+            const SizedBox(width: 8),
+          ],
           if (iconsOnly)
             IconButton.outlined(
               key: const ValueKey('quickConnect'),
@@ -623,14 +670,14 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                 foregroundColor: context.colors.brandContrast,
               ),
               icon: const Icon(Icons.add_rounded, size: 20),
-              onPressed: _addHost,
+              onPressed: _onAdd,
             )
           else
             FilledButton.icon(
               key: const ValueKey('addHost'),
               icon: const Icon(Icons.add, size: 18),
               label: Text(t.addHost),
-              onPressed: _addHost,
+              onPressed: _onAdd,
             ),
         ];
         return Padding(
@@ -675,7 +722,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final asList = vault.preferences.hostsAsList ?? false;
-    Widget button(String key, IconData icon, String label, VoidCallback run) => iconsOnly
+    Widget button(String key, IconData icon, String label, VoidCallback? run) => iconsOnly
         ? IconButton(
             key: ValueKey(key),
             tooltip: label,
@@ -691,7 +738,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           );
     return Row(
       children: [
-        button('newGroup', Icons.create_new_folder_outlined, t.newGroup, _newGroup),
+        button('newGroup', Icons.create_new_folder_outlined, t.newGroup, _onNewGroup),
         button('filterTags', Icons.sell_outlined, t.tagsLabel, _showTags),
         const Spacer(),
         PopupMenuButton<HostSort>(
@@ -727,20 +774,30 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       ),
   ];
 
-  Future<void> _newGroup() => createGroupWithDialog(context, vault);
+  VoidCallback? get _onAdd => _shown.forNewEntries == null ? null : _addHost;
 
-  Future<void> _showTags() =>
-      showTagsDialog(context, vault, selected: _filterTags, onChanged: (tags) => setState(() => _filterTags = tags));
+  VoidCallback? get _onNewGroup => switch (_shown.forNewEntries) {
+    final place? => () => createGroupWithDialog(context, place),
+    null => null,
+  };
+
+  Future<void> _showTags() => showTagsDialog(
+    context,
+    _shown.all,
+    selected: _filterTags,
+    onChanged: (tags) => setState(() => _filterTags = tags),
+  );
 
   Widget _selectionBar(BuildContext context, {required bool iconsOnly}) {
     final t = AppLocalizations.of(context);
     final unsaved = _selectedUnsaved;
     final opened = [..._selectedHosts, ...unsaved];
+    final changeable = unsaved.isEmpty ? _changeableSelection : null;
     final duplicate = SelectionAction(
       'duplicateSelected',
       Icons.copy_rounded,
       t.duplicateAction,
-      () => _duplicate(_selectedHosts),
+      () => _duplicate(changeable!.vault, changeable.hosts),
     );
     final delete = SelectionAction(
       'deleteSelected',
@@ -762,24 +819,24 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
             t.openSideBySide,
             () => _openSideBySide(opened),
           ),
-        if (unsaved.isEmpty) ...[
+        if (changeable case (:final vault, :final hosts)?) ...[
           SelectionAction(
             'moveSelected',
             Icons.drive_file_move_outlined,
             t.moveToGroup,
-            () => moveHostsWithDialog(context, vault, _selectedHosts),
+            () => moveHostsWithDialog(context, vault, hosts),
           ),
           SelectionAction(
             'tagSelected',
             Icons.sell_outlined,
             t.addTags,
-            () => addTagsWithDialog(context, vault, _selectedHosts),
+            () => addTagsWithDialog(context, vault, hosts),
           ),
           SelectionAction(
             'signInSelected',
             Icons.key_rounded,
             t.setSignIn,
-            () => setSignInWithDialog(context, vault, _selectedHosts),
+            () => setSignInWithDialog(context, vault, hosts),
           ),
           if (widget.desktop) ...[duplicate, delete],
         ],
@@ -787,8 +844,15 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       more: [
         if (!widget.desktop) ...[
           SelectionAction('selectAll', Icons.select_all_rounded, t.selectAll, selectAll),
-          if (unsaved.isEmpty) ...[duplicate, delete],
+          if (changeable != null) ...[duplicate, delete],
         ],
+        if (changeable case (:final vault, :final hosts)? when mayCopyFrom(vault))
+          SelectionAction(
+            'copyToVaultSelected',
+            Icons.content_copy_rounded,
+            t.copyToVault,
+            () => copyToVaultWithDialog(context, vault, hosts),
+          ),
       ],
     );
   }
@@ -813,9 +877,15 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
             tooltip: t.moreActions,
             onSelected: (run) => run(),
             itemBuilder: (_) => [
-              PopupMenuItem(key: const ValueKey('newGroup'), value: _newGroup, child: Text(t.newGroup)),
+              PopupMenuItem(
+                key: const ValueKey('newGroup'),
+                enabled: _onNewGroup != null,
+                value: _onNewGroup,
+                child: Text(t.newGroup),
+              ),
               PopupMenuItem(key: const ValueKey('filterTags'), value: _showTags, child: Text(t.tagsLabel)),
-              PopupMenuItem(key: const ValueKey('importHosts'), value: _import, child: Text(t.importExportTitle)),
+              if (_showsPersonal)
+                PopupMenuItem(key: const ValueKey('importHosts'), value: _import, child: Text(t.importExportTitle)),
             ],
           ),
         ],
@@ -832,7 +902,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
             key: const ValueKey('addHost'),
             icon: const Icon(Icons.add),
             label: Text(t.addHost),
-            onPressed: _addHost,
+            onPressed: _onAdd,
           ),
         ),
         const SizedBox(width: 10),
@@ -849,23 +919,26 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     );
   }
 
+  bool get _showsPersonal => _shown.all.contains(vault);
+
   void _import() => showImportHosts(context, vault);
 
   Widget _hostLines(BuildContext context, {required EdgeInsetsGeometry padding, required List<Widget> above}) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final list = _hostList();
+    final lists = [for (final place in _shown.all) (vault: place, list: _hostListOf(place))];
     final quick = _quickTarget();
     final markedId = switch (_marked) {
-      HostEntry(:final id) => id,
+      final HostPlace place => _refOf(place),
       _ => null,
     };
-    final quickFirst = quick != null && (!quick.mayBeSearch || list.isEmpty);
-    final groups = [..._shownGroups(list), if (_dragging && !list.byGroup.containsKey('')) ''];
+    final noHosts = _shown.all.every((place) => place.hosts.isEmpty);
+    final noneFound = lists.every((one) => one.list.isEmpty);
+    final quickFirst = quick != null && (!quick.mayBeSearch || noneFound);
     final asCards = widget.desktop && !(vault.preferences.hostsAsList ?? false);
-    final nothing = vault.hosts.isEmpty
+    final nothing = noHosts
         ? t.noHostsYet
-        : list.isEmpty
+        : noneFound
         ? t.noHostsMatch
         : null;
     return LayoutBuilder(
@@ -874,14 +947,16 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         final width = box.maxWidth - padding.horizontal;
         final columns = asCards ? ((width + gap) / (280 + gap)).floor().clamp(1, 6) : 1;
         final lines = <Widget Function()>[
+          if (vault.sharedVaults.isNotEmpty)
+            () => VaultSwitcher(vault: vault, padding: const EdgeInsets.symmetric(vertical: 6)),
           for (final widget in above) () => widget,
           if (quickFirst) () => _quickTile(context, quick),
-          if (nothing != null && (quick == null || vault.hosts.isEmpty))
+          if (nothing != null && (quick == null || noHosts))
             () => Padding(
               padding: const EdgeInsets.only(top: 24, bottom: 12),
               child: Text(nothing, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
             ),
-          if (vault.hosts.isEmpty)
+          if (noHosts && _showsPersonal)
             () => Align(
               alignment: AlignmentDirectional.centerStart,
               child: OutlinedButton.icon(
@@ -891,18 +966,23 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                 onPressed: _import,
               ),
             ),
-          for (final group in groups) ...[
-            () => _dropsInto(group, _groupHeader(context, group, list)),
-            if (!_filtered && _hostsShown(group))
-              for (final link in cloudLinksOfGroup(vault, group)) () => CloudGroupLine(vault: vault, link: link),
-            if (_hostsShown(group))
-              for (var i = 0; i < list.hostsIn(group).length; i += columns)
-                () => _dropsInto(
-                  group,
-                  asCards
-                      ? _cards(list.hostsIn(group), i, columns, gap, markedId)
-                      : _rowInList(list.hostsIn(group), i, markedId),
-                ),
+          for (final (vault: place, :list) in lists) ...[
+            if (lists.length > 1 && (place.hosts.isNotEmpty || !_filtered) && !(_filtered && list.isEmpty))
+              () => VaultHeading(place),
+            for (final group in [..._shownGroups(place, list), if (_dragging && !list.byGroup.containsKey('')) '']) ...[
+              () => _dropsInto(place, group, _groupHeader(context, place, group, list)),
+              if (!_filtered && _hostsShown(place, group))
+                for (final link in cloudLinksOfGroup(place, group)) () => CloudGroupLine(vault: place, link: link),
+              if (_hostsShown(place, group))
+                for (var i = 0; i < list.hostsIn(group).length; i += columns)
+                  () => _dropsInto(
+                    place,
+                    group,
+                    asCards
+                        ? _cards(place, list.hostsIn(group), i, columns, gap, markedId)
+                        : _rowInList(place, list.hostsIn(group), i, markedId),
+                  ),
+            ],
           ],
           if (quick != null && !quickFirst) () => _quickTile(context, quick),
         ];
@@ -917,20 +997,22 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     );
   }
 
-  Widget _cards(List<HostEntry> hosts, int first, int columns, double gap, String? markedId) => Padding(
+  Widget _cards(Vault place, List<HostEntry> hosts, int first, int columns, double gap, String? markedId) => Padding(
     padding: EdgeInsets.only(bottom: gap),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = first; i < first + columns; i++) ...[
           if (i > first) SizedBox(width: gap),
-          Expanded(child: i < hosts.length ? _hostCard(hosts[i], HostCardShape.card, markedId) : const SizedBox()),
+          Expanded(
+            child: i < hosts.length ? _hostCard(place.at(hosts[i]), HostCardShape.card, markedId) : const SizedBox(),
+          ),
         ],
       ],
     ),
   );
 
-  Widget _rowInList(List<HostEntry> hosts, int i, String? markedId) {
+  Widget _rowInList(Vault place, List<HostEntry> hosts, int i, String? markedId) {
     final c = context.colors;
     final round = Radius.circular(context.shape.cardRadius);
     final border = BorderSide(color: c.line);
@@ -948,7 +1030,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         color: c.raised,
         borderRadius: _roundedEnds(first: i == 0, last: i == hosts.length - 1, round: round),
       ),
-      child: _hostCard(hosts[i], HostCardShape.row, markedId),
+      child: _hostCard(place.at(hosts[i]), HostCardShape.row, markedId),
     );
   }
 
@@ -956,23 +1038,30 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       ? null
       : BorderRadius.vertical(top: first ? round : Radius.zero, bottom: last ? round : Radius.zero);
 
-  Widget _hostCard(HostEntry host, HostCardShape shape, String? markedId) => ScrollIntoView(
-    when: markedId == host.id,
+  List<HostEntry> _draggedWith(HostPlace place) => !selected.contains(_refOf(place))
+      ? [place.host]
+      : switch (_changeableSelection) {
+          (:final vault, :final hosts) when vault == place.vault => hosts,
+          _ => [place.host],
+        };
+
+  Widget _hostCard(HostPlace place, HostCardShape shape, String? markedId) => ScrollIntoView(
+    when: markedId == _refOf(place),
     child: HostCard(
-      vault: vault,
-      host: host,
+      vault: place.vault,
+      host: place.host,
       shape: shape,
-      selected: selected.contains(host.id),
-      open: idInPanel == host.id || markedId == host.id,
+      selected: selected.contains(_refOf(place)),
+      open: idInPanel == _refOf(place) || markedId == _refOf(place),
       connected: widget.connected,
       activeTags: _filterTags,
       files: widget.onFiles != null,
       logs: widget.onLogs != null,
-      onTap: () => _tap(host),
-      onLongPress: () => toggleSelected(host.id),
-      onAction: (action) => _onAction(action, host),
+      onTap: () => _tap(place),
+      onLongPress: () => toggleSelected(_refOf(place)),
+      onAction: (action) => _onAction(action, place),
       onTag: widget.desktop ? _toggleTag : null,
-      dragged: widget.desktop ? () => selected.contains(host.id) ? _selectedHosts : [host] : null,
+      dragged: widget.desktop && place.vault.takesChanges ? () => _draggedWith(place) : null,
       onDragUpdate: _dragTo,
       onDragEnd: _endDrag,
     ),
@@ -992,46 +1081,51 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     });
   }
 
-  bool _accepts(Object dragged, String group) => switch (dragged) {
-    DraggedHosts(:final hosts) => hosts.any((h) => canonicalGroup(h.group) != group),
-    DraggedGroup(:final path) => canMoveGroup(vault, path, group),
+  bool _accepts(Object dragged, Vault place, String group) => switch (dragged) {
+    DraggedHosts(:final vault, :final hosts) => vault == place && hosts.any((h) => canonicalGroup(h.group) != group),
+    DraggedGroup(:final vault, :final path) => vault == place && canMoveGroup(place, path, group),
     _ => false,
   };
 
-  Future<void> _drop(Object dragged, String group) async {
+  Future<void> _drop(Object dragged, Vault place, String group) async {
     switch (dragged) {
       case DraggedHosts(:final hosts):
-        moveHosts(context, vault, hosts, group);
+        moveHosts(context, place, hosts, group);
         clearSelection();
       case DraggedGroup(:final path):
-        await _changeGroup(() => dropGroup(context, vault, path, group));
+        await _changeGroup(() => dropGroup(context, place, path, group));
     }
   }
 
-  Widget _dropsInto(String group, Widget child) => !widget.desktop
+  Widget _dropsInto(Vault place, String group, Widget child) => !widget.desktop
       ? child
       : DragTarget<Object>(
           onWillAcceptWithDetails: (d) {
-            final accepts = _accepts(d.data, group);
-            final lit = accepts || d.data is DraggedHosts ? group : null;
+            final accepts = _accepts(d.data, place, group);
+            final isFromHere = switch (d.data) {
+              DraggedHosts(:final vault) => vault == place,
+              _ => false,
+            };
+            final lit = accepts || isFromHere ? (place, group) : null;
             if (_dropGroup != lit) setState(() => _dropGroup = lit);
             return accepts;
           },
-          onAcceptWithDetails: (d) => _drop(d.data, group),
+          onAcceptWithDetails: (d) => _drop(d.data, place, group),
           builder: (_, _, _) => child,
         );
 
-  Widget _groupHeader(BuildContext context, String group, HostList list) {
+  Widget _groupHeader(BuildContext context, Vault place, String group, HostList list) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final text = Theme.of(context).textTheme;
     final name = group.isEmpty ? t.ungrouped : leafOf(group);
     final count = list.countUnder(group);
-    final settings = vault.groupNamed(group)?.hasSettings ?? false;
-    final collapsed = _collapsed.contains(group);
-    final droppable = _dragging && _dropGroup == group;
+    final settings = place.groupNamed(group)?.hasSettings ?? false;
+    final collapsed = foldedGroups(place).contains(group);
+    final droppable = _dragging && _dropGroup == (place, group);
+    final id = place.refTo(group);
     final header = Container(
-      key: ValueKey('group-$group'),
+      key: ValueKey('group-$id'),
       margin: EdgeInsetsDirectional.only(
         top: context.shape.groupGap,
         bottom: 4,
@@ -1045,7 +1139,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       child: Row(
         children: [
           IconButton(
-            key: ValueKey('folderToggle-$group'),
+            key: ValueKey('folderToggle-$id'),
             tooltip: collapsed ? t.expandFolder : t.collapseFolder,
             visualDensity: VisualDensity.compact,
             icon: Icon(
@@ -1054,7 +1148,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
               color: c.muted,
               textDirection: Directionality.of(context),
             ),
-            onPressed: () => _toggleFolder(group),
+            onPressed: () => _toggleFolder(place, group),
           ),
           if (widget.desktop) ...[
             Flexible(
@@ -1077,20 +1171,24 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           if (group.isNotEmpty) ...[
             const SizedBox(width: 4),
             IconButton(
-              key: ValueKey('openFolder-$group'),
+              key: ValueKey('openFolder-$id'),
               tooltip: t.openFolderHosts,
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.playlist_play_rounded, size: 20, color: c.muted),
-              onPressed: count == 0 ? null : () => _connectAll(list.hostsUnder(group)),
+              onPressed: count == 0
+                  ? null
+                  : () => _connectAll([for (final host in list.hostsUnder(group)) place.at(host)]),
             ),
-            IconButton(
-              key: ValueKey('groupSettings-$group'),
-              tooltip: t.groupSettings,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.tune_rounded, size: 18, color: settings ? c.brand : c.muted),
-              onPressed: () => _editGroup(group),
-            ),
-            _groupMenu(t, group),
+            if (place.takesChanges) ...[
+              IconButton(
+                key: ValueKey('groupSettings-$id'),
+                tooltip: t.groupSettings,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.tune_rounded, size: 18, color: settings ? c.brand : c.muted),
+                onPressed: () => _editGroup(place, group),
+              ),
+              _groupMenu(t, place, group),
+            ],
           ],
         ],
       ),
@@ -1098,19 +1196,21 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     if (!widget.desktop || group.isEmpty) return header;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onSecondaryTapUp: (tap) => _groupMenuAt(tap.globalPosition, group, list.hostsUnder(group)),
-      child: MouseDrag(
-        data: DraggedGroup(group),
-        icon: Icons.folder_outlined,
-        label: name,
-        onMove: _dragTo,
-        onEnd: _endDrag,
-        child: header,
-      ),
+      onSecondaryTapUp: (tap) => _groupMenuAt(tap.globalPosition, place, group, list.hostsUnder(group)),
+      child: !place.takesChanges
+          ? header
+          : MouseDrag(
+              data: DraggedGroup(place, group),
+              icon: Icons.folder_outlined,
+              label: name,
+              onMove: _dragTo,
+              onEnd: _endDrag,
+              child: header,
+            ),
     );
   }
 
-  Future<void> _groupMenuAt(Offset at, String group, List<HostEntry> hosts) async {
+  Future<void> _groupMenuAt(Offset at, Vault place, String group, List<HostEntry> hosts) async {
     final t = AppLocalizations.of(context);
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final run = await showMenu<VoidCallback>(
@@ -1120,50 +1220,56 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         PopupMenuItem(
           key: const ValueKey('groupOpenAll'),
           enabled: hosts.isNotEmpty,
-          value: () => _connectAll(hosts),
+          value: () => _connectAll([for (final host in hosts) place.at(host)]),
           child: Text(t.openFolderHosts),
         ),
-        PopupMenuItem(key: const ValueKey('groupEdit'), value: () => _editGroup(group), child: Text(t.groupSettings)),
-        ..._groupActions(t, group),
+        if (place.takesChanges) ...[
+          PopupMenuItem(
+            key: const ValueKey('groupEdit'),
+            value: () => _editGroup(place, group),
+            child: Text(t.groupSettings),
+          ),
+          ..._groupActions(t, place, group),
+        ],
       ],
     );
     run?.call();
   }
 
-  Widget _groupMenu(AppLocalizations t, String group) => PopupMenuButton<VoidCallback>(
-    key: ValueKey('groupMenu-$group'),
+  Widget _groupMenu(AppLocalizations t, Vault place, String group) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('groupMenu-${place.refTo(group)}'),
     tooltip: t.moreActions,
     iconSize: 18,
     iconColor: context.colors.muted,
     onSelected: (run) => run(),
-    itemBuilder: (_) => _groupActions(t, group),
+    itemBuilder: (_) => _groupActions(t, place, group),
   );
 
-  List<PopupMenuEntry<VoidCallback>> _groupActions(AppLocalizations t, String group) => [
+  List<PopupMenuEntry<VoidCallback>> _groupActions(AppLocalizations t, Vault place, String group) => [
     PopupMenuItem(
       key: const ValueKey('groupAddHost'),
-      value: () => _addHost(group: group),
+      value: () => _addHost(vault: place, group: group),
       child: Text(t.addHostHere),
     ),
     PopupMenuItem(
       key: const ValueKey('groupAddGroup'),
-      value: () => createGroupWithDialog(context, vault, parent: group),
+      value: () => createGroupWithDialog(context, place, parent: group),
       child: Text(t.newSubgroup),
     ),
     const PopupMenuDivider(),
     PopupMenuItem(
       key: const ValueKey('groupRename'),
-      value: () => _changeGroup(() => renameGroupWithDialog(context, vault, group)),
+      value: () => _changeGroup(() => renameGroupWithDialog(context, place, group)),
       child: Text(t.renameAction),
     ),
     PopupMenuItem(
       key: const ValueKey('groupMove'),
-      value: () => _changeGroup(() => moveGroupWithDialog(context, vault, group)),
+      value: () => _changeGroup(() => moveGroupWithDialog(context, place, group)),
       child: Text(t.moveAction),
     ),
     PopupMenuItem(
       key: const ValueKey('groupDelete'),
-      value: () => _changeGroup(() => deleteGroupWithDialog(context, vault, group)),
+      value: () => _changeGroup(() => deleteGroupWithDialog(context, place, group)),
       child: Text(t.deleteAction),
     ),
   ];

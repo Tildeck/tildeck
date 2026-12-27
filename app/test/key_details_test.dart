@@ -44,29 +44,30 @@ void main() {
 
   late Directory dir;
 
-  Future<Vault> openVault(WidgetTester tester) async {
+  Future<PersonalVault> openVault(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-keys')))!;
     addTearDown(() => dir.existsSync() ? dir.delete(recursive: true) : null);
     return (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(masterPassword);
       return v;
     }))!;
   }
 
-  Future<KeyEntry> protectedKey(WidgetTester tester, Vault vault, {required bool save}) async => (await tester.runAsync(
-    () async => addKey(
-      vault,
-      name: 'Work',
-      pem: await generateKey(KeyKind.ecdsa256, vault.crypto.sodium, 'me@work', passphrase: passphrase),
-      passphrase: passphrase,
-      savePassphrase: save,
-    ),
-  ))!;
+  Future<KeyEntry> protectedKey(WidgetTester tester, PersonalVault vault, {required bool save}) async =>
+      (await tester.runAsync(
+        () async => addKey(
+          vault,
+          name: 'Work',
+          pem: await generateKey(KeyKind.ecdsa256, vault.crypto.sodium, 'me@work', passphrase: passphrase),
+          passphrase: passphrase,
+          savePassphrase: save,
+        ),
+      ))!;
 
   Finder byKey(String key) => find.byKey(ValueKey(key));
 
@@ -189,7 +190,7 @@ void main() {
     expect(knownKeyPassphrase(vault, key) == null, isTrue);
   });
 
-  Future<KeyEntry> replacedElsewhere(WidgetTester tester, Vault vault, KeyEntry key) async =>
+  Future<KeyEntry> replacedElsewhere(WidgetTester tester, PersonalVault vault, KeyEntry key) async =>
       (await tester.runAsync(() async {
         final other = testSecret();
         final replacement = await newKeyEntry(
@@ -527,10 +528,14 @@ void main() {
             ThemeMode.light,
             KeysPage(
               vault: vault,
-              connect: (context, host) async =>
-                  connector.connect((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
-              check: (context, host) async =>
-                  connector.acceptsKey((await connectionTargetFor(context, vault, host))!, promptHostKey: trust),
+              connect: (context, place) async => connector.connect(
+                (await connectionTargetFor(context, place.vault, place.host))!,
+                promptHostKey: trust,
+              ),
+              check: (context, place) async => connector.acceptsKey(
+                (await connectionTargetFor(context, place.vault, place.host))!,
+                promptHostKey: trust,
+              ),
             ),
           ),
         );

@@ -195,7 +195,7 @@ void main() {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-serial')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(const HostEntry(id: 'j', name: 'Bastion', host: 'bastion.example.com', username: 'ops'));
@@ -277,7 +277,7 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('tildeck-serial-test');
     addTearDown(() => dir.deleteSync(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       return v;

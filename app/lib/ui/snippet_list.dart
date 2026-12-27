@@ -7,6 +7,7 @@ import '../vault/vault.dart';
 import 'search_box.dart';
 import 'snippet_editor.dart';
 import 'snippet_run.dart';
+import 'vault_switcher.dart';
 
 sealed class SnippetChoice {
   const SnippetChoice(this.snippet);
@@ -27,33 +28,43 @@ class RunInTerminals extends SnippetChoice {
 
 class RunOnHosts extends SnippetChoice {
   const RunOnHosts(super.snippet, this.hosts);
-  final List<HostEntry> hosts;
+  final List<HostPlace> hosts;
 }
 
-Future<SnippetChoice?> showSnippetPicker(BuildContext context, Vault vault) => showModalBottomSheet<SnippetChoice>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  builder: (context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.72,
-        child: SnippetList(
-          vault: vault,
-          title: AppLocalizations.of(context).snippetsTitle,
-          tapRuns: true,
-          onChoice: (choice) => Navigator.pop(context, choice),
+Future<SnippetChoice?> showSnippetPicker(BuildContext context, PersonalVault vault, {String? sharedVault}) =>
+    showModalBottomSheet<SnippetChoice>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.72,
+            child: SnippetList(
+              vault: vault,
+              sharedVault: sharedVault,
+              title: AppLocalizations.of(context).snippetsTitle,
+              tapRuns: true,
+              onChoice: (choice) => Navigator.pop(context, choice),
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
 
 class SnippetList extends StatefulWidget {
-  const SnippetList({super.key, required this.vault, required this.onChoice, this.title, this.tapRuns = false});
+  const SnippetList({
+    super.key,
+    required this.vault,
+    required this.onChoice,
+    this.sharedVault,
+    this.title,
+    this.tapRuns = false,
+  });
 
-  final Vault vault;
+  final PersonalVault vault;
+  final String? sharedVault;
   final ValueChanged<SnippetChoice> onChoice;
   final String? title;
 
@@ -64,15 +75,23 @@ class SnippetList extends StatefulWidget {
 }
 
 class _SnippetListState extends State<SnippetList> {
-  Vault get _vault => widget.vault;
+  PersonalVault get _vault => widget.vault;
   var _query = '';
   String? _open;
   final _closed = <String>{};
 
-  void _toggle(SnippetEntry snippet) => setState(() => _open = _open == snippet.id ? null : snippet.id);
+  List<Vault> get _vaults {
+    final first = _vault.vaultWith(widget.sharedVault) ?? _vault;
+    return [first, ..._vault.allVaults.where((vault) => vault != first)];
+  }
 
-  Future<void> _onHosts(SnippetEntry snippet) async {
-    final hosts = await chooseSnippetHosts(context, _vault, snippet);
+  static String _idOf(SnippetPlace place) => place.vault.refTo(place.snippet.id);
+
+  void _toggle(SnippetPlace place) => setState(() => _open = _open == _idOf(place) ? null : _idOf(place));
+
+  Future<void> _onHosts(SnippetPlace place) async {
+    final (:vault, :snippet) = place;
+    final hosts = await chooseSnippetHosts(context, vault, snippet);
     if (hosts != null && mounted) widget.onChoice(RunOnHosts(snippet, hosts));
   }
 
@@ -83,12 +102,9 @@ class _SnippetListState extends State<SnippetList> {
     return ListenableBuilder(
       listenable: _vault,
       builder: (context, _) {
-        final all = _vault.snippets;
-        final shown = all.where((s) => matchesWords(_query, [s.name, s.command, s.folder])).toList();
-        final folders = shown.map((s) => s.folder).toSet().toList()
-          ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
-        final named = folders.any((f) => f.isNotEmpty);
-        final searching = _query.trim().isNotEmpty;
+        final vaults = _vaults;
+        final noSnippets = vaults.every((vault) => vault.snippets.isEmpty);
+        final lines = [for (final vault in vaults) ..._linesOf(t, c, vault)];
         return Column(
           children: [
             if (widget.title case final title?)
@@ -101,7 +117,7 @@ class _SnippetListState extends State<SnippetList> {
                   ],
                 ),
               ),
-            if (all.isNotEmpty)
+            if (!noSnippets)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                 child: Row(
@@ -124,7 +140,7 @@ class _SnippetListState extends State<SnippetList> {
                 ),
               ),
             Expanded(
-              child: shown.isEmpty
+              child: lines.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
@@ -132,30 +148,38 @@ class _SnippetListState extends State<SnippetList> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              all.isEmpty ? t.noSnippetsYet : t.noMatches,
+                              noSnippets ? t.noSnippetsYet : t.noMatches,
                               textAlign: TextAlign.center,
                               style: TextStyle(color: c.muted, height: 1.5),
                             ),
-                            if (all.isEmpty && widget.title == null) ...[const SizedBox(height: 12), _addButton(t)],
+                            if (noSnippets && widget.title == null) ...[const SizedBox(height: 12), _addButton(t)],
                           ],
                         ),
                       ),
                     )
-                  : ListView(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      children: [
-                        for (final folder in folders) ...[
-                          if (named) _folderHeader(t, c, folder),
-                          if (searching || !_closed.contains(folder))
-                            for (final snippet in shown.where((s) => s.folder == folder)) _row(t, c, snippet),
-                        ],
-                      ],
-                    ),
+                  : ListView(padding: const EdgeInsets.only(bottom: 12), children: lines),
             ),
           ],
         );
       },
     );
+  }
+
+  List<Widget> _linesOf(AppLocalizations t, TildeckColors c, Vault vault) {
+    final shown = vault.snippets.where((s) => matchesWords(_query, [s.name, s.command, s.folder])).toList();
+    final folders = shown.map((s) => s.folder).toSet().toList()
+      ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
+    final named = folders.any((f) => f.isNotEmpty);
+    final searching = _query.trim().isNotEmpty;
+    return [
+      if (shown.isNotEmpty && _vault.sharedVaults.isNotEmpty)
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: VaultHeading(vault)),
+      for (final folder in folders) ...[
+        if (named) _folderHeader(t, c, vault.refTo(folder), folder),
+        if (searching || !_closed.contains(vault.refTo(folder)))
+          for (final snippet in shown.where((s) => s.folder == folder)) _row(t, c, (vault: vault, snippet: snippet)),
+      ],
+    ];
   }
 
   Widget _addButton(AppLocalizations t) => TextButton.icon(
@@ -165,11 +189,11 @@ class _SnippetListState extends State<SnippetList> {
     label: Text(t.addSnippet),
   );
 
-  Widget _folderHeader(AppLocalizations t, TildeckColors c, String folder) {
-    final closed = _closed.contains(folder);
+  Widget _folderHeader(AppLocalizations t, TildeckColors c, String id, String folder) {
+    final closed = _closed.contains(id);
     return InkWell(
-      key: ValueKey('pickerFolder-$folder'),
-      onTap: () => setState(() => closed ? _closed.remove(folder) : _closed.add(folder)),
+      key: ValueKey('pickerFolder-$id'),
+      onTap: () => setState(() => closed ? _closed.remove(id) : _closed.add(id)),
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
         child: Row(
@@ -190,8 +214,10 @@ class _SnippetListState extends State<SnippetList> {
     );
   }
 
-  Widget _row(AppLocalizations t, TildeckColors c, SnippetEntry snippet) {
-    final open = _open == snippet.id;
+  Widget _row(AppLocalizations t, TildeckColors c, SnippetPlace place) {
+    final (:vault, :snippet) = place;
+    final name = vault.refTo(snippet.name);
+    final open = _open == _idOf(place);
     void run() => widget.onChoice(RunHere(snippet));
     return Material(
       color: open ? c.brand.withValues(alpha: 0.06) : Colors.transparent,
@@ -199,7 +225,7 @@ class _SnippetListState extends State<SnippetList> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListTile(
-            key: ValueKey('run-${snippet.name}'),
+            key: ValueKey('run-$name'),
             dense: true,
             contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 6),
             title: Text(
@@ -217,17 +243,17 @@ class _SnippetListState extends State<SnippetList> {
                     textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
                     style: snippetStyle.copyWith(color: c.muted, fontSize: 12),
                   ),
-            onTap: widget.tapRuns ? run : () => _toggle(snippet),
-            onLongPress: widget.tapRuns ? () => _toggle(snippet) : null,
+            onTap: widget.tapRuns ? run : () => _toggle(place),
+            onLongPress: widget.tapRuns ? () => _toggle(place) : null,
             trailing: widget.tapRuns
                 ? IconButton(
-                    key: ValueKey('preview-${snippet.name}'),
+                    key: ValueKey('preview-$name'),
                     tooltip: t.moreActions,
                     icon: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded),
-                    onPressed: () => _toggle(snippet),
+                    onPressed: () => _toggle(place),
                   )
                 : IconButton(
-                    key: ValueKey('runNow-${snippet.name}'),
+                    key: ValueKey('runNow-$name'),
                     tooltip: t.runSnippet,
                     icon: Icon(Icons.play_arrow_rounded, color: c.brand),
                     onPressed: run,
@@ -239,19 +265,7 @@ class _SnippetListState extends State<SnippetList> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    key: const ValueKey('snippetPreview'),
-                    constraints: const BoxConstraints(maxHeight: 200),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.well,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: c.line),
-                    ),
-                    child: SingleChildScrollView(
-                      child: Text(snippet.command, textDirection: TextDirection.ltr, style: snippetStyle),
-                    ),
-                  ),
+                  SnippetPreview(snippet.command, key: const ValueKey('snippetPreview')),
                   const SizedBox(height: 6),
                   Wrap(
                     children: [
@@ -259,11 +273,12 @@ class _SnippetListState extends State<SnippetList> {
                         ('previewRun', t.runSnippet, run),
                         ('paste', t.paste, () => widget.onChoice(PasteHere(snippet))),
                         ('runInTerminals', t.runInTerminals, () => widget.onChoice(RunInTerminals(snippet))),
-                        ('runOnHosts', t.runOnHosts, () => _onHosts(snippet)),
-                        ('edit', t.editAction, () => showSnippetEditor(context, _vault, snippet: snippet)),
+                        ('runOnHosts', t.runOnHosts, () => _onHosts(place)),
+                        if (vault.takesChanges)
+                          ('edit', t.editAction, () => showSnippetEditor(context, vault, snippet: snippet)),
                       ])
                         TextButton(
-                          key: ValueKey('$key-${snippet.name}'),
+                          key: ValueKey('$key-$name'),
                           style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                           onPressed: action,
                           child: Text(label),

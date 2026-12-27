@@ -3,6 +3,12 @@ import 'dart:typed_data';
 
 import 'package:sodium/sodium_sumo.dart';
 
+import '../vault/vault_crypto.dart' show Sealed;
+
+typedef SharedVaultPlace = ({String team, String vault, int generation});
+
+typedef SharedRecordHead = ({String id, int version, bool deleted, String author});
+
 typedef PublicMemberKeys = ({String signing, String receiving});
 
 class MemberKeys {
@@ -76,6 +82,85 @@ class TeamCrypto {
         signature: signature,
         publicKey: base64.decode(keys.signing),
       );
+
+  SecureKey newSharedKey() => _sodium.crypto.aeadXChaCha20Poly1305IETF.keygen();
+
+  String sharedKeyCheck(SecureKey sharedKey, {required String team, required String vault}) => base64.encode(
+    _sodium.crypto.genericHash(
+      message: _text('tildeck:shared-vault-key:v1|$team|$vault'),
+      outLen: _hashLength,
+      key: sharedKey,
+    ),
+  );
+
+  Uint8List sealSharedKey(SecureKey sharedKey, PublicMemberKeys receiver) => sharedKey.runUnlockedSync((bytes) {
+    final copy = Uint8List.fromList(bytes);
+    try {
+      return _sodium.crypto.box.seal(message: copy, publicKey: base64.decode(receiver.receiving));
+    } finally {
+      copy.fillRange(0, copy.length, 0);
+    }
+  });
+
+  SecureKey? openSharedKey(
+    MemberKeys keys,
+    Uint8List sealed, {
+    required String check,
+    required String team,
+    required String vault,
+  }) {
+    final Uint8List bytes;
+    try {
+      bytes = _sodium.crypto.box.sealOpen(
+        cipherText: sealed,
+        publicKey: base64.decode(keys.public.receiving),
+        secretKey: keys._secret.receiving,
+      );
+    } on SodiumException {
+      return null;
+    }
+    try {
+      if (bytes.length != _sodium.crypto.aeadXChaCha20Poly1305IETF.keyBytes) return null;
+      final sharedKey = SecureKey.fromList(_sodium, bytes);
+      if (sharedKeyCheck(sharedKey, team: team, vault: vault) == check) return sharedKey;
+      sharedKey.dispose();
+      return null;
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
+  }
+
+  Uint8List signRecord(MemberKeys keys, SharedVaultPlace place, SharedRecordHead head, Sealed content) =>
+      _sodium.crypto.sign.detached(message: _signedRecord(place, head, content), secretKey: keys._secret.signing);
+
+  bool recordSignatureHolds(
+    PublicMemberKeys keys,
+    SharedVaultPlace place,
+    SharedRecordHead head,
+    Sealed content,
+    Uint8List signature,
+  ) =>
+      signature.length == _sodium.crypto.sign.bytes &&
+      _sodium.crypto.sign.verifyDetached(
+        message: _signedRecord(place, head, content),
+        signature: signature,
+        publicKey: base64.decode(keys.signing),
+      );
+
+  Uint8List _signedRecord(SharedVaultPlace place, SharedRecordHead head, Sealed content) => _text(
+    [
+      'tildeck:shared-record-signature:v1',
+      place.team,
+      place.vault,
+      place.generation,
+      head.id,
+      head.version,
+      head.deleted ? 1 : 0,
+      head.author,
+      base64.encode(content.nonce),
+      base64.encode(_sodium.crypto.genericHash(message: content.ciphertext, outLen: _hashLength)),
+    ].join('|'),
+  );
 
   static Uint8List _signedEvent(Uint8List event) => Uint8List.fromList([..._text('tildeck:team-event:v1|'), ...event]);
 

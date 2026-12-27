@@ -78,7 +78,7 @@ void main() {
   final ownPassword = testSecret();
   final keyText = testSecret();
 
-  Future<Vault> office(List<VaultEntry> hosts) => newVault([
+  Future<PersonalVault> office(List<VaultEntry> hosts) => newVault([
     KeyEntry(id: 'key', name: 'Office key', privateKey: keyText),
     IdentityEntry(id: 'identity', name: 'Office account', username: 'office', keyId: 'key'),
     const ProxyEntry(id: 'proxy', name: 'Office proxy', kind: ProxyKind.http, host: 'proxy.example.com', port: 3128),

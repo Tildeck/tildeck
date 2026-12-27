@@ -66,7 +66,7 @@ void main() {
   test('exported hosts read back the same, without secrets', () async {
     final dir = await Directory.systemTemp.createTemp('tildeck-csv');
     addTearDown(() => dir.delete(recursive: true));
-    final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/v.json'));
+    final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/v.json'));
     await vault.load();
     await vault.create(testSecret());
     final password = testSecret();
@@ -95,7 +95,7 @@ void main() {
     final csv = hostsToCsv(vault);
     expect(csv.contains(password), isFalse, reason: 'the password');
 
-    final other = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/o.json'));
+    final other = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/o.json'));
     await other.load();
     await other.create(testSecret());
     final found = parseHostsCsv(csv);

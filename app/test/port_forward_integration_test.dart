@@ -12,6 +12,8 @@ import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'own_vault_support.dart';
+
 final env = Platform.environment;
 final host = env['TILDECK_TEST_SSH_HOST'];
 final port = int.tryParse(env['TILDECK_TEST_SSH_PORT'] ?? '') ?? 2222;
@@ -53,8 +55,10 @@ void main() {
       final gate = Completer<void>();
       final client = await connect();
       final started = manager.start(
-        PortForwardEntry(id: 'f0', name: 'x', hostId: 'h', bindPort: await freePort(), destHost: 'h', destPort: 1),
-        ({required attended}) => gate.future.then((_) => client),
+        ownRule(
+          PortForwardEntry(id: 'f0', name: 'x', hostId: 'h', bindPort: await freePort(), destHost: 'h', destPort: 1),
+          ({required attended}) => gate.future.then((_) => client),
+        ),
       );
       await manager.stopAll();
       gate.complete();
@@ -317,10 +321,12 @@ void main() {
         destHost: '127.0.0.1',
         destPort: 2222,
       );
-      await manager.start(rule, ({required attended}) async {
-        asked.add(attended);
-        return client = await connect();
-      });
+      await manager.start(
+        ownRule(rule, ({required attended}) async {
+          asked.add(attended);
+          return client = await connect();
+        }),
+      );
       expect(manager.active(rule.id), isNotNull);
 
       client.close();
@@ -356,9 +362,9 @@ void main() {
         destHost: '127.0.0.1',
         destPort: 2222,
       );
-      await manager.start(rule, ({required attended}) => connect());
+      await manager.start(ownRule(rule, ({required attended}) => connect()));
       final moved = PortForwardEntry.fromJson(rule.id, {...rule.dataJson(), 'bind_port': await freePort()});
-      await manager.restart(moved);
+      await manager.restart(moved.id, moved);
       expect(manager.active(rule.id)!.boundPort, moved.bindPort);
       await expectLater(Socket.connect('127.0.0.1', rule.bindPort), throwsA(isA<SocketException>()));
     });
