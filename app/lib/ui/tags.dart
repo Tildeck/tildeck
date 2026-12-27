@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'name_dialog.dart';
 import 'suggestions.dart';
 import 'undo.dart';
@@ -136,18 +137,18 @@ class TagsFieldState extends State<TagsField> {
 
 Future<void> showTagsDialog(
   BuildContext context,
-  Vault vault, {
+  List<Vault> vaults, {
   required Set<String> selected,
   required ValueChanged<Set<String>> onChanged,
 }) => showDialog<void>(
   context: context,
-  builder: (_) => _TagsDialog(vault: vault, selected: selected, onChanged: onChanged),
+  builder: (_) => _TagsDialog(vaults: vaults, selected: selected, onChanged: onChanged),
 );
 
 class _TagsDialog extends StatefulWidget {
-  const _TagsDialog({required this.vault, required this.selected, required this.onChanged});
+  const _TagsDialog({required this.vaults, required this.selected, required this.onChanged});
 
-  final Vault vault;
+  final List<Vault> vaults;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
 
@@ -158,6 +159,10 @@ class _TagsDialog extends StatefulWidget {
 class _TagsDialogState extends State<_TagsDialog> {
   late var _selected = {...widget.selected};
 
+  Iterable<Vault> _changeable(String tag) => widget.vaults.where(
+    (vault) => vault.isUnlocked && vault.takesChanges && vault.hosts.any((host) => host.tags.contains(tag)),
+  );
+
   void _select(Set<String> tags) {
     setState(() => _selected = tags);
     widget.onChanged(tags);
@@ -167,17 +172,16 @@ class _TagsDialogState extends State<_TagsDialog> {
     final t = AppLocalizations.of(context);
     final name = await showNameDialog(context, title: t.renameTagTitle(tag), label: t.newNameLabel, initial: tag);
     if (name == null || name == tag) return;
-    await renameTag(widget.vault, tag, name);
+    await Future.wait([for (final vault in _changeable(tag)) renameTag(vault, tag, name)]);
     if (mounted && _selected.contains(tag)) _select({..._selected.where((x) => x != tag), name});
   }
 
   Future<void> _delete(String tag) async {
-    final vault = widget.vault;
     final show = undoOf(context);
     final deleted = AppLocalizations.of(context).tagDeleted(tag);
-    final takeBack = await deleteTag(vault, tag);
+    final takeBacks = await Future.wait([for (final vault in _changeable(tag)) deleteTag(vault, tag)]);
     if (mounted) _select({..._selected.where((x) => x != tag)});
-    show(deleted, takeBack);
+    show(deleted, () => Future.wait([for (final takeBack in takeBacks) takeBack()]));
   }
 
   @override
@@ -189,9 +193,9 @@ class _TagsDialogState extends State<_TagsDialog> {
       content: SizedBox(
         width: 380,
         child: ListenableBuilder(
-          listenable: widget.vault,
+          listenable: Listenable.merge(widget.vaults),
           builder: (context, _) {
-            final counts = tagCounts(widget.vault);
+            final counts = tagCountsIn(widget.vaults.where((vault) => vault.isUnlocked));
             if (counts.isEmpty) return Text(t.noTagsYet, style: TextStyle(color: c.muted));
             return ListView(
               shrinkWrap: true,
@@ -213,24 +217,25 @@ class _TagsDialogState extends State<_TagsDialog> {
                               _select(on == true ? {..._selected, tag} : {..._selected.where((x) => x != tag)}),
                         ),
                       ),
-                      PopupMenuButton<VoidCallback>(
-                        key: ValueKey('tagMenu-$tag'),
-                        tooltip: t.moreActions,
-                        iconSize: 18,
-                        onSelected: (action) => action(),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            key: const ValueKey('renameTag'),
-                            value: () => _rename(tag),
-                            child: Text(t.renameAction),
-                          ),
-                          PopupMenuItem(
-                            key: const ValueKey('deleteTag'),
-                            value: () => _delete(tag),
-                            child: Text(t.deleteAction),
-                          ),
-                        ],
-                      ),
+                      if (_changeable(tag).isNotEmpty)
+                        PopupMenuButton<VoidCallback>(
+                          key: ValueKey('tagMenu-$tag'),
+                          tooltip: t.moreActions,
+                          iconSize: 18,
+                          onSelected: (action) => action(),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              key: const ValueKey('renameTag'),
+                              value: () => _rename(tag),
+                              child: Text(t.renameAction),
+                            ),
+                            PopupMenuItem(
+                              key: const ValueKey('deleteTag'),
+                              value: () => _delete(tag),
+                              child: Text(t.deleteAction),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
               ],

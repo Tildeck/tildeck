@@ -39,7 +39,7 @@ class LogDevice {
   final Directory home;
   late final SessionLogs logs;
 
-  Vault get vault => device.vault;
+  PersonalVault get vault => device.vault;
   String get host => vault.hosts.first.id;
 
   Future<SavedLog> record(String text, DateTime endedAt, {String? hostId, String? connection, String? label}) async {
@@ -162,7 +162,7 @@ void main() {
       (false, 'Office PC', 'ops@db.example.com', after(-4), after(1), false),
     );
     expect(LogOwners(b.vault).logOf(b.vault.history.single, [there]), there, reason: 'its line in the history');
-    expect(LogOwners(b.vault).hostOf(there)?.name, 'Database');
+    expect(LogOwners(b.vault).hostOf(there)?.host.name, 'Database');
     expect(await b.logs.containing('FIRST', [there]).map((found) => found.$2).toList(), ['first']);
     expect(utf8.decode(await b.logs.copyOf(there).expand((piece) => piece).toList()), 'first\n');
 
@@ -858,7 +858,7 @@ void main() {
     test('stays under the limit of the server also for text that cannot be compressed', () async {
       final (a, b) = await twoDevices();
       final connections = [
-        for (var i = 0; i < Vault.historyLimit; i++)
+        for (var i = 0; i < PersonalVault.historyLimit; i++)
           ConnectionLogEntry(id: a.vault.newId(), label: 'ops@db.example.com', startedAt: after(i), hostId: a.host),
       ];
       await a.vault.putAll(connections);
@@ -871,7 +871,7 @@ void main() {
       await a.sync();
       await b.sync();
       final synced = b.vault.sessionLogs.single;
-      expect(synced.connections, hasLength(Vault.historyLimit));
+      expect(synced.connections, hasLength(PersonalVault.historyLimit));
       expect(synced.cut, isTrue);
       expect(synced.textBytes, closeTo(SyncedLogs.longestText, 4096));
       final longest = server.records.values.map((record) => (record['ct'] as String).length).reduce(max);

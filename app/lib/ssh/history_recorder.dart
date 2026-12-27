@@ -10,7 +10,7 @@ import 'terminal_session.dart';
 class _HistoryWriter {
   _HistoryWriter(this.vault);
 
-  final Vault vault;
+  final PersonalVault vault;
   final _unsaved = <String, ConnectionLogEntry>{};
 
   void _save() {
@@ -35,7 +35,7 @@ class _HistoryWriter {
 }
 
 VoidCallback recordFilesHistory(
-  Vault vault,
+  PersonalVault vault,
   FileBrowser browser, {
   required ({String label, String? agentId}) Function() server,
   String? hostId,
@@ -74,7 +74,7 @@ VoidCallback recordFilesHistory(
   };
 }
 
-void recordHistory(Vault vault, TerminalSession session, {DateTime Function() now = DateTime.now}) {
+void recordHistory(PersonalVault vault, TerminalSession session, {DateTime Function() now = DateTime.now}) {
   final write = _HistoryWriter(vault).write;
 
   ConnectionLogEntry started() => ConnectionLogEntry(

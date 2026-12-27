@@ -49,8 +49,8 @@ void main() {
   setUp(() async => dir = await Directory.systemTemp.createTemp('tildeck-folders'));
   tearDown(() => dir.delete(recursive: true));
 
-  Future<Vault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+  Future<PersonalVault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await v.load();
     await v.create(testSecret());
     await v.put(KeyEntry(id: 'k1', name: 'Prod key', privateKey: prodKey));
@@ -96,7 +96,7 @@ void main() {
     expect(target.environment, {'A': '1', 'B': '2'});
   });
 
-  Widget app(Vault vault) => MaterialApp(
+  Widget app(PersonalVault vault) => MaterialApp(
     theme: buildTheme(Brightness.light),
     locale: const Locale('en'),
     supportedLocales: AppLocalizations.supportedLocales,

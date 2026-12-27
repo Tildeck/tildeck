@@ -14,6 +14,7 @@ import 'entry_users.dart';
 import 'form_section.dart';
 import 'key_editor.dart' show busyLabel;
 import 'key_passphrase_dialog.dart';
+import 'vault_switcher.dart';
 
 Future<void> showKeyDetails(BuildContext context, Vault vault, String keyId) => showDialog<void>(
   context: context,
@@ -86,6 +87,7 @@ class _KeyDetailsState extends State<_KeyDetails> {
             KeyInfo.ofPublicKey(key.publicKey ?? '') ??
             (privateKey == null ? null : readKey(privateKey, passphrase: key.passphrase));
         final users = EntryUsers.of(widget.vault, {key.id});
+        final changeable = widget.vault.takesChanges;
         final protected = privateKey != null && privateKeyIsProtected(privateKey);
         return AlertDialog(
           title: Text(t.keyDetailsTitle),
@@ -97,13 +99,17 @@ class _KeyDetailsState extends State<_KeyDetails> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 6),
-                  TextField(
-                    key: const ValueKey('renameKey'),
-                    controller: _name,
-                    onSubmitted: (_) => _rename(),
-                    decoration: InputDecoration(labelText: t.keyNameLabel),
-                  ),
-                  const SizedBox(height: 14),
+                  VaultField(vault: widget.vault, onChanged: null),
+                  if (changeable) ...[
+                    TextField(
+                      key: const ValueKey('renameKey'),
+                      controller: _name,
+                      onSubmitted: (_) => _rename(),
+                      decoration: InputDecoration(labelText: t.keyNameLabel),
+                    ),
+                    const SizedBox(height: 14),
+                  ] else
+                    _Detail(t.keyNameLabel, key.name, latin: false),
                   if (info != null) ...[
                     _Detail(t.keyTypeLabel, '${info.type} ${info.bits}'),
                     _Detail(t.hostKeyFingerprint, info.fingerprint, copied: t.copied),
@@ -117,7 +123,7 @@ class _KeyDetailsState extends State<_KeyDetails> {
                       keyEntry: key,
                       builder: (_, state) => DeviceKeyPlace(device: deviceKey, state: state),
                     )
-                  else ...[
+                  else if (changeable) ...[
                     FormSectionTitle(t.keyPassphraseLabel),
                     if (protected)
                       SwitchListTile(
@@ -154,7 +160,7 @@ class _KeyDetailsState extends State<_KeyDetails> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(t.close)),
-            FilledButton(key: const ValueKey('saveKeyName'), onPressed: _rename, child: Text(t.save)),
+            if (changeable) FilledButton(key: const ValueKey('saveKeyName'), onPressed: _rename, child: Text(t.save)),
           ],
         );
       },
@@ -163,12 +169,13 @@ class _KeyDetailsState extends State<_KeyDetails> {
 }
 
 class _Detail extends StatelessWidget {
-  const _Detail(this.label, this.value, {this.copied, this.lines = 3});
+  const _Detail(this.label, this.value, {this.copied, this.lines = 3, this.latin = true});
 
   final String label;
   final String value;
   final String? copied;
   final int lines;
+  final bool latin;
 
   @override
   Widget build(BuildContext context) {
@@ -187,16 +194,18 @@ class _Detail extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  textDirection: TextDirection.ltr,
+                  textDirection: latin ? TextDirection.ltr : null,
                   textAlign: rtl ? TextAlign.right : TextAlign.left,
                   maxLines: lines,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: 12,
-                    height: 1.4,
-                    fontFeatures: everyCharacterApart,
-                  ),
+                  style: latin
+                      ? const TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 12,
+                          height: 1.4,
+                          fontFeatures: everyCharacterApart,
+                        )
+                      : const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ],
             ),

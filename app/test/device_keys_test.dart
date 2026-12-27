@@ -44,13 +44,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final password = testSecret();
   late Directory dir;
-  late Vault vault;
+  late PersonalVault vault;
   late FakeChips chips;
   late DeviceSettingsStore settings;
   late DeviceKeys keys;
 
-  Future<Vault> openVault(Directory folder) async {
-    final opened = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${folder.path}/vault.json'));
+  Future<PersonalVault> openVault(Directory folder) async {
+    final opened = PersonalVault(
+      crypto: VaultCrypto.load(),
+      resolveFile: () async => File('${folder.path}/vault.json'),
+    );
     await opened.load();
     return opened;
   }

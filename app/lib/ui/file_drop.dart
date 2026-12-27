@@ -18,7 +18,7 @@ class FileDrop extends StatefulWidget {
   const FileDrop({super.key, required this.label, required this.onDropped, required this.child});
 
   final String label;
-  final ValueChanged<List<String>> onDropped;
+  final ValueChanged<List<String>>? onDropped;
   final Widget child;
 
   @override
@@ -33,12 +33,12 @@ class _FileDropState extends State<FileDrop> {
     if (!canDropFiles) return widget.child;
     final c = context.colors;
     return DropTarget(
-      enable: Visibility.of(context) && (ModalRoute.of(context)?.isCurrent ?? true),
+      enable: widget.onDropped != null && Visibility.of(context) && (ModalRoute.of(context)?.isCurrent ?? true),
       onDragEntered: (_) => setState(() => _over = true),
       onDragExited: (_) => setState(() => _over = false),
       onDragDone: (detail) {
         setState(() => _over = false);
-        widget.onDropped([for (final file in detail.files) file.path]);
+        widget.onDropped?.call([for (final file in detail.files) file.path]);
       },
       child: Stack(
         children: [

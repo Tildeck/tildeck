@@ -100,11 +100,11 @@ void main() {
     await tap(tester, 'action-$action');
   }
 
-  Future<Vault> openVault(WidgetTester tester) async {
+  Future<PersonalVault> openVault(WidgetTester tester) async {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-files-ui')))!;
     addTearDown(() => dir.delete(recursive: true));
     return (await tester.runAsync(() async {
-      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/v.json'));
+      final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/v.json'));
       await vault.load();
       await vault.create(testSecret());
       await vault.put(

@@ -94,7 +94,7 @@ void main() {
     tester.view.physicalSize = const Size(420, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     final draft = SettingsDraft(vault, DeviceSettingsStore());
     final updates = UpdateChecker(
       version: '1.3.0',

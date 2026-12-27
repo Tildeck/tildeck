@@ -22,6 +22,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_files.dart' show FakeLocalStore;
 import 'fake_line.dart' show screenOf;
+import 'own_vault_support.dart';
 import 'shell_harness.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
@@ -195,14 +196,14 @@ void main() {
 
   group('sessions', skip: skip, () {
     late Directory dir;
-    late Vault vault;
+    late PersonalVault vault;
     late String secret;
     late VaultKnownHosts knownHosts;
 
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('tildeck-sessions');
       secret = testSecret();
-      vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
       await vault.create(secret);
       knownHosts = VaultKnownHosts(vault);
@@ -294,7 +295,7 @@ void main() {
       addTearDown(session.dispose);
       await until(() => session.state == SessionState.connected);
       final trusted = vault.knownHosts.single;
-      await knownHosts.trust(
+      await knownHosts.trustOwn(
         trusted.host,
         trusted.port,
         KnownHost(type: trusted.keyType, fingerprint: 'SHA256:${'A' * 43}'),
@@ -488,7 +489,7 @@ void main() {
       await shell.settle();
       await tester.tap(shell.key('trustHostKey'));
       await shell.until(() => shell.shows('filesRetry'), 'the files to give up');
-      expect(await known.lookup(host!, port), isNull);
+      expect(await known.lookupOwn(host!, port), isNull);
     });
 
     testWidgets('files on a phone outlive the terminal and the lock, and come back after a drop', (tester) async {

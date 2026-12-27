@@ -16,6 +16,7 @@ import 'package:tildeck/ssh/silence_watch.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 final env = Platform.environment;
@@ -143,7 +144,7 @@ void main() {
 
     test('a changed host key is never accepted silently, and refusing it cancels the connection', () async {
       final store = MemoryKnownHosts();
-      await store.trust(
+      await store.trustOwn(
         host!,
         port,
         const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:not-the-real-key-at-all-aaaaaaaaaaaaaaaaaaaa'),
@@ -251,7 +252,7 @@ void main() {
       await started;
       expect(session.state, SessionState.closed);
       expect(session.wasConnected, isFalse);
-      expect(await knownHosts.lookup(host!, port), isNull, reason: 'a late answer trusts nothing');
+      expect(await knownHosts.lookupOwn(host!, port), isNull, reason: 'a late answer trusts nothing');
     });
 
     test('a connection that drops is told apart from a shell that exits', () async {

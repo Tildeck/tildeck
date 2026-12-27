@@ -30,7 +30,7 @@ void main() {
     const before = ProxyEntry(id: 'p', name: 'Office', host: 'proxy.example.com', port: 1080);
     final file = File('${dir.path}/vault.json');
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => file);
       await v.load();
       await v.create(testSecret(), entries: const [before]);
       return v;
@@ -64,7 +64,7 @@ void main() {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-proxy')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(HostEntry(id: 'h1', name: 'Web', host: 'web.example.com', username: 'ops', password: testSecret()));

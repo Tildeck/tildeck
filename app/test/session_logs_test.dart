@@ -27,7 +27,7 @@ void main() {
   final at = DateTime(2026, 10, 2, 9);
   final password = testSecret();
 
-  Future<(SessionLogs, Directory, Vault)> withVault(
+  Future<(SessionLogs, Directory, PersonalVault)> withVault(
     List<VaultEntry> entries, {
     Future<int?> Function()? keepDays,
   }) async {
@@ -143,7 +143,7 @@ void main() {
     logs.dispose();
     vault.dispose();
 
-    final again = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+    final again = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
     await again.load();
     final reopened = logsIn(dir, again);
     await again.unlock(changed);
@@ -337,7 +337,7 @@ void main() {
       final file = await vault.resolveFile(), whole = file.readAsStringSync();
       vault.dispose();
       file.writeAsStringSync('{"format":');
-      final broken = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+      final broken = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
       final after = logsIn(dir, broken);
       await broken.load();
       await broken.setAside();
@@ -351,7 +351,7 @@ void main() {
       broken.dispose();
 
       file.writeAsStringSync(whole);
-      final back = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+      final back = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
       final again = logsIn(dir, back);
       await back.load();
       await back.unlock(password);
@@ -370,11 +370,11 @@ void main() {
       final file = await vault.resolveFile(), copy = File('${dir.path}/account.json');
       file.copySync(copy.path);
       vault.dispose();
-      final account = Vault(crypto: VaultCrypto.load(), resolveFile: () async => copy);
+      final account = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => copy);
       await account.load();
       await account.unlock(password);
       file.writeAsStringSync('{"format":');
-      final restored = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+      final restored = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
       final after = logsIn(dir, restored);
       await restored.load();
       await restored.setAside();
@@ -564,7 +564,7 @@ void main() {
     first.dispose();
     final old = await savePlainLog(dir, '2026-10-02 09-00-00 ops@old.log', 'plain');
     await (await vault.resolveFile()).writeAsString('{"format":');
-    final next = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+    final next = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
     final logs = SessionLogs(
       next,
       folder: () async => encryptedIn(dir),
@@ -597,7 +597,7 @@ void main() {
     await vault.erase();
     await untilTrue(() => File('${encryptedIn(dir).path}/erasing-plain-logs').existsSync());
     stuck.dispose();
-    final restarted = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+    final restarted = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
     logsIn(dir, restarted);
     await restarted.load();
     await untilTrue(() => !plain.existsSync());
@@ -611,7 +611,10 @@ void main() {
     final unfinished = File('${encryptedIn(dir).path}/erasing-plain-logs');
     await unfinished.create(recursive: true);
     await File('${encryptedIn(dir).path}/plain-logs-of-a-former-vault').create();
-    final restarted = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    final restarted = PersonalVault(
+      crypto: VaultCrypto.load(),
+      resolveFile: () async => File('${dir.path}/vault.json'),
+    );
     logsIn(dir, restarted);
     await restarted.load();
     await untilTrue(() => !unfinished.existsSync());
@@ -632,7 +635,7 @@ void main() {
   group('a computer whose documents folder cannot be reached', () {
     const name = '2026-10-02 09-00-00 ops@web.log';
 
-    Future<(SessionLogs, Directory, void Function() found)> unreachable(Vault vault) async {
+    Future<(SessionLogs, Directory, void Function() found)> unreachable(PersonalVault vault) async {
       final (logs, dir) = await newLogs(vault: vault);
       logs.dispose();
       var reachable = false;
@@ -646,7 +649,7 @@ void main() {
       return (these, dir, () => reachable = true);
     }
 
-    Future<void> staysOutside(SessionLogs logs, Vault vault, File plain) async {
+    Future<void> staysOutside(SessionLogs logs, PersonalVault vault, File plain) async {
       vault.lock();
       await vault.unlock(password);
       await logs.deleteOld();
@@ -657,7 +660,7 @@ void main() {
     test('gets a vault, and plain logs that turn up later stay out of it', () async {
       final dir = await Directory.systemTemp.createTemp('tildeck-hosts');
       addTearDown(() => dir.delete(recursive: true));
-      final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await vault.load();
       final (logs, home, found) = await unreachable(vault);
       final plain = await savePlainLog(home, name, 'plain');
@@ -725,7 +728,7 @@ void main() {
         final saved = await logs.saved();
         expect(saved, hasLength(2));
         for (final one in saved) {
-          expect(owners.hostOf(one)?.id, 'same-host');
+          expect(owners.hostOf(one)?.host.id, 'same-host');
         }
         final moved = saved.singleWhere((one) => one.id == log.id);
         expect(vault.entry<ConnectionLogEntry>(moved.connections.single)?.label, 'ops@web.example.com');
@@ -743,7 +746,7 @@ void main() {
       final third = await newVault([HostEntry.fromJson('third-host', mine.dataJson())], password: thirdPassword);
       await joinAccount(vault, third, thirdPassword);
       for (final one in await logs.saved()) {
-        expect(owners.hostOf(one)?.id, 'third-host', reason: 'moved twice');
+        expect(owners.hostOf(one)?.host.id, 'third-host', reason: 'moved twice');
       }
     });
 
@@ -823,7 +826,7 @@ void main() {
       expect(vault.hosts, hasLength(2));
       final now = await saveLog(logs, 'ops@web', at.add(const Duration(hours: 1)), 'now', hostId: 'web');
       for (final log in await logs.saved()) {
-        expect(LogOwners(vault).hostOf(log)?.id, 'web', reason: log.id == now.id ? 'new' : 'old');
+        expect(LogOwners(vault).hostOf(log)?.host.id, 'web', reason: log.id == now.id ? 'new' : 'old');
       }
       expect((await logs.saved()).map((log) => log.id), [now.id, before.id]);
     });
@@ -935,7 +938,7 @@ void main() {
       protocol: ConnectionProtocol.ssh,
     );
 
-    Future<void> unlockAgain(SessionLogs logs, Vault vault) async {
+    Future<void> unlockAgain(SessionLogs logs, PersonalVault vault) async {
       vault.lock();
       await vault.unlock(password);
       await logs.deleteOld();
@@ -985,13 +988,13 @@ void main() {
       );
       expect(listed.connections, ['2']);
       expect(await utf8.decodeStream(logs.copyOf(listed)) == text, isTrue);
-      expect(owners.hostOf(listed)?.id, 'web');
+      expect(owners.hostOf(listed)?.host.id, 'web');
       expect(owners.logOf(again, saved)?.id, isNotNull);
       final unlisted = having((log) => log.connections.length == 2);
       expect(unlisted.connections.toSet(), {'1', '2'}, reason: 'the ones that opened while it was written');
       final unknown = having((log) => log.address == 'root@10.0.0.9');
       expect((owners.hostOf(unknown), unknown.note.bookmarked), (null, true), reason: 'its note was damaged');
-      expect(owners.hostOf(having((log) => log.address == 'ops@web.example.com'))?.id, 'web');
+      expect(owners.hostOf(having((log) => log.address == 'ops@web.example.com'))?.host.id, 'web');
     });
 
     test('stay as they are when the encrypted copy is not the same, and are tried again', () async {
@@ -1027,7 +1030,7 @@ void main() {
       expect(log.existsSync(), isFalse);
     });
 
-    for (final (event, happen) in <(String, Future<void> Function(SessionLogs, Vault))>[
+    for (final (event, happen) in <(String, Future<void> Function(SessionLogs, PersonalVault))>[
       ('the next unlock', unlockAgain),
       ('an erase', (_, vault) => vault.erase()),
     ]) {
@@ -1080,7 +1083,7 @@ void main() {
           logs.dispose();
           final file = await savePlainLog(dir, name, 'text');
           await (await vault.resolveFile()).writeAsString('{"format":');
-          final next = Vault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
+          final next = PersonalVault(crypto: VaultCrypto.load(), resolveFile: vault.resolveFile);
           final after = SessionLogs(
             next,
             folder: () async => encryptedIn(dir),
@@ -1135,11 +1138,11 @@ void main() {
 
 bool _isInfoFile(String path) => path.endsWith('.json') && !path.contains('key-');
 
-Future<Vault> _copyOf(Vault vault, String password) async {
+Future<PersonalVault> _copyOf(PersonalVault vault, String password) async {
   final dir = await Directory.systemTemp.createTemp('tildeck-hosts');
   addTearDown(() => dir.delete(recursive: true));
   final file = await (await vault.resolveFile()).copy('${dir.path}/vault.json');
-  final copy = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file);
+  final copy = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => file);
   await copy.load();
   expect(await copy.unlock(password), isTrue);
   return copy;

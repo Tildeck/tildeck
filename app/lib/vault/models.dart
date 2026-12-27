@@ -5,10 +5,12 @@ import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
 import '../terminal/log_note.dart';
+import '../teams/team_crypto.dart' show PublicMemberKeys;
 import '../terminal/pane_tree.dart';
 
 part 'cloud_link.dart';
 part 'session_log_entry.dart';
+part 'team_entries.dart';
 
 /// What the vault stores. Each entry is one encrypted record; the record type
 /// is inside the ciphertext, so storage (and later the sync server) cannot
@@ -70,6 +72,11 @@ sealed class VaultEntry {
     CloudLinkEntry.recordType => CloudLinkEntry.fromJson(id, data),
     CloudRefreshEntry.recordType => CloudRefreshEntry.fromJson(id, data),
     SessionLogEntry.recordType => SessionLogEntry.fromJson(id, data),
+    SharedVaultNameEntry.recordType => SharedVaultNameEntry.fromJson(id, data),
+    JoinedTeamEntry.recordType => JoinedTeamEntry.fromJson(id, data),
+    TeamContactEntry.recordType => TeamContactEntry.fromJson(id, data),
+    ReaderKnownHostEntry.recordType => ReaderKnownHostEntry.fromJson(id, data),
+    OwnKeyForSharedHostEntry.recordType => OwnKeyForSharedHostEntry.fromJson(id, data),
     _ => null,
   };
 }

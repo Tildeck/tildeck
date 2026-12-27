@@ -29,25 +29,43 @@ enum HostKeyStatus {
   changed,
 }
 
-/// The trusted host keys.
+typedef HostAddress = (String host, int port, {String? sharedVault});
+
+typedef HostKeyCheck = ({HostKeyStatus status, KnownHost? previous, bool mayTrust});
+
+typedef TrustedKeys = ({KnownHost? key, KnownHost? readersOwn});
+
 abstract class KnownHosts {
-  Future<KnownHost?> lookup(String host, int port);
+  Future<TrustedKeys> trustedAt(HostAddress address);
 
-  /// Trust a key for a host, replacing whatever was trusted before.
-  Future<void> trust(String host, int port, KnownHost key);
+  Future<void> trust(HostAddress address, KnownHost key);
 
-  void hold(Object owner, Iterable<(String, int)> addresses) {}
+  bool mayReplaceIn(String? sharedVault) => true;
+
+  void hold(Object owner, Iterable<HostAddress> addresses) {}
 
   void release(Object owner) {}
 
-  Future<void> trustSilently(String host, int port, KnownHost key) => trust(host, port, key);
+  Future<void> trustSilently(HostAddress address, KnownHost key) => trust(address, key);
 
-  Future<HostKeyStatus> check(String host, int port, KnownHost presented) async =>
-      statusOf(await lookup(host, port), presented);
+  Future<KnownHost?> lookup(HostAddress address) async {
+    final trusted = await trustedAt(address);
+    return trusted.key ?? trusted.readersOwn;
+  }
 
-  static HostKeyStatus statusOf(KnownHost? known, KnownHost presented) {
-    if (known == null) return HostKeyStatus.unknown;
-    return known.fingerprint == presented.fingerprint ? HostKeyStatus.trusted : HostKeyStatus.changed;
+  Future<HostKeyCheck> check(HostAddress address, KnownHost presented) async {
+    final (:key, :readersOwn) = await trustedAt(address);
+    final known = [?key, ?readersOwn];
+    final other = known.where((one) => one.fingerprint != presented.fingerprint).firstOrNull;
+    return (
+      status: known.isEmpty
+          ? HostKeyStatus.unknown
+          : other == null
+          ? HostKeyStatus.trusted
+          : HostKeyStatus.changed,
+      previous: other,
+      mayTrust: key == null || key.fingerprint == presented.fingerprint || mayReplaceIn(address.sharedVault),
+    );
   }
 
   static String keyFor(String host, int port) => '${host.toLowerCase()}:$port';
@@ -58,10 +76,12 @@ class MemoryKnownHosts extends KnownHosts {
   final _hosts = <String, KnownHost>{};
 
   @override
-  Future<KnownHost?> lookup(String host, int port) async => _hosts[KnownHosts.keyFor(host, port)];
+  Future<TrustedKeys> trustedAt(HostAddress address) async =>
+      (key: _hosts[KnownHosts.keyFor(address.$1, address.$2)], readersOwn: null);
 
   @override
-  Future<void> trust(String host, int port, KnownHost key) async => _hosts[KnownHosts.keyFor(host, port)] = key;
+  Future<void> trust(HostAddress address, KnownHost key) async =>
+      _hosts[KnownHosts.keyFor(address.$1, address.$2)] = key;
 }
 
 class VaultKnownHosts extends KnownHosts {
@@ -69,78 +89,119 @@ class VaultKnownHosts extends KnownHosts {
     vault.addListener(_keepHeld);
   }
 
-  final Vault vault;
-  final _held = <Object, Set<(String, int)>>{};
-  final _kept = <String, KnownHost?>{};
+  final PersonalVault vault;
+  final _held = <Object, Set<HostAddress>>{};
+  final _kept = <HostAddress, TrustedKeys>{};
 
   @override
-  void hold(Object owner, Iterable<(String, int)> addresses) {
-    _held[owner] = addresses.toSet();
+  void hold(Object owner, Iterable<HostAddress> addresses) {
+    _held[owner] = addresses.map(_lowerCase).toSet();
     _keepHeld();
   }
 
   @override
   void release(Object owner) {
     _held.remove(owner);
-    final needed = {
-      for (final addresses in _held.values)
-        for (final (host, port) in addresses) KnownHosts.keyFor(host, port),
-    };
-    _kept.removeWhere((key, _) => !needed.contains(key));
+    final needed = {for (final addresses in _held.values) ...addresses};
+    _kept.removeWhere((address, _) => !needed.contains(address));
   }
+
+  static HostAddress _lowerCase(HostAddress address) =>
+      (address.$1.toLowerCase(), address.$2, sharedVault: address.sharedVault);
 
   void _keepHeld() {
     if (!vault.isUnlocked) return;
-    _kept.clear();
-    for (final (host, port) in _held.values.expand((addresses) => addresses)) {
-      _kept[KnownHosts.keyFor(host, port)] = _trusted(host, port);
+    for (final address in _held.values.expand((addresses) => addresses)) {
+      if (vault.vaultWith(address.sharedVault) != null) _kept[address] = _trustedIn(address);
     }
   }
 
-  KnownHost? _trusted(String host, int port) => switch (_find(host, port)) {
-    null => null,
-    final entry => KnownHost(type: entry.keyType, fingerprint: entry.fingerprint),
-  };
+  TrustedKeys _trustedIn(HostAddress address) {
+    final entry = _find(address), own = _ofReader(address);
+    return (
+      key: entry == null ? null : KnownHost(type: entry.keyType, fingerprint: entry.fingerprint),
+      readersOwn: own == null ? null : KnownHost(type: own.keyType, fingerprint: own.fingerprint),
+    );
+  }
 
-  KnownHostEntry? _find(String host, int port) {
-    final key = KnownHosts.keyFor(host, port);
-    for (final e in vault.knownHosts) {
+  KnownHostEntry? _find(HostAddress address) {
+    final key = KnownHosts.keyFor(address.$1, address.$2);
+    for (final e in vault.vaultWith(address.sharedVault)?.knownHosts ?? const <KnownHostEntry>[]) {
       if (KnownHosts.keyFor(e.host, e.port) == key) return e;
     }
     return null;
   }
 
-  @override
-  Future<KnownHost?> lookup(String host, int port) async {
-    final key = KnownHosts.keyFor(host, port);
-    if (!vault.isUnlocked && _kept.containsKey(key)) return _kept[key];
-    await vault.whenUnlocked();
-    return _trusted(host, port);
+  ReaderKnownHostEntry? _ofReader(HostAddress address) {
+    if (address.sharedVault == null) return null;
+    final key = KnownHosts.keyFor(address.$1, address.$2);
+    return vault.readerKnownHosts
+        .where((e) => e.vault == address.sharedVault && KnownHosts.keyFor(e.host, e.port) == key)
+        .firstOrNull;
   }
 
   @override
-  Future<void> trust(String host, int port, KnownHost key) => vault.put(
-    KnownHostEntry(
-      id: _find(host, port)?.id ?? vault.newId(),
+  Future<TrustedKeys> trustedAt(HostAddress address) async {
+    final kept = vault.isUnlocked ? null : _kept[_lowerCase(address)];
+    if (kept != null) return kept;
+    await vault.whenUnlocked();
+    return _trustedIn(address);
+  }
+
+  @override
+  bool mayReplaceIn(String? sharedVault) => vault.vaultWith(sharedVault)?.takesChanges ?? false;
+
+  @override
+  Future<void> trust(HostAddress address, KnownHost key) async {
+    final (host, port, :sharedVault) = address;
+    final place = vault.vaultWith(sharedVault), own = _ofReader(address), known = _find(address);
+    if (place == null) return;
+    if (place is SharedVault && !place.takesChanges) {
+      if (known == null) {
+        await vault.put(
+          ReaderKnownHostEntry(
+            id: own?.id ?? vault.newId(),
+            ownAccount: place.account,
+            vault: place.vaultId,
+            host: host,
+            port: port,
+            keyType: key.type,
+            fingerprint: key.fingerprint,
+          ),
+        );
+      } else if (known.fingerprint == key.fingerprint && own != null) {
+        await vault.putAll(const [], deleting: [own.id]);
+      }
+      return;
+    }
+    final trusted = KnownHostEntry(
+      id: known?.id ?? vault.newId(),
       host: host,
       port: port,
       keyType: key.type,
       fingerprint: key.fingerprint,
-    ),
-  );
+    );
+    await place.putAll(
+      [trusted],
+      deleting: [
+        for (final entry in place.knownHosts)
+          if (entry.id != trusted.id && KnownHosts.keyFor(entry.host, entry.port) == KnownHosts.keyFor(host, port))
+            entry.id,
+      ],
+    );
+    if (own != null) await vault.putAll(const [], deleting: [own.id]);
+  }
 
   @override
-  Future<void> trustSilently(String host, int port, KnownHost key) async {
+  Future<void> trustSilently(HostAddress address, KnownHost key) async {
     if (!vault.isUnlocked) return;
     try {
-      await trust(host, port, key);
+      await trust(address, key);
     } catch (_) {
       return;
     }
   }
 
-  /// Moves keys trusted before the vault existed (a plain JSON file of public
-  /// fingerprints) into the vault, then removes the file.
   Future<int> importLegacyFile(File file) async {
     if (!await file.exists()) return 0;
     final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
@@ -149,12 +210,14 @@ class VaultKnownHosts extends KnownHosts {
       final split = key.lastIndexOf(':');
       final port = int.tryParse(key.substring(split + 1));
       final v = value as Map<String, dynamic>;
-      if (split < 1 || port == null || await lookup(key.substring(0, split), port) != null) continue;
-      await trust(
+      if (split < 1 || port == null || await lookup((key.substring(0, split), port, sharedVault: null)) != null) {
+        continue;
+      }
+      await trust((
         key.substring(0, split),
         port,
-        KnownHost(type: v['type'] as String, fingerprint: v['fingerprint'] as String),
-      );
+        sharedVault: null,
+      ), KnownHost(type: v['type'] as String, fingerprint: v['fingerprint'] as String));
       imported++;
     }
     await file.delete();

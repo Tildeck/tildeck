@@ -75,9 +75,19 @@ class _SignInForm extends StatefulWidget {
   State<_SignInForm> createState() => _SignInFormState();
 }
 
+typedef _Key = ({Vault vault, KeyEntry entry});
+
 class _SignInFormState extends State<_SignInForm> {
   Vault get _vault => widget.vault;
-  late final _keys = _vault.keys;
+  late final HostPlace? _hostLeftToTheUser = switch (_vault.personal.placeOf(widget.target.hostId)) {
+    final place? when place.vault is SharedVault && SignIn.of(place.vault, place.host).isLeftToTheUser => place,
+    _ => null,
+  };
+  late final _keys = <_Key>[
+    for (final key in _vault.keys) (vault: _vault, entry: key),
+    if (_hostLeftToTheUser != null)
+      for (final key in _vault.personal.keys) (vault: _vault.personal, entry: key),
+  ];
   late final _identities = [
     for (final identity in _vault.identities)
       if (!widget.sameUser || identity.username == widget.target.username) identity,
@@ -87,7 +97,7 @@ class _SignInFormState extends State<_SignInForm> {
   late final _asksUsername = !widget.sameUser && (widget.refused != null || widget.target.username.isEmpty);
   late final _asksHow = widget.refused != null || (widget.target.password == null && !widget.target.usesKey);
   var _how = _How.password;
-  late String? _keyId = _keys.firstOrNull?.id;
+  late var _key = _keys.firstOrNull;
   late String? _identityId = _identities.firstOrNull?.id;
   var _save = false;
   String? _usernameError;
@@ -105,8 +115,19 @@ class _SignInFormState extends State<_SignInForm> {
     super.dispose();
   }
 
+  HostEntry? get _hostInOwnVault => _vault is SharedVault ? null : _vault.entry<HostEntry>(widget.target.hostId);
+
+  Future<void> _rememberOwnKey(_Key? key) async {
+    if (_hostLeftToTheUser case (
+      vault: final SharedVault shared,
+      :final host,
+    ) when key == null || key.vault != shared) {
+      await _vault.personal.rememberOwnKey(shared, host.id, key?.entry.id);
+    }
+  }
+
   ({VaultEntry entry, Map<String, Object?> signIn})? _saved(String username) {
-    final host = _vault.entry<HostEntry>(widget.target.hostId);
+    final host = _hostInOwnVault;
     if (host == null) return null;
     if (!_asksHow) return (entry: host, signIn: {'username': username});
     final current = identityUsedBy(_vault, host);
@@ -121,7 +142,7 @@ class _SignInFormState extends State<_SignInForm> {
         if (!unchanged) 'username': username,
         'auth': _how == _How.key ? HostAuth.key.name : HostAuth.password.name,
         'password': _how == _How.key ? null : _password.text,
-        'key_id': _how == _How.key ? _keyId : null,
+        'key_id': _how == _How.key ? _key?.entry.id : null,
         'identity_id': null,
       },
     );
@@ -134,24 +155,31 @@ class _SignInFormState extends State<_SignInForm> {
     if (!_asksHow) return _sign(username);
     final key = switch (_how) {
       _How.password => null,
-      _How.key => _vault.entry<KeyEntry>(_keyId),
-      _How.identity => identity?.auth == HostAuth.key ? _vault.entry<KeyEntry>(identity?.keyId) : null,
+      _How.key => _key,
+      _How.identity => switch (identity?.auth == HostAuth.key ? _vault.entry<KeyEntry>(identity?.keyId) : null) {
+        final key? => (vault: _vault, entry: key),
+        null => null,
+      },
     };
-    final passphrase = key == null ? null : await keyPassphraseFor(context, _vault, key);
+    final passphrase = key == null ? null : await keyPassphraseFor(context, key.vault, key.entry);
     if (!mounted || key != null && passphrase == null) return;
-    if (key?.deviceKey != null) {
-      final state = await DeviceKeys.of(_vault).stateOf(key!);
+    if (key != null && key.entry.deviceKey != null) {
+      final state = await DeviceKeys.of(_vault.personal).stateOf(key.entry);
       if (!mounted) return;
-      final problem = deviceKeyProblemText(AppLocalizations.of(context), key, state);
+      final problem = deviceKeyProblemText(AppLocalizations.of(context), key.entry, state);
       if (problem != null) return setState(() => _keyError = problem);
     }
     _sign(username, key: key, identity: identity, passphrase: passphrase);
   }
 
-  void _sign(String username, {KeyEntry? key, IdentityEntry? identity, String? passphrase}) {
+  void _sign(String username, {_Key? key, IdentityEntry? identity, String? passphrase}) {
+    final keyEntry = key?.entry;
     final target = widget.target;
     var toSave = _save ? _saved(username) : null;
+    var remembers = _asksHow;
     void saveOnce() {
+      if (remembers) _rememberOwnKey(key).ignore();
+      remembers = false;
       final saving = toSave;
       toSave = null;
       final latest = saving == null ? null : _vault.entry<VaultEntry>(saving.entry.id);
@@ -165,10 +193,12 @@ class _SignInFormState extends State<_SignInForm> {
             ? LoginDetails(
                 username: username,
                 password: _asksPassword ? _password.text : identity?.password,
-                privateKey: key?.privateKey,
+                privateKey: keyEntry?.privateKey,
                 passphrase: passphrase,
-                certificate: key?.certificate,
-                signers: [if (key?.deviceKey != null) deviceKeySigner(AppLocalizations.of(context), _vault, key!)],
+                certificate: keyEntry?.certificate,
+                signers: [
+                  if (keyEntry?.deviceKey != null) deviceKeySigner(AppLocalizations.of(context), key!.vault, keyEntry!),
+                ],
                 onSignedIn: saveOnce,
               )
             : LoginDetails(
@@ -180,7 +210,7 @@ class _SignInFormState extends State<_SignInForm> {
                 signers: target.signers,
                 onSignedIn: saveOnce,
               ),
-        key: key,
+        key: keyEntry,
         identity: identity,
       ),
     );
@@ -242,9 +272,9 @@ class _SignInFormState extends State<_SignInForm> {
               ],
               if (_how == _How.key) ...[
                 const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<_Key>(
                   key: const ValueKey('signInKey'),
-                  initialValue: _keyId,
+                  initialValue: _key,
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: t.keyLabel,
@@ -255,12 +285,15 @@ class _SignInFormState extends State<_SignInForm> {
                   items: [
                     for (final k in _keys)
                       DropdownMenuItem(
-                        value: k.id,
-                        child: Text(keyLabel(t, k), overflow: TextOverflow.ellipsis),
+                        value: k,
+                        child: Text(
+                          k.vault == _vault ? keyLabel(t, k.entry) : t.ownKeyForSharedHost(keyLabel(t, k.entry)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: (v) => setState(() {
-                    _keyId = v;
+                    _key = v;
                     _keyError = null;
                   }),
                 ),

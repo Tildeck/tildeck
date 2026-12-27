@@ -74,6 +74,7 @@ class ConnectionTarget {
     this.startupCommand,
     this.environment = const {},
     this.hostId,
+    this.sharedVault,
     this.jump,
     this.agentKeys,
     this.proxy,
@@ -117,6 +118,7 @@ class ConnectionTarget {
 
   /// The saved host this target came from, for the history.
   final String? hostId;
+  final String? sharedVault;
 
   /// The server to connect through; the connection to this target is
   /// tunneled inside it, so the address is as that server sees it.
@@ -168,9 +170,12 @@ class ConnectionTarget {
 
   ConnectionTarget withoutMosh() => _copy(login: _login, startupCommand: startupCommand, mosh: false);
 
-  Iterable<(String, int)> get addresses sync* {
-    yield (host, port);
-    if (site != null) yield (knownAs, port);
+  HostAddress get address => (host, port, sharedVault: sharedVault);
+  HostAddress get knownAddress => (knownAs, port, sharedVault: sharedVault);
+
+  Iterable<HostAddress> get addresses sync* {
+    yield address;
+    if (site != null) yield knownAddress;
     if (jump case final jump?) yield* jump.addresses;
   }
 
@@ -253,6 +258,7 @@ class ConnectionTarget {
     startupCommand: startupCommand,
     environment: environment,
     hostId: hostId,
+    sharedVault: sharedVault,
     jump: jump ?? this.jump,
     agentKeys: agentKeys,
     proxy: proxy,
@@ -374,15 +380,14 @@ ConnectException _endOf(SSHClient? client, {required bool repeatable}) {
 
 extension KeysOfTargets on KnownHosts {
   Future<KnownHost?> keyOf(ConnectionTarget target) async =>
-      await lookup(target.knownAs, target.port) ??
-      (target.site == null ? null : await lookup(target.host, target.port));
+      await lookup(target.knownAddress) ?? (target.site == null ? null : await lookup(target.address));
 
-  Future<HostKeyStatus> checkFor(ConnectionTarget target, KnownHost presented) async {
-    final status = KnownHosts.statusOf(await keyOf(target), presented);
-    if (status == HostKeyStatus.trusted && await lookup(target.knownAs, target.port) == null) {
-      await trustSilently(target.knownAs, target.port, presented);
-    }
-    return status;
+  Future<HostKeyCheck> checkFor(ConnectionTarget target, KnownHost presented) async {
+    final known = await check(target.knownAddress, presented);
+    if (target.site == null || known.status != HostKeyStatus.unknown) return known;
+    final direct = await check(target.address, presented);
+    if (direct.status == HostKeyStatus.trusted) await trustSilently(target.knownAddress, presented);
+    return direct;
   }
 }
 
@@ -815,23 +820,22 @@ class SshConnector {
       onVerifyHostKey: (type, fingerprintBytes) async {
         final presented = KnownHost(type: type, fingerprint: utf8.decode(fingerprintBytes));
         log.add(server, LogStep.hostKey, '${presented.type} ${presented.fingerprint}');
-        final status = await knownHosts.checkFor(target, presented);
+        final (:status, :previous, :mayTrust) = await knownHosts.checkFor(target, presented);
         if (status == HostKeyStatus.trusted) {
           log.add(server, LogStep.hostKeyKnown);
           waitForServer();
           return hostKeyAccepted = true;
         }
         log.add(server, LogStep.hostKeyAsked);
-        final previous = await knownHosts.keyOf(target);
         final accepted = await waitForUser(
           () => promptHostKey(target: target, presented: presented, status: status, previous: previous),
         );
-        if (!accepted) {
+        if (!accepted || !mayTrust) {
           hostKeyRejected = true;
           log.add(server, LogStep.hostKeyRefused);
           return false;
         }
-        await knownHosts.trust(target.knownAs, target.port, presented);
+        await knownHosts.trust(target.knownAddress, presented);
         log.add(server, LogStep.hostKeyTrusted);
         return hostKeyAccepted = true;
       },

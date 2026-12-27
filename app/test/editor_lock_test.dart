@@ -24,7 +24,10 @@ void main() {
       final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-editor-lock')))!;
       addTearDown(() => dir.delete(recursive: true));
       final vault = (await tester.runAsync(() async {
-        final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        final vault = PersonalVault(
+          crypto: VaultCrypto.load(),
+          resolveFile: () async => File('${dir.path}/vault.json'),
+        );
         await vault.load();
         await vault.create(password);
         return vault;

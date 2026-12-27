@@ -10,6 +10,7 @@ import '../vault/take_back.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
 import 'form_section.dart';
+import 'vault_switcher.dart';
 
 class EditorGuard {
   Future<bool> Function()? _leave;
@@ -105,7 +106,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
 
   Future<bool> saveDraft() async {
     _saveSoon?.cancel();
-    if (_left || vault.status != VaultStatus.unlocked) return true;
+    if (_left || vault.status != VaultStatus.unlocked || !vault.takesChanges) return true;
     final changes = _changes, alongside = savedAlongside.toList();
     if (changes.isEmpty && alongside.isEmpty && !_waitsForDisk && !_changedOnThisDevice) return true;
     final latest = vault.entry<E>(entryId)?.dataJson();
@@ -187,8 +188,21 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
       vault.status == VaultStatus.unlocked &&
       vault.entry<E>(entryId) == null;
 
+  bool get _vaultIsGone => switch (vault) {
+    SharedVault(:final isDeletedFromDevice) => isDeletedFromDevice,
+    _ => false,
+  };
+
   void _vaultChanged() {
-    if (_wasDeleted) return _close();
+    if (_vaultIsGone) {
+      if (mounted && !_left) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).teamErrorVaultGone)));
+      }
+      return _close();
+    }
+    if (_wasDeleted || !vault.takesChanges) return _close();
     if (savesWhileTyping && mounted) setState(() {});
   }
 
@@ -236,7 +250,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
 
   Future<bool> mayLeave() async {
     await _writing;
-    if (!mounted || !hasUnsavedChanges) return true;
+    if (!mounted || !hasUnsavedChanges || !vault.takesChanges || _vaultIsGone) return true;
     if (savesWhileTyping && draftIsValid && await saveDraft()) return true;
     if (!mounted) return true;
     switch (await _askBeforeLeaving()) {
@@ -309,7 +323,7 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   }
 
   void _saveBeforeClosing() {
-    if (_left || !hasUnsavedChanges) return;
+    if (_left || !hasUnsavedChanges || !vault.takesChanges) return;
     if (draftIsValid) return saveDraft().ignore();
     keepThroughLock(_draftOnLatest as E);
     saveForThisDevice().ignore();
@@ -318,6 +332,16 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
   Future<void> closePanel() async {
     if (await mayLeave()) _close();
   }
+
+  Widget vaultField(ValueChanged<Vault>? onVault) => VaultField(
+    vault: vault,
+    onChanged: onVault == null || _opened != null || _savedSinceOpened || hasUnsavedChanges
+        ? null
+        : (chosen) {
+            if (onPanelDone == null) _close();
+            onVault(chosen);
+          },
+  );
 
   Widget asksBeforeLeaving(Widget child) => PopScope(
     canPop: savesWhileTyping || _left || !hasUnsavedChanges,
@@ -401,7 +425,12 @@ mixin DraftEditing<W extends StatefulWidget, E extends VaultEntry> on State<W> {
     vault.beforeClosing.remove(_saveBeforeClosing);
     vault.removeListener(_vaultChanged);
     if (guard?._leave == mayLeave) guard?._leave = null;
-    if (savesWhileTyping && !_left && !_wasDeleted && hasUnsavedChanges && vault.status == VaultStatus.unlocked) {
+    if (savesWhileTyping &&
+        !_left &&
+        !_wasDeleted &&
+        hasUnsavedChanges &&
+        vault.status == VaultStatus.unlocked &&
+        vault.takesChanges) {
       if (draftIsValid) {
         final entry = _draftOnLatest;
         scheduleMicrotask(() => vault.put(entry).ignore());

@@ -14,17 +14,13 @@ import 'vault_crypto.dart';
 const backupFormat = 'tildeck-backup';
 const backupVersion = 1;
 
-/// The file's text. The vault must be unlocked.
-String exportBackup(Vault vault) => const JsonEncoder.withIndent(' ').convert({
+String exportBackup(PersonalVault vault) => const JsonEncoder.withIndent(' ').convert({
   'format': backupFormat,
   'version': backupVersion,
   'vault_id': vault.vaultId,
   'kdf': vault.kdf.toJson(),
   'wrap_pw': vault.wrapPw.toJson(),
-  'records': [
-    for (final r in vault.storedRecords)
-      if (!r.deleted && r.sealed != null) r.toJson(),
-  ],
+  'records': [for (final record in vault.recordsForBackup) record.toJson()],
 });
 
 /// Why a backup could not be read.
@@ -47,7 +43,10 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
     keys.dispose();
   }
   try {
-    return [for (final record in records) ?_open(crypto, vaultKey, vaultId, record)];
+    return [
+      for (final record in records)
+        if (_open(crypto, vaultKey, vaultId, record) case final entry? when entry is! EntryOfOneAccount) entry,
+    ];
   } finally {
     vaultKey.dispose();
   }
@@ -92,9 +91,7 @@ VaultEntry? _open(VaultCrypto crypto, SecureKey key, String vaultId, StoredRecor
   }
 }
 
-/// Adds [entries] to the vault: those it does not have yet. What it has is
-/// kept as it is, never overwritten by an older copy.
-Future<({int added, int kept})> importBackup(Vault vault, List<VaultEntry> entries) async {
+Future<({int added, int kept})> importBackup(PersonalVault vault, List<VaultEntry> entries) async {
   final added = await vault.addAllOrNone(entries);
   return (added: added, kept: entries.length - added);
 }

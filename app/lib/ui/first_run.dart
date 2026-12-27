@@ -29,7 +29,7 @@ class WelcomePage extends StatefulWidget {
     this.files = const DeviceFiles(),
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final CommonPasswords commonPasswords;
 
   final SyncServices? sync;
@@ -98,7 +98,7 @@ class _WelcomePageState extends State<WelcomePage> {
 class CreateVaultPage extends StatefulWidget {
   const CreateVaultPage({super.key, required this.vault, required this.commonPasswords, this.onBack});
 
-  final Vault vault;
+  final PersonalVault vault;
   final CommonPasswords commonPasswords;
   final VoidCallback? onBack;
 
@@ -178,7 +178,7 @@ class _CreateVaultPageState extends State<CreateVaultPage> {
 class RestoreBackupPage extends StatefulWidget {
   const RestoreBackupPage({super.key, required this.vault, required this.files, this.onBack});
 
-  final Vault vault;
+  final PersonalVault vault;
   final LocalFiles files;
   final VoidCallback? onBack;
 
@@ -283,7 +283,7 @@ class FirstStepsPage extends StatefulWidget {
     required this.onDone,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
 
   final BiometricUnlock? biometrics;
 

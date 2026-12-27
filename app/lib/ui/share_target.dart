@@ -4,10 +4,11 @@ import '../files/files_platform.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
-import '../vault/models.dart';
+import '../vault/vault.dart';
 import 'file_texts.dart' show startOf;
 import 'host_avatar.dart';
 import 'session_tab.dart';
+import 'vault_switcher.dart';
 
 bool _takes(TerminalTab tab, Shared shared) => shared.files.entries.isEmpty
     ? tab.state == SessionState.connected
@@ -26,14 +27,14 @@ final class OpenTerminal extends ShareTarget {
 final class HostToConnect extends ShareTarget {
   const HostToConnect(this.host);
 
-  final HostEntry host;
+  final HostPlace host;
 }
 
 Future<ShareTarget?> askShareTarget(
   BuildContext context,
   Shared shared, {
   required Iterable<TerminalTab> tabs,
-  required Iterable<HostEntry> hosts,
+  required Iterable<HostPlace> hosts,
 }) async {
   final fitting = [
     for (final tab in tabs)
@@ -41,7 +42,7 @@ Future<ShareTarget?> askShareTarget(
   ];
   final reached = [
     for (final host in hosts)
-      if (host.isSsh) host,
+      if (host.host.isSsh) host,
   ];
   if (fitting.isEmpty && reached.isEmpty) {
     ScaffoldMessenger.of(
@@ -62,7 +63,7 @@ class _TargetSheet extends StatelessWidget {
 
   final Shared shared;
   final List<TerminalTab> tabs;
-  final List<HostEntry> hosts;
+  final List<HostPlace> hosts;
 
   Widget _heading(TildeckColors c, String text) => Padding(
     padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
@@ -121,9 +122,9 @@ class _TargetSheet extends StatelessWidget {
                       onTap: () => Navigator.pop(context, OpenTerminal(tab)),
                     ),
                   if (hosts.isNotEmpty) _heading(c, t.shareConnectTo),
-                  for (final host in hosts)
+                  for (final (:vault, :host) in hosts)
                     ListTile(
-                      key: ValueKey('shareToHost-${host.id}'),
+                      key: ValueKey('shareToHost-${vault.refTo(host.id)}'),
                       leading: HostAvatar.of(host, size: 34),
                       title: Text(
                         host.name,
@@ -131,6 +132,7 @@ class _TargetSheet extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
+                      trailing: VaultBadge.of(vault),
                       subtitle: Text(
                         host.label,
                         maxLines: 1,
@@ -139,7 +141,7 @@ class _TargetSheet extends StatelessWidget {
                         textAlign: startOf(context),
                         style: TextStyle(color: c.muted, fontSize: 13),
                       ),
-                      onTap: () => Navigator.pop(context, HostToConnect(host)),
+                      onTap: () => Navigator.pop(context, HostToConnect(vault.at(host))),
                     ),
                 ],
               ),

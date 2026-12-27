@@ -6,13 +6,20 @@ import '../theme.dart';
 import '../vault/models.dart';
 import 'terminal_suggestions.dart';
 
-Future<void> choosePassword(BuildContext context, TerminalSession session, List<IdentityEntry> identities) async {
+Future<void> choosePassword(
+  BuildContext context,
+  TerminalSession session,
+  List<IdentityEntry> identities, {
+  bool mayShow = true,
+}) async {
   final t = AppLocalizations.of(context);
   final offers = savedPasswords(session, identities);
   final obstacle = offers.isEmpty
       ? t.noSavedPasswords
       : session.draftHasSeveralLines
       ? t.passwordAfterSeveralLines
+      : !mayShow && !session.offersPasswords
+      ? t.sharedKeyPasswordWhenAsked
       : null;
   if (obstacle != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(obstacle), persist: false));
@@ -25,7 +32,7 @@ Future<void> choosePassword(BuildContext context, TerminalSession session, List<
     builder: (_) => _PasswordSheet(offers: offers),
   );
   if (chosen == null || !context.mounted) return;
-  if (!session.offersPasswords && !await _agreesToShow(context)) return;
+  if (!session.offersPasswords && (!mayShow || !await _agreesToShow(context))) return;
   session.typePassword(chosen.password);
 }
 

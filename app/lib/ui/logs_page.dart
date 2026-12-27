@@ -12,7 +12,6 @@ import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../terminal/synced_logs.dart';
 import '../theme.dart';
-import '../vault/models.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'file_texts.dart';
@@ -24,16 +23,17 @@ import 'log_tabs.dart';
 import 'log_view_page.dart';
 import 'search_box.dart';
 import 'while_unlocked.dart';
+import 'vault_switcher.dart';
 
 Future<void> openLogs(
   BuildContext context, {
   required SessionLogs logs,
-  required Vault vault,
+  required PersonalVault vault,
   required DeviceSettingsStore settings,
-  HostEntry? host,
+  HostPlace? host,
 }) => openLogPage(
   context,
-  title: host == null ? AppLocalizations.of(context).logsTitle : AppLocalizations.of(context).logOf(host.name),
+  title: host == null ? AppLocalizations.of(context).logsTitle : AppLocalizations.of(context).logOf(host.host.name),
   page: (_) => LogsPage(logs: logs, vault: vault, settings: settings, host: host),
 );
 
@@ -77,9 +77,9 @@ class LogsPage extends StatelessWidget {
   });
 
   final SessionLogs logs;
-  final Vault vault;
+  final PersonalVault vault;
   final DeviceSettingsStore settings;
-  final HostEntry? host;
+  final HostPlace? host;
   final FilesPlatform platform;
   final LocalFiles files;
 
@@ -99,7 +99,13 @@ class _OpenLogsPage extends StatefulWidget {
 class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
   SessionLogs get _logSource => widget.page.logs;
 
-  late HostEntry? _host = widget.page.host;
+  late HostPlace? _host = widget.page.host;
+
+  bool _isOfHost(SavedLog log) => switch (_host) {
+    final place? => _owners.refOf(log) == place.vault.refTo(place.host.id),
+    null => true,
+  };
+
   late var _owners = LogOwners(widget.page.vault);
   List<SavedLog>? _logs;
   var _unreadable = false;
@@ -168,7 +174,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
 
   List<SavedLog> get _ofHost => [
     for (final log in _logs ?? const <SavedLog>[])
-      if ((_host == null || _owners.hostOf(log)?.id == _host!.id) && (!_bookmarked || log.note.bookmarked)) log,
+      if (_isOfHost(log) && (!_bookmarked || log.note.bookmarked)) log,
   ];
 
   List<SavedLog> get _shown => [
@@ -177,7 +183,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
   ];
 
   String _titleOf(SavedLog log) =>
-      _owners.hostOf(log)?.name ?? (log.readable ? log.address : AppLocalizations.of(context).logUnreadable);
+      _owners.hostOf(log)?.host.name ?? (log.readable ? log.address : AppLocalizations.of(context).logUnreadable);
 
   Future<void> _open(SavedLog log) async {
     await Navigator.of(context).push(
@@ -260,7 +266,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
       );
     }
     final host = _host;
-    final none = host == null ? t.logsEmpty : t.logsEmptyOfHost(host.name);
+    final none = host == null ? t.logsEmpty : t.logsEmptyOfHost(host.host.name);
     if (widget.page.settings.value.sessionLogs) return EmptyPage(text: '$none ${t.logsEmptyOn}');
     return EmptyPage(
       text: '$none ${t.logsEmptyOff}',
@@ -342,7 +348,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
             if (host != null)
               InputChip(
                 key: const ValueKey('logsOfHost'),
-                label: Text(host.name),
+                label: Text(host.host.name),
                 onDeleted: () {
                   setState(() => _host = null);
                   _find(_query);
@@ -418,7 +424,8 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (host != null && host.name != address)
+          ?(host == null ? null : VaultBadge.of(host.vault)),
+          if (host != null && host.host.name != address)
             Text(
               address,
               textDirection: TextDirection.ltr,

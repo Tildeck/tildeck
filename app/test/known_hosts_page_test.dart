@@ -12,6 +12,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'hosts_support.dart';
+import 'own_vault_support.dart';
 import 'test_secrets.dart';
 
 Future<void> waitFor(WidgetTester tester, bool Function() done) async {
@@ -30,12 +31,12 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     const key = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:3kDbQ0yq8pZs1m8o5kqf2m5bN7r0A9dEo6wQz1cX4sY');
     final (vault, known) = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       final known = VaultKnownHosts(v);
-      await known.trust('db.example.com', 2222, key);
-      await known.trust('web.example.com', 22, key);
+      await known.trustOwn('db.example.com', 2222, key);
+      await known.trustOwn('web.example.com', 22, key);
       return (v, known);
     }))!;
 
@@ -60,11 +61,11 @@ void main() {
     await waitFor(tester, () => find.text('Undo').evaluate().isNotEmpty);
     expect(vault.knownHosts, hasLength(1));
     expect(find.byKey(const ValueKey('knownHost-web.example.com')), findsNothing);
-    expect((await tester.runAsync(() => known.check('web.example.com', 22, key)))!, HostKeyStatus.unknown);
+    expect((await tester.runAsync(() => known.checkOwn('web.example.com', 22, key)))!, HostKeyStatus.unknown);
 
     await tester.tap(find.text('Undo'));
     await waitFor(tester, () => vault.knownHosts.length == 2);
-    expect((await tester.runAsync(() => known.check('web.example.com', 22, key)))!, HostKeyStatus.trusted);
+    expect((await tester.runAsync(() => known.checkOwn('web.example.com', 22, key)))!, HostKeyStatus.trusted);
   });
 
   testWidgets('a known server that is not saved becomes a host', (tester) async {

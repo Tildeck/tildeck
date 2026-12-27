@@ -38,13 +38,13 @@ import 'local_shells.dart';
 import 'logs_page.dart';
 import 'password_pages.dart';
 import 'shortcut_settings.dart';
+import 'teams_page.dart';
 import 'terminal_appearance.dart';
 import 'two_factor.dart';
 import 'update_dialog.dart';
 import 'words_field.dart';
 
-/// The groups of the settings area.
-enum SettingsCategory { general, terminal, files, security, password, account, backup, shortcuts, about }
+enum SettingsCategory { general, terminal, files, security, password, account, team, backup, shortcuts, about }
 
 String settingsTitle(AppLocalizations t, SettingsCategory category) => switch (category) {
   SettingsCategory.general => t.settingsGeneral,
@@ -53,6 +53,7 @@ String settingsTitle(AppLocalizations t, SettingsCategory category) => switch (c
   SettingsCategory.security => t.settingsSecurity,
   SettingsCategory.password => t.navMasterPassword,
   SettingsCategory.account => t.settingsAccount,
+  SettingsCategory.team => t.teamTitle,
   SettingsCategory.backup => t.settingsBackup,
   SettingsCategory.shortcuts => t.keyboardShortcuts,
   SettingsCategory.about => t.settingsAbout,
@@ -65,6 +66,7 @@ IconData settingsIcon(SettingsCategory category) => switch (category) {
   SettingsCategory.security => Icons.shield_outlined,
   SettingsCategory.password => Icons.password_rounded,
   SettingsCategory.account => Icons.cloud_sync_outlined,
+  SettingsCategory.team => Icons.groups_outlined,
   SettingsCategory.backup => Icons.save_alt_rounded,
   SettingsCategory.shortcuts => Icons.keyboard_outlined,
   SettingsCategory.about => Icons.info_outline_rounded,
@@ -91,7 +93,7 @@ class SettingsPage extends StatefulWidget {
     this.closing,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final CommandStore? commands;
   final SessionLogs? logs;
   final AppClosing? closing;
@@ -132,6 +134,9 @@ class SettingsPageState extends State<SettingsPage> {
 
   void _push(SettingsCategory category) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _content(category)));
+
+  Iterable<SettingsCategory> get _shownCategories =>
+      SettingsCategory.values.where((category) => category != SettingsCategory.team || widget.sync.teams != null);
 
   Color? _mark(BuildContext context, SettingsCategory category) => switch (category) {
     SettingsCategory.account when widget.sync.engine.problem != null => context.colors.danger,
@@ -188,6 +193,10 @@ class SettingsPageState extends State<SettingsPage> {
     ),
     SettingsCategory.password => ChangePasswordPage(services: widget.sync),
     SettingsCategory.account => AccountPage(services: widget.sync),
+    SettingsCategory.team => switch (widget.sync.teams) {
+      final teams? => TeamsPage(teams: teams, onAccount: () => open(SettingsCategory.account)),
+      null => const SizedBox.shrink(),
+    },
     SettingsCategory.backup => Scaffold(
       appBar: AppBar(title: Text(settingsTitle(AppLocalizations.of(context), c))),
       body: Align(
@@ -256,7 +265,7 @@ class SettingsPageState extends State<SettingsPage> {
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
-            for (final category in SettingsCategory.values)
+            for (final category in _shownCategories)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 1),
                 child: named
@@ -299,7 +308,7 @@ class SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          for (final category in SettingsCategory.values)
+          for (final category in _shownCategories)
             ListTile(
               key: ValueKey('settings-${category.name}'),
               leading: _leading(context, category, Icon(settingsIcon(category), color: c.brand)),
@@ -323,7 +332,7 @@ class SettingsDraft extends ChangeNotifier {
     store.addListener(_stored);
   }
 
-  final Vault vault;
+  final PersonalVault vault;
   final DeviceSettingsStore store;
   DeviceSettings device;
   PreferencesEntry prefs;

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app import team_log
+from app import team_log, teams
 from app.team_log import EventRefused
 from tests.team_log_examples import (
     DANA,
@@ -17,6 +17,7 @@ from tests.team_log_examples import (
     needs_update,
     refused,
     replay,
+    shared_records,
 )
 from tests.test_accounts import b64 as random_text
 from tests.test_accounts import mail  # noqa: F401
@@ -47,6 +48,23 @@ def test_an_event_that_breaks_a_rule_is_refused_and_the_ones_before_it_are_not(n
 def test_the_server_refuses_what_a_newer_app_writes(name):
     with pytest.raises(EventRefused):
         replay(needs_update()[name])
+
+
+@pytest.mark.parametrize("record", shared_records(), ids=lambda record: record["name"])
+def test_a_shared_record_is_held_by_the_signature_of_its_author(record):
+    signed = {
+        name: value
+        for name, value in record.items()
+        if name not in ("name", "key_label", "check", "sealed_to_noam", "text")
+    }
+    keys = {person.account: team_log.PublicKeys(person.signing_key, person.receiving_key) for person in (DANA, NOAM)}
+    author = keys.pop(record["author"])
+    [other] = keys.values()
+    assert teams.record_signature_holds(author, **signed)
+    assert not teams.record_signature_holds(other, **signed)
+    for name, value in signed.items():
+        changed = not value if name == "deleted" else value + 1 if isinstance(value, int) else DANA.keys["signing_key"]
+        assert not teams.record_signature_holds(author, **signed | {name: changed}), name
 
 
 def test_a_team_has_at_most_100_members_and_50_vaults():

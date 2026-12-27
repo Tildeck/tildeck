@@ -31,17 +31,25 @@ Future<TakeBack> moveGroup(Vault vault, String from, String to) => changeForNow(
   ],
 );
 
-List<String> foldedGroups(Vault vault) => vault.entry<FoldedGroupsEntry>(FoldedGroupsEntry.fixedId)?.groups ?? const [];
+List<String> foldedGroups(Vault vault) => switch (vault) {
+  SharedVault(:final foldedGroups) => foldedGroups,
+  _ => vault.entry<FoldedGroupsEntry>(FoldedGroupsEntry.fixedId)?.groups ?? const [],
+};
 
-Future<void> foldGroup(Vault vault, String path, {required bool folded}) {
+Future<void> foldGroup(Vault vault, String path, {required bool folded}) async {
   final known = {...groupPaths(vault), ''};
   final others = foldedGroups(vault).where((group) => group != path && known.contains(group));
-  return vault.put(FoldedGroupsEntry([...others, if (folded) path]));
+  final now = [...others, if (folded) path];
+  if (vault is SharedVault) {
+    vault.foldedGroups = now;
+  } else {
+    await vault.put(FoldedGroupsEntry(now));
+  }
 }
 
 List<FoldedGroupsEntry> _refolded(Vault vault, String from, String? Function(String group) place) {
   final folded = foldedGroups(vault);
-  if (!folded.any((group) => _inside(from, group))) return const [];
+  if (vault is SharedVault || !folded.any((group) => _inside(from, group))) return const [];
   return [
     FoldedGroupsEntry([for (final group in folded) ?(_inside(from, group) ? place(group) : group)]),
   ];

@@ -72,7 +72,7 @@ _BrokenReference? _brokenReference(Vault vault, HostEntry host, JumpRoute route)
     if (choice.broken) return (missing: _Missing.proxy, host: reachedDirectly);
     if (choice.relay != null) {
       if (reachedDirectly.isTelnet) return (missing: _Missing.telnetThroughRelay, host: reachedDirectly);
-      if (vault.account == null) return (missing: _Missing.relayAccount, host: reachedDirectly);
+      if (vault.personal.account == null) return (missing: _Missing.relayAccount, host: reachedDirectly);
     }
   }
   for (final h in [host, ...route.nearestFirst]) {
@@ -105,11 +105,12 @@ Future<void> _explain(BuildContext context, Vault vault, _BrokenReference broken
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.close)),
-        FilledButton(
-          key: const ValueKey('editBrokenHost'),
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(t.editHost),
-        ),
+        if (vault.takesChanges)
+          FilledButton(
+            key: const ValueKey('editBrokenHost'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t.editHost),
+          ),
       ],
     ),
   );
@@ -122,14 +123,15 @@ const _mostDeviceKeysOffered = 3;
 Future<({List<ExternalSigner> signers, String? problem})> _deviceKeysFor(
   AppLocalizations t,
   Vault vault,
-  KeyEntry key,
-) async {
-  final keys = DeviceKeys.of(vault);
+  KeyEntry key, {
+  required bool isOnlyKey,
+}) async {
+  final keys = DeviceKeys.of(vault.personal);
   final state = await keys.stateOf(key);
   final offered = switch (state) {
     DeviceKeyState.here => [key],
-    DeviceKeyState.elsewhere => await keys.keysHere(atMost: _mostDeviceKeysOffered),
-    DeviceKeyState.lost || DeviceKeyState.unavailable => const <KeyEntry>[],
+    DeviceKeyState.elsewhere when !isOnlyKey => await keys.keysHere(atMost: _mostDeviceKeysOffered),
+    DeviceKeyState.elsewhere || DeviceKeyState.lost || DeviceKeyState.unavailable => const <KeyEntry>[],
   };
   return (
     signers: [for (final key in offered) deviceKeySigner(t, vault, key)],
@@ -147,6 +149,7 @@ Future<ConnectionTarget?> _targetFor(
   KeyEntry? unsavedKey,
 }) async {
   final saved = vault.entry<HostEntry>(host.id) != null;
+  final hostRef = saved ? vault.refTo(host.id) : null;
   final choice = jump == null && !host.isSerial ? ProxyChoice.of(vault, host) : const ProxyChoice();
   final proxy = choice.proxy?.config;
   final address = withInheritedAddress(vault, host);
@@ -158,7 +161,8 @@ Future<ConnectionTarget?> _targetFor(
       port: address.port,
       username: signIn.username,
       password: signIn.password,
-      hostId: saved ? host.id : null,
+      hostId: hostRef,
+      sharedVault: vault.sharedId,
       jump: jump,
       proxy: proxy,
       protocol: host.protocol,
@@ -167,17 +171,21 @@ Future<ConnectionTarget?> _targetFor(
       serial: host.serial,
       backspaceIsCtrlH: session.backspaceIsCtrlH,
     );
-    if (!saved) rememberUnsaved(target, UnsavedHost(host));
+    if (!saved && vault is PersonalVault) rememberUnsaved(target, UnsavedHost(host));
     return target;
   }
-  final key = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
+  final vaultKey = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
+  final ownKey = vault is SharedVault && signIn.isLeftToTheUser ? vault.personal.ownKeyFor(vault, host.id) : null;
+  final key = vaultKey ?? ownKey, keyVault = ownKey == null ? vault : vault.personal;
   final passphrase = key == null
       ? null
       : asks
-      ? await keyPassphraseFor(context, vault, key)
-      : knownKeyPassphrase(vault, key);
+      ? await keyPassphraseFor(context, keyVault, key)
+      : knownKeyPassphrase(keyVault, key);
   if (!context.mounted || key != null && passphrase == null) return null;
-  final fromDevice = key?.deviceKey == null ? null : await _deviceKeysFor(AppLocalizations.of(context), vault, key!);
+  final fromDevice = key?.deviceKey == null
+      ? null
+      : await _deviceKeysFor(AppLocalizations.of(context), keyVault, key!, isOnlyKey: ownKey != null);
   if (!context.mounted || fromDevice != null && vault.status != VaultStatus.unlocked) return null;
   final passphrases = KeyPassphrases.of(vault);
   final target = ConnectionTarget(
@@ -190,7 +198,8 @@ Future<ConnectionTarget?> _targetFor(
     certificate: key?.privateKey == null ? null : key?.certificate,
     signers: fromDevice?.signers ?? const [],
     environment: asHop ? const {} : {...GroupSettings.of(vault, host.group).env, ...host.env},
-    hostId: saved ? host.id : null,
+    hostId: hostRef,
+    sharedVault: vault.sharedId,
     jump: jump,
     agentKeys: asHop || !session.agentForwarding
         ? null
@@ -199,7 +208,7 @@ Future<ConnectionTarget?> _targetFor(
               if (k.privateKey case final privateKey?) (privateKey: privateKey, passphrase: passphrases[k]),
           ],
     proxy: proxy,
-    relay: choice.relay == null ? null : RelayRoute.of(vault, choice.relay!),
+    relay: choice.relay == null ? null : RelayRoute.of(vault.personal, choice.relay!),
     terminalType: session.terminalType,
     charset: session.charset,
     backspaceIsCtrlH: session.backspaceIsCtrlH,
@@ -207,7 +216,7 @@ Future<ConnectionTarget?> _targetFor(
     mosh: !asHop && session.mosh,
     moshCommand: session.moshCommand,
   );
-  if (!saved) {
+  if (!saved && vault is PersonalVault) {
     rememberUnsaved(
       target,
       UnsavedHost(

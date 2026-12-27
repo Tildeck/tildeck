@@ -106,6 +106,15 @@ class _OtherVaultViewState extends State<OtherVaultView> {
         Text(t.otherVaultTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
         const SizedBox(height: 10),
         Text(t.otherVaultIntro, style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5)),
+        if (widget.other.service.vault.sharedVaults.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          NoticeBox(
+            key: const ValueKey('sharedVaultsLeave'),
+            icon: Icons.warning_amber_rounded,
+            color: c.danger,
+            text: t.teamNoticeOtherVault,
+          ),
+        ],
         const SizedBox(height: 22),
         ChoiceCard(
           key: const ValueKey('otherVaultBring'),

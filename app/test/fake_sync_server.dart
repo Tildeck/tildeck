@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'fake_team_server.dart';
 import 'test_secrets.dart';
 
 /// The server's account and sync API (server/app/routers/account.py and
@@ -83,8 +84,8 @@ class FakeSyncServer {
   String? lastRelayToken;
   String afterRelayToken = '';
 
-  static const accountId = '1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11';
-  Map<String, dynamic>? memberKeys;
+  String accountId = '1f0c2f56-7a55-4d0b-8f35-0a4f5d0c1a11';
+  FakeTeamServer? teams;
 
   http.Response? _relays(String method, String path, Map<String, dynamic> body) {
     if (path == '/api/relay/agents' && method == 'GET') {
@@ -218,9 +219,7 @@ class FakeSyncServer {
 
     if (_relays(request.method, path, body) case final answer?) return answer;
 
-    if (request.method == 'PUT' && path == '/api/teams/keys') {
-      return _json({'account_id': accountId, ...memberKeys ??= body});
-    }
+    if (teams?.answer(accountId, request, body) case final answer?) return answer;
     if (request.method == 'GET' && path == '/api/account') {
       return _json({
         'email': account?['email'] ?? 'user@example.test',
@@ -236,6 +235,7 @@ class FakeSyncServer {
           'pending_email': pendingEmail,
           'deletion_days': deletionDays,
           'relay_agents_available': relaysAvailable,
+          'teams_available': teams?.on ?? false,
         },
         'devices': [
           for (final d in devices.values)

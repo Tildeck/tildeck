@@ -43,7 +43,7 @@ void main() {
       // Created inside runAsync: libsodium loads asynchronously, and a future
       // made on the test's fake clock never completes on the real one.
       final vault = (await tester.runAsync(() async {
-        final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
         await v.load();
         await v.create(testSecret());
         return v;

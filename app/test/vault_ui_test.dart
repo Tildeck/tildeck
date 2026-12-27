@@ -23,7 +23,7 @@ void main() {
 
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-ui')))!;
     addTearDown(() => dir.deleteSync(recursive: true));
-    final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
 
     Future<void> waitFor(bool Function() done, String what) async {
       for (var i = 0; i < 1000; i++) {

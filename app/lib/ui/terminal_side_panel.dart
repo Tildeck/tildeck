@@ -34,7 +34,7 @@ class TerminalSidePanel extends StatelessWidget {
     this.logs,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final CommandStore store;
   final TerminalSession session;
   final SidePanelView view;
@@ -144,7 +144,11 @@ class TerminalSidePanel extends StatelessWidget {
                   );
                 },
                 child: switch (view) {
-                  SidePanelView.snippets => SnippetList(vault: vault, onChoice: onSnippet),
+                  SidePanelView.snippets => SnippetList(
+                    vault: vault,
+                    sharedVault: session.target.sharedVault,
+                    onChoice: onSnippet,
+                  ),
                   SidePanelView.commands => CommandList(
                     key: ObjectKey(session),
                     vault: vault,

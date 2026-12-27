@@ -6,8 +6,25 @@ import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/usage.dart';
 import '../vault/vault.dart';
+import 'copy_to_vault.dart';
 import 'file_texts.dart';
+import 'item_selection.dart';
 import 'undo.dart';
+
+typedef EntryPlace<E extends VaultEntry> = ({Vault vault, E entry});
+
+bool mayCopyToVault(EntryPlace<VaultEntry> place) => mayCopyFrom(place.vault) && SharedVault.canHold(place.entry);
+
+SelectionAction? copySelectedToVault(BuildContext context, List<EntryPlace<VaultEntry>> places) {
+  final from = places.firstOrNull?.vault;
+  if (from == null || !places.every((place) => place.vault == from && mayCopyToVault(place))) return null;
+  return SelectionAction(
+    'copyToVaultSelected',
+    Icons.content_copy_rounded,
+    AppLocalizations.of(context).copyToVault,
+    () => copyToVaultWithDialog(context, from, [for (final place in places) place.entry]),
+  );
+}
 
 class EntryUsersList extends StatelessWidget {
   const EntryUsersList({super.key, required this.users});
@@ -52,15 +69,22 @@ Future<bool> confirmDeletingUsed(
   Set<String> ids, {
   required String name,
   required String consequence,
+}) => _confirmDeleting(context, EntryUsers.of(vault, ids), count: ids.length, name: name, consequence: consequence);
+
+Future<bool> _confirmDeleting(
+  BuildContext context,
+  EntryUsers users, {
+  required int count,
+  required String name,
+  required String consequence,
 }) async {
-  final users = EntryUsers.of(vault, ids);
   if (users.isEmpty) return true;
   final t = AppLocalizations.of(context);
-  final several = ids.length > 1;
+  final several = count > 1;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(several ? t.deleteSeveralTitle(ids.length) : t.deleteUsedTitle(name)),
+      title: Text(several ? t.deleteSeveralTitle(count) : t.deleteUsedTitle(name)),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -93,21 +117,23 @@ Future<bool> confirmDeletingUsed(
 
 Future<bool> deleteEntries<E extends VaultEntry>(
   BuildContext context,
-  Vault vault,
-  List<E> entries, {
+  List<EntryPlace<E>> places, {
   required String Function(E entry) nameOf,
   required String consequence,
 }) async {
-  if (entries.isEmpty) return false;
+  if (places.isEmpty) return false;
   final t = AppLocalizations.of(context);
-  final name = nameOf(entries.first);
-  final ids = {for (final entry in entries) entry.id};
-  final sure = await confirmDeletingUsed(context, vault, ids, name: name, consequence: consequence);
+  final name = nameOf(places.first.entry);
+  final users = EntryUsers.inAll([
+    for (final vault in {for (final place in places) place.vault})
+      EntryUsers.of(vault, {
+        for (final place in places)
+          if (place.vault == vault) place.entry.id,
+      }),
+  ]);
+  final sure = await _confirmDeleting(context, users, count: places.length, name: name, consequence: consequence);
   if (!sure || !context.mounted) return false;
   final show = undoOf(context);
-  show(
-    entries.length == 1 ? t.entryDeleted(name) : t.entriesDeleted(entries.length),
-    await changeForNow(vault, deleting: entries),
-  );
+  show(places.length == 1 ? t.entryDeleted(name) : t.entriesDeleted(places.length), await deleteFromVaults(places));
   return true;
 }

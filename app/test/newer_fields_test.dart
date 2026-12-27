@@ -17,14 +17,14 @@ void main() {
   setUp(() async => dir = await Directory.systemTemp.createTemp('tildeck-newer'));
   tearDown(() => dir.delete(recursive: true));
 
-  Future<Vault> vaultNamed(String name, String secret) async {
-    final vault = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
+  Future<PersonalVault> vaultNamed(String name, String secret) async {
+    final vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/$name.json'));
     await vault.load();
     await vault.create(secret);
     return vault;
   }
 
-  Future<SecureKey> keyOf(Vault vault, String secret) async {
+  Future<SecureKey> keyOf(PersonalVault vault, String secret) async {
     final keys = await vault.crypto.deriveKeys(secret, vault.kdf);
     try {
       return vault.crypto.unwrapVaultKey(keys.keyEncryptionKey, vault.wrapPw, vault.vaultId);
@@ -33,7 +33,7 @@ void main() {
     }
   }
 
-  Future<List<Map<String, dynamic>>> storedIn(Vault vault, String secret) async {
+  Future<List<Map<String, dynamic>>> storedIn(PersonalVault vault, String secret) async {
     final key = await keyOf(vault, secret);
     try {
       return [
@@ -61,7 +61,7 @@ void main() {
   HostEntry host(String id, {String group = ''}) =>
       HostEntry(id: 'id-$id', name: id, group: group, host: '$id.test', username: 'ops');
 
-  Future<Vault> vaultFromANewerVersion(String name) async {
+  Future<PersonalVault> vaultFromANewerVersion(String name) async {
     final vault = await vaultNamed(name, password);
     await vault.putAll([
       UnknownEntry(
@@ -88,7 +88,7 @@ void main() {
     await importBackup(here, entries);
     expect(await storedIn(here, otherPassword), contains(asWrittenByTheNewerVersion('web', 'Prod')));
 
-    final fresh = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/c.json'));
+    final fresh = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/c.json'));
     await fresh.load();
     await fresh.create(otherPassword, entries: entries);
     expect(await storedIn(fresh, otherPassword), contains(asWrittenByTheNewerVersion('web', 'Prod')));

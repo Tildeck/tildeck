@@ -109,8 +109,8 @@ void main() {
   tearDown(() => dir.delete(recursive: true));
 
   File file() => File('${dir.path}/vault.json');
-  Future<Vault> open() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => file());
+  Future<PersonalVault> open() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => file());
     await v.load();
     return v;
   }

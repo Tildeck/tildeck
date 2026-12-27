@@ -37,7 +37,7 @@ void main() {
     'online': online,
   };
 
-  Future<Vault> signedInVault(WidgetTester tester, [List<VaultEntry> entries = const []]) async {
+  Future<PersonalVault> signedInVault(WidgetTester tester, [List<VaultEntry> entries = const []]) async {
     server.relaysAvailable = true;
     final vault = (await tester.runAsync(() async {
       final vault = (await registered()).$1.handOver();
@@ -48,7 +48,7 @@ void main() {
     return vault;
   }
 
-  Future<void> openPage(WidgetTester tester, Vault vault) async {
+  Future<void> openPage(WidgetTester tester, PersonalVault vault) async {
     tester.window(phoneScreen);
     await tester.pumpWidget(localized(RelayAgentsPage(vault: vault)));
     await tester.until(() => find.byType(CircularProgressIndicator).evaluate().isEmpty, 'the list');

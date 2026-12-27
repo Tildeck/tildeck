@@ -12,7 +12,7 @@ import 'font_choice.dart';
 
 Future<void> showTerminalAppearance(
   BuildContext context,
-  Vault vault,
+  PersonalVault vault,
   TerminalSession session, {
   required VoidCallback? onKeyBar,
 }) async {
@@ -35,39 +35,43 @@ Future<void> showTerminalAppearance(
   if (editsKeyBar == true) onKeyBar?.call();
 }
 
-HostEntry? _themedHostOf(Vault vault, TerminalSession session) {
-  final host = vault.entry<HostEntry>(session.target.hostId);
-  return host != null && themeNamed(terminalThemeOf(vault, host)) != null ? host : null;
+HostPlace? _themedHostOf(PersonalVault vault, TerminalSession session) {
+  final place = vault.placeOf(session.target.hostId);
+  return place != null && themeNamed(terminalThemeOf(place.vault, place.host)) != null ? place : null;
 }
 
-HostEntry? _fontHostOf(Vault vault, TerminalSession session) => switch (sessionFont(vault, session)) {
+HostPlace? _fontHostOf(PersonalVault vault, TerminalSession session) => switch (sessionFont(vault, session)) {
   null => _themedHostOf(vault, session),
-  _ => vault.entry<HostEntry>(session.target.hostId),
+  _ => vault.placeOf(session.target.hostId),
 };
 
-NamedTheme sessionTheme(Vault vault, TerminalSession session) => switch (_themedHostOf(vault, session)) {
+NamedTheme sessionTheme(PersonalVault vault, TerminalSession session) => switch (_themedHostOf(vault, session)) {
   null => themeById(vault.preferences.terminalTheme),
-  final host => themeById(terminalThemeOf(vault, host)),
+  final place => themeById(terminalThemeOf(place.vault, place.host)),
 };
 
-String? sessionFont(Vault vault, TerminalSession session) => switch (vault.entry<HostEntry>(session.target.hostId)) {
+String? sessionFont(PersonalVault vault, TerminalSession session) => switch (vault.placeOf(session.target.hostId)) {
   null => null,
-  final host => terminalFontOf(vault, host),
+  final place => terminalFontOf(place.vault, place.host),
 };
 
-double sessionFontSize(Vault vault, TerminalSession session) {
-  final host = vault.entry<HostEntry>(session.target.hostId);
-  final own = host == null ? null : terminalFontSizeOf(vault, host);
+double sessionFontSize(PersonalVault vault, TerminalSession session) {
+  final place = vault.placeOf(session.target.hostId);
+  final own = place == null ? null : terminalFontSizeOf(place.vault, place.host);
   return (own ?? vault.preferences.fontSize ?? defaultFontSize).clamp(minFontSize, maxFontSize);
 }
 
 class AppearanceList extends StatelessWidget {
   const AppearanceList({super.key, required this.vault, required this.session, this.titled = false, this.onKeyBar});
 
-  final Vault vault;
+  final PersonalVault vault;
   final TerminalSession session;
   final bool titled;
   final VoidCallback? onKeyBar;
+
+  Future<void> _change(HostPlace? place, String field, String value, PreferencesEntry preferences) => place == null
+      ? vault.put(preferences)
+      : place.vault.put(HostEntry.fromJson(place.host.id, {...place.host.dataJson(), field: value}));
 
   @override
   Widget build(BuildContext context) {
@@ -107,17 +111,15 @@ class AppearanceList extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              fontHost == null ? t.syncedToAllDevices : t.themeOfHost(fontHost.name),
+              fontHost == null ? t.syncedToAllDevices : t.themeOfHost(fontHost.host.name),
               style: TextStyle(color: c.muted, fontSize: 13),
             ),
             const SizedBox(height: 10),
             FontDropdown(
               value: TerminalOptions.of(prefs, font: sessionFont(vault, session)).fontFamily,
-              onChanged: (family) => vault.put(
-                fontHost == null
-                    ? prefs.copyWith(fontFamily: family)
-                    : HostEntry.fromJson(fontHost.id, {...fontHost.dataJson(), 'terminal_font': family}),
-              ),
+              onChanged: fontHost?.vault.takesChanges ?? true
+                  ? (family) => _change(fontHost, 'terminal_font', family, prefs.copyWith(fontFamily: family))
+                  : null,
             ),
             if (onKeyBar != null) ...[
               const SizedBox(height: 8),
@@ -138,7 +140,7 @@ class AppearanceList extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              themed == null ? t.syncedToAllDevices : t.themeOfHost(themed.name),
+              themed == null ? t.syncedToAllDevices : t.themeOfHost(themed.host.name),
               style: TextStyle(color: c.muted, fontSize: 13),
             ),
             const SizedBox(height: 10),
@@ -150,11 +152,9 @@ class AppearanceList extends StatelessWidget {
                     theme: theme,
                     width: width,
                     selected: theme.id == current.id,
-                    onTap: () => vault.put(
-                      themed == null
-                          ? prefs.copyWith(terminalTheme: theme.id)
-                          : HostEntry.fromJson(themed.id, {...themed.dataJson(), 'terminal_theme': theme.id}),
-                    ),
+                    onTap: themed?.vault.takesChanges ?? true
+                        ? () => _change(themed, 'terminal_theme', theme.id, prefs.copyWith(terminalTheme: theme.id))
+                        : null,
                   ),
               ],
             ),
@@ -255,7 +255,7 @@ class ThemeChip extends StatelessWidget {
 
   final NamedTheme theme;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final double width;
 
   @override

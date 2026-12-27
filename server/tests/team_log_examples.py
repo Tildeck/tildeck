@@ -4,7 +4,11 @@ import json
 import sys
 from pathlib import Path
 
-from nacl.bindings import crypto_box_seed_keypair
+from nacl.bindings import (
+    crypto_aead_xchacha20poly1305_ietf_encrypt,
+    crypto_box,
+    crypto_box_seed_keypair,
+)
 from nacl.signing import SigningKey
 
 FILE = Path(__file__).with_name("team_log_examples.json")
@@ -116,11 +120,15 @@ class Log:
             },
         )
 
+    @property
+    def id(self) -> str:
+        return b64(digest(self.events[0][0]))
+
     def document(self, by: Person, change: dict, **other) -> dict:
         return {
             "format": 1,
             "number": len(self.events) + 1,
-            "team": b64(digest(self.events[0][0])),
+            "team": self.id,
             "previous": b64(digest(self.events[-1][0])),
             "account": by.account,
             "change": change,
@@ -290,6 +298,55 @@ def needs_update() -> dict[str, Log]:
     }
 
 
+def shared_records() -> list[dict]:
+    return [
+        shared_record("an entry", DANA, text='{"v":1,"type":"snippet","data":{}}'),
+        shared_record(
+            "a later version of another generation", NOAM, text=HEBREW_TEAM_NAME, generation=2, version=70000
+        ),
+        shared_record("a deletion", NOAM, text='{"deleted":true}', version=2, deleted=True),
+    ]
+
+
+def shared_record(
+    name: str, author: Person, *, text: str, generation: int = 1, version: int = 1, deleted: bool = False
+) -> dict:
+    team, id = Log.created().id, "5d1e6f70-8a9b-4c0d-9e1f-2a3b4c5d6e7f"
+    key_label = f"example shared vault key {generation}"
+    key, nonce = digest(key_label.encode()), digest(f"example nonce of {name}".encode())[:24]
+    bound = f"tildeck:shared-record:v1|{team}|{VAULT}|{generation}|{id}|{version}"
+    ct = crypto_aead_xchacha20poly1305_ietf_encrypt(text.encode(), bound.encode(), nonce, key)
+    signed = (
+        f"tildeck:shared-record-signature:v1|{team}|{VAULT}|{generation}|{id}|{version}|{int(deleted)}"
+        f"|{author.account}|{b64(nonce)}|{b64(digest(ct))}"
+    )
+    return {
+        "name": name,
+        "team_id": team,
+        "vault_id": VAULT,
+        "generation": generation,
+        "key_label": key_label,
+        "check": b64(
+            hashlib.blake2b(f"tildeck:shared-vault-key:v1|{team}|{VAULT}".encode(), digest_size=32, key=key).digest()
+        ),
+        "sealed_to_noam": b64(sealed_box(key, NOAM.receiving_key)),
+        "text": text,
+        "record_id": id,
+        "version": version,
+        "deleted": deleted,
+        "author": author.account,
+        "nonce": b64(nonce),
+        "ct": b64(ct),
+        "signature": b64(author.signing.sign(signed.encode()).signature),
+    }
+
+
+def sealed_box(message: bytes, receiver: bytes) -> bytes:
+    public, secret = crypto_box_seed_keypair(digest(b"example key of one sealed box"))
+    nonce = hashlib.blake2b(public + receiver, digest_size=24).digest()
+    return public + crypto_box(message, nonce, receiver, secret)
+
+
 def _other_last_bits(text: str) -> str:
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     assert text[-1] == "=" and text[-2] != "="
@@ -332,6 +389,7 @@ def examples() -> str:
                 ],
                 "refused": [{"name": name, "events": log.example()} for name, log in refused().items()],
                 "needs_update": [{"name": name, "events": log.example()} for name, log in needs_update().items()],
+                "shared_records": shared_records(),
             },
             indent=1,
         )

@@ -19,21 +19,22 @@ import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'test_secrets.dart';
 
-Widget page(Vault vault, ForwardManager manager, {RuleConnect? connect, DeviceSettingsStore? settings}) => MaterialApp(
-  theme: buildTheme(Brightness.light),
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-  ],
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: PortForwardsPage(
-    vault: vault,
-    settings: settings ?? DeviceSettingsStore(),
-    manager: manager,
-    connect: (_, _) => connect ?? ({required attended}) async => throw const SocketException('unreachable'),
-  ),
-);
+Widget page(PersonalVault vault, ForwardManager manager, {RuleConnect? connect, DeviceSettingsStore? settings}) =>
+    MaterialApp(
+      theme: buildTheme(Brightness.light),
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: PortForwardsPage(
+        vault: vault,
+        settings: settings ?? DeviceSettingsStore(),
+        manager: manager,
+        connect: (_, _) => connect ?? ({required attended}) async => throw const SocketException('unreachable'),
+      ),
+    );
 
 /// Real file and network work finishes outside the fake clock.
 Future<void> waitFor(WidgetTester tester, bool Function() done) async {
@@ -67,7 +68,7 @@ void main() {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-forwards')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(const HostEntry(id: 'h1', name: 'Web 01', host: 'web.example.com', username: 'deploy'));
@@ -111,7 +112,7 @@ void main() {
     final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-forwards')))!;
     addTearDown(() => dir.delete(recursive: true));
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(const HostEntry(id: 'h1', name: 'Web 01', host: 'web.example.com', username: 'deploy'));
@@ -193,7 +194,7 @@ void main() {
         final free = await ServerSocket.bind('127.0.0.1', 0);
         port = free.port;
         await free.close();
-        final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+        final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
         await v.load();
         await v.create(master);
         await v.put(

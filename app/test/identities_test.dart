@@ -38,8 +38,8 @@ void main() {
   setUp(() async => dir = await Directory.systemTemp.createTemp('tildeck-identities'));
   tearDown(() => dir.delete(recursive: true));
 
-  Future<Vault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
-    final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+  Future<PersonalVault> openVault(WidgetTester tester) async => (await tester.runAsync(() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await v.load();
     await v.create(testSecret());
     await v.put(KeyEntry(id: 'k1', name: 'Deploy key', privateKey: deployKey));

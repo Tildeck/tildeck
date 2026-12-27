@@ -6,7 +6,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
-- Teams, for operators: a setting in the admin panel (or `TEAMS`) that allows or stops teams and shared vaults on the server. It is on by default, and turning it off deletes nothing. The server now also keeps teams, invitations, and shared vaults, and a restore gives the database a new restore number; run the restore of the current [deployment guide](docs/deployment.md#restore). The feature itself is not in the app yet.
+- Teams with shared vaults: create a team in Settings, Team, invite people by email address, and share hosts, groups, keys, identities, snippets, proxies, and port forwarding rules with them. Everyone gets a role for each vault: a reader connects and runs snippets, an editor also changes entries, and a manager also gives access. The server never sees what a shared vault holds.
+- Hosts, keys, identities, known hosts, snippets, and port forwarding show the entries of every vault, or of one, and each shared entry names its vault. Without a shared vault nothing changes.
+- Copy entries between your own vault and a shared one, with what they need. Passwords and private keys are copied only when you tick them.
+- When someone loses access to a shared vault, it gets a new key, and the app lists the hosts whose passwords and keys should be changed.
+- Teams, for operators: a setting in the admin panel (or `TEAMS`) that allows or stops teams and shared vaults on the server. It is on by default, and turning it off deletes nothing. The server now also keeps teams, invitations, and shared vaults, and a restore gives the database a new restore number; run the restore of the current [deployment guide](docs/deployment.md#restore).
 - Teams in the admin panel: every team on the server with its members, their roles, and its shared vaults, never their contents. An account can be cut off from a team at once, and the cut-off taken back until the team's owners remove the account.
 - Session logs open as a tab on a computer or a tablet, and beside the terminal from its menu, so a log can be read while you work.
 - Session logs can be bookmarked and commented. A bookmarked log stays when old logs are deleted.

@@ -16,7 +16,7 @@ void main() {
 
   Future<List<FakeSearch>> open(
     WidgetTester tester,
-    Vault vault,
+    PersonalVault vault,
     List<LocalNetwork> networks, {
     ValueChanged<HostEntry>? onConnect,
   }) async {

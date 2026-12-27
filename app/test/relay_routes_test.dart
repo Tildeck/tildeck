@@ -26,6 +26,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'fake_files.dart' show FakeServer, FakeServerBrowser;
 import 'fake_relay.dart';
 import 'hosts_support.dart';
+import 'own_vault_support.dart';
 import 'shell_harness.dart' show Shell;
 import 'test_secrets.dart';
 import 'waits.dart';
@@ -115,7 +116,10 @@ void main() {
       expect(inside.relay, isNull);
       expect(inside.jump?.relay?.agentId, 'agent-office');
       expect(inside.knownAs, '10.0.0.9/agent-office', reason: 'the same address at another site is another machine');
-      expect(inside.addresses, containsAll([('10.0.0.9', 22), ('10.0.0.9/agent-office', 22), ('10.0.0.5', 22)]));
+      expect(
+        inside.addresses,
+        containsAll([ownAddress('10.0.0.9', 22), ownAddress('10.0.0.9/agent-office', 22), ownAddress('10.0.0.5', 22)]),
+      );
     });
 
     testWidgets('without an account, and for Telnet, the app explains and does not connect', (tester) async {
@@ -159,24 +163,27 @@ void main() {
     test('are known for each agent, and fall back to the key of the plain address', () async {
       final keys = MemoryKnownHosts();
       final atOffice = target(relay: through(office)), atHome = target(relay: through(home));
-      await keys.trust('10.0.0.5', 22, oneKey);
-      expect(await keys.checkFor(atHome, otherKey), HostKeyStatus.changed);
-      await keys.trust(atHome.knownAs, 22, otherKey);
-      expect(await keys.checkFor(atHome, otherKey), HostKeyStatus.trusted);
-      expect(await keys.checkFor(atOffice, oneKey), HostKeyStatus.trusted);
-      expect(await keys.checkFor(target(), oneKey), HostKeyStatus.trusted);
-      expect(await keys.checkFor(target(host: '10.0.0.6', relay: through(home)), oneKey), HostKeyStatus.unknown);
+      await keys.trustOwn('10.0.0.5', 22, oneKey);
+      expect((await keys.checkFor(atHome, otherKey)).status, HostKeyStatus.changed);
+      await keys.trustOwn(atHome.knownAs, 22, otherKey);
+      expect((await keys.checkFor(atHome, otherKey)).status, HostKeyStatus.trusted);
+      expect((await keys.checkFor(atOffice, oneKey)).status, HostKeyStatus.trusted);
+      expect((await keys.checkFor(target(), oneKey)).status, HostKeyStatus.trusted);
+      expect(
+        (await keys.checkFor(target(host: '10.0.0.6', relay: through(home)), oneKey)).status,
+        HostKeyStatus.unknown,
+      );
     });
 
     test('a key found under the plain address stays trusted at the agent after that address got another', () async {
       final vault = await newVault(const []);
       final keys = VaultKnownHosts(vault);
       final atOffice = target(relay: through(office));
-      await keys.trust('10.0.0.5', 22, oneKey);
-      expect(await keys.checkFor(atOffice, oneKey), HostKeyStatus.trusted);
-      await keys.trust('10.0.0.5', 22, otherKey);
-      expect(await keys.checkFor(atOffice, oneKey), HostKeyStatus.trusted);
-      expect(await keys.checkFor(target(), oneKey), HostKeyStatus.changed);
+      await keys.trustOwn('10.0.0.5', 22, oneKey);
+      expect((await keys.checkFor(atOffice, oneKey)).status, HostKeyStatus.trusted);
+      await keys.trustOwn('10.0.0.5', 22, otherKey);
+      expect((await keys.checkFor(atOffice, oneKey)).status, HostKeyStatus.trusted);
+      expect((await keys.checkFor(target(), oneKey)).status, HostKeyStatus.changed);
       expect(
         {for (final e in vault.knownHosts) (e.address, e.agentId)},
         {('10.0.0.5', null), ('10.0.0.5', 'agent-office')},
@@ -188,11 +195,11 @@ void main() {
       final vault = await newVault(const [], password: password);
       final keys = VaultKnownHosts(vault);
       final atOffice = target(relay: through(office));
-      await keys.trust('10.0.0.5', 22, oneKey);
+      await keys.trustOwn('10.0.0.5', 22, oneKey);
       keys.hold('session', atOffice.addresses);
       vault.lock();
-      expect(await keys.checkFor(atOffice, oneKey), HostKeyStatus.trusted);
-      expect(await keys.checkFor(atOffice, otherKey), HostKeyStatus.changed);
+      expect((await keys.checkFor(atOffice, oneKey)).status, HostKeyStatus.trusted);
+      expect((await keys.checkFor(atOffice, otherKey)).status, HostKeyStatus.changed);
       await vault.unlock(password);
       expect(vault.knownHosts, hasLength(1));
     });
@@ -271,11 +278,11 @@ void main() {
       });
       final throughOffice = read({'agent_id': 'agent-office', 'host_id': 'deleted'});
       expect(ConnectionLogEntry.fromJson('l', throughOffice.dataJson().cast()).agentId, 'agent-office');
-      expect(hostOfConnection(vault, throughOffice), isNull);
-      expect(hostOfConnection(vault, read({'agent_id': 'agent-office', 'host_id': 'direct'}))?.id, 'direct');
+      expect(placeOfConnection(vault, throughOffice), isNull);
+      expect(placeOfConnection(vault, read({'agent_id': 'agent-office', 'host_id': 'direct'}))?.host.id, 'direct');
       final old = read(const {});
       expect(old.dataJson().containsKey('agent_id'), isFalse);
-      expect(hostOfConnection(vault, old)?.id, 'direct');
+      expect(placeOfConnection(vault, old)?.host.id, 'direct');
     });
 
     test('keeps the agent of files', () async {
@@ -305,7 +312,7 @@ void main() {
       final places = ServerPlaces(vault: vault, browse: (_) => throw UnimplementedError());
       expect(
         [
-          for (final id in ['inside', 'plain']) places.titleOf(vault.entry<HostEntry>(id)!),
+          for (final id in ['inside', 'plain']) places.titleOf(vault.at(vault.entry<HostEntry>(id)!)),
         ],
         ['ops@10.0.0.5 · Office', 'ops@10.0.0.5'],
       );
@@ -323,7 +330,7 @@ void main() {
     await shell.tap('paletteItem-0');
   }
 
-  Future<void> moveBehindTheAgent(Vault vault, HostEntry host) async {
+  Future<void> moveBehindTheAgent(PersonalVault vault, HostEntry host) async {
     await vault.setAccount(account(server: 'http://127.0.0.1:1'));
     await vault.put(HostEntry.fromJson(host.id, {...host.dataJson(), 'proxy_id': office.id}));
   }
@@ -461,7 +468,10 @@ void main() {
     const rule = PortForwardEntry(id: 'f', name: 'Grafana', hostId: 'h', bindPort: 0, destHost: 'g', destPort: 3000);
     final route = relay.route();
     Future<void> run() => manager.startAll([
-      (rule, ({required attended}) => connector.connect(target(relay: route), promptHostKey: refuse, askUser: false)),
+      ownRule(
+        rule,
+        ({required attended}) => connector.connect(target(relay: route), promptHostKey: refuse, askUser: false),
+      ),
     ], keepTrying: true);
 
     for (final (prepare, expected) in <(void Function(), ConnectProblem)>[

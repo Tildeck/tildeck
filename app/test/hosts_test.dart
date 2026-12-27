@@ -46,7 +46,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final keyMaterial = testSecret();
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       await v.put(KeyEntry(id: 'k1', name: 'Ops key', privateKey: keyMaterial));
@@ -134,7 +134,7 @@ void main() {
       password: testSecret(),
     );
     final vault = (await tester.runAsync(() async {
-      final v = Vault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
       await v.load();
       await v.create(testSecret());
       for (final h in [bastion, edge, db]) {

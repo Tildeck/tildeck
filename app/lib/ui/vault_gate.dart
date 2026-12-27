@@ -39,7 +39,7 @@ class VaultGate extends StatefulWidget {
     this.biometrics,
   });
 
-  final Vault vault;
+  final PersonalVault vault;
   final CommonPasswords commonPasswords;
   final WidgetBuilder unlocked;
 
@@ -232,7 +232,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
 class UnlockPage extends StatefulWidget {
   const UnlockPage({super.key, required this.vault, this.sync, this.biometrics});
 
-  final Vault vault;
+  final PersonalVault vault;
 
   final BiometricUnlock? biometrics;
 
