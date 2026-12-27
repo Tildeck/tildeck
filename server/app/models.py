@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -114,6 +114,98 @@ class MemberKeys(Base):
     signing_key: Mapped[str] = mapped_column(String(44))
     receiving_key: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RestoreNumber(Base):
+    __tablename__ = "restore_number"
+
+    value: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    id: Mapped[str] = mapped_column(String(44), primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(36), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeamEvent(Base):
+    __tablename__ = "team_events"
+
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event: Mapped[bytes] = mapped_column(LargeBinary)
+    signature: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (Index("ix_team_members_account", "account_id"),)
+
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    removed_by_event: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeamInvitation(Base):
+    __tablename__ = "team_invitations"
+    __table_args__ = (
+        Index("ix_team_invitations_email", "email"),
+        Index("ix_team_invitations_invited_by", "invited_by"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(320))
+    invited_by: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_by: Mapped[str | None] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SharedVault(Base):
+    __tablename__ = "shared_vaults"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class SharedVaultKey(Base):
+    __tablename__ = "shared_vault_keys"
+
+    vault_id: Mapped[str] = mapped_column(ForeignKey("shared_vaults.id", ondelete="CASCADE"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sealed_key: Mapped[str] = mapped_column(String(108))
+
+
+class SharedVaultNotice(Base):
+    __tablename__ = "shared_vault_notices"
+
+    vault_id: Mapped[str] = mapped_column(ForeignKey("shared_vaults.id", ondelete="CASCADE"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    given_by: Mapped[str] = mapped_column(String(36), primary_key=True)
+    stays_as_reader: Mapped[bool] = mapped_column(Boolean)
+
+
+class SharedRecord(Base):
+    __tablename__ = "shared_records"
+    __table_args__ = (Index("ix_shared_records_vault_revision", "vault_id", "revision"),)
+
+    vault_id: Mapped[str] = mapped_column(ForeignKey("shared_vaults.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer)
+    revision: Mapped[int] = mapped_column(BigInteger)
+    deleted: Mapped[bool] = mapped_column(Boolean)
+    nonce: Mapped[str] = mapped_column(String(32))
+    ct: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(String(36))
+    signature: Mapped[str] = mapped_column(String(88))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EmailToken(Base):

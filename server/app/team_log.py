@@ -12,6 +12,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializ
 
 SIGNATURE_CONTEXT = b"tildeck:team-event:v1|"
 LARGEST_NUMBER = 2**53 - 1
+ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 LONGEST_NAME_IN_BYTES = 200
 MOST_MEMBERS = 100
 MOST_VAULTS = 50
@@ -44,7 +45,7 @@ def _short_enough(name: str) -> str:
 
 type Name = Annotated[str, AfterValidator(_short_enough)]
 type Bytes32 = Annotated[bytes, PlainValidator(thirty_two_bytes), PlainSerializer(text_of)]
-type Id = Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+type Id = Annotated[str, Field(pattern=ID_PATTERN)]
 type Count = Annotated[int, Field(ge=1, le=LARGEST_NUMBER)]
 type Role = Literal["reader", "editor", "manager"]
 

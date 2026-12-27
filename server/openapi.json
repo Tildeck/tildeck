@@ -24,6 +24,34 @@
         "title": "Accepted",
         "type": "object"
       },
+      "AccessNotice": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "given_by": {
+            "title": "Given By",
+            "type": "string"
+          },
+          "stays_as_reader": {
+            "title": "Stays As Reader",
+            "type": "boolean"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_id",
+          "account_id",
+          "given_by",
+          "stays_as_reader"
+        ],
+        "title": "AccessNotice",
+        "type": "object"
+      },
       "AccountView": {
         "properties": {
           "deletion_days": {
@@ -419,6 +447,20 @@
           "relay_too_many_agents",
           "relay_too_many_connections",
           "teams_disabled",
+          "team_not_found",
+          "team_changed",
+          "team_event_refused",
+          "team_limit_reached",
+          "team_role_required",
+          "team_member_exists",
+          "team_member_not_found",
+          "team_invitation_not_found",
+          "team_last_owner",
+          "team_owner_cannot_leave",
+          "member_keys_missing",
+          "shared_vault_not_found",
+          "shared_vault_changed",
+          "shared_vault_full",
           "setup_not_needed",
           "invalid_setup_token",
           "invalid_totp",
@@ -428,6 +470,34 @@
         ],
         "title": "ErrorCode",
         "type": "string"
+      },
+      "Inviter": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "receiving_key": {
+            "title": "Receiving Key",
+            "type": "string"
+          },
+          "signing_key": {
+            "title": "Signing Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "email",
+          "signing_key",
+          "receiving_key"
+        ],
+        "title": "Inviter",
+        "type": "object"
       },
       "KdfParams": {
         "description": "Argon2id parameters chosen by the client; the server enforces the\nminimum of the security model and stores them for the next sign-in.",
@@ -500,6 +570,97 @@
         "title": "MemberKeysView",
         "type": "object"
       },
+      "NewEvent": {
+        "properties": {
+          "event": {
+            "maxLength": 65536,
+            "title": "Event",
+            "type": "string"
+          },
+          "sealed_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "With an event that creates or sets a shared vault: its key, sealed to everyone it newly names",
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 36
+            },
+            "title": "Sealed Keys",
+            "type": "object"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "signature"
+        ],
+        "title": "NewEvent",
+        "type": "object"
+      },
+      "NewGeneration": {
+        "properties": {
+          "event": {
+            "maxLength": 65536,
+            "title": "Event",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/NewSharedRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The vault's revision that the records were read at",
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sealed_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "With an event that creates or sets a shared vault: its key, sealed to everyone it newly names",
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 36
+            },
+            "title": "Sealed Keys",
+            "type": "object"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "signature",
+          "revision",
+          "records"
+        ],
+        "title": "NewGeneration",
+        "type": "object"
+      },
+      "NewInvitation": {
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "NewInvitation",
+        "type": "object"
+      },
       "NewMemberKeys": {
         "properties": {
           "receiving_key": {
@@ -516,6 +677,19 @@
           "receiving_key"
         ],
         "title": "NewMemberKeys",
+        "type": "object"
+      },
+      "NewNotice": {
+        "properties": {
+          "stays_as_reader": {
+            "title": "Stays As Reader",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stays_as_reader"
+        ],
+        "title": "NewNotice",
         "type": "object"
       },
       "NewPassword": {
@@ -552,6 +726,49 @@
           "name"
         ],
         "title": "NewRelayAgent",
+        "type": "object"
+      },
+      "NewSharedRecord": {
+        "properties": {
+          "ct": {
+            "maxLength": 1048576,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+            "title": "Ct",
+            "type": "string"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "deleted",
+          "nonce",
+          "ct",
+          "signature"
+        ],
+        "title": "NewSharedRecord",
         "type": "object"
       },
       "PasswordChange": {
@@ -722,6 +939,44 @@
           "database"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "ReceivedInvitation": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "$ref": "#/components/schemas/Inviter"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "team_id",
+          "team_name",
+          "invited_by",
+          "expires_at",
+          "accepted"
+        ],
+        "title": "ReceivedInvitation",
         "type": "object"
       },
       "RecoveryComplete": {
@@ -987,6 +1242,46 @@
         "title": "Sealed",
         "type": "object"
       },
+      "SentInvitation": {
+        "properties": {
+          "accepted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberKeysView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "team_id",
+          "email",
+          "expires_at",
+          "accepted_by"
+        ],
+        "title": "SentInvitation",
+        "type": "object"
+      },
       "ServerInfo": {
         "properties": {
           "name": {
@@ -1009,6 +1304,245 @@
           "protocol_version"
         ],
         "title": "ServerInfo",
+        "type": "object"
+      },
+      "SharedAccepted": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "revision"
+        ],
+        "title": "SharedAccepted",
+        "type": "object"
+      },
+      "SharedConflict": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedRecordView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "const": "version_conflict",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "current"
+        ],
+        "title": "SharedConflict",
+        "type": "object"
+      },
+      "SharedPull": {
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/SharedRecordView"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The cursor to pull from next time",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generation",
+          "records",
+          "revision",
+          "more"
+        ],
+        "title": "SharedPull",
+        "type": "object"
+      },
+      "SharedPush": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/NewSharedRecord"
+            },
+            "maxItems": 500,
+            "title": "Changes",
+            "type": "array"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generation",
+          "changes"
+        ],
+        "title": "SharedPush",
+        "type": "object"
+      },
+      "SharedPushResult": {
+        "properties": {
+          "accepted": {
+            "items": {
+              "$ref": "#/components/schemas/SharedAccepted"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/SharedConflict"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "conflicts",
+          "revision"
+        ],
+        "title": "SharedPushResult",
+        "type": "object"
+      },
+      "SharedRecordView": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "ct": {
+            "maxLength": 1048576,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+            "title": "Ct",
+            "type": "string"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "deleted",
+          "nonce",
+          "ct",
+          "signature",
+          "author",
+          "revision"
+        ],
+        "title": "SharedRecordView",
+        "type": "object"
+      },
+      "SharedVaultCursor": {
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sealed_key": {
+            "title": "Sealed Key",
+            "type": "string"
+          },
+          "vault_id": {
+            "title": "Vault Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_id",
+          "generation",
+          "revision",
+          "sealed_key"
+        ],
+        "title": "SharedVaultCursor",
+        "type": "object"
+      },
+      "SignedEvent": {
+        "properties": {
+          "event": {
+            "description": "The exact bytes that were signed, in base64",
+            "maxLength": 65536,
+            "title": "Event",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 88,
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "signature"
+        ],
+        "title": "SignedEvent",
         "type": "object"
       },
       "SignedIn": {
@@ -1250,6 +1784,152 @@
           "deleted"
         ],
         "title": "SyncRecord",
+        "type": "object"
+      },
+      "TeamPage": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SignedEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "events"
+        ],
+        "title": "TeamPage",
+        "type": "object"
+      },
+      "TeamPerson": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent when the account was deleted",
+            "title": "Email"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "disabled",
+              "deleted",
+              "left"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "email",
+          "state"
+        ],
+        "title": "TeamPerson",
+        "type": "object"
+      },
+      "TeamSummary": {
+        "properties": {
+          "head": {
+            "description": "The hash of that event",
+            "title": "Head",
+            "type": "string"
+          },
+          "notices": {
+            "description": "Access that ends once someone gives the vault a new key",
+            "items": {
+              "$ref": "#/components/schemas/AccessNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "number": {
+            "description": "The number of the newest event the account may read",
+            "title": "Number",
+            "type": "integer"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/TeamPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          },
+          "vaults": {
+            "items": {
+              "$ref": "#/components/schemas/SharedVaultCursor"
+            },
+            "title": "Vaults",
+            "type": "array"
+          }
+        },
+        "required": [
+          "team_id",
+          "number",
+          "head",
+          "vaults",
+          "people",
+          "notices"
+        ],
+        "title": "TeamSummary",
+        "type": "object"
+      },
+      "TeamsOverview": {
+        "properties": {
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivedInvitation"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "restore_number": {
+            "description": "Changes when the server was restored from a backup",
+            "title": "Restore Number",
+            "type": "string"
+          },
+          "sent": {
+            "items": {
+              "$ref": "#/components/schemas/SentInvitation"
+            },
+            "title": "Sent",
+            "type": "array"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/TeamSummary"
+            },
+            "title": "Teams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "restore_number",
+          "teams",
+          "received",
+          "sent"
+        ],
+        "title": "TeamsOverview",
         "type": "object"
       },
       "TotpCode": {
@@ -3848,6 +4528,653 @@
         ]
       }
     },
+    "/api/sync/vaults/{vault_id}/key": {
+      "put": {
+        "description": "Everything is stored together or not at all. Records that are left out are gone.",
+        "operationId": "replaceSharedVaultKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Vault Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGeneration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such shared vault"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Another event came first, or a record of the vault changed since the device read it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Give a shared vault a new key: the signed event, the sealed keys, and every record encrypted again",
+        "tags": [
+          "shared vaults"
+        ]
+      }
+    },
+    "/api/sync/vaults/{vault_id}/records": {
+      "get": {
+        "operationId": "pullSharedRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Vault Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPull"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such shared vault"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "The records of a shared vault stored after a revision, in order",
+        "tags": [
+          "shared vaults"
+        ]
+      },
+      "post": {
+        "description": "Stores each change that is exactly the next version of its record, and reports the others with the current record. A change that is in neither list is sent again in a later push.",
+        "operationId": "pushSharedRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Vault Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedPush"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPushResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such shared vault"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The vault has another generation, or the changes would make it larger than it can be"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Store changes to a shared vault",
+        "tags": [
+          "shared vaults"
+        ]
+      }
+    },
+    "/api/teams": {
+      "get": {
+        "operationId": "teamsOverview",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "What changed in the account's teams, and its invitations",
+        "tags": [
+          "teams"
+        ]
+      },
+      "post": {
+        "operationId": "createTeam",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account created the most teams it can have"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Create a team with its first event",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/invitations/{invitation_id}/accept": {
+      "post": {
+        "operationId": "acceptTeamInvitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such invitation, or it expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has not published its keys"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Accept an invitation; the person who sent it then adds the account",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
     "/api/teams/keys": {
       "put": {
         "description": "Stores the keys when the account has none. It never replaces them: the answer always holds the stored keys, and the app compares them with its own.",
@@ -3925,7 +5252,7 @@
                 }
               }
             },
-            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not allow teams"
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
           },
           "422": {
             "content": {
@@ -3939,6 +5266,742 @@
           }
         },
         "summary": "Publish the account's public keys",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/{team_id}": {
+      "get": {
+        "operationId": "readTeam",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such team"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "The signed events of a team after one that the device has",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/{team_id}/events": {
+      "post": {
+        "description": "An event that is already in the list is accepted again, so a request whose answer was lost can be sent once more.",
+        "operationId": "changeTeam",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Another event came first, or the last owner cannot stop being one"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Add the next signed event to a team",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/{team_id}/invitations": {
+      "post": {
+        "description": "The answer is the same whether an account with the address exists or not.",
+        "operationId": "inviteToTeam",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The address belongs to a member, or the account has not published its keys"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account sent the most invitations it can send in a day"
+          }
+        },
+        "summary": "Invite an email address to a team",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/{team_id}/leave": {
+      "post": {
+        "operationId": "leaveTeam",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such team"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An owner has to stop being one before leaving"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Leave a team; the server stops serving it to the account at once",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/teams/{team_id}/vaults/{vault_id}/notices/{account_id}": {
+      "delete": {
+        "operationId": "takeBackEndOfAccess",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Vault Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such shared vault"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Take the account's own notice back, or every notice about the member as an owner",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "From then on the server takes nothing more from that member for the vault. It has no effect on an owner.",
+        "operationId": "announceEndOfAccess",
+        "parameters": [
+          {
+            "description": "The team's id in base64url without padding",
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "description": "The team's id in base64url without padding",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vault_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Vault Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewNotice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, this server does not allow teams, or the member's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has no such shared vault or member"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Say that a member loses a shared vault or becomes a reader, before the vault gets a new key",
         "tags": [
           "teams"
         ]

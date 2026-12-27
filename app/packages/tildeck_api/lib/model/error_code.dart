@@ -49,6 +49,20 @@ enum ErrorCode {
   relayTooManyAgents._(r'relay_too_many_agents'),
   relayTooManyConnections._(r'relay_too_many_connections'),
   teamsDisabled._(r'teams_disabled'),
+  teamNotFound._(r'team_not_found'),
+  teamChanged._(r'team_changed'),
+  teamEventRefused._(r'team_event_refused'),
+  teamLimitReached._(r'team_limit_reached'),
+  teamRoleRequired._(r'team_role_required'),
+  teamMemberExists._(r'team_member_exists'),
+  teamMemberNotFound._(r'team_member_not_found'),
+  teamInvitationNotFound._(r'team_invitation_not_found'),
+  teamLastOwner._(r'team_last_owner'),
+  teamOwnerCannotLeave._(r'team_owner_cannot_leave'),
+  memberKeysMissing._(r'member_keys_missing'),
+  sharedVaultNotFound._(r'shared_vault_not_found'),
+  sharedVaultChanged._(r'shared_vault_changed'),
+  sharedVaultFull._(r'shared_vault_full'),
   setupNotNeeded._(r'setup_not_needed'),
   invalidSetupToken._(r'invalid_setup_token'),
   invalidTotp._(r'invalid_totp'),
@@ -151,6 +165,20 @@ class ErrorCodeTypeTransformer {
         case r'relay_too_many_agents': return ErrorCode.relayTooManyAgents;
         case r'relay_too_many_connections': return ErrorCode.relayTooManyConnections;
         case r'teams_disabled': return ErrorCode.teamsDisabled;
+        case r'team_not_found': return ErrorCode.teamNotFound;
+        case r'team_changed': return ErrorCode.teamChanged;
+        case r'team_event_refused': return ErrorCode.teamEventRefused;
+        case r'team_limit_reached': return ErrorCode.teamLimitReached;
+        case r'team_role_required': return ErrorCode.teamRoleRequired;
+        case r'team_member_exists': return ErrorCode.teamMemberExists;
+        case r'team_member_not_found': return ErrorCode.teamMemberNotFound;
+        case r'team_invitation_not_found': return ErrorCode.teamInvitationNotFound;
+        case r'team_last_owner': return ErrorCode.teamLastOwner;
+        case r'team_owner_cannot_leave': return ErrorCode.teamOwnerCannotLeave;
+        case r'member_keys_missing': return ErrorCode.memberKeysMissing;
+        case r'shared_vault_not_found': return ErrorCode.sharedVaultNotFound;
+        case r'shared_vault_changed': return ErrorCode.sharedVaultChanged;
+        case r'shared_vault_full': return ErrorCode.sharedVaultFull;
         case r'setup_not_needed': return ErrorCode.setupNotNeeded;
         case r'invalid_setup_token': return ErrorCode.invalidSetupToken;
         case r'invalid_totp': return ErrorCode.invalidTotp;

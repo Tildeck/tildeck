@@ -1,13 +1,14 @@
 import asyncio
 import logging
+from datetime import timedelta
 
 from fastapi import FastAPI
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, or_, select
 
 from app import admins, clock, deletion
 from app.db import async_session
 from app.mailer import Mailer
-from app.models import Account, AdminSession, EmailToken
+from app.models import Account, AdminSession, EmailToken, TeamInvitation
 from app.routers import account, admin, relay
 
 logger = logging.getLogger("tildeck.housekeeping")
@@ -65,6 +66,15 @@ async def forget_expired() -> None:
                     AdminSession.last_seen_at < now - admins.SESSION_IDLE,
                     AdminSession.created_at < now - admins.SESSION_MAX,
                 )
+            )
+        )
+        await session.execute(
+            delete(TeamInvitation).where(
+                TeamInvitation.created_at < now - timedelta(days=1),
+                or_(
+                    TeamInvitation.closed_at.is_not(None),
+                    and_(TeamInvitation.accepted_by.is_(None), TeamInvitation.expires_at < now),
+                ),
             )
         )
         await session.commit()
