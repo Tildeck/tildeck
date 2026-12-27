@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi.routing import APIRoute
 
 from app.openapi_export import render
-from app.routers import account, account_changes, relay, sync, teams
+from app.routers import account, account_changes, relay, shared_vaults, sync, teams
 
 COMMITTED = Path(__file__).resolve().parents[1] / "openapi.json"
 
@@ -17,7 +17,7 @@ def test_committed_contract_matches_the_server():
 
 OPERATIONS = [
     r
-    for router in (account, account_changes, sync, relay, teams)
+    for router in (account, account_changes, sync, relay, teams, shared_vaults)
     for r in router.router.routes
     if isinstance(r, APIRoute)
 ]
