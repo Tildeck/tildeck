@@ -607,10 +607,18 @@ async def _admit(session: AsyncSession, author: Account, team_id: str, change: A
     )
     if accepted is None:
         raise ApiError(404, ErrorCode.team_invitation_not_found)
-    if not teams.is_served(await session.get(Account, change.account)):
+    account = await session.get(Account, change.account)
+    if not teams.is_served(account):
         raise ApiError(404, ErrorCode.team_invitation_not_found)
     await _refuse_other_keys(session, change.account, team_log.PublicKeys(change.signing_key, change.receiving_key))
-    await _close_invitations(session, TeamInvitation.team_id == team_id, TeamInvitation.accepted_by == change.account)
+    await _close_invitations(
+        session,
+        TeamInvitation.team_id == team_id,
+        or_(
+            TeamInvitation.accepted_by == change.account,
+            (TeamInvitation.email == account.email) & TeamInvitation.accepted_by.is_(None),
+        ),
+    )
     member = await session.get(TeamMember, (team_id, change.account))
     if member is None:
         session.add(TeamMember(team_id=team_id, account_id=change.account))
@@ -764,12 +772,16 @@ async def accept(
     return Response(status_code=204)
 
 
-VaultId = Annotated[str, Path(max_length=36)]
-OtherAccountId = Annotated[str, Path(max_length=36)]
+VaultId = Annotated[str, Path(pattern=team_log.ID_PATTERN)]
+OtherAccountId = Annotated[str, Path(pattern=team_log.ID_PATTERN)]
 
 
 class NewNotice(BaseModel):
     stays_as_reader: bool
+
+
+def _role_after(stays_as_reader: bool) -> str:
+    return "reader" if stays_as_reader else "none"
 
 
 async def _managed_vault(session: AsyncSession, team_id: str, vault_id: str, caller: Caller) -> team_log.Team:
@@ -806,25 +818,24 @@ async def announce_end_of_access(
     if account_id in team.owners:
         raise ApiError(403, ErrorCode.team_role_required)
     key = (vault_id, account_id, caller.account.id)
+    name = await _name(session, account_id)
     notice = await session.get(SharedVaultNotice, key)
-    if notice is not None:
-        notice.stays_as_reader = body.stays_as_reader
+    if notice is None:
+        before = team.vaults[vault_id].access[account_id]
+        notice = SharedVaultNotice(vault_id=vault_id, account_id=account_id, given_by=caller.account.id)
+        session.add(notice)
     else:
-        session.add(
-            SharedVaultNotice(
-                vault_id=vault_id,
-                account_id=account_id,
-                given_by=caller.account.id,
-                stays_as_reader=body.stays_as_reader,
-            )
-        )
+        before = _role_after(notice.stays_as_reader)
+    after = _role_after(body.stays_as_reader)
+    notice.stays_as_reader = body.stays_as_reader
+    if before != after:
         _record(
             session,
             caller.account,
             team_id,
             "shared_vault_access_ends",
-            old_value=await _name(session, account_id),
-            new_value=vault_id,
+            old_value=f"{name}: {before}",
+            new_value=f"{vault_id}: {name}: {after}",
         )
     await session.commit()
     return Response(status_code=204)
@@ -884,5 +895,6 @@ async def leave(
             raise ApiError(409, ErrorCode.team_owner_cannot_leave)
         _record(session, account, team_id, "team_left", old_value=account.email)
     member.left_at = clock.now()
+    await _close_invitations(session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == account.id)
     await session.commit()
     return Response(status_code=204)

@@ -65,17 +65,15 @@ async def locked_team(session: AsyncSession, team_id: str, *, to_change: bool) -
 
 
 async def shared_vault(
-    session: AsyncSession, vault_id: str, account_id: str, *, to_change: bool = False
+    session: AsyncSession, vault_id: str, account_id: str, *, to_change: bool
 ) -> tuple[team_log.Team, SharedVault]:
     vault = await session.get(SharedVault, vault_id)
     if vault is None:
         raise ApiError(404, ErrorCode.shared_vault_not_found)
     team_id = vault.team_id
-    if to_change:
-        team = await locked_team(session, team_id, to_change=False)
-        vault = await session.get(SharedVault, vault_id, with_for_update=True, populate_existing=True)
-    else:
-        team = await replayed(session, team_id)
+    team = await locked_team(session, team_id, to_change=False)
+    lock = {"read": not to_change}
+    vault = await session.get(SharedVault, vault_id, with_for_update=lock, populate_existing=True)
     state = team.vaults.get(vault_id)
     left_at = await session.scalar(
         select(TeamMember.left_at).where(TeamMember.team_id == team_id, TeamMember.account_id == account_id)

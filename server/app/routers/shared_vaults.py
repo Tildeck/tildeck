@@ -29,7 +29,7 @@ from app.routers.teams import (
     store_keys,
     team_caller,
 )
-from app.team_log import PublicKeys, SetVault
+from app.team_log import ID_PATTERN, PublicKeys, SetVault
 
 router = APIRouter(
     prefix="/api/sync/vaults",
@@ -39,9 +39,7 @@ router = APIRouter(
 )
 
 VAULT_BYTES = 8 * 1024 * 1024
-BYTES_BESIDE_CIPHERTEXT = 400
-
-VaultId = Annotated[str, Path(pattern=UUID_PATTERN)]
+VaultId = Annotated[str, Path(pattern=ID_PATTERN)]
 NO_SUCH_VAULT = (404, "The account has no such shared vault")
 
 
@@ -52,6 +50,13 @@ class NewSharedRecord(BaseModel):
     nonce: Annotated[str, base64_of(24)]
     ct: str = Field(max_length=MAX_CIPHERTEXT, pattern=r"^[A-Za-z0-9+/]+={0,2}$")
     signature: Signature
+
+
+BYTES_BESIDE_CIPHERTEXT = len(
+    NewSharedRecord.model_construct(
+        id="-" * 36, version=1, deleted=False, nonce="-" * 32, ct="", signature="-" * 88
+    ).model_dump_json()
+)
 
 
 class SharedRecordView(NewSharedRecord):
@@ -144,7 +149,7 @@ async def pull(
     caller: Caller = Depends(team_caller),
     session: AsyncSession = Depends(get_db),
 ) -> SharedPull:
-    team, vault = await teams.shared_vault(session, vault_id, caller.account.id)
+    team, vault = await teams.shared_vault(session, vault_id, caller.account.id, to_change=False)
     waiting = (
         await session.execute(
             select(SharedRecord.id, _size_of(SharedRecord.ct))
@@ -167,12 +172,14 @@ async def pull(
         )
     ).all()
     more = len(waiting) > len(page)
-    return SharedPull(
+    answer = SharedPull(
         generation=team.vaults[vault_id].generation,
         records=[_view(record) for record in records],
         revision=records[-1].revision if more else max(since, vault.revision),
         more=more,
     )
+    await session.commit()
+    return answer
 
 
 @router.post(

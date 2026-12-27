@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import json
 import secrets
 import uuid
 from datetime import timedelta
@@ -9,7 +10,7 @@ import pytest
 from nacl.public import PublicKey, SealedBox
 from sqlalchemy import select, text
 
-from app import clock, housekeeping, team_log
+from app import clock, housekeeping, team_log, teams
 from app.db import async_session, engine
 from app.models import Account, AuditEntry, SharedRecord, SharedVaultKey, Team, TeamInvitation
 from app.routers import shared_vaults
@@ -141,9 +142,12 @@ class OnServer:
 class SharedVault:
     def __init__(self, team: OnServer, id: str):
         self.team, self.id, self.key = team, id, secrets.token_bytes(32)
+        self.keys_sent = set()
 
     def sealed_to(self, people) -> dict:
-        return {person.account: person.sealed(self.key) for person in people}
+        keys = {person.account: person.sealed(self.key) for person in people}
+        self.keys_sent |= set(keys.values())
+        return keys
 
     def record(self, by: Member, id=None, version=1, deleted=False, generation=1, ct=None, **other) -> dict:
         record = {
@@ -299,10 +303,10 @@ async def test_a_team_needs_the_published_keys_of_its_creator(client, mail, dana
 
 
 async def test_an_account_creates_at_most_ten_teams_that_exist(dana):
-    teams = [await OnServer.created(dana, f"Team {number}") for number in range(10)]
+    created = [await OnServer.created(dana, f"Team {number}") for number in range(10)]
     with pytest.raises(AssertionError):
         await OnServer.created(dana)
-    await teams[0].change(dana, {"type": "delete_team"})
+    await created[0].change(dana, {"type": "delete_team"})
     await OnServer.created(dana)
 
 
@@ -372,6 +376,22 @@ async def test_only_the_person_whose_invitation_was_accepted_adds_the_member(dan
     other_keys = Person("someone else", ruth.account)
     assert refusal(await team.send(noam, add(other_keys))) == (422, "team_event_refused")
     await team.change(noam, add(ruth))
+
+
+async def test_joining_closes_the_other_invitations_of_the_same_person(shared, dana, noam, client, mail):  # noqa: F811
+    lior = await member(client, mail, "lior")
+    await shared.team.invite(noam, lior)
+    await shared.team.join(dana, lior)
+    assert (await lior.overview())["received"] == (await noam.overview())["sent"] == []
+
+
+async def test_leaving_closes_the_invitations_that_nobody_can_finish(shared, noam, client, mail):  # noqa: F811
+    lior, maya = await member(client, mail, "lior"), await member(client, mail, "maya")
+    accepted = await shared.team.invite(noam, lior)
+    assert (await lior.post(f"/invitations/{accepted}/accept")).status_code == 204
+    await shared.team.invite(noam, maya)
+    assert (await noam.post(f"{shared.team.path}/leave")).status_code == 204
+    assert (await lior.overview())["received"] == (await maya.overview())["received"] == []
 
 
 async def test_a_member_without_a_vault_to_manage_cannot_invite(dana, noam):
@@ -552,15 +572,16 @@ async def test_devices_that_write_at_once_get_other_revisions(dana, noam):
 async def test_a_vault_grows_up_to_its_limit_and_can_always_shrink(dana, monkeypatch):
     team = await OnServer.created(dana)
     shared = await team.new_vault(dana, {dana: "manager"})
-    monkeypatch.setattr(shared_vaults, "VAULT_BYTES", 3 * (400 + 4000))
     large = b64(bytes(3000))
     records = [shared.record(dana, ct=large) for _ in range(3)]
+    as_sent = sum(len(json.dumps(record, separators=(",", ":"))) for record in records)
+    monkeypatch.setattr(shared_vaults, "VAULT_BYTES", as_sent)
     assert (await shared.push(dana, *records)).status_code == 200
     assert refusal(await shared.push(dana, shared.record(dana))) == (409, "shared_vault_full")
     larger = shared.record(dana, id=records[0]["id"], version=2, ct=b64(bytes(3003)))
     assert refusal(await shared.push(dana, larger)) == (409, "shared_vault_full")
     assert len((await shared.pull(dana)).json()["records"]) == 3
-    monkeypatch.setattr(shared_vaults, "VAULT_BYTES", 4400)
+    monkeypatch.setattr(shared_vaults, "VAULT_BYTES", as_sent // 3)
     smaller = shared.record(dana, id=records[0]["id"], version=2, deleted=True)
     assert (await shared.push(dana, smaller)).status_code == 200
 
@@ -579,6 +600,19 @@ async def test_a_long_vault_is_read_in_pages(dana, monkeypatch):
         if not page["more"]:
             break
     assert (seen, pages, since) == ([record["id"] for record in records], 3, 5)
+
+
+async def test_a_device_reads_a_vault_as_it_is_between_two_changes(dana):
+    team = await OnServer.created(dana)
+    shared = await team.new_vault(dana, {dana: "manager"})
+    await shared.push(dana, shared.record(dana))
+    async with async_session() as session:
+        await teams.shared_vault(session, shared.id, dana.account, to_change=True)
+        reading = asyncio.create_task(shared.pull(dana))
+        assert not (await asyncio.wait({reading}, timeout=0.3))[0]
+        await session.commit()
+    page = (await reading).json()
+    assert (len(page["records"]), page["revision"]) == (1, 1)
 
 
 async def test_turning_teams_off_answers_nothing_and_deletes_nothing(dana, panel, monkeypatch):  # noqa: F811
@@ -629,12 +663,10 @@ async def test_the_activity_log_shows_who_got_access_and_never_a_key(dana, noam)
     assert rows[-1].old_value == f"{noam.email}: reader"
     assert rows[-1].new_value == f"{shared.id}: {noam.email}: editor"
     written = " ".join(f"{row.old_value} {row.new_value}" for row in rows)
-    assert dana.keys["signing_key"] not in written and b64(shared.key) not in written
+    assert not [key for key in (dana.keys["signing_key"], b64(shared.key), *shared.keys_sent) if key in written]
 
 
 async def test_the_state_in_memory_is_the_state_of_the_database(dana):
-    from app import teams
-
     team = await OnServer.created(dana)
     await team.change(dana, {"type": "rename_team", "name": "Ours"})
     refused = await team.send(dana, about("remove_owner", dana))
@@ -767,6 +799,20 @@ async def test_who_may_announce_and_take_back_the_end_of_access(shared, dana, no
     assert (await shared.notice(dana, ruth)).status_code == 204
     assert (await shared.take_back(noam, ruth)).status_code == 204
     assert [n["given_by"] for n in (await shared.team.summary(dana))["notices"]] == [dana.account]
+
+
+async def test_the_activity_log_says_which_access_ends(shared, dana, ruth):
+    for stays in (True, True, False):
+        assert (await shared.notice(dana, ruth, stays_as_reader=stays)).status_code == 204
+    async with async_session() as session:
+        rows = await session.scalars(
+            select(AuditEntry).where(AuditEntry.action == "shared_vault_access_ends").order_by(AuditEntry.id)
+        )
+        written = [(row.old_value, row.new_value) for row in rows if shared.id in row.new_value]
+    assert written == [
+        (f"{ruth.email}: editor", f"{shared.id}: {ruth.email}: reader"),
+        (f"{ruth.email}: reader", f"{shared.id}: {ruth.email}: none"),
+    ]
 
 
 async def test_a_notice_has_no_effect_on_someone_who_became_an_owner(shared, dana, noam):
