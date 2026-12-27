@@ -159,6 +159,49 @@ async def test_a_team_without_an_owner_who_is_served_has_nobody_to_manage_it(adm
     assert refusal(await administrator.cut_off(team, dana)) == GONE
 
 
+async def erase(administrator, *people):
+    answers = await asyncio.gather(
+        *(administrator.client.delete(f"/api/admin/users/{p.account}", headers=administrator.csrf) for p in people)
+    )
+    assert {answer.status_code for answer in answers} == {204}
+
+
+async def left_of(shared) -> list[int]:
+    async with async_session() as session:
+        return [
+            (await session.execute(text(count), {"t": shared.team.id, "v": shared.id})).scalar_one()
+            for count in (
+                "SELECT count(*) FROM teams WHERE id = :t",
+                "SELECT count(*) FROM team_events WHERE team_id = :t",
+                "SELECT count(*) FROM shared_records WHERE vault_id = :v",
+            )
+        ]
+
+
+async def test_a_team_is_erased_with_the_last_account_in_it(shared, administrator, dana, noam, ruth):
+    other = await OnServer.created(ruth, "Other")
+    await shared.push(dana, shared.record(dana))
+    await erase(administrator, dana, noam)
+    assert (await left_of(shared))[0] == 1
+    assert (await ruth.post(f"{shared.team.path}/leave")).status_code == 204
+    assert await left_of(shared) == [0, 0, 0]
+    assert [t["name"] for t in (await administrator.get("/teams"))["teams"]] == ["Other"]
+    await erase(administrator, ruth)
+    assert (await administrator.get("/teams"))["teams"] == []
+    assert refusal(await administrator.client.get(f"/api/admin/teams{other.path}")) == GONE
+
+
+async def test_a_team_is_erased_when_its_last_accounts_go_at_the_same_time(shared, administrator, dana, noam, ruth):
+    await erase(administrator, dana, noam, ruth)
+    assert await left_of(shared) == [0, 0, 0]
+
+
+async def test_a_team_stays_for_an_account_that_is_cut_off(shared, administrator, dana, noam, ruth):
+    await administrator.cut_off(shared.team, noam)
+    await erase(administrator, dana, ruth)
+    assert (await left_of(shared))[0] == 1
+
+
 async def test_a_deleted_team_is_not_shown_and_not_changed(shared, administrator, dana, ruth):
     await shared.team.change(dana, {"type": "delete_team"})
     assert (await administrator.get("/teams"))["teams"] == []

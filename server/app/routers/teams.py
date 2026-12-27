@@ -913,4 +913,5 @@ async def leave(
     member.left_at = clock.now()
     await close_invitations(session, TeamInvitation.team_id == team_id, TeamInvitation.invited_by == account.id)
     await session.commit()
+    await teams.erase_without_accounts(session)
     return Response(status_code=204)
