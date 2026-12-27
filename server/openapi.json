@@ -75,6 +75,12 @@
             "title": "Relay Agents Available",
             "type": "boolean"
           },
+          "teams_available": {
+            "default": false,
+            "description": "This server lets accounts use teams",
+            "title": "Teams Available",
+            "type": "boolean"
+          },
           "totp_enabled": {
             "title": "Totp Enabled",
             "type": "boolean"
@@ -412,6 +418,7 @@
           "relay_address_unreachable",
           "relay_too_many_agents",
           "relay_too_many_connections",
+          "teams_disabled",
           "setup_not_needed",
           "invalid_setup_token",
           "invalid_totp",
@@ -468,6 +475,47 @@
           "status"
         ],
         "title": "Liveness",
+        "type": "object"
+      },
+      "MemberKeysView": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "receiving_key": {
+            "title": "Receiving Key",
+            "type": "string"
+          },
+          "signing_key": {
+            "title": "Signing Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "signing_key",
+          "receiving_key"
+        ],
+        "title": "MemberKeysView",
+        "type": "object"
+      },
+      "NewMemberKeys": {
+        "properties": {
+          "receiving_key": {
+            "title": "Receiving Key",
+            "type": "string"
+          },
+          "signing_key": {
+            "title": "Signing Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signing_key",
+          "receiving_key"
+        ],
+        "title": "NewMemberKeys",
         "type": "object"
       },
       "NewPassword": {
@@ -3797,6 +3845,102 @@
         "summary": "Push",
         "tags": [
           "sync"
+        ]
+      }
+    },
+    "/api/teams/keys": {
+      "put": {
+        "description": "Stores the keys when the account has none. It never replaces them: the answer always holds the stored keys, and the app compares them with its own.",
+        "operationId": "publishMemberKeys",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMemberKeys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not allow teams"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Publish the account's public keys",
+        "tags": [
+          "teams"
         ]
       }
     }

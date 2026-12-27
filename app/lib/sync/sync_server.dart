@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:tildeck_api/api.dart' as api;
 
 import '../server_check.dart';
+import '../teams/team_crypto.dart' show PublicMemberKeys;
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart';
 
@@ -127,6 +128,7 @@ class SyncServer {
   api.AccountApi get _account => api.AccountApi(_client);
   api.SyncApi get _sync => api.SyncApi(_client);
   api.RelayApi get _relay => api.RelayApi(_client);
+  api.TeamsApi get _teams => api.TeamsApi(_client);
 
   static String _bearer(String token) => 'Bearer $token';
 
@@ -322,6 +324,14 @@ class SyncServer {
 
   Future<void> removeRelay(String token, String agentId) =>
       _call(() => _relay.removeRelayAgent(agentId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<api.MemberKeysView> publishMemberKeys(String token, PublicMemberKeys keys) => _call(
+    () => _teams.publishMemberKeys(
+      api.NewMemberKeys(signingKey: keys.signing, receivingKey: keys.receiving),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
 
   Future<void> replaceRecoveryKey(
     String token, {

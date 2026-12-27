@@ -129,7 +129,7 @@ areas_for() {
   if grep -qE "^agent/|$shared" <<<"$files"; then areas+=" agent"; fi
   if grep -qE "^panel/|$shared" <<<"$files"; then areas+=" panel"; fi
   if grep -qE "^(server/|panel/|VERSION$)|$shared" <<<"$files"; then areas+=" image"; fi
-  if grep -qE "^(app/|agent/|server/.*relay)|$shared" <<<"$files"; then areas+=" app"; fi
+  if grep -qE "^(app/|agent/|server/.*(relay|team))|$shared" <<<"$files"; then areas+=" app"; fi
   if grep -qE "^(server/|app/packages/tildeck_api/)|$shared" <<<"$files"; then areas+=" contract"; fi
   printf '%s guards\n' "$areas"
 }

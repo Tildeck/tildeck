@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, audit, clock, crypto, deletion, relay, settings_store, totp_policy
+from app import accounts, admins, audit, clock, crypto, deletion, relay, settings_store, teams, totp_policy
 from app.accounts import KdfParams, Sealed
 from app.db import get_db
 from app.mailer import email_configured, notify
@@ -133,6 +133,7 @@ class AccountView(BaseModel):
     )
     email_change_available: bool = Field(default=False, description="This server can send the confirmation link")
     relay_agents_available: bool = Field(default=False, description="This server lets accounts use relay agents")
+    teams_available: bool = Field(default=False, description="This server lets accounts use teams")
     pending_email: str | None = Field(default=None, description="A new address waiting to be confirmed")
     deletion_days: int = Field(default=0, description="Days a deleted account can be restored; 0 erases at once")
     devices: list[DeviceView]
@@ -792,6 +793,7 @@ async def get_account(
         totp_required_from=await totp_policy.setup_deadline(session, caller.account, caller.device),
         email_change_available=await email_configured(session),
         relay_agents_available=await relay.is_on(session),
+        teams_available=await teams.is_on(session),
         pending_email=pending_email,
         deletion_days=(await settings_store.get_days(session, "account_deletion_days")).days,
         devices=[

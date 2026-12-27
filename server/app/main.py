@@ -18,7 +18,7 @@ from app.db import async_session
 from app.mailer import SmtpMailer
 from app.protocol import ApiError, ErrorCode
 from app.relay import hub
-from app.routers import account, account_changes, admin, health, links, relay, sync
+from app.routers import account, account_changes, admin, health, links, relay, sync, teams
 
 # Uvicorn configures only its own loggers. Without this every app log line
 # below WARNING is dropped.
@@ -128,6 +128,7 @@ def create_app() -> FastAPI:
     app.include_router(sync.router)
     app.include_router(relay.router)
     app.include_router(relay.sockets)
+    app.include_router(teams.router)
     app.include_router(links.router)
     app.include_router(admin.router)
     # Last: the panel's catch-all route must not shadow any API route.
