@@ -2,7 +2,7 @@ import re
 from html import escape
 from pathlib import Path
 
-LOGO_CID = "tildeck-logo"
+LOGO_CID = "logo@tildeck"
 LOGO_PNG = (Path(__file__).parent / "mail_logo.png").read_bytes()
 
 DETAILS = ("by", "team", "device", "agent", "server", "email", "code", "expires", "date")
@@ -85,7 +85,6 @@ def render(*, locale: str, heading: str, body: str, values: dict[str, str], labe
     values = {**values, "server": values["server"].removeprefix("https://")}
     details = [_detail(labels[key], values[key], end=end) for key in DETAILS if values.get(key)]
     blocks = [_panel(labels["details"], details)] if details else []
-    blocks += _blocks(lead, values, labels)[1:]
     for paragraph in rest:
         blocks += _blocks(paragraph, values, labels)
     rows = "".join(f'<tr><td style="padding-top:16px;">{block}</td></tr>' for block in blocks)
@@ -105,6 +104,6 @@ def render(*, locale: str, heading: str, body: str, values: dict[str, str], labe
         f'<td><img src="cid:{LOGO_CID}" width="28" height="28" alt="" style="display:block;border:0;"></td>'
         '<td style="padding:0 10px;font-size:15px;font-weight:700;">Tildeck</td></tr></table></td></tr>'
         f'<tr><td style="padding-top:22px;font-size:26px;line-height:1.2;font-weight:700;">{escape(heading)}</td></tr>'
-        f'<tr><td class="email-muted" style="{_MUTED}padding-top:8px;">{_blocks(lead, values, labels)[0]}</td></tr>'
+        f'<tr><td class="email-muted" style="{_MUTED}padding-top:8px;">{_sentence(lead.splitlines()[0], values)}</td></tr>'
         f"{rows}</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>"
     )

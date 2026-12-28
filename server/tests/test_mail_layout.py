@@ -38,6 +38,11 @@ def test_every_message_shows_all_its_values_in_both_forms(kind, locale):
     assert not re.search(r">[^<]*\{\w+\}[^<]*<", mail.html.split("</style>")[1])
 
 
+@pytest.mark.parametrize("locale", mailer.LOCALES)
+def test_the_code_has_a_line_of_its_own_so_hebrew_does_not_reorder_it(locale):
+    assert "-1hT3" in compose("invite", locale, code="-1hT3").body.splitlines()
+
+
 @pytest.mark.parametrize(("locale", "direction"), [("en", "ltr"), ("he", "rtl")])
 def test_the_direction_is_on_the_page_and_on_the_outer_tables(locale, direction):
     html = compose("device_added", locale).html

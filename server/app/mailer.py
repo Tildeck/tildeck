@@ -126,5 +126,6 @@ async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str,
         await mailer.send(session, compose(to=to, locale=locale, kind=kind, values=values))
         return True
     except Exception as exc:  # noqa: BLE001
-        logger.error("Could not send a %s message: %s", kind, exc)
+        reason = f"the server refused it with {exc.smtp_code}" if isinstance(exc, smtplib.SMTPDataError) else exc
+        logger.error("Could not send a %s message: %s", kind, reason)
         return False
