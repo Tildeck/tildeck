@@ -4,6 +4,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ## Unreleased
 
+## 0.1.0 (2026-12-28)
+
 The first release of Tildeck: an SSH client for Windows and Android with end-to-end encrypted sync through a server you run yourself.
 
 ### Added
