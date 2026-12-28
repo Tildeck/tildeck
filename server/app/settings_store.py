@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlparse
+from zoneinfo import available_timezones
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,11 @@ from app.models import Account, Admin, Setting
 logger = logging.getLogger("tildeck.settings")
 
 REDACTED = "(secret)"
+
+TIME_ZONES = (
+    "UTC",
+    *sorted(name for name in available_timezones() if "/" in name and not name.startswith("Etc/")),
+)
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,14 @@ REGISTRY: dict[str, SettingSpec] = {
             kind="choice",
             choices=("closed", "invite", "open"),
             description="Who may create an account: nobody, invited people, or anyone",
+        ),
+        SettingSpec(
+            key="time_zone",
+            env_var="TIME_ZONE",
+            default="UTC",
+            kind="choice",
+            choices=TIME_ZONES,
+            description="The time zone of every date and time in the admin panel and in emails",
         ),
         SettingSpec(key="smtp_host", env_var="SMTP_HOST", description="SMTP server host name"),
         SettingSpec(key="smtp_port", env_var="SMTP_PORT", default="587", description="SMTP server port"),

@@ -54,6 +54,9 @@ function detail(entry: Entry): string {
     if (entry.new_value === null) return t('activity.settingRemoved', { name })
     return t('activity.settingChange', { name, value: entry.new_value })
   }
+  if (entry.action === 'account_deletion_requested' && entry.new_value) {
+    return date(entry.new_value.replace(' UTC', 'Z').replace(' ', 'T'))
+  }
   return entry.new_value ?? entry.old_value ?? ''
 }
 

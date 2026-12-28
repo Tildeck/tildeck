@@ -1,10 +1,11 @@
 // Dates and sizes in the panel's language.
 export function useFormat() {
   const { locale, t } = useI18n()
+  const { session } = useAdmin()
 
   function date(value: string | null | undefined): string {
     if (!value) return t('common.never')
-    return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short', timeZone: session.value?.time_zone }).format(new Date(value))
   }
 
   function bytes(value: number): string {

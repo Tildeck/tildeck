@@ -3,7 +3,7 @@
 // A value set in the environment wins and locks the field here. Secret
 // values never come back from the server: the field only says one is set.
 const { t } = useI18n()
-const { call } = useAdmin()
+const { session, call } = useAdmin()
 const errorText = useErrorText()
 useHead({ title: () => t('nav.settings') })
 
@@ -19,7 +19,7 @@ interface SettingRow {
 }
 
 const GROUPS: { id: string, keys: string[] }[] = [
-  { id: 'general', keys: ['public_url', 'registration_mode', 'relay_agents', 'teams', 'update_check'] },
+  { id: 'general', keys: ['public_url', 'time_zone', 'registration_mode', 'relay_agents', 'teams', 'update_check'] },
   { id: 'email', keys: ['smtp_host', 'smtp_port', 'smtp_security', 'smtp_username', 'smtp_password', 'smtp_from'] },
   { id: 'accounts', keys: ['require_totp', 'require_totp_grace_days', 'account_deletion_days'] },
   { id: 'security', keys: ['device_idle_days', 'signin_limit_per_account', 'signin_limit_per_address'] },
@@ -42,6 +42,11 @@ function reset() {
 watch(rows, reset, { immediate: true })
 
 const byKey = computed(() => Object.fromEntries((rows.value ?? []).map(r => [r.key, r])))
+
+watch(rows, () => {
+  const zone = byKey.value.time_zone?.value
+  if (session.value && zone) session.value.time_zone = zone
+})
 
 function changed(row: SettingRow): boolean {
   return row.secret ? drafts[row.key] !== '' : drafts[row.key] !== (row.value ?? '')
@@ -158,7 +163,7 @@ function showsHint(row: SettingRow): boolean {
                     :key="choice"
                     :value="choice"
                   >
-                    {{ t(`settings.choices.${key}.${choice}`) }}
+                    {{ key === 'time_zone' ? choice : t(`settings.choices.${key}.${choice}`) }}
                   </option>
                 </select>
                 <input

@@ -49,7 +49,7 @@ async function complete() {
   busy.value = true
   error.value = ''
   try {
-    const session = await call<{ username: string, csrf_token: string }>('/setup/complete', {
+    const session = await call<AdminSession>('/setup/complete', {
       method: 'POST',
       body: { setup_token: token.value.trim(), code: code.value },
     })
