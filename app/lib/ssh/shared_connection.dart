@@ -17,9 +17,12 @@ Future<T> openChannelOn<T>(SSHClient client, Future<T> Function() open) async {
     if (giveWay == null) rethrow;
     _givesWay[client] = null;
     await giveWay();
+    await _untilServerFreedTheChannel(client);
     return open();
   }
 }
+
+Future<void> _untilServerFreedTheChannel(SSHClient client) => client.ping();
 
 Future<SftpClient> openSftpOn(SSHClient client) async {
   try {
