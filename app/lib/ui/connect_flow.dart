@@ -23,7 +23,7 @@ class ConnectFlow extends StatefulWidget {
   const ConnectFlow({super.key, required this.services, this.onConnected, this.onOtherVault});
 
   final SyncServices services;
-  final void Function({required bool newAccount})? onConnected;
+  final Future<void> Function({required bool newAccount})? onConnected;
   final ValueChanged<OtherVault>? onOtherVault;
 
   @override
@@ -42,6 +42,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
   String? _error;
   ServerReady? _server;
   String? _recoveryKey;
+  String? _maybeRegistered;
   PendingDevice? _pending;
 
   SyncServices get s => widget.services;
@@ -70,6 +71,12 @@ class _ConnectFlowState extends State<ConnectFlow> {
     _error = null;
   });
 
+  void _choose(_Step step) {
+    _password.clear();
+    _confirm.clear();
+    _go(step);
+  }
+
   void _back() {
     final before = _before;
     if (before != null && !_busy) _go(before);
@@ -93,6 +100,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
 
   String _textOf(AppLocalizations t, Object error) => switch (error) {
     SyncFailure(code: 'invalid_credentials') when _hasVault => t.errorAccountPassword,
+    SyncFailure(code: 'email_taken' || 'invalid_invite') when _step == _Step.recoveryKey => t.errorProbablyRegistered,
     _ when _step == _Step.recoveryKey => t.errorMaybeRegistered,
     _ => accountErrorText(t, error),
   };
@@ -101,7 +109,10 @@ class _ConnectFlowState extends State<ConnectFlow> {
     final check = await s.checker.check(_address.text);
     if (check is! ServerReady) throw check;
     if (!mounted) return;
-    if (check.address != _server?.address) _recoveryKey = null;
+    if (check.address != _server?.address) {
+      _recoveryKey = _maybeRegistered = null;
+      _invite.clear();
+    }
     _server = check;
     _go(_Step.account);
   });
@@ -116,22 +127,26 @@ class _ConnectFlowState extends State<ConnectFlow> {
   Future<void> _register() {
     final locale = Localizations.localeOf(context).languageCode == 'he' ? 'he' : 'en';
     final invite = _registration == ServerInfoRegistrationEnum.open ? '' : _invite.text.trim();
+    final email = _email.text.trim();
     return _run(() async {
       try {
         await s.accounts.register(
           address: _serverAddress,
-          email: _email.text.trim(),
+          email: email,
           password: _password.text,
           recoveryKey: _recoveryKey!,
           locale: locale,
           deviceName: await deviceName(),
           inviteCode: invite.isEmpty ? null : invite,
         );
-      } on SyncFailure catch (e) {
-        if (!e.unreachable && mounted) _go(_Step.create);
+      } catch (e) {
+        final refused = e is SyncFailure && !e.unreachable;
+        final usedUp = refused && (e.code == 'email_taken' || e.code == 'invalid_invite');
+        if (!refused) _maybeRegistered = email;
+        if (refused && !(usedUp && _maybeRegistered == email) && mounted) _go(_Step.create);
         rethrow;
       }
-      _connected(newAccount: true);
+      await _connected(newAccount: true);
     });
   }
 
@@ -148,7 +163,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
         password: _password.text,
         deviceName: name,
       );
-      if (pending == null) return _connected(newAccount: false);
+      if (pending == null) return await _connected(newAccount: false);
       if (!mounted) return pending.abandon();
       _password.clear();
       _pending = pending;
@@ -159,13 +174,17 @@ class _ConnectFlowState extends State<ConnectFlow> {
     }
   });
 
-  void _connected({required bool newAccount}) {
-    widget.onConnected?.call(newAccount: newAccount);
+  Future<void> _connected({required bool newAccount}) async {
+    final finished = widget.onConnected?.call(newAccount: newAccount);
     s.engine.sync();
+    await finished;
   }
 
   void _stoppedWaiting() {
-    if (s.vault.account != null) return _connected(newAccount: false);
+    if (s.vault.account != null) {
+      _connected(newAccount: false);
+      return;
+    }
     _pending = null;
     _go(_Step.signIn);
   }
@@ -175,7 +194,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
     final t = AppLocalizations.of(context);
     final hasBarArrow = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     return PopScope(
-      canPop: _before == null && !_busy,
+      canPop: _before == null && (!_busy || _step == _Step.address),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -311,14 +330,14 @@ class _ConnectFlowState extends State<ConnectFlow> {
         title: t.createAccountButton,
         help: closed ? t.errorRegistrationClosed : t.createAccountHelp,
         main: !closed,
-        onTap: closed ? null : () => _go(_Step.create),
+        onTap: closed ? null : () => _choose(_Step.create),
       ),
       ChoiceCard(
         key: const ValueKey('chooseSignIn'),
         icon: Icons.login_rounded,
         title: t.signInExisting,
         help: t.signInExistingHelp,
-        onTap: () => _go(_Step.signIn),
+        onTap: () => _choose(_Step.signIn),
       ),
     ];
   }

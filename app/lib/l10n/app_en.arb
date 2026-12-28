@@ -635,6 +635,7 @@
   "errorInvalidCredentials": "Wrong email or master password.",
   "errorAccountPassword": "Wrong email or master password. The account's master password can be different from the one that opens this device.",
   "errorEmailTaken": "An account with this email already exists. Sign in to it instead.",
+  "errorProbablyRegistered": "The account was probably created on the earlier try. Go back, choose to sign in, and use \"Forgot your master password?\" with the recovery key you saved.",
   "errorMaybeRegistered": "The server did not confirm the account, but it may exist already. Try again. If the email is taken, sign in with \"Forgot your master password?\" and the recovery key you saved.",
   "errorSameEmail": "This is already the account's address.",
   "errorEmailUnavailable": "The server could not send the email. Check the address and try again, or ask whoever runs the server.",

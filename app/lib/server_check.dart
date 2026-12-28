@@ -33,6 +33,8 @@ class ServerFailed extends ServerCheckResult {
 class ServerChecker {
   ServerChecker({http.Client? client, this.allowsLocalHttp = !kReleaseMode}) : _client = client ?? http.Client();
 
+  static const _patience = Duration(seconds: 15);
+
   final http.Client _client;
   final bool allowsLocalHttp;
 
@@ -58,7 +60,10 @@ class ServerChecker {
     return ip != null && ip.isLoopback;
   }
 
-  Future<ServerCheckResult> check(String address) async {
+  Future<ServerCheckResult> check(String address) =>
+      _check(address).timeout(_patience, onTimeout: () => const ServerFailed(ServerProblem.unreachable));
+
+  Future<ServerCheckResult> _check(String address) async {
     final base = parseAddress(address);
     if (base == null) return const ServerFailed(ServerProblem.invalidAddress);
 

@@ -80,7 +80,7 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'rate_limited' => t.errorRateLimited,
     'account_disabled' => t.errorAccountDisabled,
     'deletion_days_changed' => t.errorDeletionDaysChanged,
-    'device_revoked' => t.errorDeviceRevoked,
+    'device_revoked' || 'invalid_token' => t.errorDeviceRevoked,
     'unsupported_protocol' => t.errorUnsupportedProtocol,
     _ => t.errorSyncFailed,
   },
@@ -204,6 +204,7 @@ class _AccountPageState extends State<AccountPage> {
     if (s.vault.account != null) {
       return _SignedInView(services: s, onPending: (p) => setState(() => _pending = p), onOtherVault: _choose);
     }
+    if (s.vault.status != VaultStatus.unlocked) return const SizedBox.shrink();
     return ConnectFlow(services: s, onOtherVault: _choose);
   }
 }
@@ -366,6 +367,14 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
     super.dispose();
   }
 
+  bool get _waiting => _timer?.isActive ?? false;
+
+  void _end(Object why) {
+    _timer?.cancel();
+    widget.pending.abandon();
+    if (mounted) setState(() => _error = accountErrorText(AppLocalizations.of(context), why));
+  }
+
   Future<void> _ask() async {
     if (_asking) return;
     _asking = true;
@@ -379,20 +388,15 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
         setState(() => _error = null);
       }
     } on SyncFailure catch (e) {
-      // No answer: keep asking. A refusal ends the wait.
-      if (!e.unreachable) _timer?.cancel();
+      if (!e.unreachable) return _end(e);
       if (mounted) setState(() => _error = accountErrorText(t, e));
     } on DifferentVault catch (e) {
-      _timer?.cancel();
       final choice = e.choice;
-      if (choice != null && onOtherVault != null) {
-        onOtherVault(choice);
-      } else if (mounted) {
-        setState(() => _error = accountErrorText(t, e));
-      }
-    } catch (e) {
+      if (choice == null || onOtherVault == null) return _end(e);
       _timer?.cancel();
-      if (mounted) setState(() => _error = accountErrorText(t, e));
+      onOtherVault(choice);
+    } catch (e) {
+      _end(e);
     } finally {
       _asking = false;
     }
@@ -409,21 +413,23 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(t.pendingTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
-        const SizedBox(height: 10),
-        Text(
-          pending.emailApproval ? t.pendingBodyEmail(widget.deviceName) : t.pendingBody(widget.deviceName),
-          style: text.bodyLarge?.copyWith(height: 1.5),
-        ),
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(t.pendingWaiting, style: text.bodyMedium?.copyWith(color: c.muted)),
-            ),
-          ],
-        ),
+        if (_waiting) ...[
+          const SizedBox(height: 10),
+          Text(
+            pending.emailApproval ? t.pendingBodyEmail(widget.deviceName) : t.pendingBody(widget.deviceName),
+            style: text.bodyLarge?.copyWith(height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(t.pendingWaiting, style: text.bodyMedium?.copyWith(color: c.muted)),
+              ),
+            ],
+          ),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 14),
           Text(_error!, style: TextStyle(color: c.danger, height: 1.4)),
@@ -432,12 +438,13 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton(
+            key: const ValueKey('pendingLeave'),
             onPressed: () {
               _timer?.cancel();
               widget.pending.abandon();
               widget.onDone();
             },
-            child: Text(t.cancel),
+            child: Text(_waiting ? t.cancel : t.backAction),
           ),
         ),
       ],

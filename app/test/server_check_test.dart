@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,14 @@ void main() {
     expect(result, isA<ServerReady>());
     expect('${(result as ServerReady).address}', 'https://sync.example.com');
     expect(result.info.version, '0.0.0');
+  });
+
+  testWidgets('a server that never answers is unreachable, not a wait without end', (tester) async {
+    final silent = MockClient((_) => Completer<http.Response>().future);
+    ServerCheckResult? result;
+    unawaited(ServerChecker(client: silent).check('sync.example.com').then((r) => result = r));
+    await tester.pump(const Duration(seconds: 20));
+    expect((result as ServerFailed?)?.problem, ServerProblem.unreachable);
   });
 
   test('what is not a server address is rejected before any request', () async {

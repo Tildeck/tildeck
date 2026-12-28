@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:tildeck/server_check.dart';
 import 'package:tildeck/sync/sync_engine.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
+import 'package:tildeck/ui/connect_flow.dart';
 import 'package:tildeck/ui/server_address_field.dart';
 import 'package:tildeck/ui/sync_status.dart';
 import 'package:tildeck/ui/vault_gate.dart';
@@ -152,6 +155,7 @@ void main() {
     await tester.pumpAndSettle();
     await chooseOnServer(tester, 'chooseCreate');
     expect(find.text(t.inviteCodeHelp), findsOneWidget);
+    await fill(tester, invite: '');
     await saveKey(tester);
   });
 
@@ -172,6 +176,115 @@ void main() {
     expect(await saveKey(tester) == key, isTrue);
     await tap(tester, 'recoveryContinue');
     await until(tester, () => find.text(t.errorMaybeRegistered).evaluate().isNotEmpty, 'what to do next');
+  });
+
+  testDevice('an invitation that a lost answer used up leads to the recovery key, not to a dead end', (tester) async {
+    server
+      ..registration = 'invite'
+      ..losesAnswersOf.add('/api/account/register');
+    await newDevice(tester);
+    await chooseOnServer(tester, 'chooseCreate');
+    await fill(tester, invite: 'code');
+    await saveKey(tester);
+    await tap(tester, 'recoveryContinue');
+    await until(tester, () => find.text(t.errorMaybeRegistered).evaluate().isNotEmpty, 'the lost answer');
+
+    server.losesAnswersOf.clear();
+    await tap(tester, 'recoveryContinue');
+    await until(tester, () => find.text(t.errorProbablyRegistered).evaluate().isNotEmpty, 'the way in');
+    expect(shown('recoveryKey'), isTrue);
+  });
+
+  testDevice('what was typed for one server never reaches another, and a password stays with its form', (tester) async {
+    server.registration = 'invite';
+    await newDevice(tester);
+    await chooseOnServer(tester, 'chooseCreate');
+    await fill(tester, invite: 'code');
+    final key = await saveKey(tester);
+    String typed(String field) => tester.widget<TextFormField>(byKey(field)).controller!.text;
+    Future<void> back(int steps) async {
+      for (var i = 0; i < steps; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+    }
+
+    await back(2);
+    await tester.tap(byKey('chooseSignIn'));
+    await tester.pumpAndSettle();
+    expect(typed('syncPassword'), isEmpty);
+
+    await back(2);
+    await chooseOnServer(tester, 'chooseCreate', address: 'https://other.example.test');
+    expect([typed('syncInvite'), typed('syncPassword'), typed('syncPasswordAgain')], everyElement(isEmpty));
+    await fill(tester, invite: 'other');
+    expect(await saveKey(tester) == key, isFalse);
+  });
+
+  testDevice('locking the vault takes the recovery key and the typed password off the settings page', (tester) async {
+    t = await AppLocalizations.delegate.load(const Locale('en'));
+    tester.view.physicalSize = const Size(420, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final device = (await tester.runAsync(() async {
+      final device = await Device('mine').load();
+      await device.vault.create(password);
+      return device;
+    }))!;
+    await tester.pumpWidget(app(AccountPage(services: servicesOf(device))));
+    await chooseOnServer(tester, 'chooseCreate');
+    await tester.enterText(byKey('syncEmail'), email);
+    await tester.enterText(byKey('syncPassword'), password);
+    await saveKey(tester);
+
+    device.vault.lock();
+    await tester.pump();
+    expect(shown('recoveryKey'), isFalse);
+    await tester.runAsync(() => device.vault.unlock(password));
+    await tester.pumpAndSettle();
+    expect(shown('syncAddress') && !shown('recoveryKey'), isTrue);
+  });
+
+  testDevice('a refused device stops waiting and can ask again', (tester) async {
+    await tester.runAsync(registered);
+    await newDevice(tester);
+    await chooseOnServer(tester, 'chooseSignIn');
+    await tester.enterText(byKey('syncEmail'), email);
+    await tester.enterText(byKey('syncPassword'), password);
+    await tap(tester, 'syncSignIn');
+    await until(tester, () => find.text(t.pendingWaiting).evaluate().isNotEmpty, 'the wait');
+    server.devices.values.singleWhere((d) => d['status'] == 'pending')
+      ..['status'] = 'revoked'
+      ..['claim'] = null;
+    await tester.pump(const Duration(seconds: 5));
+    await until(tester, () => find.text(t.errorDeviceRevoked).evaluate().isNotEmpty, 'the refusal');
+    expect(find.text(t.pendingWaiting), findsNothing);
+    await tap(tester, 'pendingLeave');
+    await tester.pumpAndSettle();
+    expect(shown('syncSignIn'), isTrue);
+  });
+
+  testDevice('the account is not offered again while its first steps are prepared', (tester) async {
+    t = await AppLocalizations.delegate.load(const Locale('en'));
+    final device = (await tester.runAsync(() => Device('new').load()))!;
+    final prepared = Completer<void>();
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ConnectFlow(services: servicesOf(device), onConnected: ({required newAccount}) => prepared.future),
+          ),
+        ),
+      ),
+    );
+    await chooseOnServer(tester, 'chooseCreate');
+    await fill(tester);
+    await saveKey(tester);
+    await tap(tester, 'recoveryContinue');
+    await until(tester, () => syncStateOf(device.vault, device.engine) == SyncState.synced, 'the first sync');
+    expect(tester.widget<FilledButton>(byKey('recoveryContinue')).onPressed, isNull);
+    prepared.complete();
+    await until(tester, () => tester.widget<FilledButton>(byKey('recoveryContinue')).onPressed != null, 'the end');
   });
 
   testDevice('the system back goes one step back, and leaves from the first step', (tester) async {
