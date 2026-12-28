@@ -11,6 +11,7 @@ import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'account_support.dart';
+import 'connect_support.dart';
 import 'test_secrets.dart';
 import 'waits.dart';
 
@@ -511,11 +512,11 @@ void main() {
     }))!;
     server.totpEnabled = true;
     await start(tester, fresh);
-    await tap(tester, 'haveAccount');
-    await type(tester, 'syncAddress', address);
+    await tap(tester, 'connectServer');
+    await tester.pumpAndSettle();
+    await chooseOnServer(tester, 'chooseSignIn', address: address);
     await type(tester, 'syncEmail', email);
     await type(tester, 'syncPassword', password);
-    await type(tester, 'syncDeviceName', 'Phone');
 
     await tap(tester, 'syncSignIn');
     await type(tester, 'totpCode', server.totpCode);

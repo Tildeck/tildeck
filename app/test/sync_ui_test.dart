@@ -20,6 +20,7 @@ import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'connect_support.dart';
 import 'fake_clouds.dart';
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
@@ -65,7 +66,9 @@ void main() {
     final error = find.byKey(const ValueKey('syncError')).evaluate().isNotEmpty
         ? find.byKey(const ValueKey('syncError'))
         : find.byKey(const ValueKey('passwordError'));
-    fail('timed out waiting for $what${error.evaluate().isEmpty ? '' : ': ${tester.widget<Text>(error).data}'}');
+    fail(
+      'timed out waiting for $what${error.evaluate().isEmpty ? '' : ': ${tester.widget<ErrorLine>(error).message}'}',
+    );
   }
 
   void testVaults(String description, WidgetTesterCallback body) => testWidgets(description, (tester) async {
@@ -85,12 +88,13 @@ void main() {
     await tester.tap(find.byKey(ValueKey(key)));
   }
 
-  Future<void> fillAccountForm(WidgetTester tester, {required String device}) async {
-    await tester.enterText(find.byKey(const ValueKey('syncAddress')), 'https://sync.example.test');
+  Future<void> fillAccountForm(WidgetTester tester, String choice) async {
+    await chooseOnServer(tester, choice);
     await tester.enterText(find.byKey(const ValueKey('syncEmail')), 'user@example.test');
     await tester.enterText(find.byKey(const ValueKey('syncPassword')), password);
-    await tester.enterText(find.byKey(const ValueKey('syncDeviceName')), device);
   }
+
+  Map<String, dynamic> waitingDevice() => server.devices.values.singleWhere((d) => d['status'] == 'pending');
 
   testVaults('register on one device, sign in on another, and the vault arrives once approved', (tester) async {
     // Tall enough that every screen of the flow is built whole.
@@ -105,23 +109,24 @@ void main() {
       await v.put(HostEntry(id: v.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
       return v;
     }))!;
+    server.registration = 'invite';
     await tester.pumpWidget(app(a));
     await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
     await tester.tap(find.byKey(const ValueKey('openSync')));
     await tester.pumpAndSettle();
 
     // A wrong master password is caught on the device, before any account exists.
-    await fillAccountForm(tester, device: 'Office PC');
+    await fillAccountForm(tester, 'chooseCreate');
+    final invite = testSecret();
+    await tester.enterText(find.byKey(const ValueKey('syncInvite')), ' $invite ');
     await tester.enterText(find.byKey(const ValueKey('syncPassword')), 'not-the-master-password');
-    await tap(tester, 'syncRegister');
+    await tap(tester, 'createContinue');
     await waitFor(tester, () => shown(find.byKey(const ValueKey('syncError'))), 'the error');
     expect(find.text("That is not this vault's master password."), findsOneWidget);
     expect(server.account == null, isTrue, reason: 'no account yet');
 
     await tester.enterText(find.byKey(const ValueKey('syncPassword')), password);
-    final invite = testSecret();
-    await tester.enterText(find.byKey(const ValueKey('syncInvite')), ' $invite ');
-    await tap(tester, 'syncRegister');
+    await tap(tester, 'createContinue');
     await waitFor(tester, () => shown(find.byKey(const ValueKey('recoveryKey'))), 'the recovery key');
 
     // The recovery key is shown once, is a valid key, and must be confirmed.
@@ -133,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.account == null, isTrue);
     expect(find.byKey(const ValueKey('recoveryKey')), findsNothing);
-    await tap(tester, 'syncRegister');
+    await tap(tester, 'createContinue');
     await waitFor(tester, () => shown(find.byKey(const ValueKey('recoveryKey'))), 'a recovery key');
     await tap(tester, 'recoverySaved');
     await tester.pump();
@@ -155,19 +160,19 @@ void main() {
       return v;
     }))!;
     await tester.pumpWidget(app(b));
-    await waitFor(tester, () => shown(find.byKey(const ValueKey('haveAccount'))), 'the create screen');
-    await tap(tester, 'haveAccount');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('connectServer'))), 'the create screen');
+    await tap(tester, 'connectServer');
     await tester.pumpAndSettle();
-    await fillAccountForm(tester, device: 'Phone');
+    await fillAccountForm(tester, 'chooseSignIn');
     await tap(tester, 'syncSignIn');
-    await waitFor(tester, () => shown(find.text('Approve this device')), 'the approval screen');
+    await waitFor(tester, () => shown(find.text('This device waits for approval')), 'the approval screen');
     expect(b.status, VaultStatus.missing, reason: 'a pending device gets no vault');
 
     // Still waiting after a check; then approved from the first device.
     await tester.pump(const Duration(seconds: 5));
     await waitFor(tester, () => true, 'a check');
     expect(b.status, VaultStatus.missing);
-    server.devices.values.firstWhere((d) => d['name'] == 'Phone')['status'] = 'active';
+    waitingDevice()['status'] = 'active';
     await tester.pump(const Duration(seconds: 5));
     await waitFor(tester, () => b.status == VaultStatus.unlocked && b.hosts.isNotEmpty, 'the vault');
     await waitFor(tester, () => shown(find.text('Database')), 'the hosts list');
@@ -216,7 +221,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('signInAgainPassword')), password);
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await waitFor(tester, () => shown(find.text('Approve this device')), 'the approval screen');
+    await waitFor(tester, () => shown(find.text('This device waits for approval')), 'the approval screen');
     final waiting = server.devices.values.where((d) => d['status'] == 'pending').toList();
     // The devices' names and states, never their tokens.
     expect(waiting.length, 1, reason: '${[for (final d in server.devices.values) (d['name'], d['status'])]}');
@@ -279,6 +284,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('newPasswordConfirm')), newPassword);
     await tap(tester, 'recover');
     await waitFor(tester, () => vault.status == VaultStatus.unlocked && shown(find.text('Database')), 'the vault');
+    await waitFor(tester, () => shown(find.byIcon(Icons.cloud_done_outlined)), 'the sync');
 
     // And changed once more, from the key button.
     await tap(tester, 'placeSettings');
@@ -375,10 +381,10 @@ void main() {
     await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
     await tester.tap(find.byKey(const ValueKey('openSync')));
     await tester.pumpAndSettle();
-    await fillAccountForm(tester, device: 'Laptop');
+    await fillAccountForm(tester, 'chooseSignIn');
     await tap(tester, 'syncSignIn');
-    await waitFor(tester, () => shown(find.text('Approve this device')), 'the approval screen');
-    server.devices.values.firstWhere((d) => d['name'] == 'Laptop')['status'] = 'active';
+    await waitFor(tester, () => shown(find.text('This device waits for approval')), 'the approval screen');
+    waitingDevice()['status'] = 'active';
     await tester.pump(const Duration(seconds: 5));
     await waitFor(tester, () => shown(find.byKey(const ValueKey('otherVaultBring'))), 'the choice');
   }
@@ -399,13 +405,12 @@ void main() {
     await waitFor(tester, () => shown(find.byKey(const ValueKey('openSync'))), 'the main screen');
     await tap(tester, 'openSync');
     await tester.pumpAndSettle();
-    expect(find.textContaining("To sign in: the account's master password."), findsOneWidget);
-    await fillAccountForm(tester, device: 'Phone');
+    await fillAccountForm(tester, 'chooseSignIn');
     await tester.enterText(find.byKey(const ValueKey('syncPassword')), newPassword);
     await tap(tester, 'syncSignIn');
     await waitFor(tester, () => shown(find.byKey(const ValueKey('syncError'))), 'the refusal');
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('syncError'))).data,
+      tester.widget<ErrorLine>(find.byKey(const ValueKey('syncError'))).message,
       contains('can be different from the one that opens'),
     );
   });
@@ -491,7 +496,7 @@ void main() {
     expect(shown(find.byKey(const ValueKey('syncSignIn'))), isFalse, reason: 'not back to the sign-in form');
     await waitFor(tester, () => shown(find.text('Signed in as user@example.test')), 'the account');
     expect(mine.vaultId, account.vaultId);
-    expect(server.devices.values.firstWhere((d) => d['name'] == 'Laptop')['status'], 'active');
+    expect(server.devices.values.firstWhere((d) => d['name'] != 'Office PC')['status'], 'active');
     await waitFor(tester, () => mine.waitingChanges == 0, 'the upload');
   });
 
@@ -504,14 +509,14 @@ void main() {
     final ownId = mine.vaultId;
     await signInToTheOtherVault(tester, mine);
     await tester.binding.handlePopRoute();
-    await waitFor(tester, () => shown(find.byKey(const ValueKey('syncSignIn'))), 'the form');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('syncAddress'))), 'the form');
     expect(mine.vaultId, ownId);
     await waitFor(
       tester,
-      () => server.devices.values.every((d) => d['name'] != 'Laptop' || d['status'] == 'revoked'),
+      () => server.devices.values.every((d) => d['name'] == 'Office PC' || d['status'] == 'revoked'),
       'the device to leave the account',
     );
-    server.devices.removeWhere((_, d) => d['name'] == 'Laptop');
+    server.devices.removeWhere((_, d) => d['name'] != 'Office PC');
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -534,18 +539,20 @@ void main() {
       return v;
     }))!;
     await tester.pumpWidget(app(empty));
-    await waitFor(tester, () => shown(find.byKey(const ValueKey('haveAccount'))), 'the first screen');
-    await tap(tester, 'haveAccount');
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('connectServer'))), 'the first screen');
+    await tap(tester, 'connectServer');
     await tester.pumpAndSettle();
+    await fillAccountForm(tester, 'chooseSignIn');
     await tap(tester, 'signInForgot');
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('recoverAddress')), 'https://sync.example.test');
-    await tester.enterText(find.byKey(const ValueKey('recoverEmail')), 'user@example.test');
+    String typed(String key) => tester.widget<TextFormField>(find.byKey(ValueKey(key))).controller!.text;
+    expect((typed('recoverAddress'), typed('recoverEmail')), ('sync.example.test', 'user@example.test'));
     await tester.enterText(find.byKey(const ValueKey('recoverKey')), key!);
     await tester.enterText(find.byKey(const ValueKey('newPassword')), newPassword);
     await tester.enterText(find.byKey(const ValueKey('newPasswordConfirm')), newPassword);
     await tap(tester, 'recover');
     await waitFor(tester, () => shown(find.text('Database')), 'the host in the open vault');
+    await waitFor(tester, () => shown(find.byIcon(Icons.cloud_done_outlined)), 'the sync');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('syncSignIn')), findsNothing);
   });

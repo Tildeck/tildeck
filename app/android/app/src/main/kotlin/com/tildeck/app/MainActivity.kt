@@ -78,6 +78,9 @@ class MainActivity : FlutterFragmentActivity() {
                     copySecret(call.arguments())
                     result.success(null)
                 }
+                "deviceName" -> result.success(
+                    Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+                )
                 else -> result.notImplemented()
             }
         }

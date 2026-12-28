@@ -48,7 +48,6 @@ class HostsPage extends StatefulWidget {
     this.localShells,
     this.sections,
     this.desktop = false,
-    this.searchFocus,
     this.onFiles,
     this.onLogs,
     this.onOpenWorkspace,
@@ -71,9 +70,6 @@ class HostsPage extends StatefulWidget {
   /// In the desktop layout: the hosts as a grid, edited in a side panel,
   /// and no buttons for what the sidebar has.
   final bool desktop;
-
-  /// The search field's focus, for the new connection shortcut.
-  final FocusNode? searchFocus;
 
   final ValueChanged<HostPlace>? onFiles;
   final ValueChanged<HostPlace>? onLogs;
@@ -385,39 +381,18 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     }
   }
 
-  static const _recentShown = 10;
-
-  Map<String, HostPlace> _recent() {
-    final hosts = <String, HostPlace>{};
-    final addresses = <String>{};
-    for (final entry in vault.history) {
-      if (hosts.length == _recentShown) break;
-      if (vault.placeOf(entry.hostId) == null &&
-          !addresses.add('${entry.protocol?.name} ${entry.agentId} ${entry.label}')) {
-        continue;
-      }
-      final place = placeOfConnection(vault, entry);
-      if (place != null) hosts.putIfAbsent(_isSaved(place) ? _refOf(place) : _unsavedId(place.host), () => place);
-    }
-    return hosts;
-  }
-
-  bool _isSaved(HostPlace place) => place.vault.entry<HostEntry>(place.host.id) != null;
-
-  static String _unsavedId(HostEntry host) => 'unsaved:${host.protocol.name}:${host.label}';
-
   List<HostPlace> get _selectedUnsaved => [
     if (selected.any((id) => vault.placeOf(id) == null))
-      for (final MapEntry(key: id, value: place) in _recent().entries)
-        if (!_isSaved(place) && selected.contains(id)) place,
+      for (final recent in recentPlaces(vault))
+        if (!recent.saved && selected.contains(recent.id)) recent.place,
   ];
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([vault, _shown, widget.settings]),
     builder: (context, _) {
-      final recent = _recent();
-      forgetMissing((id) => vault.placeOf(id) != null || recent.containsKey(id));
+      final recent = recentPlaces(vault);
+      forgetMissing((id) => vault.placeOf(id) != null || recent.any((r) => r.id == id));
       return endsSelectionFirst(widget.desktop ? besideEditor(_desktop(context)) : _phone(context));
     },
   );
@@ -475,7 +450,6 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       onKeyEvent: _onSearchKey,
       child: TextField(
         key: const ValueKey('hostSearch'),
-        focusNode: widget.searchFocus,
         controller: _search,
         onChanged: (_) => _searched(),
         onSubmitted: _submitSearch,
@@ -562,7 +536,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   List<Widget> _shortcuts(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final recent = _recent();
+    final recent = recentPlaces(vault);
     Widget title(String text) => Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 8),
       child: Text(
@@ -596,8 +570,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     ];
   }
 
-  List<Widget> _recentChips(BuildContext context, Map<String, HostPlace> recent) => [
-    for (final MapEntry(key: id, value: place) in recent.entries)
+  List<Widget> _recentChips(BuildContext context, List<RecentPlace> recent) => [
+    for (final (:id, :place, :saved) in recent)
       GestureDetector(
         onLongPress: () => toggleSelected(id),
         child: InputChip(
@@ -605,7 +579,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           avatar: Icon(Icons.history_rounded, size: 18, color: context.colors.brand),
           showCheckmark: false,
           selected: selected.contains(id),
-          label: _isSaved(place) ? Text(place.host.name) : Text(place.host.label, textDirection: TextDirection.ltr),
+          label: saved ? Text(place.host.name) : Text(place.host.label, textDirection: TextDirection.ltr),
           onPressed: () {
             if (!tapSelects(id)) _connect(place);
           },

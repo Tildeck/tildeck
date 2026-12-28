@@ -54,12 +54,14 @@ import 'package:tildeck/ui/snippets_page.dart';
 import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/delete_account_page.dart';
+import 'package:tildeck/ui/sync_status.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
 
+import 'connect_support.dart';
 import 'fake_certificates.dart';
 import 'fake_files.dart';
 import 'fake_sync_server.dart';
@@ -444,17 +446,22 @@ void main() {
       );
     });
 
-    testWidgets('sync sign in $locale ${mode.name}', (tester) async {
+    testWidgets('connecting to a server $locale ${mode.name}', (tester) async {
       phone(tester);
       final server = FakeSyncServer();
       final services = (await tester.runAsync(() async => syncServices(await sampleVault(unlocked: true), server)))!;
       await tester.pumpWidget(screen(locale, mode, AccountPage(services: services)));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const ValueKey('syncAddress')), 'https://sync.example.com');
-      await tester.enterText(find.byKey(const ValueKey('syncEmail')), 'shlomi@example.com');
-      await tester.enterText(find.byKey(const ValueKey('syncDeviceName')), 'Office PC');
+      Future<void> matches(String name) =>
+          expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/${name}_${locale}_${mode.name}.png'));
+      await matches('connect_address');
+      await chooseOnServer(tester, 'chooseSignIn', address: 'https://sync.example.com');
+      await tester.enterText(find.byKey(const ValueKey('syncEmail')), 'dana@example.com');
       await tester.pumpAndSettle();
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/sync_sign_in_${locale}_${mode.name}.png'));
+      await matches('connect_sign_in');
+      await tester.tap(find.byKey(const ValueKey('connectBack')));
+      await tester.pumpAndSettle();
+      await matches('connect_account');
     });
 
     testWidgets('recovery key $locale ${mode.name}', (tester) async {
@@ -466,7 +473,7 @@ void main() {
           Scaffold(
             body: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}, onBack: () {}),
+              child: RecoveryKeyView(recoveryKey: sampleRecoveryKey, onDone: () {}),
             ),
           ),
         ),
@@ -577,8 +584,6 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('recoverAddress')), 'https://sync.example.com');
       await tester.enterText(find.byKey(const ValueKey('recoverEmail')), 'shlomi@example.com');
       await tester.enterText(find.byKey(const ValueKey('recoverKey')), sampleRecoveryKey);
-      // The default device name is the machine's: fixed here for a stable image.
-      await tester.enterText(find.byKey(const ValueKey('recoverDeviceName')), 'Office PC');
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/recover_${locale}_${mode.name}.png'));
 
@@ -885,6 +890,77 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/terminal_search_${locale}_${mode.name}.png'),
       );
+    });
+
+    testWidgets('new connection $locale ${mode.name}', (tester) async {
+      phone(tester);
+      final vault = (await tester.runAsync(() async {
+        final vault = await sampleVault(unlocked: true);
+        for (final (hostId, label) in [(vault.hosts.first.id, vault.hosts.first.label), (null, 'admin@192.168.1.1')]) {
+          await vault.put(
+            ConnectionLogEntry(
+              id: vault.newId(),
+              hostId: hostId,
+              label: label,
+              device: 'Phone',
+              startedAt: DateTime.utc(2026, 1, 1),
+              protocol: ConnectionProtocol.ssh,
+            ),
+          );
+        }
+        return vault;
+      }))!;
+      await tester.pumpWidget(
+        screen(
+          locale,
+          mode,
+          Scaffold(
+            body: ConnectForm(vault: vault, recentOf: vault, onConnect: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/new_connection_${locale}_${mode.name}.png'),
+      );
+    });
+
+    testWidgets('states of the sync $locale ${mode.name}', (tester) async {
+      phone(tester);
+      await tester.pumpWidget(
+        screen(
+          locale,
+          mode,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  for (final (on, quiet) in [
+                    (context.colors.desk, context.colors.deskMuted),
+                    (context.colors.page, context.colors.muted),
+                  ])
+                    ColoredBox(
+                      color: on,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (final state in SyncState.values) SyncStateIcon(state, size: 40, on: on, quiet: quiet),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/sync_states_${locale}_${mode.name}.png'));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('history $locale ${mode.name}', (tester) async {

@@ -24,41 +24,47 @@ void main() {
   test('a matching server with a database is ready', () async {
     final result = await ServerChecker(client: server()).check('https://sync.example.com/');
     expect(result, isA<ServerReady>());
-    expect((result as ServerReady).info.version, '0.0.0');
+    expect('${(result as ServerReady).address}', 'https://sync.example.com');
+    expect(result.info.version, '0.0.0');
   });
 
-  test('an address that is not absolute http(s) is rejected before any request', () async {
+  test('what is not a server address is rejected before any request', () async {
     var requests = 0;
     final client = MockClient((_) async {
       requests++;
       return http.Response('', 200);
     });
-    for (final input in ['sync.example.com', 'ftp://sync.example.com', '', '   ']) {
+    for (final input in ['ftp://sync.example.com', 'dana@example.com', 'sync example', 'https://', '', '   ']) {
       final result = await ServerChecker(client: client).check(input);
       expect((result as ServerFailed).problem, ServerProblem.invalidAddress, reason: input);
     }
     expect(requests, 0);
   });
 
-  test('plain http is for this computer only: elsewhere it is refused before any request', () async {
-    var requests = 0;
-    final counting = MockClient((_) async {
-      requests++;
-      return http.Response('', 200);
-    });
-    for (final input in ['http://sync.example.com', 'http://10.0.0.5:8280', 'http://my-nas.local']) {
-      final result = await ServerChecker(client: counting).check(input);
-      expect((result as ServerFailed).problem, ServerProblem.insecureAddress, reason: input);
-    }
-    expect(requests, 0);
-    for (final input in [
-      'http://localhost:8280',
-      'http://127.0.0.1:8280',
-      'http://[::1]:8280',
-      'https://sync.example.com',
+  test('every address is https, whatever scheme was pasted', () {
+    final released = ServerChecker(client: server(), allowsLocalHttp: false);
+    for (final (typed, address) in [
+      ('sync.example.com', 'https://sync.example.com'),
+      ('  https://Sync.example.com/  ', 'https://sync.example.com'),
+      ('http://sync.example.com', 'https://sync.example.com'),
+      ('HTTP://10.0.0.5:8280', 'https://10.0.0.5:8280'),
+      ('http://localhost:8280', 'https://localhost:8280'),
+      ('https://example.com/tildeck/?tab=1#top', 'https://example.com/tildeck'),
+      ('[2001:db8::5]:8443', 'https://[2001:db8::5]:8443'),
     ]) {
-      expect(await ServerChecker(client: server()).check(input), isA<ServerReady>(), reason: input);
+      expect('${released.parseAddress(typed)}', address, reason: typed);
     }
+  });
+
+  test('only a development build reaches plain http, and only on this computer', () {
+    final development = ServerChecker(client: server(), allowsLocalHttp: true);
+    for (final local in ['http://localhost:8280', 'http://127.0.0.1:8280', 'http://[::1]:8280']) {
+      expect('${development.parseAddress(local)}', local);
+    }
+    for (final elsewhere in ['http://sync.example.com', 'http://10.0.0.5:8280', 'http://my-nas.local']) {
+      expect(development.parseAddress(elsewhere)!.scheme, 'https', reason: elsewhere);
+    }
+    expect('${development.parseAddress('localhost:8280')}', 'https://localhost:8280');
   });
 
   test('a server speaking another protocol version cannot sync', () async {

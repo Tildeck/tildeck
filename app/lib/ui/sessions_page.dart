@@ -88,6 +88,7 @@ import 'share_target.dart';
 import 'sign_in_form.dart';
 import 'snippets_page.dart';
 import 'status_bar_style.dart';
+import 'sync_status.dart';
 import 'tab_strip.dart';
 import 'team_notices.dart' show EndedAccessNotice, TeamAttentionLine;
 import 'team_page.dart';
@@ -186,7 +187,6 @@ class _SessionsPageState extends State<SessionsPage> {
   final _connectedAddresses = <String>{};
   late final _commands = CommandStore(widget.vault);
   final _background = BackgroundConnections();
-  final _hostSearch = FocusNode(debugLabel: 'hostSearch');
   late final AppLifecycleListener _lifecycle;
 
   PreferencesEntry _prefs = const PreferencesEntry();
@@ -359,7 +359,6 @@ class _SessionsPageState extends State<SessionsPage> {
     _forwards.dispose();
     _commands.dispose();
     _lifecycle.dispose();
-    _hostSearch.dispose();
     _tabCount.dispose();
     _connectedHosts.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -441,10 +440,14 @@ class _SessionsPageState extends State<SessionsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _settingsPage.currentState?.open(category));
   }
 
-  void _newConnection() {
-    _showSection(DeskSection.hosts);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _hostSearch.requestFocus());
-  }
+  void _newConnection() => showQuickConnect(
+    context,
+    widget.vault,
+    asDialog: isDesktopLayout(context),
+    recentOf: widget.vault,
+    onConnect: _open,
+    onFiles: _openTargetFiles,
+  );
 
   List<SessionTab> get _stops => isDesktopLayout(context) ? _strip.map(_shownIn).toList() : _tabs;
 
@@ -2641,6 +2644,8 @@ class _SessionsPageState extends State<SessionsPage> {
         _showSection(section);
       },
       onLock: after(widget.vault.lock),
+      sync: widget.sync,
+      onSync: after(() => _showSettings(SettingsCategory.account)),
       onToggleLocale: after(widget.onToggleLocale),
       onToggleTheme: after(widget.onToggleTheme),
       onShortcuts: after(() => _showSettings(SettingsCategory.shortcuts)),
@@ -2812,7 +2817,6 @@ class _SessionsPageState extends State<SessionsPage> {
       onConnect: _open,
       desktop: isDesktopLayout(context),
       sections: isDesktopLayout(context) ? null : _vaultSections(),
-      searchFocus: _hostSearch,
       onFiles: _openHostFiles,
       onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
@@ -2945,11 +2949,8 @@ class _SessionsPageState extends State<SessionsPage> {
             icon: const Icon(Icons.lock_outline),
             onPressed: widget.vault.lock,
           ),
-          IconButton(
-            key: const ValueKey('openSync'),
-            tooltip: t.syncTitle,
-            color: c.deskMuted,
-            icon: const Icon(Icons.cloud_sync_outlined),
+          SyncStatusButton(
+            services: widget.sync,
             onPressed: () =>
                 Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountPage(services: widget.sync))),
           ),
