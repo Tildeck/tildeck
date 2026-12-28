@@ -26,6 +26,7 @@ import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/proxy.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
+import 'package:tildeck/ssh/server_monitor.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/sync/account_service.dart';
@@ -55,6 +56,8 @@ import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/delete_account_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
+import 'package:tildeck/ui/terminal_side_panel.dart';
+import 'package:tildeck/vault/command_store.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -63,6 +66,7 @@ import 'package:xterm/xterm.dart' show TerminalView;
 import 'fake_certificates.dart';
 import 'fake_files.dart';
 import 'fake_sync_server.dart';
+import 'fake_usage.dart';
 import 'log_support.dart';
 import 'own_vault_support.dart';
 import 'shell_harness.dart';
@@ -136,8 +140,10 @@ final readyServer = MockClient((request) async {
 const sampleTarget = ConnectionTarget(host: 'prod-web-01.example.com', username: 'deploy');
 
 /// A shell session as it looks mid-work, without a network.
-TerminalSession sampleSession() {
-  final session = TerminalSession(sampleTarget)..state = SessionState.connected;
+TerminalSession sampleSession() => showSample(TerminalSession(sampleTarget));
+
+T showSample<T extends TerminalSession>(T session) {
+  session.state = SessionState.connected;
   session.terminal.write(
     'Welcome to Ubuntu 26.04 LTS (GNU/Linux 6.14.0-15-generic x86_64)\r\n\r\n'
     '\x1b[1;32mdeploy@prod-web-01\x1b[0m:\x1b[1;34m~\x1b[0m\$ systemctl status nginx --no-pager\r\n'
@@ -885,6 +891,55 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/terminal_search_${locale}_${mode.name}.png'),
       );
+    });
+
+    testWidgets('server usage beside the terminal $locale ${mode.name}', (tester) async {
+      desktop(tester);
+      final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
+      final monitor = ServerMonitor(FakeUsage(), isShown: () => true);
+      final session = showSample(UsageSession(sampleTarget)..os = HostOs.ubuntu)..monitor = monitor;
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        screen(
+          locale,
+          mode,
+          Scaffold(
+            body: Row(
+              children: [
+                Expanded(
+                  child: TerminalPanel(session: session, showKeyBar: false, onReconnect: () {}),
+                ),
+                SizedBox(
+                  width: DeviceSettings.usualSidePanelWidth,
+                  child: TerminalSidePanel(
+                    vault: vault,
+                    store: CommandStore(vault),
+                    session: session,
+                    view: SidePanelView.usage,
+                    onView: (_) {},
+                    onSnippet: (_) {},
+                    onClose: () {},
+                    onResize: (_) {},
+                    onResized: () {},
+                    onUsualWidth: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(seconds: 3));
+      }
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/server_usage_${locale}_${mode.name}.png'));
+      await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).portsTitle));
+      await tester.pump(const Duration(milliseconds: 400));
+      await monitor.openTunnel(monitor.ports![2]);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/server_ports_${locale}_${mode.name}.png'));
+      monitor.dispose();
+      session.monitor = null;
     });
 
     testWidgets('history $locale ${mode.name}', (tester) async {

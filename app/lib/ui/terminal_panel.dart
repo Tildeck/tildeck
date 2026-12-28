@@ -29,6 +29,7 @@ import 'input_line.dart';
 import 'mosh_silence.dart';
 import 'password_picker.dart';
 import 'paste_dialog.dart';
+import 'server_usage_view.dart' show UsageSummary;
 import 'sign_in_form.dart' show canSignInAnotherWay;
 import 'snippet_run.dart' show snippetCommandToRun;
 import 'suggestion_popup.dart';
@@ -62,6 +63,7 @@ class TerminalPanel extends StatefulWidget {
     this.onPlainSsh,
     this.onSnippets,
     this.onHistory,
+    this.onUsage,
     this.onAppearance,
     this.onKeypad,
     this.onAttach,
@@ -94,6 +96,7 @@ class TerminalPanel extends StatefulWidget {
   final VoidCallback? onPlainSsh;
   final VoidCallback? onSnippets;
   final VoidCallback? onHistory;
+  final VoidCallback? onUsage;
   final VoidCallback? onAppearance;
   final VoidCallback? onKeypad;
   final VoidCallback? onAttach;
@@ -1094,6 +1097,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                       appDirection: appDirection,
                       height: widget.showKeyBar ? 40 : 28,
                       buttons: _statusButtons(t),
+                      onUsage: widget.onUsage,
                     ),
                   ),
               ],
@@ -1443,13 +1447,20 @@ class _StatusButton extends StatelessWidget {
 }
 
 class _StatusLine extends StatefulWidget {
-  const _StatusLine({required this.session, required this.appDirection, required this.height, required this.buttons});
+  const _StatusLine({
+    required this.session,
+    required this.appDirection,
+    required this.height,
+    required this.buttons,
+    this.onUsage,
+  });
 
   final TerminalSession session;
 
   final TextDirection appDirection;
   final double height;
   final List<Widget> buttons;
+  final VoidCallback? onUsage;
 
   @override
   State<_StatusLine> createState() => _StatusLineState();
@@ -1457,6 +1468,7 @@ class _StatusLine extends StatefulWidget {
 
 class _StatusLineState extends State<_StatusLine> {
   static const _roomForSize = 320.0;
+  static const _roomForUsage = 520.0;
 
   late final Terminal _terminal = widget.session.terminal..addListener(_changed);
 
@@ -1533,6 +1545,8 @@ class _StatusLineState extends State<_StatusLine> {
               ),
               const SizedBox(width: 12),
             ],
+            if (session.usage case final usage? when box.maxWidth >= _roomForUsage)
+              UsageSummary(key: ObjectKey(usage), monitor: usage, style: style, onTap: widget.onUsage),
             if (box.maxWidth >= _roomForSize) ...[
               if (session.latency case final latency?)
                 ValueListenableBuilder(

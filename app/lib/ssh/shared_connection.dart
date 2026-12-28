@@ -5,10 +5,25 @@ import 'ssh_connector.dart' show lostConnection;
 final _connectionOf = Expando<SSHClient>();
 final _holds = Expando<int>();
 final _whenFree = Expando<void Function()>();
+final _givesWay = Expando<Future<void> Function()>();
+
+void giveWayOn(SSHClient client, Future<void> Function() close) => _givesWay[client] = close;
+
+Future<T> openChannelOn<T>(SSHClient client, Future<T> Function() open) async {
+  try {
+    return await open();
+  } on SSHChannelOpenError {
+    final giveWay = _givesWay[client];
+    if (giveWay == null) rethrow;
+    _givesWay[client] = null;
+    await giveWay();
+    return open();
+  }
+}
 
 Future<SftpClient> openSftpOn(SSHClient client) async {
   try {
-    final sftp = await client.sftp();
+    final sftp = await openChannelOn(client, client.sftp);
     _connectionOf[sftp] = client;
     return sftp;
   } on SSHChannelOpenError {

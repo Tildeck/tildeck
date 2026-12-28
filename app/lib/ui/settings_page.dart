@@ -1139,6 +1139,14 @@ class _TerminalSettings extends StatelessWidget {
           subtitle: Text(t.detectSystemHelp, style: TextStyle(color: c.muted, fontSize: 13)),
         ),
         SwitchListTile(
+          key: const ValueKey('serverUsageSwitch'),
+          contentPadding: EdgeInsets.zero,
+          value: prefs.serverUsage ?? true,
+          onChanged: (v) => draft.setPrefs(prefs.copyWith(serverUsage: v)),
+          title: Text(t.serverUsageLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(t.serverUsageHelp, style: TextStyle(color: c.muted, fontSize: 13)),
+        ),
+        SwitchListTile(
           key: const ValueKey('serverHistorySwitch'),
           contentPadding: EdgeInsets.zero,
           value: prefs.readsServerHistory,
