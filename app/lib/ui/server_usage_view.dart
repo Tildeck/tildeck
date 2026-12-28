@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/containers.dart';
 import '../ssh/server_monitor.dart';
 import '../ssh/server_usage.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import 'file_texts.dart' show formatSize, ltr;
+import 'containers_view.dart';
+import 'panel_parts.dart';
 import 'search_box.dart';
 import 'usage_graph.dart';
 
@@ -75,80 +78,78 @@ class _UsageSummaryState extends State<UsageSummary> {
 
 double _shareOf(DiskUse disk) => disk.used / (disk.used + disk.free);
 
-Future<void> showServerUsage(BuildContext context, TerminalSession session) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  builder: (context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.72,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
-              child: Text(AppLocalizations.of(context).usageTitle, style: Theme.of(context).textTheme.titleLarge),
-            ),
-            Expanded(
-              child: ScaffoldMessenger(
-                child: Scaffold(
-                  backgroundColor: Colors.transparent,
-                  resizeToAvoidBottomInset: false,
-                  body: ServerUsage(session: session),
+Future<void> showServerUsage(BuildContext context, TerminalSession session, {required OpenContainer onContainer}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.72,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
+                  child: Text(AppLocalizations.of(context).usageTitle, style: Theme.of(context).textTheme.titleLarge),
                 ),
-              ),
+                Expanded(
+                  child: ScaffoldMessenger(
+                    child: Scaffold(
+                      backgroundColor: Colors.transparent,
+                      resizeToAvoidBottomInset: false,
+                      body: ServerUsage(
+                        session: session,
+                        onContainer: (container, view) {
+                          Navigator.pop(context);
+                          onContainer(container, view);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
 
 class ServerUsage extends StatelessWidget {
-  const ServerUsage({super.key, required this.session});
+  const ServerUsage({super.key, required this.session, required this.onContainer});
 
   final TerminalSession session;
+  final OpenContainer onContainer;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) => switch (session.usage) {
-      final monitor? => _MonitorView(key: ObjectKey(monitor), monitor: monitor),
-      null => _Note(AppLocalizations.of(context).usageEnded),
+      final monitor? => _MonitorView(
+        key: ObjectKey(monitor),
+        monitor: monitor,
+        containers: session.containers,
+        onContainer: onContainer,
+      ),
+      null => PanelNote(AppLocalizations.of(context).usageEnded),
     },
   );
 }
 
-class _Note extends StatelessWidget {
-  const _Note(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Text(
-      text,
-      textAlign: TextAlign.center,
-      style: TextStyle(color: context.colors.muted, height: 1.5),
-    ),
-  );
-}
-
 class _MonitorView extends StatefulWidget {
-  const _MonitorView({super.key, required this.monitor});
+  const _MonitorView({super.key, required this.monitor, required this.containers, required this.onContainer});
 
   final ServerMonitor monitor;
+  final ContainerMonitor? containers;
+  final OpenContainer onContainer;
 
   @override
   State<_MonitorView> createState() => _MonitorViewState();
 }
 
 class _MonitorViewState extends State<_MonitorView> {
-  var _part = UsagePart.processes;
   var _byMemory = false;
   var _query = '';
 
@@ -158,7 +159,7 @@ class _MonitorViewState extends State<_MonitorView> {
   void initState() {
     super.initState();
     _monitor
-      ..watch(this, _part)
+      ..watch(this, _monitor.chosenPart)
       ..onRefused = _sayRefused;
   }
 
@@ -176,7 +177,7 @@ class _MonitorViewState extends State<_MonitorView> {
 
   void _show(UsagePart part) {
     setState(() {
-      _part = part;
+      _monitor.chosenPart = part;
       _query = '';
     });
     _monitor.watch(this, part);
@@ -187,7 +188,7 @@ class _MonitorViewState extends State<_MonitorView> {
     listenable: _monitor,
     builder: (context, _) {
       final t = AppLocalizations.of(context);
-      final part = _monitor.ended ? UsagePart.ports : _part;
+      final part = _monitor.ended ? UsagePart.ports : _monitor.chosenPart;
       return CustomScrollView(
         slivers: [
           SliverPadding(
@@ -197,7 +198,7 @@ class _MonitorViewState extends State<_MonitorView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_monitor.ended)
-                    _Note(t.usageEnded)
+                    PanelNote(t.usageEnded)
                   else ...[
                     _totals(context),
                     const SizedBox(height: 14),
@@ -207,6 +208,8 @@ class _MonitorViewState extends State<_MonitorView> {
                       segments: [
                         ButtonSegment(value: UsagePart.processes, label: Text(t.processesTitle)),
                         ButtonSegment(value: UsagePart.ports, label: Text(t.portsTitle)),
+                        if (widget.containers != null)
+                          ButtonSegment(value: UsagePart.containers, label: Text(t.containersTitle)),
                       ],
                       selected: {part},
                       onSelectionChanged: (chosen) => _show(chosen.single),
@@ -238,7 +241,15 @@ class _MonitorViewState extends State<_MonitorView> {
               ),
             ),
           ),
-          part == UsagePart.processes ? _processes(t) : _ports(t),
+          switch (part) {
+            UsagePart.containers when widget.containers != null => ContainersView(
+              key: ObjectKey(widget.containers),
+              monitor: widget.containers!,
+              onOpen: widget.onContainer,
+            ),
+            UsagePart.ports => _ports(t),
+            _ => _processes(t),
+          },
           const SliverPadding(padding: EdgeInsets.only(bottom: 12)),
         ],
       );
@@ -318,7 +329,7 @@ class _MonitorViewState extends State<_MonitorView> {
         ]))
           process,
     ]..sort(compare);
-    if (shown.isEmpty) return SliverToBoxAdapter(child: _Note(t.noMatches));
+    if (shown.isEmpty) return SliverToBoxAdapter(child: PanelNote(t.noMatches));
     return SliverList.builder(
       itemCount: shown.length,
       itemBuilder: (context, i) =>
@@ -361,7 +372,7 @@ class _MonitorViewState extends State<_MonitorView> {
     final open = [for (final tunnel in _monitor.tunnels) tunnel.port];
     final shown = _monitor.ended ? open : {...?listed, ...open}.toList()
       ..sort((a, b) => a.port.compareTo(b.port));
-    if (shown.isEmpty) return SliverToBoxAdapter(child: listed == null || _monitor.ended ? null : _Note(t.noPorts));
+    if (shown.isEmpty) return SliverToBoxAdapter(child: listed == null || _monitor.ended ? null : PanelNote(t.noPorts));
     return SliverList.builder(
       itemCount: shown.length,
       itemBuilder: (context, i) => _PortRow(
@@ -416,8 +427,6 @@ class _Total extends StatelessWidget {
   }
 }
 
-const _code = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13);
-
 class _ProcessRow extends StatelessWidget {
   const _ProcessRow({super.key, required this.process, required this.onEnd});
 
@@ -439,7 +448,7 @@ class _ProcessRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         textDirection: TextDirection.ltr,
         textAlign: toStart,
-        style: _code,
+        style: panelCode,
       ),
       subtitle: Text(
         owner == null ? '${process.pid}' : '${owner.user}  ${owner.command}',
@@ -518,7 +527,7 @@ class _PortRow extends StatelessWidget {
           children: [
             TextSpan(
               text: ltr('${port.port}'),
-              style: _code.copyWith(fontWeight: FontWeight.w700),
+              style: panelCode.copyWith(fontWeight: FontWeight.w700),
             ),
             if (port.program case final program?) TextSpan(text: '  ${ltr(program)}'),
           ],
@@ -528,7 +537,7 @@ class _PortRow extends StatelessWidget {
       ),
       subtitle: tunnel == null
           ? Text(reach, style: TextStyle(color: c.muted, fontSize: 12))
-          : Text(ltr(tunnel.address), style: _code.copyWith(color: c.success, fontSize: 12)),
+          : Text(ltr(tunnel.address), style: panelCode.copyWith(color: c.success, fontSize: 12)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: tunnel == null

@@ -80,6 +80,7 @@ import 'quick_connect.dart';
 import 'save_after_connecting.dart';
 import 'security_key_dialog.dart';
 import 'server_picker.dart';
+import '../ssh/containers.dart';
 import 'server_usage_view.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
@@ -945,7 +946,8 @@ class _SessionsPageState extends State<SessionsPage> {
     };
   }
 
-  bool _canDuplicate(TerminalTab tab) => tab.session.target.protocol != ConnectionProtocol.serial;
+  bool _canDuplicate(TerminalTab tab) =>
+      tab.session.container == null && tab.session.target.protocol != ConnectionProtocol.serial;
 
   VoidCallback? _splitting(TerminalTab? tab, PaneSide side) {
     if (tab == null || !isDesktopLayout(context) || !_canDuplicate(tab)) return null;
@@ -1194,6 +1196,28 @@ class _SessionsPageState extends State<SessionsPage> {
     return tab;
   }
 
+  void _openContainer(TerminalSession shownBeside, ServerContainer container, ContainerView view) {
+    final origin = shownBeside.container?.origin ?? shownBeside;
+    final monitor = shownBeside.containers;
+    if (monitor == null) return;
+    final t = AppLocalizations.of(context);
+    final session =
+        TerminalSession(
+            origin.target.withoutMosh(),
+            scrollback: TerminalOptions.of(_prefs).scrollback,
+            container: (origin: origin, command: dockerCommand(monitor.access, view.argumentsFor(container.id))),
+          )
+          ..vault = widget.vault
+          ..markText = _markText
+          ..title = view == ContainerView.logs ? t.containerLogsOf(container.name) : container.name
+          ..hostName = origin.hostName
+          ..os = origin.os
+          ..tint = origin.tint;
+    final tab = TerminalTab(session);
+    _add(tab, after: _terminals.where((tab) => tab.session == origin).firstOrNull);
+    unawaited(_start(tab));
+  }
+
   Future<void> _start(TerminalTab tab) async {
     final session = tab.session;
     if (widget.settings.value.sessionLogs) {
@@ -1295,6 +1319,8 @@ class _SessionsPageState extends State<SessionsPage> {
         return;
       case FilesTab():
         tab.reconnect();
+      case TerminalTab(:final session) when session.container != null:
+        await session.reconnect();
       case TerminalTab():
         await _reconnectTo(tab, _freshTarget(tab));
     }
@@ -1714,6 +1740,7 @@ class _SessionsPageState extends State<SessionsPage> {
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
 
   String? _savableId(TerminalTab tab) {
+    if (tab.session.container != null) return null;
     final target = tab.session.target;
     return switch (target.localShell) {
       final shell? => WorkspaceEntry.idOfLocalShell(shell.id),
@@ -2203,7 +2230,12 @@ class _SessionsPageState extends State<SessionsPage> {
       case _TabAction.commands:
         await _showCommands((tab as TerminalTab).session);
       case _TabAction.usage:
-        await showServerUsage(context, (tab as TerminalTab).session);
+        final session = (tab as TerminalTab).session;
+        await showServerUsage(
+          context,
+          session,
+          onContainer: (container, view) => _openContainer(session, container, view),
+        );
       case _TabAction.broadcast:
         await _chooseBroadcast(tab as TerminalTab);
       case _TabAction.newConnection:
@@ -2351,7 +2383,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   List<String> _savedCommandsOf(TerminalSession session) {
     final hostRef = session.target.hostId;
-    return hostRef == null || widget.vault.placeOf(hostRef) == null || !_commands.isOn
+    return hostRef == null || session.container != null || widget.vault.placeOf(hostRef) == null || !_commands.isOn
         ? const []
         : [for (final ran in _commands.commands(hostId: hostRef)) ran.command];
   }
@@ -2369,8 +2401,12 @@ class _SessionsPageState extends State<SessionsPage> {
         showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
         notice: SaveOffer(vault: widget.vault, session: session),
         onReconnect: () => _reconnect(tab),
-        onSignInAgain: _maySignInAgain(session) ? () => _reconnectTo(tab, _signInAgain(session)) : null,
-        onEditHost: failedHostOf(widget.vault, session) == null ? null : () => _editFailedHost(tab),
+        onSignInAgain: session.container == null && _maySignInAgain(session)
+            ? () => _reconnectTo(tab, _signInAgain(session))
+            : null,
+        onEditHost: session.container != null || failedHostOf(widget.vault, session) == null
+            ? null
+            : () => _editFailedHost(tab),
         onPlainSsh: () {
           tab.withoutMosh = true;
           _reconnect(tab);
@@ -2393,7 +2429,7 @@ class _SessionsPageState extends State<SessionsPage> {
         onAppearance: () => _showAppearance(session),
         onKeypad: isDesktopLayout(context) && _sidePanelFits ? () => _showSide(SidePanelView.keypad) : null,
         onAttach: session.isSsh ? () => _attachments.choose(session) : null,
-        onPasteFiles: clipboardFilesSupported ? () => _attachments.paste(session) : null,
+        onPasteFiles: clipboardFilesSupported && session.container == null ? () => _attachments.paste(session) : null,
       ),
     );
     final panel = ConflictAsker(
@@ -2401,7 +2437,7 @@ class _SessionsPageState extends State<SessionsPage> {
       about: (transfer) => _attachments.belongsTo(session, transfer),
       child: terminal,
     );
-    if (!_dropSupported) return panel;
+    if (!_dropSupported || session.container != null) return panel;
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return DropTarget(
@@ -2805,6 +2841,7 @@ class _SessionsPageState extends State<SessionsPage> {
         : null,
     onView: (view) => setState(() => _side = view),
     onSnippet: (choice) => _useSnippet(session, choice),
+    onContainer: (container, view) => _openContainer(session, container, view),
     onKeyBar: widget.showKeyBar ? _editKeyBar : null,
     onClose: () => setState(() => _side = null),
     onResize: (delta) => setState(

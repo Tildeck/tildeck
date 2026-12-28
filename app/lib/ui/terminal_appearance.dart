@@ -93,7 +93,7 @@ class AppearanceList extends StatelessWidget {
               const SizedBox(height: 8),
             ],
             TextSizeRow(session: session, defaultSize: sessionFontSize(vault, session)),
-            if (prefs.autocomplete ?? true)
+            if ((prefs.autocomplete ?? true) && session.container == null)
               ListenableBuilder(
                 listenable: session,
                 builder: (context, _) => SwitchListTile(

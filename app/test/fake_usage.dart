@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
+import 'package:tildeck/ssh/containers.dart';
 import 'package:tildeck/ssh/server_monitor.dart';
 import 'package:tildeck/ssh/server_usage.dart';
 
@@ -30,6 +31,8 @@ class FakeForward implements SSHPortForward {
 
 typedef FakeProcess = ({int pid, String name, String user, String command, int memory, int share});
 
+const idEnd = '4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234';
+
 class FakeUsage implements UsageSource {
   final asked = <String>[];
   final forwards = <FakeForward>[];
@@ -42,6 +45,25 @@ class FakeUsage implements UsageSource {
   static const _load = [18, 22, 31, 27, 45, 62, 58, 40, 33, 29, 24, 37, 41, 36, 28];
 
   var startOffset = 0;
+
+  static const _rows = [
+    'ok',
+    '8033c10e946f$idEnd|shop-web-1|Up 3 days (healthy)|"shop"',
+    'b41c5a7d9e20$idEnd|shop-db-1|Up 3 days|"shop"',
+    '5e0f7c2a1b38$idEnd|shop-worker-1|Restarting (1) 4 seconds ago|"shop"',
+    '6558dc0d720b$idEnd|traefik|Up 2 weeks|""',
+    '1d868576aa21$idEnd|grafana|Up 5 hours (unhealthy)|"monitoring"',
+    '549946ace657$idEnd|backup|Exited (0) 9 hours ago|"monitoring"',
+  ];
+  List<String> Function(String access) containerAnswer = (_) => _rows;
+  List<String> loadAnswer = const [
+    'ok',
+    '8033c10e946f$idEnd|18.40%|186.2MiB / 7.6GiB',
+    'b41c5a7d9e20$idEnd|9.20%|412.3MiB / 7.6GiB',
+    '6558dc0d720b$idEnd|2.00%|48.1MiB / 7.6GiB',
+    '1d868576aa21$idEnd|1.20%|96.4MiB / 7.6GiB',
+    'cpus 4',
+  ];
 
   List<FakeProcess> processes = const [
     (pid: 812, name: 'postgres', user: 'postgres', command: 'postgres: main writer', memory: 412, share: 11),
@@ -93,6 +115,10 @@ class FakeUsage implements UsageSource {
           'LISTEN 0 128 127.0.0.1:5432 0.0.0.0:* users:(("postgres",pid=812,fd=5))',
           'LISTEN 0 128 10.0.0.4:9100 0.0.0.0:*',
         ];
+      case 'containers':
+        return containerAnswer(question.split(' ').last);
+      case 'loads':
+        return loadAnswer;
       default:
         return [endAnswer];
     }
@@ -115,9 +141,13 @@ class UsageSession extends SshLikeSession {
   UsageSession(super.target);
 
   ServerMonitor? monitor;
+  ContainerMonitor? docker;
 
   @override
   ServerMonitor? get usage => monitor;
+
+  @override
+  ContainerMonitor? get containers => docker;
 
   void show(ServerMonitor? monitor) {
     this.monitor = monitor;

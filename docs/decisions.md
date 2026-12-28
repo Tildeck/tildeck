@@ -371,6 +371,12 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Network drives and boot partitions are not listed, and a ZFS pool is one disk | A network drive that does not answer would hang the readings. A boot partition says nothing about space for data, and datasets share the space of their pool | Agent |
 | A process is ended with TERM, and only when its start time is still the one in the list | The number of a process that ended can belong to another one | Agent |
 | A tunnel from the list listens only on this device, on the same port when it is free, is not saved, and closes with the terminal | Saved rules already exist for a tunnel that should stay | Agent |
+| On a server with Docker, the panel lists the containers by Compose project, with start, stop, restart, the live log, and a terminal inside. Stop and restart ask first. Nothing is deleted, no image is updated, and no Compose file is edited | A small panel for the daily work, not a second Docker manager | Shlomi |
+| When the user of the connection may not run Docker, `sudo` is tried only if it needs no password. The app never asks for that password and never keeps it | The password of an administrator is too much to hold for a list | Shlomi |
+| A log or a terminal inside a container is one more channel on the connection of the terminal it was opened from. It is not saved in histories or workspaces, and opens again only with Reconnect | It needs no second sign-in. A container found by its id may be gone tomorrow | Agent |
+| Actions, logs, and terminals name a container by its id, and an action is never sent twice | A name can pass to another container between two readings | Agent |
+| The CPU of a container is its share of the whole machine | It compares with the number above it. Docker counts each core as 100% | Agent |
+| A log opens with its last 500 lines | Enough to see what happened, without loading a whole log over a slow line | Agent |
 
 ## Connecting to a server (2026-12-28)
 

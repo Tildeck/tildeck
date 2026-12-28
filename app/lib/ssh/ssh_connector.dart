@@ -335,7 +335,9 @@ enum ConnectProblem {
   moshMissing,
   moshFailed,
 
-  moshBlocked;
+  moshBlocked,
+
+  noFreeChannel;
 
   bool get isMosh => switch (this) {
     moshIndirect || moshMissing || moshFailed || moshBlocked => true,

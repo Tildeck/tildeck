@@ -171,6 +171,7 @@
   "errMoshMissing": "mosh-server was not found on the server. Install the mosh package there (sudo apt install mosh on Debian and Ubuntu), or put its full path in the host's Mosh command. Until then, connect with SSH.",
   "errMoshFailed": "mosh-server did not start on the server. Check the Mosh command in the host's settings, or connect with SSH.",
   "errMoshBlocked": "Sign-in worked, but nothing came back over UDP. Open UDP ports 60000 to 61000 in the server's firewall, or connect with SSH.",
+  "errNoFreeChannel": "The server allows no more terminals on this connection. Close one and try again.",
   "errRelayOffline": "The relay agent is not connected to the sync server. Check that its container is running and has a network.",
   "errRelayMissing": "This relay agent was removed from your account. Choose another way to reach this host in its settings.",
   "errRelayNotAllowed": "The relay agent does not allow this address and port. Add them to its list, on the machine where it runs.",
@@ -1753,6 +1754,65 @@
   },
   "processUnknown": "The server did not answer. Check whether {name} is still running.",
   "@processUnknown": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "containersTitle": "Containers",
+  "noContainers": "No containers",
+  "containerRunning": "Running",
+  "containerUnhealthy": "Unhealthy",
+  "containerPaused": "Paused",
+  "containerRestarting": "Restarting",
+  "containerStopped": "Stopped",
+  "containerRemoving": "Being removed",
+  "containerActions": "Actions",
+  "containerLogs": "Logs",
+  "containerLogsOf": "{name} logs",
+  "@containerLogsOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "containerTerminal": "Terminal",
+  "containerStart": "Start",
+  "containerStop": "Stop",
+  "containerRestart": "Restart",
+  "stopContainerQuestion": "Stop {name}?",
+  "@stopContainerQuestion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restartContainerQuestion": "Restart {name}?",
+  "@restartContainerQuestion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dockerNotAllowed": "This user may not use Docker on the server.",
+  "dockerUnavailable": "Docker did not answer.",
+  "containerActionFailed": "Docker did not do it for {name}: {reason}",
+  "@containerActionFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "containerActionUnknown": "The server did not answer. Check the state of {name}.",
+  "@containerActionUnknown": {
     "placeholders": {
       "name": {
         "type": "String"

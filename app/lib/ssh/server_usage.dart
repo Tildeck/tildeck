@@ -8,9 +8,12 @@ const usageReady = 'tildeck-ready';
 
 const _usageScript = r'''
 [ -r /proc/stat ] && [ -r /proc/meminfo ] || exit;
-PATH=$PATH:/usr/sbin:/sbin;
+PATH=$PATH:/usr/sbin:/sbin:/usr/local/bin:/snap/bin;
+docker=$(command -v docker);
+ask_docker() { if [ "$pid" = sudo ]; then sudo -n "$docker" "$@"; else "$docker" "$@"; fi </dev/null 2>&1; };
+say() { if out=$(ask_docker "$@"); then echo ok; else echo failed; fi; printf "%s\n" "$out"; };
 born() { sed "s/.*) //" "/proc/$1/stat" 2>/dev/null | tail -n 1 | cut -d " " -f 20; };
-echo; echo "tildeck-ready $(getconf PAGESIZE 2>/dev/null || echo 4096)";
+echo; echo "tildeck-ready $(getconf PAGESIZE 2>/dev/null || echo 4096)${docker:+ docker}";
 while read -r mark ask pid start; do
 case $ask in
 totals) head -n 1 /proc/stat; grep -E "^(MemTotal|MemAvailable|MemFree|Buffers|Cached):" /proc/meminfo ;;
@@ -35,6 +38,10 @@ END { put() }" ;;
 commands) { ps -ww -eo pid,user:32,args 2>/dev/null || ps -o pid,user,args; } 2>/dev/null | cut -c 1-240 ;;
 ports) ss -tlnp 2>/dev/null || grep -h " 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null ;;
 end) if [ "$(born "$pid")" = "$start" ]; then kill "$pid" 2>/dev/null && echo sent || echo refused; else echo gone; fi ;;
+containers) say ps -a --no-trunc --format "{{.ID}}|{{.Names}}|{{.Status}}|{{json (.Label \"com.docker.compose.project\")}}" ;;
+loads) say stats --no-stream --no-trunc --format "{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}";
+[ "$cpus" -gt 0 ] 2>/dev/null || cpus=$(ask_docker info --format "{{.NCPU}}");
+echo "cpus $cpus" ;;
 esac;
 echo "$mark";
 done''';

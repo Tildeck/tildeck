@@ -30,10 +30,10 @@ class SshUsageSource implements UsageSource {
 
   static const _patience = Duration(seconds: 10);
 
-  static Future<SshUsageSource?> open(SSHClient client) async {
+  static Future<SshUsageSource?> open(SSHClient client, {bool givesWay = true}) async {
     final opening = client.execute(usageCommand).then((channel) => SshUsageSource._(client, channel));
     Future<void> close() => opening.then((source) => source.close(), onError: (_) {});
-    giveWayOn(client, close);
+    if (givesWay) giveWayOn(client, close);
     try {
       final ready = opening.then((source) => source._ready.future);
       if (await ready.timeout(_patience, onTimeout: () => false)) return await opening;
@@ -55,11 +55,14 @@ class SshUsageSource implements UsageSource {
   @override
   int pageSize = 4096;
 
+  bool hasDocker = false;
+
   void _heard(String line) {
     if (!_ready.isCompleted) {
       final words = line.split(' ');
-      if (words.first != usageReady || words.length != 2) return;
-      pageSize = int.tryParse(words.last) ?? pageSize;
+      if (words.first != usageReady || words.length < 2) return;
+      pageSize = int.tryParse(words[1]) ?? pageSize;
+      hasDocker = words.last == 'docker';
       return _ready.complete(true);
     }
     final question = _question;
@@ -99,7 +102,7 @@ class SshUsageSource implements UsageSource {
     _ended();
     _channel.stdin.close().ignore();
     await _channel.done.timeout(_patience, onTimeout: () {}).catchError((_) {});
-    _channel.close();
+    _channel.channel.destroy();
   }
 }
 
@@ -107,7 +110,7 @@ class UsageEnded implements Exception {
   const UsageEnded();
 }
 
-enum UsagePart { totals, processes, ports }
+enum UsagePart { totals, processes, ports, containers }
 
 enum EndOutcome { sent, refused, gone, unknown }
 
@@ -160,6 +163,7 @@ class ServerMonitor extends ChangeNotifier {
   var _asking = false;
   var _disposed = false;
 
+  UsagePart chosenPart = UsagePart.processes;
   bool ended = false;
   double? cpu;
   MemoryUse? memory;

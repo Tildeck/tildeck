@@ -29,6 +29,7 @@ import 'argument_values.dart';
 import 'command_options.dart';
 import 'command_recorder.dart';
 import 'connection_log.dart';
+import 'containers.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
 import 'path_completion.dart';
@@ -45,8 +46,20 @@ import 'watched_socket.dart';
 
 enum SessionState { connecting, connected, closed }
 
+typedef ContainerTab = ({TerminalSession origin, String command});
+
 class TerminalSession extends ChangeNotifier {
-  TerminalSession(this.target, {int scrollback = 10000, this.openSerial = openSerialPort, this.now = DateTime.now}) {
+  TerminalSession(
+    this.target, {
+    int scrollback = 10000,
+    this.openSerial = openSerialPort,
+    this.now = DateTime.now,
+    this.container,
+  }) {
+    _carrier = container?.origin.client;
+    container?.origin
+      ?.._containerTabs.add(this)
+      ..addListener(notifyListeners);
     terminal = _keyboard = _KeyboardTerminal(maxLines: scrollback);
     controller = TerminalController();
     _recorder = CommandRecorder(terminal, _ran);
@@ -69,6 +82,9 @@ class TerminalSession extends ChangeNotifier {
       }
     };
   }
+
+  final ContainerTab? container;
+  final _containerTabs = <TerminalSession>{};
 
   ConnectionTarget target;
 
@@ -118,7 +134,9 @@ class TerminalSession extends ChangeNotifier {
 
   bool readsServerHistory = true;
 
-  bool autocomplete = true;
+  bool _autocomplete = true;
+  bool get autocomplete => _autocomplete && container == null;
+  set autocomplete(bool on) => _autocomplete = on;
 
   bool _suggestionsPaused = false;
   bool get suggestionsPaused => _suggestionsPaused;
@@ -283,7 +301,17 @@ class TerminalSession extends ChangeNotifier {
   }
 
   ServerMonitor? _usage;
-  ServerMonitor? get usage => _usage;
+  ServerMonitor? get usage => _usage ?? _onSameConnection?.usage;
+
+  ContainerMonitor? _containers;
+  ContainerMonitor? get containers => _containers ?? _onSameConnection?.containers;
+
+  TerminalSession? get _onSameConnection => switch (container?.origin) {
+    final origin? when origin.client == _carrier => origin,
+    _ => null,
+  };
+
+  bool _isLookedAt() => _shown || _containerTabs.any((tab) => tab._shown);
 
   bool readsUsage = true;
   var _usageBroke = false;
@@ -304,13 +332,22 @@ class TerminalSession extends ChangeNotifier {
     if (source == null) return;
     _usageBroke = false;
     if (!isCurrent()) return source.close();
-    _usage = ServerMonitor(source, isShown: () => _shown);
+    _usage = ServerMonitor(source, isShown: _isLookedAt);
+    if (source.hasDocker) {
+      _containers = ContainerMonitor(
+        open: () => SshUsageSource.open(client, givesWay: false),
+        run: client.runWithResult,
+        isShown: _isLookedAt,
+      );
+    }
     notifyListeners();
   }
 
   void _closeUsage() {
     _usage?.dispose();
     _usage = null;
+    _containers?.dispose();
+    _containers = null;
   }
 
   final commands = <String>[];
@@ -367,7 +404,7 @@ class TerminalSession extends ChangeNotifier {
   bool failedToConnect = false;
 
   late final Reconnection reconnection = Reconnection(
-    allowed: () => autoReconnect && wasConnected,
+    allowed: () => autoReconnect && wasConnected && container == null,
     again: () {
       _release();
       unawaited(_connect(_connector!, attended: false));
@@ -387,7 +424,10 @@ class TerminalSession extends ChangeNotifier {
   set shown(bool value) {
     final appears = value && !_shown;
     _shown = value;
-    if (appears) _usage?.shownAgain();
+    if (appears) {
+      usage?.shownAgain();
+      containers?.shownAgain();
+    }
     if (!value || !unread) return;
     unread = false;
     notifyListeners();
@@ -418,6 +458,7 @@ class TerminalSession extends ChangeNotifier {
   ConnectionLog connectionLog = ConnectionLog();
 
   SSHClient? _client;
+  SSHClient? _carrier;
   _Link? _link;
   MoshSession? _mosh;
 
@@ -441,8 +482,7 @@ class TerminalSession extends ChangeNotifier {
 
   TerminalCharset get _charset => target.mosh ? TerminalCharset.utf8 : target.charset;
 
-  /// Files and the server's history come over SSH only.
-  bool get isSsh => target.protocol == ConnectionProtocol.ssh;
+  bool get isSsh => target.protocol == ConnectionProtocol.ssh && container == null;
 
   Future<void> start(SshConnector connector, HostKeyPrompt promptHostKey) {
     _connector = connector;
@@ -485,6 +525,7 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
     try {
       final link = await switch (target.protocol) {
+        _ when container != null => _openContainer(run, container!),
         ConnectionProtocol.ssh when target.mosh => _openMosh(run, connector),
         ConnectionProtocol.ssh => _openSsh(run, connector),
         ConnectionProtocol.telnet => _openTelnet(run, connector),
@@ -548,7 +589,7 @@ class TerminalSession extends ChangeNotifier {
           }),
         );
       }
-      final command = runOnce ?? target.startupCommand;
+      final command = container == null ? runOnce ?? target.startupCommand : null;
       final waiting = typeOnce;
       runOnce = typeOnce = null;
       if (command != null && command.trim().isNotEmpty) {
@@ -564,7 +605,7 @@ class TerminalSession extends ChangeNotifier {
       if (run != _run) return;
       final shell = _shell;
       final dropped = shell != null
-          ? client!.isClosed && shell.exitCode == null && shell.exitSignal == null
+          ? _carrier!.isClosed && shell.exitCode == null && shell.exitSignal == null
           : target.protocol == ConnectionProtocol.serial;
       dropped ? _closeDropped(repeatable: !connectionLog.signedByExternalKey) : _close(null);
     } on ConnectException catch (e) {
@@ -582,7 +623,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void _closeDropped({bool repeatable = true}) {
-    final end = droppedConnection(_client);
+    final end = droppedConnection(_carrier);
     problemVia = end.via;
     _close(end.problem, repeatable: repeatable && end.repeatable);
   }
@@ -678,7 +719,7 @@ class TerminalSession extends ChangeNotifier {
       log: connectionLog,
     );
     if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
-    return _client = client;
+    return _client = _carrier = client;
   }
 
   Future<_Link> _openSsh(int run, SshConnector connector) async {
@@ -696,6 +737,39 @@ class TerminalSession extends ChangeNotifier {
       resize: shell.resizeTerminal,
       done: shell.done,
       close: shell.close,
+    );
+  }
+
+  Future<_Link> _openContainer(int run, ContainerTab container) async {
+    final (:origin, :command) = container;
+    await origin.reconnected();
+    if (run != _run) throw const ConnectException(ConnectProblem.disconnected);
+    final client = _carrier = origin.client;
+    if (client == null) throw const ConnectException(ConnectProblem.disconnected);
+    final (width, height) = (terminal.viewWidth, terminal.viewHeight);
+    final SSHSession shell;
+    try {
+      shell = await client.execute(
+        command,
+        pty: SSHPtyConfig(type: target.terminalType, width: width, height: height),
+      );
+    } on SSHChannelOpenError {
+      throw const ConnectException(ConnectProblem.noFreeChannel);
+    }
+    if (origin.client != client) {
+      shell.channel.destroy();
+      throw const ConnectException(ConnectProblem.disconnected);
+    }
+    holdConnection(client);
+    shell.done.whenComplete(() => releaseConnection(client)).ignore();
+    _shell = shell;
+    return _Link(
+      openedAt: (width, height),
+      output: shell.stdout.cast<List<int>>(),
+      write: shell.write,
+      resize: shell.resizeTerminal,
+      done: shell.done,
+      close: shell.channel.destroy,
     );
   }
 
@@ -843,7 +917,7 @@ class TerminalSession extends ChangeNotifier {
     if (changed || echoed || (autocomplete && line.line == null)) notifyListeners();
   }
 
-  bool get offersPasswords => atPasswordPrompt && line.line == '';
+  bool get offersPasswords => container == null && atPasswordPrompt && line.line == '';
 
   CommandDraft? get _draft => switch (panel?.draft) {
     final draft? when draft.isReady => draft,
@@ -1061,6 +1135,9 @@ class TerminalSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    container?.origin
+      ?.._containerTabs.remove(this)
+      ..removeListener(notifyListeners);
     _vault?.removeListener(_readPasswords);
     disconnect();
     _connector?.knownHosts.release(this);
