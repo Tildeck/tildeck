@@ -7,6 +7,8 @@ final _holds = Expando<int>();
 final _whenFree = Expando<void Function()>();
 final _givesWay = Expando<Future<void> Function()>();
 
+const _longestWaitForFreedChannel = Duration(seconds: 3);
+
 void giveWayOn(SSHClient client, Future<void> Function() close) => _givesWay[client] = close;
 
 Future<T> openChannelOn<T>(SSHClient client, Future<T> Function() open) async {
@@ -17,6 +19,7 @@ Future<T> openChannelOn<T>(SSHClient client, Future<T> Function() open) async {
     if (giveWay == null) rethrow;
     _givesWay[client] = null;
     await giveWay();
+    await client.ping().timeout(_longestWaitForFreedChannel, onTimeout: () {});
     return open();
   }
 }
