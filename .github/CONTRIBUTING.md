@@ -1,6 +1,6 @@
 # Contributing to Tildeck
 
-Thank you for your interest. Tildeck is in its foundation stage, so the codebase is small and moving quickly; please open an issue to discuss a change before starting on anything large.
+Thank you for your interest. Please open an issue to discuss a change before starting on anything large.
 
 ## What you need
 

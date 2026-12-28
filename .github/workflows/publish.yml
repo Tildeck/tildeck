@@ -99,7 +99,12 @@ jobs:
           platforms: linux/amd64
           build-args: APP_VERSION=${{ needs.preflight.outputs.version }}
           tags: ${{ env.IMAGE }}:${{ needs.preflight.outputs.version }}
+          # tildeck.rollout-from is the oldest running release that this image
+          # may run beside during an update. The server keeps sign-in limits,
+          # the setup token, and relay connections in memory, so two copies
+          # never run together and every update stops the old one first.
           labels: |
+            tildeck.rollout-from=${{ needs.preflight.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.preflight.outputs.version }}
             org.opencontainers.image.licenses=Apache-2.0
