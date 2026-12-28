@@ -42,7 +42,6 @@ void main() {
       syncClient: server.client,
       connector: SshConnector(knownHosts: MemoryKnownHosts()),
       showKeyBar: false,
-      initialLocale: const Locale('en'),
     ),
   );
 
