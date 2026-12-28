@@ -8,6 +8,8 @@ import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/command_history.dart';
+import 'package:tildeck/vault/command_store.dart';
+import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
@@ -28,6 +30,17 @@ void _ran(TerminalSession session, String command) => session.commands
   ..remove(command)
   ..add(command);
 
+Future<PersonalVault> _vault(WidgetTester tester) async {
+  final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-commands')))!;
+  addTearDown(() => dir.delete(recursive: true));
+  return (await tester.runAsync(() async {
+    final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    await v.load();
+    await v.create(testSecret());
+    return v;
+  }))!;
+}
+
 void main() {
   test('commands run in a session are kept once each, newest last, then the server\'s own', () {
     final session = _session();
@@ -45,14 +58,7 @@ void main() {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-commands')))!;
-    addTearDown(() => dir.delete(recursive: true));
-    final vault = (await tester.runAsync(() async {
-      final v = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
-      await v.load();
-      await v.create(testSecret());
-      return v;
-    }))!;
+    final vault = await _vault(tester);
     final session = _session();
     _ran(session, 'journalctl -u nginx -f');
     await tester.pumpWidget(
@@ -83,5 +89,35 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('saveSnippet')));
     await waitFor(tester, () => vault.snippets.isNotEmpty);
     expect((vault.snippets.single.name, vault.snippets.single.command), ('Follow nginx', 'journalctl -u nginx -f'));
+  });
+
+  testWidgets('a terminal inside a container does not offer what ran on its server', (tester) async {
+    final vault = await _vault(tester);
+    final store = CommandStore(vault)..add('web', 'systemctl reboot');
+    await tester.runAsync(() async {
+      await vault.put(const HostEntry(id: 'web', name: 'web', host: 'web.example.com', username: 'ops'));
+      await store.save();
+    });
+    addTearDown(store.dispose);
+    const target = ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'web');
+    final server = TerminalSession(target);
+    final inside = TerminalSession(target, container: (origin: server, command: 'docker exec'));
+    addTearDown(server.dispose);
+    addTearDown(inside.dispose);
+    for (final (session, offered) in [(server, findsOneWidget), (inside, findsNothing)]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: CommandList(vault: vault, session: session, store: store),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('systemctl reboot'), offered);
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 }

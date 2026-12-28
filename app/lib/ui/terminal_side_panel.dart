@@ -8,6 +8,7 @@ import '../vault/vault.dart';
 import 'command_history.dart';
 import 'log_tabs.dart';
 import 'pane_grid.dart' show ResizeDivider;
+import 'containers_view.dart' show OpenContainer;
 import 'server_usage_view.dart';
 import 'snippet_list.dart';
 import 'terminal_appearance.dart';
@@ -25,6 +26,7 @@ class TerminalSidePanel extends StatelessWidget {
     required this.view,
     required this.onView,
     required this.onSnippet,
+    required this.onContainer,
     required this.onClose,
     required this.onResize,
     required this.onResized,
@@ -41,6 +43,7 @@ class TerminalSidePanel extends StatelessWidget {
   final SidePanelView view;
   final ValueChanged<SidePanelView> onView;
   final ValueChanged<SnippetChoice> onSnippet;
+  final OpenContainer onContainer;
   final VoidCallback onClose;
   final VoidCallback? onKeyBar;
   final bool over;
@@ -161,7 +164,11 @@ class TerminalSidePanel extends StatelessWidget {
                     session: session,
                     store: store,
                   ),
-                  SidePanelView.usage => ServerUsage(key: ObjectKey(session), session: session),
+                  SidePanelView.usage => ServerUsage(
+                    key: ObjectKey(session),
+                    session: session,
+                    onContainer: onContainer,
+                  ),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
                   SidePanelView.logs => _LogsBeside(key: ObjectKey(session), logs: logs!),
                   SidePanelView.keypad => TerminalKeypad(

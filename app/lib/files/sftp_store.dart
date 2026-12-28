@@ -87,7 +87,7 @@ class SftpStore extends FileStore {
     _attempt++;
     if (sftp != null) {
       sftp.close().ignore();
-      releaseConnection(sftp);
+      if (connectionOf(sftp) case final connection?) releaseConnection(connection);
     }
     onClose?.call();
   }
@@ -140,7 +140,7 @@ class SftpStore extends FileStore {
     _sftp = sftp;
     wasConnected = true;
     reconnection.connected();
-    holdConnection(sftp);
+    if (connection != null) holdConnection(connection);
     connection?.done.then((_) => _dropped(sftp), onError: (_) => _dropped(sftp)).ignore();
     if (_holds <= 0) disconnect();
     return sftp;

@@ -21,6 +21,7 @@ import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/server_check.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/vault/password_rules.dart';
+import 'package:tildeck/ssh/containers.dart';
 import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
@@ -972,7 +973,13 @@ void main() {
       desktop(tester);
       final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
       final monitor = ServerMonitor(FakeUsage(), isShown: () => true);
-      final session = showSample(UsageSession(sampleTarget)..os = HostOs.ubuntu)..monitor = monitor;
+      final session = showSample(UsageSession(sampleTarget)..os = HostOs.ubuntu)
+        ..monitor = monitor
+        ..docker = ContainerMonitor(
+          open: () async => FakeUsage(),
+          run: (_) async => throw StateError('no server'),
+          isShown: () => true,
+        );
       addTearDown(session.dispose);
       await tester.pumpWidget(
         screen(
@@ -993,6 +1000,7 @@ void main() {
                     view: SidePanelView.usage,
                     onView: (_) {},
                     onSnippet: (_) {},
+                    onContainer: (_, _) {},
                     onClose: () {},
                     onResize: (_) {},
                     onResized: () {},
@@ -1013,6 +1021,16 @@ void main() {
       await monitor.openTunnel(monitor.ports![2]);
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/server_ports_${locale}_${mode.name}.png'));
+      await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).containersTitle));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('containerActions-shop-web-1')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/server_containers_${locale}_${mode.name}.png'),
+      );
+      session.docker!.dispose();
       monitor.dispose();
       session.monitor = null;
     });

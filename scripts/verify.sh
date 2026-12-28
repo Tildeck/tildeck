@@ -260,6 +260,40 @@ verify_image() {
   log "runtime image: user $user (UID $uid), panel included, health check calls /api/health/ready"
 }
 
+install_stand_in_docker() {
+  docker exec -i "$SSH_CONTAINER" sh -c 'cat > /usr/local/bin/docker && chmod 755 /usr/local/bin/docker' <<'FAKE'
+#!/bin/sh
+port=${SSH_CONNECTION#* }
+state=/tmp/docker-${port%% *}
+case $(cat "$state" 2>/dev/null) in
+  denied) echo "permission denied while trying to connect to the docker API" >&2; exit 1 ;;
+  off) echo "Cannot connect to the Docker daemon. Is the docker daemon running?" >&2; exit 1 ;;
+  stuck) exec sleep 60 ;;
+esac
+web=8033c10e946f4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
+plain=6558dc0d720b4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
+name_of() ( case $1 in
+  "$web") echo web ;;
+  "$plain") echo plain ;;
+  *) echo "Error response from daemon: No such container: $1" >&2; exit 1 ;;
+esac )
+status() { if [ -e "$state-$1-stopped" ]; then echo "Exited (0) 2 seconds ago"; else echo "Up 3 days"; fi; }
+case $1 in
+  ps)
+    echo "$web|web|$(status web)|\"shop\""
+    echo "$plain|plain|$(status plain)|\"\"" ;;
+  stats)
+    echo "$web|50.00%|15.26MiB / 15.36GiB"
+    echo "$plain|0.00%|424KiB / 15.36GiB" ;;
+  info) echo 4 ;;
+  stop) name=$(name_of "$2") || exit; touch "$state-$name-stopped" ;;
+  start | restart) name=$(name_of "$2") || exit; rm -f "$state-$name-stopped" ;;
+  logs) name_of "$5" >/dev/null || exit; while :; do echo "a line of the log"; sleep 1; done ;;
+  exec) name=$(name_of "$3") || exit; shift 3; TILDECK_INSIDE=$name exec "$@" ;;
+esac
+FAKE
+}
+
 # A throwaway OpenSSH server for the client's SSH tests, with a password,
 # a plain Ed25519 key, and a passphrase-protected one. Everything it holds is
 # generated here for this run and removed with the container. The values
@@ -321,6 +355,7 @@ start_test_sshd() {
     err "Could not install mosh-server 1.4 from the Alpine mirrors on the test SSH server."
     return 1
   fi
+  install_stand_in_docker || return 1
   plain="$(docker exec "$SSH_CONTAINER" cat /tmp/plain)" || return 1
   encrypted="$(docker exec "$SSH_CONTAINER" cat /tmp/encrypted)" || return 1
   if [[ "$plain" != *"-----END OPENSSH PRIVATE KEY-----" || "$encrypted" != *"-----END OPENSSH PRIVATE KEY-----" ]]; then

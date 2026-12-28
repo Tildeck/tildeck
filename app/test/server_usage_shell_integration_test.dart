@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
+import 'package:tildeck/ssh/terminal_session.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/vault/models.dart';
 
@@ -69,6 +71,65 @@ void main() {
     await shell.tap('openUsage');
     await shell.until(() => find.textContaining('sshd').evaluate().isNotEmpty, 'the processes');
     expect(shell.shows('cpuGraph'), isTrue);
+    await leave(tester, shell);
+  }, skip: skip);
+
+  Iterable<TerminalPanel> panels(WidgetTester tester) =>
+      tester.widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false));
+
+  testWidgets('a container opens its log and a terminal beside the first, on one connection', (tester) async {
+    final shell = await connect(tester, size: const Size(1280, 900));
+    await shell.until(() => shell.shows('usageSummary'), 'the numbers');
+    final server = panels(tester).single.session;
+    await shell.tap('usageSummary');
+    await tester.tap(find.text('Containers'));
+    await shell.until(() => shell.shows('container-web'), 'the containers');
+    await shell.tap('containerActions-web');
+    await shell.tap('containerLogs');
+    TerminalSession? inContainer() =>
+        panels(tester).map((panel) => panel.session).where((session) => session.container != null).firstOrNull;
+    await shell.until(() => inContainer()?.state == SessionState.connected, 'the log');
+    final logs = inContainer()!;
+    expect(logs.displayName, 'web logs');
+    await shell.until(() => logs.terminal.buffer.getText().contains('a line of the log'), 'a line of the log');
+    expect(shell.shows('container-web'), isTrue, reason: 'the list stays beside it');
+    expect(server.client!.isClosed, isFalse);
+
+    await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(autocomplete: true)));
+    await shell.settle();
+    expect((logs.autocomplete, logs.isSsh), (false, false));
+    await tester.tap(find.byKey(const ValueKey('tab-1')), buttons: kSecondaryMouseButton);
+    await shell.settle();
+    expect(shell.shows('tabRename'), isTrue);
+    expect(shell.shows('tabDuplicate'), isFalse);
+    expect(shell.shows('tabFiles'), isFalse);
+    await tester.tapAt(const Offset(640, 880));
+    await shell.settle();
+
+    logs.disconnect();
+    await shell.settle();
+    await shell.tap('reconnectNow');
+    await shell.until(() => logs.state == SessionState.connected, 'the log again');
+    expect(panels(tester).map((panel) => panel.session), contains(server));
+    await leave(tester, shell);
+  }, skip: skip);
+
+  testWidgets('on a phone a container opens over the sheet it was chosen in', (tester) async {
+    final shell = await connect(tester, size: const Size(412, 915), keyBar: true);
+    await shell.until(() => panels(tester).any((panel) => panel.session.containers != null), 'the readings');
+    await shell.tap('sessionMenu');
+    await shell.tap('openUsage');
+    await tester.tap(find.text('Containers'));
+    await shell.until(() => shell.shows('container-web'), 'the containers');
+    await shell.tap('containerActions-web');
+    await shell.tap('containerTerminal');
+    await shell.until(
+      () => panels(
+        tester,
+      ).any((panel) => panel.session.container != null && panel.session.state == SessionState.connected),
+      'the terminal inside',
+    );
+    expect(find.byType(BottomSheet), findsNothing);
     await leave(tester, shell);
   }, skip: skip);
 }

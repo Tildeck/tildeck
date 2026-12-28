@@ -788,7 +788,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
         item('find', Icons.search_rounded, t.searchTerminal, _openSearch),
         item('clear', Icons.cleaning_services_outlined, t.clearTerminal, _clear),
         const PopupMenuDivider(),
-        if (widget.options.autocomplete)
+        if (widget.options.autocomplete && session.container == null)
           item(
             'suggestions',
             session.suggestionsPaused ? Icons.lightbulb_outline_rounded : Icons.lightbulb_rounded,
@@ -1265,6 +1265,7 @@ String connectProblemText(AppLocalizations t, ConnectProblem problem) => switch 
   ConnectProblem.moshMissing => t.errMoshMissing,
   ConnectProblem.moshFailed => t.errMoshFailed,
   ConnectProblem.moshBlocked => t.errMoshBlocked,
+  ConnectProblem.noFreeChannel => t.errNoFreeChannel,
 };
 
 class _StatusBanner extends StatefulWidget {

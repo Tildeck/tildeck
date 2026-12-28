@@ -103,7 +103,7 @@ class _CommandListState extends State<CommandList> {
     return ListenableBuilder(
       listenable: Listenable.merge([widget.vault, session]),
       builder: (context, _) {
-        final hostId = session.target.hostId;
+        final hostId = session.container == null ? session.target.hostId : null;
         final commands = store == null || !_everyHost
             ? [
                 for (final command in recentCommands(
