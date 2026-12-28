@@ -487,7 +487,9 @@ void main() {
       await a.accounts.signOutOtherDevices();
       expect(server.devices.values.where((d) => d['status'] == 'active').single['name'], 'Office PC');
       expect(server.paths.where((p) => p.endsWith('/revoke')), hasLength(older ? 1 : 0));
-      server.devices.clear();
+      server
+        ..devices.clear()
+        ..account = null;
     }
   });
 

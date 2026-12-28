@@ -117,11 +117,12 @@ void main() {
     await settle();
     expect(tabs(), 1);
 
-    // Ctrl+Shift+T: the hosts, typing into their search.
     await keys([ctrl, shift], LogicalKeyboardKey.keyT);
-    expect(chosen(), -1);
-    final search = tester.widget<TextField>(find.byKey(const ValueKey('hostSearch')));
-    expect(search.focusNode!.hasFocus, isTrue);
+    expect(find.text('Recent'), findsOneWidget);
+    expect(find.byKey(const ValueKey('quickProtocol')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await settle();
+    expect(find.byKey(const ValueKey('quickProtocol')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('showShortcuts')));
     await settle();

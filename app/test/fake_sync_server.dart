@@ -152,6 +152,8 @@ class FakeSyncServer {
   /// The one account, once registered: its request body.
   Map<String, dynamic>? account;
   bool emailVerified = true;
+  String? registration = 'open';
+  final usedInvites = <String>{};
 
   /// id -> {id, name, status, token, claim}.
   final devices = <String, Map<String, dynamic>>{};
@@ -169,7 +171,7 @@ class FakeSyncServer {
     paths.add(path);
     if (older && _newerCalls.contains(path)) return http.Response('{"detail":"Method Not Allowed"}', 405);
     if (path == '/api/info') {
-      return _json({'name': 'tildeck', 'version': version, 'protocol_version': 1});
+      return _json({'name': 'tildeck', 'version': version, 'protocol_version': 1, 'registration': registration});
     }
     if (path == '/api/health/ready') return _json({'status': 'ok', 'database': 'ok', 'error': null});
     if (request.headers['Tildeck-Protocol'] != '1') return _error(400, 'unsupported_protocol');
@@ -179,6 +181,11 @@ class FakeSyncServer {
       case ('POST', '/api/account/prelogin'):
         return _json({'kdf': preloginKdf ?? account?['kdf'] ?? _kdf});
       case ('POST', '/api/account/register'):
+        if (registration == 'closed') return _error(403, 'registration_closed');
+        if (registration == 'invite' && body['invite_code'] == null) return _error(403, 'registration_invite_required');
+        if (usedInvites.contains(body['invite_code'])) return _error(403, 'invalid_invite');
+        if (account?['email'] == body['email']) return _error(409, 'email_taken');
+        if (body['invite_code'] case final String code) usedInvites.add(code);
         account = body;
         final device = body['device'] as Map<String, dynamic>;
         return _json(_signedIn(_addDevice(device['id'] as String, device['name'] as String, 'active')));
@@ -328,7 +335,9 @@ class FakeSyncServer {
       if (action[2] == 'approve') {
         device['status'] = 'active';
       } else {
-        device['status'] = 'revoked';
+        device
+          ..['status'] = 'revoked'
+          ..['claim'] = null;
         tokens.remove(device['token']);
       }
       return http.Response('', 204);
@@ -370,7 +379,9 @@ class FakeSyncServer {
   void _revokeOthers(Map<String, dynamic>? keep) {
     for (final d in devices.values) {
       if (identical(d, keep) || d['status'] == 'revoked') continue;
-      d['status'] = 'revoked';
+      d
+        ..['status'] = 'revoked'
+        ..['claim'] = null;
       tokens.remove(d['token']);
     }
   }

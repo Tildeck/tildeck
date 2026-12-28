@@ -12,10 +12,11 @@ import 'account_page.dart';
 import 'backup_page.dart';
 import 'biometric_settings.dart';
 import 'choice_card.dart';
+import 'connect_page.dart';
 import 'hosts_page.dart';
 import 'import_hosts.dart';
 import 'new_password_fields.dart';
-import 'sign_in_page.dart';
+import 'sync_status.dart';
 import 'vault_screen.dart';
 
 enum _Step { choose, create, restore }
@@ -26,6 +27,7 @@ class WelcomePage extends StatefulWidget {
     required this.vault,
     required this.commonPasswords,
     this.sync,
+    this.onNewAccount,
     this.files = const DeviceFiles(),
   });
 
@@ -33,6 +35,7 @@ class WelcomePage extends StatefulWidget {
   final CommonPasswords commonPasswords;
 
   final SyncServices? sync;
+  final VoidCallback? onNewAccount;
   final LocalFiles files;
 
   @override
@@ -67,22 +70,26 @@ class _WelcomePageState extends State<WelcomePage> {
       title: t.welcomeTitle,
       intro: t.welcomeIntro,
       children: [
+        if (sync != null)
+          ChoiceCard(
+            key: const ValueKey('connectServer'),
+            icon: Icons.cloud_sync_outlined,
+            title: t.connectTitle,
+            help: t.welcomeConnectHelp,
+            main: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ConnectPage(services: sync, onNewAccount: widget.onNewAccount),
+              ),
+            ),
+          ),
         ChoiceCard(
           key: const ValueKey('startHere'),
-          icon: Icons.rocket_launch_outlined,
+          icon: Icons.phonelink_lock_rounded,
           title: t.welcomeStart,
           help: t.welcomeStartHelp,
           onTap: () => _go(_Step.create),
         ),
-        if (sync != null)
-          ChoiceCard(
-            key: const ValueKey('haveAccount'),
-            icon: Icons.cloud_sync_outlined,
-            title: t.welcomeAccount,
-            help: t.welcomeAccountHelp,
-            onTap: () =>
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SignInPage(services: sync))),
-          ),
         ChoiceCard(
           key: const ValueKey('restoreBackup'),
           icon: Icons.restore_rounded,
@@ -279,6 +286,7 @@ class FirstStepsPage extends StatefulWidget {
     super.key,
     required this.vault,
     this.biometrics,
+    this.sync,
     required this.offerHosts,
     required this.onDone,
   });
@@ -286,6 +294,7 @@ class FirstStepsPage extends StatefulWidget {
   final PersonalVault vault;
 
   final BiometricUnlock? biometrics;
+  final SyncServices? sync;
 
   final bool offerHosts;
   final VoidCallback onDone;
@@ -313,11 +322,12 @@ class _FirstStepsPageState extends State<FirstStepsPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final biometrics = widget.biometrics;
+    final biometrics = widget.biometrics, sync = widget.sync;
     return VaultScreen(
       title: t.firstStepsTitle,
-      intro: t.firstStepsIntro,
+      intro: sync == null ? t.firstStepsIntro : null,
       children: [
+        if (sync != null) ...[SyncStatusLine(services: sync), const SizedBox(height: 20)],
         if (biometrics != null)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

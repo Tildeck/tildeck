@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,6 +15,15 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'account_support.dart';
 import 'fake_device_keys.dart';
 import 'test_secrets.dart';
+
+Future<void> register(Device device, String recoveryKey) => device.accounts.register(
+  address: address,
+  email: email,
+  password: password,
+  recoveryKey: recoveryKey,
+  locale: 'en',
+  deviceName: 'Phone',
+);
 
 void main() {
   useFakeServerForEachTest();
@@ -47,6 +57,55 @@ void main() {
     expect(await b.accounts.signIn(address: address, email: email, password: newPassword, deviceName: 'Phone'), isNull);
     expect(await b.opensWith(password), isFalse);
     expect(await b.opensWith(newPassword), isTrue);
+  });
+
+  test('a device without a vault creates the vault and the account together', () async {
+    final a = await Device('a').load();
+    final rk = await a.accounts.newRecoveryKey(password);
+    await register(a, rk);
+    expect((a.vault.status, a.vault.account!.email), (VaultStatus.unlocked, email));
+    await a.vault.put(HostEntry(id: a.vault.newId(), name: 'Database', host: 'db.example.com', username: 'ops'));
+    await a.engine.sync();
+    expect(await a.opensWith(password), isTrue);
+
+    final b = await secondDevice();
+    expect(b.vault.hosts.single.name, 'Database', reason: 'the master password opens the vault elsewhere');
+
+    final c = await Device('c').load();
+    await c.accounts.recover(
+      keepAccount: neverAsked,
+      address: address,
+      email: email,
+      recoveryKey: rk,
+      newPassword: newPassword,
+      deviceName: 'New laptop',
+    );
+    await c.engine.sync();
+    expect(c.vault.hosts.single.name, 'Database', reason: 'so does the recovery key');
+  });
+
+  test('a refused or unanswered registration leaves no vault on the device', () async {
+    final a = await Device('a').load();
+    final rk = await a.accounts.newRecoveryKey(password);
+    server.registration = 'closed';
+    await expectLater(register(a, rk), failsWith('registration_closed'));
+    server
+      ..registration = 'open'
+      ..losesAnswersOf.add('/api/account/register');
+    await expectLater(register(a, rk), throwsA(isA<SyncFailure>().having((e) => e.unreachable, 'unreachable', isTrue)));
+    expect((a.vault.status, File('${dir.path}/a.json').existsSync()), (VaultStatus.missing, false));
+
+    server.losesAnswersOf.clear();
+    await expectLater(register(a, rk), failsWith('email_taken'));
+    await a.accounts.recover(
+      keepAccount: neverAsked,
+      address: address,
+      email: email,
+      recoveryKey: rk,
+      newPassword: newPassword,
+      deviceName: 'New laptop',
+    );
+    expect(a.vault.status, VaultStatus.unlocked, reason: 'the saved recovery key opens the account that was created');
   });
 
   test('weak key derivation settings from a server are refused before anything is derived or sent', () async {
@@ -208,6 +267,44 @@ void main() {
 
     await c.accounts.disableTwoFactor(server.totpCode);
     expect(await c.twoFactorOn(), isFalse);
+  });
+
+  test('a registration that is answered after another account was connected does not take its place', () async {
+    final a = await Device('a').load();
+    await a.vault.create(password);
+    final recoveryKey = await a.accounts.newRecoveryKey(password);
+    Future<void> register(String email) => a.accounts.register(
+      address: address,
+      email: email,
+      password: password,
+      recoveryKey: recoveryKey,
+      locale: 'en',
+      deviceName: 'Office PC',
+    );
+    final late = Completer<void>();
+    server.duringAnswer = () => late.future;
+    final first = expectLater(register('first@example.test'), throwsStateError);
+    await untilTrue(() => server.account != null);
+    server.duringAnswer = null;
+    await register('second@example.test');
+    late.complete();
+    await first;
+    expect(a.vault.account!.email, 'second@example.test');
+  });
+
+  test('an approval that arrives after the wait was cancelled does not connect the account', () async {
+    final (a, _) = await registered();
+    await a.vault.setAccount(null);
+    final pending = (await a.accounts.signIn(address: address, email: email, password: password, deviceName: 'Phone'))!;
+    server.devices[pending.pending.deviceId]!['status'] = 'active';
+    final late = Completer<void>();
+    server.duringAnswer = () => late.future;
+    final collected = expectLater(pending.collect(), throwsStateError);
+    pending.abandon();
+    server.duringAnswer = null;
+    late.complete();
+    await collected;
+    expect(a.vault.account == null, isTrue, reason: 'cancelled');
   });
 
   final ownPassword = testSecret();

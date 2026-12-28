@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../logo.dart';
 import '../theme.dart';
+import 'account_page.dart' show SyncServices;
+import 'sync_status.dart';
 import 'window_frame.dart';
 
 const _widerThanPhone = 600.0;
@@ -50,6 +52,8 @@ class DesktopSidebar extends StatelessWidget {
     required this.sectionShown,
     required this.onSection,
     required this.onLock,
+    required this.sync,
+    required this.onSync,
     required this.onToggleLocale,
     required this.onToggleTheme,
     required this.onShortcuts,
@@ -65,6 +69,8 @@ class DesktopSidebar extends StatelessWidget {
   final bool sectionShown;
   final ValueChanged<DeskSection> onSection;
   final VoidCallback onLock;
+  final SyncServices sync;
+  final VoidCallback onSync;
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
   final VoidCallback onShortcuts;
@@ -115,11 +121,13 @@ class DesktopSidebar extends StatelessWidget {
 
   static String _withKeys(String name, String? keys) => keys == null ? name : '$name (\u2066$keys\u2069)';
 
+  static const _actionDensity = VisualDensity(horizontal: -4, vertical: -2);
+
   Widget _action(BuildContext context, String key, IconData icon, String tooltip, VoidCallback onPressed) => IconButton(
     key: ValueKey(key),
     tooltip: tooltip,
     color: context.colors.deskMuted,
-    visualDensity: VisualDensity.compact,
+    visualDensity: _actionDensity,
     icon: Icon(icon, size: 20),
     onPressed: onPressed,
   );
@@ -129,6 +137,7 @@ class DesktopSidebar extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return [
       _action(context, 'lockVault', Icons.lock_outline, t.lockNow, onLock),
+      SyncStatusButton(services: sync, size: 20, density: _actionDensity, onPressed: onSync),
       _action(
         context,
         'toggleTheme',

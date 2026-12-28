@@ -15,6 +15,7 @@ class ServerInfo {
   ServerInfo({
     required this.name,
     required this.protocolVersion,
+    this.registration,
     required this.version,
   });
 
@@ -22,12 +23,15 @@ class ServerInfo {
 
   int protocolVersion;
 
+  ServerInfoRegistrationEnum? registration;
+
   String version;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is ServerInfo &&
     other.name == name &&
     other.protocolVersion == protocolVersion &&
+    other.registration == registration &&
     other.version == version;
 
   @override
@@ -35,15 +39,21 @@ class ServerInfo {
     // ignore: unnecessary_parenthesis
     (name.hashCode) +
     (protocolVersion.hashCode) +
+    (registration == null ? 0 : registration!.hashCode) +
     (version.hashCode);
 
   @override
-  String toString() => 'ServerInfo[name=$name, protocolVersion=$protocolVersion, version=$version]';
+  String toString() => 'ServerInfo[name=$name, protocolVersion=$protocolVersion, registration=$registration, version=$version]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'name'] = this.name;
       json[r'protocol_version'] = this.protocolVersion;
+    if (this.registration != null) {
+      json[r'registration'] = this.registration;
+    } else {
+      json[r'registration'] = null;
+    }
       json[r'version'] = this.version;
     return json;
   }
@@ -71,6 +81,7 @@ class ServerInfo {
       return ServerInfo(
         name: ServerInfoNameEnum.fromJson(json[r'name'])!,
         protocolVersion: mapValueOfType<int>(json, r'protocol_version')!,
+        registration: ServerInfoRegistrationEnum.fromJson(json[r'registration']),
         version: mapValueOfType<String>(json, r'version')!,
       );
     }
@@ -198,6 +209,86 @@ class ServerInfoNameEnumTypeTransformer {
 
   /// The singleton instance of this transformer.
   static ServerInfoNameEnumTypeTransformer? _instance;
+}
+
+
+
+enum ServerInfoRegistrationEnum {
+  closed._(r'closed'),
+  invite._(r'invite'),
+  open._(r'open'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const ServerInfoRegistrationEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [ServerInfoRegistrationEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static ServerInfoRegistrationEnum? fromJson(dynamic value) => ServerInfoRegistrationEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [ServerInfoRegistrationEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<ServerInfoRegistrationEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <ServerInfoRegistrationEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = ServerInfoRegistrationEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [ServerInfoRegistrationEnum] to String,
+/// and [decode] dynamic data back to [ServerInfoRegistrationEnum].
+class ServerInfoRegistrationEnumTypeTransformer {
+  factory ServerInfoRegistrationEnumTypeTransformer() => _instance ??= const ServerInfoRegistrationEnumTypeTransformer._();
+
+  const ServerInfoRegistrationEnumTypeTransformer._();
+
+  String encode(ServerInfoRegistrationEnum data) => data._value;
+
+  /// Returns the instance of [ServerInfoRegistrationEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  ServerInfoRegistrationEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is ServerInfoRegistrationEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'closed': return ServerInfoRegistrationEnum.closed;
+        case r'invite': return ServerInfoRegistrationEnum.invite;
+        case r'open': return ServerInfoRegistrationEnum.open;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static ServerInfoRegistrationEnumTypeTransformer? _instance;
 }
 
 

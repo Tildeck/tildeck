@@ -10,9 +10,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The line under the terminal shows the server's operating system and how long an answer from it takes.
 - Language, theme, look, keyboard shortcuts, the question before closing a connection, the terminal editor, and how files are shown are the same on all your devices. What was already chosen on one device reaches the others.
 - Files has a button that opens another server beside the first, to copy between the two.
+- The CPU, memory, and disk use of a Linux server is shown under the terminal. Clicking it opens a panel with live graphs, the processes and a way to end one, and the open ports, each of which opens on your device with one click. On a phone the panel opens from the menu of the terminal. Nothing is installed on the server, and a switch in Settings turns it off.
 
 ### Changed
 
+- Connecting to a server is one clear path, the same on a new device and in the settings: the server's address, then a new account or an existing one. A new device can create the account and its vault together, and the app says at once when a server is closed or needs an invitation code. The device's name is taken from the system.
+- A server's address always starts with `https://`. A pasted `http://` address is changed to `https://`.
+- The cloud button shows the state of the sync: up to date, working, changes waiting, a problem, or not connected. The sidebar on the desktop has it too.
+- New connection opens your recent hosts, with a form for another address under them, instead of the list of hosts.
 - Emails from the server have a design of their own, in light and dark, in English and Hebrew. An invitation shows the server's address, the code, and until when it is valid, with a button to download Tildeck.
 - The guide for moving from Termius is now a guide for importing hosts from any spreadsheet.
 - The name of a host is shown in full on its card, however long.

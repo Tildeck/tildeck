@@ -1293,6 +1293,22 @@
             "title": "Protocol Version",
             "type": "integer"
           },
+          "registration": {
+            "anyOf": [
+              {
+                "enum": [
+                  "closed",
+                  "invite",
+                  "open"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration"
+          },
           "version": {
             "title": "Version",
             "type": "string"

@@ -34,6 +34,28 @@ HostPlace? placeOfConnection(PersonalVault vault, ConnectionLogEntry connection)
   return address == null ? null : vault.at(quickHost(vault, address));
 }
 
+const _recentShown = 10;
+
+typedef RecentPlace = ({String id, HostPlace place, bool saved});
+
+List<RecentPlace> recentPlaces(PersonalVault vault) {
+  final recent = <String, RecentPlace>{};
+  final addresses = <String>{};
+  for (final entry in vault.history) {
+    if (recent.length == _recentShown) break;
+    if (vault.placeOf(entry.hostId) == null &&
+        !addresses.add('${entry.protocol?.name} ${entry.agentId} ${entry.label}')) {
+      continue;
+    }
+    final place = placeOfConnection(vault, entry);
+    if (place == null) continue;
+    final host = place.host, saved = place.vault.entry<HostEntry>(host.id) != null;
+    final id = saved ? place.vault.refTo(host.id) : 'unsaved:${host.protocol.name}:${host.label}';
+    recent.putIfAbsent(id, () => (id: id, place: place, saved: saved));
+  }
+  return recent.values.toList();
+}
+
 HostEntry? savedHostAt(Vault vault, QuickTarget target, {bool directOnly = false}) {
   final matches = [
     for (final host in vault.hosts)
@@ -70,6 +92,7 @@ Future<void> showQuickConnect(
   BuildContext context,
   Vault vault, {
   required bool asDialog,
+  PersonalVault? recentOf,
   QuickTarget? address,
   ConnectionProtocol protocol = ConnectionProtocol.ssh,
   required ValueChanged<ConnectionTarget> onConnect,
@@ -77,7 +100,9 @@ Future<void> showQuickConnect(
 }) {
   Widget page(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(AppLocalizations.of(context).quickConnect),
+      title: Text(
+        recentOf == null ? AppLocalizations.of(context).quickConnect : AppLocalizations.of(context).newConnection,
+      ),
       automaticallyImplyLeading: !asDialog,
       actions: [
         if (asDialog)
@@ -90,6 +115,7 @@ Future<void> showQuickConnect(
     ),
     body: ConnectForm(
       vault: vault,
+      recentOf: recentOf,
       address: address,
       protocol: protocol,
       onConnect: (target) {
