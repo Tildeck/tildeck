@@ -13,8 +13,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app import db
+from app import db, settings_store
 from app.config import get_app_version
+from app.mailer import email_configured
 from app.protocol import PROTOCOL_VERSION, ErrorCode
 
 router = APIRouter(prefix="/api", tags=["health"])
@@ -35,6 +36,7 @@ class ServerInfo(BaseModel):
     name: Literal["tildeck"]
     version: str
     protocol_version: int
+    registration: Literal["closed", "invite", "open"] | None = None
 
 
 @router.get("/health/live", response_model=Liveness, operation_id="getLiveness")
@@ -61,4 +63,19 @@ async def ready() -> JSONResponse:
 
 @router.get("/info", response_model=ServerInfo, operation_id="getServerInfo")
 async def info() -> ServerInfo:
-    return ServerInfo(name="tildeck", version=get_app_version(), protocol_version=PROTOCOL_VERSION)
+    return ServerInfo(
+        name="tildeck",
+        version=get_app_version(),
+        protocol_version=PROTOCOL_VERSION,
+        registration=await _registration(),
+    )
+
+
+async def _registration() -> str | None:
+    try:
+        async with db.async_session() as session:
+            mode = await settings_store.get_value(session, "registration_mode")
+            return "invite" if mode == "open" and not await email_configured(session) else mode
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Server info: registration mode unknown: %s", exc)
+        return None

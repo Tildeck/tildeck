@@ -407,7 +407,7 @@ void main() {
     expect(await tester.resultOf(app.logs!.saved), isEmpty);
 
     await app.settings.update(app.settings.value.copyWith(sessionLogs: true));
-    await app.tap('newTab');
+    await app.tap('nav-hosts');
     await app.tap('host-beta');
     await app.until(() => app.connector.opened['beta.test'] != null, 'the next connection');
     app.connector.last('beta.test').send('after\r\n');

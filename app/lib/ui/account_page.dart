@@ -16,6 +16,7 @@ import '../vault/password_rules.dart';
 import '../vault/vault.dart';
 import '../vault/vault_crypto.dart' show UnsafeKdf;
 import 'account_actions.dart';
+import 'connect_flow.dart';
 import 'keep_account.dart';
 import 'master_password_dialog.dart';
 import 'other_vault_view.dart';
@@ -40,9 +41,9 @@ class SyncServices {
   final Teams? teams;
 }
 
-String momentText(AppLocalizations t, DateTime time) => DateFormat.yMMMd(t.localeName).add_Hm().format(time.toLocal());
-
 bool _refused(Object error) => error is SyncFailure && error.code == 'invalid_credentials';
+
+String momentText(AppLocalizations t, DateTime time) => DateFormat.yMMMd(t.localeName).add_Hm().format(time.toLocal());
 
 /// The localized message for a failed account request.
 String accountErrorText(AppLocalizations t, Object error) => switch (error) {
@@ -56,7 +57,6 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
   UnsafeKdf() => t.errorUnsafeKdf,
   ServerFailed(:final problem) => switch (problem) {
     ServerProblem.invalidAddress => t.errorInvalidAddress,
-    ServerProblem.insecureAddress => t.errorInsecureAddress,
     ServerProblem.unreachable => t.errorUnreachable,
     ServerProblem.notTildeck => t.errorNotTildeck,
     ServerProblem.unsupportedProtocol => t.errorUnsupportedProtocol,
@@ -80,7 +80,7 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'rate_limited' => t.errorRateLimited,
     'account_disabled' => t.errorAccountDisabled,
     'deletion_days_changed' => t.errorDeletionDaysChanged,
-    'device_revoked' => t.errorDeviceRevoked,
+    'device_revoked' || 'invalid_token' => t.errorDeviceRevoked,
     'unsupported_protocol' => t.errorUnsupportedProtocol,
     _ => t.errorSyncFailed,
   },
@@ -118,9 +118,6 @@ class _AccountPageState extends State<AccountPage> {
   PendingDevice? _pending;
   OtherVault? _other;
 
-  String? _recoveryKey;
-  Completer<bool>? _keySaved;
-
   SyncServices get s => widget.services;
 
   @override
@@ -134,7 +131,6 @@ class _AccountPageState extends State<AccountPage> {
     s.vault.removeListener(_onVault);
     _pending?.abandon();
     _other?.abandon();
-    _answerRecoveryKey(false);
     super.dispose();
   }
 
@@ -145,18 +141,6 @@ class _AccountPageState extends State<AccountPage> {
   void _leaveOther() {
     _other?.abandon();
     setState(() => _other = null);
-  }
-
-  Future<bool> _confirmRecoveryKey(String key) {
-    final saved = _keySaved = Completer<bool>();
-    setState(() => _recoveryKey = key);
-    return saved.future;
-  }
-
-  void _answerRecoveryKey(bool saved) {
-    _keySaved?.complete(saved);
-    _keySaved = null;
-    _recoveryKey = null;
   }
 
   void _choose(OtherVault other) {
@@ -175,12 +159,9 @@ class _AccountPageState extends State<AccountPage> {
     final t = AppLocalizations.of(context);
 
     return PopScope(
-      canPop: _recoveryKey == null && _other == null,
+      canPop: _other == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_other?.switching ?? false) return;
-        if (_other != null) return _leaveOther();
-        setState(() => _answerRecoveryKey(false));
+        if (!didPop && _other?.switching == false) _leaveOther();
       },
       child: Scaffold(
         appBar: AppBar(title: Text(t.settingsAccount)),
@@ -195,7 +176,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Widget _content(BuildContext context) {
-    final other = _other, pending = _pending, recoveryKey = _recoveryKey;
+    final other = _other, pending = _pending;
     if (other != null) {
       return OtherVaultView(
         other: other,
@@ -212,7 +193,6 @@ class _AccountPageState extends State<AccountPage> {
     if (pending != null) {
       return PendingDeviceView(
         pending: pending,
-        deviceName: pending.deviceName,
         onOtherVault: _choose,
         onDone: () {
           setState(() => _pending = null);
@@ -223,30 +203,8 @@ class _AccountPageState extends State<AccountPage> {
     if (s.vault.account != null) {
       return _SignedInView(services: s, onPending: (p) => setState(() => _pending = p), onOtherVault: _choose);
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (recoveryKey != null)
-          RecoveryKeyView(
-            recoveryKey: recoveryKey,
-            onDone: () => setState(() => _answerRecoveryKey(true)),
-            onBack: () => setState(() => _answerRecoveryKey(false)),
-          ),
-        Offstage(
-          key: const ValueKey('accountForm'),
-          offstage: recoveryKey != null,
-          child: ExcludeFocus(
-            excluding: recoveryKey != null,
-            child: AccountForm(
-              services: s,
-              confirmRecoveryKey: _confirmRecoveryKey,
-              onPending: (p) => setState(() => _pending = p),
-              onOtherVault: _choose,
-            ),
-          ),
-        ),
-      ],
-    );
+    if (s.vault.status != VaultStatus.unlocked) return const SizedBox.shrink();
+    return ConnectFlow(services: s, onOtherVault: _choose);
   }
 }
 
@@ -263,247 +221,6 @@ class _Page extends StatelessWidget {
       child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 32, 24, 32), child: child),
     ),
   );
-}
-
-/// The sign-in or registration form. With no vault on the device yet, only
-/// sign-in is offered: the vault comes from the account.
-class AccountForm extends StatefulWidget {
-  const AccountForm({
-    super.key,
-    required this.services,
-    this.confirmRecoveryKey,
-    required this.onPending,
-    this.onSignedIn,
-    this.onOtherVault,
-  });
-
-  final SyncServices services;
-
-  final Future<bool> Function(String key)? confirmRecoveryKey;
-  final ValueChanged<PendingDevice> onPending;
-  final VoidCallback? onSignedIn;
-
-  final ValueChanged<OtherVault>? onOtherVault;
-
-  bool get allowRegister => confirmRecoveryKey != null;
-
-  @override
-  State<AccountForm> createState() => _AccountFormState();
-}
-
-class _AccountFormState extends State<AccountForm> {
-  final _form = GlobalKey<FormState>();
-  final _address = TextEditingController();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  final _deviceName = TextEditingController(text: AccountService.defaultDeviceName());
-  final _invite = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  String? _savedRecoveryKey;
-
-  @override
-  void dispose() {
-    _address.dispose();
-    _email.dispose();
-    _password.dispose();
-    _deviceName.dispose();
-    _invite.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit({required bool register}) async {
-    if (_busy || !_form.currentState!.validate()) return;
-    final t = AppLocalizations.of(context);
-    final locale = Localizations.localeOf(context).languageCode;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final s = widget.services;
-    // Read everything now: signing in switches the page away from this
-    // form, which may be gone by the time the server answers.
-    final input = _address.text;
-    final email = _email.text.trim();
-    final password = _password.text;
-    final deviceName = _deviceName.text.trim();
-    final invite = _invite.text.trim();
-    final onPending = widget.onPending, onSignedIn = widget.onSignedIn, onOtherVault = widget.onOtherVault;
-    try {
-      final check = await s.checker.check(input);
-      if (check is ServerFailed) throw check;
-      final address = ServerChecker.parseAddress(input).toString();
-      if (register) {
-        var recoveryKey = _savedRecoveryKey;
-        if (recoveryKey == null) {
-          recoveryKey = await s.accounts.newRecoveryKey(password);
-          if (!mounted || !await widget.confirmRecoveryKey!(recoveryKey) || !mounted) return;
-          _savedRecoveryKey = recoveryKey;
-        }
-        await s.accounts.register(
-          address: address,
-          email: email,
-          password: password,
-          recoveryKey: recoveryKey,
-          locale: locale == 'he' ? 'he' : 'en',
-          deviceName: deviceName,
-          inviteCode: invite.isEmpty ? null : invite,
-        );
-        s.engine.sync();
-      } else {
-        if (!mounted) return;
-        final pending = await signInOrKeepAccount(
-          context,
-          s.accounts,
-          address: address,
-          email: email,
-          password: password,
-          deviceName: deviceName,
-        );
-        if (mounted) _password.clear();
-        if (pending != null) {
-          onPending(pending);
-        } else {
-          onSignedIn?.call();
-          s.engine.sync();
-        }
-      }
-    } on DifferentVault catch (e) {
-      final choice = e.choice;
-      if (choice != null && onOtherVault != null) {
-        onOtherVault(choice);
-      } else if (mounted) {
-        setState(() => _error = accountErrorText(t, e));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final hasOwnPassword = widget.allowRegister && _refused(e);
-      setState(() => _error = hasOwnPassword ? t.errorAccountPassword : accountErrorText(t, e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final c = context.colors;
-    final text = Theme.of(context).textTheme;
-    String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
-
-    return Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.allowRegister ? t.connectTitle : t.signInTitle,
-            style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            widget.allowRegister ? t.syncIntro : t.signInIntro,
-            style: text.bodyLarge?.copyWith(color: c.muted, height: 1.5),
-          ),
-          if (widget.services.vault.sharedVaults.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            NoticeBox(
-              key: const ValueKey('sharedVaultsLeave'),
-              icon: Icons.warning_amber_rounded,
-              color: c.danger,
-              text: t.teamNoticeOtherAccount,
-            ),
-          ],
-          const SizedBox(height: 28),
-          // Addresses and email are Latin content end to end: always LTR,
-          // even in a Hebrew interface.
-          TextFormField(
-            key: const ValueKey('syncAddress'),
-            controller: _address,
-            textDirection: TextDirection.ltr,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            enabled: !_busy,
-            validator: required,
-            decoration: InputDecoration(labelText: t.serverAddressLabel, hintText: t.serverAddressHint),
-          ),
-          const SizedBox(height: 14),
-          TextFormField(
-            key: const ValueKey('syncEmail'),
-            controller: _email,
-            textDirection: TextDirection.ltr,
-            keyboardType: TextInputType.emailAddress,
-            autocorrect: false,
-            enabled: !_busy,
-            validator: required,
-            decoration: InputDecoration(labelText: t.emailLabel),
-          ),
-          const SizedBox(height: 14),
-          TextFormField(
-            key: const ValueKey('syncPassword'),
-            controller: _password,
-            obscureText: true,
-            textDirection: TextDirection.ltr,
-            enabled: !_busy,
-            validator: required,
-            onFieldSubmitted: (_) => _submit(register: false),
-            decoration: InputDecoration(
-              labelText: t.masterPasswordLabel,
-              helperText: widget.allowRegister ? t.accountOrVaultPassword : t.masterPasswordProof,
-              helperMaxLines: 4,
-            ),
-          ),
-          const SizedBox(height: 14),
-          TextFormField(
-            key: const ValueKey('syncDeviceName'),
-            controller: _deviceName,
-            enabled: !_busy,
-            maxLength: 100,
-            validator: required,
-            decoration: InputDecoration(labelText: t.deviceNameLabel),
-          ),
-          if (widget.allowRegister) ...[
-            const SizedBox(height: 6),
-            TextFormField(
-              key: const ValueKey('syncInvite'),
-              controller: _invite,
-              textDirection: TextDirection.ltr,
-              autocorrect: false,
-              enabled: !_busy,
-              decoration: InputDecoration(labelText: t.inviteCodeLabel, helperText: t.inviteCodeHelp),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              _error!,
-              key: const ValueKey('syncError'),
-              style: TextStyle(color: c.danger, height: 1.4),
-            ),
-          ],
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              FilledButton(
-                key: const ValueKey('syncSignIn'),
-                onPressed: _busy ? null : () => _submit(register: false),
-                child: Text(_busy ? t.working : t.signInButton),
-              ),
-              if (widget.allowRegister)
-                OutlinedButton(
-                  key: const ValueKey('syncRegister'),
-                  onPressed: _busy ? null : () => _submit(register: true),
-                  child: Text(t.createAccountButton),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class RecoveryKeyView extends StatefulWidget {
@@ -607,22 +324,16 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
   }
 }
 
-/// A new device waiting for approval: asks the server every few seconds
-/// and continues by itself once approved.
 class PendingDeviceView extends StatefulWidget {
   const PendingDeviceView({
     super.key,
     required this.pending,
-    required this.deviceName,
     required this.onDone,
     this.onOtherVault,
     this.pollEvery = const Duration(seconds: 5),
   });
 
   final PendingDevice pending;
-  final String deviceName;
-
-  /// Called once approved, or when the wait is cancelled.
   final VoidCallback onDone;
 
   final ValueChanged<OtherVault>? onOtherVault;
@@ -649,6 +360,14 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
     super.dispose();
   }
 
+  bool get _waiting => _timer?.isActive ?? false;
+
+  void _end(Object why) {
+    _timer?.cancel();
+    widget.pending.abandon();
+    if (mounted) setState(() => _error = accountErrorText(AppLocalizations.of(context), why));
+  }
+
   Future<void> _ask() async {
     if (_asking) return;
     _asking = true;
@@ -662,20 +381,15 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
         setState(() => _error = null);
       }
     } on SyncFailure catch (e) {
-      // No answer: keep asking. A refusal ends the wait.
-      if (!e.unreachable) _timer?.cancel();
+      if (!e.unreachable) return _end(e);
       if (mounted) setState(() => _error = accountErrorText(t, e));
     } on DifferentVault catch (e) {
-      _timer?.cancel();
       final choice = e.choice;
-      if (choice != null && onOtherVault != null) {
-        onOtherVault(choice);
-      } else if (mounted) {
-        setState(() => _error = accountErrorText(t, e));
-      }
-    } catch (e) {
+      if (choice == null || onOtherVault == null) return _end(e);
       _timer?.cancel();
-      if (mounted) setState(() => _error = accountErrorText(t, e));
+      onOtherVault(choice);
+    } catch (e) {
+      _end(e);
     } finally {
       _asking = false;
     }
@@ -686,27 +400,29 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final text = Theme.of(context).textTheme;
-    final pending = widget.pending.pending;
+    final PendingDevice(:pending, :deviceName) = widget.pending;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(t.pendingTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
-        const SizedBox(height: 10),
-        Text(
-          pending.emailApproval ? t.pendingBodyEmail(widget.deviceName) : t.pendingBody(widget.deviceName),
-          style: text.bodyLarge?.copyWith(height: 1.5),
-        ),
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(t.pendingWaiting, style: text.bodyMedium?.copyWith(color: c.muted)),
-            ),
-          ],
-        ),
+        if (_waiting) ...[
+          Text(t.pendingTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
+          const SizedBox(height: 10),
+          Text(
+            pending.emailApproval ? t.pendingBodyEmail(deviceName) : t.pendingBody(deviceName),
+            style: text.bodyLarge?.copyWith(height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(t.pendingWaiting, style: text.bodyMedium?.copyWith(color: c.muted)),
+              ),
+            ],
+          ),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 14),
           Text(_error!, style: TextStyle(color: c.danger, height: 1.4)),
@@ -715,12 +431,13 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton(
+            key: const ValueKey('pendingLeave'),
             onPressed: () {
               _timer?.cancel();
               widget.pending.abandon();
               widget.onDone();
             },
-            child: Text(t.cancel),
+            child: Text(_waiting ? t.cancel : t.backAction),
           ),
         ),
       ],

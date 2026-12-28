@@ -11,6 +11,7 @@ class ChoiceCard extends StatelessWidget {
     required this.onTap,
     this.color,
     this.done = false,
+    this.main = false,
   });
 
   final IconData icon;
@@ -23,17 +24,24 @@ class ChoiceCard extends StatelessWidget {
 
   final bool done;
 
+  final bool main;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final accent = done ? c.success : color ?? c.brand;
+    final off = onTap == null;
+    final accent = done
+        ? c.success
+        : off
+        ? c.muted
+        : color ?? c.brand;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: c.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.cardLine),
+          side: main ? BorderSide(color: c.brand, width: 1.6) : BorderSide(color: c.cardLine),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -56,7 +64,10 @@ class ChoiceCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                      Text(
+                        title,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: off ? c.muted : null),
+                      ),
                       const SizedBox(height: 3),
                       Text(
                         help,
@@ -65,8 +76,7 @@ class ChoiceCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Icon(Icons.chevron_right_rounded, color: c.muted),
+                if (!off) ...[const SizedBox(width: 8), Icon(Icons.chevron_right_rounded, color: c.muted)],
               ],
             ),
           ),

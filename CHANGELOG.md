@@ -14,6 +14,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- Connecting to a server is one clear path, the same on a new device and in the settings: the server's address, then a new account or an existing one. A new device can create the account and its vault together, and the app says at once when a server is closed or needs an invitation code. The device's name is taken from the system.
+- A server's address always starts with `https://`. A pasted `http://` address is changed to `https://`.
+- The cloud button shows the state of the sync: up to date, working, changes waiting, a problem, or not connected. The sidebar on the desktop has it too.
+- New connection opens your recent hosts, with a form for another address under them, instead of the list of hosts.
 - The guide for moving from Termius is now a guide for importing hosts from any spreadsheet.
 - The name of a host is shown in full on its card, however long.
 

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
 import 'package:tildeck_api/api.dart' as api;
@@ -77,6 +75,7 @@ class PendingDevice {
       if (e.code == 'device_pending') return false;
       rethrow;
     }
+    if (_keys == null) throw StateError('abandoned');
     await _service._open(signedIn, keys, _address, _email, pending.deviceId, _deviceName);
     abandon();
     return true;
@@ -156,20 +155,19 @@ class AccountService {
   final PersonalVault vault;
   final SyncEngine engine;
 
-  /// A readable default for this device's name in the account's devices list.
-  static String defaultDeviceName() {
-    if (Platform.isAndroid) return 'Android';
-    final host = Platform.localHostname;
-    return host.isEmpty || host == 'localhost' ? Platform.operatingSystem : host;
+  Future<VaultCrypto> _anyCrypto() async => vault.isUnlocked ? vault.crypto : await VaultCrypto.load();
+
+  void _requireAccount(SyncAccount? before) {
+    final unchanged = before == null ? vault.account == null : before.isSameSignIn(vault.account);
+    if (!unchanged) throw StateError('another account since the request began');
   }
 
   Future<String> newRecoveryKey(String password) async {
-    final keys = await vault.passwordKeys(password);
-    if (keys == null) throw const WrongMasterPassword();
-    keys.dispose();
-    final recoveryKey = vault.crypto.newRecoveryKey();
+    if (vault.status != VaultStatus.missing) (await _provenKeys(password)).dispose();
+    final crypto = await _anyCrypto();
+    final recoveryKey = crypto.newRecoveryKey();
     try {
-      return RecoveryKeyCodec(vault.crypto).encode(recoveryKey);
+      return RecoveryKeyCodec(crypto).encode(recoveryKey);
     } finally {
       recoveryKey.fillRange(0, recoveryKey.length, 0);
     }
@@ -184,38 +182,68 @@ class AccountService {
     required String deviceName,
     String? inviteCode,
   }) async {
-    final keys = await vault.passwordKeys(password);
-    if (keys == null) throw const WrongMasterPassword();
-    final crypto = vault.crypto;
-    RecoveryKeys? recovery;
+    final mine = vault.account;
+    final crypto = await _anyCrypto();
+    final rk = RecoveryKeyCodec(crypto).decode(recoveryKey);
+    if (rk == null) throw const InvalidRecoveryKey();
+    final recovery = crypto.recoveryKeys(rk);
+    rk.fillRange(0, rk.length, 0);
+    PasswordKeys? keys;
+    SecureKey? newVaultKey;
     try {
-      final rk = RecoveryKeyCodec(crypto).decode(recoveryKey);
-      if (rk == null) throw const InvalidRecoveryKey();
-      recovery = crypto.recoveryKeys(rk);
-      rk.fillRange(0, rk.length, 0);
+      final String vaultId;
+      final KdfParams kdf;
+      final Sealed wrapPw, wrapRk;
+      if (vault.status == VaultStatus.missing) {
+        vaultId = VaultCrypto.newId();
+        kdf = crypto.newKdfParams();
+        final chosen = keys = await crypto.deriveKeys(password, kdf);
+        final key = newVaultKey = crypto.newVaultKey();
+        wrapPw = crypto.wrapVaultKey(chosen.keyEncryptionKey, key, vaultId);
+        wrapRk = crypto.wrapVaultKeyForRecovery(recovery.wrapKey, key, vaultId);
+      } else {
+        keys = await _provenKeys(password);
+        vaultId = vault.vaultId;
+        kdf = vault.kdf;
+        wrapPw = vault.wrapPw;
+        wrapRk = vault.wrapForRecovery(recovery.wrapKey);
+      }
       final deviceId = VaultCrypto.newId();
       final signedIn = await engine
           .serverFor(address)
           .register(
             email: email,
             locale: locale,
-            vaultId: vault.vaultId,
-            kdf: vault.kdf,
+            vaultId: vaultId,
+            kdf: kdf,
             authKey: keys.authKey.extractBytes(),
             recoveryAuthKey: recovery.authKey.extractBytes(),
-            wrapPw: vault.wrapPw,
-            wrapRk: vault.wrapForRecovery(recovery.wrapKey),
+            wrapPw: wrapPw,
+            wrapRk: wrapRk,
             deviceId: deviceId,
             deviceName: deviceName,
             inviteCode: inviteCode,
           );
-      await vault.setAccount(
-        SyncAccount(server: address, email: email, deviceId: deviceId, deviceName: deviceName, token: signedIn.token),
-        newAccount: true,
+      _requireAccount(mine);
+      final account = SyncAccount(
+        server: address,
+        email: email,
+        deviceId: deviceId,
+        deviceName: deviceName,
+        token: signedIn.token,
       );
+      if (newVaultKey == null) {
+        await vault.setAccount(account, newAccount: true);
+      } else {
+        final ownedByVault = newVaultKey;
+        newVaultKey = null;
+        await vault.adopt(vaultId: vaultId, kdf: kdf, wrapPw: wrapPw, vaultKey: ownedByVault, account: account);
+      }
+      if (signedIn.twoFactorSetupRequired) engine.noteTwoFactorRequired(account);
     } finally {
-      keys.dispose();
-      recovery?.dispose();
+      keys?.dispose();
+      recovery.dispose();
+      newVaultKey?.dispose();
     }
   }
 
@@ -231,7 +259,7 @@ class AccountService {
     final mine = vault.account;
     final wasOpen = vault.isUnlocked;
     final kdf = await server.prelogin(email);
-    final crypto = vault.status == VaultStatus.unlocked ? vault.crypto : await VaultCrypto.load();
+    final crypto = await _anyCrypto();
     final keys = await crypto.deriveKeys(password, kdf);
     var keep = false;
     try {
@@ -270,7 +298,7 @@ class AccountService {
         deviceId = VaultCrypto.newId();
         outcome = await ask();
       }
-      if (mine != null && !mine.isSameSignIn(vault.account)) throw StateError('signed out while signing in');
+      _requireAccount(mine);
       switch (outcome) {
         case SigninActive(:final signedIn):
           await _open(signedIn, keys, address, email, deviceId, deviceName);
@@ -477,7 +505,7 @@ class AccountService {
     required Future<bool> Function(DateTime eraseAt) keepAccount,
     String? totpCode,
   }) async {
-    final crypto = vault.status == VaultStatus.unlocked ? vault.crypto : await VaultCrypto.load();
+    final crypto = await _anyCrypto();
     final rk = RecoveryKeyCodec(crypto).decode(recoveryKey);
     if (rk == null) throw const InvalidRecoveryKey();
     final recovery = crypto.recoveryKeys(rk);

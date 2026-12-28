@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../vault/biometric_unlock.dart';
 import '../vault/password_rules.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'account_page.dart';
 import 'biometric_settings.dart';
 import 'erase_vault_page.dart';
@@ -150,6 +151,10 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  void _offerFirstHosts() {
+    if (mounted && widget.vault.isUnlocked) setState(() => _firstSteps = _offerHosts = true);
+  }
+
   void _settingsChanged() {
     if (_lockAfter != _chosenLockAfter) _touch();
   }
@@ -213,6 +218,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
               vault: widget.vault,
               commonPasswords: widget.commonPasswords,
               sync: widget.sync,
+              onNewAccount: _offerFirstHosts,
             ),
             VaultStatus.unreadable => UnreadableVaultPage(vault: widget.vault),
             _ => UnlockPage(vault: widget.vault, sync: widget.sync, biometrics: widget.biometrics),
@@ -221,6 +227,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
           FirstStepsPage(
             vault: widget.vault,
             biometrics: _biometricAvailable ? widget.biometrics : null,
+            sync: widget.vault.account == null ? null : widget.sync,
             offerHosts: _offerHosts,
             onDone: () => setState(() => _firstSteps = false),
           ),
