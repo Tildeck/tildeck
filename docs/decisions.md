@@ -357,3 +357,14 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Each of them is a record of its own in the vault | When two devices change something at the same time, the newer record wins as a whole. A change of one setting must not take an older theme with it | Agent |
 | A device brings what was set on it before only where no device has set it yet | The first device that is updated decides once, and a new device never replaces what was chosen | Agent |
 | The time an answer takes is measured by the message that already checks that the server is there | It costs the server nothing more, and it follows the interval that the user chose for it | Agent |
+
+## Usage of a server (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| The CPU, memory, and disk use of a Linux server is shown under the terminal, and a panel shows graphs, processes, and open ports. It is on by default, with a switch in the settings | He found it useful in another app | Shlomi |
+| Nothing is installed on the server. A short script runs over the open connection and answers only when the app asks, which it does only while the numbers are on the screen | A server should not work for a terminal nobody looks at | Shlomi for the rule, Agent for the details |
+| One channel stays open for the readings instead of a new command every few seconds. When the server has no channel left for files, the readings give up theirs | Servers log every command, and each one starts the login shell. Files matter more than numbers | Agent |
+| The app sends nothing to the script before the script says that it runs, and does not try again in a terminal where it did not | On a device that is not a usual server the questions would be typed into another program, or the connection would drop again and again | Agent |
+| A process is ended with TERM, and only when its start time is still the one in the list | The number of a process that ended can belong to another one | Agent |
+| A tunnel from the list listens only on this device, on the same port when it is free, is not saved, and closes with the terminal | Saved rules already exist for a tunnel that should stay | Agent |

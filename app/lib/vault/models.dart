@@ -1006,6 +1006,7 @@ class PreferencesEntry extends VaultEntry {
     this.autocomplete,
     this.inputLine,
     this.detectSystem,
+    this.serverUsage,
     this.serverHistory,
     this.autoLockMinutes,
     this.fontFamily,
@@ -1050,6 +1051,7 @@ class PreferencesEntry extends VaultEntry {
   final bool? autocomplete;
   final bool? inputLine;
   final bool? detectSystem;
+  final bool? serverUsage;
   final bool? serverHistory;
 
   bool get readsServerHistory => serverHistory ?? autocomplete ?? true;
@@ -1117,6 +1119,7 @@ class PreferencesEntry extends VaultEntry {
     bool? autocomplete,
     bool? inputLine,
     bool? detectSystem,
+    bool? serverUsage,
     bool? serverHistory,
     int? Function()? autoLockMinutes,
     String? fontFamily,
@@ -1155,6 +1158,7 @@ class PreferencesEntry extends VaultEntry {
     autocomplete: autocomplete ?? this.autocomplete,
     inputLine: inputLine ?? this.inputLine,
     detectSystem: detectSystem ?? this.detectSystem,
+    serverUsage: serverUsage ?? this.serverUsage,
     serverHistory: serverHistory ?? this.serverHistory,
     autoLockMinutes: autoLockMinutes != null ? autoLockMinutes() : this.autoLockMinutes,
     fontFamily: fontFamily ?? this.fontFamily,
@@ -1199,6 +1203,7 @@ class PreferencesEntry extends VaultEntry {
     'autocomplete': autocomplete,
     'input_line': inputLine,
     'detect_system': detectSystem,
+    'server_usage': serverUsage,
     'server_history': serverHistory,
     'auto_lock_minutes': _longerAutoLockChoices.contains(autoLockMinutes)
         ? _longestLockOfOlderVersions
@@ -1248,6 +1253,7 @@ class PreferencesEntry extends VaultEntry {
     autocomplete: d['autocomplete'] as bool?,
     inputLine: d['input_line'] as bool?,
     detectSystem: d['detect_system'] as bool?,
+    serverUsage: d['server_usage'] as bool?,
     serverHistory: d['server_history'] as bool?,
     autoLockMinutes: _autoLockIn(d),
     fontFamily: d['font_family'] as String?,

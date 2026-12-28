@@ -27,6 +27,11 @@ enum HostOs {
 
   /// The system's own name, the same in every language.
   final String title;
+
+  bool get isLinux => switch (this) {
+    freebsd || openbsd || macos || windows => false,
+    _ => true,
+  };
 }
 
 /// Run once on a separate exec channel: os-release on Linux and the BSDs,
