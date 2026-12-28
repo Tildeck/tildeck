@@ -94,6 +94,8 @@ flutter:
     # The libraries behind security keys on Android (android/app/build.gradle.kts).
     - assets/licences/apache-2.0.txt
     - assets/licences/slf4j.txt
+    # The logos of the systems that hosts run (lib/ui/os_logos.dart).
+    - assets/licences/system-logos.txt
     # This build's version (lib/updates.dart).
     - pubspec.yaml
   fonts:

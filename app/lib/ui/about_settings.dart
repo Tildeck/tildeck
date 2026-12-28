@@ -27,6 +27,7 @@ void registerBundledLicences() {
       ('YubiKit', 'assets/licences/apache-2.0.txt'),
       ('JSpecify', 'assets/licences/apache-2.0.txt'),
       ('SLF4J', 'assets/licences/slf4j.txt'),
+      ('System logos', 'assets/licences/system-logos.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }

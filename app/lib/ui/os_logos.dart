@@ -1,19 +1,7 @@
-// The systems' logos, drawn on a 24 x 24 grid, from Simple Icons 16.33.0
-// (https://simpleicons.org, the project's own data under CC0 1.0). Each logo
-// is its owner's trademark, shown only to say which system a host runs.
-// Debian's is CC BY-SA 3.0 (the Debian Project), Gentoo's CC BY-SA 2.5
-// (Gentoo Foundation), Rocky Linux's CC BY-SA 4.0 (Rocky Enterprise Software
-// Foundation), NixOS's CC BY 4.0 (the NixOS Foundation). Tux is by Larry
-// Ewing (lewing@isc.tamu.edu), drawn with The GIMP.
-//
-// Apple's and Raspberry Pi's are left out, their trademark rules being
-// strict: macOS shows a plain computer, Raspberry Pi OS as Debian.
-
 import 'package:flutter/painting.dart';
 
 import '../ssh/host_os.dart';
 
-/// A system's logo as SVG path data, and its brand colour.
 typedef OsLogo = ({String path, Color color});
 
 const osLogos = <HostOs, OsLogo>{
