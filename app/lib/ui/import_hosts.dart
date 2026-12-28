@@ -28,7 +28,7 @@ Future<ImportResult?> showImportHosts(
   ImportSource source = const ImportSource(),
 }) => showPageOrDialog(context, ({required asDialog}) => _ImportPage(vault: vault, source: source, asDialog: asDialog));
 
-enum _From { computer, file, putty, dropped }
+enum _From { computer, termius, file, putty, dropped }
 
 class _ImportPage extends StatefulWidget {
   const _ImportPage({required this.vault, required this.source, required this.asDialog});
@@ -47,6 +47,11 @@ class _ImportPageState extends State<_ImportPage> {
   var _serverKeys = const <ServerKey>[];
   var _chosenHosts = const <String>{};
   var _chosenKeys = const <String>{};
+  var _chosenIdentities = const <String>{};
+  var _keys = const <ImportedKey>[];
+  var _identities = const <ImportedIdentity>[];
+  var _snippets = const <ImportedSnippet>[];
+  var _withSnippets = true;
   var _withServerKeys = true;
   var _withPasswords = false;
   var _busy = false;
@@ -54,6 +59,8 @@ class _ImportPageState extends State<_ImportPage> {
   String? _problem;
   final _unlocked = <String, KeyUnlock>{};
   ImportResult? _result;
+
+  late final _termiusOffered = widget.source.termiusOffered;
 
   @override
   void initState() {
@@ -76,12 +83,15 @@ class _ImportPageState extends State<_ImportPage> {
     try {
       found = await switch (from) {
         _From.computer => widget.source.readComputer(),
+        _From.termius => widget.source.readTermius(),
         _From.file => widget.source.pickFile(),
         _From.putty => widget.source.readPuttySessions(),
         _From.dropped => _readDropped(dropped),
       };
     } on Exception {
-      if (mounted) setState(() => _problem = AppLocalizations.of(context).importNotRead);
+      if (!mounted) return;
+      final t = AppLocalizations.of(context);
+      setState(() => _problem = from == _From.termius ? t.importTermiusNotRead : t.importNotRead);
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -99,7 +109,12 @@ class _ImportPageState extends State<_ImportPage> {
       _withPasswords = false;
       _withServerKeys = true;
       _chosenHosts = {for (final host in _newHosts) host.alias};
-      _chosenKeys = {for (final key in found?.keys ?? const <ImportedKey>[]) key.name};
+      _keys = found == null ? const [] : looseKeys(widget.vault, found);
+      _identities = found == null ? const [] : looseIdentities(widget.vault, found);
+      _chosenKeys = {for (final key in _keys) key.name};
+      _chosenIdentities = {for (final identity in _identities) identity.name};
+      _snippets = found == null ? const [] : newSnippets(widget.vault, found);
+      _withSnippets = true;
     });
   }
 
@@ -110,7 +125,11 @@ class _ImportPageState extends State<_ImportPage> {
   bool _isSaved(ImportedHost host) => savedHostLike(widget.vault, host, username: _found!.userOf(host)) != null;
 
   bool get _canImport =>
-      _chosenHosts.isNotEmpty || _chosenKeys.isNotEmpty || (_withServerKeys && _serverKeys.isNotEmpty);
+      _chosenHosts.isNotEmpty ||
+      _chosenKeys.isNotEmpty ||
+      _chosenIdentities.isNotEmpty ||
+      (_withSnippets && _snippets.isNotEmpty) ||
+      (_withServerKeys && _serverKeys.isNotEmpty);
 
   Future<KeyUnlock?> _unlockKey(String name, String privateKey) async {
     if (_unlocked[privateKey] case final unlocked?) return unlocked;
@@ -133,6 +152,8 @@ class _ImportPageState extends State<_ImportPage> {
         _found!,
         hosts: _chosenHosts,
         keys: _chosenKeys,
+        identities: _chosenIdentities,
+        snippets: _withSnippets,
         serverKeys: _withServerKeys,
         passwords: _withPasswords,
         readKeyFile: widget.source.readKeyFile,
@@ -231,6 +252,7 @@ class _ImportPageState extends State<_ImportPage> {
         children: [
           if (widget.source.computerOffered)
             _sourceButton('importComputer', Icons.computer_rounded, t.importThisComputer, _From.computer),
+          if (_termiusOffered) _sourceButton('importTermius', Icons.move_down_rounded, t.importTermius, _From.termius),
           if (widget.source.puttyOffered) _sourceButton('importPutty', Icons.dns_outlined, t.importPutty, _From.putty),
           _sourceButton('importPickFile', Icons.folder_open_outlined, t.importChooseFile, _From.file),
           _elsewhereButton('importCloud', Icons.cloud_outlined, t.importCloud, showCloudAccounts),
@@ -248,13 +270,13 @@ class _ImportPageState extends State<_ImportPage> {
         ..._foundItems(t, muted),
       const SizedBox(height: 14),
       FormFold(
-        key: const ValueKey('importMove'),
-        icon: Icons.move_down_rounded,
-        title: t.importMoveTitle,
+        key: const ValueKey('importSheet'),
+        icon: Icons.table_chart_outlined,
+        title: t.importSheetTitle,
         summary: '',
         open: !widget.source.computerOffered,
         children: [
-          Text(t.importMoveBody, style: muted),
+          Text(t.importSheetBody, style: muted),
           const SizedBox(height: 12),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -319,8 +341,12 @@ class _ImportPageState extends State<_ImportPage> {
     final found = _found;
     final nothing = found == null
         ? t.importNoConfig
-        : found.hosts.isEmpty && found.keys.isEmpty && _serverKeys.isEmpty
-        ? (_from == _From.computer ? t.importNothingInFolder : t.importNothingFound)
+        : found.hosts.isEmpty && _keys.isEmpty && _identities.isEmpty && _snippets.isEmpty && _serverKeys.isEmpty
+        ? switch (_from) {
+            _From.computer => t.importNothingInFolder,
+            _From.termius => t.importNothingInTermius,
+            _ => t.importNothingFound,
+          }
         : null;
     if (found?.unlock case final unlock?) {
       return [_ProtectedBackup(key: ObjectKey(found), unlock: unlock, onOpened: _show)];
@@ -357,19 +383,35 @@ class _ImportPageState extends State<_ImportPage> {
           ),
         for (final host in found.hosts) _hostTile(t, host),
       ],
-      if (found.keys.isNotEmpty) ...[
+      if (_keys.isNotEmpty) ...[
         FormSectionTitle(t.keysTitle),
-        for (final key in found.keys)
-          CheckboxListTile(
-            key: ValueKey('importKey-${key.name}'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(key.name),
-            value: _chosenKeys.contains(key.name),
-            onChanged: (_) => setState(() => _chosenKeys = _toggled(_chosenKeys, key.name)),
+        for (final key in _keys)
+          _checkbox(
+            'importKey-${key.name}',
+            key.name,
+            isChosen: _chosenKeys.contains(key.name),
+            toggle: () => _chosenKeys = _toggled(_chosenKeys, key.name),
           ),
       ],
-      if (_serverKeys.isNotEmpty || found.hasPasswords) const SizedBox(height: 14),
+      if (_identities.isNotEmpty) ...[
+        FormSectionTitle(t.identitiesTitle),
+        for (final identity in _identities)
+          _checkbox(
+            'importIdentity-${identity.name}',
+            identity.name,
+            isChosen: _chosenIdentities.contains(identity.name),
+            toggle: () => _chosenIdentities = _toggled(_chosenIdentities, identity.name),
+          ),
+      ],
+      if (_snippets.isNotEmpty || _serverKeys.isNotEmpty || found.hasPasswords) const SizedBox(height: 14),
+      if (_snippets.isNotEmpty)
+        SwitchListTile(
+          key: const ValueKey('importSnippets'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(t.importSnippets(_snippets.length)),
+          value: _withSnippets,
+          onChanged: (v) => setState(() => _withSnippets = v),
+        ),
       if (_serverKeys.isNotEmpty)
         SwitchListTile(
           key: const ValueKey('importServerKeys'),
@@ -384,13 +426,23 @@ class _ImportPageState extends State<_ImportPage> {
           key: const ValueKey('importPasswords'),
           contentPadding: EdgeInsets.zero,
           title: Text(t.importPasswords),
-          subtitle: Text(t.importPasswordsHelp, style: muted),
+          subtitle: _from == _From.termius ? null : Text(t.importPasswordsHelp, style: muted),
           value: _withPasswords,
           onChanged: (v) => setState(() => _withPasswords = v),
         ),
       _UnusableItems(found.unusable),
     ];
   }
+
+  Widget _checkbox(String key, String label, {required bool isChosen, required VoidCallback toggle}) =>
+      CheckboxListTile(
+        key: ValueKey(key),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text(label),
+        value: isChosen,
+        onChanged: (_) => setState(toggle),
+      );
 
   static Set<String> _toggled(Set<String> names, String name) =>
       names.contains(name) ? {...names.where((n) => n != name)} : {...names, name};
@@ -403,7 +455,7 @@ class _ImportPageState extends State<_ImportPage> {
     final details = [
       if (host.telnet) 'Telnet',
       if (host.group.isNotEmpty) host.group,
-      if (host.identityFiles.isNotEmpty) t.importKeyFile(fileNameOf(host.identityFiles.first)),
+      if (host.signInKey?.name ?? host.identityFiles.map(fileNameOf).firstOrNull case final key?) t.importKeyFile(key),
       if (host.jumps.isNotEmpty) t.importThrough(host.jumps.join(', ')),
       if (host.proxy != null) t.importThrough(host.proxy!.host),
     ].join(' · ');
@@ -544,6 +596,8 @@ class _ImportReport extends StatelessWidget {
           (Icons.dns_outlined, result.hosts, t.importAddedHosts),
           (Icons.alt_route_rounded, result.jumpHosts, t.importAddedJumpHosts),
           (Icons.key_rounded, result.keys, t.importAddedKeys),
+          (Icons.badge_outlined, result.identities, t.importAddedIdentities),
+          (Icons.code_rounded, result.snippets, t.importAddedSnippets),
           (Icons.swap_horiz_rounded, result.forwards, t.importAddedForwards),
           (Icons.public_rounded, result.proxies, t.importAddedProxies),
         ])
@@ -622,6 +676,9 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.ansibleTemplate => t.importAnsibleTemplate,
     ImportIssue.ansibleConnection => t.importAnsibleConnection,
     ImportIssue.ansibleRange => t.importAnsibleRange,
+    ImportIssue.signInIncomplete => t.importSignInIncomplete,
+    ImportIssue.telnetBesideSsh => t.importTelnetBesideSsh,
+    ImportIssue.termiusUnreadable => t.importTermiusUnreadable,
   };
 }
 

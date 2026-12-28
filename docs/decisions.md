@@ -338,6 +338,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | In Hebrew the buttons of the window are on the left | On the right they would cover the sidebar | Shlomi |
 | The bar is code of our own in the Windows runner, without a package | The menu of snap layouts in Windows 11 needs the runner to answer for the maximize button | Agent |
 
+## Import from Termius (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| On Windows, hosts and everything they use are imported from the data of an installed Termius, including the passwords. The key that opens it is read from Windows Credential Manager | Termius has no export, and typing every host again kept people from moving | Shlomi |
+| Nothing of Termius is read before its button is pressed, and only passwords that were asked for are stored | Looking for the app's folder is enough to offer the button | Agent |
+| A port, a sign-in, and other settings that a host takes from its group in Termius are written into the host, and no group settings are created | An import must not change how hosts that are already in a group sign in | Agent |
+| Proxies, a Telnet sign-in beside SSH, FIDO2 keys, and SSH ID are not imported. They are listed with their host | There was no data to check their form against, and a wrong setting is worse than a missing one | Agent |
+| The databases are read by code of our own, with the SQLite of Windows for the newer form | The app gets no new library to bundle, and it only ever reads | Agent |
+
 ## Settings on every device (2026-12-28)
 
 | Decision | Why | Who |

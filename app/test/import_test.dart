@@ -26,6 +26,7 @@ import 'hosts_support.dart';
 import 'known_hosts_file_test.dart' show hashed;
 import 'mobaxterm_import_test.dart' show lockedZipOf, sessions, zipOf;
 import 'ssh_config_test.dart' show config;
+import 'termius_import_test.dart' show TermiusData;
 import 'test_secrets.dart';
 
 class FakeFiles extends LocalFiles {
@@ -804,6 +805,47 @@ void main() {
     expect(find.text('\u2068work\u2069'), findsOneWidget, reason: 'named as left out');
   });
 
+  testWidgets('the import page reads Termius when it is on this computer', (tester) async {
+    tester.window(const Size(1200, 1600));
+    final vault = await tester.vaultWith([]);
+    final termius = TermiusData(vault.crypto.sodium)
+      ..add('snippets', {'label': 'Top', 'script': 'htop'})
+      ..identity('admin', label: 'Office', password: testSecret(), isVisible: true)
+      ..host('web', '10.0.0.1');
+    final home = (await tester.runAsync(() => Directory.systemTemp.createTemp('tildeck-appdata')))!;
+    addTearDown(() => home.delete(recursive: true));
+    var isOpen = true;
+    ImportSource source(String appData) => ImportSource(
+      environment: {'APPDATA': appData},
+      readTermiusIn: (folder) async => isOpen ? throw const FormatException('open') : termius.found(),
+    );
+    Directory('${home.path}/Termius/IndexedDB').createSync(recursive: true);
+
+    await open(tester, vault, source('${home.path}/elsewhere'));
+    await appears(tester, 'importEmpty');
+    expect(byKey('importTermius'), findsNothing);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    await open(tester, vault, source(home.path));
+    await appears(tester, 'importEmpty');
+    await tester.tapKey('importTermius');
+    await appears(tester, 'importProblem');
+    expect(find.textContaining('Close Termius'), findsOneWidget);
+    isOpen = false;
+    await tester.tapKey('importTermius');
+    await appears(tester, 'import-web');
+    expect(byKey('importIdentity-Office'), findsOneWidget);
+    expect(find.text('Import 1 snippet too'), findsOneWidget);
+    expect(find.textContaining('plain text'), findsNothing);
+    await tester.tapKey('import-web');
+    await tester.tap(byKey('importHostsConfirm'));
+    await appears(tester, 'importResult');
+    expect(vault.hosts, isEmpty);
+    expect((vault.identities.single.name, vault.snippets.single.name), ('Office', 'Top'));
+    expect(find.text('Nothing was added.'), findsNothing);
+  });
+
   testWidgets('of files dropped together, one that cannot be used is named and the others are still offered', (
     tester,
   ) async {
@@ -880,7 +922,7 @@ void main() {
     expect(byKey('importPickFile'), findsOneWidget);
     expect(find.textContaining('.ssh)'), findsNothing);
     expect(byKey('importEmpty'), findsNothing, reason: 'nothing was read yet');
-    expect(find.textContaining('Termius').hitTestable(), findsWidgets);
+    expect(find.textContaining('spreadsheet').hitTestable(), findsWidgets);
   });
 
   testWidgets('the template is saved so that a spreadsheet opens it', (tester) async {
@@ -897,7 +939,7 @@ void main() {
       ),
     );
     await appears(tester, 'importEmpty');
-    await tester.openPart('importMove');
+    await tester.openPart('importSheet');
     await tester.tap(byKey('importTemplate'));
     await appears(tester, 'csvSaved');
     final bytes = File('${folder.path}/tildeck-hosts-template.csv').readAsBytesSync();
