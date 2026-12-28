@@ -111,7 +111,7 @@ class FakeUsage implements UsageSource {
 }
 
 class UsageSession extends SshLikeSession {
-  UsageSession(super.target, {super.openSerial});
+  UsageSession(super.target);
 
   ServerMonitor? monitor;
 

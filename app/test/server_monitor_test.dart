@@ -50,6 +50,17 @@ void main() {
       lessThan(const Duration(seconds: 10)),
       reason: 'the graph has no gap in it',
     );
+    shown = false;
+    await tester.pump(const Duration(seconds: 30));
+    var told = 0;
+    monitor.addListener(() => told++);
+    source.gate = Completer();
+    shown = true;
+    await tester.pump(const Duration(seconds: 3));
+    expect((monitor.memory, told), (null, 1), reason: 'the old numbers leave before the answer');
+    source.gate!.complete();
+    source.gate = null;
+    await tester.pump(const Duration(seconds: 1));
     monitor.unwatch(watcher);
     final last = source.asked.length;
     await tester.pump(const Duration(seconds: 30));

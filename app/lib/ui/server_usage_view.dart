@@ -88,7 +88,14 @@ Future<void> showServerUsage(BuildContext context, TerminalSession session) => s
               padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
               child: Text(AppLocalizations.of(context).usageTitle, style: Theme.of(context).textTheme.titleLarge),
             ),
-            Expanded(child: ServerUsage(session: session)),
+            Expanded(
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: ServerUsage(session: session),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -343,16 +350,15 @@ class _MonitorViewState extends State<_MonitorView> {
       EndOutcome.gone => t.processGone(name),
       EndOutcome.unknown => t.processUnknown(name),
     };
-    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null && messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(problem)));
   }
 
   Widget _ports(AppLocalizations t) {
     final listed = _monitor.ports;
-    if (listed == null && !_monitor.ended) return const SliverToBoxAdapter(child: SizedBox.shrink());
     final open = [for (final tunnel in _monitor.tunnels) tunnel.port];
     final shown = _monitor.ended ? open : {...?listed, ...open}.toList()
       ..sort((a, b) => a.port.compareTo(b.port));
-    if (shown.isEmpty) return SliverToBoxAdapter(child: _monitor.ended ? null : _Note(t.noPorts));
+    if (shown.isEmpty) return SliverToBoxAdapter(child: listed == null ? null : _Note(t.noPorts));
     return SliverList.builder(
       itemCount: shown.length,
       itemBuilder: (context, i) => _PortRow(
@@ -368,7 +374,7 @@ class _MonitorViewState extends State<_MonitorView> {
   Future<void> _openTunnel(ListeningPort port) async {
     final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    if (await _monitor.openTunnel(port)) return;
+    if (await _monitor.openTunnel(port) || !messenger.mounted) return;
     messenger.showSnackBar(SnackBar(content: Text(t.tunnelFailed(port.port))));
   }
 }

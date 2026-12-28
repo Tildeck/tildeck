@@ -158,6 +158,19 @@ void main() {
       expect(session.state, SessionState.connected);
     });
 
+    test('turning on the history of the server still reads it when channels are short', () async {
+      final session = TerminalSession(target)
+        ..os = HostOs.alpine
+        ..readsServerHistory = false;
+      addTearDown(session.dispose);
+      unawaited(session.start(SshConnector(knownHosts: MemoryKnownHosts()), _trust));
+      await until(() async => session.usage != null, 'the readings');
+      await run(session.client!, r'echo "uptime" >> ~/.bash_history');
+      await fillChannels(session.client!);
+      session.readServerHistory(true);
+      await until(() async => session.history.isNotEmpty, 'the history');
+    });
+
     test('a system that is not Linux is not asked', () async {
       final session = TerminalSession(target)..os = HostOs.freebsd;
       addTearDown(session.dispose);

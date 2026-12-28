@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,7 +122,15 @@ void main() {
     expect(find.textContaining('Could not connect to port 5432'), findsOneWidget);
     expect(find.textContaining('127.0.0.1:50123'), findsOneWidget);
 
+    source.gate = Completer();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 3));
+    }
+    expect(session.monitor!.ports, isNull);
+    expect(_key('closeTunnel-5432'), findsOneWidget, reason: 'an open tunnel can always be closed');
     source.closed = true;
+    source.gate!.complete();
+    source.gate = null;
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(find.textContaining('No longer reading'), findsOneWidget);
@@ -128,6 +138,20 @@ void main() {
     await tester.pump();
     expect(source.forwards.single.isClosed, isTrue);
     expect(_key('closeTunnel-5432'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('on a phone a refusal is said on the sheet, not under it', (tester) async {
+    await show(tester, width: 412);
+    source.endAnswer = 'refused';
+    showServerUsage(tester.element(find.byType(ServerUsage)), session).ignore();
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    await tester.tap(find.descendant(of: sheet, matching: _key('endProcess-812')));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('confirmEndProcess'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: sheet, matching: find.textContaining('another user')), findsOneWidget);
     await close(tester);
   });
 

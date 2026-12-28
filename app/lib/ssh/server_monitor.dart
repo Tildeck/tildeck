@@ -189,11 +189,9 @@ class ServerMonitor extends ChangeNotifier {
     _next?.cancel();
     if (_disposed || ended) return;
     if (_asking) {
-      if (_isOld && memory != null) {
-        _forget();
-        _changed();
-      }
+      if (_isOld && memory != null) _forget();
     } else if (_isWanted) {
+      if (_isOld) _forget();
       _asking = true;
       _read().then((_) {}, onError: (_) => ended = true).whenComplete(() {
         _asking = false;
@@ -221,10 +219,10 @@ class ServerMonitor extends ChangeNotifier {
     _askedAt.clear();
     _cpuBefore = null;
     _processesBefore = null;
+    _changed();
   }
 
   Future<void> _read() async {
-    if (_isOld) _forget();
     final now = _readAt = clock.now();
     final totals = await _source.ask('totals');
     final times = parseCpu(totals);

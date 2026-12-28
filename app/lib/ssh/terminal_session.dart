@@ -805,7 +805,10 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
-      final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
+      final out = await openChannelOn(
+        client,
+        () => client.run(historyCommand, stderr: false),
+      ).timeout(const Duration(seconds: 8));
       if (run != _run || !readsServerHistory) return;
       _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));

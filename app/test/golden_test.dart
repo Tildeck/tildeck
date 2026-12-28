@@ -139,7 +139,6 @@ final readyServer = MockClient((request) async {
 
 const sampleTarget = ConnectionTarget(host: 'prod-web-01.example.com', username: 'deploy');
 
-/// A shell session as it looks mid-work, without a network.
 TerminalSession sampleSession() => showSample(TerminalSession(sampleTarget));
 
 T showSample<T extends TerminalSession>(T session) {
