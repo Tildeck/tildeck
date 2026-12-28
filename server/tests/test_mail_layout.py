@@ -39,8 +39,9 @@ def test_every_message_shows_all_its_values_in_both_forms(kind, locale):
 
 
 @pytest.mark.parametrize("locale", mailer.LOCALES)
-def test_the_code_has_a_line_of_its_own_so_hebrew_does_not_reorder_it(locale):
-    assert "-1hT3" in compose("invite", locale, code="-1hT3").body.splitlines()
+def test_what_an_invited_person_types_has_a_line_of_its_own_so_hebrew_does_not_reorder_it(locale):
+    typed = {"server": "https://sync.example.test/", "email": "123@example.test", "code": "-1hT3"}
+    assert set(typed.values()) <= set(compose("invite", locale, **typed).body.splitlines())
 
 
 @pytest.mark.parametrize(("locale", "direction"), [("en", "ltr"), ("he", "rtl")])

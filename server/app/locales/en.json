@@ -55,7 +55,7 @@
   "link_invalid_title": "This link cannot be used",
   "link_invalid_body": "It was already used, it expired, or it is incomplete. Ask Tildeck for a new one.",
   "invite_subject": "You are invited to Tildeck",
-  "invite_body": "Install Tildeck with the link below, choose \"Connect to a Tildeck server\", and create an account with these details:\nServer: {server}\nEmail: {email}\nInvitation code:\n{code}\nValid until: {expires}\n\n{link}",
+  "invite_body": "Install Tildeck with the link below, choose \"Connect to a Tildeck server\", and create an account with these details:\nServer:\n{server}\nEmail:\n{email}\nInvitation code:\n{code}\nValid until:\n{expires}\n\n{link}",
   "invite_action": "Download Tildeck",
   "totp_enabled_subject": "Two-factor sign-in is on for your Tildeck account",
   "totp_enabled_body": "Two-factor sign-in was turned on for your Tildeck account on {server}. Signing in now needs a code from your authenticator app as well as your master password.\n\nIf you did not do this, change your master password: someone knows it.",

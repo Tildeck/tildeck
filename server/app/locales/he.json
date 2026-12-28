@@ -55,7 +55,7 @@
   "link_invalid_title": "אי אפשר להשתמש בקישור הזה",
   "link_invalid_body": "כבר השתמשו בו, תוקפו פג, או שהוא חלקי. אפשר לבקש קישור חדש מ-Tildeck.",
   "invite_subject": "הוזמנת ל-Tildeck",
-  "invite_body": "מתקינים את Tildeck מהקישור שלמטה, בוחרים \"חיבור לשרת Tildeck\" ויוצרים חשבון עם הפרטים האלה:\nשרת: {server}\nמייל: {email}\nקוד הזמנה:\n{code}\nבתוקף עד: {expires}\n\n{link}",
+  "invite_body": "מתקינים את Tildeck מהקישור שלמטה, בוחרים \"חיבור לשרת Tildeck\" ויוצרים חשבון עם הפרטים האלה:\nשרת:\n{server}\nמייל:\n{email}\nקוד הזמנה:\n{code}\nבתוקף עד:\n{expires}\n\n{link}",
   "invite_action": "הורדת Tildeck",
   "totp_enabled_subject": "אימות דו-שלבי הופעל בחשבון Tildeck שלך",
   "totp_enabled_body": "אימות דו-שלבי הופעל בחשבון Tildeck שלך בשרת {server}. מעכשיו הכניסה דורשת גם קוד מאפליקציית האימות, בנוסף לסיסמה הראשית.\n\nאם לא עשית את זה, כדאי לשנות את הסיסמה הראשית: מישהו יודע אותה.",
