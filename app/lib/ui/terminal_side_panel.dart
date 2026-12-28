@@ -8,12 +8,13 @@ import '../vault/vault.dart';
 import 'command_history.dart';
 import 'log_tabs.dart';
 import 'pane_grid.dart' show ResizeDivider;
+import 'server_usage_view.dart';
 import 'snippet_list.dart';
 import 'terminal_appearance.dart';
 import 'terminal_colors.dart';
 import 'terminal_key_bar.dart' show TerminalKeypad;
 
-enum SidePanelView { snippets, commands, appearance, logs, keypad }
+enum SidePanelView { snippets, commands, usage, appearance, logs, keypad }
 
 class TerminalSidePanel extends StatelessWidget {
   const TerminalSidePanel({
@@ -76,6 +77,8 @@ class TerminalSidePanel extends StatelessWidget {
     ),
   );
 
+  bool get _hasUsage => session.usage != null || view == SidePanelView.usage;
+
   Widget _segments(AppLocalizations t) => SegmentedButton<SidePanelView>(
     showSelectedIcon: false,
     style: SegmentedButton.styleFrom(
@@ -86,11 +89,12 @@ class TerminalSidePanel extends StatelessWidget {
       for (final (view, icon, name) in [
         (SidePanelView.snippets, Icons.code_rounded, t.snippetsTitle),
         (SidePanelView.commands, Icons.history_rounded, t.commandsTitle),
+        if (_hasUsage) (SidePanelView.usage, Icons.monitor_heart_outlined, t.usageTitle),
         (SidePanelView.appearance, Icons.palette_outlined, t.appearanceShort),
         if (logs != null) (SidePanelView.logs, Icons.article_outlined, t.logsTitle),
         if (hasKeypad) (SidePanelView.keypad, Icons.apps_rounded, t.keypadKeys),
       ])
-        hasKeypad || logs != null
+        hasKeypad || logs != null || _hasUsage
             ? ButtonSegment(value: view, icon: Icon(icon, size: 20), tooltip: name)
             : ButtonSegment(value: view, label: Text(name)),
     ],
@@ -114,7 +118,9 @@ class TerminalSidePanel extends StatelessWidget {
               padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
               child: Row(
                 children: [
-                  Expanded(child: _segments(t)),
+                  Expanded(
+                    child: ListenableBuilder(listenable: session, builder: (_, _) => _segments(t)),
+                  ),
                   IconButton(
                     key: const ValueKey('closeSidePanel'),
                     tooltip: t.close,
@@ -155,6 +161,7 @@ class TerminalSidePanel extends StatelessWidget {
                     session: session,
                     store: store,
                   ),
+                  SidePanelView.usage => ServerUsage(key: ObjectKey(session), session: session),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
                   SidePanelView.logs => _LogsBeside(key: ObjectKey(session), logs: logs!),
                   SidePanelView.keypad => TerminalKeypad(

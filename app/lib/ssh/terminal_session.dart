@@ -34,6 +34,7 @@ import 'known_hosts.dart';
 import 'path_completion.dart';
 import 'reconnection.dart';
 import 'serial.dart';
+import 'server_monitor.dart';
 import 'shared_connection.dart';
 import 'shell_words.dart';
 import 'signer.dart';
@@ -207,7 +208,7 @@ class TerminalSession extends ChangeNotifier {
   bool get _serverRunsCommands => _ranCommand || os != null;
 
   Future<String> _execute(SSHClient client, String command, String input) async {
-    final lookup = await client.execute(command);
+    final lookup = await openChannelOn(client, () => client.execute(command));
     lookup.write(_charset.encode(input));
     lookup.stdin.close().ignore();
     return _charset.decode(lookup.stdout.cast()).join();
@@ -279,6 +280,37 @@ class TerminalSession extends ChangeNotifier {
       unawaited(_loadHistory(_run, client));
     }
     notifyListeners();
+  }
+
+  ServerMonitor? _usage;
+  ServerMonitor? get usage => _usage;
+
+  bool readsUsage = true;
+  var _usageBroke = false;
+
+  void readUsage(bool on) {
+    if (readsUsage == on) return;
+    readsUsage = on;
+    on ? _openUsage(_run) : _closeUsage();
+    notifyListeners();
+  }
+
+  Future<void> _openUsage(int run) async {
+    bool isCurrent() => run == _run && state == SessionState.connected && readsUsage;
+    final client = this.client;
+    if (client == null || !isCurrent() || _usage != null || _usageBroke || !(os?.isLinux ?? _ranCommand)) return;
+    _usageBroke = true;
+    final source = await SshUsageSource.open(client);
+    if (source == null) return;
+    _usageBroke = false;
+    if (!isCurrent()) return source.close();
+    _usage = ServerMonitor(source, isShown: () => _shown);
+    notifyListeners();
+  }
+
+  void _closeUsage() {
+    _usage?.dispose();
+    _usage = null;
   }
 
   final commands = <String>[];
@@ -353,7 +385,9 @@ class TerminalSession extends ChangeNotifier {
 
   bool _shown = true;
   set shown(bool value) {
+    final appears = value && !_shown;
     _shown = value;
+    if (appears) _usage?.shownAgain();
     if (!value || !unread) return;
     unread = false;
     notifyListeners();
@@ -425,6 +459,7 @@ class TerminalSession extends ChangeNotifier {
       if (!next.reachesSameAddress(target)) {
         runOnce = typeOnce = null;
         history = const [];
+        _usageBroke = false;
       }
       target = next;
       _readPasswords();
@@ -508,7 +543,8 @@ class TerminalSession extends ChangeNotifier {
         ]);
         unawaited(
           asked.whenComplete(() {
-            if (_mosh != null && run == _run) _closeClients();
+            if (run != _run) return;
+            _mosh == null ? _openUsage(run) : _closeClients();
           }),
         );
       }
@@ -771,7 +807,10 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
-      final out = await client.run(historyCommand, stderr: false).timeout(const Duration(seconds: 8));
+      final out = await openChannelOn(
+        client,
+        () => client.run(historyCommand, stderr: false),
+      ).timeout(const Duration(seconds: 8));
       if (run != _run || !readsServerHistory) return;
       _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
@@ -984,6 +1023,7 @@ class TerminalSession extends ChangeNotifier {
   }
 
   void _closeClients() {
+    _closeUsage();
     final clients = [..._clients], main = _client;
     void close() {
       for (final client in clients) {

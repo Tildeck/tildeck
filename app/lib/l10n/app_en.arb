@@ -1684,6 +1684,102 @@
   "suggestionKeysMarked": "Enter or Tab to insert, Esc to hide",
   "detectSystemLabel": "Detect the system of a new host",
   "detectSystemHelp": "Runs one short command the first time a host connects, to show the right icon. Turn it off for devices that do not accept commands.",
+  "serverUsageLabel": "Show the server's CPU, memory, and disk",
+  "serverUsageHelp": "Reads them every few seconds while the terminal is shown. Linux servers only. Turn it off for devices that do not accept commands.",
+  "usageTitle": "Server usage",
+  "usageCpu": "CPU",
+  "usageRam": "RAM",
+  "usageMemory": "Memory",
+  "usageDisk": "Disk",
+  "usageOf": "{used} of {total}",
+  "@usageOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "usageFree": "{size} free",
+  "@usageFree": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "usageEnded": "No longer reading this server's usage.",
+  "processesTitle": "Processes",
+  "portsTitle": "Ports",
+  "searchProcesses": "Search processes",
+  "noPorts": "No open ports",
+  "endProcess": "End process",
+  "endProcessQuestion": "End {name}?",
+  "@endProcessQuestion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "endProcessDetails": "Process {pid}, {user}",
+  "@endProcessDetails": {
+    "placeholders": {
+      "pid": {
+        "type": "int"
+      },
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "processNotAllowed": "You may not end {name}. It belongs to another user.",
+  "@processNotAllowed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "processGone": "{name} already ended.",
+  "@processGone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "processUnknown": "The server did not answer. Check whether {name} is still running.",
+  "@processUnknown": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "portEverywhere": "Open to the network",
+  "portOnServer": "Only on the server",
+  "openTunnel": "Open on this device",
+  "closeTunnel": "Close the tunnel",
+  "copyAddress": "Copy address",
+  "tunnelRefused": "Could not connect to port {port} on the server.",
+  "@tunnelRefused": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "tunnelFailed": "Could not open port {port} on this device.",
+  "@tunnelFailed": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "splitView": "Split view",
   "focusView": "One large terminal",
   "forwardsTitle": "Port forwarding",

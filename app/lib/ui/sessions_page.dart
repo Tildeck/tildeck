@@ -80,6 +80,7 @@ import 'quick_connect.dart';
 import 'save_after_connecting.dart';
 import 'security_key_dialog.dart';
 import 'server_picker.dart';
+import 'server_usage_view.dart';
 import 'session_bar.dart';
 import 'session_dialogs.dart';
 import 'session_tab.dart';
@@ -151,6 +152,7 @@ enum _TabAction {
   clear,
   appearance,
   commands,
+  usage,
   broadcast,
   newConnection,
   takeOut,
@@ -371,6 +373,7 @@ class _SessionsPageState extends State<SessionsPage> {
     for (final tab in _terminals) {
       tab.session.autoReconnect = TerminalOptions.of(_prefs).autoReconnect;
       tab.session.readServerHistory(_prefs.readsServerHistory);
+      tab.session.readUsage(_prefs.serverUsage ?? true);
     }
     for (final workspace in _workspaces) {
       if (_savedOf(workspace) case final saved?) workspace.name = saved.name;
@@ -1167,6 +1170,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..runOnce = runOnce
       ..autocomplete = _prefs.autocomplete ?? true
       ..readsServerHistory = _prefs.readsServerHistory
+      ..readsUsage = _prefs.serverUsage ?? true
       ..autoReconnect = options.autoReconnect
       ..markText = _markText
       ..hostName = host?.name
@@ -2121,6 +2125,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _TabAction.clear => ('sessionClear', Icons.cleaning_services_outlined, t.clearTerminal),
     _TabAction.appearance => ('sessionAppearance', Icons.palette_outlined, t.terminalSettingsTitle),
     _TabAction.commands => ('openCommands', Icons.history_rounded, t.commandsTitle),
+    _TabAction.usage => ('openUsage', Icons.monitor_heart_outlined, t.usageTitle),
     _TabAction.broadcast => ('broadcast', Icons.cell_tower_outlined, t.broadcastInput),
     _TabAction.newConnection => ('sessionNew', Icons.add_rounded, t.newConnection),
     _TabAction.takeOut => ('tabTakeOut', Icons.open_in_new_rounded, t.removeFromSplit),
@@ -2197,6 +2202,8 @@ class _SessionsPageState extends State<SessionsPage> {
         _showAppearance((tab as TerminalTab).session);
       case _TabAction.commands:
         await _showCommands((tab as TerminalTab).session);
+      case _TabAction.usage:
+        await showServerUsage(context, (tab as TerminalTab).session);
       case _TabAction.broadcast:
         await _chooseBroadcast(tab as TerminalTab);
       case _TabAction.newConnection:
@@ -2379,6 +2386,10 @@ class _SessionsPageState extends State<SessionsPage> {
         shortcuts: _shortcuts,
         onSnippets: () => _runSnippet(session),
         onHistory: () => _showCommands(session),
+        onUsage: () {
+          _select(tab);
+          _showSide(SidePanelView.usage);
+        },
         onAppearance: () => _showAppearance(session),
         onKeypad: isDesktopLayout(context) && _sidePanelFits ? () => _showSide(SidePanelView.keypad) : null,
         onAttach: session.isSsh ? () => _attachments.choose(session) : null,
@@ -3117,6 +3128,7 @@ class _SessionsPageState extends State<SessionsPage> {
         itemBuilder: (context) => _menuOf(context, [
           if (tab is TerminalTab && widget.showKeyBar) ...[_TabAction.find, _TabAction.clear, _TabAction.appearance],
           if (tab is TerminalTab && connected) _TabAction.commands,
+          if (tab is TerminalTab && tab.session.usage != null) _TabAction.usage,
           if (tab is TerminalTab && _terminals.length > 1) _TabAction.broadcast,
           _TabAction.newConnection,
           ..._tabActions(tab).where((action) => action != _TabAction.files && action != _TabAction.terminal),

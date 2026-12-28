@@ -358,6 +358,17 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A device brings what was set on it before only where no device has set it yet | The first device that is updated decides once, and a new device never replaces what was chosen | Agent |
 | The time an answer takes is measured by the message that already checks that the server is there | It costs the server nothing more, and it follows the interval that the user chose for it | Agent |
 
+## Usage of a server (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| The CPU, memory, and disk use of a Linux server is shown under the terminal, and a panel shows graphs, processes, and open ports. It is on by default, with a switch in the settings | He found it useful in another app | Shlomi |
+| Nothing is installed on the server. A short script runs over the open connection and answers only when the app asks, which it does only while the numbers are on the screen | A server should not work for a terminal nobody looks at | Shlomi for the rule, Agent for the details |
+| One channel stays open for the readings instead of a new command every few seconds. When the server has no channel left for files, the readings give up theirs | Servers log every command, and each one starts the login shell. Files matter more than numbers | Agent |
+| The app sends nothing to the script before the script says that it runs, and does not try again in a terminal where it did not | On a device that is not a usual server the questions would be typed into another program, or the connection would drop again and again | Agent |
+| A process is ended with TERM, and only when its start time is still the one in the list | The number of a process that ended can belong to another one | Agent |
+| A tunnel from the list listens only on this device, on the same port when it is free, is not saved, and closes with the terminal | Saved rules already exist for a tunnel that should stay | Agent |
+
 ## Connecting to a server (2026-12-28)
 
 | Decision | Why | Who |
@@ -369,4 +380,4 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | `/api/info` says who can create an account. Open registration without a mail server counts as by invitation | The app asks for an invitation code, or says that the server is closed, before anything is typed | Agent |
 | The cloud button shows whether the sync is up to date, working, waiting to send, failing, or not connected, on the phone and in the sidebar | The icon was the same in every state | Shlomi |
 | New connection opens the recent hosts with the quick connect form under them | It led to the list of hosts, which looked like nothing had happened | Shlomi |
-| After a registration that was not answered, the app says that the account may exist, and keeps the same recovery key for the next try | The server may have created it, and then only the recovery key the user has saved opens it without another device | Agent |
+| After a registration that was not answered, the app says that the account may exist, and keeps the same recovery key for the next try with that email | The server may have created it, and then only the recovery key the user has saved opens it without another device | Agent |
