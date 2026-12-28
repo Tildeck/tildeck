@@ -14,7 +14,14 @@ echo; echo "tildeck-ready $(getconf PAGESIZE 2>/dev/null || echo 4096)";
 while read -r mark ask pid start; do
 case $ask in
 totals) head -n 1 /proc/stat; grep -E "^(MemTotal|MemAvailable|MemFree|Buffers|Cached):" /proc/meminfo ;;
-disk) df -kP / 2>/dev/null ;;
+disk) (set -- /;
+while read -r device at type more; do
+case "$device $type" in
+*" squashfs" | *" iso9660") ;;
+/dev/* | *" zfs") at=$(printf %b "$at"); if [ -d "$at" ]; then set -- "$@" "$at"; fi ;;
+esac;
+done </proc/mounts;
+df -kP "$@" 2>/dev/null) ;;
 processes) head -n 1 /proc/stat;
 LC_ALL=C grep -sH "" /proc/[0-9]*/stat | LC_ALL=C awk -v me=$$ "
 function put() {
@@ -36,7 +43,7 @@ final usageCommand = "exec sh -c '${_usageScript.replaceAll('\n', ' ')}' sh";
 
 typedef CpuTimes = ({int busy, int total});
 typedef MemoryUse = ({int used, int total});
-typedef DiskUse = ({int used, int free});
+typedef DiskUse = ({String mount, int used, int free});
 typedef ProcessReading = ({int pid, int ticks, int start, int memory, String name});
 typedef ProcessOwner = ({String user, String command});
 
@@ -76,14 +83,27 @@ MemoryUse? parseMemory(List<String> lines) {
   return (used: (total - available).clamp(0, total) * 1024, total: total * 1024);
 }
 
-DiskUse? parseDisk(List<String> lines) {
-  for (final line in lines.skip(1)) {
-    final fields = _fields(line);
-    if (fields.length < 6 || fields.last != '/') continue;
-    final (used, free) = (int.tryParse(fields[fields.length - 4]), int.tryParse(fields[fields.length - 3]));
-    if (used != null && free != null && used + free > 0) return (used: used * 1024, free: math.max(0, free) * 1024);
+final _disk = RegExp(r'^(\S.*?)\s+\d+\s+(\d+)\s+(-?\d+)\s+\S+\s+(/.*)$');
+final _systemMount = RegExp(r'^/(boot|efi|etc)(/|$)');
+
+List<DiskUse> parseDisks(List<String> lines) {
+  final volumes = <String>{};
+  final disks = <String, DiskUse>{};
+  for (final line in lines) {
+    final found = _disk.firstMatch(line);
+    if (found == null) continue;
+    final [device!, usedKilobytes!, freeKilobytes!, mount!] = found.groups(const [1, 2, 3, 4]);
+    if (_systemMount.hasMatch(mount) || !volumes.add(device)) continue;
+    final used = int.parse(usedKilobytes) * 1024, free = math.max(0, int.parse(freeKilobytes)) * 1024;
+    if (used + free == 0) continue;
+    final zfsPoolOrDevice = device.startsWith('/') ? device : device.split('/').first;
+    disks.update(
+      zfsPoolOrDevice,
+      (disk) => (mount: disk.mount, used: disk.used + used, free: disk.free),
+      ifAbsent: () => (mount: withoutControls(mount), used: used, free: free),
+    );
   }
-  return null;
+  return [...disks.values];
 }
 
 final _process = RegExp(r'^(\d+) (\d+) (\d+) (\d+) (.*)$');

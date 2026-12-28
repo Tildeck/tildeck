@@ -76,6 +76,7 @@ class FakeUsage implements UsageSource {
         return [
           'Filesystem 1024-blocks Used Available Capacity Mounted on',
           '/dev/sda1 80000000 56800000 23200000 71% /',
+          '/dev/sdb1 500000000 190000000 310000000 38% /data',
         ];
       case 'processes':
         return [

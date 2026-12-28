@@ -31,7 +31,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(asked('totals'), 2, reason: 'the CPU share needs two readings');
     expect(monitor.cpu, closeTo(0.22, 0.001));
-    expect(monitor.disk, isNotNull);
+    expect(monitor.disks.map((disk) => disk.mount), ['/', '/data']);
     expect(source.asked, isNot(contains('processes')));
 
     shown = false;
@@ -81,7 +81,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     }
     expect(source.asked, hasLength(waiting));
-    expect((monitor.cpu, monitor.memory, monitor.disk, monitor.samples.length), (null, null, null, 0));
+    expect((monitor.cpu, monitor.memory, monitor.disks.length, monitor.samples.length), (null, null, 0, 0));
     expect(monitor.ended, isFalse);
     source.gate!.complete();
     source.gate = null;

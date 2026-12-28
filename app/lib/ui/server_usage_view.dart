@@ -38,7 +38,7 @@ class _UsageSummaryState extends State<UsageSummary> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.monitor,
     builder: (context, _) {
-      final ServerMonitor(:cpu, :memory, :disk, :ended) = widget.monitor;
+      final ServerMonitor(:cpu, :memory, :disks, :ended) = widget.monitor;
       if (ended || cpu == null || memory == null) return const SizedBox.shrink();
       final t = AppLocalizations.of(context);
       return Tooltip(
@@ -60,7 +60,8 @@ class _UsageSummaryState extends State<UsageSummary> {
                 for (final (name, share) in [
                   (t.usageCpu, cpu),
                   (t.usageRam, memory.used / memory.total),
-                  if (disk != null) (t.usageDisk, disk.used / (disk.used + disk.free)),
+                  for (final disk in disks)
+                    if (disk.mount == '/') (t.usageDisk, _shareOf(disk)),
                 ])
                   Text('$name ${percentText(share)}', textDirection: TextDirection.ltr, style: widget.style),
               ],
@@ -71,6 +72,8 @@ class _UsageSummaryState extends State<UsageSummary> {
     },
   );
 }
+
+double _shareOf(DiskUse disk) => disk.used / (disk.used + disk.free);
 
 Future<void> showServerUsage(BuildContext context, TerminalSession session) => showModalBottomSheet<void>(
   context: context,
@@ -246,8 +249,7 @@ class _MonitorViewState extends State<_MonitorView> {
     final t = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toString();
     final c = context.colors;
-    final ServerMonitor(:cpu, :memory, :disk, :samples) = _monitor;
-    final diskShare = disk == null ? null : disk.used / (disk.used + disk.free);
+    final ServerMonitor(:cpu, :memory, :disks, :samples) = _monitor;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -274,14 +276,14 @@ class _MonitorViewState extends State<_MonitorView> {
             ),
           ],
         ),
-        if (disk != null) ...[
+        for (final disk in disks) ...[
           const SizedBox(height: 12),
           _Total(
-            name: t.usageDisk,
-            share: diskShare,
+            name: disk.mount == '/' ? t.usageDisk : ltr(disk.mount),
+            share: _shareOf(disk),
             details: t.usageFree(ltr(formatSize(disk.free, locale))),
             child: LinearProgressIndicator(
-              value: diskShare,
+              value: _shareOf(disk),
               minHeight: 6,
               color: c.brand,
               backgroundColor: c.brand.withValues(alpha: 0.18),
@@ -397,7 +399,9 @@ class _Total extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(name, style: muted)),
+            Expanded(
+              child: Text(name, style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
             Text(
               share == null ? '' : percentText(share!),
               textDirection: TextDirection.ltr,
