@@ -13,6 +13,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- Emails from the server have a design of their own, in light and dark, in English and Hebrew. An invitation shows the server's address, the code, and until when it is valid, with a button to download Tildeck.
 - The guide for moving from Termius is now a guide for importing hosts from any spreadsheet.
 - The name of a host is shown in full on its card, however long.
 

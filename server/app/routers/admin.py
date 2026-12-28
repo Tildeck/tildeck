@@ -697,7 +697,15 @@ async def create_invite(
     )
     await session.commit()
     emailed = await mailer.notify(
-        request.app.state.mailer, session, to=email, locale=body.locale, kind="invite", code=code
+        request.app.state.mailer,
+        session,
+        to=email,
+        locale=body.locale,
+        kind="invite",
+        email=email,
+        code=code,
+        expires=invite.expires_at.strftime("%Y-%m-%d %H:%M UTC"),
+        link=mailer.DOWNLOAD_PAGE,
     )
     return InviteCreated(id=invite.id, email=email, code=code, expires_at=invite.expires_at, emailed=emailed)
 
