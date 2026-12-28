@@ -34,6 +34,19 @@ Future<SSHClient> connect() => SshConnector(knownHosts: MemoryKnownHosts()).conn
 
 Future<String> run(SSHClient client, String command) async => utf8.decode(await client.run(command)).trim();
 
+Future<int> scriptOf(SSHClient client) async => int.parse(await run(client, r"pgrep -P $PPID -f '[t]ildeck-ready'"));
+
+Future<List<SSHSession>> fillChannels(SSHClient client) async {
+  final open = <SSHSession>[];
+  try {
+    while (open.length < 40) {
+      open.add(await client.execute('sleep 60'));
+    }
+  } on SSHChannelOpenError catch (_) {}
+  expect(open.length, lessThan(40), reason: 'the server has a limit');
+  return open;
+}
+
 Future<void> until(Future<bool> Function() done, String what) async {
   final deadline = DateTime.now().add(const Duration(seconds: 15));
   while (!await done()) {
@@ -66,11 +79,7 @@ void main() {
       expect(parseDisk(await source.ask('disk')), isNotNull);
       final processes = parseProcesses(await source.ask('processes'), pageSize: source.pageSize);
       expect(processes.map((process) => process.pid), contains(1));
-      expect(
-        processes.where((process) => const {'grep', 'awk'}.contains(process.name)),
-        isEmpty,
-        reason: 'the reading does not show itself',
-      );
+      expect(processes.map((process) => process.pid), isNot(contains(await scriptOf(client))));
       expect(parseOwners(await source.ask('commands'))[1]!.user, 'root');
       expect(parsePorts(await source.ask('ports')).map((port) => port.port), contains(target.port));
     });
@@ -96,30 +105,31 @@ void main() {
       final watching = await connect();
       addTearDown(watching.close);
       final source = (await SshUsageSource.open(client))!;
-      final script = (await run(watching, "pgrep -f '[t]ildeck-ready' | wc -l"));
-      expect(int.parse(script), greaterThan(0));
+      final script = await scriptOf(client);
+      Future<String> state() => run(watching, 'test -d /proc/$script && echo runs || echo ended');
+      expect(await state(), 'runs');
       client.socket.destroy();
-      await until(() async => await run(watching, "pgrep -f '[t]ildeck-ready' | wc -l") == '0', 'the script to end');
+      await until(() async => await state() == 'ended', 'the script to end');
       await expectLater(source.ask('totals'), throwsA(isA<UsageEnded>()));
     });
 
     test('a server that is short of channels gives the one of the readings to files', () async {
       final source = (await SshUsageSource.open(client))!;
-      final open = <SSHSession>[];
-      addTearDown(() {
-        for (final channel in open) {
-          channel.close();
-        }
-      });
-      try {
-        while (open.length < 40) {
-          open.add(await client.execute('sleep 60'));
-        }
-      } on SSHChannelOpenError catch (_) {}
-      expect(open.length, lessThan(40), reason: 'the server has a limit');
+      await fillChannels(client);
       final sftp = await openSftpOn(client);
       expect(await sftp.absolute('.'), isNotEmpty);
       await expectLater(source.ask('totals'), throwsA(isA<UsageEnded>()));
+    });
+
+    test('files that open while the readings only start get the channel too', () async {
+      final open = await fillChannels(client);
+      open.last.kill(SSHSignal.TERM);
+      await open.last.done;
+      final starting = SshUsageSource.open(client);
+      final sftp = await openSftpOn(client);
+      expect(await sftp.absolute('.'), isNotEmpty);
+      final source = await starting;
+      if (source != null) await expectLater(source.ask('totals'), throwsA(isA<UsageEnded>()));
     });
 
     test('a terminal reads the usage of a Linux server, until it is turned off', () async {

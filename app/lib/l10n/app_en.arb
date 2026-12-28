@@ -1751,7 +1751,14 @@
   "openTunnel": "Open on this device",
   "closeTunnel": "Close the tunnel",
   "copyAddress": "Copy address",
-  "tunnelRefused": "The server refused the connection.",
+  "tunnelRefused": "Could not connect to port {port} on the server.",
+  "@tunnelRefused": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "tunnelFailed": "Could not open port {port} on this device.",
   "@tunnelFailed": {
     "placeholders": {

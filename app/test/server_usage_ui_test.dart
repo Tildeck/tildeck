@@ -59,7 +59,10 @@ void main() {
       expect(processNames(tester), ['node'], reason: 'the command line is searched too');
       await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).portsTitle));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(_key('port-5432-localhost'), findsOneWidget);
+      expect(_key('port-5432-127.0.0.1'), findsOneWidget);
+      await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).processesTitle));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(processNames(tester).length, greaterThan(1), reason: 'the search left with its field');
       expect(tester.takeException(), isNull);
       await close(tester);
     });
@@ -84,6 +87,20 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a connection that breaks during the question ends nothing', (tester) async {
+    await show(tester);
+    await tester.tap(_key('endProcess-812'));
+    await tester.pumpAndSettle();
+    session.monitor!.dispose();
+    session.show(ServerMonitor(FakeUsage(), isShown: () => true));
+    await tester.pump();
+    await tester.tap(_key('confirmEndProcess'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('did not answer'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a port opens on this device, its address is copied, and it closes', (tester) async {
     final clipboard = FakeClipboard(tester);
     await show(tester);
@@ -100,7 +117,8 @@ void main() {
 
     source.forwards.single.refuse();
     await tester.pump();
-    expect(find.text('The server refused the connection.'), findsOneWidget);
+    expect(find.textContaining('Could not connect to port 5432'), findsOneWidget);
+    expect(find.textContaining('127.0.0.1:50123'), findsOneWidget);
 
     source.closed = true;
     await tester.pump(const Duration(seconds: 3));

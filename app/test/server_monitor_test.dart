@@ -70,10 +70,12 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     }
     expect(source.asked, hasLength(waiting));
-    expect(monitor.cpu, isNull);
+    expect((monitor.cpu, monitor.memory, monitor.disk, monitor.samples.length), (null, null, null, 0));
     expect(monitor.ended, isFalse);
     source.gate!.complete();
     source.gate = null;
+    await tester.pump();
+    expect(monitor.memory, isNull, reason: 'the late answer is old too');
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 3));
     expect(monitor.cpu, isNotNull);
@@ -91,6 +93,13 @@ void main() {
 
     expect(await monitor.end(postgres), EndOutcome.sent);
     expect(source.asked, contains('end 812 8120'));
+    source.startOffset = 1;
+    await tester.pump(const Duration(seconds: 3));
+    expect(
+      monitor.processes!.map((process) => process.owner),
+      everyElement(isNull),
+      reason: 'the number belongs to another process now',
+    );
     source.endAnswer = 'gone';
     expect(await monitor.end(postgres), EndOutcome.gone);
     source.closed = true;
@@ -107,8 +116,10 @@ void main() {
     const metrics = ListeningPort(9100, reach: PortReach.everywhere, address: '0.0.0.0');
     await monitor.openTunnel(metrics);
     expect(monitor.tunnelTo(metrics)!.localPort, 50123);
+    final refused = <int>[];
+    monitor.onRefused = (port) => refused.add(port.port);
     source.forwards.last.refuse();
-    expect(monitor.tunnelTo(metrics)!.refused, isTrue);
+    expect(refused, [9100]);
 
     source.closed = true;
     monitor.watch(watcher, UsagePart.ports);

@@ -41,6 +41,8 @@ class FakeUsage implements UsageSource {
 
   static const _load = [18, 22, 31, 27, 45, 62, 58, 40, 33, 29, 24, 37, 41, 36, 28];
 
+  var startOffset = 0;
+
   List<FakeProcess> processes = const [
     (pid: 812, name: 'postgres', user: 'postgres', command: 'postgres: main writer', memory: 412, share: 11),
     (pid: 1204, name: 'node', user: 'deploy', command: 'node /srv/shop/server.js', memory: 388, share: 7),
@@ -79,7 +81,7 @@ class FakeUsage implements UsageSource {
         return [
           _cpu,
           for (final process in processes)
-            '${process.pid} ${process.share * _readings} ${process.pid * 10} ${process.memory} ${process.name}',
+            '${process.pid} ${process.share * _readings} ${process.pid * 10 + startOffset} ${process.memory} ${process.name}',
         ];
       case 'commands':
         return [for (final process in processes) '${process.pid} ${process.user} ${process.command}'];

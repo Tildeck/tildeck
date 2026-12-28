@@ -31,17 +31,16 @@ class SshUsageSource implements UsageSource {
   static const _patience = Duration(seconds: 10);
 
   static Future<SshUsageSource?> open(SSHClient client) async {
-    final opening = client.execute(usageCommand);
+    final opening = client.execute(usageCommand).then((channel) => SshUsageSource._(client, channel));
+    Future<void> close() => opening.then((source) => source.close(), onError: (_) {});
+    giveWayOn(client, close);
     try {
-      final source = SshUsageSource._(client, await opening.timeout(_patience));
-      if (await source._ready.future.timeout(_patience, onTimeout: () => false)) {
-        giveWayOn(client, source.close);
-        return source;
-      }
-      await source.close();
+      final ready = opening.then((source) => source._ready.future);
+      if (await ready.timeout(_patience, onTimeout: () => false)) return await opening;
     } catch (_) {
-      opening.then((late) => late.close()).ignore();
+      return null;
     }
+    close().ignore();
     return null;
   }
 
@@ -99,7 +98,7 @@ class SshUsageSource implements UsageSource {
   Future<void> close() async {
     _ended();
     _channel.stdin.close().ignore();
-    await _channel.done.timeout(const Duration(seconds: 2), onTimeout: () {}).catchError((_) {});
+    await _channel.done.timeout(_patience, onTimeout: () {}).catchError((_) {});
     _channel.close();
   }
 }
@@ -137,7 +136,6 @@ class ServerTunnel {
 
   final ListeningPort port;
   final SSHPortForward _forward;
-  bool refused = false;
 
   int get localPort => _forward.port;
   String get address => '127.0.0.1:$localPort';
@@ -173,7 +171,7 @@ class ServerMonitor extends ChangeNotifier {
   CpuTimes? _cpuBefore;
   DateTime? _readAt;
   ({int total, Map<int, ProcessReading> of})? _processesBefore;
-  Map<int, ProcessOwner> _owners = const {};
+  Map<(int, int), ProcessOwner> _owners = const {};
 
   void watch(Object watcher, UsagePart part) {
     _watchers[watcher] = part;
@@ -190,16 +188,16 @@ class ServerMonitor extends ChangeNotifier {
   void _look() {
     _next?.cancel();
     if (_disposed || ended) return;
-    final waitingFor = _askedAt['totals'];
     if (_asking) {
-      if (cpu != null && waitingFor != null && clock.now().difference(waitingFor) > _pause) {
-        cpu = null;
+      if (_isOld && memory != null) {
+        _forget();
         _changed();
       }
     } else if (_isWanted) {
       _asking = true;
       _read().then((_) {}, onError: (_) => ended = true).whenComplete(() {
         _asking = false;
+        if (_isOld) _forget();
         _changed();
       }).ignore();
     }
@@ -208,14 +206,26 @@ class ServerMonitor extends ChangeNotifier {
 
   bool get _needsSecondReading => _isWanted && (_cpuBefore == null || cpu == null);
 
+  bool get _isOld => switch (_readAt) {
+    final last? => clock.now().difference(last) > _pause,
+    null => false,
+  };
+
+  void _forget() {
+    cpu = null;
+    memory = null;
+    disk = null;
+    processes = null;
+    ports = null;
+    samples.clear();
+    _askedAt.clear();
+    _cpuBefore = null;
+    _processesBefore = null;
+  }
+
   Future<void> _read() async {
-    final now = clock.now();
-    if (_readAt case final last? when now.difference(last) > _pause) {
-      samples.clear();
-      _cpuBefore = null;
-      _processesBefore = null;
-    }
-    _readAt = _askedAt['totals'] = now;
+    if (_isOld) _forget();
+    final now = _readAt = clock.now();
     final totals = await _source.ask('totals');
     final times = parseCpu(totals);
     memory = parseMemory(totals);
@@ -240,9 +250,12 @@ class ServerMonitor extends ChangeNotifier {
   }
 
   Future<void> _readProcesses() async {
-    if (_isDue('commands', _everyList)) _owners = parseOwners(await _source.ask('commands'));
     final lines = await _source.ask('processes');
     final readings = parseProcesses(lines, pageSize: _source.pageSize);
+    if (_isDue('commands', _everyList)) {
+      final owners = parseOwners(await _source.ask('commands'));
+      _owners = {for (final reading in readings) (reading.pid, reading.start): ?owners[reading.pid]};
+    }
     final total = parseCpu(lines)?.total ?? 0;
     final before = _processesBefore;
     final elapsed = before == null ? 0 : total - before.total;
@@ -260,7 +273,7 @@ class ServerMonitor extends ChangeNotifier {
           name: reading.name,
           cpu: shareOf(reading),
           memory: reading.memory,
-          owner: _owners[reading.pid],
+          owner: _owners[(reading.pid, reading.start)],
         ),
     ];
     _processesBefore = (total: total, of: {for (final reading in readings) reading.pid: reading});
@@ -277,6 +290,7 @@ class ServerMonitor extends ChangeNotifier {
   }
 
   final tunnels = <ServerTunnel>[];
+  void Function(ListeningPort port)? onRefused;
   final _opening = <ListeningPort>{};
 
   ServerTunnel? tunnelTo(ListeningPort port) => tunnels.where((tunnel) => tunnel.port == port).firstOrNull;
@@ -285,10 +299,8 @@ class ServerMonitor extends ChangeNotifier {
   Future<bool> openTunnel(ListeningPort port) async {
     if (tunnelTo(port) != null || !_opening.add(port)) return true;
     _changed();
-    ServerTunnel? tunnel;
     void refused() {
-      tunnel?.refused = true;
-      _changed();
+      if (!_disposed) onRefused?.call(port);
     }
 
     try {
@@ -302,7 +314,7 @@ class ServerMonitor extends ChangeNotifier {
         await forward.close();
         return false;
       }
-      tunnels.add(tunnel = ServerTunnel._(port, forward));
+      tunnels.add(ServerTunnel._(port, forward));
       return true;
     } catch (_) {
       return false;

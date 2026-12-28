@@ -67,10 +67,25 @@ void main() {
     ]);
     expect(found.map((port) => (port.port, port.reach, port.address, port.destination, port.program)), [
       (53, PortReach.address, '127.0.0.53', '127.0.0.53', null),
-      (443, PortReach.everywhere, '0.0.0.0', 'localhost', 'nginx'),
-      (5432, PortReach.server, '127.0.0.1', 'localhost', null),
+      (443, PortReach.everywhere, '0.0.0.0', '127.0.0.1', 'nginx'),
+      (5432, PortReach.server, '127.0.0.1', '127.0.0.1', null),
       (8080, PortReach.address, '10.0.0.4', '10.0.0.4', null),
-      (9100, PortReach.everywhere, '0.0.0.0', 'localhost', null),
+      (9100, PortReach.everywhere, '0.0.0.0', '127.0.0.1', null),
+    ]);
+  });
+
+  test('two services on one port, one for each address family, stay apart', () {
+    final found = parsePorts([
+      'LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:(("shop",pid=9,fd=6))',
+      'LISTEN 0 128 [::]:8080 [::]:* users:(("admin",pid=8,fd=7))',
+      'LISTEN 0 128 127.0.0.1:9000 0.0.0.0:* users:(("shop",pid=9,fd=6))',
+      'LISTEN 0 128 [::1]:9000 [::]:*',
+    ]);
+    expect(found.map((port) => (port.port, port.program, port.destination)), [
+      (8080, 'shop', '127.0.0.1'),
+      (8080, 'admin', '::1'),
+      (9000, 'shop', '127.0.0.1'),
+      (9000, null, '::1'),
     ]);
   });
 

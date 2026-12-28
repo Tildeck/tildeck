@@ -146,17 +146,28 @@ class _MonitorViewState extends State<_MonitorView> {
   @override
   void initState() {
     super.initState();
-    _monitor.watch(this, _part);
+    _monitor
+      ..watch(this, _part)
+      ..onRefused = _sayRefused;
   }
 
   @override
   void dispose() {
-    _monitor.unwatch(this);
+    _monitor
+      ..unwatch(this)
+      ..onRefused = null;
     super.dispose();
   }
 
+  void _sayRefused(ListeningPort port) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).tunnelRefused(port.port))));
+
   void _show(UsagePart part) {
-    setState(() => _part = part);
+    setState(() {
+      _part = part;
+      _query = '';
+    });
     _monitor.watch(this, part);
   }
 
@@ -308,6 +319,7 @@ class _MonitorViewState extends State<_MonitorView> {
   Future<void> _endProcess(ServerProcess process) async {
     final t = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final monitor = _monitor;
     final name = ltr(process.name);
     final agreed = await showDialog<bool>(
       context: context,
@@ -325,7 +337,7 @@ class _MonitorViewState extends State<_MonitorView> {
       ),
     );
     if (agreed != true) return;
-    final problem = switch (await _monitor.end(process)) {
+    final problem = switch (await monitor.end(process)) {
       EndOutcome.sent => null,
       EndOutcome.refused => t.processNotAllowed(name),
       EndOutcome.gone => t.processGone(name),
@@ -505,8 +517,6 @@ class _PortRow extends StatelessWidget {
       ),
       subtitle: tunnel == null
           ? Text(reach, style: TextStyle(color: c.muted, fontSize: 12))
-          : tunnel.refused
-          ? Text(t.tunnelRefused, style: TextStyle(color: c.danger, fontSize: 12))
           : Text(ltr(tunnel.address), style: _code.copyWith(color: c.success, fontSize: 12)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

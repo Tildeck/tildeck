@@ -118,14 +118,24 @@ class ListeningPort {
   final String address;
   final String? program;
 
-  String get destination => reach == PortReach.address ? address : 'localhost';
+  bool get _isIpv6 => address.contains(':');
+
+  String get destination => switch (reach) {
+    PortReach.address => address,
+    _ => _isIpv6 ? '::1' : '127.0.0.1',
+  };
 
   @override
-  bool operator ==(Object other) =>
-      other is ListeningPort && other.port == port && other.destination == destination && other.reach == reach;
+  bool operator ==(Object other) => other is ListeningPort && other.port == port && other.destination == destination;
 
   @override
-  int get hashCode => Object.hash(port, destination, reach);
+  int get hashCode => Object.hash(port, destination);
+
+  bool _isAlsoOn(ListeningPort other) =>
+      _isIpv6 &&
+      !other._isIpv6 &&
+      reach != PortReach.address &&
+      (other.port, other.reach, other.program) == (port, reach, program);
 }
 
 final _program = RegExp(r'users:\(\("(.*?)",pid=');
@@ -142,7 +152,10 @@ List<ListeningPort> parsePorts(List<String> lines) {
         : null;
     if (listening != null) found.add(listening);
   }
-  return found.toList()..sort((a, b) => a.port.compareTo(b.port));
+  return [
+    for (final port in found)
+      if (!found.any(port._isAlsoOn)) port,
+  ]..sort((a, b) => a.port.compareTo(b.port));
 }
 
 ListeningPort? _fromSs(String local, String? program) {

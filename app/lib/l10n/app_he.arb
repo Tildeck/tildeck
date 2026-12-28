@@ -730,7 +730,7 @@
   "openTunnel": "פתיחה במכשיר הזה",
   "closeTunnel": "סגירת המנהרה",
   "copyAddress": "העתקת הכתובת",
-  "tunnelRefused": "השרת סירב לחיבור.",
+  "tunnelRefused": "לא ניתן להתחבר לפורט {port} בשרת.",
   "tunnelFailed": "לא ניתן לפתוח את פורט {port} במכשיר הזה.",
   "splitView": "תצוגה מפוצלת",
   "focusView": "טרמינל אחד גדול",
