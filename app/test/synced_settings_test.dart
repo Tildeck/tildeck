@@ -5,9 +5,11 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/folder_view.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/settings/synced_settings.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/settings_page.dart' show SettingsDraft;
+import 'package:tildeck/vault/models.dart';
 
 import 'fake_sync_server.dart';
 import 'sync_test.dart' show Device, devices, dir, firstDevice, password, secondDevice, server;
@@ -34,6 +36,9 @@ void main() {
     await pumpEventQueue();
     return store;
   }
+
+  Map<String, Object?> appSettings(Device device) =>
+      device.vault.entry<AppSettingsEntry>(AppSettingsEntry.fixedId)!.settings;
 
   Future<void> change(Device device, DeviceSettingsStore store, DeviceSettings Function(DeviceSettings now) to) async {
     device.clock.tick();
@@ -99,7 +104,7 @@ void main() {
     await pumpEventQueue();
     await a.vault.flush();
     expect(store.value.locale, const Locale('en'));
-    expect(a.vault.preferences.appSettings['locale'], 'en');
+    expect(appSettings(a)['locale'], 'en');
   });
 
   test('settings of the device and of the vault that are saved together are both kept', () async {
@@ -113,7 +118,61 @@ void main() {
     await draft.save();
     await pumpEventQueue();
     await a.vault.flush();
-    expect((a.vault.preferences.fontSize, a.vault.preferences.appSettings['theme']), (18, 'dark'));
+    expect((a.vault.preferences.fontSize, appSettings(a)['theme']), (18, 'dark'));
     expect(draft.dirty, isFalse);
+  });
+
+  test('a device that sets its look before its first sync does not touch the terminal and security settings', () async {
+    final a = await firstDevice();
+    await settingsOf(a);
+    await a.vault.put(a.vault.preferences.copyWith(fontSize: 18, autoLockMinutes: () => 5));
+    await a.sync();
+    final b = await secondDevice(a);
+    final onB = await settingsOf(b);
+    b.clock.tick();
+    await change(b, onB, (now) => now.copyWith(themeMode: ThemeMode.dark));
+    await b.sync();
+    await a.sync();
+    for (final device in [a, b]) {
+      expect((device.vault.preferences.fontSize, device.vault.preferences.autoLockMinutes), (18, 5));
+      expect(appSettings(device)['theme'], 'dark');
+    }
+  });
+
+  test('settings saved by a newer version stay as they are', () async {
+    final a = await firstDevice();
+    final newer = UnknownEntry(
+      id: AppSettingsEntry.fixedId,
+      type: AppSettingsEntry.recordType,
+      data: const {
+        'settings': {'theme': 'dark'},
+      },
+      schema: VaultEntry.currentSchema + 1,
+    );
+    await a.vault.put(newer);
+    final store = await settingsOf(a, const DeviceSettings(terminalEditor: 'vim'));
+    await change(a, store, (now) => now.copyWith(locale: () => const Locale('he')));
+    expect(store.value.locale, const Locale('he'));
+    expect(a.vault.entry<UnknownEntry>(AppSettingsEntry.fixedId)!.data, newer.data);
+  });
+
+  test('shortcuts changed in any order are saved once, and then rest', () async {
+    final a = await firstDevice(), b = await secondDevice(a);
+    final onA = await settingsOf(a), onB = await settingsOf(b);
+    final [first, ..., last] = AppCommand.values;
+    await change(a, onA, (now) => now.copyWith(shortcuts: now.shortcuts.change(last, []).change(first, [])));
+    await a.sync();
+    await b.sync();
+    expect(onB.value.shortcuts, onA.value.shortcuts);
+    for (final device in [a, b]) {
+      await device.sync();
+      final saved = device.readFile();
+      device.clock.tick();
+      device.vault.lock();
+      await device.vault.unlock(password);
+      await pumpEventQueue();
+      await device.vault.flush();
+      expect(device.readFile(), saved);
+    }
   });
 }

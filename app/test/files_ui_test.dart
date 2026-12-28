@@ -886,6 +886,7 @@ void main() {
       await tap(tester, 'sort-remote-size');
       expect(byKey('row-.env'), findsOneWidget);
       expect(byKey('local-row-AppData'), findsNothing, reason: 'the other side keeps its own view');
+      await tap(tester, 'sort-local-size');
 
       await tester.pumpWidget(const SizedBox());
       browser.dispose();

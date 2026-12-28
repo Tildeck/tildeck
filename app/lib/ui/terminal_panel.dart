@@ -1501,7 +1501,6 @@ class _StatusLineState extends State<_StatusLine> {
                 },
               ),
             ),
-            // One line that gives way in a narrow pane: the address first.
             Expanded(
               child: Text(
                 [

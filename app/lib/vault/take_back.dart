@@ -36,7 +36,7 @@ const _usualWords = {
   'highlight_success': KeywordRules.defaultSuccess,
 };
 
-final _editedInParts = {'env', 'telnet', 'tags', 'targets', 'app_settings', ..._usualWords.keys};
+final _editedInParts = {'env', 'telnet', 'tags', 'targets', 'settings', ..._usualWords.keys};
 
 Object? _partsOnto(Object? latest, Object? before, Object? after) => switch ((latest, before, after)) {
   _ when sameData(latest, before) => after,

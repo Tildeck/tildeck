@@ -56,15 +56,16 @@ class FileActions {
 
   void showHidden(FolderBrowser browser) {
     browser.setShowHidden(!browser.showHidden);
-    _keepView(browser);
+    _keepView((kept) => kept.copyWith(showHidden: browser.showHidden));
   }
 
   void sortBy(FolderBrowser browser, SortBy by) {
     browser.setSortBy(by);
-    _keepView(browser);
+    _keepView((kept) => kept.copyWith(sortBy: browser.sortBy, reversed: browser.reversed));
   }
 
-  void _keepView(FolderBrowser browser) => settings.update(settings.value.copyWith(filesView: browser.view)).ignore();
+  void _keepView(FolderView Function(FolderView kept) change) =>
+      settings.update(settings.value.copyWith(filesView: change(settings.value.filesView))).ignore();
 
   Future<void> newFolder(FolderBrowser browser) async {
     final t = _t;

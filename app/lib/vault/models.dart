@@ -60,6 +60,7 @@ sealed class VaultEntry {
     GroupEntry.recordType => GroupEntry.fromJson(id, data),
     PreferencesEntry.recordType => PreferencesEntry.fromJson(id, data),
     FoldedGroupsEntry.recordType => FoldedGroupsEntry.fromJson(id, data),
+    AppSettingsEntry.recordType => AppSettingsEntry.fromJson(id, data),
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
@@ -1036,7 +1037,6 @@ class PreferencesEntry extends VaultEntry {
     this.volumeDownKey,
     this.shakeKey,
     this.keyBar,
-    this.appSettings = const {},
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -1109,7 +1109,6 @@ class PreferencesEntry extends VaultEntry {
   final String? volumeDownKey;
   final String? shakeKey;
   final List<Object?>? keyBar;
-  final Map<String, Object?> appSettings;
 
   PreferencesEntry copyWith({
     String? terminalTheme,
@@ -1149,7 +1148,6 @@ class PreferencesEntry extends VaultEntry {
     String? volumeDownKey,
     String? shakeKey,
     List<Object?>? keyBar,
-    Map<String, Object?>? appSettings,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -1188,7 +1186,6 @@ class PreferencesEntry extends VaultEntry {
     volumeDownKey: volumeDownKey ?? this.volumeDownKey,
     shakeKey: shakeKey ?? this.shakeKey,
     keyBar: keyBar ?? this.keyBar,
-    appSettings: appSettings ?? this.appSettings,
   );
 
   @override
@@ -1236,7 +1233,6 @@ class PreferencesEntry extends VaultEntry {
     'volume_down_key': volumeDownKey,
     'shake_key': shakeKey,
     'key_bar': keyBar,
-    'app_settings': appSettings,
   };
 
   static int? _autoLockIn(Map<String, dynamic> d) {
@@ -1283,7 +1279,6 @@ class PreferencesEntry extends VaultEntry {
     volumeDownKey: d['volume_down_key'] as String?,
     shakeKey: d['shake_key'] as String?,
     keyBar: d['key_bar'] as List?,
-    appSettings: {...?(d['app_settings'] as Map?)?.cast<String, Object?>()},
   );
 }
 
@@ -1303,6 +1298,24 @@ class FoldedGroupsEntry extends VaultEntry {
 
   static FoldedGroupsEntry fromJson(String id, Map<String, dynamic> d) =>
       FoldedGroupsEntry([...(d['groups'] as List).cast<String>()]);
+}
+
+class AppSettingsEntry extends VaultEntry {
+  const AppSettingsEntry([this.settings = const {}]) : super(id: fixedId);
+
+  static const recordType = 'app_settings';
+  static const fixedId = '00000000-0000-4000-8000-000000000004';
+
+  final Map<String, Object?> settings;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {'settings': settings};
+
+  static AppSettingsEntry fromJson(String id, Map<String, dynamic> d) =>
+      AppSettingsEntry((d['settings'] as Map).cast<String, Object?>());
 }
 
 /// One connection, for the history: where, when, from which device, and

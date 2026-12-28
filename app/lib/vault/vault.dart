@@ -442,7 +442,7 @@ abstract class Vault extends ChangeNotifier {
     final entry = one.entry, id = one.record.id;
     if (entry == null) return _stagedDeletion(id);
     if (one.opened != null && !_entries.containsKey(id)) return null;
-    final opened = one.opened ?? (entry is PreferencesEntry ? const PreferencesEntry() : null);
+    final opened = one.opened ?? (entry is AppSettingsEntry ? const AppSettingsEntry() : null);
     return _staged(onLatest(this, entry, opened: opened), editedAt: _editTimeOf(id));
   }
 

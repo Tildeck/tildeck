@@ -1,4 +1,5 @@
 import '../theme.dart';
+import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
@@ -60,9 +61,16 @@ class SyncedSettings {
     _saveChanges().ignore();
   }
 
+  Map<String, Object?>? get _everywhere => switch (_vault.entry<VaultEntry>(AppSettingsEntry.fixedId)) {
+    _ when !_vault.isUnlocked => null,
+    null => const {},
+    AppSettingsEntry(:final settings) => settings,
+    _ => null,
+  };
+
   void _onVault() {
-    if (!_vault.isUnlocked) return;
-    final preferences = _vault.preferences, everywhere = preferences.appSettings;
+    final everywhere = _everywhere;
+    if (everywhere == null) return;
     _changedHere.removeWhere((key) => everywhere.containsKey(key) && sameData(everywhere[key], _here[key]));
     final offered = {
       for (final MapEntry(:key, :value) in _here.entries)
@@ -76,7 +84,7 @@ class SyncedSettings {
           .putAll(
             const [],
             refreshed: [
-              preferences.copyWith(appSettings: {...offered, ...everywhere}),
+              AppSettingsEntry({...offered, ...everywhere}),
             ],
           )
           .ignore();
@@ -92,10 +100,10 @@ class SyncedSettings {
   }
 
   Future<void> _saveChanges() async {
-    if (_changedHere.isEmpty || !_vault.isUnlocked) return;
-    final preferences = _vault.preferences;
+    final everywhere = _everywhere;
+    if (_changedHere.isEmpty || everywhere == null) return;
     await _vault.putAllOrNone([
-      preferences.copyWith(appSettings: {...preferences.appSettings, for (final key in _changedHere) key: _here[key]}),
+      AppSettingsEntry({...everywhere, for (final key in _changedHere) key: _here[key]}),
     ]);
   }
 }
