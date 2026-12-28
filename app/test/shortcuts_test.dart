@@ -122,4 +122,10 @@ void main() {
       isEmpty,
     );
   });
+
+  test('the same changes are saved the same way, whatever their order', () {
+    AppShortcuts without(Iterable<AppCommand> commands) =>
+        commands.fold(const AppShortcuts(), (shortcuts, command) => shortcuts.change(command, const []));
+    expect(without(AppCommand.values.reversed).toJson().keys, orderedEquals(without(AppCommand.values).toJson().keys));
+  });
 }

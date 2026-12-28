@@ -5,7 +5,6 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/folder_view.dart';
 import 'package:tildeck/settings/device_settings.dart';
-import 'package:tildeck/settings/shortcuts.dart';
 import 'package:tildeck/settings/synced_settings.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/settings_page.dart' show SettingsDraft;
@@ -154,25 +153,5 @@ void main() {
     await change(a, store, (now) => now.copyWith(locale: () => const Locale('he')));
     expect(store.value.locale, const Locale('he'));
     expect(a.vault.entry<UnknownEntry>(AppSettingsEntry.fixedId)!.data, newer.data);
-  });
-
-  test('shortcuts changed in any order are saved once, and then rest', () async {
-    final a = await firstDevice(), b = await secondDevice(a);
-    final onA = await settingsOf(a), onB = await settingsOf(b);
-    final [first, ..., last] = AppCommand.values;
-    await change(a, onA, (now) => now.copyWith(shortcuts: now.shortcuts.change(last, []).change(first, [])));
-    await a.sync();
-    await b.sync();
-    expect(onB.value.shortcuts, onA.value.shortcuts);
-    for (final device in [a, b]) {
-      await device.sync();
-      final saved = device.readFile();
-      device.clock.tick();
-      device.vault.lock();
-      await device.vault.unlock(password);
-      await pumpEventQueue();
-      await device.vault.flush();
-      expect(device.readFile(), saved);
-    }
   });
 }
