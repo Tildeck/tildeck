@@ -10,8 +10,9 @@ environment:
   sdk: ^3.12.0
 
 dependencies:
-  # Reads MobaXterm's backup files, which are zip archives.
-  archive: ^4.3.0
+  # Reads MobaXterm's backup files, which are zip archives, and the values that
+  # Termius's databases keep compressed with zstd.
+  archive: ^4.7.1
   # The time between two clicks, which tests set.
   clock: ^1.1.2
   dartssh2: ^4.5.0

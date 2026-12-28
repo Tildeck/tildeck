@@ -36,7 +36,7 @@ DASH_RE = re.compile("[\u2012\u2013\u2014\u2015\u2212\u2e3a\u2e3b\ufe58\uff0d]")
 PROSE_SUFFIXES = {".md", ".html", ".json", ".arb"}
 
 # Binary files never hold text worth scanning.
-BINARY_SUFFIXES = {".png", ".jpg", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".jar", ".keystore", ".jks"}
+BINARY_SUFFIXES = {".zip", ".png", ".jpg", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".jar", ".keystore", ".jks"}
 
 
 def tracked_files() -> list[str]:

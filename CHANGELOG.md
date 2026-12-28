@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Import from Termius on Windows: hosts with their groups, tags, ports, jump hosts, and port forwarding rules, and the keys, identities, snippets, and known servers. It reads the data Termius keeps on this computer. Passwords and passphrases come only when you ask for them, and what cannot be brought is listed.
 - Teams with shared vaults: create a team in Settings, Team, invite people by email address, and share hosts, groups, keys, identities, snippets, proxies, and port forwarding rules with them. Everyone gets a role for each vault: a reader connects and runs snippets, an editor also changes entries, and a manager also gives access. The server never sees what a shared vault holds.
 - Hosts, keys, identities, known hosts, snippets, and port forwarding show the entries of every vault, or of one, and each shared entry names its vault. Without a shared vault nothing changes.
 - Copy entries between your own vault and a shared one, with what they need. Passwords and private keys are copied only when you tick them.
@@ -44,7 +45,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Ansible inventories (INI and YAML) can be imported, with their groups, host ranges, users, ports, key files, and jump hosts; and the hosts can be exported as one.
 - Find SSH servers on the local network and add them as hosts, on Windows and Android. A new connection finds them too, and opens one at once without saving it.
 - Import from more places, on the phone too: known servers and key files of `~/.ssh`, files its configuration includes, exported PuTTY sessions (.reg) with their tunnels and proxies, SecureCRT (.xml) with its port forwarding rules, and MobaXterm backups, also ones with a password. Saved passwords and button bars that stay behind are named.
-- CSV imports with semicolons or tabs, passwords after asking, and a template to fill in, with a short guide for moving from Termius.
+- CSV imports with semicolons or tabs, passwords after asking, and a template to fill in.
 - A known server can be added as a host.
 - Select several hosts (Ctrl, Shift, and Ctrl+A on the desktop, a long press on the phone), then connect, move, tag, set a key or identity, duplicate, or delete them together, with an undo; Alt+Z brings back a selection that was lost; and drag hosts onto a group on the desktop.
 - Hosts sorted by name, last use, or date added, and shown as a grid or a list on the desktop, remembered on every device.

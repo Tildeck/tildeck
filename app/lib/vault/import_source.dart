@@ -4,19 +4,28 @@ import '../ssh/known_hosts_file.dart';
 import '../ssh/local_files.dart';
 import '../ssh/putty_sessions.dart';
 import '../ssh/ssh_config.dart';
+import '../termius/termius_data.dart';
 import 'import_file.dart';
 import 'imported_host.dart';
 
 class ImportSource {
-  const ImportSource({this.files = const DeviceFiles(), this.environment, this.readPutty = exportPuttySessions});
+  const ImportSource({
+    this.files = const DeviceFiles(),
+    this.environment,
+    this.readPutty = exportPuttySessions,
+    this.readTermiusIn = readTermiusFolder,
+  });
 
   final LocalFiles files;
   final Future<List<int>?> Function() readPutty;
+  final Future<ImportFound> Function(String folder) readTermiusIn;
   final Map<String, String>? environment;
 
   bool get computerOffered => !Platform.isAndroid && !Platform.isIOS;
 
   bool get puttyOffered => Platform.isWindows || readPutty != exportPuttySessions;
+
+  bool get termiusOffered => (Platform.isWindows || readTermiusIn != readTermiusFolder) && termiusFolder(_env) != null;
 
   Map<String, String> get _env => environment ?? Platform.environment;
 
@@ -74,6 +83,11 @@ class ImportSource {
     final exported = await readPutty();
     return exported == null ? const ImportFound() : parsePuttyRegistry(decodeText(exported), decodeLocal: localText);
   }
+
+  Future<ImportFound> readTermius() async => switch (termiusFolder(_env)) {
+    null => const ImportFound(),
+    final folder => await readTermiusIn(folder),
+  };
 
   Future<String?> readKeyFile(String path) async => _isNetworkShare(path) ? null : _readText(_expanded(path));
 

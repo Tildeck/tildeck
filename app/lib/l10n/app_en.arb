@@ -2536,13 +2536,16 @@
   "dropToImport": "Drop files to import them",
   "importSkipKey": "Leave it out",
   "importThisComputer": "This computer (~/.ssh)",
+  "importTermius": "From Termius",
   "importCloud": "Cloud account",
   "importNetwork": "Local network",
   "importNoConfig": "This device has no ~/.ssh folder. Choose a file to import from.",
   "importNotRead": "The file could not be read. Check that it is still there and that you may open it, then try again.",
+  "importTermiusNotRead": "Termius's data could not be read. Close Termius and try again.",
   "importNotSaved": "Nothing was imported, because the vault could not be saved on this device. Check that there is free space and try again.",
   "fileNotSaved": "The file could not be saved. Check that there is free space and try again.",
   "importNothingInFolder": "There is nothing to import in this computer's ~/.ssh folder. Choose a file to import from.",
+  "importNothingInTermius": "There is nothing to import from Termius on this computer.",
   "importNothingFound": "Nothing to import was found here. Check that the file is one of the kinds above, and that a CSV starts with a header row.",
   "importPasswordProtected": "This MobaXterm backup is protected by a password. Choose it by itself, and its password is asked for.",
   "importBackupPassword": "This MobaXterm backup is protected by a password. Type the one that was set when it was exported.",
@@ -2559,6 +2562,14 @@
     }
   },
   "importServerKeysHelp": "Connecting to them will not ask about their key, unless it changed.",
+  "importSnippets": "{count, plural, =1{Import 1 snippet too} other{Import {count} snippets too}}",
+  "@importSnippets": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "importAction": "Import",
   "importFinished": "Import finished",
   "importAddedNothing": "Nothing was added.",
@@ -2580,6 +2591,22 @@
   },
   "importAddedKeys": "{count, plural, =1{1 key added} other{{count} keys added}}",
   "@importAddedKeys": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedIdentities": "{count, plural, =1{1 identity added} other{{count} identities added}}",
+  "@importAddedIdentities": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importAddedSnippets": "{count, plural, =1{1 snippet added} other{{count} snippets added}}",
+  "@importAddedSnippets": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -2641,8 +2668,10 @@
   "importAnsibleTemplate": "This value is an expression that only Ansible can work out. Set it in the host.",
   "importAnsibleConnection": "Ansible does not reach it over SSH, so it was left out.",
   "importAnsibleRange": "This range is not valid, or brings the file over 5,000 hosts, so it was left out. Fix it, or split the inventory and import it in parts.",
-  "importMoveTitle": "Moving from Termius",
-  "importMoveBody": "Termius does not export hosts. Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here. Hosts you also have in an SSH configuration come from that file instead. Private keys can be chosen here too, one file at a time.",
+  "importTermiusUnreadable": "These records of Termius could not be read, for example because they belong to a team.",
+  "importTermiusPart": "Not imported from Termius. Set it in the host or the identity before connecting.",
+  "importSheetTitle": "Import from a spreadsheet",
+  "importSheetBody": "Save the CSV template, open it in a spreadsheet, write one host in each row, and choose the file here.",
   "importTemplate": "Save a CSV template",
   "importTemplateSaved": "Template saved: {path}",
   "@importTemplateSaved": {

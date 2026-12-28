@@ -28,3 +28,4 @@ server/openapi.json text eol=lf
 *.ttf binary
 *.woff2 binary
 *.jar binary
+*.zip binary
