@@ -7,10 +7,14 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 ### Added
 
 - Import from Termius on Windows: hosts with their groups, tags, ports, jump hosts, and port forwarding rules, and the keys, identities, snippets, and known servers. It reads the data Termius keeps on this computer. Passwords and passphrases come only when you ask for them, and what cannot be brought is listed.
+- The line under the terminal shows the server's operating system and how long an answer from it takes.
+- Language, theme, look, keyboard shortcuts, the question before closing a connection, the terminal editor, and how files are shown are the same on all your devices. What was already chosen on one device reaches the others.
+- Files has a button that opens another server beside the first, to copy between the two.
 
 ### Changed
 
 - The guide for moving from Termius is now a guide for importing hosts from any spreadsheet.
+- The name of a host is shown in full on its card, however long.
 
 ## 0.1.0 (2026-12-28)
 

@@ -174,6 +174,7 @@ VaultEntry regrouped(VaultEntry entry, Map<String, String> names) {
 
 String? _place(VaultEntry entry) => switch (entry) {
   PreferencesEntry() || FoldedGroupsEntry() => entry.type,
+  AppSettingEntry(:final id) => id,
   KnownHostEntry(:final host, :final port) => '${KnownHostEntry.recordType} ${host.toLowerCase()}:$port',
   GroupEntry(:final name, isOnlyAName: true) => '${GroupEntry.recordType} ${canonicalGroup(name)}',
   _ => null,

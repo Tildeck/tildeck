@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:pointycastle/export.dart' as pc;
 
 import '../local/local_shell.dart';
@@ -360,6 +360,9 @@ class ConnectException implements Exception {
 final _signedInInteractively = Expando<bool>();
 final _signedByExternalKey = Expando<bool>();
 final _refusals = Expando<ConnectException? Function()>();
+final _latencies = Expando<ValueListenable<Duration?>>();
+
+ValueListenable<Duration?>? latencyOf(SSHClient client) => _latencies[client];
 
 ConnectException? refusalEnding(SSHClient? client) => client == null ? null : _refusals[client]?.call();
 
@@ -692,6 +695,7 @@ class SshConnector {
         socket.destroy();
       },
     );
+    _latencies[client] = watch.latency;
     client.done.whenComplete(watch.stop).ignore();
   }
 

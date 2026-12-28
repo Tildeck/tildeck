@@ -48,6 +48,12 @@ void main() {
   testWidgets('a check closes the connections that no longer answer, and only those', (tester) async {
     final alive = _Line(), dead = _Line(), neverAnswered = _Line(pings: false);
     await tester.pump();
+    expect(
+      [
+        for (final line in [alive, neverAnswered]) line.watch.latency.value != null,
+      ],
+      [true, false],
+    );
     dead.answers = false;
     var closed = SilenceWatch.closeSilent(within: within);
     await tester.pump(const Duration(seconds: 4));

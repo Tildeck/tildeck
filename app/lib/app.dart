@@ -21,6 +21,7 @@ import 'platform/open_link.dart';
 import 'platform/window_security.dart';
 import 'server_check.dart';
 import 'settings/device_settings.dart';
+import 'settings/synced_settings.dart';
 import 'ssh/known_hosts.dart';
 import 'ssh/quick_target.dart';
 import 'ssh/reconnection.dart';
@@ -156,6 +157,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault,
     widget.biometricPlatform ?? (widget.vault == null ? BiometricPlatform.device : null),
   );
+  late final SyncedSettings _syncedSettings = SyncedSettings(_vault, _settings);
   late final DeviceKeys _deviceKeys = DeviceKeys.attach(
     _vault,
     widget.deviceKeyChips ?? (widget.vault == null ? DeviceKeyChips.device : null),
@@ -196,6 +198,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     };
     CloudRefresher.of(_vault).start();
     _deviceKeys;
+    _syncedSettings;
     _logs.shareAfterEachSyncOf(_engine);
     _logDays = _settings.value.sessionLogDays;
     RelayAgents.of(_vault).serverFor = _serverFor;
@@ -308,6 +311,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettings);
     _vault.removeListener(_onVault);
+    _syncedSettings.stop();
     _deviceKeys.detach();
     CloudRefresher.of(_vault).stop();
     _teams.dispose();

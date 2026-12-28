@@ -142,10 +142,9 @@ abstract class FolderBrowser extends ChangeNotifier {
     changed();
   }
 
-  void setShowHidden(bool value) => show(FolderView(showHidden: value, sortBy: sortBy, reversed: reversed));
+  void setShowHidden(bool value) => show(view.copyWith(showHidden: value));
 
-  void setSortBy(SortBy value) =>
-      show(FolderView(showHidden: showHidden, sortBy: value, reversed: sortBy == value && !reversed));
+  void setSortBy(SortBy value) => show(view.copyWith(sortBy: value, reversed: sortBy == value && !reversed));
 
   void setFilter(String value) {
     if (value == filter) return;

@@ -347,3 +347,13 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A port, a sign-in, and other settings that a host takes from its group in Termius are written into the host, and no group settings are created | An import must not change how hosts that are already in a group sign in | Agent |
 | Proxies, a Telnet sign-in beside SSH, FIDO2 keys, and SSH ID are not imported. They are listed with their host | There was no data to check their form against, and a wrong setting is worse than a missing one | Agent |
 | The databases are read by code of our own, with the SQLite of Windows for the newer form | The app gets no new library to bundle, and it only ever reads | Agent |
+
+## Settings on every device (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| Language, theme, look, shortcuts, the question before closing a connection, the terminal editor, and how files are shown sync with the vault | A second device should not have to be set up again | Shlomi |
+| Folders, programs, sizes of panels, locking, screenshots, session logs, and updates stay with each device | They describe one device, or protect it | Agent |
+| Each of them is a record of its own in the vault | When two devices change something at the same time, the newer record wins as a whole. A change of one setting must not take an older theme with it | Agent |
+| A device brings what was set on it before only where no device has set it yet | The first device that is updated decides once, and a new device never replaces what was chosen | Agent |
+| The time an answer takes is measured by the message that already checks that the server is there | It costs the server nothing more, and it follows the interval that the user chose for it | Agent |

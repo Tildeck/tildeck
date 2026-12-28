@@ -281,8 +281,10 @@ void main() {
       await _until(() => session.state == SessionState.connected);
       await Future<void>.delayed(const Duration(seconds: 2));
       expect(session.state, SessionState.connected);
+      expect(session.latency!.value, isNotNull);
       relay.frozen = true;
       await _until(() => session.state == SessionState.closed);
+      expect(session.latency, isNull);
       expect(session.problem, ConnectProblem.disconnected);
     });
 

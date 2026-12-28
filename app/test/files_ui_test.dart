@@ -648,6 +648,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(byKey('source-local'));
       await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
+
+      await tap(tester, 'otherServer');
+      await tap(tester, 'copyTarget-Database');
+      expect(byKey('localPane'), findsNothing);
+      expect(browser.shownNames('my server'), hasLength(2));
     });
 
     testWidgets('files copied on one server are pasted on another, for as long as their files are open', (
@@ -881,6 +886,7 @@ void main() {
       await tap(tester, 'sort-remote-size');
       expect(byKey('row-.env'), findsOneWidget);
       expect(byKey('local-row-AppData'), findsNothing, reason: 'the other side keeps its own view');
+      await tap(tester, 'sort-local-size');
 
       await tester.pumpWidget(const SizedBox());
       browser.dispose();

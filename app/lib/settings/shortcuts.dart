@@ -305,8 +305,8 @@ class AppShortcuts {
   }
 
   Map<String, Object?> toJson() => {
-    for (final MapEntry(key: command, value: chords) in _own.entries)
-      command.name: [for (final chord in chords) chord.toJson()],
+    for (final command in AppCommand.values)
+      if (_own[command] case final chords?) command.name: [for (final chord in chords) chord.toJson()],
   };
 
   static AppShortcuts fromJson(Object? json) => AppShortcuts({

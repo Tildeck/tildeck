@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -1500,11 +1501,11 @@ class _StatusLineState extends State<_StatusLine> {
                 },
               ),
             ),
-            // One line that gives way in a narrow pane: the address first.
             Expanded(
               child: Text(
                 [
                   target.label,
+                  ?session.os?.title,
                   if (!local) ...[
                     switch (target.protocol) {
                       ConnectionProtocol.ssh => target.mosh ? 'Mosh' : 'SSH',
@@ -1532,12 +1533,28 @@ class _StatusLineState extends State<_StatusLine> {
               ),
               const SizedBox(width: 12),
             ],
-            if (box.maxWidth >= _roomForSize)
+            if (box.maxWidth >= _roomForSize) ...[
+              if (session.latency case final latency?)
+                ValueListenableBuilder(
+                  valueListenable: latency,
+                  builder: (context, latency, _) => latency == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: Text(
+                            AppLocalizations.of(context).latency(math.max(1, latency.inMilliseconds)),
+                            key: const ValueKey('latency'),
+                            textDirection: TextDirection.ltr,
+                            style: style,
+                          ),
+                        ),
+                ),
               Text(
                 '${session.terminal.viewWidth} × ${session.terminal.viewHeight}',
                 textDirection: TextDirection.ltr,
                 style: style,
               ),
+            ],
             const SizedBox(width: 6),
             ...widget.buttons,
           ],
