@@ -105,7 +105,7 @@ void main() {
     expect(shell.vault.keys, isEmpty);
 
     await shell.tap('createDeviceKey');
-    expect(shell.shows('createDeviceKey'), isFalse);
+    await shell.until(() => !shell.shows('createDeviceKey'), 'the key to be saved');
     expect(shell.vault.keys.single.name, 'This laptop');
     expect(find.text('Stays on this device'), findsOneWidget);
 
