@@ -76,7 +76,7 @@ void main() {
       final totals = await source.ask('totals');
       expect(parseCpu(totals)!.total, greaterThan(0));
       expect(parseMemory(totals)!.used, greaterThan(0));
-      expect(parseDisk(await source.ask('disk')), isNotNull);
+      expect(parseDisks(await source.ask('disk')).first.mount, '/');
       final processes = parseProcesses(await source.ask('processes'), pageSize: source.pageSize);
       expect(processes.map((process) => process.pid), contains(1));
       expect(processes.map((process) => process.pid), isNot(contains(await scriptOf(client))));

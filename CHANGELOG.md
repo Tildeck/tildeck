@@ -11,7 +11,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Language, theme, look, keyboard shortcuts, the question before closing a connection, the terminal editor, and how files are shown are the same on all your devices. What was already chosen on one device reaches the others.
 - A time zone setting for the server. Every date and time in the admin panel and in emails is shown in it.
 - Files has a button that opens another server beside the first, to copy between the two.
-- The CPU, memory, and disk use of a Linux server is shown under the terminal. Clicking it opens a panel with live graphs, the processes and a way to end one, and the open ports, each of which opens on your device with one click. On a phone the panel opens from the menu of the terminal. Nothing is installed on the server, and a switch in Settings turns it off.
+- The CPU, memory, and disk use of a Linux server is shown under the terminal. Clicking it opens a panel with live graphs, every disk, the processes and a way to end one, and the open ports, each of which opens on your device with one click. On a phone the panel opens from the menu of the terminal. Nothing is installed on the server, and a switch in Settings turns it off.
 
 ### Changed
 

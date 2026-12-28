@@ -163,7 +163,7 @@ class ServerMonitor extends ChangeNotifier {
   bool ended = false;
   double? cpu;
   MemoryUse? memory;
-  DiskUse? disk;
+  List<DiskUse> disks = const [];
   final samples = <UsageSample>[];
   List<ServerProcess>? processes;
   List<ListeningPort>? ports;
@@ -214,7 +214,7 @@ class ServerMonitor extends ChangeNotifier {
   void _forget() {
     cpu = null;
     memory = null;
-    disk = null;
+    disks = const [];
     processes = null;
     ports = null;
     samples.clear();
@@ -235,7 +235,7 @@ class ServerMonitor extends ChangeNotifier {
       samples.add((at: now, cpu: cpu, memory: memory.used / memory.total));
       if (samples.length > mostSamples) samples.removeAt(0);
     }
-    if (_isDue('disk', _everyDisk)) disk = parseDisk(await _source.ask('disk'));
+    if (_isDue('disk', _everyDisk)) disks = parseDisks(await _source.ask('disk'));
     if (_watchers.containsValue(UsagePart.processes)) await _readProcesses();
     if (_watchers.containsValue(UsagePart.ports) && _isDue('ports', _everyList)) {
       ports = parsePorts(await _source.ask('ports'));

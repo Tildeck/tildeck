@@ -21,13 +21,35 @@ void main() {
     expect(parseMemory(const []), isNull);
   });
 
-  test('the disk is the one that holds the root folder', () {
-    const table = [
-      'Filesystem     1024-blocks      Used Available Capacity Mounted on',
-      '/dev/disk/by label/root  1000 600 300 67% /',
-    ];
-    expect(parseDisk(table), (used: 600 * 1024, free: 300 * 1024));
-    expect(parseDisk([table.first]), isNull);
+  test('every disk is listed once, and boot partitions and files of a container are not', () {
+    const header = 'Filesystem     1024-blocks      Used Available Capacity Mounted on';
+    expect(
+      parseDisks([
+        header,
+        '/dev/disk/by label/root  1000 600 300 67% /',
+        '/dev/sda2 500 100 400 20% /boot',
+        '/dev/sda1 500 100 400 20% /boot/efi',
+        '/dev/sdd 500 100 400 20% /etc/hostname',
+        '/dev/sdb1 1000 1000 -50 100% /mnt/my disk',
+        '/dev/disk/by label/root  1000 600 300 67% /var/lib/docker/btrfs',
+        '/dev/sdc1 0 0 0 - /empty',
+      ]),
+      [(mount: '/', used: 600 * 1024, free: 300 * 1024), (mount: '/mnt/my disk', used: 1000 * 1024, free: 0)],
+    );
+    expect(parseDisks([header]), isEmpty);
+  });
+
+  test('a ZFS pool is one disk that holds all of its datasets', () {
+    expect(
+      parseDisks([
+        'rpool/ROOT/debian 700 200 500 29% /',
+        'rpool/home 900 400 500 45% /home',
+        'rpool/home 900 400 500 45% /srv/home',
+        'tank 1000 0 1000 0% /tank',
+        'tank/media 4000 3000 1000 75% /tank/media',
+      ]),
+      [(mount: '/', used: 600 * 1024, free: 500 * 1024), (mount: '/tank', used: 3000 * 1024, free: 1000 * 1024)],
+    );
   });
 
   test('a process keeps its name, whatever is in it', () {
