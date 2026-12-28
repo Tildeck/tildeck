@@ -385,7 +385,9 @@ class TerminalSession extends ChangeNotifier {
 
   bool _shown = true;
   set shown(bool value) {
+    final appears = value && !_shown;
     _shown = value;
+    if (appears) _usage?.shownAgain();
     if (!value || !unread) return;
     unread = false;
     notifyListeners();

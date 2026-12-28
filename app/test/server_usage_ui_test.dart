@@ -136,6 +136,7 @@ void main() {
     expect(find.textContaining('No longer reading'), findsOneWidget);
     await tester.tap(_key('closeTunnel-5432'));
     await tester.pump();
+    expect(find.text('No open ports'), findsNothing, reason: 'nobody knows any more');
     expect(source.forwards.single.isClosed, isTrue);
     expect(_key('closeTunnel-5432'), findsNothing);
     await close(tester);
@@ -147,6 +148,13 @@ void main() {
     showServerUsage(tester.element(find.byType(ServerUsage)), session).ignore();
     await tester.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
+    final list = find.descendant(of: sheet, matching: find.byType(CustomScrollView));
+    final height = tester.getSize(list).height;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(list).height, greaterThan(height - 100), reason: 'the keyboard takes its room once');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: sheet, matching: _key('endProcess-812')));
     await tester.pumpAndSettle();
     await tester.tap(_key('confirmEndProcess'));

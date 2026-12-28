@@ -178,6 +178,8 @@ class ServerMonitor extends ChangeNotifier {
     scheduleMicrotask(_look);
   }
 
+  void shownAgain() => _look();
+
   void unwatch(Object watcher) => _watchers.remove(watcher);
 
   bool get _isWanted =>

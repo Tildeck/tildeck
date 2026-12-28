@@ -92,6 +92,7 @@ Future<void> showServerUsage(BuildContext context, TerminalSession session) => s
               child: ScaffoldMessenger(
                 child: Scaffold(
                   backgroundColor: Colors.transparent,
+                  resizeToAvoidBottomInset: false,
                   body: ServerUsage(session: session),
                 ),
               ),
@@ -358,7 +359,7 @@ class _MonitorViewState extends State<_MonitorView> {
     final open = [for (final tunnel in _monitor.tunnels) tunnel.port];
     final shown = _monitor.ended ? open : {...?listed, ...open}.toList()
       ..sort((a, b) => a.port.compareTo(b.port));
-    if (shown.isEmpty) return SliverToBoxAdapter(child: listed == null ? null : _Note(t.noPorts));
+    if (shown.isEmpty) return SliverToBoxAdapter(child: listed == null || _monitor.ended ? null : _Note(t.noPorts));
     return SliverList.builder(
       itemCount: shown.length,
       itemBuilder: (context, i) => _PortRow(

@@ -56,7 +56,7 @@ void main() {
     monitor.addListener(() => told++);
     source.gate = Completer();
     shown = true;
-    await tester.pump(const Duration(seconds: 3));
+    monitor.shownAgain();
     expect((monitor.memory, told), (null, 1), reason: 'the old numbers leave before the answer');
     source.gate!.complete();
     source.gate = null;
