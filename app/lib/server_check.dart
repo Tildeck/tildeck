@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 import 'package:tildeck_api/api.dart';
 
@@ -8,21 +9,16 @@ import 'package:tildeck_api/api.dart';
 const int kProtocolVersion = 1;
 
 /// Why a server check failed. Each one maps to a localized message.
-enum ServerProblem {
-  invalidAddress,
-  insecureAddress,
-  unreachable,
-  notTildeck,
-  unsupportedProtocol,
-  databaseUnavailable,
-}
+enum ServerProblem { invalidAddress, unreachable, notTildeck, unsupportedProtocol, databaseUnavailable }
 
 sealed class ServerCheckResult {
   const ServerCheckResult();
 }
 
 class ServerReady extends ServerCheckResult {
-  const ServerReady(this.info);
+  const ServerReady(this.address, this.info);
+
+  final Uri address;
   final ServerInfo info;
 }
 
@@ -31,27 +27,28 @@ class ServerFailed extends ServerCheckResult {
   final ServerProblem problem;
 }
 
-/// Checks that an address is a reachable Tildeck server this app can sync
-/// with: the identity endpoint answers, the protocol matches, and the server
-/// can reach its database.
 class ServerChecker {
-  ServerChecker({http.Client? client}) : _client = client ?? http.Client();
+  ServerChecker({http.Client? client, this.allowsLocalHttp = !kReleaseMode}) : _client = client ?? http.Client();
+
+  static const _patience = Duration(seconds: 15);
 
   final http.Client _client;
+  final bool allowsLocalHttp;
 
-  /// The normalized base address, or null when the input is not an
-  /// absolute http(s) address.
-  static Uri? parseAddress(String input) {
-    final uri = Uri.tryParse(input.trim());
-    if (uri == null || !uri.hasAuthority || (uri.scheme != 'https' && uri.scheme != 'http')) return null;
-    final path = uri.path.endsWith('/') ? uri.path.substring(0, uri.path.length - 1) : uri.path;
-    return uri.replace(path: path, query: null, fragment: null);
+  Uri? parseAddress(String input) {
+    final typed = input.trim();
+    final scheme = RegExp('^https?://', caseSensitive: false).stringMatch(typed)?.toLowerCase();
+    final rest = typed.substring(scheme?.length ?? 0);
+    if (rest.contains(RegExp(r'\s|://'))) return null;
+    final uri = Uri.tryParse('https://$rest');
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+    return Uri(
+      scheme: scheme == 'http://' && allowsLocalHttp && _isLoopback(uri.host) ? 'http' : 'https',
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path.replaceFirst(RegExp(r'/+$'), ''),
+    );
   }
-
-  /// Whether [address] may be used: https, or http only to this computer
-  /// (a development server). Over plain http elsewhere, the keys that
-  /// prove the master password and the account's tokens travel readable.
-  static bool isSecure(Uri address) => address.scheme == 'https' || _isLoopback(address.host);
 
   static bool _isLoopback(String host) {
     final h = host.toLowerCase();
@@ -60,10 +57,12 @@ class ServerChecker {
     return ip != null && ip.isLoopback;
   }
 
-  Future<ServerCheckResult> check(String address) async {
+  Future<ServerCheckResult> check(String address) =>
+      _check(address).timeout(_patience, onTimeout: () => const ServerFailed(ServerProblem.unreachable));
+
+  Future<ServerCheckResult> _check(String address) async {
     final base = parseAddress(address);
     if (base == null) return const ServerFailed(ServerProblem.invalidAddress);
-    if (!isSecure(base)) return const ServerFailed(ServerProblem.insecureAddress);
 
     final client = ApiClient(basePath: base.toString())..client = _client;
     final api = HealthApi(client);
@@ -71,12 +70,9 @@ class ServerChecker {
     try {
       info = await api.getServerInfo();
     } on ApiException catch (e) {
-      // The generated client reports a failed connection as an exception
-      // with an inner cause; a server error means it is there but broken.
       final noAnswer = e.innerException != null || e.code >= 500;
       return ServerFailed(noAnswer ? ServerProblem.unreachable : ServerProblem.notTildeck);
     } catch (_) {
-      // Something answered with a body that is not the identity document.
       return const ServerFailed(ServerProblem.notTildeck);
     }
     if (info == null || info.name != ServerInfoNameEnum.tildeck) {
@@ -86,8 +82,6 @@ class ServerChecker {
       return const ServerFailed(ServerProblem.unsupportedProtocol);
     }
 
-    // Readiness answers 503 with a stable error code when the database is
-    // down; that is a state to report, so read the body at any status.
     Readiness? ready;
     try {
       final response = await api.getReadinessWithHttpInfo();
@@ -98,6 +92,6 @@ class ServerChecker {
     if (ready?.error == ErrorCode.databaseUnavailable) {
       return const ServerFailed(ServerProblem.databaseUnavailable);
     }
-    return ServerReady(info);
+    return ServerReady(base, info);
   }
 }

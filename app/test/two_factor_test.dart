@@ -15,10 +15,12 @@ import 'package:tildeck/sync/sync_server.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/account_page.dart';
 import 'package:tildeck/ui/two_factor.dart';
+import 'package:tildeck/ui/vault_screen.dart';
 import 'package:tildeck/vault/password_rules.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'connect_support.dart';
 import 'fake_sync_server.dart';
 import 'test_secrets.dart';
 
@@ -41,7 +43,9 @@ void main() {
       if (done()) return;
     }
     final error = find.byKey(const ValueKey('syncError'));
-    fail('timed out waiting for $what${error.evaluate().isEmpty ? '' : ': ${tester.widget<Text>(error).data}'}');
+    fail(
+      'timed out waiting for $what${error.evaluate().isEmpty ? '' : ': ${tester.widget<ErrorLine>(error).message}'}',
+    );
   }
 
   bool shown(Finder f) => f.evaluate().isNotEmpty;
@@ -85,13 +89,12 @@ void main() {
         initialLocale: const Locale('en'),
       ),
     );
-    await waitFor(tester, () => shown(find.byKey(const ValueKey('haveAccount'))), 'the create screen');
-    await tester.tap(find.byKey(const ValueKey('haveAccount')));
+    await waitFor(tester, () => shown(find.byKey(const ValueKey('connectServer'))), 'the create screen');
+    await tester.tap(find.byKey(const ValueKey('connectServer')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('syncAddress')), 'https://sync.example.test');
+    await chooseOnServer(tester, 'chooseSignIn');
     await tester.enterText(find.byKey(const ValueKey('syncEmail')), 'user@example.test');
     await tester.enterText(find.byKey(const ValueKey('syncPassword')), password);
-    await tester.enterText(find.byKey(const ValueKey('syncDeviceName')), 'Phone');
     await tester.tap(find.byKey(const ValueKey('syncSignIn')));
     await waitFor(tester, () => shown(find.byKey(const ValueKey('totpCode'))), 'the code question');
 
@@ -104,7 +107,7 @@ void main() {
     await waitFor(tester, () => shown(find.byKey(const ValueKey('totpCode'))), 'the code question again');
     await tester.enterText(find.byKey(const ValueKey('totpCode')), spaced(server.totpCode));
     await tester.tap(find.byKey(const ValueKey('totpCodeContinue')));
-    await waitFor(tester, () => shown(find.text('Approve this device')), 'the approval screen');
+    await waitFor(tester, () => shown(find.text('This device waits for approval')), 'the approval screen');
   });
 
   testWidgets('two-factor sign-in is turned on with a code from the scanned secret, and off with one', (tester) async {

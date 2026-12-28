@@ -72,6 +72,12 @@ def _set_cookie(response: Response, token: str) -> None:
 class SessionView(BaseModel):
     username: str
     csrf_token: str
+    time_zone: str
+
+
+async def _session_view(session: AsyncSession, username: str, csrf_token: str) -> SessionView:
+    zone = await settings_store.get_value(session, "time_zone")
+    return SessionView(username=username, csrf_token=csrf_token, time_zone=zone)
 
 
 class Caller:
@@ -173,10 +179,11 @@ async def setup_complete(
         session, actor=admin.username, source="admin", action="admin_created", entity="admin", entity_id=admin.id
     )
     token, csrf = await admins.open_session(session, admin)
+    view = await _session_view(session, admin.username, csrf)
     await session.commit()
     admins.setup.close()
     _set_cookie(response, token)
-    return SessionView(username=admin.username, csrf_token=csrf)
+    return view
 
 
 # --- Sessions ----------------------------------------------------------------
@@ -225,14 +232,15 @@ async def sign_in(
     audit.record(
         session, actor=admin.username, source="admin", action="admin_signin", entity="admin", entity_id=admin.id
     )
+    view = await _session_view(session, admin.username, csrf)
     await session.commit()
     _set_cookie(response, token)
-    return SessionView(username=admin.username, csrf_token=csrf)
+    return view
 
 
 @router.get("/session", response_model=SessionView)
-async def get_session(caller: Caller = Depends(current_admin)) -> SessionView:
-    return SessionView(username=caller.name, csrf_token=caller.session.csrf_token)
+async def get_session(caller: Caller = Depends(current_admin), session: AsyncSession = Depends(get_db)) -> SessionView:
+    return await _session_view(session, caller.name, caller.session.csrf_token)
 
 
 @router.delete("/session", status_code=204)
@@ -697,7 +705,15 @@ async def create_invite(
     )
     await session.commit()
     emailed = await mailer.notify(
-        request.app.state.mailer, session, to=email, locale=body.locale, kind="invite", code=code
+        request.app.state.mailer,
+        session,
+        to=email,
+        locale=body.locale,
+        kind="invite",
+        email=email,
+        code=code,
+        expires=invite.expires_at,
+        link=mailer.DOWNLOAD_PAGE,
     )
     return InviteCreated(id=invite.id, email=email, code=code, expires_at=invite.expires_at, emailed=emailed)
 

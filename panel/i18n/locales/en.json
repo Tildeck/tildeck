@@ -231,6 +231,10 @@
         "label": "Public address",
         "help": "The https address apps and emails use to reach this server."
       },
+      "time_zone": {
+        "label": "Time zone",
+        "help": "Every date and time in the panel and in emails is shown in it."
+      },
       "registration_mode": {
         "label": "Registration",
         "help": "Who may create an account. Open registration needs email."

@@ -1,29 +1,23 @@
-"""Outgoing email: localized text messages over the operator's SMTP server.
-
-Messages are rendered from app/locales/<locale>.json by the recipient's
-language. They never contain a key, a wrapped key, a hash, or a link that
-signs anyone in. The SMTP settings are read from the settings registry at
-send time, so a change in the admin panel applies to the next message; the
-password is never logged.
-"""
-
 import json
 import logging
 import smtplib
 import ssl
 from dataclasses import dataclass
+from datetime import datetime
 from email.message import EmailMessage
 from functools import cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app import settings_store
+from app import mail_layout, settings_store
 
 logger = logging.getLogger("tildeck.mail")
 
 LOCALES = ("en", "he")
+DOWNLOAD_PAGE = "https://github.com/Tildeck/tildeck/releases/latest"
 _LOCALE_DIR = Path(__file__).parent / "locales"
 # The files are fixed: a locale from a request only picks one of them.
 _LOCALE_FILES = {locale: _LOCALE_DIR / f"{locale}.json" for locale in LOCALES}
@@ -43,6 +37,7 @@ class Mail:
     to: str
     subject: str
     body: str
+    html: str
 
 
 class Mailer:
@@ -78,6 +73,16 @@ def _deliver(values: dict[str, str | None], mail: Mail) -> None:
     message["To"] = mail.to
     message["Subject"] = mail.subject
     message.set_content(mail.body)
+    message.add_alternative(mail.html, subtype="html")
+    _, html = message.iter_parts()
+    html.add_related(
+        mail_layout.LOGO_PNG,
+        "image",
+        "png",
+        cid=f"<{mail_layout.LOGO_CID}>",
+        disposition="inline",
+        filename="tildeck.png",
+    )
 
     host, port = values["smtp_host"] or "", int(values["smtp_port"] or 587)
     context = ssl.create_default_context()
@@ -105,20 +110,35 @@ async def email_configured(session: AsyncSession) -> bool:
     return not await missing_settings(session)
 
 
-async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str) -> bool:
+async def _shown_time(session: AsyncSession, moment: datetime) -> str:
+    zone = await settings_store.get_value(session, "time_zone")
+    return moment.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M UTC%:z")
+
+
+def compose(*, to: str, locale: str, kind: str, values: dict[str, str]) -> Mail:
+    words = strings(locale)
+    subject = text(locale, f"{kind}_subject", **values)
+    labels = {key: words[f"mail_{key}"] for key in ("details", *mail_layout.DETAILS)}
+    if "link" in values:
+        labels["action"] = words[f"{kind}_action"]
+    html = mail_layout.render(locale=locale, heading=subject, body=words[f"{kind}_body"], values=values, labels=labels)
+    return Mail(to=to, subject=subject, body=text(locale, f"{kind}_body", **values), html=html)
+
+
+async def notify(
+    mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str | datetime
+) -> bool:
     if not await email_configured(session):
         return False
     values.setdefault("server", await settings_store.get_value(session, "public_url") or "Tildeck")
     try:
-        await mailer.send(
-            session,
-            Mail(
-                to=to,
-                subject=text(locale, f"{kind}_subject", **values),
-                body=text(locale, f"{kind}_body", **values),
-            ),
-        )
+        shown = {
+            key: await _shown_time(session, value) if isinstance(value, datetime) else value
+            for key, value in values.items()
+        }
+        await mailer.send(session, compose(to=to, locale=locale, kind=kind, values=shown))
         return True
     except Exception as exc:  # noqa: BLE001
-        logger.error("Could not send a %s message: %s", kind, exc)
+        reason = f"the server refused it with {exc.smtp_code}" if isinstance(exc, smtplib.SMTPDataError) else exc
+        logger.error("Could not send a %s message: %s", kind, reason)
         return False

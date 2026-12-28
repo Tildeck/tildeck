@@ -368,3 +368,16 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The app sends nothing to the script before the script says that it runs, and does not try again in a terminal where it did not | On a device that is not a usual server the questions would be typed into another program, or the connection would drop again and again | Agent |
 | A process is ended with TERM, and only when its start time is still the one in the list | The number of a process that ended can belong to another one | Agent |
 | A tunnel from the list listens only on this device, on the same port when it is free, is not saved, and closes with the terminal | Saved rules already exist for a tunnel that should stay | Agent |
+
+## Connecting to a server (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| The first screen offers connecting to a server, using Tildeck without one, and restoring a backup. The server's address comes first and is checked, and only then the app asks whether to create an account or to sign in | A person who had just set up a server could not tell which choice was theirs, and creating an account was possible only from inside a vault | Shlomi |
+| A new device creates the vault and the account together | One master password and one recovery key in one sequence, instead of a vault first and an account later | Shlomi |
+| The address always starts with `https://`, and a pasted `http://` is replaced. Only a development build reaches plain HTTP, and only on its own computer | Nothing may work without encryption on the way | Shlomi |
+| A device is named by its system, and the name is not asked | One field less, and the name is the one its owner already knows | Shlomi |
+| `/api/info` says who can create an account. Open registration without a mail server counts as by invitation | The app asks for an invitation code, or says that the server is closed, before anything is typed | Agent |
+| The cloud button shows whether the sync is up to date, working, waiting to send, failing, or not connected, on the phone and in the sidebar | The icon was the same in every state | Shlomi |
+| New connection opens the recent hosts with the quick connect form under them | It led to the list of hosts, which looked like nothing had happened | Shlomi |
+| After a registration that was not answered, the app says that the account may exist, and keeps the same recovery key for the next try with that email | The server may have created it, and then only the recovery key the user has saved opens it without another device | Agent |

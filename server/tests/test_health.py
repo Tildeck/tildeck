@@ -30,7 +30,35 @@ async def test_readiness_reports_an_unreachable_database_with_a_stable_code(clie
 async def test_server_info(client):
     response = await client.get("/api/info")
     assert response.status_code == 200
-    assert response.json() == {"name": "tildeck", "version": get_app_version(), "protocol_version": PROTOCOL_VERSION}
+    assert response.json() == {
+        "name": "tildeck",
+        "version": get_app_version(),
+        "protocol_version": PROTOCOL_VERSION,
+        "registration": "closed",
+    }
+
+
+async def test_server_info_says_who_can_create_an_account(client, monkeypatch):
+    async def registration() -> str:
+        return (await client.get("/api/info")).json()["registration"]
+
+    monkeypatch.setenv("REGISTRATION_MODE", "invite")
+    assert await registration() == "invite"
+
+    monkeypatch.setenv("REGISTRATION_MODE", "open")
+    assert await registration() == "invite", "without email, only an invitation can confirm an address"
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "tildeck@example.test")
+    monkeypatch.setenv("PUBLIC_URL", "https://sync.example.test")
+    assert await registration() == "open"
+
+
+async def test_server_info_answers_without_the_database(client):
+    with patch("app.routers.health.db.async_session", side_effect=ConnectionRefusedError("database is down")):
+        response = await client.get("/api/info")
+    assert response.status_code == 200
+    assert response.json()["name"] == "tildeck" and response.json()["registration"] is None
 
 
 async def test_unknown_api_path_is_404_even_with_a_panel(client):

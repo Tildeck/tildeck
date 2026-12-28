@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -21,7 +23,7 @@ import 'host_avatar.dart';
 import 'host_editor_page.dart' show defaultPortOf;
 import 'key_editor.dart' show busyLabel, newKeyEntry, privateKeyProblemText;
 import 'proxy_editor.dart';
-import 'quick_connect.dart' show savedHostsLike;
+import 'quick_connect.dart' show recentPlaces, savedHostsLike;
 import 'serial_fields.dart';
 
 enum _SignInWith { password, key, identity }
@@ -30,6 +32,7 @@ class ConnectForm extends StatefulWidget {
   const ConnectForm({
     super.key,
     required this.vault,
+    this.recentOf,
     this.address,
     this.protocol = ConnectionProtocol.ssh,
     required this.onConnect,
@@ -37,6 +40,7 @@ class ConnectForm extends StatefulWidget {
   });
 
   final Vault vault;
+  final PersonalVault? recentOf;
   final QuickTarget? address;
   final ConnectionProtocol protocol;
   final void Function(ConnectionTarget target) onConnect;
@@ -66,6 +70,7 @@ class _ConnectFormState extends State<ConnectForm> {
   var _jumpHostIds = const <String>[];
   PrivateKeyProblem? _keyProblem;
   var _openingKey = false;
+  late final bool _startsInAddress;
 
   Vault get _vault => widget.vault;
   bool get _ssh => _protocol == ConnectionProtocol.ssh;
@@ -75,6 +80,8 @@ class _ConnectFormState extends State<ConnectForm> {
   @override
   void initState() {
     super.initState();
+    final recentOf = widget.recentOf;
+    _startsInAddress = Platform.isWindows || recentOf == null || recentPlaces(recentOf).isEmpty;
     _keyId = _vault.keys.firstOrNull?.id;
     _identityId = _vault.identities.firstOrNull?.id;
     if (widget.address case final address?) {
@@ -202,8 +209,12 @@ class _ConnectFormState extends State<ConnectForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(t.newConnectionIntro, style: TextStyle(color: c.muted, height: 1.5)),
-                const SizedBox(height: 18),
+                if (widget.recentOf case final vault?)
+                  _recent(t, vault)
+                else ...[
+                  Text(t.newConnectionIntro, style: TextStyle(color: c.muted, height: 1.5)),
+                  const SizedBox(height: 18),
+                ],
                 SegmentedButton<ConnectionProtocol>(
                   key: const ValueKey('quickProtocol'),
                   showSelectedIcon: false,
@@ -224,7 +235,7 @@ class _ConnectFormState extends State<ConnectForm> {
                         key: const ValueKey('host'),
                         controller: _host,
                         focusNode: _addressFocus,
-                        autofocus: true,
+                        autofocus: _startsInAddress,
                         textDirection: TextDirection.ltr,
                         keyboardType: TextInputType.url,
                         autocorrect: false,
@@ -331,9 +342,59 @@ class _ConnectFormState extends State<ConnectForm> {
     );
   }
 
-  Future<void> _connectTo(HostEntry host) async {
-    final target = await connectionTargetFor(context, _vault, host);
+  Future<void> _connectTo(HostEntry host, {Vault? of}) async {
+    final target = await connectionTargetFor(context, of ?? _vault, host);
     if (target != null && mounted) widget.onConnect(target);
+  }
+
+  Widget _recent(AppLocalizations t, PersonalVault vault) => ListenableBuilder(
+    listenable: vault,
+    builder: (context, _) {
+      final recent = recentPlaces(vault);
+      if (recent.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FormSectionTitle(t.recentTitle, first: true),
+          for (final (:id, :place, :saved) in recent) _recentTile(t, id, place, saved: saved),
+          FormSectionTitle(t.otherAddressTitle),
+        ],
+      );
+    },
+  );
+
+  Widget _recentTile(AppLocalizations t, String id, HostPlace place, {required bool saved}) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: c.panel,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: c.cardLine),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          key: ValueKey('recent-$id'),
+          leading: HostAvatar.of(place.host, size: 32),
+          title: Text(
+            saved ? place.host.name : place.host.label,
+            textDirection: saved ? null : TextDirection.ltr,
+            textAlign: startOf(context),
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: context.shape.text(14)),
+          ),
+          subtitle: Text(
+            saved ? withInheritedAddress(place.vault, place.host).label : t.recentNotSaved,
+            textDirection: saved ? TextDirection.ltr : null,
+            textAlign: startOf(context),
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: c.muted),
+          ),
+          onTap: () => _connectTo(place.host, of: place.vault),
+        ),
+      ),
+    );
   }
 
   Widget _savedMatch(AppLocalizations t, HostEntry host) {

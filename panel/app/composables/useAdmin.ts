@@ -8,6 +8,7 @@
 export interface AdminSession {
   username: string
   csrf_token: string
+  time_zone: string
 }
 
 /** A refusal with the server's stable error code. */

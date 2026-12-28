@@ -39,7 +39,7 @@ async def schedule(session: AsyncSession, mailer: Mailer, account: Account, *, s
         to=account.email,
         locale=account.locale,
         kind="account_deletion",
-        date=account.erase_at.strftime("%Y-%m-%d %H:%M UTC"),
+        date=account.erase_at,
     )
 
 

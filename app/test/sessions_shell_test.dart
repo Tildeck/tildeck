@@ -886,8 +886,9 @@ void main() {
     expect(shown('Lab'), findsOneWidget, reason: 'AltGr types a character on many keyboards');
 
     await shell.tap('newTab');
-    expect(shell.shows('host-alpha'), isTrue);
-    expect(tester.widget<TextField>(shell.key('hostSearch')).focusNode!.hasFocus, isTrue);
+    await shell.tap('recent-alpha');
+    await shell.settle();
+    expect(shown('alpha'), findsOneWidget, reason: 'a recent host connects at once, in a new tab');
   });
 
   testWidgets('a tab is reconnected from its menu in the same terminal', (tester) async {

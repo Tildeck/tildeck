@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/device_name.dart';
 import '../server_check.dart';
-import '../sync/account_service.dart';
 import '../theme.dart';
 import '../vault/vault.dart';
 import 'account_page.dart';
 import 'choice_card.dart';
 import 'keep_account.dart';
 import 'new_password_fields.dart';
+import 'server_address_field.dart';
 import 'two_factor.dart';
 import 'vault_screen.dart';
 
@@ -172,12 +173,12 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   }
 }
 
-/// Sets a new master password with the recovery key. Opened from the
-/// unlock screen or from sign-in; closes itself once the vault is open.
 class RecoveryPage extends StatefulWidget {
-  const RecoveryPage({super.key, required this.services, this.erasePage});
+  const RecoveryPage({super.key, required this.services, this.address = '', this.email = '', this.erasePage});
 
   final SyncServices services;
+  final String address;
+  final String email;
 
   final WidgetBuilder? erasePage;
 
@@ -187,18 +188,17 @@ class RecoveryPage extends StatefulWidget {
 
 class _RecoveryPageState extends State<RecoveryPage> {
   final _form = GlobalKey<FormState>();
-  final _address = TextEditingController();
-  final _email = TextEditingController();
+  late final _address = TextEditingController(text: serverName(widget.address));
+  late final _email = TextEditingController(text: widget.email);
   final _key = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
-  final _deviceName = TextEditingController(text: AccountService.defaultDeviceName());
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
-    for (final c in [_address, _email, _key, _password, _confirm, _deviceName]) {
+    for (final c in [_address, _email, _key, _password, _confirm]) {
       c.dispose();
     }
     super.dispose();
@@ -215,17 +215,17 @@ class _RecoveryPageState extends State<RecoveryPage> {
     try {
       final s = widget.services;
       final check = await s.checker.check(_address.text);
-      if (check is ServerFailed) throw check;
-      final address = ServerChecker.parseAddress(_address.text).toString();
+      if (check is! ServerReady) throw check;
+      final name = await deviceName();
       if (!mounted) return;
       await withSecondFactor(
         context,
         (code) => s.accounts.recover(
-          address: address,
+          address: check.address.toString(),
           email: _email.text.trim(),
           recoveryKey: _key.text,
           newPassword: _password.text,
-          deviceName: _deviceName.text.trim(),
+          deviceName: name,
           keepAccount: (eraseAt) => askToKeepAccount(context, eraseAt, recovering: true),
           totpCode: code,
         ),
@@ -253,15 +253,11 @@ class _RecoveryPageState extends State<RecoveryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextFormField(
-                key: const ValueKey('recoverAddress'),
+              ServerAddressField(
+                fieldKey: const ValueKey('recoverAddress'),
                 controller: _address,
-                textDirection: TextDirection.ltr,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
+                allowsLocalHttp: widget.services.checker.allowsLocalHttp,
                 enabled: !_busy,
-                validator: required,
-                decoration: InputDecoration(labelText: t.serverAddressLabel, hintText: t.serverAddressHint),
               ),
               const SizedBox(height: 14),
               TextFormField(
@@ -293,15 +289,6 @@ class _RecoveryPageState extends State<RecoveryPage> {
                 confirm: _confirm,
                 common: widget.services.commonPasswords,
                 enabled: !_busy,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const ValueKey('recoverDeviceName'),
-                controller: _deviceName,
-                enabled: !_busy,
-                maxLength: 100,
-                validator: required,
-                decoration: InputDecoration(labelText: t.deviceNameLabel),
               ),
             ],
           ),

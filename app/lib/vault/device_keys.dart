@@ -6,12 +6,12 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../one_at_a_time.dart';
 import '../platform/biometric.dart';
 import '../platform/device_key_chips.dart';
+import '../platform/device_name.dart';
 import '../settings/device_settings.dart';
 import '../ssh/keys.dart';
 import '../ssh/private_keys.dart';
 import '../ssh/signer.dart';
 import '../ssh/ssh_connector.dart' show ConnectProblem;
-import '../sync/account_service.dart';
 import 'models.dart';
 import 'vault.dart';
 import 'when_unlocked.dart';
@@ -73,7 +73,7 @@ class DeviceKeys {
       final entry = KeyEntry(
         id: recordId,
         name: name,
-        deviceKey: DeviceKey(id: chipId, device: vault.account?.deviceName ?? AccountService.defaultDeviceName()),
+        deviceKey: DeviceKey(id: chipId, device: vault.account?.deviceName ?? await deviceName()),
         keyType: info.type,
         fingerprint: info.fingerprint,
         publicKey: info.publicKey,
