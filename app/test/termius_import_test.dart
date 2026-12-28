@@ -92,8 +92,8 @@ void main() {
     vault,
     found,
     hosts: only ?? {for (final host in found.hosts) host.alias},
-    keys: {for (final key in found.keys) key.name},
-    identities: {for (final identity in found.identities) identity.name},
+    keys: {for (final key in looseKeys(vault, found)) key.name},
+    identities: {for (final identity in looseIdentities(vault, found)) identity.name},
     snippets: snippets,
     passwords: passwords,
     readKeyFile: (path) async => fail('no key of Termius is a file'),
@@ -230,6 +230,35 @@ void main() {
     expect(vault.snippets, isEmpty);
   });
 
+  test('a startup snippet that is gone does not run the one of the group instead', () async {
+    final snippet = termius.add('snippets', {'label': termius.sealed('Group'), 'script': termius.sealed('reboot')});
+    final group = termius.add('groups', {
+      'label': termius.sealed('Web'),
+      'ssh_config': ref(termius.config(more: {'startup_snippet': ref(snippet)})),
+    });
+    termius
+      ..host(
+        'own',
+        '10.0.0.1',
+        group: group,
+        config: termius.config(more: {'startup_snippet': ref(99)}),
+      )
+      ..host('inherits', '10.0.0.2', group: group);
+    final found = termius.found();
+    expect([for (final host in found.hosts) host.startupSnippet?.command], [null, 'reboot']);
+  });
+
+  test('what cannot be read is counted once, for however many hosts use it', () async {
+    final group = termius.add('groups', {
+      'label': termius.sealed('Web'),
+      'ssh_config': ref(termius.config(more: {'env_variables': termius.ofAnotherKey('{}')})),
+    });
+    termius
+      ..host('a', '10.0.0.1', group: group)
+      ..host('b', '10.0.0.2', group: group);
+    expect(termius.found().unusable, [(name: 'Termius (1)', issue: ImportIssue.termiusUnreadable)]);
+  });
+
   test('a host that cannot be read is no jump host for another', () async {
     final group = termius.add('groups', {'label': termius.ofAnotherKey('team')});
     final gate = termius.host('gate', '10.0.0.1', group: group);
@@ -270,6 +299,14 @@ void main() {
       await importAll(found, passwords: true, unlockKey: (_, _) async => fail('nothing to ask'));
       expect(vault.keys.single.passphrase == passphrase, isTrue);
       expect(saved('web').keyId, vault.keys.single.id);
+    });
+
+    test('that was skipped can be chosen in a later import, though its host is already saved', () async {
+      await withKey();
+      await importAll(termius.found());
+      expect((vault.keys.length, vault.hosts.length), (0, 1));
+      await importAll(termius.found(), unlockKey: (_, _) async => (passphrase: passphrase, save: true));
+      expect((vault.keys.single.name, vault.hosts.length), ('work', 1));
     });
 
     test('is asked about when they are not', () async {

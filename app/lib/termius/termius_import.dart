@@ -266,8 +266,7 @@ class _Termius {
     final configs = [
       ...protocol.configsOf([fields, ...groups]),
     ];
-    T? first<T extends Object>(T? Function(_Config config) setting) =>
-        [for (final config in configs) ?setting(config)].firstOrNull;
+    T? first<T extends Object>(T? Function(_Config config) setting) => configs.map(setting).nonNulls.firstOrNull;
 
     final signIn = first(protocol.signInOf);
     final jumps = first(protocol.chainOf)?.takeWhile((hop) => hop != row).map((hop) => _hosts[hop]?.alias) ?? const [];
@@ -295,8 +294,8 @@ class _Termius {
       telnet: isTelnet,
       agentForwarding: first((config) => _flag(config, 'agent_forwarding')),
       mosh: first((config) => _flag(config, 'use_mosh')) ?? false ? true : null,
-      startupSnippet: first((config) => _snippets[_rowOf(config.fields['startup_snippet'])]),
-      env: first((config) => _read(() => _environment(config))) ?? const {},
+      startupSnippet: _snippets[first((config) => _rowOf(config.fields['startup_snippet']))],
+      env: first((config) => protocol.environments[config.key]) ?? const {},
       backspaceIsCtrlH: const [null, '', 'default'].contains(fields['backspace']) ? null : true,
       os: HostOs.values.asNameMap()[fields['os_name']],
     );
@@ -307,11 +306,11 @@ class _Termius {
     _ => null,
   };
 
-  Map<String, String>? _environment(_Config config) {
-    var value = config.fields['env_variables'];
+  Map<String, String>? _environment(_Fields config) {
+    var value = config['env_variables'];
     if (value is String) {
       try {
-        value = jsonDecode(_text(config.fields, 'env_variables'));
+        value = jsonDecode(_text(config, 'env_variables'));
       } on FormatException {
         return null;
       }
@@ -334,6 +333,7 @@ class _Protocol {
 
   late final _configs = _termius._live('${_config}s');
   late final _identityLinks = _linked('${_config}_identities', (link) => link['identity']);
+  late final environments = _termius._readAll('${_config}s', _termius._environment);
   late final _chains = _linked('host_chains', (chain) => chain['hosts_chain']);
 
   Map<int, Object?> _linked(String store, Object? Function(_Fields link) target) => {

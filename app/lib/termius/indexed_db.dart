@@ -67,8 +67,10 @@ int? _sqliteNumber(Uint8List key) {
   if (key.isEmpty || key.length > 9 || key.first != numberKey) return null;
   final number = Uint8List(8)..setAll(0, key.skip(1));
   number[0] ^= signBit;
-  return ByteData.sublistView(number).getFloat64(0).toInt();
+  return _whole(ByteData.sublistView(number).getFloat64(0));
 }
+
+int _whole(double key) => key.isFinite ? key.toInt() : throw const FormatException('a key that is not a number');
 
 StoredRows _inLevelDb(String folder, Set<String> stores) {
   const storeRecord = 50, nameOfStore = 0, dataIndex = 1, numberKey = 3;
@@ -92,7 +94,7 @@ StoredRows _inLevelDb(String folder, Set<String> stores) {
     final rest = ByteReader(place.rest);
     if (rest.byte() != numberKey) continue;
     kept.add(
-      _row(rest.littleEndianDouble().toInt(), () {
+      _row(_whole(rest.littleEndianDouble()), () {
         final version = ByteReader(value)..varint();
         return Uint8List.sublistView(value, version.position);
       }),

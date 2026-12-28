@@ -74,6 +74,17 @@ Iterable<ServerAddress> _servers(Vault vault, ImportFound found) => {
   for (final h in vault.hosts) (host: h.host, port: portOf(vault, h)),
 };
 
+List<ImportedKey> looseKeys(Vault vault, ImportFound found) => [
+  ...{...found.keys, for (final host in _savedAlready(vault, found)) ?host.key},
+];
+
+List<ImportedIdentity> looseIdentities(Vault vault, ImportFound found) => [
+  ...{...found.identities, for (final host in _savedAlready(vault, found)) ?host.identity},
+];
+
+Iterable<ImportedHost> _savedAlready(Vault vault, ImportFound found) =>
+    found.hosts.where((host) => savedHostLike(vault, host, username: found.userOf(host)) != null);
+
 List<ImportedSnippet> newSnippets(Vault vault, ImportFound found) => [
   for (final snippet in found.snippets)
     if (!vault.snippets.any((saved) => _isSame(saved, snippet))) snippet,
@@ -107,10 +118,10 @@ Future<ImportResult> importFound(
     readKeyFile: readKeyFile,
     unlockKey: unlockKey,
   );
-  for (final key in found.keys) {
+  for (final key in looseKeys(vault, found)) {
     if (keys.contains(key.name)) await import.addKey(key);
   }
-  for (final identity in found.identities) {
+  for (final identity in looseIdentities(vault, found)) {
     if (identities.contains(identity.name)) await import.addIdentity(identity);
   }
   if (snippets) newSnippets(vault, found).forEach(import.snippetId);
@@ -149,7 +160,6 @@ class _Import {
   final _added = DateTime.now();
   final _keyFiles = <String, String?>{};
   final _keyIds = <String, String?>{};
-  final _identityIds = <ImportedIdentity, String>{};
   final _hostIds = <String, String>{};
   final _jumpHostIds = <Object, String>{};
   final _jumpHostNames = UniqueNames();
@@ -217,10 +227,7 @@ class _Import {
     ).where((saved) => saved.name == identity.name && saved.username == identity.username && saved.keyId == keyId);
   }
 
-  Future<String> identityId(ImportedIdentity identity) async =>
-      _identityIds[identity] ??= await _savedOrNewIdentity(identity);
-
-  Future<String> _savedOrNewIdentity(ImportedIdentity identity) async {
+  Future<String> identityId(ImportedIdentity identity) async {
     final ImportedIdentity(:name, :username, :key) = identity;
     final keyId = key == null ? null : await addKey(key);
     final password = passwords ? identity.password : null;

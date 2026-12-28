@@ -48,6 +48,8 @@ class _ImportPageState extends State<_ImportPage> {
   var _chosenHosts = const <String>{};
   var _chosenKeys = const <String>{};
   var _chosenIdentities = const <String>{};
+  var _keys = const <ImportedKey>[];
+  var _identities = const <ImportedIdentity>[];
   var _snippets = const <ImportedSnippet>[];
   var _withSnippets = true;
   var _withServerKeys = true;
@@ -107,8 +109,10 @@ class _ImportPageState extends State<_ImportPage> {
       _withPasswords = false;
       _withServerKeys = true;
       _chosenHosts = {for (final host in _newHosts) host.alias};
-      _chosenKeys = {for (final key in found?.keys ?? const <ImportedKey>[]) key.name};
-      _chosenIdentities = {for (final identity in found?.identities ?? const <ImportedIdentity>[]) identity.name};
+      _keys = found == null ? const [] : looseKeys(widget.vault, found);
+      _identities = found == null ? const [] : looseIdentities(widget.vault, found);
+      _chosenKeys = {for (final key in _keys) key.name};
+      _chosenIdentities = {for (final identity in _identities) identity.name};
       _snippets = found == null ? const [] : newSnippets(widget.vault, found);
       _withSnippets = true;
     });
@@ -337,11 +341,7 @@ class _ImportPageState extends State<_ImportPage> {
     final found = _found;
     final nothing = found == null
         ? t.importNoConfig
-        : found.hosts.isEmpty &&
-              found.keys.isEmpty &&
-              found.identities.isEmpty &&
-              _snippets.isEmpty &&
-              _serverKeys.isEmpty
+        : found.hosts.isEmpty && _keys.isEmpty && _identities.isEmpty && _snippets.isEmpty && _serverKeys.isEmpty
         ? switch (_from) {
             _From.computer => t.importNothingInFolder,
             _From.termius => t.importNothingInTermius,
@@ -383,9 +383,9 @@ class _ImportPageState extends State<_ImportPage> {
           ),
         for (final host in found.hosts) _hostTile(t, host),
       ],
-      if (found.keys.isNotEmpty) ...[
+      if (_keys.isNotEmpty) ...[
         FormSectionTitle(t.keysTitle),
-        for (final key in found.keys)
+        for (final key in _keys)
           _checkbox(
             'importKey-${key.name}',
             key.name,
@@ -393,9 +393,9 @@ class _ImportPageState extends State<_ImportPage> {
             toggle: () => _chosenKeys = _toggled(_chosenKeys, key.name),
           ),
       ],
-      if (found.identities.isNotEmpty) ...[
+      if (_identities.isNotEmpty) ...[
         FormSectionTitle(t.identitiesTitle),
-        for (final identity in found.identities)
+        for (final identity in _identities)
           _checkbox(
             'importIdentity-${identity.name}',
             identity.name,
