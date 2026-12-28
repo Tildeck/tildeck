@@ -1,0 +1,31 @@
+The logos of the systems that hosts run come from Simple Icons 16.33.0
+(https://simpleicons.org), whose own data is under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+Each logo is a trademark of its owner. It is shown only to say which system
+a host runs, and does not mean that the owner endorses Tildeck.
+
+These logos have a licence of their own. Simple Icons adapted each one to
+a single shape in one colour, and Tildeck shows it in the size and colour that
+the app needs.
+
+Debian: the Debian Open Use Logo, Copyright (c) 1999 Software in the Public
+Interest, Inc., https://www.debian.org/logos/, Creative Commons
+Attribution-ShareAlike 3.0 Unported
+(https://creativecommons.org/licenses/by-sa/3.0/).
+
+Gentoo: the "g" logo, by the Gentoo Foundation,
+https://wiki.gentoo.org/wiki/Project:Artwork/Artwork, Creative Commons
+Attribution-ShareAlike 2.5 Generic
+(https://creativecommons.org/licenses/by-sa/2.5/).
+
+Rocky Linux: the Rocky Linux icon, by the Rocky Enterprise Software
+Foundation, https://github.com/rocky-linux/branding, Creative Commons
+Attribution-ShareAlike 4.0 International
+(https://creativecommons.org/licenses/by-sa/4.0/).
+
+NixOS: the NixOS logomark, by the NixOS Foundation,
+https://brand.nixos.org, Creative Commons Attribution 4.0 International
+(https://creativecommons.org/licenses/by/4.0/).
+
+Linux: Tux, by Larry Ewing (lewing@isc.tamu.edu) and The GIMP.

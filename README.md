@@ -2,7 +2,7 @@
 
 A free, open source SSH client for Windows and Android with end-to-end encrypted sync through a self-hosted server.
 
-**Status: before the first release.** The Windows and Android clients, the sync server, and the admin panel work and are being tested. No installer, APK, or server image is published yet.
+Download the Windows and Android apps from the [releases page](https://github.com/Tildeck/tildeck/releases). The Windows installer is not signed, so Windows may show a warning.
 
 The plan and its open blockers are in [docs/project-foundation.md](docs/project-foundation.md), and the decisions in [docs/decisions.md](docs/decisions.md).
 

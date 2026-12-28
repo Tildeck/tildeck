@@ -10,7 +10,7 @@ Please include what is affected (client, sync server, or admin panel, and the ve
 
 ## Supported versions
 
-Tildeck has not had its first release yet. Once it has, security fixes go into the latest release.
+Security fixes go into the latest release.
 
 ## Design boundaries
 
