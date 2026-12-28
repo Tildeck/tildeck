@@ -264,6 +264,14 @@ class FilesPageState extends State<FilesPage> {
                         icon: const Icon(Icons.swap_horiz_rounded, size: 16),
                         label: Text(t.swapSides, style: small),
                       ),
+                    if (pair && widget.places != null)
+                      TextButton.icon(
+                        key: const ValueKey('otherServer'),
+                        style: link,
+                        onPressed: () => _pickFor(_sides.indexWhere((side) => side.browser != _main)),
+                        icon: const Icon(Icons.dns_outlined, size: 16),
+                        label: Text(t.otherServer, style: small),
+                      ),
                     const SizedBox(width: 12),
                     if (pair)
                       Expanded(

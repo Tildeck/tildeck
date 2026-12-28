@@ -337,3 +337,12 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Tildeck draws its own title bar on Windows. The row of tabs is the bar, and the sidebar reaches the top of the window. This replaces the decision of 2026-12-25 to keep the bar of Windows | He asked for a window that is part of the app's design, and chose this over a separate bar above the tabs | Shlomi |
 | In Hebrew the buttons of the window are on the left | On the right they would cover the sidebar | Shlomi |
 | The bar is code of our own in the Windows runner, without a package | The menu of snap layouts in Windows 11 needs the runner to answer for the maximize button | Agent |
+
+## Settings on every device (2026-12-28)
+
+| Decision | Why | Who |
+|---|---|---|
+| Language, theme, look, shortcuts, the question before closing a connection, the terminal editor, and how files are shown sync with the vault | A second device should not have to be set up again | Shlomi |
+| Folders, programs, sizes of panels, locking, screenshots, session logs, and updates stay with each device | They describe one device, or protect it | Agent |
+| A device brings what was set on it before only where no device has set it yet | The first device that is updated decides once, and a new device never replaces what was chosen | Agent |
+| The time an answer takes is measured by the message that already checks that the server is there | It costs the server nothing more, and it follows the interval that the user chose for it | Agent |

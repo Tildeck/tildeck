@@ -241,7 +241,6 @@ class _HostCardState extends State<HostCard> {
       children: [
         Text(
           host.name,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(14.5)),
         ),
         const SizedBox(height: 2),

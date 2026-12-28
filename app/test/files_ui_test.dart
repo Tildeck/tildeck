@@ -648,6 +648,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(byKey('source-local'));
       await waitFor(tester, () => byKey('localStatus').evaluate().isNotEmpty);
+
+      await tap(tester, 'otherServer');
+      await tap(tester, 'copyTarget-Database');
+      expect(byKey('localPane'), findsNothing);
+      expect(browser.shownNames('my server'), hasLength(2));
     });
 
     testWidgets('files copied on one server are pasted on another, for as long as their files are open', (

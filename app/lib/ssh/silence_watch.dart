@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 class SilenceWatch {
   SilenceWatch({required Duration interval, required this.takeHeard, required this.ping, required this.close}) {
     _all.add(this);
@@ -11,6 +13,8 @@ class SilenceWatch {
   final Future<void> Function() ping;
   final void Function() close;
 
+  final latency = ValueNotifier<Duration?>(null);
+
   static final _all = <SilenceWatch>{};
   static const _silentIntervals = 3;
 
@@ -19,7 +23,13 @@ class SilenceWatch {
   var _answersPings = false;
   Future<bool>? _check;
 
-  void _ping() => ping().then((_) => _answersPings = true).ignore();
+  void _ping() {
+    final sinceAsked = Stopwatch()..start();
+    ping().then((_) {
+      _answersPings = true;
+      latency.value = sinceAsked.elapsed;
+    }).ignore();
+  }
 
   void _look() {
     if (_check != null) return;

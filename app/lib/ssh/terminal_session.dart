@@ -389,6 +389,13 @@ class TerminalSession extends ChangeNotifier {
 
   Duration? get silence => state == SessionState.connected ? _mosh?.silence : null;
 
+  ValueListenable<Duration?>? get latency => switch ((_mosh?.rtt, client)) {
+    _ when state != SessionState.connected => null,
+    (final rtt?, _) => ValueNotifier(Duration(microseconds: (rtt * 1000).round())),
+    (_, final client?) => latencyOf(client),
+    _ => null,
+  };
+
   SessionLog? _log;
   SessionLog? get log => _log;
   set log(SessionLog? log) => _log = log?..hide(_passwords.all);

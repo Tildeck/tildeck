@@ -44,6 +44,7 @@ class MoshSession {
   bool get answered => _connection.answered;
   bool get incompatible => _connection.incompatible;
   Duration? get silence => _connection.silence;
+  double? get rtt => _connection.rtt;
   Terminal get server => _screen.terminal;
   bool get inFullScreen => _screen.hasTextBelowCursor;
 

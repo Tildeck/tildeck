@@ -1036,6 +1036,7 @@ class PreferencesEntry extends VaultEntry {
     this.volumeDownKey,
     this.shakeKey,
     this.keyBar,
+    this.appSettings = const {},
   }) : super(id: fixedId);
 
   static const recordType = 'preferences';
@@ -1108,6 +1109,7 @@ class PreferencesEntry extends VaultEntry {
   final String? volumeDownKey;
   final String? shakeKey;
   final List<Object?>? keyBar;
+  final Map<String, Object?> appSettings;
 
   PreferencesEntry copyWith({
     String? terminalTheme,
@@ -1147,6 +1149,7 @@ class PreferencesEntry extends VaultEntry {
     String? volumeDownKey,
     String? shakeKey,
     List<Object?>? keyBar,
+    Map<String, Object?>? appSettings,
   }) => PreferencesEntry(
     terminalTheme: terminalTheme ?? this.terminalTheme,
     fontSize: fontSize ?? this.fontSize,
@@ -1185,6 +1188,7 @@ class PreferencesEntry extends VaultEntry {
     volumeDownKey: volumeDownKey ?? this.volumeDownKey,
     shakeKey: shakeKey ?? this.shakeKey,
     keyBar: keyBar ?? this.keyBar,
+    appSettings: appSettings ?? this.appSettings,
   );
 
   @override
@@ -1232,6 +1236,7 @@ class PreferencesEntry extends VaultEntry {
     'volume_down_key': volumeDownKey,
     'shake_key': shakeKey,
     'key_bar': keyBar,
+    'app_settings': appSettings,
   };
 
   static int? _autoLockIn(Map<String, dynamic> d) {
@@ -1278,6 +1283,7 @@ class PreferencesEntry extends VaultEntry {
     volumeDownKey: d['volume_down_key'] as String?,
     shakeKey: d['shake_key'] as String?,
     keyBar: d['key_bar'] as List?,
+    appSettings: {...?(d['app_settings'] as Map?)?.cast<String, Object?>()},
   );
 }
 

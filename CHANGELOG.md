@@ -6,6 +6,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- The line under the terminal shows the server's operating system and how long an answer from it takes.
+- Language, theme, look, keyboard shortcuts, the question before closing a connection, the terminal editor, and how files are shown are the same on all your devices. What was already chosen on one device reaches the others.
+- Files has a button that opens another server beside the first, to copy between the two.
+- The name of a host is shown in full on its card, however long.
 - Teams with shared vaults: create a team in Settings, Team, invite people by email address, and share hosts, groups, keys, identities, snippets, proxies, and port forwarding rules with them. Everyone gets a role for each vault: a reader connects and runs snippets, an editor also changes entries, and a manager also gives access. The server never sees what a shared vault holds.
 - Hosts, keys, identities, known hosts, snippets, and port forwarding show the entries of every vault, or of one, and each shared entry names its vault. Without a shared vault nothing changes.
 - Copy entries between your own vault and a shared one, with what they need. Passwords and private keys are copied only when you tick them.

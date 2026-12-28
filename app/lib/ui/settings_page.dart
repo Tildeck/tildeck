@@ -566,7 +566,7 @@ class _GeneralSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Label(t.settingsLanguage, t.thisDeviceOnly),
+        _Label(t.settingsLanguage),
         SegmentedButton<String>(
           key: const ValueKey('languageChoice'),
           showSelectedIcon: false,
@@ -579,7 +579,7 @@ class _GeneralSettings extends StatelessWidget {
           onSelectionChanged: (v) =>
               draft.setDevice(device.copyWith(locale: () => v.single.isEmpty ? null : Locale(v.single))),
         ),
-        _Label(t.settingsTheme, t.thisDeviceOnly),
+        _Label(t.settingsTheme),
         SegmentedButton<ThemeMode>(
           key: const ValueKey('themeChoice'),
           showSelectedIcon: false,
@@ -591,7 +591,7 @@ class _GeneralSettings extends StatelessWidget {
           selected: {device.themeMode},
           onSelectionChanged: (v) => draft.setDevice(device.copyWith(themeMode: v.single)),
         ),
-        _Label(t.settingsLook, t.thisDeviceOnly),
+        _Label(t.settingsLook),
         PairedCards(
           width: 176,
           children: (width) => [
