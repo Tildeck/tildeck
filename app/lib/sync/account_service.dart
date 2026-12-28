@@ -75,6 +75,7 @@ class PendingDevice {
       if (e.code == 'device_pending') return false;
       rethrow;
     }
+    if (_keys == null) throw StateError('abandoned');
     await _service._open(signedIn, keys, _address, _email, pending.deviceId, _deviceName);
     abandon();
     return true;
@@ -156,6 +157,11 @@ class AccountService {
 
   Future<VaultCrypto> _anyCrypto() async => vault.isUnlocked ? vault.crypto : await VaultCrypto.load();
 
+  void _requireAccount(SyncAccount? before) {
+    final unchanged = before == null ? vault.account == null : before.isSameSignIn(vault.account);
+    if (!unchanged) throw StateError('another account since the request began');
+  }
+
   Future<String> newRecoveryKey(String password) async {
     if (vault.status != VaultStatus.missing) (await _provenKeys(password)).dispose();
     final crypto = await _anyCrypto();
@@ -176,6 +182,7 @@ class AccountService {
     required String deviceName,
     String? inviteCode,
   }) async {
+    final mine = vault.account;
     final crypto = await _anyCrypto();
     final rk = RecoveryKeyCodec(crypto).decode(recoveryKey);
     if (rk == null) throw const InvalidRecoveryKey();
@@ -217,6 +224,7 @@ class AccountService {
             deviceName: deviceName,
             inviteCode: inviteCode,
           );
+      _requireAccount(mine);
       final account = SyncAccount(
         server: address,
         email: email,
@@ -290,7 +298,7 @@ class AccountService {
         deviceId = VaultCrypto.newId();
         outcome = await ask();
       }
-      if (mine != null && !mine.isSameSignIn(vault.account)) throw StateError('signed out while signing in');
+      _requireAccount(mine);
       switch (outcome) {
         case SigninActive(:final signedIn):
           await _open(signedIn, keys, address, email, deviceId, deviceName);

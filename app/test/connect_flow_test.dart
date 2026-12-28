@@ -48,10 +48,15 @@ void main() {
     commonPasswords: CommonPasswords({}),
   );
 
-  Future<void> until(WidgetTester tester, bool Function() done, String what) async {
+  Future<void> until(
+    WidgetTester tester,
+    bool Function() done,
+    String what, {
+    Duration step = const Duration(milliseconds: 20),
+  }) async {
     for (var i = 0; i < 1000; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(step);
       if (done()) return;
     }
     fail('timed out waiting for $what');
@@ -341,6 +346,26 @@ void main() {
     prepared.complete();
     await tester.pumpAndSettle();
     expect(finished, 1);
+  });
+
+  testDevice('an account that is created while the page closes leaves the page below open', (tester) async {
+    final device = await newDevice(tester);
+    await chooseOnServer(tester, 'chooseCreate');
+    await fill(tester);
+    await saveKey(tester);
+    final answer = Completer<void>();
+    server.duringAnswer = () => answer.future;
+    await tap(tester, 'recoveryContinue');
+    await until(tester, () => server.account != null, 'the request');
+    server.duringAnswer = null;
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    answer.complete();
+    await until(tester, () => device.vault.account != null, 'the account', step: const Duration(milliseconds: 1));
+    expect(shown('recoveryKey'), isTrue, reason: 'the page is still closing');
+    await until(tester, () => syncStateOf(device.vault, device.engine) == SyncState.synced, 'the first sync');
+    await tester.pumpAndSettle();
+    expect(shown('firstStepsDone') && !shown('recoveryKey'), isTrue);
   });
 
   testDevice('another email after an uncertain registration gets a recovery key of its own', (tester) async {

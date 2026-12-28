@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -266,6 +267,44 @@ void main() {
 
     await c.accounts.disableTwoFactor(server.totpCode);
     expect(await c.twoFactorOn(), isFalse);
+  });
+
+  test('a registration that is answered after another account was connected does not take its place', () async {
+    final a = await Device('a').load();
+    await a.vault.create(password);
+    final recoveryKey = await a.accounts.newRecoveryKey(password);
+    Future<void> register(String email) => a.accounts.register(
+      address: address,
+      email: email,
+      password: password,
+      recoveryKey: recoveryKey,
+      locale: 'en',
+      deviceName: 'Office PC',
+    );
+    final late = Completer<void>();
+    server.duringAnswer = () => late.future;
+    final first = expectLater(register('first@example.test'), throwsStateError);
+    await untilTrue(() => server.account != null);
+    server.duringAnswer = null;
+    await register('second@example.test');
+    late.complete();
+    await first;
+    expect(a.vault.account!.email, 'second@example.test');
+  });
+
+  test('an approval that arrives after the wait was cancelled does not connect the account', () async {
+    final (a, _) = await registered();
+    await a.vault.setAccount(null);
+    final pending = (await a.accounts.signIn(address: address, email: email, password: password, deviceName: 'Phone'))!;
+    server.devices[pending.pending.deviceId]!['status'] = 'active';
+    final late = Completer<void>();
+    server.duringAnswer = () => late.future;
+    final collected = expectLater(pending.collect(), throwsStateError);
+    pending.abandon();
+    server.duringAnswer = null;
+    late.complete();
+    await collected;
+    expect(a.vault.account == null, isTrue, reason: 'cancelled');
   });
 
   final ownPassword = testSecret();

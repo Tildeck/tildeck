@@ -17,13 +17,14 @@ class ConnectPage extends StatefulWidget {
 }
 
 class _ConnectPageState extends State<ConnectPage> {
-  bool get _open => widget.services.vault.status == VaultStatus.unlocked;
+  bool get _finishing =>
+      widget.services.vault.status == VaultStatus.unlocked && (ModalRoute.of(context)?.isCurrent ?? false);
 
   Future<void> _connected({required bool newAccount}) async {
     if (newAccount) widget.onNewAccount?.call();
-    if (!mounted || !_open) return;
+    if (!mounted || !_finishing) return;
     await offerRequiredTwoFactor(context, widget.services);
-    if (mounted && _open) Navigator.of(context).pop();
+    if (mounted && _finishing) Navigator.of(context).pop();
   }
 
   @override
