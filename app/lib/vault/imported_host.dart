@@ -1,3 +1,4 @@
+import '../ssh/host_os.dart';
 import '../ssh/known_hosts_file.dart';
 import '../ssh/proxy.dart';
 import 'models.dart';
@@ -21,6 +22,13 @@ class ImportedHost {
     this.tags = const [],
     this.telnet = false,
     this.agentForwarding,
+    this.key,
+    this.identity,
+    this.startupSnippet,
+    this.env = const {},
+    this.mosh,
+    this.backspaceIsCtrlH,
+    this.os,
   });
 
   final String alias;
@@ -38,11 +46,19 @@ class ImportedHost {
   final List<String> tags;
   final bool telnet;
   final bool? agentForwarding;
+  final ImportedKey? key;
+  final ImportedIdentity? identity;
+  final ImportedSnippet? startupSnippet;
+  final Map<String, String> env;
+  final bool? mosh;
+  final bool? backspaceIsCtrlH;
+  final HostOs? os;
 
   String get address => hostName ?? alias;
   int get portOrUsual => port ?? (telnet ? 23 : 22);
-  bool get namesItsKey => identityFiles.isNotEmpty && !usesDefaultKey;
-  String get keyFiles => identityFiles.join('\n');
+  ImportedKey? get signInKey => key ?? identity?.key;
+  bool get namesItsKey => signInKey != null || (identityFiles.isNotEmpty && !usesDefaultKey);
+  String get keyFiles => signInKey?.name ?? identityFiles.join('\n');
 
   static final _hopHost = RegExp(r'^(ssh://)?(.+@)?([^@:]+)(:\d+)?$');
 
@@ -76,14 +92,41 @@ class ImportedHost {
     tags: tags,
     telnet: telnet,
     agentForwarding: agentForwarding,
+    key: key,
+    identity: identity,
+    startupSnippet: startupSnippet,
+    env: env,
+    mosh: mosh,
+    backspaceIsCtrlH: backspaceIsCtrlH,
+    os: os,
   );
 }
 
 class ImportedKey {
-  const ImportedKey(this.name, this.text);
+  const ImportedKey(this.name, this.text, {this.passphrase});
 
   final String name;
   final String text;
+  final String? passphrase;
+}
+
+class ImportedIdentity {
+  const ImportedIdentity(this.name, {required this.username, this.password, this.key});
+
+  final String name;
+  final String username;
+  final String? password;
+  final ImportedKey? key;
+
+  bool get hasPassword => password != null || key?.passphrase != null;
+}
+
+class ImportedSnippet {
+  const ImportedSnippet(this.name, this.command, {this.folder = ''});
+
+  final String name;
+  final String command;
+  final String folder;
 }
 
 enum ImportIssue {
@@ -104,6 +147,9 @@ enum ImportIssue {
   ansibleTemplate,
   ansibleConnection,
   ansibleRange,
+  signInIncomplete,
+  telnetBesideSsh,
+  termiusUnreadable,
 }
 
 typedef Unusable = ({String name, ImportIssue issue});
@@ -112,6 +158,8 @@ class ImportFound {
   const ImportFound({
     this.hosts = const [],
     this.keys = const [],
+    this.identities = const [],
+    this.snippets = const [],
     this.knownHosts,
     this.unusable = const [],
     this.unlock,
@@ -120,6 +168,8 @@ class ImportFound {
 
   final List<ImportedHost> hosts;
   final List<ImportedKey> keys;
+  final List<ImportedIdentity> identities;
+  final List<ImportedSnippet> snippets;
   final KnownHostsFile? knownHosts;
   final List<Unusable> unusable;
   final Future<ImportFound?> Function(String password)? unlock;
@@ -173,7 +223,16 @@ class ImportFound {
       ? ImportFound(unusable: [(name: fileName, issue: ImportIssue.nothingFound)])
       : this;
 
-  bool get hasPasswords => hosts.any((h) => h.password != null || h.proxy?.password != null);
+  bool get hasPasswords =>
+      hosts.any(
+        (h) =>
+            h.password != null ||
+            h.proxy?.password != null ||
+            h.key?.passphrase != null ||
+            (h.identity?.hasPassword ?? false),
+      ) ||
+      keys.any((k) => k.passphrase != null) ||
+      identities.any((i) => i.hasPassword);
 }
 
 class UniqueNames {
