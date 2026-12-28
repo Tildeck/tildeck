@@ -48,6 +48,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
   SyncServices get s => widget.services;
   late final bool _hasVault = s.vault.status != VaultStatus.missing;
   String get _serverAddress => _server!.address.toString();
+  String get _normalEmail => _email.text.trim().toLowerCase();
   ServerInfoRegistrationEnum? get _registration => _server!.info.registration;
 
   @override
@@ -83,7 +84,10 @@ class _ConnectFlowState extends State<ConnectFlow> {
   }
 
   Future<void> _run(Future<void> Function() work) async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (!_busy && _form.currentState!.validate()) await _whileBusy(work);
+  }
+
+  Future<void> _whileBusy(Future<void> Function() work) async {
     final t = AppLocalizations.of(context);
     setState(() {
       _busy = true;
@@ -120,6 +124,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
   Future<void> _showRecoveryKey() => _run(() async {
     final key = await s.accounts.newRecoveryKey(_password.text);
     if (!mounted) return;
+    if (_maybeRegistered != null && _maybeRegistered != _normalEmail) _recoveryKey = _maybeRegistered = null;
     _recoveryKey ??= key;
     _go(_Step.recoveryKey);
   });
@@ -127,12 +132,12 @@ class _ConnectFlowState extends State<ConnectFlow> {
   Future<void> _register() {
     final locale = Localizations.localeOf(context).languageCode == 'he' ? 'he' : 'en';
     final invite = _registration == ServerInfoRegistrationEnum.open ? '' : _invite.text.trim();
-    final email = _email.text.trim();
+    final account = _normalEmail;
     return _run(() async {
       try {
         await s.accounts.register(
           address: _serverAddress,
-          email: email,
+          email: _email.text.trim(),
           password: _password.text,
           recoveryKey: _recoveryKey!,
           locale: locale,
@@ -142,8 +147,8 @@ class _ConnectFlowState extends State<ConnectFlow> {
       } catch (e) {
         final refused = e is SyncFailure && !e.unreachable;
         final usedUp = refused && (e.code == 'email_taken' || e.code == 'invalid_invite');
-        if (!refused) _maybeRegistered = email;
-        if (refused && !(usedUp && _maybeRegistered == email) && mounted) _go(_Step.create);
+        if (!refused) _maybeRegistered = account;
+        if (refused && !(usedUp && _maybeRegistered == account) && mounted) _go(_Step.create);
         rethrow;
       }
       await _connected(newAccount: true);
@@ -181,12 +186,14 @@ class _ConnectFlowState extends State<ConnectFlow> {
   }
 
   void _stoppedWaiting() {
-    if (s.vault.account != null) {
-      _connected(newAccount: false);
+    final approved = s.vault.account != null;
+    if (!mounted) {
+      if (approved) s.engine.sync();
       return;
     }
     _pending = null;
     _go(_Step.signIn);
+    if (approved) _whileBusy(() => _connected(newAccount: false));
   }
 
   @override
@@ -194,7 +201,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
     final t = AppLocalizations.of(context);
     final hasBarArrow = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     return PopScope(
-      canPop: _before == null && (!_busy || _step == _Step.address),
+      canPop: _before == null || _busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -225,12 +232,7 @@ class _ConnectFlowState extends State<ConnectFlow> {
               ],
               _Step.signIn => _signInStep(t),
               _Step.waiting => [
-                PendingDeviceView(
-                  pending: _pending!,
-                  deviceName: _pending!.deviceName,
-                  onDone: _stoppedWaiting,
-                  onOtherVault: widget.onOtherVault,
-                ),
+                PendingDeviceView(pending: _pending!, onDone: _stoppedWaiting, onOtherVault: widget.onOtherVault),
               ],
             },
           ],

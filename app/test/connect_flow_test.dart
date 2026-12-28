@@ -264,6 +264,105 @@ void main() {
     expect(shown('syncSignIn'), isTrue);
   });
 
+  testDevice('an answer that comes after the wait was cancelled changes nothing', (tester) async {
+    await tester.runAsync(registered);
+    final device = await newDevice(tester);
+    await chooseOnServer(tester, 'chooseSignIn');
+    await tester.enterText(byKey('syncEmail'), email);
+    await tester.enterText(byKey('syncPassword'), password);
+    await tap(tester, 'syncSignIn');
+    await until(tester, () => shown('pendingLeave'), 'the wait');
+    server.devices.values.singleWhere((d) => d['status'] == 'pending')['claim'] = null;
+    final answer = Completer<void>();
+    server.duringAnswer = () => answer.future;
+    await tester.pump(const Duration(seconds: 5));
+    await tap(tester, 'pendingLeave');
+    await tester.pumpAndSettle();
+    expect(shown('syncSignIn'), isTrue);
+
+    answer.complete();
+    server.duringAnswer = null;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(shown('syncSignIn') && !shown('syncError'), isTrue);
+    expect(device.vault.status, VaultStatus.missing);
+  });
+
+  testDevice('a server that stops answering does not hold the user on the page', (tester) async {
+    final device = await newDevice(tester);
+    await chooseOnServer(tester, 'chooseSignIn');
+    await tester.enterText(byKey('syncEmail'), email);
+    await tester.enterText(byKey('syncPassword'), password);
+    final answer = Completer<void>();
+    server.duringAnswer = () => answer.future;
+    await tap(tester, 'syncSignIn');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(shown('connectServer'), isTrue);
+    answer.complete();
+    server.duringAnswer = null;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(device.vault.status, VaultStatus.missing);
+  });
+
+  testDevice('an approved device finishes signing in once, with nothing left to cancel', (tester) async {
+    await tester.runAsync(registered);
+    t = await AppLocalizations.delegate.load(const Locale('en'));
+    final device = (await tester.runAsync(() => Device('new').load()))!;
+    final prepared = Completer<void>();
+    var finished = 0;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ConnectFlow(
+              services: servicesOf(device),
+              onConnected: ({required newAccount}) {
+                finished++;
+                return prepared.future;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await chooseOnServer(tester, 'chooseSignIn');
+    await tester.enterText(byKey('syncEmail'), email);
+    await tester.enterText(byKey('syncPassword'), password);
+    await tap(tester, 'syncSignIn');
+    await until(tester, () => shown('pendingLeave'), 'the wait');
+    server.devices.values.singleWhere((d) => d['status'] == 'pending')['status'] = 'active';
+    await tester.pump(const Duration(seconds: 5));
+    await until(tester, () => finished > 0, 'the approval');
+    await until(tester, () => syncStateOf(device.vault, device.engine) == SyncState.synced, 'the vault');
+    expect(shown('pendingLeave'), isFalse);
+    expect(tester.widget<FilledButton>(byKey('syncSignIn')).onPressed, isNull);
+    prepared.complete();
+    await tester.pumpAndSettle();
+    expect(finished, 1);
+  });
+
+  testDevice('another email after an uncertain registration gets a recovery key of its own', (tester) async {
+    server.losesAnswersOf.add('/api/account/register');
+    await newDevice(tester);
+    await chooseOnServer(tester, 'chooseCreate');
+    await fill(tester);
+    final key = await saveKey(tester);
+    await tap(tester, 'recoveryContinue');
+    await until(tester, () => find.text(t.errorMaybeRegistered).evaluate().isNotEmpty, 'the lost answer');
+
+    Future<String> keyFor(String typed) async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.enterText(byKey('syncEmail'), typed);
+      return saveKey(tester);
+    }
+
+    expect(await keyFor(email.toUpperCase()) == key, isTrue);
+    expect(await keyFor('other@example.test') == key, isFalse);
+  });
+
   testDevice('the account is not offered again while its first steps are prepared', (tester) async {
     t = await AppLocalizations.delegate.load(const Locale('en'));
     final device = (await tester.runAsync(() => Device('new').load()))!;

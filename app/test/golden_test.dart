@@ -1075,7 +1075,7 @@ void main() {
           Scaffold(
             body: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
-              child: PendingDeviceView(pending: pending, deviceName: pending.deviceName, onDone: () {}),
+              child: PendingDeviceView(pending: pending, onDone: () {}),
             ),
           ),
         ),

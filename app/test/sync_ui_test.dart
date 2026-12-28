@@ -115,7 +115,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('openSync')));
     await tester.pumpAndSettle();
 
-    // A wrong master password is caught on the device, before any account exists.
     await fillAccountForm(tester, 'chooseCreate');
     final invite = testSecret();
     await tester.enterText(find.byKey(const ValueKey('syncInvite')), ' $invite ');

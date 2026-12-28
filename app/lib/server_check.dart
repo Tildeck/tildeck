@@ -27,9 +27,6 @@ class ServerFailed extends ServerCheckResult {
   final ServerProblem problem;
 }
 
-/// Checks that an address is a reachable Tildeck server this app can sync
-/// with: the identity endpoint answers, the protocol matches, and the server
-/// can reach its database.
 class ServerChecker {
   ServerChecker({http.Client? client, this.allowsLocalHttp = !kReleaseMode}) : _client = client ?? http.Client();
 
@@ -73,12 +70,9 @@ class ServerChecker {
     try {
       info = await api.getServerInfo();
     } on ApiException catch (e) {
-      // The generated client reports a failed connection as an exception
-      // with an inner cause; a server error means it is there but broken.
       final noAnswer = e.innerException != null || e.code >= 500;
       return ServerFailed(noAnswer ? ServerProblem.unreachable : ServerProblem.notTildeck);
     } catch (_) {
-      // Something answered with a body that is not the identity document.
       return const ServerFailed(ServerProblem.notTildeck);
     }
     if (info == null || info.name != ServerInfoNameEnum.tildeck) {
@@ -88,8 +82,6 @@ class ServerChecker {
       return const ServerFailed(ServerProblem.unsupportedProtocol);
     }
 
-    // Readiness answers 503 with a stable error code when the database is
-    // down; that is a state to report, so read the body at any status.
     Readiness? ready;
     try {
       final response = await api.getReadinessWithHttpInfo();

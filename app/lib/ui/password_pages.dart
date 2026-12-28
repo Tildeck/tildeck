@@ -173,8 +173,6 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   }
 }
 
-/// Sets a new master password with the recovery key. Opened from the
-/// unlock screen or from sign-in; closes itself once the vault is open.
 class RecoveryPage extends StatefulWidget {
   const RecoveryPage({super.key, required this.services, this.address = '', this.email = '', this.erasePage});
 

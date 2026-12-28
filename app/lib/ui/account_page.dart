@@ -193,7 +193,6 @@ class _AccountPageState extends State<AccountPage> {
     if (pending != null) {
       return PendingDeviceView(
         pending: pending,
-        deviceName: pending.deviceName,
         onOtherVault: _choose,
         onDone: () {
           setState(() => _pending = null);
@@ -325,22 +324,16 @@ class _RecoveryKeyViewState extends State<RecoveryKeyView> {
   }
 }
 
-/// A new device waiting for approval: asks the server every few seconds
-/// and continues by itself once approved.
 class PendingDeviceView extends StatefulWidget {
   const PendingDeviceView({
     super.key,
     required this.pending,
-    required this.deviceName,
     required this.onDone,
     this.onOtherVault,
     this.pollEvery = const Duration(seconds: 5),
   });
 
   final PendingDevice pending;
-  final String deviceName;
-
-  /// Called once approved, or when the wait is cancelled.
   final VoidCallback onDone;
 
   final ValueChanged<OtherVault>? onOtherVault;
@@ -407,16 +400,16 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final text = Theme.of(context).textTheme;
-    final pending = widget.pending.pending;
+    final PendingDevice(:pending, :deviceName) = widget.pending;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(t.pendingTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
         if (_waiting) ...[
+          Text(t.pendingTitle, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.15)),
           const SizedBox(height: 10),
           Text(
-            pending.emailApproval ? t.pendingBodyEmail(widget.deviceName) : t.pendingBody(widget.deviceName),
+            pending.emailApproval ? t.pendingBodyEmail(deviceName) : t.pendingBody(deviceName),
             style: text.bodyLarge?.copyWith(height: 1.5),
           ),
           const SizedBox(height: 20),
