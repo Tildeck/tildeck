@@ -222,6 +222,34 @@ void main() {
     expect(vault.identities, hasLength(2));
   });
 
+  test('the password of an identity can be brought by a later import', () async {
+    final password = testSecret();
+    termius.identity('admin', label: 'Office', password: password, isVisible: true);
+    await importAll(termius.found());
+    expect((await importAll(termius.found())).addedNothing, isTrue);
+    await importAll(termius.found(), passwords: true);
+    expect([for (final identity in vault.identities) identity.password == password], [false, true]);
+    expect((await importAll(termius.found(), passwords: true)).addedNothing, isTrue);
+  });
+
+  test('two jump hosts with the same address stay two', () async {
+    final gates = [
+      for (final label in ['a', 'b']) termius.host(label, '10.0.0.1'),
+    ];
+    for (final (i, gate) in gates.indexed) {
+      final config = termius.config();
+      termius
+        ..host('web$i', '10.0.1.$i', config: config)
+        ..add('host_chains', {
+          'ssh_config': ref(config),
+          'hosts_chain': [ref(gate)],
+        });
+    }
+    final result = await importAll(termius.found(), only: {'web0', 'web1'});
+    expect(result.jumpHosts, ['a', 'b']);
+    expect([saved('web0').jumpHostId, saved('web1').jumpHostId], [saved('a').id, saved('b').id]);
+  });
+
   test('a startup snippet stays behind with the other snippets', () async {
     final snippet = termius.add('snippets', {'label': termius.sealed('Top'), 'script': termius.sealed('htop')});
     termius.host('web', '10.0.0.1', config: termius.config(more: {'startup_snippet': ref(snippet)}));

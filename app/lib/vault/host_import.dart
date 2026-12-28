@@ -217,7 +217,8 @@ class _Import {
   }
 
   Future<void> addIdentity(ImportedIdentity identity) async {
-    if ((await _savedIdentities(identity)).isEmpty) await identityId(identity);
+    final saved = await _savedIdentities(identity);
+    if (saved.isEmpty || (passwords && identity.password != null)) await identityId(identity);
   }
 
   Future<Iterable<IdentityEntry>> _savedIdentities(ImportedIdentity identity) async {
@@ -373,7 +374,7 @@ class _Import {
         savedLike.where((h) => keyId == null || SignIn.of(vault, h).keyId == keyId).firstOrNull ??
         (jump.namesItsKey ? null : savedLike.firstOrNull);
     if (saved != null) return saved.id;
-    final connection = (jump.connection, keyId ?? jump.keyFiles);
+    final connection = identical(jump, known) ? jump : (jump.connection, keyId ?? jump.keyFiles);
     if (_jumpHostIds[connection] case final id?) return id;
     final id = _jumpHostIds[connection] = vault.newId();
     final alias = _jumpHostNames.of(sameAsKnown && keyFile == null ? name : hop);
