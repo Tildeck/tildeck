@@ -61,6 +61,22 @@ void main() {
     expect(() => read(folder), throwsFormatException);
   });
 
+  test('a damaged LevelDB is refused or read, and never breaks the reader', () async {
+    final folder = await databasesOf('leveldb');
+    final table = File('$folder/file__0.indexeddb.leveldb/000005.ldb');
+    final whole = table.readAsBytesSync();
+    var refused = 0;
+    for (var at = 0; at < whole.length; at += 5) {
+      table.writeAsBytesSync([...whole]..[at] ^= 0xff);
+      try {
+        read(folder);
+      } on FormatException {
+        refused++;
+      }
+    }
+    expect(refused, greaterThan(0));
+  });
+
   test('a table that is no longer in use does not bring old entries back', () async {
     final folder = await databasesOf('leveldb');
     final database = '$folder/file__0.indexeddb.leveldb';

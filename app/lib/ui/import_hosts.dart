@@ -676,8 +676,9 @@ class _UnusableItems extends StatelessWidget {
     ImportIssue.ansibleTemplate => t.importAnsibleTemplate,
     ImportIssue.ansibleConnection => t.importAnsibleConnection,
     ImportIssue.ansibleRange => t.importAnsibleRange,
+    ImportIssue.signInIncomplete => t.importSignInIncomplete,
+    ImportIssue.telnetBesideSsh => t.importTelnetBesideSsh,
     ImportIssue.termiusUnreadable => t.importTermiusUnreadable,
-    ImportIssue.termiusPart => t.importTermiusPart,
   };
 }
 

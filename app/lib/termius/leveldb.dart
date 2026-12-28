@@ -116,9 +116,10 @@ void _readTable(Uint8List table, _Write write) {
   }
   _blockAt(table, footer).entries((_, place) {
     _blockAt(table, ByteReader(place)).entries((key, value) {
-      final trailer = ByteReader(key, key.length - 8).littleEndian(8);
+      final input = ByteReader(key), name = input.take(key.length - 8);
+      final trailer = input.littleEndian(8);
       final isValue = trailer & 0xff == 1;
-      write(Uint8List.sublistView(key, 0, key.length - 8), trailer >>> 8, isValue ? value : null);
+      write(name, trailer >>> 8, isValue ? value : null);
     });
   });
 }
@@ -136,7 +137,7 @@ class _Block {
 
   void entries(void Function(Uint8List key, Uint8List value) each) {
     final restarts = ByteReader(content, content.length - 4).littleEndian(4);
-    final input = ByteReader(Uint8List.sublistView(content, 0, content.length - 4 * (restarts + 1)));
+    final input = ByteReader(ByteReader(content).take(content.length - 4 * (restarts + 1)));
     var key = Uint8List(0);
     while (!input.isAtEnd) {
       final shared = input.varint(), own = input.varint(), length = input.varint();

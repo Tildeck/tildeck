@@ -30,17 +30,18 @@ ImportFound termiusFound(StoredRows rows, {required String? Function(Uint8List s
 
 typedef _Fields = Map<String, Object?>;
 typedef _Config = ({int key, _Fields fields});
+typedef _Host = ({String alias, String address, List<_Fields> groups, String group, _Fields fields});
 
 class _Unreadable implements Exception {
   const _Unreadable();
 }
 
 class _SignIn {
-  const _SignIn(this.identity, {this.isVisible = false, this.missing = const []});
+  const _SignIn(this.identity, {this.isVisible = false, this.isWhole = true});
 
   final ImportedIdentity identity;
   final bool isVisible;
-  final List<String> missing;
+  final bool isWhole;
 }
 
 class _Termius {
@@ -51,31 +52,29 @@ class _Termius {
 
   final _liveRows = <String, Map<int, _Fields>>{};
   final _unusable = <Unusable>[];
-  final _unreadable = <String, int>{};
   final _usedKeys = <ImportedKey>{};
+  var _unreadable = 0;
 
   late final _groups = _live('groups');
   late final _keys = _keysByRow();
   late final _signIns = _signInsByRow();
   late final _snippets = _snippetsByRow();
   late final _tagsOfHosts = _tagsByHost();
-  late final _hosts = _live('hosts');
-  late final _aliases = _aliasesByRow();
+  late final _hosts = _hostsByRow();
   late final _forwardsOfHosts = _forwardsByHost();
 
   ImportFound found() {
     final ssh = _Protocol(this, 'ssh_config'), telnet = _Protocol(this, 'telnet_config');
     final hosts = [
-      for (final MapEntry(key: row, value: alias) in _aliases.entries)
-        ?_read('hosts', () => _host(row, alias, _hosts[row]!, ssh: ssh, telnet: telnet)),
+      for (final MapEntry(key: row, value: host) in _hosts.entries) _host(row, host, ssh: ssh, telnet: telnet),
     ];
     final usedIdentities = {for (final host in hosts) ?host.identity};
     final looseIdentities = [
       for (final signIn in _signIns.values)
         if (signIn.isVisible && !usedIdentities.contains(signIn.identity)) signIn,
     ];
-    for (final _SignIn(:identity, :missing) in looseIdentities) {
-      _leftOut(identity.name, missing);
+    for (final _SignIn(:identity, :isWhole) in looseIdentities) {
+      if (!isWhole) _unusable.add((name: identity.name, issue: ImportIssue.signInIncomplete));
     }
     return ImportFound(
       hosts: hosts,
@@ -88,8 +87,7 @@ class _Termius {
       knownHosts: _knownHosts(),
       unusable: [
         ..._unusable,
-        for (final MapEntry(key: store, value: count) in _unreadable.entries)
-          (name: '${store.replaceAll('_', ' ')} ($count)', issue: ImportIssue.termiusUnreadable),
+        if (_unreadable > 0) (name: 'Termius ($_unreadable)', issue: ImportIssue.termiusUnreadable),
       ],
     );
   }
@@ -98,7 +96,7 @@ class _Termius {
     final live = <int, _Fields>{};
     for (final (:key, :fields) in _rows[store] ?? const <StoredRow>[]) {
       if (fields == null) {
-        _countUnreadable(store);
+        _unreadable++;
       } else if (!'${fields['status']}'.startsWith('DELETE')) {
         live[key] = fields;
       }
@@ -106,23 +104,18 @@ class _Termius {
     return live;
   });
 
-  void _countUnreadable(String store) => _unreadable.update(store, (count) => count + 1, ifAbsent: () => 1);
-
-  T? _read<T extends Object>(String store, T? Function() record) {
+  T? _read<T extends Object>(T? Function() record) {
     try {
       return record();
     } on _Unreadable {
-      _countUnreadable(store);
+      _unreadable++;
       return null;
     }
   }
 
   Map<int, T> _readAll<T extends Object>(String store, T? Function(_Fields fields) record) => {
-    for (final MapEntry(key: row, value: fields) in _live(store).entries) row: ?_read(store, () => record(fields)),
+    for (final MapEntry(key: row, value: fields) in _live(store).entries) row: ?_read(() => record(fields)),
   };
-
-  void _leftOut(String name, Iterable<String> parts) =>
-      _unusable.addAll([for (final part in parts) (name: '$name: $part', issue: ImportIssue.termiusPart)]);
 
   String _text(_Fields fields, String name) {
     final value = fields[name];
@@ -173,11 +166,7 @@ class _Termius {
       return _SignIn(
         ImportedIdentity(isVisible ? names.of(name) : name, username: username, password: password, key: key),
         isVisible: isVisible,
-        missing: [
-          if (keyRow != null && key == null) 'SSH key',
-          if (fields['hardware_key'] != null) 'FIDO2',
-          if (fields['sshid_mode'] != null) 'SSH ID',
-        ],
+        isWhole: (keyRow == null || key != null) && fields['hardware_key'] == null && fields['sshid_mode'] == null,
       );
     });
   }
@@ -206,17 +195,19 @@ class _Termius {
     return tags;
   }
 
-  Map<int, String> _aliasesByRow() {
+  Map<int, _Host> _hostsByRow() {
     final names = UniqueNames();
-    return {
-      for (final MapEntry(key: row, value: fields) in _hosts.entries)
-        row: ?_read('hosts', () {
-          final address = _text(fields, 'address').trim(), label = _text(fields, 'label').trim();
-          if (address.isNotEmpty) return names.of(label.isEmpty ? address : label);
-          _unusable.add((name: label, issue: ImportIssue.sessionKind));
-          return null;
-        }),
-    };
+    return _readAll('hosts', (fields) {
+      final address = _text(fields, 'address').trim(), label = _text(fields, 'label').trim();
+      final groups = [..._groupsAbove(fields)];
+      final group = groups.reversed.map((group) => _text(group, 'label').trim()).join('/');
+      if (address.isEmpty) {
+        _unusable.add((name: label, issue: ImportIssue.sessionKind));
+        return null;
+      }
+      final alias = names.of(label.isEmpty ? address : label);
+      return (alias: alias, address: address, groups: groups, group: group, fields: fields);
+    });
   }
 
   Iterable<_Fields> _groupsAbove(_Fields host) sync* {
@@ -233,8 +224,8 @@ class _Termius {
     final forwards = <int, List<ImportedForward>>{};
     for (final rule in _live('pf_rules').values) {
       final host = _rowOf(rule['host']);
-      if (!_aliases.containsKey(host)) continue;
-      _read('pf_rules', () {
+      if (!_hosts.containsKey(host)) continue;
+      _read(() {
         final kind = switch (_text(rule, 'pf_type')) {
           'Remote Rule' => ForwardKind.remote,
           'Dynamic Rule' => ForwardKind.dynamic,
@@ -244,7 +235,7 @@ class _Termius {
         final hostname = _text(rule, 'hostname').trim(), bound = _text(rule, 'bound_address').trim();
         final isDynamic = kind == ForwardKind.dynamic;
         if (listen == null || (!isDynamic && (hostname.isEmpty || destination == null))) {
-          _unusable.add((name: '${_aliases[host]}: ${_text(rule, 'label')}', issue: ImportIssue.tunnel));
+          _unusable.add((name: '${_hosts[host]!.alias}: ${_text(rule, 'label')}', issue: ImportIssue.tunnel));
           return null;
         }
         return (forwards[host!] ??= [])..add((
@@ -267,11 +258,11 @@ class _Termius {
     return lines.isEmpty ? null : KnownHostsFile.parse(lines.join('\n'));
   }
 
-  ImportedHost _host(int row, String alias, _Fields fields, {required _Protocol ssh, required _Protocol telnet}) {
+  ImportedHost _host(int row, _Host host, {required _Protocol ssh, required _Protocol telnet}) {
+    final (:alias, :address, :groups, :group, :fields) = host;
     final hasSsh = fields['ssh_config'] != null, hasTelnet = fields['telnet_config'] != null;
     final isTelnet = hasTelnet && !hasSsh;
     final protocol = isTelnet ? telnet : ssh;
-    final groups = [..._groupsAbove(fields)];
     final configs = [
       ...protocol.configsOf([fields, ...groups]),
     ];
@@ -279,29 +270,25 @@ class _Termius {
         [for (final config in configs) ?setting(config)].firstOrNull;
 
     final signIn = first(protocol.signInOf);
-    final chain = first(protocol.chainOf);
-    final environment = first(_environment);
-    final group = groups.reversed.map((group) => _text(group, 'label').trim()).join('/');
-    _leftOut(alias, {
-      ...?signIn?.missing,
-      if (hasSsh && hasTelnet) 'Telnet',
-      if (configs.any((config) => config.fields['proxycommand'] != null)) 'Proxy',
-      if (chain != null && !chain.every(_aliases.containsKey)) 'Jump host',
-    });
+    final jumps = first(protocol.chainOf)?.takeWhile((hop) => hop != row).map((hop) => _hosts[hop]?.alias) ?? const [];
+    final isWayWhole = !jumps.contains(null) && configs.every((config) => config.fields['proxycommand'] == null);
+    _unusable.addAll([
+      if (signIn != null && !signIn.isWhole) (name: alias, issue: ImportIssue.signInIncomplete),
+      if (hasSsh && hasTelnet) (name: alias, issue: ImportIssue.telnetBesideSsh),
+      if (!isWayWhole) (name: alias, issue: ImportIssue.proxyKind),
+    ]);
     final identity = signIn?.identity;
     if (identity?.key case final key?) _usedKeys.add(key);
     final isVisible = signIn != null && signIn.isVisible && !isTelnet;
     return ImportedHost(
       alias: alias,
-      hostName: _text(fields, 'address').trim(),
+      hostName: address,
       port: first((config) => _port(config.fields['port'])),
       user: identity?.username,
       password: isVisible ? null : identity?.password,
       key: isVisible ? null : identity?.key,
       identity: isVisible ? identity : null,
-      jumps: chain == null || !chain.every(_aliases.containsKey)
-          ? const []
-          : [for (final hop in chain.takeWhile((hop) => hop != row)) _aliases[hop]!],
+      jumps: jumps.contains(null) ? const [] : [...jumps.nonNulls],
       forwards: _forwardsOfHosts[row] ?? const [],
       group: group,
       tags: _tagsOfHosts[row] ?? const [],
@@ -309,9 +296,9 @@ class _Termius {
       agentForwarding: first((config) => _flag(config, 'agent_forwarding')),
       mosh: first((config) => _flag(config, 'use_mosh')) ?? false ? true : null,
       startupSnippet: first((config) => _snippets[_rowOf(config.fields['startup_snippet'])]),
-      env: environment ?? const {},
-      backspaceIsCtrlH: const ['', 'default'].contains(_text(fields, 'backspace')) ? null : true,
-      os: HostOs.values.asNameMap()[_text(fields, 'os_name')],
+      env: first((config) => _read(() => _environment(config))) ?? const {},
+      backspaceIsCtrlH: const [null, '', 'default'].contains(fields['backspace']) ? null : true,
+      os: HostOs.values.asNameMap()[fields['os_name']],
     );
   }
 
@@ -364,7 +351,7 @@ class _Protocol {
     final row = _Termius._rowOf(config.fields['identity'] ?? _identityLinks[config.key]);
     return row == null
         ? null
-        : _termius._signIns[row] ?? const _SignIn(ImportedIdentity('', username: ''), missing: ['Identity']);
+        : _termius._signIns[row] ?? const _SignIn(ImportedIdentity('', username: ''), isWhole: false);
   }
 
   List<int?>? chainOf(_Config config) {

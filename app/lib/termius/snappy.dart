@@ -2,9 +2,15 @@ import 'dart:typed_data';
 
 import 'byte_reader.dart';
 
+const _mostFromOneByte = 64;
+
 Uint8List unSnappy(Uint8List packed) {
   final input = ByteReader(packed);
-  final output = Uint8List(input.varint());
+  final announced = input.varint();
+  if (announced < 0 || announced > packed.length * _mostFromOneByte) {
+    throw const FormatException('more Snappy data announced than can follow');
+  }
+  final output = Uint8List(announced);
   var length = 0;
   void requireRoom(int count) {
     if (length + count > output.length) throw const FormatException('more Snappy data than announced');

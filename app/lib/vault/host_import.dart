@@ -99,12 +99,19 @@ Future<ImportResult> importFound(
   UnlockKey unlockKey = _noPassphrase,
 }) async {
   final passphrases = KeyPassphrases.of(vault);
-  final import = _Import(vault, found, passwords: passwords, readKeyFile: readKeyFile, unlockKey: unlockKey);
+  final import = _Import(
+    vault,
+    found,
+    snippets: snippets,
+    passwords: passwords,
+    readKeyFile: readKeyFile,
+    unlockKey: unlockKey,
+  );
   for (final key in found.keys) {
     if (keys.contains(key.name)) await import.addKey(key);
   }
   for (final identity in found.identities) {
-    if (identities.contains(identity.name)) await import.identityId(identity);
+    if (identities.contains(identity.name)) await import.addIdentity(identity);
   }
   if (snippets) newSnippets(vault, found).forEach(import.snippetId);
   final chosen = [
@@ -120,10 +127,18 @@ Future<ImportResult> importFound(
 }
 
 class _Import {
-  _Import(this.vault, this.found, {required this.passwords, required this.readKeyFile, required this.unlockKey});
+  _Import(
+    this.vault,
+    this.found, {
+    required this.snippets,
+    required this.passwords,
+    required this.readKeyFile,
+    required this.unlockKey,
+  });
 
   final Vault vault;
   final ImportFound found;
+  final bool snippets;
   final bool passwords;
   final Future<String?> Function(String path) readKeyFile;
   final UnlockKey unlockKey;
@@ -191,6 +206,17 @@ class _Import {
     return text == null ? null : addKey(ImportedKey(path.split(RegExp(r'[\\/]')).last, text));
   }
 
+  Future<void> addIdentity(ImportedIdentity identity) async {
+    if ((await _savedIdentities(identity)).isEmpty) await identityId(identity);
+  }
+
+  Future<Iterable<IdentityEntry>> _savedIdentities(ImportedIdentity identity) async {
+    final keyId = identity.key == null ? null : await addKey(identity.key!);
+    return _all(
+      vault.identities,
+    ).where((saved) => saved.name == identity.name && saved.username == identity.username && saved.keyId == keyId);
+  }
+
   Future<String> identityId(ImportedIdentity identity) async =>
       _identityIds[identity] ??= await _savedOrNewIdentity(identity);
 
@@ -198,12 +224,7 @@ class _Import {
     final ImportedIdentity(:name, :username, :key) = identity;
     final keyId = key == null ? null : await addKey(key);
     final password = passwords ? identity.password : null;
-    bool same(IdentityEntry saved) =>
-        saved.name == name &&
-        saved.username == username &&
-        saved.keyId == keyId &&
-        (password == null || saved.password == password);
-    final existing = _all(vault.identities).where(same).firstOrNull;
+    final existing = (await _savedIdentities(identity)).where((saved) => saved.password == password).firstOrNull;
     if (existing != null) return existing.id;
     final entry = IdentityEntry(id: vault.newId(), name: name, username: username, password: password, keyId: keyId);
     entries.add(entry);
@@ -211,9 +232,10 @@ class _Import {
     return entry.id;
   }
 
-  String snippetId(ImportedSnippet snippet) {
+  String? snippetId(ImportedSnippet snippet) {
     final existing = _all(vault.snippets).where((saved) => _isSame(saved, snippet)).firstOrNull;
     if (existing != null) return existing.id;
+    if (!snippets) return null;
     final ImportedSnippet(:name, :command, :folder) = snippet;
     final entry = SnippetEntry(id: vault.newId(), name: name, command: command, folder: folder);
     entries.add(entry);
@@ -306,30 +328,27 @@ class _Import {
     final name = written?[2] ?? written?[3] ?? written?[4] ?? hop;
     final port = int.tryParse(written?[5] ?? '');
     final known = _byAlias[name];
-    final jump = ImportedHost(
-      alias: name,
-      hostName: known?.address ?? name,
-      user: user ?? known?.user,
-      port: port ?? known?.port,
-      password: known?.password,
-      identityFiles: keyFile == null ? known?.identityFiles ?? const [] : [keyFile],
-      usesDefaultKey: keyFile == null && (known?.usesDefaultKey ?? false),
-      jumps: known?.jumps ?? const [],
-      jumpKeyFile: known?.jumpKeyFile,
-      proxy: known?.proxy,
-      group: known?.group ?? '',
-      tags: known?.tags ?? const [],
-      agentForwarding: known?.agentForwarding,
-      key: keyFile == null ? known?.key : null,
-      identity: keyFile == null ? known?.identity : null,
-      startupSnippet: known?.startupSnippet,
-      env: known?.env ?? const {},
-      mosh: known?.mosh,
-      backspaceIsCtrlH: known?.backspaceIsCtrlH,
-      os: known?.os,
-    );
     final sameAsKnown =
-        known != null && known.portOrUsual == jump.portOrUsual && found.userOf(known) == found.userOf(jump);
+        known != null &&
+        !known.telnet &&
+        (port == null || port == known.portOrUsual) &&
+        (user == null || user == found.userOf(known));
+    final jump = sameAsKnown && keyFile == null
+        ? known
+        : ImportedHost(
+            alias: name,
+            hostName: known?.address ?? name,
+            user: user ?? known?.user,
+            port: port ?? known?.port,
+            password: known?.password,
+            identityFiles: keyFile == null ? known?.identityFiles ?? const [] : [keyFile],
+            usesDefaultKey: keyFile == null && (known?.usesDefaultKey ?? false),
+            jumps: known?.jumps ?? const [],
+            jumpKeyFile: known?.jumpKeyFile,
+            proxy: known?.proxy,
+            group: known?.group ?? '',
+            agentForwarding: known?.agentForwarding,
+          );
     final chosenId = sameAsKnown ? _hostIds[name] : null;
     if (chosenId != null && keyFile == null) return chosenId;
     final savedLike = [

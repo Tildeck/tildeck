@@ -207,6 +207,47 @@ void main() {
     expect(SignIn.of(vault, saved('a')).username, 'admin');
   });
 
+  test('a saved password is given to a new host only when passwords are imported', () async {
+    final password = testSecret();
+    final shared = termius.identity('admin', label: 'Office', password: password, isVisible: true);
+    termius
+      ..host('a', '10.0.0.1', config: termius.config(identity: shared))
+      ..host('b', '10.0.0.2', config: termius.config(identity: shared))
+      ..host('c', '10.0.0.3', config: termius.config(identity: shared));
+    await importAll(termius.found(), only: {'a'}, passwords: true);
+    await importAll(termius.found(), only: {'b'});
+    await importAll(termius.found(), only: {'c'}, passwords: true);
+    expect(SignIn.of(vault, saved('b')).password, isNull);
+    expect(saved('c').identityId, saved('a').identityId);
+    expect(vault.identities, hasLength(2));
+  });
+
+  test('a startup snippet stays behind with the other snippets', () async {
+    final snippet = termius.add('snippets', {'label': termius.sealed('Top'), 'script': termius.sealed('htop')});
+    termius.host('web', '10.0.0.1', config: termius.config(more: {'startup_snippet': ref(snippet)}));
+    await importAll(termius.found(), snippets: false);
+    expect(saved('web').startupSnippetId, isNull);
+    expect(vault.snippets, isEmpty);
+  });
+
+  test('a host that cannot be read is no jump host for another', () async {
+    final group = termius.add('groups', {'label': termius.ofAnotherKey('team')});
+    final gate = termius.host('gate', '10.0.0.1', group: group);
+    final config = termius.config();
+    termius
+      ..host('web', '10.0.0.2', config: config)
+      ..add('host_chains', {
+        'ssh_config': ref(config),
+        'hosts_chain': [ref(gate)],
+      });
+    final found = termius.found();
+    expect([for (final host in found.hosts) (host.alias, host.jumps.length)], [('web', 0)]);
+    expect(found.unusable.toSet(), {
+      (name: 'web', issue: ImportIssue.proxyKind),
+      (name: 'Termius (1)', issue: ImportIssue.termiusUnreadable),
+    });
+  });
+
   group('a protected key', () {
     late String passphrase;
 
@@ -253,6 +294,7 @@ void main() {
       config: termius.config(identity: office, more: {'env_variables': termius.sealed('{"A":"1"}')}),
     );
     final inner = termius.host('inner', '10.0.0.2', config: termius.config());
+    termius.add('pf_rules', {'host': ref(outer), 'pf_type': 'Dynamic Rule', 'local_port': 1080});
     final config = termius.config();
     termius
       ..host('web', '10.0.0.3', config: config)
@@ -264,6 +306,7 @@ void main() {
     expect(result.jumpHosts, ['outer', 'inner']);
     expect(saved('web').jumpHostIds, [saved('outer').id, saved('inner').id]);
     expect(saved('outer').env, {'A': '1'});
+    expect(vault.forwards.single.hostId, saved('outer').id);
     expect(vault.entry<IdentityEntry>(saved('outer').identityId)!.name, 'Jump');
   });
 
@@ -316,8 +359,8 @@ void main() {
     expect(found.hosts.single.jumps, isEmpty);
     expect(found.unusable.toSet(), {
       (name: 'nowhere', issue: ImportIssue.sessionKind),
-      for (final part in ['Identity', 'Telnet', 'Proxy', 'Jump host'])
-        (name: 'web: $part', issue: ImportIssue.termiusPart),
+      for (final issue in [ImportIssue.signInIncomplete, ImportIssue.telnetBesideSsh, ImportIssue.proxyKind])
+        (name: 'web', issue: issue),
     });
   });
 
@@ -328,7 +371,7 @@ void main() {
       ..rows['hosts']!.add((key: 3, fields: null));
     final found = termius.found();
     expect([for (final host in found.hosts) host.alias], ['mine']);
-    expect(found.unusable, [(name: 'hosts (2)', issue: ImportIssue.termiusUnreadable)]);
+    expect(found.unusable, [(name: 'Termius (2)', issue: ImportIssue.termiusUnreadable)]);
   });
 
   test('hosts and keys of the same name stay apart', () async {

@@ -147,8 +147,9 @@ enum ImportIssue {
   ansibleTemplate,
   ansibleConnection,
   ansibleRange,
+  signInIncomplete,
+  telnetBesideSsh,
   termiusUnreadable,
-  termiusPart,
 }
 
 typedef Unusable = ({String name, ImportIssue issue});

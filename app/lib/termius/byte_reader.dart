@@ -14,7 +14,7 @@ class ByteReader {
 
   Uint8List take(int count) {
     final start = position, end = start + count;
-    if (count < 0 || end > bytes.length) throw const FormatException('the data ends early');
+    if (start < 0 || count < 0 || end > bytes.length) throw const FormatException('the data ends early');
     position = end;
     return Uint8List.sublistView(bytes, start, end);
   }
