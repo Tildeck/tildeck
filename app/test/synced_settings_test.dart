@@ -36,8 +36,8 @@ void main() {
     return store;
   }
 
-  Map<String, Object?> appSettings(Device device) =>
-      device.vault.entry<AppSettingsEntry>(AppSettingsEntry.fixedId)!.settings;
+  Map<String, Object?>? saved(Device device, SyncedSetting setting) =>
+      device.vault.entry<AppSettingEntry>(setting.id)?.values;
 
   Future<void> change(Device device, DeviceSettingsStore store, DeviceSettings Function(DeviceSettings now) to) async {
     device.clock.tick();
@@ -103,7 +103,7 @@ void main() {
     await pumpEventQueue();
     await a.vault.flush();
     expect(store.value.locale, const Locale('en'));
-    expect(appSettings(a)['locale'], 'en');
+    expect(saved(a, SyncedSetting.language), {'locale': 'en'});
   });
 
   test('settings of the device and of the vault that are saved together are both kept', () async {
@@ -117,41 +117,72 @@ void main() {
     await draft.save();
     await pumpEventQueue();
     await a.vault.flush();
-    expect((a.vault.preferences.fontSize, appSettings(a)['theme']), (18, 'dark'));
+    expect(a.vault.preferences.fontSize, 18);
+    expect(saved(a, SyncedSetting.theme), {'theme': 'dark'});
     expect(draft.dirty, isFalse);
   });
 
-  test('a device that sets its look before its first sync does not touch the terminal and security settings', () async {
+  test('a setting changed before the first sync takes nothing else with it', () async {
     final a = await firstDevice();
-    await settingsOf(a);
-    await a.vault.put(a.vault.preferences.copyWith(fontSize: 18, autoLockMinutes: () => 5));
+    final onA = await settingsOf(a);
+    await a.vault.put(a.vault.preferences.copyWith(fontSize: 18));
+    await change(a, onA, (now) => now.copyWith(themeMode: ThemeMode.dark));
     await a.sync();
     final b = await secondDevice(a);
-    final onB = await settingsOf(b);
-    b.clock.tick();
-    await change(b, onB, (now) => now.copyWith(themeMode: ThemeMode.dark));
+    final onB = await settingsOf(b, const DeviceSettings(themeMode: ThemeMode.light));
+    b.clock.tick(const Duration(hours: 1));
+    await change(b, onB, (now) => now.copyWith(confirmClose: false));
     await b.sync();
     await a.sync();
-    for (final device in [a, b]) {
-      expect((device.vault.preferences.fontSize, device.vault.preferences.autoLockMinutes), (18, 5));
-      expect(appSettings(device)['theme'], 'dark');
+    for (final (device, store) in [(a, onA), (b, onB)]) {
+      expect((store.value.themeMode, store.value.confirmClose), (ThemeMode.dark, false));
+      expect(device.vault.preferences.fontSize, 18);
     }
   });
 
-  test('settings saved by a newer version stay as they are', () async {
+  test('different settings changed on two devices at once are both kept', () async {
+    final a = await firstDevice(), b = await secondDevice(a);
+    final onA = await settingsOf(a), onB = await settingsOf(b);
+    await change(a, onA, (now) => now.copyWith(themeMode: ThemeMode.dark));
+    await change(b, onB, (now) => now.copyWith(terminalEditor: () => 'nano'));
+    for (final device in [a, b, a]) {
+      await device.sync();
+    }
+    for (final store in [onA, onB]) {
+      expect((store.value.themeMode, store.value.terminalEditor), (ThemeMode.dark, 'nano'));
+    }
+  });
+
+  test('the order of files comes from one device as a whole', () async {
+    final a = await firstDevice();
+    final onA = await settingsOf(a, const DeviceSettings(filesView: FolderView(sortBy: SortBy.size)));
+    await a.sync();
+    final b = await secondDevice(a);
+    final onB = await settingsOf(b, const DeviceSettings(filesView: FolderView(reversed: true)));
+    for (final device in [b, a]) {
+      await device.sync();
+    }
+    for (final store in [onA, onB]) {
+      expect(store.value.filesView, const FolderView(sortBy: SortBy.size));
+    }
+  });
+
+  test('settings saved by a newer version, or that cannot be read, stay as they are', () async {
     final a = await firstDevice();
     final newer = UnknownEntry(
-      id: AppSettingsEntry.fixedId,
-      type: AppSettingsEntry.recordType,
+      id: SyncedSetting.language.id,
+      type: AppSettingEntry.recordType,
       data: const {
-        'settings': {'theme': 'dark'},
+        'values': {'locale': 'en'},
       },
       schema: VaultEntry.currentSchema + 1,
     );
     await a.vault.put(newer);
+    a.vault.damaged.add(SyncedSetting.terminalEditor.id);
     final store = await settingsOf(a, const DeviceSettings(terminalEditor: 'vim'));
     await change(a, store, (now) => now.copyWith(locale: () => const Locale('he')));
     expect(store.value.locale, const Locale('he'));
-    expect(a.vault.entry<UnknownEntry>(AppSettingsEntry.fixedId)!.data, newer.data);
+    expect(a.vault.entry<UnknownEntry>(SyncedSetting.language.id)!.data, newer.data);
+    expect(saved(a, SyncedSetting.terminalEditor), isNull);
   });
 }

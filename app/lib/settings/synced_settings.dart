@@ -5,18 +5,29 @@ import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'device_settings.dart';
 
-const _synced = {
-  'locale',
-  'theme',
-  'palette',
-  'confirm_close',
-  'shortcuts',
-  'terminal_editor',
-  'files_one_pane',
-  'files_show_hidden',
-  'files_sort',
-  'files_reversed',
-};
+enum SyncedSetting {
+  language(1, ['locale']),
+  theme(2, ['theme']),
+  look(3, ['palette']),
+  confirmClose(4, ['confirm_close']),
+  shortcuts(5, ['shortcuts']),
+  terminalEditor(6, ['terminal_editor']),
+  filesOnePane(7, ['files_one_pane']),
+  hiddenFiles(8, ['files_show_hidden']),
+  fileOrder(9, ['files_sort', 'files_reversed']);
+
+  const SyncedSetting(this._number, this._keys);
+
+  final int _number;
+  final List<String> _keys;
+
+  String get id => '00000000-0000-4000-8000-00000000010$_number';
+
+  Map<String, Object?> _in(Map<String, Object?> json) => {
+    for (final key in _keys)
+      if (json.containsKey(key)) key: json[key],
+  };
+}
 
 class SyncedSettings {
   SyncedSettings(this._vault, this._settings) {
@@ -26,22 +37,22 @@ class SyncedSettings {
   final PersonalVault _vault;
   final DeviceSettingsStore _settings;
 
-  final _changedHere = <String>{};
-  late Map<String, Object?> _here;
+  final _changedHere = <SyncedSetting>{};
+  late Map<SyncedSetting, Map<String, Object?>> _here;
   var _stopped = false;
 
-  static Map<String, Object?> _syncedPart(DeviceSettings settings) => {
-    for (final MapEntry(:key, :value) in settings.toJson().entries)
-      if (_synced.contains(key)) key: value,
-  };
+  static Map<SyncedSetting, Map<String, Object?>> _partsOf(DeviceSettings settings) {
+    final json = settings.toJson();
+    return {for (final setting in SyncedSetting.values) setting: setting._in(json)};
+  }
 
   static final _untouched = [
-    for (final palette in [ThemePalette.tildeck, ThemePalette.midnight]) _syncedPart(DeviceSettings(palette: palette)),
+    for (final palette in [ThemePalette.tildeck, ThemePalette.midnight]) _partsOf(DeviceSettings(palette: palette)),
   ];
 
   void _start() {
     if (_stopped) return;
-    _here = _syncedPart(_settings.value);
+    _here = _partsOf(_settings.value);
     _settings.addListener(_onSettings);
     _vault.addListener(_onVault);
     _onVault();
@@ -54,56 +65,42 @@ class SyncedSettings {
   }
 
   void _onSettings() {
-    final now = _syncedPart(_settings.value), before = _here;
+    final now = _partsOf(_settings.value), before = _here;
     _here = now;
     if (_vault.status == VaultStatus.missing) return;
-    _changedHere.addAll(now.keys.where((key) => !sameData(now[key], before[key])));
+    _changedHere.addAll(SyncedSetting.values.where((setting) => !sameData(now[setting], before[setting])));
     _saveChanges().ignore();
   }
 
-  Map<String, Object?>? get _everywhere => switch (_vault.entry<VaultEntry>(AppSettingsEntry.fixedId)) {
-    _ when !_vault.isUnlocked => null,
-    null => const {},
-    AppSettingsEntry(:final settings) => settings,
-    _ => null,
-  };
+  AppSettingEntry _entryOf(SyncedSetting setting) => AppSettingEntry(id: setting.id, values: _here[setting]!);
+
+  bool _isWorthOffering(SyncedSetting setting) =>
+      !_vault.damaged.contains(setting.id) &&
+      !_untouched.any((settings) => sameData(settings[setting], _here[setting]));
 
   void _onVault() {
-    final everywhere = _everywhere;
-    if (everywhere == null) return;
-    _changedHere.removeWhere((key) => everywhere.containsKey(key) && sameData(everywhere[key], _here[key]));
-    final offered = {
-      for (final MapEntry(:key, :value) in _here.entries)
-        if (!everywhere.containsKey(key) &&
-            !_changedHere.contains(key) &&
-            !_untouched.any((settings) => sameData(settings[key], value)))
-          key: value,
-    };
-    if (offered.isNotEmpty) {
-      _vault
-          .putAll(
-            const [],
-            refreshed: [
-              AppSettingsEntry({...offered, ...everywhere}),
-            ],
-          )
-          .ignore();
+    if (!_vault.isUnlocked) return;
+    final saved = <String, Object?>{}, offered = <AppSettingEntry>[];
+    for (final setting in SyncedSetting.values) {
+      final entry = _vault.entry<VaultEntry>(setting.id);
+      if (entry is AppSettingEntry && sameData(entry.values, _here[setting])) _changedHere.remove(setting);
+      if (_changedHere.contains(setting)) continue;
+      if (entry is AppSettingEntry) saved.addAll(setting._in(entry.values));
+      if (entry == null && _isWorthOffering(setting)) offered.add(_entryOf(setting));
     }
-    final settings = DeviceSettings.fromJson({
-      ..._settings.value.toJson(),
-      for (final MapEntry(:key, :value) in everywhere.entries)
-        if (_synced.contains(key) && !_changedHere.contains(key)) key: value,
-    });
-    _here = _syncedPart(settings);
+    if (offered.isNotEmpty) _vault.putAll(const [], refreshed: offered).ignore();
+    final settings = DeviceSettings.fromJson({..._settings.value.toJson(), ...saved});
+    _here = _partsOf(settings);
     _settings.update(settings).ignore();
     _saveChanges().ignore();
   }
 
   Future<void> _saveChanges() async {
-    final everywhere = _everywhere;
-    if (_changedHere.isEmpty || everywhere == null) return;
-    await _vault.putAllOrNone([
-      AppSettingsEntry({...everywhere, for (final key in _changedHere) key: _here[key]}),
-    ]);
+    if (!_vault.isUnlocked) return;
+    final changes = [
+      for (final setting in _changedHere)
+        if (_vault.entry<VaultEntry>(setting.id) is! UnknownEntry) _entryOf(setting),
+    ];
+    if (changes.isNotEmpty) await _vault.putAllOrNone(changes);
   }
 }

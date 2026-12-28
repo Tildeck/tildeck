@@ -60,7 +60,7 @@ sealed class VaultEntry {
     GroupEntry.recordType => GroupEntry.fromJson(id, data),
     PreferencesEntry.recordType => PreferencesEntry.fromJson(id, data),
     FoldedGroupsEntry.recordType => FoldedGroupsEntry.fromJson(id, data),
-    AppSettingsEntry.recordType => AppSettingsEntry.fromJson(id, data),
+    AppSettingEntry.recordType => AppSettingEntry.fromJson(id, data),
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
@@ -1300,22 +1300,21 @@ class FoldedGroupsEntry extends VaultEntry {
       FoldedGroupsEntry([...(d['groups'] as List).cast<String>()]);
 }
 
-class AppSettingsEntry extends VaultEntry {
-  const AppSettingsEntry([this.settings = const {}]) : super(id: fixedId);
+class AppSettingEntry extends VaultEntry {
+  const AppSettingEntry({required super.id, required this.values});
 
-  static const recordType = 'app_settings';
-  static const fixedId = '00000000-0000-4000-8000-000000000004';
+  static const recordType = 'app_setting';
 
-  final Map<String, Object?> settings;
+  final Map<String, Object?> values;
 
   @override
   String get type => recordType;
 
   @override
-  Map<String, Object?> dataJson() => {'settings': settings};
+  Map<String, Object?> dataJson() => {'values': values};
 
-  static AppSettingsEntry fromJson(String id, Map<String, dynamic> d) =>
-      AppSettingsEntry((d['settings'] as Map).cast<String, Object?>());
+  static AppSettingEntry fromJson(String id, Map<String, dynamic> d) =>
+      AppSettingEntry(id: id, values: (d['values'] as Map).cast<String, Object?>());
 }
 
 /// One connection, for the history: where, when, from which device, and

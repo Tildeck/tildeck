@@ -344,6 +344,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 |---|---|---|
 | Language, theme, look, shortcuts, the question before closing a connection, the terminal editor, and how files are shown sync with the vault | A second device should not have to be set up again | Shlomi |
 | Folders, programs, sizes of panels, locking, screenshots, session logs, and updates stay with each device | They describe one device, or protect it | Agent |
-| They have their own record in the vault, apart from the terminal and security settings | Two devices that change settings at the same time keep one of the two records, and a theme must never replace the time until the vault locks | Agent |
+| Each of them is a record of its own in the vault | When two devices change something at the same time, the newer record wins as a whole. A change of one setting must not take an older theme with it | Agent |
 | A device brings what was set on it before only where no device has set it yet | The first device that is updated decides once, and a new device never replaces what was chosen | Agent |
 | The time an answer takes is measured by the message that already checks that the server is there | It costs the server nothing more, and it follows the interval that the user chose for it | Agent |
