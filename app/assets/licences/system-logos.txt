@@ -14,7 +14,7 @@ Interest, Inc., https://www.debian.org/logos/, Creative Commons
 Attribution-ShareAlike 3.0 Unported
 (https://creativecommons.org/licenses/by-sa/3.0/).
 
-Gentoo: the "g" logo, by the Gentoo Foundation,
+Gentoo: the "g" logo, by Lennart Andre Rolland and Gentoo Foundation, Inc.,
 https://wiki.gentoo.org/wiki/Project:Artwork/Artwork, Creative Commons
 Attribution-ShareAlike 2.5 Generic
 (https://creativecommons.org/licenses/by-sa/2.5/).
@@ -24,8 +24,13 @@ Foundation, https://github.com/rocky-linux/branding, Creative Commons
 Attribution-ShareAlike 4.0 International
 (https://creativecommons.org/licenses/by-sa/4.0/).
 
-NixOS: the NixOS logomark, by the NixOS Foundation,
-https://brand.nixos.org, Creative Commons Attribution 4.0 International
+NixOS: the NixOS logo, by Simon Frankau, Tim Cuthbertson, and Daniel Baker,
+maintained by the NixOS Marketing Team, from
+https://github.com/NixOS/branding, Creative Commons Attribution 4.0
+International
 (https://creativecommons.org/licenses/by/4.0/).
+
+Fedora® and the Fedora logo are trademarks or registered trademarks of Red Hat,
+Inc., or its subsidiaries in the United States and other countries.
 
 Linux: Tux, by Larry Ewing (lewing@isc.tamu.edu) and The GIMP.

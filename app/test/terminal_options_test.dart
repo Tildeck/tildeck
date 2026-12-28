@@ -127,7 +127,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets('every bundled font, Android library, and system logo is on the licences page', (tester) async {
+  testWidgets('bundled fonts, Android libraries, and system logos are on the licences page', (tester) async {
     registerBundledLicences();
     final entries = (await tester.runAsync(() => LicenseRegistry.licenses.toList()))!;
     for (final font in bundledFonts) {

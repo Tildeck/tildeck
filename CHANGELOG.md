@@ -10,28 +10,29 @@ The first release of Tildeck: an SSH client for Windows and Android with end-to-
 
 #### Hosts
 
-- Hosts with tags, notes, and environment variables, in groups that can hold other groups. A host takes from its group what it does not set itself: sign-in, port, jump hosts, proxy, startup snippet, look, and terminal settings.
-- A mark for every host: its system's logo, found on the first SSH connection or chosen, on a colour of your choice.
+- Hosts with tags, notes, and environment variables, in groups that can hold other groups. A host takes from its group what it does not set itself: sign-in, port, jump hosts, proxy, startup snippet, color scheme, font, and terminal settings.
+- A mark for every host: the logo or an icon of its system, found on the first SSH connection or chosen, on a colour of your choice.
 - Search by name, address, tag, or note, sort by name, last use, or date added, and show the hosts as a grid or a list on the desktop.
 - Type an address, such as `ssh user@host -p 2222` or `telnet host`, in the search to connect at once. Quick connect takes a saved key, an identity, a jump host, or a proxy, and offers to save the host.
-- Select several hosts to connect, move, tag, set a key or an identity, duplicate, or delete them together, with an undo.
+- Select several hosts to connect or duplicate them together, or to move, tag, delete, or set a key or an identity for them, with an undo.
 - Import from an SSH configuration and `~/.ssh`, PuTTY, KiTTY, SuperPuTTY, MTPuTTY, WinSCP, SecureCRT, MobaXterm, Ansible inventories, and CSV. The import ends by naming what it added, what was already saved, and what it could not use. A short guide helps you move from Termius.
-- Export the hosts as CSV or as an Ansible inventory, without passwords or keys, and copy a host as an `ssh` command or an `ssh://` link.
+- Export the hosts as CSV, or the SSH hosts as an Ansible inventory, without passwords or keys, and copy a host as an `ssh` command or an `ssh://` link.
 - Linked cloud groups: the machines of an AWS (EC2 and Lightsail), DigitalOcean, Azure, or Hetzner Cloud account appear as hosts. A refresh keeps your own edits, and machines that are gone are removed only when you say so.
 - Find SSH servers on the local network and add them as hosts.
-- `ssh://` and `telnet://` links open the quick connect form with the address filled in, and never connect by themselves. On Android, a host can have a shortcut on the home screen.
+- `ssh://` and `telnet://` links open the quick connect form with the address filled in, and never connect by themselves. On Windows, this needs the installed app, chosen for these links in the default apps of the system.
+- On Android, a host can have a shortcut on the home screen.
 
 #### Connections
 
 - SSH with a password, a key, or a server's own questions, such as a one-time code. When a sign-in is refused, you can try another password, key, or identity in the same tab.
-- The key of a new server is shown for you to check, and a server whose key changed is refused with a warning. Known hosts lists the servers you trust.
+- The key of a new server is shown for you to check. When the key of a server you trust changes, the connection stops with a warning and goes on only if you accept the new key. Known hosts lists the servers you trust.
 - Jump hosts, several in order, and SOCKS5 and HTTP proxies, for a host or a whole group.
-- Relay agents: reach the hosts of another network without a VPN, through a small container that runs there and your sync server. See the guide for [the person who runs an agent](https://github.com/Tildeck/tildeck/blob/main/docs/relay-agent.md) and [the protocol](https://github.com/Tildeck/tildeck/blob/main/docs/relay-protocol.md).
-- Port forwarding: local, remote, and dynamic (SOCKS5) rules, which connect again after a drop and can start with the app on the devices you choose.
+- Relay agents: reach the SSH hosts of another network without a VPN, through a small container that runs there and your sync server. See the guide for [the person who runs an agent](https://github.com/Tildeck/tildeck/blob/main/docs/relay-agent.md) and [the protocol](https://github.com/Tildeck/tildeck/blob/main/docs/relay-protocol.md).
+- Port forwarding: local, remote, and dynamic (SOCKS5) rules, which connect again after a drop. The rules of your own vault can start with the app, on the devices you choose.
 - Mosh for a host's terminal, which goes on when the network changes or the device sleeps.
 - Telnet, serial ports on Windows, and local terminals on Windows with PowerShell, Command Prompt, Git Bash, or WSL.
-- Agent forwarding for a host, without the keys leaving the device.
-- A dropped connection comes back by itself in the same terminal, with everything that was on the screen.
+- Agent forwarding for a host: the server can sign in onward with your vault's keys while you are connected, and the keys stay on the device.
+- A dropped connection comes back by itself in the same terminal, in a new shell below the earlier output. After a sign-in with a security key or a key that never leaves the device, you reconnect yourself.
 - A connection log with every step, to read or copy when something fails.
 - A post-quantum key exchange (ML-KEM with X25519) with servers that support it, and a switch that allows old algorithms for a host that supports nothing newer.
 - On Android, connections stay open while another app is in front, with a notification that names them and can disconnect them all.
@@ -42,14 +43,14 @@ The first release of Tildeck: an SSH client for Windows and Android with end-to-
 - Workspaces on the desktop: up to 16 terminals side by side in one tab, with sizes you choose, or one large with the others beside it. A workspace can be saved and opened again.
 - Type in several terminals at once.
 - Suggestions while typing, from the session's commands, the server's history and files, your snippets, the options of about 70 common commands, and values such as git branches and containers. A list of the commands you ran can be searched and run again on any host.
-- At a password prompt, the saved passwords of the host and its identities are offered.
+- At a password prompt, the saved password of the host is offered, and those of the identities in the same vault.
 - Color schemes, fonts included in the app, and font size, for all terminals, a group, or one host. Nerd Font icons show with every font.
 - Search, highlighted words such as errors and warnings, links that open in the browser, and a question before pasting several lines that would run as they arrive.
 - Character sets and terminal types for older servers and devices.
 - On a phone, a key bar with groups you can arrange, a keypad, gestures, and keys for the volume buttons.
-- Session logs, off until you turn them on: encrypted with the vault, searchable, and with bookmarks and comments. They are deleted after 30 days unless you choose another time. With an account, the last log of each saved host syncs.
+- Session logs, off until you turn them on: encrypted with the vault, searchable, and with bookmarks and comments. Logs on the device are deleted after 30 days unless you choose another time, and bookmarked ones are kept. With an account, the last 256 KB of each saved host's last log also sync, encrypted, until a newer log replaces them or you delete the log. A bookmarked log stays synced.
 - History of connections across your devices, to connect again or save an address as a host.
-- Snippets in folders, with variables that are asked for when they run, on one host or on several at once, or when a host's session starts.
+- Snippets in folders, with variables that are asked for when they run, on one host, on several SSH hosts at once, or when a host's session starts.
 
 #### Files
 
@@ -61,33 +62,33 @@ The first release of Tildeck: an SSH client for Windows and Android with end-to-
 
 #### Keys and identities
 
-- Generate Ed25519, RSA, and ECDSA keys, or import OpenSSH, PuTTY, and OpenSSL ones, also with a passphrase. SSH certificates are supported.
+- Generate Ed25519, RSA, and ECDSA keys, or import OpenSSH, PuTTY, and OpenSSL ones, also with a passphrase. A key can carry an OpenSSH user certificate.
 - Install a public key on a server, with a check that it signs in before the host uses it.
 - Keys that never leave the device, in the phone's secure hardware or the computer's security chip, and keys on a FIDO2 security key such as a YubiKey.
 - Identities: a username with a key, a password, or both, saved once and used by any number of hosts and groups.
 
 #### Vault, sync, and teams
 
-- Everything is kept in a vault encrypted on the device with a master password. Tildeck works without an account or a server.
-- The vault locks after 15 minutes without activity, or another time you choose. A fingerprint, a face, or Windows Hello can open it.
-- End-to-end encrypted sync between your devices through a server you run. The server never sees what the vault holds. A new device is approved from one that is signed in, or by email.
-- A recovery key, shown once, is the only way back into an account after a forgotten master password. It can be replaced.
-- Two-factor sign-in with an authenticator app, signing out all other devices, changing the email address, and deleting the account.
-- Encrypted backup of the vault to one file, and restoring it, without a sync server.
-- Teams with shared vaults: share hosts, groups, keys, identities, snippets, proxies, and port forwarding rules, with a role for each person in each vault. When someone loses access, the vault gets a new key and the app lists the hosts whose passwords and keys should be changed.
+- Hosts, passwords, keys, identities, and snippets are kept in a vault encrypted on the device with a master password. Tildeck works without an account or a server.
+- The vault locks after 15 minutes without activity, or another time you choose. You can also let a fingerprint, a face, or Windows Hello open it, and from Android 11 the phone's screen lock.
+- End-to-end encrypted sync between your devices through a server you run. The server cannot read what the vault holds. The one exception is a host you reach through a relay agent: the server sees its address and port. A new device is approved from one that is signed in, or by email when the server can send it.
+- A recovery key, shown once, is the only way back into an account after a forgotten master password. While you still know the password, you can replace a lost key with a new one.
+- Two-factor sign-in with an authenticator app, signing out all other devices, changing the email address when the server can send email, and deleting the account.
+- Encrypted backup of your own vault to one file, and restoring it, without a sync server. Shared vaults and keys that never leave the device are not in it.
+- Teams with shared vaults: share hosts, groups, keys, identities, snippets, proxies, and port forwarding rules, with a role for each person in each vault. When you take away someone's access, the vault gets a new key and the app lists the hosts whose passwords and keys should be changed. When someone leaves the team or the server's administrator cuts them off, the server stops serving them at once, but the vault gets a new key only when an owner removes them from the team.
 
 #### App
 
 - English and Hebrew, right to left included, with three looks, each light and dark.
 - Layouts for phones, tablets, and the desktop. On Windows, the tabs are part of the title bar.
 - A command palette that finds hosts, tabs, snippets, settings, and actions.
-- Keyboard shortcuts that can all be changed, with a ready set of the keys of Termius.
-- A Windows installer for the current user, without administrator rights, a portable zip, and an Android APK. The installed Windows app can update itself, after it checks the file against the checksum GitHub publishes.
+- Keyboard shortcuts for the app's commands, which you can change or remove, with a ready set of the keys of Termius.
+- A Windows installer for the current user, without administrator rights, a zip that runs without installing, and an Android APK. The installed Windows app can update itself, after it checks the file against the checksum GitHub publishes.
 
 #### Server and admin panel
 
 - A sync server in one container, with PostgreSQL 16 or newer: the one in `docker-compose.yml` or one you already run. The [deployment guide](https://github.com/Tildeck/tildeck/blob/main/docs/deployment.md) covers the first start, the HTTPS proxy, backups, [restore](https://github.com/Tildeck/tildeck/blob/main/docs/deployment.md#restore), and upgrades.
-- An admin panel in English and Hebrew: users and their devices, invitations, teams, relay agents, settings, and an activity log. It never shows what a vault holds.
+- An admin panel in English and Hebrew: users and their devices, invitations, teams, relay agents, settings, and an activity log. It cannot open a vault. For connections through a relay agent, the activity log shows the user, the device, and the address and port.
 - Settings that can be changed in the panel or set in the environment, which then locks them in the panel.
-- An administrator can require two-factor sign-in, change a user's email address, restore a deleted account or erase it, and turn off teams or relay agents.
-- `python -m app.reset_administrators` on the server lets an operator who lost the administrator's sign-in set up again.
+- An administrator can require two-factor sign-in, change a user's email address, and turn off teams or relay agents. An account that its owner deleted can be restored for 7 days, or another time you set. An account that an administrator deletes is erased at once.
+- `python -m app.reset_administrators` on the server lets an operator who lost the administrator's sign-in set up again. It deletes every administrator account, and needs a restart of the server.
