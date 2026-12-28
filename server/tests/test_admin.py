@@ -6,7 +6,7 @@ import asyncio
 import secrets
 import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pyotp
 import pytest
@@ -415,6 +415,26 @@ async def test_revoked_and_expired_invitations_are_refused(panel, client, monkey
     monkeypatch.setattr(clock, "now", lambda: later)
     body = {**Keys("b@example.test").register_body(), "invite_code": expired["code"]}
     assert (await client.post("/api/account/register", json=body, headers=H)).json() == {"error": "invalid_invite"}
+
+
+async def test_the_panel_and_emails_use_the_time_zone_of_the_server(panel, mail, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(clock, "now", lambda: datetime(2027, 7, 4, 22, 30, tzinfo=UTC))
+    csrf, _ = await set_up(panel, monkeypatch)
+
+    async def zone_and_invitation(email: str) -> tuple[str, str]:
+        assert (await panel.post("/api/admin/invites", json={"email": email}, headers=csrf)).json()["emailed"]
+        [message] = [m for m in mail.sent if m.to == email]
+        return (await panel.get("/api/admin/session")).json()["time_zone"], message.body
+
+    zone, invitation = await zone_and_invitation("first@example.test")
+    assert zone == "UTC" and "2027-07-11 22:30 UTC+00:00" in invitation
+
+    unknown = await panel.put("/api/admin/settings", json={"values": {"time_zone": "Asia/Atlantis"}}, headers=csrf)
+    assert unknown.status_code == 422 and unknown.json()["key"] == "time_zone"
+    chosen = await panel.put("/api/admin/settings", json={"values": {"time_zone": "Asia/Jerusalem"}}, headers=csrf)
+    assert chosen.status_code == 204
+    zone, invitation = await zone_and_invitation("second@example.test")
+    assert zone == "Asia/Jerusalem" and "2027-07-12 01:30 UTC+03:00" in invitation
 
 
 async def test_an_invitation_is_emailed_when_email_is_configured(panel, client, mail, monkeypatch):  # noqa: F811

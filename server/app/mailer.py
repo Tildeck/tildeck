@@ -3,9 +3,11 @@ import logging
 import smtplib
 import ssl
 from dataclasses import dataclass
+from datetime import datetime
 from email.message import EmailMessage
 from functools import cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -108,6 +110,11 @@ async def email_configured(session: AsyncSession) -> bool:
     return not await missing_settings(session)
 
 
+async def _shown_time(session: AsyncSession, moment: datetime) -> str:
+    zone = await settings_store.get_value(session, "time_zone")
+    return moment.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M UTC%:z")
+
+
 def compose(*, to: str, locale: str, kind: str, values: dict[str, str]) -> Mail:
     words = strings(locale)
     subject = text(locale, f"{kind}_subject", **values)
@@ -118,12 +125,18 @@ def compose(*, to: str, locale: str, kind: str, values: dict[str, str]) -> Mail:
     return Mail(to=to, subject=subject, body=text(locale, f"{kind}_body", **values), html=html)
 
 
-async def notify(mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str) -> bool:
+async def notify(
+    mailer: Mailer, session: AsyncSession, *, to: str, locale: str, kind: str, **values: str | datetime
+) -> bool:
     if not await email_configured(session):
         return False
     values.setdefault("server", await settings_store.get_value(session, "public_url") or "Tildeck")
     try:
-        await mailer.send(session, compose(to=to, locale=locale, kind=kind, values=values))
+        shown = {
+            key: await _shown_time(session, value) if isinstance(value, datetime) else value
+            for key, value in values.items()
+        }
+        await mailer.send(session, compose(to=to, locale=locale, kind=kind, values=shown))
         return True
     except Exception as exc:  # noqa: BLE001
         reason = f"the server refused it with {exc.smtp_code}" if isinstance(exc, smtplib.SMTPDataError) else exc
