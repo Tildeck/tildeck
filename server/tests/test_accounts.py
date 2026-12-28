@@ -8,8 +8,10 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import uuid
 from datetime import timedelta
+from email import message_from_bytes, policy
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -551,11 +553,10 @@ async def test_email_follows_the_account_language_and_never_carries_keys(client,
     message = mail.sent[-1]
     assert message.subject == he["verify_subject"]
     for secret in [keys.auth_key, keys.recovery_auth_key, keys.wrap_pw["ct"], keys.wrap_rk["ct"], keys.kdf["salt"]]:
-        assert all(secret not in m.body and secret not in m.subject for m in mail.sent)
+        assert all(secret not in m.body + m.html + m.subject for m in mail.sent)
 
 
 async def test_mail_goes_out_over_smtp(client, mail, monkeypatch):
-    """The real smtplib path, against a local SMTP server without TLS."""
     from aiosmtpd.controller import Controller
 
     class Collect:
@@ -583,9 +584,25 @@ async def test_mail_goes_out_over_smtp(client, mail, monkeypatch):
         assert len(handler.messages) == 1
         envelope = handler.messages[0]
         assert envelope.rcpt_tos == ["smtp@example.test"]
-        assert b"/links/verify/" in envelope.content
+        message = message_from_bytes(envelope.content, policy=policy.default)
+        assert "/links/verify/" in message.get_body(("plain",)).get_content()
+        page = message.get_body(("html",))
+        assert "/links/verify/" in page.get_content()
+        [logo] = [part for part in message.walk() if part.get_content_type() == "image/png"]
+        assert f"cid:{logo['Content-ID'].strip('<>')}" in page.get_content()
     finally:
         controller.stop()
+
+
+async def test_a_refusal_that_quotes_the_message_leaves_its_link_out_of_the_log(client, mail, monkeypatch, caplog):
+    class Quoting:
+        async def send(self, _session, message):
+            raise smtplib.SMTPDataError(554, message.body.encode())
+
+    monkeypatch.setattr(app.state, "mailer", Quoting())
+    await register(client, Keys("quoted@example.test"))
+    assert "Could not send a verify message" in caplog.text and "554" in caplog.text
+    assert "/links/" not in caplog.text
 
 
 async def test_a_malformed_request_gets_the_stable_error_body(client, mail):

@@ -18,6 +18,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - A server's address always starts with `https://`. A pasted `http://` address is changed to `https://`.
 - The cloud button shows the state of the sync: up to date, working, changes waiting, a problem, or not connected. The sidebar on the desktop has it too.
 - New connection opens your recent hosts, with a form for another address under them, instead of the list of hosts.
+- Emails from the server have a design of their own, in light and dark, in English and Hebrew. An invitation shows the server's address, the code, and until when it is valid, with a button to download Tildeck.
 - The guide for moving from Termius is now a guide for importing hosts from any spreadsheet.
 - The name of a host is shown in full on its card, however long.
 

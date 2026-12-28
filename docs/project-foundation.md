@@ -160,7 +160,7 @@ Adopted from Pay's settings ruling:
 - The client derives two keys from the master password with Argon2id: an encryption key that never leaves the device, and an authentication key that is sent to the server. The server stores only a salted hash of the authentication key.
 - Sign-in issues a token per device. Each device can be revoked on its own.
 - Registration issues a recovery key that the user stores. There is no password reset.
-- The server sends email through SMTP: address verification at registration, approval of a new device, and security notifications (device added, device revoked, master password changed, recovery key used). It never sends a password reset.
+- The server sends email through SMTP: address verification at registration, approval of a new device, and security notifications (device added, device revoked, master password changed, recovery key used). It never sends a password reset. Every message has an HTML part and a plain-text part with the same content (`server/app/mail_layout.py`).
 - Without SMTP configured, the server stays safe: open registration is unavailable, users are created by an administrator, new devices are approved from an already signed-in device, and the panel shows that email notifications are off.
 - Email content is localized in English and Hebrew using the user's language, through the localization system.
 - Sign-in attempts are rate-limited, and security events are recorded in the activity log.
