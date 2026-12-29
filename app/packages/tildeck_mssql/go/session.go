@@ -33,6 +33,8 @@ const (
 	eventClosed
 )
 
+var errUnreadable = errors.New("the sign-in could not be read")
+
 type limits struct {
 	rows        int64
 	bytes       int
@@ -78,8 +80,14 @@ func (s *session) tellAs(kind eventKind, value any) {
 	s.tell(kind, data)
 }
 
-func (s *session) open(username, password, database string) {
-	err := s.connect(username, password, database)
+type signIn struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Database string `json:"database"`
+}
+
+func (s *session) open(asked []byte) {
+	err := s.connect(asked)
 	if err == nil {
 		s.tell(eventOpened, nil)
 		return
@@ -93,21 +101,25 @@ func (s *session) open(username, password, database string) {
 	s.tellAs(eventRefused, map[string]any{"byServer": refused, "text": text})
 }
 
-func (s *session) connect(username, password, database string) (err error) {
+func (s *session) connect(asked []byte) (err error) {
 	defer func() {
 		if problem := recover(); problem != nil {
 			err = fmt.Errorf("%v", problem)
 		}
 	}()
-	if username == "" {
+	var with signIn
+	if json.Unmarshal(asked, &with) != nil {
+		return errUnreadable
+	}
+	if with.Username == "" {
 		return errors.New("a username is required")
 	}
 	address := url.URL{
 		Scheme: "sqlserver",
-		User:   url.UserPassword(username, password),
+		User:   url.UserPassword(with.Username, with.Password),
 		Host:   "localhost",
 		RawQuery: url.Values{
-			"database":       {database},
+			"database":       {with.Database},
 			"app name":       {"Tildeck"},
 			"workstation id": {"Tildeck"},
 			"encrypt":        {"disable"},
@@ -117,7 +129,7 @@ func (s *session) connect(username, password, database string) (err error) {
 	}
 	config, err := msdsn.Parse(address.String())
 	if err != nil {
-		return errors.New("the sign-in could not be read")
+		return errUnreadable
 	}
 	connector := mssql.NewConnectorConfig(config)
 	connector.Dialer = s.wire
@@ -162,6 +174,9 @@ func (s *session) start(text string, limits *limits) {
 		usable := byte(0)
 		if !s.wire.hasEnded() && isUsable(conn) {
 			usable = 1
+			if ctx.Err() != nil {
+				s.tell(eventStopped, nil)
+			}
 		}
 		s.tell(eventFinished, []byte{usable})
 	}()
@@ -204,9 +219,7 @@ func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits *
 		}
 	}()
 	err := s.tellResults(ctx, conn, text, limits, tellError)
-	if ctx.Err() != nil {
-		s.tell(eventStopped, nil)
-	} else if err != nil && !told && !s.wire.hasEnded() {
+	if err != nil && ctx.Err() == nil && !told && !s.wire.hasEnded() {
 		tellError(err)
 	}
 }

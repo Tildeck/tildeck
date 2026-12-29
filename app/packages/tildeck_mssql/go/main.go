@@ -32,13 +32,13 @@ func sessionOf(id C.int64_t) *session {
 }
 
 //export TildeckMssqlOpen
-func TildeckMssqlOpen(event C.tildeck_event, username, password, database *C.char) C.int64_t {
+func TildeckMssqlOpen(event C.tildeck_event, asked unsafe.Pointer, length C.int32_t) C.int64_t {
 	id := lastID.Add(1)
 	s := newSession(func(kind eventKind, data []byte) {
 		C.tildeck_tell(event, C.int32_t(kind), C.CBytes(data), C.int64_t(len(data)))
 	})
 	sessions.Store(id, s)
-	go s.open(C.GoString(username), C.GoString(password), C.GoString(database))
+	go s.open(C.GoBytes(asked, length))
 	return C.int64_t(id)
 }
 

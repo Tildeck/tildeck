@@ -11,15 +11,8 @@ import 'package:ffi/ffi.dart';
 
 typedef _Event = Void Function(Int32 kind, Pointer<Uint8> data, Int64 length);
 
-@Native<Int64 Function(Pointer<NativeFunction<_Event>>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
-  symbol: 'TildeckMssqlOpen',
-)
-external int _open(
-  Pointer<NativeFunction<_Event>> event,
-  Pointer<Utf8> username,
-  Pointer<Utf8> password,
-  Pointer<Utf8> database,
-);
+@Native<Int64 Function(Pointer<NativeFunction<_Event>>, Pointer<Uint8>, Int32)>(symbol: 'TildeckMssqlOpen')
+external int _open(Pointer<NativeFunction<_Event>> event, Pointer<Uint8> asked, int length);
 
 @Native<Void Function(Int64, Pointer<Uint8>, Int32)>(symbol: 'TildeckMssqlReceive')
 external void _receive(int id, Pointer<Uint8> data, int length);
@@ -90,14 +83,8 @@ enum _Kind { send, opened, refused, columns, row, rowCount, endOfRows, affected,
 
 class MssqlClient {
   MssqlClient(this._socket, {required String username, required String password, required String database}) {
-    using((arena) {
-      _id = _open(
-        _events.nativeFunction,
-        username.toNativeUtf8(allocator: arena),
-        password.toNativeUtf8(allocator: arena),
-        database.toNativeUtf8(allocator: arena),
-      );
-    });
+    final asked = utf8.encode(jsonEncode({'username': username, 'password': password, 'database': database}));
+    _id = using((arena) => _open(_events.nativeFunction, _copyOf(asked, arena), asked.length));
     _incoming = _socket.listen(_received, onError: (_) => _ended(), onDone: _ended);
   }
 

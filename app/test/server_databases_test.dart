@@ -588,6 +588,15 @@ void main() {
     expect([for (var column = 0; column < 3; column++) table.isCut(0, column)], [false, true, true]);
   });
 
+  test('a cell that is cut inside a character uses up the limit', () {
+    final output = RunOutput(limits: const RunLimits(bytes: 4))
+      ..startTable([for (final name in 'ab'.split('')) (name: name, isNumber: false)])
+      ..row([utf8.encode('A\u{1F600}'), utf8.encode('h')]);
+    final table = output.tables.single;
+    expect(table.rows.single, ['A', '']);
+    expect([table.isCut(0, 0), table.isCut(0, 1)], [true, true]);
+  });
+
   test('a database is told by its image, or by the port it opens', () {
     DatabaseKind? kind(String image, [String ports = '']) => DatabaseKind.ofContainer(image: image, ports: ports);
     for (final image in [

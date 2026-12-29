@@ -116,6 +116,7 @@ class RunOutput {
   String _textOf(Uint8List cell, {required void Function() onCut}) {
     var end = cell.length;
     final most = min(limits.bytesInCell, limits.bytes - _bytes);
+    _bytes += min(end, most);
     if (end > most) {
       end = most;
       while (end > 0 && cell[end] & 0xc0 == 0x80) {
@@ -123,7 +124,6 @@ class RunOutput {
       }
       onCut();
     }
-    _bytes += end;
     return utf8.decode(Uint8List.sublistView(cell, 0, end), allowMalformed: true);
   }
 

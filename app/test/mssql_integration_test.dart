@@ -135,6 +135,7 @@ void _behindSsh(String? host) {
       failsWith(DatabaseProblem.refused, "Login failed for user 'sa'"),
     );
     await expectLater(open(database: 'nowhere'), failsWith(DatabaseProblem.refused, 'nowhere'));
+    await expectLater(open(database: 'shop\x00_test'), failsWith(DatabaseProblem.refused, 'shop'));
     await expectLater(open(username: ''), failsWith(DatabaseProblem.cutOff, 'username'));
     await expectLater(open(port: 1), failsWith(DatabaseProblem.unreachable));
   });
@@ -390,6 +391,27 @@ void _behindSsh(String? host) {
     await deaf.stop().timeout(const Duration(seconds: 10));
     await statement.timeout(const Duration(seconds: 1));
     expect(deaf.isOpen, isFalse);
+    expect(output.error, isNull);
+  });
+
+  test('says one thing when the connection drops before a statement has stopped', () async {
+    const attention = 6;
+    final channel = await ssh.forwardLocal(host!, 1433);
+    final dropped = await open(
+      through: _Unanswered(channel, (data) {
+        if (data.first != attention) return false;
+        ssh.close();
+        return true;
+      }),
+    );
+    final output = RunOutput();
+    final statement = expectLater(
+      dropped.run("SELECT 1 AS one; WAITFOR DELAY '00:01:00'", output),
+      failsWith(DatabaseProblem.stopFailed),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await dropped.stop();
+    await statement;
     expect(output.error, isNull);
   });
 
