@@ -197,7 +197,8 @@ class Shell {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
       await tester.pump(const Duration(milliseconds: 25));
     }
-    fail('timed out waiting for $what');
+    final texts = tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).nonNulls;
+    fail('timed out waiting for $what; on the screen: ${texts.join(' | ')}');
   }
 
   Future<void> tap(String name) async {

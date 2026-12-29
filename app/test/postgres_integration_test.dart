@@ -31,7 +31,7 @@ void main() {
       Future<Socket> dial() => dialThrough(ssh, _host!, port);
       return PostgresConnection.open(await dial(), dialToStop ?? dial, (
         username: username,
-        password: password ?? _env['TILDECK_TEST_POSTGRES_PASSWORD']!,
+        password: password ?? _env['TILDECK_TEST_DATABASE_PASSWORD']!,
         database: database,
       ));
     }

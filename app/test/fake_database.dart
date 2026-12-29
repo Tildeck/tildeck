@@ -18,13 +18,14 @@ ServerContainer databaseContainer(
   String service = 'db',
   String number = '1',
   String? id,
+  DatabaseKind kind = DatabaseKind.postgres,
 }) => (
   id: id ?? name,
   name: name,
   project: project,
   service: service,
   number: number,
-  database: DatabaseKind.postgres,
+  database: kind,
   state: ContainerState.running,
 );
 
@@ -91,7 +92,7 @@ class _FakeAccess extends DatabaseAccess {
     server.signIns.add(signIn);
     await server.whileConnecting?.call();
     if (server.refusal case final refusal?) throw refusal;
-    final database = FakeDatabase();
+    final database = FakeDatabase(signIn.database);
     server.onOpen?.call(database);
     server.open.add(database);
     return database;
@@ -103,6 +104,9 @@ const orders = (id: '2', schema: 'public', name: 'orders', kind: RelationKind.ta
 const recentOrders = (id: '3', schema: 'reports', name: 'recent_orders', kind: RelationKind.view);
 
 class FakeDatabase implements DatabaseConnection {
+  FakeDatabase(this.database);
+
+  String database;
   final _closed = Completer<void>();
   final asked = <({Relation relation, String filter, RowOrder? order, int offset})>[];
   final ran = <String>[];
@@ -110,6 +114,7 @@ class FakeDatabase implements DatabaseConnection {
   int rowsInTable = 450;
   bool hasKey = true;
   Completer<void>? gate;
+  Completer<void>? reading;
   void Function(RunOutput output)? answer;
 
   @override
@@ -143,10 +148,16 @@ class FakeDatabase implements DatabaseConnection {
   }
 
   @override
+  Future<String?> currentDatabase() async => database;
+
+  @override
   Future<List<String>> databases() async => ['blog', 'postgres', 'shop'];
 
   @override
-  Future<List<Relation>> relations() async => [customers, orders, recentOrders];
+  Future<List<Relation>> relations() async {
+    await reading?.future;
+    return [customers, orders, recentOrders];
+  }
 
   @override
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [

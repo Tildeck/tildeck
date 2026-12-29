@@ -16,6 +16,7 @@ class DatabaseEditor extends ChangeNotifier {
   var _disposed = false;
   Timer? _progress;
 
+  String? database;
   RunOutput? output;
   Duration? took;
   bool running = false;
@@ -45,6 +46,7 @@ class DatabaseEditor extends ChangeNotifier {
       await connection.run(sql, output);
       _transactionWasOpen = connection.inTransaction;
       took = clock.elapsed;
+      database = await connection.currentDatabase();
     } catch (e) {
       problem = e;
       if (clock.isRunning) _lose(LostWork.unknown);
@@ -74,6 +76,7 @@ class DatabaseEditor extends ChangeNotifier {
   void _lose(LostWork work) {
     _connection?.close();
     _connection = null;
+    database = null;
     lost = work;
     _transactionWasOpen = false;
   }

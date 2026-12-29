@@ -38,19 +38,19 @@ class DatabaseBrowser extends ChangeNotifier {
 
   bool get isConnected => _connection?.isOpen ?? false;
 
-  Future<void> load() => _ask((connection, isCurrent) async {
-    final found = await connection.relations();
-    if (!isCurrent()) return null;
-    final others = await connection.databases();
-    return () {
+  Future<void> load() {
+    final relation = chosen;
+    return _ask((connection, isCurrent) async {
+      final found = await connection.relations();
+      if (!isCurrent()) return null;
+      final others = await connection.databases();
+      if (!isCurrent()) return null;
       relations = found;
       databases = others;
-    };
-  });
-
-  Future<void> loadAgain() async {
-    await load();
-    if (problem == null && chosen != null && !_disposed) await refresh();
+      if (relation == null) return null;
+      notifyListeners();
+      return _readAgain(connection, relation, isCurrent);
+    });
   }
 
   Future<void> show(Relation relation) {
@@ -59,12 +59,16 @@ class DatabaseBrowser extends ChangeNotifier {
       shown = null;
       _wanted = _everything;
     }
-    final wanted = _wanted;
-    return _ask((connection, isCurrent) async {
-      final columns = await connection.columnsOf(relation);
-      if (!isCurrent()) return null;
-      return _rows(connection, relation, columns, wanted);
-    });
+    return _ask((connection, isCurrent) => _readAgain(connection, relation, isCurrent));
+  }
+
+  Future<VoidCallback?> _readAgain(DatabaseConnection connection, Relation relation, bool Function() isCurrent) async {
+    final columns = await connection.columnsOf(relation);
+    if (!isCurrent()) return null;
+    if (_wanted.order case final order? when !columns.any((column) => column.name == order.column)) {
+      _wanted = (filter: _wanted.filter, order: null, offset: 0);
+    }
+    return _rows(connection, relation, columns, _wanted);
   }
 
   Future<void> refresh() => chosen == null ? load() : show(chosen!);

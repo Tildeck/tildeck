@@ -32,6 +32,10 @@ dependencies:
     path: third_party/flutter_pty
   http: ^1.7.0
   intl: any
+  # The MySQL and MariaDB driver of the database client. Pinned: the client
+  # reads the messages of the protocol on their way to it, and
+  # test/mysql_integration_test.dart has to pass before each update.
+  mysql_dart: 4.0.1
   # Generated from server/openapi.json by `scripts/local.sh contract`.
   path_provider: ^2.1.5
   # Draws the systems' logos (lib/ui/os_logos.dart) from SVG path data.

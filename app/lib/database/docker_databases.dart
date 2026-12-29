@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 
 import '../ssh/containers.dart';
+import 'database_connection.dart';
 import 'database_kind.dart';
 
 typedef ContainerSettings = ({List<String> addresses, int port, String username, String password, String database});
@@ -62,17 +63,41 @@ class DockerDatabases {
         addresses.add('127.0.0.1');
       }
     }
+    String first(List<String> names) =>
+        names.map((name) => variables[name] ?? '').firstWhere((value) => value.isNotEmpty, orElse: () => '');
+    final (:username, :password, :database) = _signInOf(kind, first);
+    return (
+      addresses: addresses,
+      port: int.tryParse(first(const ['PGPORT', 'MYSQL_TCP_PORT'])) ?? kind.port,
+      username: username,
+      password: password,
+      database: database,
+    );
+  }
+
+  static DatabaseSignIn _signInOf(DatabaseKind kind, String Function(List<String> names) first) {
     switch (kind) {
       case DatabaseKind.postgres:
-        final username = variables['POSTGRES_USER'] ?? '';
-        final database = variables['POSTGRES_DB'] ?? '';
+        final username = first(const ['POSTGRES_USER']);
+        final database = first(const ['POSTGRES_DB']);
         final owner = username.isEmpty ? kind.superuser : username;
         return (
-          addresses: addresses,
-          port: int.tryParse(variables['PGPORT'] ?? '') ?? kind.port,
           username: owner,
-          password: variables['POSTGRES_PASSWORD'] ?? '',
+          password: first(const ['POSTGRES_PASSWORD']),
           database: database.isEmpty ? owner : database,
+        );
+      case DatabaseKind.mysql:
+        final username = first(const ['MARIADB_USER', 'MYSQL_USER']);
+        final database = first(const ['MARIADB_DATABASE', 'MYSQL_DATABASE']);
+        final isRoot = username.isEmpty || username == kind.superuser;
+        return (
+          username: isRoot ? kind.superuser : username,
+          password: first(
+            isRoot
+                ? const ['MARIADB_ROOT_PASSWORD', 'MYSQL_ROOT_PASSWORD']
+                : const ['MARIADB_PASSWORD', 'MYSQL_PASSWORD'],
+          ),
+          database: database.isEmpty ? kind.ownDatabase : database,
         );
     }
   }
@@ -83,6 +108,10 @@ class DockerDatabases {
 
   static List<String> _variablesOf(DatabaseKind kind) => switch (kind) {
     DatabaseKind.postgres => const ['POSTGRES_USER', 'POSTGRES_DB', 'PGPORT', 'POSTGRES_PASSWORD'],
+    DatabaseKind.mysql => const [
+      ...['MARIADB_USER', 'MARIADB_DATABASE', 'MARIADB_PASSWORD', 'MARIADB_ROOT_PASSWORD'],
+      ...['MYSQL_USER', 'MYSQL_DATABASE', 'MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'MYSQL_TCP_PORT'],
+    ],
   };
 
   static String _settingsFormat(DatabaseKind kind) {

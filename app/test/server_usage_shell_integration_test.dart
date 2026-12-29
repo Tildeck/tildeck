@@ -43,8 +43,13 @@ void main() {
     return shell;
   }
 
+  Iterable<TerminalPanel> panels(WidgetTester tester) =>
+      tester.widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false));
+
   Future<void> leave(WidgetTester tester, Shell shell) async {
+    final clients = [for (final panel in panels(tester)) panel.session.client].nonNulls;
     await tester.pumpWidget(const SizedBox());
+    await shell.until(() => clients.every((client) => client.isClosed), 'the connections to close');
     await shell.settle();
   }
 
@@ -73,9 +78,6 @@ void main() {
     expect(shell.shows('cpuGraph'), isTrue);
     await leave(tester, shell);
   }, skip: skip);
-
-  Iterable<TerminalPanel> panels(WidgetTester tester) =>
-      tester.widgetList<TerminalPanel>(find.byType(TerminalPanel, skipOffstage: false));
 
   testWidgets('a container opens its log and a terminal beside the first, on one connection', (tester) async {
     final shell = await connect(tester, size: const Size(1280, 900));

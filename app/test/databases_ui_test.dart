@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/docker_databases.dart';
+import 'package:tildeck/database/server_databases.dart';
 import 'package:tildeck/ui/database_texts.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -34,6 +35,19 @@ void main() {
       await tester.pump();
     }
     await tester.pumpAndSettle();
+  }
+
+  Future<PersonalVault> openVault(WidgetTester tester) async {
+    late PersonalVault vault;
+    await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('databases');
+      addTearDown(() => dir.delete(recursive: true));
+      vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await vault.load();
+      await vault.create(testSecret());
+      await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
+    });
+    return vault;
   }
 
   Finder shownText(String name, String text) => find.descendant(of: key(name), matching: find.text(text));
@@ -282,6 +296,25 @@ void main() {
     expect(key('saveDatabase'), findsNothing, reason: 'there is no saved host to keep it with');
   });
 
+  testWidgets('MySQL on the server starts with its own user, and says how many rows a statement changed', (
+    tester,
+  ) async {
+    final shown = ShownDatabases(tester);
+    shown.server.onOpen = (database) => database.answer = (output) => output
+      ..finish('Rows matched: 3  Changed: 2  Warnings: 0', affected: 2)
+      ..finish('', affected: 1);
+    await shown.show();
+    await shown.tap('onServer-mysql');
+    await shown.tap('connectDatabase');
+    final signIn = shown.server.signIns.single;
+    expect((signIn.username, signIn.database), ('root', 'mysql'));
+    await shown.type('UPDATE orders SET total = 0');
+    await shown.tap('runQuery');
+    expect(find.text('2 rows affected'), findsOneWidget);
+    expect(find.text('Rows matched: 3  Changed: 2  Warnings: 0'), findsOneWidget);
+    expect(find.text('1 row affected'), findsOneWidget);
+  });
+
   testWidgets('a refused sign-in says what the database answered', (tester) async {
     final shown = ShownDatabases(tester)
       ..server.refusal = const DatabaseException(DatabaseProblem.refused, 'password authentication failed');
@@ -291,16 +324,64 @@ void main() {
     expect(key('connectDatabase'), findsOneWidget);
   });
 
+  testWidgets('a statement that chooses another database changes the name above the tables', (tester) async {
+    final shown = ShownDatabases(tester);
+    await shown.show();
+    await shown.open();
+    await shown.tap('relation-public.customers');
+    await tester.enterText(key('filterTables'), 'customers');
+    await tester.pumpAndSettle();
+    shown.server.onOpen = (database) => database.answer = (_) => database.database = 'blog';
+    await shown.type('USE blog');
+    await shown.tap('runQuery');
+    expect(shownText('databaseMenu', 'blog'), findsOneWidget);
+    await shown.tap('showTables');
+    expect(key('rowFilter'), findsNothing);
+    await shown.tap('relation-public.orders');
+    expect(key('cell-0-0'), findsOneWidget);
+    expect(shown.server.signIns.last.database, 'blog');
+  });
+
+  testWidgets('on a phone the tables come back when another database is chosen behind a table', (tester) async {
+    final shown = ShownDatabases(tester);
+    await shown.show(size: _phone);
+    await shown.open();
+    final chosen = Completer<void>();
+    shown.server.onOpen = (database) => database
+      ..gate = chosen
+      ..answer = (_) => database.database = 'blog';
+    await shown.type('USE blog; SELECT sleep(10)');
+    await tester.tap(key('runQuery'));
+    await tester.pump();
+    shown.databases.show(DatabaseView.relations);
+    await tester.pump();
+    await tester.tap(key('relation-public.customers'));
+    await tester.pump();
+    shown.server.onOpen = null;
+    chosen.complete();
+    await tester.pumpAndSettle();
+    expect(shownText('databaseMenu', 'blog'), findsOneWidget);
+    expect(key('relation-public.customers'), findsOneWidget);
+  });
+
+  testWidgets('a password that is not to be kept is not kept after a refusal either', (tester) async {
+    final vault = await openVault(tester);
+    final shown = ShownDatabases(tester, vault: vault, hostId: 'web')
+      ..server.refusal = const DatabaseException(DatabaseProblem.refused, 'no');
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    await tester.enterText(key('databasePort'), '5433');
+    await shown.tap('saveDatabase');
+    await shown.tap('connectDatabase');
+    shown.server.refusal = null;
+    await tester.tap(key('connectDatabase'));
+    await filesWritten(tester);
+    expect(shown.databases.open, isNotNull);
+    expect(vault.databasesOn('web'), isEmpty);
+  });
+
   testWidgets('a saved database opens with a tap, and can be deleted and brought back', (tester) async {
-    late PersonalVault vault;
-    await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('databases');
-      addTearDown(() => dir.delete(recursive: true));
-      vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
-      await vault.load();
-      await vault.create(testSecret());
-      await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
-    });
+    final vault = await openVault(tester);
     final shown = ShownDatabases(tester, vault: vault, hostId: 'web');
     await shown.show();
     await shown.tap('container-shop-db-1');

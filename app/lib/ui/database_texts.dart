@@ -35,6 +35,7 @@ String _databaseProblemText(AppLocalizations t, DatabaseProblem problem) => swit
   DatabaseProblem.cutOff => t.databaseCutOff,
   DatabaseProblem.stopFailed => t.databaseStopFailed,
   DatabaseProblem.copyUnsupported => t.databaseCopyUnsupported,
+  DatabaseProblem.signInUnsupported => t.databaseSignInUnsupported,
 };
 
 final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]');

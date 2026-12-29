@@ -2012,6 +2012,7 @@
   "noRows": "אין שורות",
   "stopQuery": "עצירה",
   "rowCount": "{count, plural, =1{שורה אחת} other{{count} שורות}}",
+  "rowsAffected": "{count, plural, =1{שורה אחת הושפעה} other{{count} שורות הושפעו}}",
   "rowsOfTotal": "{shown} השורות הראשונות מתוך {total}",
   "resultNumber": "תוצאה {number}",
   "queryMessages": "הודעות",
@@ -2031,5 +2032,6 @@
   "databaseRefused": "המסד סירב לחיבור.",
   "databaseCutOff": "החיבור למסד נסגר.",
   "databaseStopFailed": "הפקודה לא נעצרה, ולכן החיבור נסגר. ייתכן שהיא עדיין רצה בשרת.",
+  "databaseSignInUnsupported": "החשבון משתמש בשיטת כניסה ש-Tildeck לא תומכת בה.",
   "databaseCopyUnsupported": "אין תמיכה ב-COPY מהמכשיר הזה או אליו. החיבור נסגר."
 }

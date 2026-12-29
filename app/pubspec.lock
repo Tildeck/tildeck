@@ -443,6 +443,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.18.0"
+  mysql_dart:
+    dependency: "direct main"
+    description:
+      name: mysql_dart
+      sha256: "9039ea301202d4a7c90e390d4fdae19678b8cc4b5a7a60e6c2e45556f9f8388a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.1"
   objective_c:
     dependency: transitive
     description:

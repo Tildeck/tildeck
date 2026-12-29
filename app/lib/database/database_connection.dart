@@ -14,6 +14,7 @@ enum DatabaseProblem {
   cutOff,
   stopFailed,
   copyUnsupported,
+  signInUnsupported,
 }
 
 class DatabaseException implements Exception {
@@ -65,9 +66,10 @@ class ResultTable extends RunPart {
 }
 
 class CommandDone extends RunPart {
-  const CommandDone(this.tag);
+  const CommandDone(this.tag, {this.affected});
 
   final String tag;
+  final int? affected;
 }
 
 class DatabaseMessage extends RunPart {
@@ -121,8 +123,8 @@ class RunOutput {
     return utf8.decode(Uint8List.sublistView(cell, 0, end), allowMalformed: true);
   }
 
-  void finish(String tag) {
-    if (_table == null) parts.add(CommandDone(tag));
+  void finish(String tag, {int? affected}) {
+    if (_table == null) parts.add(CommandDone(tag, affected: affected));
     _table = null;
   }
 
@@ -147,6 +149,7 @@ abstract class DatabaseConnection {
   Future<void> stop();
   void close();
 
+  Future<String?> currentDatabase();
   Future<List<String>> databases();
   Future<List<Relation>> relations();
   Future<List<RelationColumn>> columnsOf(Relation relation);

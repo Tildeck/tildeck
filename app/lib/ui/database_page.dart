@@ -159,7 +159,7 @@ class DatabasePage extends StatelessWidget {
             tooltip: t.refresh,
             icon: const Icon(Icons.refresh_rounded),
             iconSize: 20,
-            onPressed: database.browser.loading ? null : database.browser.loadAgain,
+            onPressed: database.browser.loading ? null : database.browser.load,
           ),
           if (!isDesktopLayout(context))
             IconButton(
@@ -190,7 +190,7 @@ class _BackToTables extends StatelessWidget {
 }
 
 class _RelationList extends StatefulWidget {
-  const _RelationList({required this.browser, required this.onShow});
+  _RelationList({required this.browser, required this.onShow}) : super(key: ObjectKey(browser));
 
   final DatabaseBrowser browser;
   final ValueChanged<Relation> onShow;
@@ -287,7 +287,7 @@ class _RelationListState extends State<_RelationList> {
 }
 
 class _RowsView extends StatefulWidget {
-  const _RowsView({required this.browser, this.back});
+  _RowsView({required this.browser, this.back}) : super(key: ObjectKey(browser));
 
   final DatabaseBrowser browser;
   final Widget? back;

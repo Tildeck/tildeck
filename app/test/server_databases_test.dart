@@ -53,6 +53,11 @@ void main() {
     return databases.saved.last;
   }
 
+  SignInDraft filledWith(DatabaseSignIn signIn) {
+    final (:place, signIn: _, :saved, :isEdit) = databases.draft!;
+    return (place: place, signIn: signIn, saved: saved, isEdit: isEdit);
+  }
+
   test('a container brings its own settings, and connecting keeps them', () async {
     await databases.chooseContainer(databases.containers!.first);
     expect(databases.draft!.signIn, (username: 'shop', password: server.docker.settings.password, database: 'shop'));
@@ -83,6 +88,7 @@ void main() {
       place: databases.draft!.place,
       signIn: (username: 'shop', password: typed, database: 'shop'),
       saved: null,
+      isEdit: false,
     ), save: true);
     expect(databases.saved.single.password == typed, isTrue);
   });
@@ -147,6 +153,27 @@ void main() {
     expect((databases.saved.single.id, databases.saved.single.container), (saved.id, 'blog-db'));
   });
 
+  test('a container of another kind does not take the place of a saved database', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.docker.running = [databaseContainer('blog-db', project: 'blog', kind: DatabaseKind.mysql)];
+    await databases.chooseSaved(saved);
+    server.docker.settings = (
+      addresses: ['172.18.0.4'],
+      port: 3306,
+      username: 'blog',
+      password: testSecret(),
+      database: 'blog',
+    );
+    await databases.chooseContainer(server.docker.running.single);
+    expect((databases.draft!.place.port, databases.draft!.signIn.username), (3306, 'blog'));
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.saved.map((entry) => (entry.kind, entry.username)).toSet(), {
+      (DatabaseKind.postgres, 'shop'),
+      (DatabaseKind.mysql, 'blog'),
+    });
+  });
+
   test('the button of a container opens its saved database', () async {
     await connected();
     databases.closeDatabase();
@@ -185,12 +212,29 @@ void main() {
     expect(databases.saved.single.password == changed, isTrue);
   });
 
+  test('what another device does to a saved database stays when its container is chosen', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    final changed = testSecret();
+    await databases.chooseContainer(databases.containers!.first);
+    server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.saved.single.password == changed, isTrue);
+
+    databases.closeDatabase();
+    await databases.chooseContainer(databases.containers!.first);
+    server.whileConnecting = () => vault.delete(saved.id);
+    await databases.connect(filledWith((username: 'shop', password: testSecret(), database: 'shop')), save: true);
+    expect(databases.open, isNotNull);
+    expect(databases.saved, isEmpty);
+  });
+
   test('another account of a container is saved beside the first', () async {
     await connected();
     databases.closeDatabase();
     await databases.chooseContainer(databases.containers!.first);
     final other = (username: 'reports', password: testSecret(), database: 'shop');
-    await databases.connect((place: databases.draft!.place, signIn: other, saved: databases.draft!.saved), save: true);
+    await databases.connect(filledWith(other), save: true);
     expect(databases.saved.map((entry) => entry.username).toSet(), {'shop', 'reports'});
   });
 
@@ -217,6 +261,30 @@ void main() {
     databases.disconnect();
     await waiting;
     expect((server.signIns.length, browser.loading), (tries, false));
+  });
+
+  test('disconnecting everything while the tables are read again opens no other connection', () async {
+    await connected();
+    final browser = databases.open!.browser;
+    await browser.show(customers);
+    final tries = server.signIns.length;
+    final reading = server.open.last.reading = Completer();
+    final again = browser.load();
+    await pumpEventQueue();
+    databases.disconnect();
+    server.open.last.close();
+    reading.complete();
+    await again;
+    expect((server.signIns.length, browser.loading, browser.problem), (tries, false, null));
+  });
+
+  test('reading the tables again also reads the rows that are shown', () async {
+    await connected();
+    final browser = databases.open!.browser;
+    await browser.show(customers);
+    server.open.last.rowsInTable = 3;
+    await browser.load();
+    expect((browser.shown!.rows.rows.length, browser.loading), (3, false));
   });
 
   test('disconnecting everything ends an attempt to open a database', () async {
@@ -271,9 +339,9 @@ void main() {
     await databases.chooseSaved(saved, edit: true);
     final changed = testSecret();
     server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
-    final (:place, :signIn, saved: opened) = databases.draft!;
+    final signIn = databases.draft!.signIn;
     final other = (username: signIn.username, password: signIn.password, database: 'archive');
-    await databases.connect((place: place, signIn: other, saved: opened), save: true);
+    await databases.connect(filledWith(other), save: true);
     expect(databases.saved.single.database, 'archive');
     expect(databases.saved.single.password == changed, isTrue);
 
@@ -281,7 +349,7 @@ void main() {
     server.whileConnecting = null;
     await databases.chooseSaved(databases.saved.single, edit: true);
     server.whileConnecting = () => vault.delete(saved.id);
-    await databases.connect((place: place, signIn: signIn, saved: databases.draft!.saved), save: true);
+    await databases.connect(filledWith(signIn), save: true);
     expect(databases.open, isNotNull);
     expect(databases.saved, isEmpty, reason: 'it was deleted on another device');
   });
@@ -322,6 +390,27 @@ void main() {
       expect(editor.wasLost, isFalse);
       await editor.run('SELECT 1');
       expect(server.open.last.ran, ['SELECT 1']);
+    });
+
+    test('takes the name and the tables with it when a statement chooses another database', () async {
+      final open = databases.open!..sql = 'USE archive';
+      final tables = open.browser;
+      server.onOpen = (database) => database.answer = (_) => database.database = 'archive';
+      await editor.run('USE archive');
+      await pumpEventQueue();
+      expect((open.name, open.sql), ('archive', 'USE archive'));
+      expect(databases.open, same(open));
+      expect(open.browser, isNot(same(tables)));
+      expect(open.browser.relations, isNotEmpty);
+      expect(server.signIns.last.database, 'archive');
+      expect(server.open.where((database) => database.isOpen), hasLength(2));
+
+      await editor.run('SELECT 1');
+      expect(server.open, hasLength(2), reason: 'the tables are not read again');
+      server.open.first.close();
+      await pumpEventQueue();
+      await editor.reconnect();
+      expect(server.signIns.last.database, 'archive');
     });
 
     test('says that a statement cut off in the middle may have finished', () async {
@@ -386,6 +475,25 @@ void main() {
       final host = await found.settingsOf(databaseContainer('db'));
       expect(host.addresses, ['127.0.0.1']);
       expect((host.username, host.password, host.database), ('postgres', '', 'postgres'));
+    });
+
+    test('MySQL and MariaDB settings come from the variables of either image', () async {
+      final [ofUser, ofRoot] = [testSecret(), testSecret()];
+      Future<DatabaseSignIn> signInWith(List<String> variables) async {
+        answers[' inspect '] = [
+          (0, [for (final each in variables) 'variable ${jsonEncode(each)}'].join('\n')),
+        ];
+        final settings = await docker().settingsOf(databaseContainer('db', kind: DatabaseKind.mysql));
+        expect(settings.port, 3306);
+        return (username: settings.username, password: settings.password, database: settings.database);
+      }
+
+      for (final brand in ['MYSQL', 'MARIADB']) {
+        final root = '${brand}_ROOT_PASSWORD=$ofRoot';
+        final named = ['${brand}_USER=shop', '${brand}_PASSWORD=$ofUser', '${brand}_DATABASE=orders'];
+        expect(await signInWith([root, ...named]) == (username: 'shop', password: ofUser, database: 'orders'), isTrue);
+        expect(await signInWith([root]) == (username: 'root', password: ofRoot, database: 'mysql'), isTrue);
+      }
     });
 
     test('a failure never repeats a variable', () async {
@@ -474,6 +582,11 @@ void main() {
     ]) {
       expect(kind(image), DatabaseKind.postgres, reason: image);
     }
+    for (final image in ['mysql:8.4', 'mariadb', 'lscr.io/linuxserver/mariadb:latest', 'percona/percona-server:8.0']) {
+      expect(kind(image), DatabaseKind.mysql, reason: image);
+    }
+    expect(kind('ghcr.io/shop/data', '3306/tcp, 33060/tcp'), DatabaseKind.mysql);
+    expect(kind('ghcr.io/shop/data', '33060/tcp'), isNull);
     expect(kind('ghcr.io/shop/data', '127.0.0.1:15432->5432/tcp'), DatabaseKind.postgres);
     expect(kind('prometheuscommunity/postgres-exporter', '9187/tcp'), isNull);
     expect(kind('nginx', '15432/tcp'), isNull);

@@ -52,7 +52,9 @@ CONTRACT_DIR="out/$RUN_ID-contract"
 SSH_NET="tildeck-$RUN_ID-ssh"
 SSH_CONTAINER="tildeck-$RUN_ID-sshd"
 TELNET_CONTAINER="tildeck-$RUN_ID-telnetd"
-DATABASE_CONTAINER="tildeck-$RUN_ID-database"
+POSTGRES_CONTAINER="tildeck-$RUN_ID-postgres"
+MYSQL_CONTAINER="tildeck-$RUN_ID-mysql"
+MARIADB_CONTAINER="tildeck-$RUN_ID-mariadb"
 DATABASE_NET="tildeck-$RUN_ID-databases"
 SERVER_TEST_IMAGE="tildeck-server:verify"
 SERVER_RUNTIME_IMAGE="tildeck-server:verify-runtime"
@@ -97,7 +99,7 @@ cleanup() {
   relay_test_containers | sort | xargs docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f -v "$SSH_CONTAINER" >/dev/null 2>&1 || true
   docker rm -f -v "$TELNET_CONTAINER" >/dev/null 2>&1 || true
-  docker rm -f -v "$DATABASE_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$POSTGRES_CONTAINER" "$MYSQL_CONTAINER" "$MARIADB_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$DATABASE_NET" >/dev/null 2>&1 || true
   docker network rm "$SSH_NET" >/dev/null 2>&1 || true
   if [[ -n "$KEYS_LABEL" ]]; then remove_labelled volume; fi
@@ -409,25 +411,41 @@ start_test_telnetd() {
   FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_TELNET_HOST=$TELNET_CONTAINER" -e TILDECK_TEST_TELNET_PORT=2323)
 }
 
-start_test_database() {
-  local password waited=0
+start_test_databases() {
+  local password name
   password="$(random_hex 18)" || return 1
   docker network create "$DATABASE_NET" >/dev/null || return 1
   docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
-  POSTGRES_PASSWORD="$password" docker run -d --name "$DATABASE_CONTAINER" --network "$DATABASE_NET" \
+  POSTGRES_PASSWORD="$password" docker run -d --name "$POSTGRES_CONTAINER" --network "$DATABASE_NET" \
     -e POSTGRES_PASSWORD "$(toolchain_image postgres)" >/dev/null || return 1
-  # Over TCP: while the image sets itself up, it answers on its socket only.
-  until docker exec "$DATABASE_CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
+  for name in "$MYSQL_CONTAINER" "$MARIADB_CONTAINER"; do
+    MYSQL_ROOT_PASSWORD="$password" docker run -d --name "$name" --network "$DATABASE_NET" \
+      -e MYSQL_ROOT_PASSWORD "$(toolchain_image "${name##*-}")" >/dev/null || return 1
+  done
+  wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres || return 1
+  wait_for_database "$MYSQL_CONTAINER" mysqladmin ping || return 1
+  wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping || return 1
+  export TILDECK_TEST_DATABASE_PASSWORD="$password"
+  FLUTTER_DOCKER_ARGS+=(
+    -e "TILDECK_TEST_POSTGRES_HOST=$POSTGRES_CONTAINER"
+    -e "TILDECK_TEST_MYSQL_HOST=$MYSQL_CONTAINER"
+    -e "TILDECK_TEST_MARIADB_HOST=$MARIADB_CONTAINER"
+    -e TILDECK_TEST_DATABASE_PASSWORD
+  )
+}
+
+wait_for_database() {
+  local container="$1" waited=0 address_once_set_up=127.0.0.1
+  shift
+  until docker exec "$container" "$@" -h "$address_once_set_up" >/dev/null 2>&1; do
     sleep 1
     waited=$((waited + 1))
-    if ((waited >= 60)); then
-      err "The test database did not become ready within 60s."
-      docker logs --tail 20 "$DATABASE_CONTAINER" >&2 || true
+    if ((waited >= 120)); then
+      err "The test database $container did not become ready within 120s."
+      docker logs --tail 20 "$container" >&2 || true
       return 1
     fi
   done
-  export TILDECK_TEST_POSTGRES_PASSWORD="$password"
-  FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_POSTGRES_HOST=$DATABASE_CONTAINER" -e TILDECK_TEST_POSTGRES_PASSWORD)
 }
 
 # Writes the key files the client's import tests read, made by puttygen for
@@ -503,10 +521,10 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and PostgreSQL servers for the connection tests"
+  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and database servers for the connection tests"
   start_test_sshd || return 1
   start_test_telnetd || return 1
-  start_test_database || return 1
+  start_test_databases || return 1
 
   section "app: one-time key files for the key import tests"
   make_test_key_files || return 1
@@ -531,7 +549,7 @@ verify_app() {
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
     TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE TILDECK_TEST_RELAY_TOKEN \
-    TILDECK_TEST_TEAM_INVITES TILDECK_TEST_POSTGRES_PASSWORD
+    TILDECK_TEST_TEAM_INVITES TILDECK_TEST_DATABASE_PASSWORD
 }
 
 verify_contract() {

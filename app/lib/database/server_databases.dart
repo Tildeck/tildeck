@@ -13,7 +13,7 @@ import 'database_editor.dart';
 import 'database_kind.dart';
 import 'docker_databases.dart';
 
-typedef SignInDraft = ({DatabasePlace place, DatabaseSignIn signIn, DatabaseEntry? saved});
+typedef SignInDraft = ({DatabasePlace place, DatabaseSignIn signIn, DatabaseEntry? saved, bool isEdit});
 
 typedef AccessTo =
     DatabaseAccess Function(ServerLink link, DockerDatabases docker, DatabasePlace place, DatabaseSignIn signIn);
@@ -21,19 +21,25 @@ typedef AccessTo =
 enum DatabaseView { relations, rows, query }
 
 class OpenDatabase {
-  OpenDatabase(this.access, [DatabaseConnection? first])
-    : browser = DatabaseBrowser(access.connect, first),
-      editor = DatabaseEditor(access.connect);
+  OpenDatabase(this.access, [DatabaseConnection? first]) : browser = DatabaseBrowser(access.connect, first);
 
-  final DatabaseAccess access;
-  final DatabaseBrowser browser;
-  final DatabaseEditor editor;
+  DatabaseAccess access;
+  DatabaseBrowser browser;
+  late final editor = DatabaseEditor(() => access.connect());
   DatabaseView view = DatabaseView.relations;
   String sql = '';
 
   String get name => access.signIn.database;
   bool get closingInterrupts => editor.running || editor.inTransaction;
   bool get isConnected => browser.isConnected || editor.isConnected;
+
+  void browse(String database) {
+    access = access.to(database);
+    final before = browser;
+    browser = DatabaseBrowser(access.connect)..databases = before.databases;
+    before.dispose();
+    if (view == DatabaseView.rows) view = DatabaseView.relations;
+  }
 
   void dispose() {
     browser.dispose();
@@ -107,7 +113,7 @@ class ServerDatabases extends ChangeNotifier {
   };
 
   Future<void> chooseContainer(ServerContainer container) {
-    final replaced = missing;
+    final replaced = missing?.kind == container.database ? missing : null;
     return _prepare(container.id, () async {
       final settings = await docker.settingsOf(container);
       final signIn = (username: settings.username, password: settings.password, database: settings.database);
@@ -116,7 +122,8 @@ class ServerDatabases extends ChangeNotifier {
       return (
         place: (kind: container.database!, container: container, port: known?.port ?? settings.port),
         signIn: known == null ? signIn : _signInOf(known),
-        saved: replaced,
+        saved: known,
+        isEdit: replaced != null,
       );
     });
   }
@@ -127,8 +134,9 @@ class ServerDatabases extends ChangeNotifier {
     missing = null;
     draft = (
       place: (kind: kind, container: null, port: kind.port),
-      signIn: (username: kind.superuser, password: '', database: kind.superuser),
+      signIn: (username: kind.superuser, password: '', database: kind.ownDatabase),
       saved: null,
+      isEdit: false,
     );
     _changed();
   }
@@ -139,7 +147,7 @@ class ServerDatabases extends ChangeNotifier {
       final same = entry.isInContainer ? (await _search()).where(entry.isIn).toList() : const [null];
       if (same.length != 1) return null;
       final place = (kind: entry.kind, container: same.single, port: entry.port);
-      return (place: place, signIn: _signInOf(entry), saved: entry);
+      return (place: place, signIn: _signInOf(entry), saved: entry, isEdit: true);
     },
     missingWithout: entry,
     connects: !edit,
@@ -220,8 +228,19 @@ class ServerDatabases extends ChangeNotifier {
   void _open(DatabaseAccess access, [DatabaseConnection? first]) {
     final opened = open = OpenDatabase(access, first);
     opened.browser.addListener(_changed);
-    opened.editor.addListener(_changed);
+    opened.editor.addListener(() => _editorChanged(opened));
     opened.browser.load();
+  }
+
+  void _editorChanged(OpenDatabase open) {
+    final database = open.editor.database;
+    if (database != null && database != open.name) {
+      open.browse(database);
+      open.browser
+        ..addListener(_changed)
+        ..load();
+    }
+    _changed();
   }
 
   void switchTo(String database) {
@@ -268,8 +287,7 @@ class ServerDatabases extends ChangeNotifier {
   Future<void> _save(SignInDraft filled) async {
     final host = _savedOn;
     if (host == null) return;
-    final (:place, :signIn, saved: before) = filled;
-    if (before != null && vault!.entry<DatabaseEntry>(before.id) == null) return;
+    final (:place, :signIn, saved: shown, :isEdit) = filled;
     final container = place.container;
     DatabaseEntry entry(String id) => DatabaseEntry(
       id: id,
@@ -289,7 +307,9 @@ class ServerDatabases extends ChangeNotifier {
         (other.kind, other.port) == (place.kind, place.port) &&
         (container == null ? !other.isInContainer : other.isIn(container)) &&
         _isSameAccount(other, signIn);
-    final opened = before ?? saved.where(isSame).firstOrNull;
+    final staysItself = shown != null && (isEdit || isSame(shown));
+    final opened = staysItself ? shown : saved.where(isSame).firstOrNull;
+    if (opened != null && vault!.entry<DatabaseEntry>(opened.id) == null) return;
     if (opened != null && mapEquals(data, opened.dataJson())) return;
     await vault!.putAllOrNone([onLatest(vault!, entry(opened?.id ?? vault!.newId()), opened: opened)]);
   }
