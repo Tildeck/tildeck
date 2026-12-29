@@ -396,3 +396,24 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | The release script runs no tests on the computer. It stops unless CI passed on exactly this code | CI tested the code before the merge, and tests it again before anything is published | Shlomi |
+
+## Databases on a server (2026-12-29)
+
+| Decision | Why | Who |
+|---|---|---|
+| A small database client for PostgreSQL, then MySQL and MariaDB, then Microsoft SQL Server | Many databases run in containers that cannot be reached from outside, and a second program was needed for them | Shlomi |
+| It opens in a tab beside the terminal, on the same SSH connection, from the terminal's menu or from a button beside a database container. No port is opened on the server or on the device, and nothing is installed | Any program on the device could use an open port while the tab is open | Shlomi |
+| The user, password, and database of a container are filled in from its settings, and the user presses Connect | They already stand in the Compose file on the server | Shlomi |
+| The sign-in is saved encrypted and syncs. Deleting a host deletes its databases. For a host of a team it is not saved | A password of one person does not belong in a vault that others read | Shlomi |
+| Any SQL that the account may run is allowed, changes and deletions too. There is no cell editing, table design, import, export, or backup | A small tool for the daily work | Shlomi |
+| Up to 1,000 rows of a result are shown | A large table would not fit in the memory of a phone | Shlomi |
+| Only databases on the server itself and in its containers. A database that demands TLS of its own is refused | The way from the server to another machine would not be encrypted | Shlomi |
+| Browsing and the SQL editor have a connection each | A click on a table never breaks a transaction that is open in the editor | Agent |
+| A statement is never sent twice. After a drop the tab says that an open transaction is gone, or that the end of a statement is not known | It may have changed data before the connection dropped | Agent |
+| Another database of the server opens in the same tab. Closing one asks first when a statement runs or a transaction is open | One tab for each server is easier to find | Agent |
+| A page of a table has 200 rows. It is ordered by the chosen column and then by the primary key, and a table without a key shows only its first page | Without a fixed order, rows would repeat or go missing between pages | Agent |
+| Databases in containers are offered only when Docker runs on the server itself | A Docker context can point at another machine, whose addresses this server cannot reach | Agent |
+| When `docker context inspect` fails, the tab shows Docker's own message and opens no container | Where the containers run is then not known, and the password of a database could go to another machine | Agent |
+| The form of a container shows the saved sign-in of the same account when there is one. Another account of the container is saved beside it | The settings of a container never replace what the user saved | Agent |
+| Opening a saved database writes nothing. An edit keeps what another device changed meanwhile, and an entry that was deleted there does not come back | It is how hosts and proxies are edited | Agent |
+| Locking the vault closes an unfinished sign-in form and keeps an open database | A form holds a password that nothing uses yet | Agent |

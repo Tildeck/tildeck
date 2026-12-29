@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../vault/outside_text.dart';
+import 'containers.dart' show containerFormat;
 
 const usageReady = 'tildeck-ready';
 
@@ -38,7 +39,7 @@ END { put() }" ;;
 commands) { ps -ww -eo pid,user:32,args 2>/dev/null || ps -o pid,user,args; } 2>/dev/null | cut -c 1-240 ;;
 ports) ss -tlnp 2>/dev/null || grep -h " 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null ;;
 end) if [ "$(born "$pid")" = "$start" ]; then kill "$pid" 2>/dev/null && echo sent || echo refused; else echo gone; fi ;;
-containers) say ps -a --no-trunc --format "{{.ID}}|{{.Names}}|{{.Status}}|{{json (.Label \"com.docker.compose.project\")}}" ;;
+containers) say ps -a --no-trunc --format "CONTAINER_FORMAT" ;;
 loads) say stats --no-stream --no-trunc --format "{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}";
 [ "$cpus" -gt 0 ] 2>/dev/null || cpus=$(ask_docker info --format "{{.NCPU}}");
 echo "cpus $cpus" ;;
@@ -46,7 +47,8 @@ esac;
 echo "$mark";
 done''';
 
-final usageCommand = "exec sh -c '${_usageScript.replaceAll('\n', ' ')}' sh";
+final usageCommand =
+    "exec sh -c '${_usageScript.replaceAll('\n', ' ').replaceFirst('CONTAINER_FORMAT', containerFormat.replaceAll('"', r'\"'))}' sh";
 
 typedef CpuTimes = ({int busy, int total});
 typedef MemoryUse = ({int used, int total});

@@ -52,6 +52,8 @@ CONTRACT_DIR="out/$RUN_ID-contract"
 SSH_NET="tildeck-$RUN_ID-ssh"
 SSH_CONTAINER="tildeck-$RUN_ID-sshd"
 TELNET_CONTAINER="tildeck-$RUN_ID-telnetd"
+DATABASE_CONTAINER="tildeck-$RUN_ID-database"
+DATABASE_NET="tildeck-$RUN_ID-databases"
 SERVER_TEST_IMAGE="tildeck-server:verify"
 SERVER_RUNTIME_IMAGE="tildeck-server:verify-runtime"
 AGENT_TEST_IMAGE="tildeck-agent:verify"
@@ -95,6 +97,8 @@ cleanup() {
   relay_test_containers | sort | xargs docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f -v "$SSH_CONTAINER" >/dev/null 2>&1 || true
   docker rm -f -v "$TELNET_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$DATABASE_CONTAINER" >/dev/null 2>&1 || true
+  docker network rm "$DATABASE_NET" >/dev/null 2>&1 || true
   docker network rm "$SSH_NET" >/dev/null 2>&1 || true
   if [[ -n "$KEYS_LABEL" ]]; then remove_labelled volume; fi
   rm -rf "${ROOT:?}/$CONTRACT_DIR"
@@ -272,16 +276,24 @@ case $(cat "$state" 2>/dev/null) in
 esac
 web=8033c10e946f4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
 plain=6558dc0d720b4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
+db=b41c5a7d9e204f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
 name_of() ( case $1 in
   "$web") echo web ;;
   "$plain") echo plain ;;
+  "$db") echo db ;;
   *) echo "Error response from daemon: No such container: $1" >&2; exit 1 ;;
 esac )
 status() { if [ -e "$state-$1-stopped" ]; then echo "Exited (0) 2 seconds ago"; else echo "Up 3 days"; fi; }
 case $1 in
   ps)
-    echo "$web|web|$(status web)|\"shop\""
-    echo "$plain|plain|$(status plain)|\"\"" ;;
+    echo "$web|web|$(status web)|\"shop\"|\"web\"|\"1\"|\"nginx\"|\"80/tcp\""
+    [ ! -e "$state-db" ] || echo "$db|db|$(status db)|\"shop\"|\"db\"|\"1\"|\"postgres:18\"|\"5432/tcp\""
+    echo "$plain|plain|$(status plain)|\"\"|\"\"|\"\"|\"alpine\"|\"\"" ;;
+  context) cat "$state-context" 2>/dev/null || echo unix:///var/run/docker.sock ;;
+  inspect)
+    name_of "$4" >/dev/null || exit
+    cat "$state-db"
+    [ ! -e "$state-db-fails" ] || { echo "template parsing error" >&2; exit 1; } ;;
   stats)
     echo "$web|50.00%|15.26MiB / 15.36GiB"
     echo "$plain|0.00%|424KiB / 15.36GiB" ;;
@@ -397,6 +409,27 @@ start_test_telnetd() {
   FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_TELNET_HOST=$TELNET_CONTAINER" -e TILDECK_TEST_TELNET_PORT=2323)
 }
 
+start_test_database() {
+  local password waited=0
+  password="$(random_hex 18)" || return 1
+  docker network create "$DATABASE_NET" >/dev/null || return 1
+  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
+  POSTGRES_PASSWORD="$password" docker run -d --name "$DATABASE_CONTAINER" --network "$DATABASE_NET" \
+    -e POSTGRES_PASSWORD "$(toolchain_image postgres)" >/dev/null || return 1
+  # Over TCP: while the image sets itself up, it answers on its socket only.
+  until docker exec "$DATABASE_CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
+    sleep 1
+    waited=$((waited + 1))
+    if ((waited >= 60)); then
+      err "The test database did not become ready within 60s."
+      docker logs --tail 20 "$DATABASE_CONTAINER" >&2 || true
+      return 1
+    fi
+  done
+  export TILDECK_TEST_POSTGRES_PASSWORD="$password"
+  FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_POSTGRES_HOST=$DATABASE_CONTAINER" -e TILDECK_TEST_POSTGRES_PASSWORD)
+}
+
 # Writes the key files the client's import tests read, made by puttygen for
 # this run, so the tests never check the client's own output against itself:
 # a PuTTY key file for each format the client reads (versions 2 and 3, plain
@@ -470,9 +503,10 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH (with mosh-server), relay, and Telnet servers for the connection tests"
+  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and PostgreSQL servers for the connection tests"
   start_test_sshd || return 1
   start_test_telnetd || return 1
+  start_test_database || return 1
 
   section "app: one-time key files for the key import tests"
   make_test_key_files || return 1
@@ -497,7 +531,7 @@ verify_app() {
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
     TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE TILDECK_TEST_RELAY_TOKEN \
-    TILDECK_TEST_TEAM_INVITES
+    TILDECK_TEST_TEAM_INVITES TILDECK_TEST_POSTGRES_PASSWORD
 }
 
 verify_contract() {

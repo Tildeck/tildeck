@@ -27,6 +27,8 @@ extension on PersonalVault {
     return [
       for (final vault in {this, ?place?.vault}) ...[
         for (final identity in vault.identities) identity.password,
+        if (vault == place?.vault)
+          for (final database in vault.databasesOn(place!.host.id)) database.password,
         for (final sameServer in {
           if (vault == place?.vault) ?place?.host,
           ...vault.hostsAt(address ?? place?.host.host ?? ''),

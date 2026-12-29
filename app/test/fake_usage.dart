@@ -48,12 +48,12 @@ class FakeUsage implements UsageSource {
 
   static const _rows = [
     'ok',
-    '8033c10e946f$idEnd|shop-web-1|Up 3 days (healthy)|"shop"',
-    'b41c5a7d9e20$idEnd|shop-db-1|Up 3 days|"shop"',
-    '5e0f7c2a1b38$idEnd|shop-worker-1|Restarting (1) 4 seconds ago|"shop"',
-    '6558dc0d720b$idEnd|traefik|Up 2 weeks|""',
-    '1d868576aa21$idEnd|grafana|Up 5 hours (unhealthy)|"monitoring"',
-    '549946ace657$idEnd|backup|Exited (0) 9 hours ago|"monitoring"',
+    '8033c10e946f$idEnd|shop-web-1|Up 3 days (healthy)|"shop"|"web"|"1"|"shop-web:4"|"8080/tcp"',
+    'b41c5a7d9e20$idEnd|shop-db-1|Up 3 days|"shop"|"db"|"1"|"postgres:18"|"5432/tcp"',
+    '5e0f7c2a1b38$idEnd|shop-worker-1|Restarting (1) 4 seconds ago|"shop"|"worker"|"1"|"shop-web:4"|""',
+    '6558dc0d720b$idEnd|traefik|Up 2 weeks|""|""|""|"traefik:v3"|"0.0.0.0:443->443/tcp"',
+    '1d868576aa21$idEnd|grafana|Up 5 hours (unhealthy)|"monitoring"|"grafana"|"1"|"grafana/grafana"|"3000/tcp"',
+    '549946ace657$idEnd|backup|Exited (0) 9 hours ago|"monitoring"|"backup"|"1"|"restic/restic"|""',
   ];
   List<String> Function(String access) containerAnswer = (_) => _rows;
   List<String> loadAnswer = const [

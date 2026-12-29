@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:re_highlight/re_highlight.dart' show Mode;
 
 import '../activity.dart';
 import '../files/code_language.dart';
@@ -34,45 +35,7 @@ class FileEditorPageState extends State<FileEditorPage> {
   var _discarded = false;
 
   late final _language = languageOf(widget.file.path);
-  final _toolbar = MobileSelectionToolbarController(
-    builder: ({required context, required anchors, required controller, required onDismiss, required onRefresh}) =>
-        AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: anchors,
-          buttonItems: [
-            if (!controller.selection.isCollapsed) ...[
-              ContextMenuButtonItem(
-                type: ContextMenuButtonType.cut,
-                onPressed: () {
-                  controller.cut();
-                  onDismiss();
-                },
-              ),
-              ContextMenuButtonItem(
-                type: ContextMenuButtonType.copy,
-                onPressed: () {
-                  controller.copy();
-                  onDismiss();
-                },
-              ),
-            ],
-            ContextMenuButtonItem(
-              type: ContextMenuButtonType.paste,
-              onPressed: () {
-                controller.paste();
-                onDismiss();
-              },
-            ),
-            if (!controller.isAllSelected)
-              ContextMenuButtonItem(
-                type: ContextMenuButtonType.selectAll,
-                onPressed: () {
-                  controller.selectAll();
-                  onRefresh();
-                },
-              ),
-          ],
-        ),
-  );
+  final _toolbar = codeToolbar();
 
   @override
   void initState() {
@@ -189,8 +152,6 @@ class FileEditorPageState extends State<FileEditorPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final language = _language;
     return PopScope(
       canPop: !_dirty || widget.inStrip,
       onPopInvokedWithResult: (didPop, _) {
@@ -277,23 +238,7 @@ class FileEditorPageState extends State<FileEditorPage> {
                     autocompleteSymbols: false,
                     chunkAnalyzer: const NonCodeChunkAnalyzer(),
                     padding: const EdgeInsets.fromLTRB(10, 10, 16, 10),
-                    style: CodeEditorStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 13.5,
-                      fontHeight: 1.45,
-                      textColor: c.ink,
-                      backgroundColor: c.surface,
-                      cursorColor: c.brand,
-                      cursorLineColor: c.ink.withValues(alpha: 0.04),
-                      selectionColor: c.brand.withValues(alpha: 0.28),
-                      highlightColor: c.brandBright.withValues(alpha: 0.35),
-                      codeTheme: language == null
-                          ? null
-                          : CodeHighlightTheme(
-                              languages: {language.$1: CodeHighlightThemeMode(mode: language.$2, maxSize: 1024 * 1024)},
-                              theme: codeColours(dark ? Brightness.dark : Brightness.light),
-                            ),
-                    ),
+                    style: codeStyle(context, language: _language),
                     indicatorBuilder: (context, controller, _, notifier) => Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: DefaultCodeLineNumber(controller: controller, notifier: notifier),
@@ -350,6 +295,67 @@ class FileEditorPageState extends State<FileEditorPage> {
       ),
     );
   }
+}
+
+MobileSelectionToolbarController codeToolbar() => MobileSelectionToolbarController(
+  builder: ({required context, required anchors, required controller, required onDismiss, required onRefresh}) =>
+      AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: anchors,
+        buttonItems: [
+          if (!controller.selection.isCollapsed) ...[
+            ContextMenuButtonItem(
+              type: ContextMenuButtonType.cut,
+              onPressed: () {
+                controller.cut();
+                onDismiss();
+              },
+            ),
+            ContextMenuButtonItem(
+              type: ContextMenuButtonType.copy,
+              onPressed: () {
+                controller.copy();
+                onDismiss();
+              },
+            ),
+          ],
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.paste,
+            onPressed: () {
+              controller.paste();
+              onDismiss();
+            },
+          ),
+          if (!controller.isAllSelected)
+            ContextMenuButtonItem(
+              type: ContextMenuButtonType.selectAll,
+              onPressed: () {
+                controller.selectAll();
+                onRefresh();
+              },
+            ),
+        ],
+      ),
+);
+
+CodeEditorStyle codeStyle(BuildContext context, {required (String, Mode)? language}) {
+  final c = context.colors;
+  return CodeEditorStyle(
+    fontFamily: 'JetBrainsMono',
+    fontSize: 13.5,
+    fontHeight: 1.45,
+    textColor: c.ink,
+    backgroundColor: c.surface,
+    cursorColor: c.brand,
+    cursorLineColor: c.ink.withValues(alpha: 0.04),
+    selectionColor: c.brand.withValues(alpha: 0.28),
+    highlightColor: c.brandBright.withValues(alpha: 0.35),
+    codeTheme: language == null
+        ? null
+        : CodeHighlightTheme(
+            languages: {language.$1: CodeHighlightThemeMode(mode: language.$2, maxSize: 1024 * 1024)},
+            theme: codeColours(Theme.of(context).brightness),
+          ),
+  );
 }
 
 bool isDesktop(BuildContext context) => switch (Theme.of(context).platform) {

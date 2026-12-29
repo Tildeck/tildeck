@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/containers.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/command_store.dart';
@@ -27,6 +28,7 @@ class TerminalSidePanel extends StatelessWidget {
     required this.onView,
     required this.onSnippet,
     required this.onContainer,
+    required this.onDatabase,
     required this.onClose,
     required this.onResize,
     required this.onResized,
@@ -44,6 +46,7 @@ class TerminalSidePanel extends StatelessWidget {
   final ValueChanged<SidePanelView> onView;
   final ValueChanged<SnippetChoice> onSnippet;
   final OpenContainer onContainer;
+  final ValueChanged<ServerContainer> onDatabase;
   final VoidCallback onClose;
   final VoidCallback? onKeyBar;
   final bool over;
@@ -168,6 +171,7 @@ class TerminalSidePanel extends StatelessWidget {
                     key: ObjectKey(session),
                     session: session,
                     onContainer: onContainer,
+                    onDatabase: onDatabase,
                   ),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
                   SidePanelView.logs => _LogsBeside(key: ObjectKey(session), logs: logs!),

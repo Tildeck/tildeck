@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../database/server_databases.dart';
 import '../files/document_store.dart';
 import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
@@ -30,6 +31,7 @@ import '../ssh/port_forwarding.dart';
 import '../ssh/quick_target.dart';
 import '../ssh/security_key_pair.dart';
 import '../ssh/serial.dart' show serialSupported;
+import '../ssh/server_link.dart';
 import '../ssh/shared_connection.dart';
 import '../ssh/shell_quote.dart' show goToFolder;
 import '../ssh/signer.dart' show SignRequest, SignerException, signWithoutAsking;
@@ -55,6 +57,7 @@ import 'command_history.dart';
 import 'command_palette.dart';
 import 'connect_host.dart';
 import 'connections_page.dart';
+import 'databases_page.dart';
 import 'desktop_sidebar.dart';
 import 'edit_failed_host.dart';
 import 'file_dialogs.dart';
@@ -147,6 +150,7 @@ enum _TabAction {
   addHost,
   reconnect,
   files,
+  databases,
   terminal,
   logs,
   find,
@@ -243,6 +247,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..postQuantum = () => _prefs.postQuantum ?? true;
     _readVault();
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _deleteDatabasesOfDeletedHosts());
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
     widget.wantsUpdate.addListener(_showUpdate);
@@ -387,7 +392,15 @@ class _SessionsPageState extends State<SessionsPage> {
       if (!widget.vault.isUnlocked) _typeTogether(const {});
       _readVault();
     });
-    if (widget.vault.isUnlocked) _stopDeletedForwards();
+    if (!widget.vault.isUnlocked) return;
+    _stopDeletedForwards();
+    _deleteDatabasesOfDeletedHosts();
+  }
+
+  void _deleteDatabasesOfDeletedHosts() {
+    if (!widget.vault.isUnlocked) return;
+    final left = widget.vault.databasesOfDeletedHosts;
+    if (left.isNotEmpty) widget.vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
   }
 
   void _stopDeletedForwards() {
@@ -740,11 +753,12 @@ class _SessionsPageState extends State<SessionsPage> {
   List<SessionTab> get _openTabs {
     final terminals = _terminals.where((tab) => tab.open).toList();
     final counted = {for (final tab in terminals) ...tab.connections};
-    final files = [
-      for (final tab in _tabs.whereType<FilesTab>())
-        if (tab.open && tab.connections.where(counted.add).toList().isNotEmpty) tab,
+    final besides = [
+      for (final tab in _tabs)
+        if (tab is FilesTab || tab is DatabasesTab)
+          if (tab.open && tab.connections.where(counted.add).toList().isNotEmpty) tab,
     ];
-    return [...terminals, ...files];
+    return [...terminals, ...besides];
   }
 
   void _reportConnections() {
@@ -829,6 +843,9 @@ class _SessionsPageState extends State<SessionsPage> {
     TransferCenter.instance.disconnectAll();
     for (final tab in _tabs.whereType<FilesTab>()) {
       tab.disconnect();
+    }
+    for (final tab in _tabs.whereType<DatabasesTab>()) {
+      tab.databases.disconnect();
     }
   }
 
@@ -1218,6 +1235,52 @@ class _SessionsPageState extends State<SessionsPage> {
     unawaited(_start(tab));
   }
 
+  void _openDatabases(TerminalSession shownBeside, {ServerContainer? container}) {
+    final session = shownBeside.container?.origin ?? shownBeside;
+    final opened = session.target;
+    bool isShown(DatabasesTab tab) =>
+        tab.origin == session && (container == null || tab.databases.open?.access.place.container?.id == container.id);
+    final before = _tabs.whereType<DatabasesTab>().where(isShown).firstOrNull;
+    if (before != null) return _select(before);
+    final own = _keptOnItsServer(({required asks}) async => session.target, opened: opened);
+    final databases = ServerDatabases(
+      ServerLink(shared: () => _clientOf(session, opened), own: (opening) => own(opening, attended: true)),
+      vault: widget.vault,
+      hostId: opened.sharedVault == null ? opened.hostId : null,
+    );
+    _add(
+      DatabasesTab(
+        databases,
+        origin: session,
+        serverName: session.hostName ?? labelAtSite(opened.label, opened.site?.name),
+        serverIsAddress: session.hostName == null,
+      ),
+      after: _terminals.where((tab) => tab.session == session).firstOrNull,
+    );
+    (container == null ? databases.find() : databases.openContainer(container)).ignore();
+  }
+
+  Future<bool> _mayCloseDatabase(OpenDatabase database) async {
+    if (!database.closingInterrupts) return true;
+    final t = AppLocalizations.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(t.closeDatabaseTitle(database.name)),
+        content: Text(t.closeDatabaseBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t.cancel)),
+          FilledButton(
+            key: const ValueKey('confirmCloseDatabase'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t.closeSession),
+          ),
+        ],
+      ),
+    );
+    return (sure ?? false) && mounted;
+  }
+
   Future<void> _start(TerminalTab tab) async {
     final session = tab.session;
     if (widget.settings.value.sessionLogs) {
@@ -1319,6 +1382,8 @@ class _SessionsPageState extends State<SessionsPage> {
         return;
       case FilesTab():
         tab.reconnect();
+      case DatabasesTab(:final databases):
+        databases.reconnect();
       case TerminalTab(:final session) when session.container != null:
         await session.reconnect();
       case TerminalTab():
@@ -1460,10 +1525,14 @@ class _SessionsPageState extends State<SessionsPage> {
   static ConnectionTarget _onTheServerOf(ConnectionTarget opened, ConnectionTarget latest) =>
       latest.reachesSameServer(opened) ? latest : opened;
 
-  Future<SftpClient?> _sftpOf(TerminalSession session, ConnectionTarget opened) async {
+  Future<SSHClient?> _clientOf(TerminalSession session, ConnectionTarget opened) async {
     if (session.target.mosh) return null;
     await session.reconnected();
-    final client = session.target.reachesSameServer(opened) ? session.client : null;
+    return session.target.reachesSameServer(opened) ? session.client : null;
+  }
+
+  Future<SftpClient?> _sftpOf(TerminalSession session, ConnectionTarget opened) async {
+    final client = await _clientOf(session, opened);
     return client == null ? null : await openSftpOn(client);
   }
 
@@ -1947,7 +2016,7 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Future<void> _rename(StripTab tab) async {
     switch (tab) {
-      case FilesTab() || LogTab():
+      case FilesTab() || DatabasesTab() || LogTab():
         return;
       case TerminalTab(:final session):
         final name = await askTabName(context, session.title ?? '');
@@ -1973,6 +2042,7 @@ class _SessionsPageState extends State<SessionsPage> {
           PaletteItem(
             icon: switch (tab) {
               FilesTab() => Icons.folder_outlined,
+              DatabasesTab() => Icons.storage_outlined,
               LogTab() => Icons.article_outlined,
               TerminalTab() => Icons.terminal_rounded,
             },
@@ -2126,8 +2196,9 @@ class _SessionsPageState extends State<SessionsPage> {
           isDesktopLayout(context) &&
           (workspace?.panes.length ?? 1) < PaneNode.most)
         _TabAction.addHost,
-      if (tab is TerminalTab || tab is FilesTab) _TabAction.reconnect,
+      if (tab is TerminalTab || tab is FilesTab || tab is DatabasesTab) _TabAction.reconnect,
       if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.files,
+      if (tab is TerminalTab && tab.session.isSsh && tab.state == SessionState.connected) _TabAction.databases,
       if (tab is FilesTab) _TabAction.terminal,
       if (tab is TerminalTab) _TabAction.logs,
       if (isPane || tab is WorkspaceTab) _TabAction.layout,
@@ -2146,6 +2217,7 @@ class _SessionsPageState extends State<SessionsPage> {
     _TabAction.addHost => ('tabAddHost', Icons.add_to_queue_rounded, t.addHostBeside),
     _TabAction.reconnect => ('tabReconnect', Icons.refresh_rounded, t.reconnect),
     _TabAction.files => ('tabFiles', Icons.folder_open_rounded, t.openFiles),
+    _TabAction.databases => ('tabDatabases', Icons.storage_rounded, t.databasesTitle),
     _TabAction.terminal => ('tabTerminal', Icons.terminal_rounded, t.openTerminal),
     _TabAction.logs => ('tabLogs', Icons.article_outlined, t.logsTitle),
     _TabAction.find => ('sessionFind', Icons.search_rounded, t.searchTerminal),
@@ -2217,6 +2289,8 @@ class _SessionsPageState extends State<SessionsPage> {
         await _reconnect(tab as SessionTab);
       case _TabAction.files:
         _openFilesOf((tab as TerminalTab).session);
+      case _TabAction.databases:
+        _openDatabases((tab as TerminalTab).session);
       case _TabAction.terminal:
         await _openTerminalOf(tab as FilesTab);
       case _TabAction.logs:
@@ -2235,6 +2309,7 @@ class _SessionsPageState extends State<SessionsPage> {
           context,
           session,
           onContainer: (container, view) => _openContainer(session, container, view),
+          onDatabase: (container) => _openDatabases(session, container: container),
         );
       case _TabAction.broadcast:
         await _chooseBroadcast(tab as TerminalTab);
@@ -2351,6 +2426,7 @@ class _SessionsPageState extends State<SessionsPage> {
       shown: tab is! TerminalTab || _visible.contains(tab),
       child: switch (tab) {
         FilesTab() => _filesPanel(tab),
+        DatabasesTab() => DatabasesPage(key: tab.page, databases: tab.databases, onClose: _mayCloseDatabase),
         LogTab() => _logPanel(tab),
         TerminalTab() => DecoratedBox(
           position: DecorationPosition.foreground,
@@ -2842,6 +2918,7 @@ class _SessionsPageState extends State<SessionsPage> {
     onView: (view) => setState(() => _side = view),
     onSnippet: (choice) => _useSnippet(session, choice),
     onContainer: (container, view) => _openContainer(session, container, view),
+    onDatabase: (container) => _openDatabases(session, container: container),
     onKeyBar: widget.showKeyBar ? _editKeyBar : null,
     onClose: () => setState(() => _side = null),
     onResize: (delta) => setState(
@@ -3180,6 +3257,8 @@ class _SessionsPageState extends State<SessionsPage> {
     if (current is LogTab && (await current.navigator.currentState?.maybePop() ?? false)) return;
     if (!mounted || current != _current) return;
     if (current is FilesTab && (current.page.currentState?.stepsBack ?? false)) return;
+    if (current is DatabasesTab && (await current.page.currentState?.stepBack() ?? false)) return;
+    if (!mounted || current != _current) return;
     if (current is TerminalTab && _side != null && isDesktopLayout(context)) return setState(() => _side = null);
     _select(null);
   }

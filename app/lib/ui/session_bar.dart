@@ -186,6 +186,7 @@ class SessionRow extends StatelessWidget {
     subtitle: Text(
       [
         if (tab is FilesTab) t.filesTitle,
+        if (tab is DatabasesTab) t.databasesTitle,
         tabStatus(t, tab),
         if (tab.program case final program?) ltr(program),
       ].join('  ·  '),
