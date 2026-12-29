@@ -496,6 +496,16 @@ void main() {
       }
     });
 
+    test('SQL Server settings come from its newer or older variable', () async {
+      final password = testSecret();
+      for (final variable in ['MSSQL_SA_PASSWORD', 'SA_PASSWORD']) {
+        answers[' inspect '] = [(0, 'variable ${jsonEncode('$variable=$password')}')];
+        final settings = await docker().settingsOf(databaseContainer('db', kind: DatabaseKind.mssql));
+        expect((settings.port, settings.username, settings.database), (1433, 'sa', 'master'));
+        expect(settings.password == password, isTrue);
+      }
+    });
+
     test('a failure never repeats a variable', () async {
       answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=${testSecret()}"\nsomething broke')];
       await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.failed, 'something broke'));
@@ -586,6 +596,11 @@ void main() {
       expect(kind(image), DatabaseKind.mysql, reason: image);
     }
     expect(kind('ghcr.io/shop/data', '3306/tcp, 33060/tcp'), DatabaseKind.mysql);
+    for (final image in ['mcr.microsoft.com/mssql/server:2022-latest', 'mcr.microsoft.com/azure-sql-edge']) {
+      expect(kind(image), DatabaseKind.mssql, reason: image);
+    }
+    expect(kind('shop/server:2', '8080/tcp'), isNull);
+    expect(kind('shop/server:2', '1433/tcp'), DatabaseKind.mssql);
     expect(kind('ghcr.io/shop/data', '33060/tcp'), isNull);
     expect(kind('ghcr.io/shop/data', '127.0.0.1:15432->5432/tcp'), DatabaseKind.postgres);
     expect(kind('prometheuscommunity/postgres-exporter', '9187/tcp'), isNull);

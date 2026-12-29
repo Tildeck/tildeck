@@ -17,7 +17,8 @@
 
     Requires Flutter on PATH (the same version as the toolchain pin in
     scripts\toolchain\Dockerfile) and Visual Studio or Build Tools with the
-    "Desktop development with C++" workload.
+    "Desktop development with C++" workload. The SQL Server driver also needs
+    Go (the pinned version or a newer one) and GCC on PATH.
 
 .EXAMPLE
     pwsh -File scripts\windows.ps1 build
@@ -72,6 +73,13 @@ function Test-Prerequisites {
     }
     if (-not $vcTools) {
         $problems += 'Visual Studio build tools with the "Desktop development with C++" workload are missing. Install them from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and select that workload.'
+    }
+
+    if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
+        $problems += 'Go is not installed or not on PATH. Install it from https://go.dev/dl/ and reopen the terminal.'
+    }
+    if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+        $problems += 'GCC is not installed or not on PATH. Unpack the UCRT build from https://winlibs.com, add its mingw64\bin folder to PATH, and reopen the terminal.'
     }
 
     if ($problems.Count -gt 0) {

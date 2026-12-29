@@ -86,20 +86,7 @@ class MssqlRefusal implements Exception {
   String toString() => 'MssqlRefusal(byServer: $byServer)';
 }
 
-enum _Kind {
-  send,
-  opened,
-  refused,
-  columns,
-  row,
-  rowCount,
-  endOfRows,
-  affected,
-  message,
-  stopped,
-  finished,
-  closed,
-}
+enum _Kind { send, opened, refused, columns, row, rowCount, endOfRows, affected, message, stopped, finished, closed }
 
 class MssqlClient {
   MssqlClient(this._socket, {required String username, required String password, required String database}) {
@@ -187,7 +174,8 @@ class MssqlClient {
       case _Kind.columns:
         _listener?.call(
           MssqlColumns([
-            for (final {'name': String name, 'isNumber': bool isNumber} in (_json(data) as List).cast<Map<String, dynamic>>())
+            for (final {'name': String name, 'isNumber': bool isNumber}
+                in (_json(data) as List).cast<Map<String, dynamic>>())
               (name: name, isNumber: isNumber),
           ]),
         );

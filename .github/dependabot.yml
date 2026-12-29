@@ -79,6 +79,17 @@ updates:
         versions: [">=0.5.8"]
     open-pull-requests-limit: 5
 
+  # The SQL Server driver of the client.
+  - package-ecosystem: "gomod"
+    directory: "/app/packages/tildeck_mssql/go"
+    schedule: { interval: "weekly", day: "monday" }
+    cooldown: { default-days: 7 }
+    groups:
+      mssql-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+
   # The images the server is built on (Node, Python, uv).
   - package-ecosystem: "docker"
     directory: "/server"
@@ -99,8 +110,8 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
-  # The toolchain pins used by the workflow scripts and CI (Flutter, the
-  # OpenAPI generator, linters, Python, PostgreSQL).
+  # The toolchain pins used by the workflow scripts and CI (Flutter, Go,
+  # the OpenAPI generator, linters, Python, the test databases).
   - package-ecosystem: "docker"
     directory: "/scripts/toolchain"
     schedule: { interval: "weekly", day: "monday" }

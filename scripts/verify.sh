@@ -16,7 +16,8 @@
 #             refuses to start without real settings
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
-#   app       Dart format, flutter analyze, tests with golden images, release APK
+#   app       Dart and Go format, flutter analyze, go vet, tests with golden images,
+#             release APK
 #   contract  server/openapi.json and app/packages/tildeck_api match the server code
 #   guards    text (locales, Hebrew, dashes), Compose, secrets, line endings,
 #             file modes, the repository root, shellcheck, shfmt
@@ -546,7 +547,10 @@ verify_app() {
     echo "-- flutter pub get (the committed pubspec.lock must be current)"
     flutter pub get --enforce-lockfile
     echo "-- dart format"
-    dart format --output none --set-exit-if-changed $(find lib test -name "*.dart" ! -name "app_localizations*")
+    dart format --output none --set-exit-if-changed $(find lib test packages/tildeck_mssql -name "*.dart" ! -name "app_localizations*")
+    echo "-- gofmt and go vet"
+    test -z "$(gofmt -l packages/tildeck_mssql/go)"
+    (cd packages/tildeck_mssql/go && go vet .)
     echo "-- flutter analyze"
     flutter analyze
     echo "-- flutter test"

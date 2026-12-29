@@ -127,7 +127,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets('bundled fonts, Android libraries, and system logos are on the licences page', (tester) async {
+  testWidgets('bundled fonts, libraries, and system logos are on the licences page', (tester) async {
     registerBundledLicences();
     final entries = (await tester.runAsync(() => LicenseRegistry.licenses.toList()))!;
     for (final font in bundledFonts) {
@@ -139,6 +139,13 @@ void main() {
       ('YubiKit', 'Apache License'),
       ('JSpecify', 'Apache License'),
       ('SLF4J', 'QOS.ch'),
+      ('go-mssqldb', 'Microsoft Corporation'),
+      ('mssql-always-encrypted', 'Swisscom'),
+      ('sqlexp', 'The Go Authors'),
+      ('civil', 'Apache License'),
+      ('google/uuid', 'Google Inc.'),
+      ('decimal', 'Spring, Inc.'),
+      ('Go', 'The Go Authors'),
       ('System logos', 'Rocky Enterprise Software Foundation'),
     ]) {
       final licence = entries.where((entry) => entry.packages.contains(library));
