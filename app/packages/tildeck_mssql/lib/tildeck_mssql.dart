@@ -17,8 +17,8 @@ external int _open(Pointer<NativeFunction<_Event>> event, Pointer<Uint8> asked, 
 @Native<Void Function(Int64, Pointer<Uint8>, Int32)>(symbol: 'TildeckMssqlReceive')
 external void _receive(int id, Pointer<Uint8> data, int length);
 
-@Native<Void Function(Int64, Pointer<Uint8>, Int32, Int64, Int64, Int64)>(symbol: 'TildeckMssqlRun')
-external void _run(int id, Pointer<Uint8> sql, int length, int rows, int bytes, int bytesInCell);
+@Native<Void Function(Int64, Pointer<Uint8>, Int32, Int64, Int64, Int64, Int64)>(symbol: 'TildeckMssqlRun')
+external void _run(int id, Pointer<Uint8> sql, int length, int rows, int messages, int bytes, int bytesInCell);
 
 @Native<Void Function(Int64)>(symbol: 'TildeckMssqlStop')
 external void _stop(int id);
@@ -117,6 +117,7 @@ class MssqlClient {
   Future<bool> run(
     String sql, {
     required int rows,
+    required int messages,
     required int bytes,
     required int bytesInCell,
     required void Function(MssqlEvent event) onEvent,
@@ -126,7 +127,7 @@ class MssqlClient {
     final running = _running = Completer();
     _listener = onEvent;
     final text = utf8.encode(sql);
-    using((arena) => _run(_id, _copyOf(text, arena), text.length, rows, bytes, bytesInCell));
+    using((arena) => _run(_id, _copyOf(text, arena), text.length, rows, messages, bytes, bytesInCell));
     return running.future;
   }
 

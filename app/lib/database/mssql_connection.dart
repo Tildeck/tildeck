@@ -74,6 +74,7 @@ class MssqlConnection extends SqlConnection {
     final usable = await _client.run(
       sql,
       rows: output.limits.rows,
+      messages: output.limits.messages,
       bytes: output.limits.bytes,
       bytesInCell: output.limits.bytesInCell,
       onEvent: (event) => _show(event, output),

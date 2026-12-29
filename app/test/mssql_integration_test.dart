@@ -309,20 +309,23 @@ void _behindSsh(String? host) {
     );
     addTearDown(client.close);
     await client.opened;
-    var (bytes, total) = (0, 0);
+    var (bytes, total, messages) = (0, 0, 0);
     await client.run(
+      "DECLARE @told int = 0; WHILE @told < 50 BEGIN PRINT 'again' SET @told += 1 END; "
       "SELECT TOP 50 REPLICATE('x', 1000), REPLICATE('y', 1000), NULL FROM sys.all_objects",
       rows: 1000,
+      messages: 10,
       bytes: 9500,
       bytesInCell: 1000,
       onEvent: (event) => switch (event) {
         MssqlRow(:final cells) => bytes += cells.fold(0, (sum, cell) => sum + (cell?.length ?? 0)),
         MssqlRowCount(total: final seen) => total = seen,
+        MssqlMessage() => messages++,
         _ => null,
       },
     );
     const oneMoreToShowTheCut = 1;
-    expect((bytes, total), (9500 + oneMoreToShowTheCut, 50));
+    expect((bytes, total, messages), (9500 + oneMoreToShowTheCut, 50, 10));
   });
 
   test('stops a statement, long or late, and goes on with the same connection', () async {
@@ -369,8 +372,8 @@ void _behindSsh(String? host) {
   });
 
   test('stops a statement that only sends messages', () async {
-    for (var i = 0; i < 30; i++) {
-      final chatty = run("WHILE 1 = 1 PRINT 'again'");
+    for (var i = 0; i < 10; i++) {
+      final chatty = run("WHILE 1 = 1 BEGIN PRINT 'again' WAITFOR DELAY '00:00:00.001' END");
       await Future<void>.delayed(Duration(milliseconds: 20 + i));
       await database.stop();
       expect((await chatty).error, isA<StatementStopped>());

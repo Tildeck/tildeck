@@ -37,6 +37,7 @@ var errUnreadable = errors.New("the sign-in could not be read")
 
 type limits struct {
 	rows        int64
+	messages    int
 	bytes       int
 	bytesInCell int
 }
@@ -247,7 +248,10 @@ func (s *session) tellResults(
 		case endOfMessages:
 			return nil
 		case sqlexp.MsgNotice:
-			s.tellAs(eventMessage, map[string]any{"isError": false, "text": message.Message.String()})
+			if limits.messages > 0 {
+				limits.messages--
+				s.tellAs(eventMessage, map[string]any{"isError": false, "text": message.Message.String()})
+			}
 		case sqlexp.MsgError:
 			tellError(message.Error)
 		case sqlexp.MsgRowsAffected:

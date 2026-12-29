@@ -40,9 +40,15 @@ typedef RelationColumn = ({String name, String type, bool required, bool isKey})
 typedef RowOrder = ({String column, bool descending});
 
 class RunLimits {
-  const RunLimits({this.rows = 1000, this.bytes = 16 * 1024 * 1024, this.bytesInCell = 100 * 1000});
+  const RunLimits({
+    this.rows = 1000,
+    this.messages = 1000,
+    this.bytes = 16 * 1024 * 1024,
+    this.bytesInCell = 100 * 1000,
+  });
 
   final int rows;
+  final int messages;
   final int bytes;
   final int bytesInCell;
 }
@@ -89,8 +95,6 @@ class StatementStopped extends DatabaseMessage {
 class RunOutput {
   RunOutput({this.limits = const RunLimits()});
 
-  static const _mostMessages = 1000;
-
   final RunLimits limits;
   final parts = <RunPart>[];
   ResultTable? _table;
@@ -136,7 +140,7 @@ class RunOutput {
 
   void message(DatabaseMessage message) {
     if (message.isError) _table = null;
-    if (message.isError || _messages++ < _mostMessages) parts.add(message);
+    if (message.isError || _messages++ < limits.messages) parts.add(message);
   }
 
   void markCut(ResultTable table, int row, int column, String shorter) {

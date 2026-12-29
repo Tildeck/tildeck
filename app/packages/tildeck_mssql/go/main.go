@@ -50,9 +50,11 @@ func TildeckMssqlReceive(id C.int64_t, data unsafe.Pointer, length C.int32_t) {
 }
 
 //export TildeckMssqlRun
-func TildeckMssqlRun(id C.int64_t, sql unsafe.Pointer, length C.int32_t, rows, bytes, bytesInCell C.int64_t) {
+func TildeckMssqlRun(id C.int64_t, sql unsafe.Pointer, length C.int32_t, rows, messages, bytes, bytesInCell C.int64_t) {
 	if s := sessionOf(id); s != nil {
-		s.start(string(C.GoBytes(sql, length)), &limits{rows: int64(rows), bytes: int(bytes), bytesInCell: int(bytesInCell)})
+		s.start(string(C.GoBytes(sql, length)), &limits{
+			rows: int64(rows), messages: int(messages), bytes: int(bytes), bytesInCell: int(bytesInCell),
+		})
 	}
 }
 
