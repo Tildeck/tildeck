@@ -407,6 +407,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The sign-in is saved encrypted and syncs. Deleting a host deletes its databases. For a host of a team it is not saved | A password of one person does not belong in a vault that others read | Shlomi |
 | Any SQL that the account may run is allowed, changes and deletions too. There is no cell editing, table design, import, export, or backup | A small tool for the daily work | Shlomi |
 | Up to 1,000 rows of a result are shown | A large table would not fit in the memory of a phone | Shlomi |
+| Of the messages, row counts, and errors of a run, up to 1,000 lines are shown, and always the first error and that it was stopped | A loop in SQL Server sends a line for every round, and the app would freeze on them | Agent |
 | Only databases on the server itself and in its containers. A database that demands TLS of its own is refused | The way from the server to another machine would not be encrypted | Shlomi |
 | Browsing and the SQL editor have a connection each | A click on a table never breaks a transaction that is open in the editor | Agent |
 | A statement is never sent twice. After a drop the tab says that an open transaction is gone, or that the end of a statement is not known | It may have changed data before the connection dropped | Agent |
