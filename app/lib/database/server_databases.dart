@@ -4,6 +4,7 @@ import '../ssh/containers.dart';
 import '../ssh/server_link.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import '../vault/when_unlocked.dart';
 import 'database_access.dart';
 import 'database_browser.dart';
 import 'database_connection.dart';
@@ -40,6 +41,7 @@ class OpenDatabase {
 class ServerDatabases extends ChangeNotifier {
   ServerDatabases(this.link, {this.vault, this.hostId, this._accessTo = DatabaseAccess.new, DockerDatabases? docker}) {
     this.docker = docker ?? DockerDatabases((command) async => (await link.client()).runWithResult(command));
+    vault?.addListener(_vaultChanged);
   }
 
   final ServerLink link;
@@ -160,6 +162,11 @@ class ServerDatabases extends ChangeNotifier {
     if (draft case final draft? when connects && problem == null) await connect(draft, save: true);
   }
 
+  void _vaultChanged() {
+    final holdsPassword = draft != null || missing != null || preparing != null || connecting;
+    if (holdsPassword && !vault!.isUnlocked) backToList();
+  }
+
   void backToList() {
     _attempt++;
     draft = null;
@@ -271,6 +278,7 @@ class ServerDatabases extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _attempt++;
+    vault?.removeListener(_vaultChanged);
     open?.dispose();
     link.close();
     super.dispose();

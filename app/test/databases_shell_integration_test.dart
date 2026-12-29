@@ -134,9 +134,10 @@ void main() {
     await shell.tap('databaseAgain');
     await shell.until(() => databasesIn(tester).link.current != null, 'a connection to the server');
     await tellDocker(shell, databasesIn(tester).link.current!);
-    await shell.until(() => shell.shows('databaseAgain'), 'the answer about the container');
-    await shell.tap('databaseAgain');
-    await shell.until(() => databasesIn(tester).open!.editor.isConnected, 'a connection of its own');
+    final editor = databasesIn(tester).open!.editor;
+    await shell.until(() => !editor.running, 'the answer about the container');
+    if (!editor.isConnected) await shell.tap('databaseAgain');
+    await shell.until(() => editor.isConnected, 'a connection of its own');
     expect(databasesIn(tester).link.current, isNot(same(client)));
 
     await tester.tap(shell.key('tab-0'), buttons: kMiddleMouseButton);

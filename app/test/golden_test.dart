@@ -1025,7 +1025,7 @@ void main() {
       await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).containersTitle));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byKey(const ValueKey('containerActions-shop-web-1')));
+      await tester.tap(find.byKey(const ValueKey('containerActions-traefik')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),

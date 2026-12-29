@@ -20,13 +20,14 @@ void main() {
   late FakeServer server;
   late PersonalVault vault;
   late ServerDatabases databases;
+  final master = testSecret();
 
   setUp(() async {
     final dir = await Directory.systemTemp.createTemp('databases');
     addTearDown(() => dir.delete(recursive: true));
     vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await vault.load();
-    await vault.create(testSecret());
+    await vault.create(master);
     await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
     server = FakeServer();
     databases = ServerDatabases(
@@ -78,6 +79,23 @@ void main() {
       saved: null,
     ), save: true);
     expect(databases.saved.single.password, 'typed');
+  });
+
+  test('a form does not keep its password when the vault locks, and an open database stays open', () async {
+    await databases.chooseContainer(databases.containers!.first);
+    vault.lock();
+    expect(databases.draft, isNull);
+    await vault.unlock(master);
+    await databases.chooseContainer(databases.containers!.first);
+    final connecting = databases.connect(databases.draft!, save: true);
+    vault.lock();
+    await connecting;
+    expect((databases.draft, databases.open, databases.problem, databases.connecting), (null, null, null, false));
+    await vault.unlock(master);
+    expect(databases.saved, isEmpty);
+    await connected();
+    vault.lock();
+    expect(databases.open, isNotNull);
   });
 
   test('without the box ticked, or without a saved host, nothing is kept', () async {

@@ -38,7 +38,6 @@ class ChannelSocket extends Stream<Uint8List> implements Socket {
   final SSHForwardChannel _channel;
   var _leaving = false;
 
-  // Without the copy large answers are corrupted: dartssh2 reuses its buffer while a driver still holds the last piece.
   late final Stream<Uint8List> _incoming = _channel.stream.map(Uint8List.fromList);
 
   @override
