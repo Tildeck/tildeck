@@ -392,6 +392,12 @@ void main() {
       expect(server.open.last.ran, ['SELECT 1']);
     });
 
+    test('knows of a transaction that only the question after the statement tells', () async {
+      server.onOpen = (database) => database.whenAskedForState = () => database.inTransaction = true;
+      await editor.run('BEGIN TRANSACTION');
+      expect(editor.inTransaction, isTrue);
+    });
+
     test('takes the name and the tables with it when a statement chooses another database', () async {
       final open = databases.open!..sql = 'USE archive';
       final tables = open.browser;

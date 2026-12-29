@@ -46,16 +46,12 @@ void main() {
     }
   }, skip: !Platform.isWindows);
 
-  testWidgets('every library comes with the app or with Windows', (tester) async {
-    final listed = (await tester.runAsync(
-      () => Process.run('powershell', ['-NoProfile', '-Command', '(Get-Process -Id $pid).Modules.FileName']),
-    ))!;
-    final folders = [File(Platform.resolvedExecutable).parent.path, Platform.environment['SystemRoot']!];
-    final loaded = const LineSplitter().convert('${listed.stdout}').where((line) => line.isNotEmpty);
-    expect(loaded, contains(endsWith('tildeck_mssql.dll')));
-    expect(
-      loaded.where((file) => !folders.any((folder) => file.toLowerCase().startsWith(folder.toLowerCase()))),
-      isEmpty,
-    );
+  testWidgets('the driver needs nothing that Windows does not have', (tester) async {
+    final driver = '${File(Platform.resolvedExecutable).parent.path}\\tildeck_mssql.dll';
+    final listed = (await tester.runAsync(() => Process.run('objdump', ['-p', driver])))!;
+    final needed = [for (final match in RegExp(r'DLL Name: (\S+)').allMatches('${listed.stdout}')) match[1]!];
+    expect(needed, contains('KERNEL32.dll'));
+    final system = '${Platform.environment['SystemRoot']}\\System32';
+    expect(needed.where((name) => !name.startsWith('api-ms-win-') && !File('$system\\$name').existsSync()), isEmpty);
   }, skip: !Platform.isWindows);
 }

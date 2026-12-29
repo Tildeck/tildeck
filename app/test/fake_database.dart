@@ -116,6 +116,7 @@ class FakeDatabase implements DatabaseConnection {
   Completer<void>? gate;
   Completer<void>? reading;
   void Function(RunOutput output)? answer;
+  void Function()? whenAskedForState;
 
   @override
   bool inTransaction = false;
@@ -148,7 +149,10 @@ class FakeDatabase implements DatabaseConnection {
   }
 
   @override
-  Future<String?> currentDatabase() async => database;
+  Future<String?> currentDatabase() async {
+    whenAskedForState?.call();
+    return database;
+  }
 
   @override
   Future<List<String>> databases() async => ['blog', 'postgres', 'shop'];
