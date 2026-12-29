@@ -281,8 +281,10 @@ class _Messages extends StatelessWidget {
           for (final part in output.parts)
             ?switch (part) {
               ResultTable() => null,
+              CommandDone(tag: '', affected: null) => _line('', c.muted, above: t.statementDone),
               CommandDone(:final tag, affected: null) => _line(tag, c.muted),
               CommandDone(:final tag, :final affected?) => _line(tag, c.muted, above: t.rowsAffected(affected)),
+              StatementStopped() => _line('', c.danger, above: t.statementStopped),
               DatabaseMessage(:final text, :final detail, :final hint, :final isError, :final line) => _line(
                 [text, detail, hint].where((part) => part.isNotEmpty).join('\n'),
                 isError ? c.danger : c.ink,

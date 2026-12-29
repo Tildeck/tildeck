@@ -4712,6 +4712,8 @@
   "databaseRefused": "The database refused the connection.",
   "databaseCutOff": "The connection to the database closed.",
   "databaseStopFailed": "The statement did not stop, so the connection was closed. It may still be running on the server.",
+  "statementStopped": "The statement was stopped.",
+  "statementDone": "Done",
   "databaseSignInUnsupported": "The account signs in with a method that Tildeck does not support.",
   "databaseCopyUnsupported": "COPY from or to this device is not supported. The connection was closed."
 }

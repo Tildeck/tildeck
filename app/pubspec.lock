@@ -735,6 +735,13 @@ packages:
       relative: true
     source: path
     version: "1.0.0"
+  tildeck_mssql:
+    dependency: "direct main"
+    description:
+      path: "packages/tildeck_mssql"
+      relative: true
+    source: path
+    version: "1.0.0"
   two_dimensional_scrollables:
     dependency: "direct main"
     description:

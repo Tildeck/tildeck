@@ -9,6 +9,7 @@ abstract class SqlConnection extends DatabaseConnection {
 
   String quoted(String name);
   String startOfCell(RelationColumn column, String cell, int characters);
+  String page({required int offset, required int count, required bool isSorted}) => 'LIMIT $count OFFSET $offset';
 
   Future<List<List<String?>>> ask(String sql) async {
     final output = RunOutput(limits: const RunLimits(rows: 50000));
@@ -50,7 +51,7 @@ abstract class SqlConnection extends DatabaseConnection {
         'FROM ${quoted(relation.schema)}.${quoted(relation.name)} AS t',
         if (filter.trim().isNotEmpty) 'WHERE (\n$filter\n)',
         if (sorted.isNotEmpty) 'ORDER BY ${sorted.join(', ')}',
-        'LIMIT $count OFFSET $offset',
+        page(offset: offset, count: count, isSorted: sorted.isNotEmpty),
       ].join('\n'),
       output,
     );

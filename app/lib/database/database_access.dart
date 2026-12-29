@@ -4,6 +4,7 @@ import 'channel_socket.dart';
 import 'database_connection.dart';
 import 'database_kind.dart';
 import 'docker_databases.dart';
+import 'mssql_connection.dart';
 import 'mysql_connection.dart';
 import 'postgres_connection.dart';
 
@@ -40,6 +41,7 @@ class DatabaseAccess {
       return switch (place.kind) {
         DatabaseKind.postgres => PostgresConnection.open(socket, dial, signIn),
         DatabaseKind.mysql => MysqlConnection.open(socket, dial, signIn),
+        DatabaseKind.mssql => MssqlConnection.open(socket, signIn),
       };
     }
     throw unreachable;

@@ -68,7 +68,7 @@ class DockerDatabases {
     final (:username, :password, :database) = _signInOf(kind, first);
     return (
       addresses: addresses,
-      port: int.tryParse(first(const ['PGPORT', 'MYSQL_TCP_PORT'])) ?? kind.port,
+      port: int.tryParse(first(const ['PGPORT', 'MYSQL_TCP_PORT', 'MSSQL_TCP_PORT'])) ?? kind.port,
       username: username,
       password: password,
       database: database,
@@ -99,6 +99,12 @@ class DockerDatabases {
           ),
           database: database.isEmpty ? kind.ownDatabase : database,
         );
+      case DatabaseKind.mssql:
+        return (
+          username: kind.superuser,
+          password: first(const ['MSSQL_SA_PASSWORD', 'SA_PASSWORD']),
+          database: kind.ownDatabase,
+        );
     }
   }
 
@@ -112,6 +118,7 @@ class DockerDatabases {
       ...['MARIADB_USER', 'MARIADB_DATABASE', 'MARIADB_PASSWORD', 'MARIADB_ROOT_PASSWORD'],
       ...['MYSQL_USER', 'MYSQL_DATABASE', 'MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'MYSQL_TCP_PORT'],
     ],
+    DatabaseKind.mssql => const ['SA_PASSWORD', 'MSSQL_TCP_PORT', 'MSSQL_SA_PASSWORD'],
   };
 
   static String _settingsFormat(DatabaseKind kind) {

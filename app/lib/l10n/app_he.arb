@@ -2032,6 +2032,8 @@
   "databaseRefused": "המסד סירב לחיבור.",
   "databaseCutOff": "החיבור למסד נסגר.",
   "databaseStopFailed": "הפקודה לא נעצרה, ולכן החיבור נסגר. ייתכן שהיא עדיין רצה בשרת.",
+  "statementStopped": "הפקודה נעצרה.",
+  "statementDone": "בוצע",
   "databaseSignInUnsupported": "החשבון משתמש בשיטת כניסה ש-Tildeck לא תומכת בה.",
   "databaseCopyUnsupported": "אין תמיכה ב-COPY מהמכשיר הזה או אליו. החיבור נסגר."
 }

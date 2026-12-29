@@ -82,6 +82,10 @@ class DatabaseMessage extends RunPart {
   final int? line;
 }
 
+class StatementStopped extends DatabaseMessage {
+  const StatementStopped() : super('', isError: true);
+}
+
 class RunOutput {
   RunOutput({this.limits = const RunLimits()});
 
@@ -122,6 +126,8 @@ class RunOutput {
     _bytes += end;
     return utf8.decode(Uint8List.sublistView(cell, 0, end), allowMalformed: true);
   }
+
+  void countRows(int total) => _table!.total = total;
 
   void finish(String tag, {int? affected}) {
     if (_table == null) parts.add(CommandDone(tag, affected: affected));

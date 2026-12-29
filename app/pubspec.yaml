@@ -59,6 +59,10 @@ dependencies:
   stream_channel: ^2.1.4
   tildeck_api:
     path: packages/tildeck_api
+  # Microsoft SQL Server, through Microsoft's own driver, which is written in
+  # Go: building the app needs Go and a C compiler (see hook/build.dart there).
+  tildeck_mssql:
+    path: packages/tildeck_mssql
   # The tables of the database client: rows and columns that scroll both ways.
   two_dimensional_scrollables: 0.5.7
   # Opens web pages and links in the browser (lib/platform/open_link.dart).
