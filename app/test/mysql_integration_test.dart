@@ -296,6 +296,13 @@ void _behindSsh(String? host) {
     expect((await database.relations()).map((relation) => (relation.schema, relation.name)), [
       ('archive', 'old_orders'),
     ]);
+    Future<String?> real() => value('SELECT DATABASE() LIMIT 1');
+    await run('SET sql_select_limit = 0');
+    await run('USE shop');
+    expect((database.database, await real()), ('shop', 'shop'));
+    await run("PREPARE chosen FROM 'USE archive'");
+    await run('EXECUTE chosen');
+    expect(database.database, await real());
   });
 
   test('shows a limited account what it may read, and says what it may not', () async {

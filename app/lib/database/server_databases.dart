@@ -38,6 +38,7 @@ class OpenDatabase {
     final before = browser;
     browser = DatabaseBrowser(access.connect)..databases = before.databases;
     before.dispose();
+    if (view == DatabaseView.rows) view = DatabaseView.relations;
   }
 
   void dispose() {

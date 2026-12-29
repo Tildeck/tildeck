@@ -190,7 +190,7 @@ class _BackToTables extends StatelessWidget {
 }
 
 class _RelationList extends StatefulWidget {
-  const _RelationList({required this.browser, required this.onShow});
+  _RelationList({required this.browser, required this.onShow}) : super(key: ObjectKey(browser));
 
   final DatabaseBrowser browser;
   final ValueChanged<Relation> onShow;

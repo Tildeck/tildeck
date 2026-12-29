@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/docker_databases.dart';
+import 'package:tildeck/database/server_databases.dart';
 import 'package:tildeck/ui/database_texts.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -328,6 +329,8 @@ void main() {
     await shown.show();
     await shown.open();
     await shown.tap('relation-public.customers');
+    await tester.enterText(key('filterTables'), 'customers');
+    await tester.pumpAndSettle();
     shown.server.onOpen = (database) => database.answer = (_) => database.database = 'blog';
     await shown.type('USE blog');
     await shown.tap('runQuery');
@@ -337,6 +340,28 @@ void main() {
     await shown.tap('relation-public.orders');
     expect(key('cell-0-0'), findsOneWidget);
     expect(shown.server.signIns.last.database, 'blog');
+  });
+
+  testWidgets('on a phone the tables come back when another database is chosen behind a table', (tester) async {
+    final shown = ShownDatabases(tester);
+    await shown.show(size: _phone);
+    await shown.open();
+    final chosen = Completer<void>();
+    shown.server.onOpen = (database) => database
+      ..gate = chosen
+      ..answer = (_) => database.database = 'blog';
+    await shown.type('USE blog; SELECT sleep(10)');
+    await tester.tap(key('runQuery'));
+    await tester.pump();
+    shown.databases.show(DatabaseView.relations);
+    await tester.pump();
+    await tester.tap(key('relation-public.customers'));
+    await tester.pump();
+    shown.server.onOpen = null;
+    chosen.complete();
+    await tester.pumpAndSettle();
+    expect(shownText('databaseMenu', 'blog'), findsOneWidget);
+    expect(key('relation-public.customers'), findsOneWidget);
   });
 
   testWidgets('a password that is not to be kept is not kept after a refusal either', (tester) async {

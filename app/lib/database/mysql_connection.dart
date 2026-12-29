@@ -116,7 +116,7 @@ class MysqlConnection extends SqlConnection {
       final hasMore = output.error != null || _results.warnings > 0 || _stopWasSent;
       if (isOpen && hasMore) await _tellWarnings(output);
       if (isOpen && _mayChooseDatabase.hasMatch(sql)) {
-        if (await _answerTo('SELECT DATABASE()') case [[final chosen?]]) _database = chosen;
+        if (await _answerTo('SELECT DATABASE() LIMIT 1') case [[final chosen?]]) _database = chosen;
       }
     } finally {
       _stopping = null;
@@ -145,7 +145,7 @@ class MysqlConnection extends SqlConnection {
     }
   }
 
-  static final _mayChooseDatabase = RegExp(r'\buse\b', caseSensitive: false);
+  static final _mayChooseDatabase = RegExp(r'\b(use|execute)\b', caseSensitive: false);
 
   Future<List<List<String?>>> _answerTo(String question) async {
     final output = RunOutput();
