@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# release.sh - cut a release: verify, set the version, close the changelog,
-# commit, and tag. Publication happens in CI, from the tag.
+# release.sh - cut a release: set the version, close the changelog, commit,
+# and tag. It needs a green CI for this code and runs no tests itself.
 #
 #   scripts/release.sh [--dry-run]                     show every step, change nothing (default)
 #   scripts/release.sh --bump patch|minor|major        release the next version
@@ -65,6 +65,18 @@ if [[ "$DRY_RUN" == false && ! "$BUMP" =~ ^(patch|minor|major)$ ]]; then
   exit 2
 fi
 
+ci_passed() {
+  local head tree sha
+  head="$(git rev-parse HEAD)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  for sha in "$head" $(gh api "repos/{owner}/{repo}/commits/$head/pulls" --jq '.[].head.sha' 2>/dev/null); do
+    [[ "$(gh api "repos/{owner}/{repo}/git/commits/$sha" --jq .tree.sha 2>/dev/null)" == "$tree" ]] || continue
+    [[ "$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?check_name=summary" \
+      --jq 'any(.check_runs[]; .conclusion == "success")' 2>/dev/null)" == true ]] && return 0
+  done
+  return 1
+}
+
 # --- Preflight ---------------------------------------------------------------
 # Every problem is collected. A dry run reports them and still shows the
 # plan; a real run stops.
@@ -84,7 +96,11 @@ if git remote get-url origin >/dev/null 2>&1; then
 else
   PROBLEMS+=("This checkout has no origin remote to push the release to.")
 fi
-gh auth status >/dev/null 2>&1 || PROBLEMS+=("gh is not authenticated (gh auth status failed).")
+if gh auth status >/dev/null 2>&1; then
+  ci_passed || PROBLEMS+=("CI has not passed on this code. Run it with 'gh workflow run ci.yml --ref main' and wait for it.")
+else
+  PROBLEMS+=("gh is not authenticated (gh auth status failed).")
+fi
 
 current="$(version)"
 if [[ ! "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -115,7 +131,7 @@ if ((${#PROBLEMS[@]} > 0)); then
   done
   [[ "$DRY_RUN" == true ]] || exit 1
 else
-  log "on main, clean, in sync with origin, gh authenticated, $tag is free"
+  log "on main, clean, in sync with origin, CI passed, $tag is free"
 fi
 
 # --- Plan --------------------------------------------------------------------
@@ -123,14 +139,13 @@ fi
 today="$(date +%F)"
 step "plan${BUMP:+ ($BUMP)}"
 cat <<PLAN
-  1. scripts/verify.sh                          full verification
-  2. VERSION: $current -> $next
-  3. app/pubspec.yaml: version $next+$build_number
-  4. CHANGELOG.md: '## Unreleased' becomes '## $next ($today)', a new empty Unreleased above it
-  5. git commit -m "Release version $next"      (VERSION, app/pubspec.yaml, CHANGELOG.md only)
-  6. git tag -a $tag -m "Release version $next"
-  7. git push origin main, then git push origin $tag   (no force)
-  8. CI (publish.yml): verify, server image to GHCR, APK and Windows package to a GitHub Release
+  1. VERSION: $current -> $next
+  2. app/pubspec.yaml: version $next+$build_number
+  3. CHANGELOG.md: '## Unreleased' becomes '## $next ($today)', a new empty Unreleased above it
+  4. git commit -m "Release version $next"      (VERSION, app/pubspec.yaml, CHANGELOG.md only)
+  5. git tag -a $tag -m "Release version $next"
+  6. git push origin main, then git push origin $tag   (no force)
+  7. CI (publish.yml): verify, server image to GHCR, APK and Windows package to a GitHub Release
 PLAN
 
 if [[ "$DRY_RUN" == true ]]; then
@@ -144,13 +159,10 @@ fi
 
 # --- Execute -----------------------------------------------------------------
 
-step "1/7 verify"
-bash scripts/verify.sh
-
-step "2/7 VERSION"
+step "1/6 VERSION"
 printf '%s\n' "$next" >VERSION
 
-step "3/7 app/pubspec.yaml and 4/7 CHANGELOG.md"
+step "2/6 app/pubspec.yaml and 3/6 CHANGELOG.md"
 python_run "$next" "$build_number" "$today" <<'PY'
 import re
 import sys
@@ -172,14 +184,14 @@ if n != 1:
 open(path, "w", encoding="utf-8", newline="\n").write(text)
 PY
 
-step "5/7 commit"
+step "4/6 commit"
 git add VERSION app/pubspec.yaml CHANGELOG.md
 git commit -m "Release version $next"
 
-step "6/7 tag"
+step "5/6 tag"
 git tag -a "$tag" -m "Release version $next"
 
-step "7/7 push"
+step "6/6 push"
 git push origin main
 git push origin "$tag"
 
