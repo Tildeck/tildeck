@@ -4,6 +4,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ## Unreleased
 
+## 0.2.0 (2026-12-29)
+
 ### Added
 
 - Import from Termius on Windows: hosts with their groups, tags, ports, jump hosts, and port forwarding rules, and the keys, identities, snippets, and known servers. It reads the data Termius keeps on this computer. Passwords and passphrases come only when you ask for them, and what cannot be brought is listed.
