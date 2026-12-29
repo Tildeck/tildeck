@@ -87,6 +87,16 @@ void main() {
       addTearDown(downloads.dispose);
     }
 
+    Future<void> untilListed(int count) async {
+      while (true) {
+        try {
+          if ((jsonDecode(journal.readAsStringSync()) as List).length == count) return;
+        } on FileSystemException catch (_) {
+        } on FormatException catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
     test('a list that could not be written is written again', () async {
       final inTheWay = File('${dir.path}/state')..writeAsStringSync('');
       await watch(() async => journal);
@@ -94,8 +104,7 @@ void main() {
       await Future<void>.delayed(afterAWrite);
       await inTheWay.delete();
       await copy('pipe').finished;
-      await Future<void>.delayed(afterAWrite);
-      expect(jsonDecode(journal.readAsStringSync()), hasLength(1));
+      await untilListed(1);
       mayFinish.complete();
       await transfer.finished;
     });
@@ -111,9 +120,9 @@ void main() {
       await Future<void>.delayed(afterAWrite);
       transfers.add(copy('b.txt'));
       await Future<void>.delayed(afterAWrite);
+      expect(journal.existsSync(), isFalse, reason: 'the later list waits for the slow one');
       slow.complete();
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(jsonDecode(journal.readAsStringSync()), hasLength(2));
+      await untilListed(2);
       mayFinish.complete();
       await Future.wait([for (final t in transfers) t.finished]);
     });
