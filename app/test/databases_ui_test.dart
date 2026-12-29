@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -156,6 +157,33 @@ void main() {
     await tester.tap(find.text('Result 1'));
     await tester.pumpAndSettle();
     expect(key('column-0'), findsOneWidget);
+  });
+
+  testWidgets('an error that comes after a result was chosen is shown in its place', (tester) async {
+    final shown = ShownDatabases(tester);
+    final gate = Completer<void>();
+    late RunOutput running;
+    shown.server.onOpen = (database) => database
+      ..gate = gate
+      ..answer = (output) => running = output
+        ..startTable([(name: 'a', isNumber: false)])
+        ..finish('SELECT 0')
+        ..startTable([(name: 'b', isNumber: false)])
+        ..finish('SELECT 0');
+    await shown.show();
+    await shown.open();
+    await shown.type('SELECT 1');
+    await shown.tap('runQuery');
+    await tester.tap(find.text('Result 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('a'), findsOneWidget);
+    running.message(const DatabaseMessage('division by zero', isError: true));
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('division by zero'), findsOneWidget);
+    await tester.tap(find.text('Result 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('a'), findsOneWidget);
   });
 
   testWidgets('after a drop nothing runs until the user connects again', (tester) async {

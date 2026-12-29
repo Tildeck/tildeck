@@ -16,6 +16,7 @@ class ServerLink {
   final _mine = <SSHClient>{};
   Future<SSHClient>? _opening;
   var _closed = false;
+  var _disconnects = 0;
 
   SSHClient? get current => switch (_client) {
     final client? when !client.isClosed => client,
@@ -26,18 +27,20 @@ class ServerLink {
 
   Future<SSHClient> _open() async {
     _letGo();
+    final disconnects = _disconnects;
+    bool isUnwanted() => _closed || disconnects != _disconnects;
     final beside = await shared();
-    if (_closed) throw const ConnectException(ConnectProblem.disconnected);
+    if (isUnwanted()) throw const ConnectException(ConnectProblem.disconnected);
     if (beside != null) {
       holdConnection(beside);
       _isShared = true;
       return _client = beside;
     }
-    void opening(SSHClient client) => _closed ? client.close() : _mine.add(client);
+    void opening(SSHClient client) => isUnwanted() ? client.close() : _mine.add(client);
     try {
       final client = await own(opening);
       opening(client);
-      if (_closed) throw const ConnectException(ConnectProblem.disconnected);
+      if (isUnwanted()) throw const ConnectException(ConnectProblem.disconnected);
       return _client = client;
     } catch (_) {
       _letGo();
@@ -57,6 +60,7 @@ class ServerLink {
   }
 
   void disconnect() {
+    _disconnects++;
     current?.close();
     _letGo();
   }

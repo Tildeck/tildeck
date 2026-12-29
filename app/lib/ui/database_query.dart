@@ -38,7 +38,7 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
   final _keyboard = FocusNode(debugLabel: 'sqlEditor');
   final _toolbar = codeToolbar();
   double? _editorHeight;
-  RunOutput? _chosenIn;
+  (RunOutput, DatabaseMessage?)? _chosenIn;
   RunPart? _chosen;
 
   DatabaseEditor get _editor => widget.database.editor;
@@ -158,7 +158,7 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
   }
 
   RunPart? _shownOf(RunOutput output) {
-    if (identical(_chosenIn, output) && _chosen != null) return _chosen;
+    if (_chosenIn == (output, output.error)) return _chosen;
     return output.error ?? output.tables.lastOrNull ?? output.parts.lastOrNull;
   }
 
@@ -226,7 +226,7 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
     selected: selected,
     showCheckmark: false,
     onSelected: (_) => setState(() {
-      _chosenIn = output;
+      _chosenIn = (output, output.error);
       _chosen = part;
     }),
   );

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/files/transfers.dart';
 import 'package:tildeck/platform/background_connections.dart';
 import 'package:tildeck/settings/device_settings.dart';
@@ -1118,6 +1119,27 @@ void main() {
     await shell.settle();
     expect(shell.shows('connectionForward-db'), isFalse, reason: 'a rule deleted on another device ends here too');
     expect(knownHosts.held, isEmpty);
+  });
+
+  testWidgets('a database goes when another device deletes its host', (tester) async {
+    final shell = await Shell.start(
+      tester,
+      entries: [
+        DatabaseEntry(
+          id: 'd1',
+          hostId: 'alpha',
+          kind: DatabaseKind.postgres,
+          port: 5432,
+          username: 'shop',
+          password: testSecret(),
+          database: 'shop',
+        ),
+      ],
+    );
+    expect(shell.vault.databasesOn('alpha'), hasLength(1));
+    await tester.runAsync(() => shell.vault.delete('alpha'));
+    await shell.settle();
+    expect(shell.vault.databasesOn('alpha'), isEmpty);
   });
 
   group('rules that start with the app', () {

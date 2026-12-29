@@ -1998,7 +1998,7 @@
   "saveDatabase": "שמירה בכספת",
   "allDatabases": "כל מסדי הנתונים",
   "closeDatabaseTitle": "לסגור את ⁨{name}⁩?",
-  "closeDatabaseBody": "מה שרץ שם ייעצר, וטרנזקציה פתוחה תבוטל.",
+  "closeDatabaseBody": "טרנזקציה פתוחה תבוטל. פקודה שרצה עכשיו עלולה בכל זאת להסתיים בשרת.",
   "filterTables": "סינון טבלאות",
   "noTables": "אין טבלאות",
   "tablesTitle": "טבלאות",

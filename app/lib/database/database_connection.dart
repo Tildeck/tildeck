@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 enum DatabaseProblem {
@@ -108,8 +109,9 @@ class RunOutput {
 
   String _textOf(Uint8List cell, {required void Function() onCut}) {
     var end = cell.length;
-    if (end > limits.bytesInCell) {
-      end = limits.bytesInCell;
+    final most = min(limits.bytesInCell, limits.bytes - _bytes);
+    if (end > most) {
+      end = most;
       while (end > 0 && cell[end] & 0xc0 == 0x80) {
         end--;
       }

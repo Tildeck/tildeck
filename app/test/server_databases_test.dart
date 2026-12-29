@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/database_editor.dart';
 import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/database/docker_databases.dart';
 import 'package:tildeck/database/server_databases.dart';
+import 'package:tildeck/ssh/server_link.dart';
+import 'package:tildeck/ssh/ssh_connector.dart' show ConnectException;
 import 'package:tildeck/vault/known_passwords.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/take_back.dart';
@@ -14,6 +18,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_database.dart';
+import 'shell_harness.dart' show FakeConnection;
 import 'test_secrets.dart';
 
 void main() {
@@ -160,11 +165,46 @@ void main() {
 
     await vault.delete('web');
     expect(vault.databasesOfDeletedHosts, hasLength(1));
-    await vault.put(const HostEntry(id: 'other', name: 'Other', host: 'other.test', username: 'ops'));
-    final other = ServerDatabases(server.link, vault: vault, hostId: 'other', accessTo: server.accessTo);
-    addTearDown(other.dispose);
-    await other.removeThoseOfDeletedHosts();
-    expect(vault.databasesOn('web'), isEmpty);
+  });
+
+  test('a saved database that is looked for when the vault locks is forgotten', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.docker
+      ..running = []
+      ..gate = Completer();
+    final looking = databases.chooseSaved(saved);
+    vault.lock();
+    server.docker.gate!.complete();
+    await looking;
+    expect((databases.missing, databases.draft, databases.preparing), (null, null, null));
+  });
+
+  test('opening a saved database changes nothing in the vault', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    final changed = testSecret();
+    server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
+    await databases.chooseSaved(saved);
+    expect(databases.open, isNotNull);
+    expect(databases.saved.single.password == changed, isTrue);
+    databases.closeDatabase();
+    server.whileConnecting = () => vault.delete(saved.id);
+    await databases.chooseSaved(databases.saved.single);
+    expect(databases.saved, isEmpty);
+  });
+
+  test('an edit keeps what another device changed meanwhile', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    await databases.chooseSaved(saved, edit: true);
+    final changed = testSecret();
+    server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
+    final (:place, :signIn, saved: opened) = databases.draft!;
+    final other = (username: signIn.username, password: signIn.password, database: 'archive');
+    await databases.connect((place: place, signIn: other, saved: opened), save: true);
+    expect(databases.saved.single.database, 'archive');
+    expect(databases.saved.single.password == changed, isTrue);
   });
 
   test('another database of the server opens with the same sign-in and keeps the query', () async {
@@ -251,16 +291,16 @@ void main() {
     );
 
     test('settings come from the variables of the image, with its defaults', () async {
-      answers[' inspect '] = [
-        (
-          0,
-          'variable "POSTGRES_PASSWORD=a=b \\"c\\""\nvariable "POSTGRES_USER=shop"\naddress 172.18.0.3\naddress \nnetwork shop',
-        ),
-      ];
+      final password = '${testSecret()}=b "c"';
+      final variables = [
+        'POSTGRES_PASSWORD=$password',
+        'POSTGRES_USER=shop',
+      ].map((each) => 'variable ${jsonEncode(each)}');
+      answers[' inspect '] = [(0, '${variables.join('\n')}\naddress 172.18.0.3\naddress \nnetwork shop')];
       final found = docker();
       final settings = await found.settingsOf((await found.find()).single);
       expect(settings.addresses, ['172.18.0.3']);
-      expect(settings.password, 'a=b "c"');
+      expect(settings.password == password, isTrue);
       expect((settings.username, settings.database, settings.port), ('shop', 'shop', 5432));
 
       answers[' inspect '] = [(0, 'network host')];
@@ -270,7 +310,7 @@ void main() {
     });
 
     test('a failure never repeats a variable', () async {
-      answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=hidden"\nsomething broke')];
+      answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=${testSecret()}"\nsomething broke')];
       await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.failed, 'something broke'));
     });
 
@@ -287,12 +327,60 @@ void main() {
     test('containers of another machine are not offered', () async {
       answers[' context '] = [(0, 'ssh://ops@elsewhere')];
       await expectLater(docker().find(), fails(DockerTrouble.elsewhere, ''));
+      answers[' inspect '] = [(0, 'address 172.18.0.3')];
+      await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.elsewhere, ''));
     });
 
     test('a server without Docker simply has none', () async {
       answers[' ps '] = [(1, '')];
       expect(await docker().find(), isEmpty);
     });
+  });
+
+  test('disconnecting everything also gives up a connection that is only starting', () async {
+    final beside = Completer<SSHClient?>();
+    final started = <FakeConnection>[];
+    Future<SSHClient> own(void Function(SSHClient client) opening) async {
+      final client = SSHClient(started.last, username: 'ops');
+      opening(client);
+      return client;
+    }
+
+    final late = ServerLink(shared: () => beside.future, own: own);
+    final gaveUp = expectLater(late.client(), throwsA(isA<ConnectException>()));
+    late.disconnect();
+    beside.complete(null);
+    await gaveUp;
+    expect(started, isEmpty);
+
+    final dialling = Completer<void>();
+    final dialled = ServerLink(
+      shared: () async => null,
+      own: (opening) async {
+        await dialling.future;
+        started.add(FakeConnection());
+        return own(opening);
+      },
+    );
+    final closed = expectLater(dialled.client(), throwsA(isA<ConnectException>()));
+    await pumpEventQueue();
+    dialled.disconnect();
+    dialling.complete();
+    await closed;
+    expect((started.single.closed, dialled.current), (true, null));
+  });
+
+  test('a row takes no more than what is left of the limit', () {
+    final output = RunOutput(limits: const RunLimits(bytes: 10))
+      ..startTable([for (final name in 'abc'.split('')) (name: name, isNumber: false)])
+      ..row([
+        for (final cell in ['12345678', 'long', 'more']) utf8.encode(cell),
+      ])
+      ..row([utf8.encode('late'), null, null]);
+    final table = output.tables.single;
+    expect((table.rows.length, table.total), (1, 2));
+    expect(table.rows.single, ['12345678', 'lo', '']);
+    expect([for (var column = 0; column < 3; column++) table.isCut(0, column)], [false, true, true]);
   });
 
   test('a database is told by its image, or by the port it opens', () {

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/channel_socket.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/postgres_connection.dart';
+
+import 'test_secrets.dart';
 
 final _env = Platform.environment;
 final _host = _env['TILDECK_TEST_POSTGRES_HOST'];
@@ -17,10 +20,16 @@ void main() {
     late SSHClient ssh;
     late PostgresConnection database;
 
-    Future<PostgresConnection> open({String? password, String database = 'postgres', int port = 5432}) async {
+    Future<PostgresConnection> open({
+      String username = 'postgres',
+      String? password,
+      String database = 'postgres',
+      int port = 5432,
+      Dial? dialToStop,
+    }) async {
       Future<Socket> dial() => dialThrough(ssh, _host!, port);
-      return PostgresConnection.open(await dial(), dial, (
-        username: 'postgres',
+      return PostgresConnection.open(await dial(), dialToStop ?? dial, (
+        username: username,
         password: password ?? _env['TILDECK_TEST_POSTGRES_PASSWORD']!,
         database: database,
       ));
@@ -159,6 +168,52 @@ void main() {
       expect(await value('SELECT pg_backend_pid()'), process);
     });
 
+    test('gives up a connection when it is not known whether a stop still arrives', () async {
+      final listening = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(listening.close);
+      final asked = listening.first;
+      final unsure = await open(
+        dialToStop: () async {
+          final socket = await Socket.connect(listening.address, listening.port);
+          return socket..done.ignore();
+        },
+      );
+      final statement = expectLater(
+        unsure.run('SELECT pg_sleep(0.5)', RunOutput()),
+        failsWith(DatabaseProblem.stopFailed),
+      );
+      final stopping = unsure.stop();
+      final stop = await asked;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      stop
+        ..setRawOption(RawSocketOption(RawSocketOption.levelSocket, 13, Uint8List.fromList([1, 0, 0, 0, 0, 0, 0, 0])))
+        ..destroy();
+      await stopping;
+      await statement;
+      expect(unsure.isOpen, isFalse);
+    });
+
+    test('shows a limited account what it may read, and says what it may not', () async {
+      final password = testSecret();
+      await run(
+        "DROP ROLE IF EXISTS reader; CREATE ROLE reader LOGIN PASSWORD '$password'; "
+        'CREATE TABLE shop.open (id int); CREATE TABLE shop.shut (id int); '
+        'GRANT USAGE ON SCHEMA shop TO reader; GRANT SELECT ON shop.open TO reader',
+      );
+      final reader = await open(username: 'reader', password: password);
+      addTearDown(reader.close);
+      Future<ResultTable> rows(String name) async {
+        final table = (await reader.relations()).singleWhere((relation) => relation.name == name);
+        return reader.rowsOf(table, await reader.columnsOf(table), offset: 0, count: 10);
+      }
+
+      expect((await rows('open')).total, 0);
+      await expectLater(rows('shut'), failsWith(DatabaseProblem.refused, 'permission denied'));
+      final change = RunOutput();
+      await reader.run('DELETE FROM shop.open', change);
+      expect(change.error!.text, contains('permission denied'));
+    });
+
     test('knows an open transaction, and says it when the server ends the connection', () async {
       expect(database.inTransaction, isFalse);
       await run('BEGIN; CREATE TABLE shop.lost (id int)');
@@ -226,6 +281,28 @@ void main() {
       expect(ids(await rows(filter: '"in" = 5 -- by the last digit')), ['5', '15', '25']);
       await expectLater(rows(filter: 'nothing = 1'), failsWith(DatabaseProblem.refused, 'does not exist'));
       expect(ids(await rows(count: 1)), ['1']);
+    });
+
+    test('shows a full page of a wide table with large cells', () async {
+      final names = [for (var i = 0; i < 100; i++) 'c$i'];
+      await run(
+        'CREATE TABLE shop.wide (id int PRIMARY KEY, ${names.map((name) => '$name text').join(', ')}); '
+        "INSERT INTO shop.wide SELECT i, ${names.map((_) => "repeat('\u05d0', 2000)").join(', ')} FROM generate_series(1, 201) i",
+      );
+      final wide = await relation('wide');
+      final page = await database.rowsOf(wide, await database.columnsOf(wide), offset: 0, count: 201);
+      expect((page.rows.length, page.rows.last.first, page.isCut(200, 100)), (201, '201', true));
+    });
+
+    test('sorts by the key alone, without the columns that its index only includes', () async {
+      await run(
+        "CREATE TABLE shop.included (id int, doc json, PRIMARY KEY (id) INCLUDE (doc)); INSERT INTO shop.included VALUES (2, '{}'), (1, '{}')",
+      );
+      final included = await relation('included');
+      final columns = await database.columnsOf(included);
+      expect(columns.map((column) => column.isKey), [true, false]);
+      final page = await database.rowsOf(included, columns, offset: 0, count: 10);
+      expect(page.rows.map((row) => row.first), ['1', '2']);
     });
   });
 }

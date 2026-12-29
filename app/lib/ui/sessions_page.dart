@@ -247,6 +247,7 @@ class _SessionsPageState extends State<SessionsPage> {
       ..postQuantum = () => _prefs.postQuantum ?? true;
     _readVault();
     WidgetsBinding.instance.addPostFrameCallback((_) => _startForwards());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _deleteDatabasesOfDeletedHosts());
     widget.openedLink.addListener(_fillFromLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fillFromLink());
     widget.wantsUpdate.addListener(_showUpdate);
@@ -391,7 +392,15 @@ class _SessionsPageState extends State<SessionsPage> {
       if (!widget.vault.isUnlocked) _typeTogether(const {});
       _readVault();
     });
-    if (widget.vault.isUnlocked) _stopDeletedForwards();
+    if (!widget.vault.isUnlocked) return;
+    _stopDeletedForwards();
+    _deleteDatabasesOfDeletedHosts();
+  }
+
+  void _deleteDatabasesOfDeletedHosts() {
+    if (!widget.vault.isUnlocked) return;
+    final left = widget.vault.databasesOfDeletedHosts;
+    if (left.isNotEmpty) widget.vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
   }
 
   void _stopDeletedForwards() {
@@ -1248,7 +1257,6 @@ class _SessionsPageState extends State<SessionsPage> {
       ),
       after: _terminals.where((tab) => tab.session == session).firstOrNull,
     );
-    databases.removeThoseOfDeletedHosts().ignore();
     (container == null ? databases.find() : databases.openContainer(container)).ignore();
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../ssh/containers.dart';
 import '../ssh/server_link.dart';
 import '../vault/models.dart';
+import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'database_access.dart';
@@ -92,28 +93,24 @@ class ServerDatabases extends ChangeNotifier {
 
   bool get isBusy => finding || connecting || preparing != null;
 
-  Future<void> removeThoseOfDeletedHosts() async {
-    if (_savedOn == null) return;
-    final left = vault!.databasesOfDeletedHosts;
-    if (left.isNotEmpty) await vault!.putAll(const [], deleting: [for (final entry in left) entry.id]);
-  }
-
   Future<void> openContainer(ServerContainer container) => switch (saved.where((entry) => entry.isIn(container))) {
     final known when known.length == 1 => chooseSaved(known.single),
     _ => chooseContainer(container),
   };
 
-  Future<void> chooseContainer(ServerContainer container) => _prepare(container.id, () async {
-    final settings = await docker.settingsOf(container);
+  Future<void> chooseContainer(ServerContainer container) {
     final replaced = missing;
-    return (
-      place: (kind: container.database!, container: container, port: replaced?.port ?? settings.port),
-      signIn: replaced == null
-          ? (username: settings.username, password: settings.password, database: settings.database)
-          : _signInOf(replaced),
-      saved: replaced,
-    );
-  });
+    return _prepare(container.id, () async {
+      final settings = await docker.settingsOf(container);
+      return (
+        place: (kind: container.database!, container: container, port: replaced?.port ?? settings.port),
+        signIn: replaced == null
+            ? (username: settings.username, password: settings.password, database: settings.database)
+            : _signInOf(replaced),
+        saved: replaced,
+      );
+    });
+  }
 
   void chooseServer(DatabaseKind kind) {
     _attempt++;
@@ -127,23 +124,27 @@ class ServerDatabases extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> chooseSaved(DatabaseEntry entry, {bool edit = false}) => _prepare(entry.id, () async {
-    ServerContainer? container;
-    if (entry.isInContainer) {
-      final same = (await docker.find()).where(entry.isIn).toList();
-      if (same.length != 1) {
-        missing = entry;
-        return null;
-      }
-      container = same.single;
-    }
-    return (place: (kind: entry.kind, container: container, port: entry.port), signIn: _signInOf(entry), saved: entry);
-  }, connects: !edit);
+  Future<void> chooseSaved(DatabaseEntry entry, {bool edit = false}) => _prepare(
+    entry.id,
+    () async {
+      final same = entry.isInContainer ? (await docker.find()).where(entry.isIn).toList() : const [null];
+      if (same.length != 1) return null;
+      final place = (kind: entry.kind, container: same.single, port: entry.port);
+      return (place: place, signIn: _signInOf(entry), saved: entry);
+    },
+    missingWithout: entry,
+    connects: !edit,
+  );
 
   static DatabaseSignIn _signInOf(DatabaseEntry entry) =>
       (username: entry.username, password: entry.password, database: entry.database);
 
-  Future<void> _prepare(String id, Future<SignInDraft?> Function() prepare, {bool connects = false}) async {
+  Future<void> _prepare(
+    String id,
+    Future<SignInDraft?> Function() prepare, {
+    DatabaseEntry? missingWithout,
+    bool connects = false,
+  }) async {
     final attempt = ++_attempt;
     preparing = id;
     problem = null;
@@ -152,14 +153,14 @@ class ServerDatabases extends ChangeNotifier {
       final prepared = await prepare();
       if (attempt != _attempt) return;
       draft = prepared;
-      if (prepared != null) missing = null;
+      missing = prepared == null ? missingWithout : null;
     } catch (e) {
       if (attempt == _attempt) problem = e;
     }
     if (attempt != _attempt) return;
     preparing = null;
     _changed();
-    if (draft case final draft? when connects && problem == null) await connect(draft, save: true);
+    if (draft case final draft? when connects && problem == null) await connect(draft, save: false);
   }
 
   void _vaultChanged() {
@@ -259,15 +260,11 @@ class ServerDatabases extends ChangeNotifier {
       password: signIn.password,
       database: signIn.database,
     );
-    final made = entry(vault!.newId());
-    bool isSame(DatabaseEntry other) =>
-        mapEquals({...made.dataJson(), 'password': null}, {...other.dataJson(), 'password': null});
-    final known = vault!.entry<DatabaseEntry>(before?.id) ?? saved.where(isSame).firstOrNull;
-    if (known == null) {
-      await vault!.put(made);
-    } else if (!mapEquals(made.dataJson(), known.dataJson())) {
-      await vault!.put(known.changedBy(made.dataJson()));
-    }
+    final data = entry('').dataJson();
+    bool isSame(DatabaseEntry other) => mapEquals({...data, 'password': null}, {...other.dataJson(), 'password': null});
+    final opened = before ?? saved.where(isSame).firstOrNull;
+    if (opened != null && mapEquals(data, opened.dataJson())) return;
+    await vault!.put(onLatest(vault!, entry(opened?.id ?? vault!.newId()), opened: opened));
   }
 
   void _changed() {

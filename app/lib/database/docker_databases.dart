@@ -27,7 +27,7 @@ class DockerDatabases {
     final hasNoDocker = exitCode != 0 && lines.isEmpty;
     if (hasNoDocker) return const [];
     if (exitCode != 0) throw _failure(lines);
-    if (!await _managesThisServer()) throw const DockerException(DockerTrouble.elsewhere);
+    await _requireThisServer();
     return [
       for (final container in parseContainers(lines))
         if (container.database != null && _isUp(container)) container,
@@ -38,6 +38,10 @@ class DockerDatabases {
       const {ContainerState.running, ContainerState.unhealthy}.contains(container.state);
 
   static const _ownSockets = {'', 'unix:///var/run/docker.sock', 'unix:///run/docker.sock'};
+
+  Future<void> _requireThisServer() async {
+    if (!await _managesThisServer()) throw const DockerException(DockerTrouble.elsewhere);
+  }
 
   Future<bool> _managesThisServer() async {
     final (exitCode, lines) = await _ask(const ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
@@ -50,6 +54,7 @@ class DockerDatabases {
     final kind = container.database!;
     final (exitCode, lines) = await _askAsEither(['inspect', '--format', _settingsFormat(kind), container.id]);
     if (exitCode != 0) throw _failure(lines.where((line) => !line.startsWith(_variable)));
+    await _requireThisServer();
     final variables = <String, String>{};
     final addresses = <String>[];
     for (final line in lines) {
@@ -82,7 +87,7 @@ class DockerDatabases {
   static const _network = 'network ';
 
   static List<String> _variablesOf(DatabaseKind kind) => switch (kind) {
-    DatabaseKind.postgres => const ['POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB', 'PGPORT'],
+    DatabaseKind.postgres => const ['POSTGRES_USER', 'POSTGRES_DB', 'PGPORT', 'POSTGRES_PASSWORD'],
   };
 
   static String _settingsFormat(DatabaseKind kind) {

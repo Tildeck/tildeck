@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:async/async.dart' show StreamSinkTransformer;
 import 'package:postgres/messages.dart';
@@ -105,15 +106,17 @@ class PostgresConnection extends DatabaseConnection {
 
   Future<void> _stop(Completer<void> running) async {
     Socket? socket;
+    var isSent = false;
     try {
       socket = await _dial();
       if (!running.isCompleted) {
+        isSent = true;
         socket.add(_wire.cancelRequest());
         await socket.drain<void>().timeout(_stopLimit);
       }
       await running.future.timeout(_stopLimit);
     } catch (_) {
-      if (running.isCompleted) return;
+      if (running.isCompleted && !isSent) return;
       _endedBy = DatabaseProblem.stopFailed;
       close();
     } finally {
@@ -161,8 +164,8 @@ class PostgresConnection extends DatabaseConnection {
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [
     for (final [name!, type!, required!, isKey!] in await _ask(
       'SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull, '
-      'EXISTS (SELECT FROM pg_catalog.pg_index i '
-      'WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)) '
+      'EXISTS (SELECT FROM pg_catalog.pg_constraint k '
+      "WHERE k.conrelid = a.attrelid AND k.contype = 'p' AND a.attnum = ANY (k.conkey)) "
       'FROM pg_catalog.pg_attribute a '
       'WHERE a.attrelid = ${int.parse(relation.id)} AND a.attnum > 0 AND NOT a.attisdropped '
       'ORDER BY a.attnum',
@@ -171,6 +174,7 @@ class PostgresConnection extends DatabaseConnection {
   ];
 
   static const _mostCharactersInBrowsedCell = 10000;
+  static const _mostCharactersInBrowsedPage = 16 * 1000 * 1000;
 
   @override
   Future<ResultTable> rowsOf(
@@ -181,16 +185,22 @@ class PostgresConnection extends DatabaseConnection {
     required int offset,
     required int count,
   }) async {
+    final mostInCell = min(
+      _mostCharactersInBrowsedCell,
+      _mostCharactersInBrowsedPage ~/ (count * max(1, columns.length)),
+    );
     final shown = [
       for (final RelationColumn(:name) in columns)
-        'left(t.${_quoted(name)}::text, ${_mostCharactersInBrowsedCell + 1}) AS ${_quoted(name)}',
+        'left(t.${_quoted(name)}::text, ${mostInCell + 1}) AS ${_quoted(name)}',
     ];
     final sorted = [
       if (order != null) 't.${_quoted(order.column)}${order.descending ? ' DESC' : ''}',
       for (final column in columns)
         if (column.isKey && column.name != order?.column) 't.${_quoted(column.name)}',
     ];
-    final output = RunOutput(limits: RunLimits(rows: count));
+    final output = RunOutput(
+      limits: RunLimits(rows: count, bytes: _mostCharactersInBrowsedPage * 4),
+    );
     await run(
       [
         'SELECT ${shown.join(', ')}',
@@ -205,10 +215,10 @@ class PostgresConnection extends DatabaseConnection {
     final table = output.tables.single;
     for (final (row, cells) in table.rows.indexed) {
       for (final (column, cell) in cells.indexed) {
-        if (cell == null || cell.length <= _mostCharactersInBrowsedCell) continue;
+        if (cell == null || cell.length <= mostInCell) continue;
         final characters = cell.runes;
-        if (characters.length <= _mostCharactersInBrowsedCell) continue;
-        output.markCut(table, row, column, String.fromCharCodes(characters.take(_mostCharactersInBrowsedCell)));
+        if (characters.length <= mostInCell) continue;
+        output.markCut(table, row, column, String.fromCharCodes(characters.take(mostInCell)));
       }
     }
     return table;
@@ -280,17 +290,8 @@ class _Wire implements StreamChannelTransformer<Message, Message> {
     );
   }
 
-  static const _cancelRequestCode = 80877102;
-
-  Uint8List cancelRequest() {
-    final key = _key!;
-    final request = ByteData(16)
-      ..setInt32(0, 16)
-      ..setInt32(4, _cancelRequestCode)
-      ..setInt32(8, key.processId)
-      ..setInt32(12, key.secretKey);
-    return request.buffer.asUint8List();
-  }
+  List<int> cancelRequest() =>
+      CancelRequestMessage(processId: _key!.processId, secretKey: _key!.secretKey).asBytes(encoding: utf8);
 }
 
 class _Startup extends ClientMessage {

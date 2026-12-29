@@ -38,6 +38,7 @@ class FakeDocker extends DockerDatabases {
 
   List<ServerContainer> running;
   Object? problem;
+  Completer<void>? gate;
   ContainerSettings settings = (
     addresses: ['172.18.0.3'],
     port: 5432,
@@ -47,7 +48,10 @@ class FakeDocker extends DockerDatabases {
   );
 
   @override
-  Future<List<ServerContainer>> find() async => problem == null ? running : throw problem!;
+  Future<List<ServerContainer>> find() async {
+    await gate?.future;
+    return problem == null ? running : throw problem!;
+  }
 
   @override
   Future<ContainerSettings> settingsOf(ServerContainer container) async => settings;
@@ -58,6 +62,7 @@ class FakeServer {
   final signIns = <DatabaseSignIn>[];
   final open = <FakeDatabase>[];
   Object? refusal;
+  Future<void> Function()? whileConnecting;
   void Function(FakeDatabase database)? onOpen;
 
   late final link = ServerLink(
@@ -84,6 +89,7 @@ class _FakeAccess extends DatabaseAccess {
   @override
   Future<DatabaseConnection> connect() async {
     server.signIns.add(signIn);
+    await server.whileConnecting?.call();
     if (server.refusal case final refusal?) throw refusal;
     final database = FakeDatabase();
     server.onOpen?.call(database);

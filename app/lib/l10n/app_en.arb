@@ -4633,7 +4633,7 @@
       }
     }
   },
-  "closeDatabaseBody": "What runs there stops, and an open transaction is cancelled.",
+  "closeDatabaseBody": "An open transaction is cancelled. A statement that is running may still finish on the server.",
   "filterTables": "Filter tables",
   "noTables": "No tables",
   "tablesTitle": "Tables",
