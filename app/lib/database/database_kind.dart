@@ -3,14 +3,29 @@ enum DatabaseKind {
     title: 'PostgreSQL',
     port: 5432,
     superuser: 'postgres',
+    ownDatabase: 'postgres',
     images: {'postgres', 'postgresql', 'postgis', 'pgvector', 'timescaledb', 'timescaledb-ha'},
+  ),
+  mysql(
+    title: 'MySQL / MariaDB',
+    port: 3306,
+    superuser: 'root',
+    ownDatabase: 'mysql',
+    images: {'mysql', 'mysql-server', 'mariadb', 'percona', 'percona-server'},
   );
 
-  const DatabaseKind({required this.title, required this.port, required this.superuser, required this.images});
+  const DatabaseKind({
+    required this.title,
+    required this.port,
+    required this.superuser,
+    required this.ownDatabase,
+    required this.images,
+  });
 
   final String title;
   final int port;
   final String superuser;
+  final String ownDatabase;
   final Set<String> images;
 
   static DatabaseKind? ofContainer({required String image, required String ports}) {

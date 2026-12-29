@@ -13,7 +13,7 @@ const _goodbyeLimit = Duration(seconds: 2);
 const _administrativelyProhibited = 1;
 const _resourceShortage = 4;
 
-Future<Socket> dialThrough(SSHClient client, String host, int port) async {
+Future<ChannelSocket> dialThrough(SSHClient client, String host, int port) async {
   if (client.isClosed) throw const DatabaseException(DatabaseProblem.disconnected);
   final opening = client.forwardLocal(host, port);
   try {
@@ -38,7 +38,9 @@ class ChannelSocket extends Stream<Uint8List> implements Socket {
   final SSHForwardChannel _channel;
   var _leaving = false;
 
-  late final Stream<Uint8List> _incoming = _channel.stream.map(Uint8List.fromList);
+  late Stream<Uint8List> _incoming = _channel.stream.map(Uint8List.fromList);
+
+  void hearThrough(StreamTransformer<Uint8List, Uint8List> filter) => _incoming = _incoming.transform(filter);
 
   @override
   Encoding encoding = utf8;
@@ -63,7 +65,7 @@ class ChannelSocket extends Stream<Uint8List> implements Socket {
   Future<void> addStream(Stream<List<int>> stream) => stream.forEach(add);
 
   @override
-  Future<void> flush() => _channel.flush();
+  Future<void> flush() async {}
 
   @override
   Future<void> close() {

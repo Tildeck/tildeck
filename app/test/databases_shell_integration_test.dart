@@ -33,7 +33,7 @@ void main() {
 
   Future<void> tellDocker(Shell shell, SSHClient client) async {
     final answer =
-        'variable ${jsonEncode('POSTGRES_PASSWORD=${_env['TILDECK_TEST_POSTGRES_PASSWORD']}')}\n'
+        'variable ${jsonEncode('POSTGRES_PASSWORD=${_env['TILDECK_TEST_DATABASE_PASSWORD']}')}\n'
         'address $_databaseHost\nnetwork shop_default\n';
     var isTold = false;
     Future<void> tell() async {

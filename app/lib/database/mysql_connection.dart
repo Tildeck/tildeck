@@ -1,0 +1,206 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:mysql_dart/exception.dart';
+import 'package:mysql_dart/mysql_dart.dart';
+
+import 'channel_socket.dart';
+import 'database_connection.dart';
+import 'mysql_results.dart';
+import 'sql_connection.dart';
+
+class MysqlConnection extends SqlConnection {
+  MysqlConnection._(this._dial, this._signIn, this._socket, this._results, this._connection, this._id) {
+    _connection.onClose(_ended);
+  }
+
+  final Dial _dial;
+  final DatabaseSignIn _signIn;
+  final ChannelSocket _socket;
+  final MysqlResults _results;
+  final MySQLConnection _connection;
+  final String _id;
+
+  static const _signInLimit = Duration(seconds: 15);
+  static const _stopLimit = Duration(seconds: 10);
+  static const _untilNextStatementIsStopped = Duration(milliseconds: 500);
+
+  static Future<MysqlConnection> open(ChannelSocket dialled, Dial dial, DatabaseSignIn signIn) async {
+    final results = MysqlResults();
+    dialled.hearThrough(results);
+    try {
+      final connection = await _signInOver(dialled, signIn, database: signIn.database);
+      final id = (await connection.execute('SELECT CONNECTION_ID()')).rows.single.colAt(0)!;
+      return MysqlConnection._(dial, signIn, dialled, results, connection, id);
+    } catch (e) {
+      dialled.destroy();
+      throw _problemOf(e);
+    }
+  }
+
+  static DatabaseException _problemOf(Object error) {
+    if (error is TimeoutException) return const DatabaseException(DatabaseProblem.timeout);
+    final text = error is MySQLException ? error.message : '';
+    if (error is MySQLServerException) return DatabaseException(DatabaseProblem.refused, text);
+    final method = _unknownMethod.firstMatch(text)?[1];
+    return method == null
+        ? DatabaseException(DatabaseProblem.cutOff, text)
+        : DatabaseException(DatabaseProblem.signInUnsupported, method);
+  }
+
+  static final _unknownMethod = RegExp(r'^Unsupported auth plugin name: (.*)$');
+
+  static Future<MySQLConnection> _signInOver(Socket socket, DatabaseSignIn signIn, {String? database}) async {
+    final connection = await IOOverrides.runZoned(
+      () => MySQLConnection.createConnection(
+        host: _neverResolved,
+        port: 0,
+        userName: signIn.username,
+        password: signIn.password,
+        databaseName: database,
+        secure: false,
+        allowPublicKeyRetrieval: true,
+      ),
+      socketConnect: (host, port, {sourceAddress, sourcePort = 0, timeout}) async => socket,
+    );
+    await connection.connect(timeoutMs: _signInLimit.inMilliseconds, setCharsetOnConnect: false);
+    await connection.execute('SET NAMES utf8mb4').timeout(_signInLimit);
+    return connection;
+  }
+
+  static const _neverResolved = 'none.invalid';
+
+  final _closed = Completer<void>();
+  Completer<void>? _running;
+  Future<void>? _stopping;
+  var _stopWasSent = false;
+  DatabaseProblem? _endedBy;
+
+  void _ended() {
+    if (!_closed.isCompleted) _closed.complete();
+  }
+
+  @override
+  Future<void> get closed => _closed.future;
+
+  @override
+  bool get isOpen => !_closed.isCompleted && _connection.connected;
+
+  @override
+  bool get isRunning => _running != null;
+
+  @override
+  bool get inTransaction => isOpen && _results.inTransaction;
+
+  @override
+  Future<void> run(String sql, RunOutput output) async {
+    if (isRunning) throw StateError('a statement is still running');
+    final running = _running = Completer<void>();
+    try {
+      if (isOpen) await _send(sql, output).whenComplete(running.complete);
+      await _stopping;
+      final hasMore = output.error != null || _results.warnings > 0 || _stopWasSent;
+      if (isOpen && hasMore) await _tellWarnings(output);
+    } finally {
+      _stopping = null;
+      _stopWasSent = false;
+      _running = null;
+    }
+    if (!isOpen) throw DatabaseException(_endedBy ?? DatabaseProblem.cutOff);
+  }
+
+  Future<void> _send(String sql, RunOutput output) async {
+    _results.listen(output);
+    try {
+      await _connection.execute(sql);
+    } catch (e) {
+      final text = e is MySQLException ? e.message : '$e';
+      if (isOpen && output.error == null) output.message(DatabaseMessage(text, isError: true));
+    } finally {
+      _results.rest();
+    }
+  }
+
+  Future<void> _tellWarnings(RunOutput output) async {
+    final told = RunOutput();
+    await _send('SHOW WARNINGS', told);
+    for (final [level, code, text] in told.tables.firstOrNull?.rows ?? const <List<String?>>[]) {
+      final message = DatabaseMessage(MysqlResults.messageOf('$level', '$code', '$text'), isError: false);
+      if (message.text != output.error?.text) output.message(message);
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    final running = _running;
+    if (running == null || running.isCompleted) return;
+    await (_stopping ??= _stop(running));
+  }
+
+  Future<void> _stop(Completer<void> running) async {
+    Socket? socket;
+    try {
+      socket = await _dial();
+      final other = await _signInOver(socket, _signIn);
+      final waited = Stopwatch()..start();
+      while (!running.isCompleted) {
+        if (waited.elapsed > _stopLimit) throw TimeoutException('still running');
+        _stopWasSent = true;
+        await other.execute('KILL QUERY $_id').timeout(_stopLimit);
+        await Future.any([running.future, Future<void>.delayed(_untilNextStatementIsStopped)]);
+      }
+      other.close().ignore();
+    } catch (_) {
+      if (running.isCompleted && !_stopWasSent) return;
+      _endedBy = DatabaseProblem.stopFailed;
+      close();
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  @override
+  void close() {
+    _connection.close().ignore();
+    _socket.destroy();
+    _ended();
+  }
+
+  @override
+  Future<List<String>> databases() async => [
+    for (final [name!] in await ask(
+      'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA '
+      "ORDER BY SCHEMA_NAME IN ('information_schema', 'mysql', 'performance_schema', 'sys'), SCHEMA_NAME",
+    ))
+      name,
+  ];
+
+  @override
+  Future<List<Relation>> relations() async => [
+    for (final [name!, type!] in await ask('SHOW FULL TABLES'))
+      if (type != 'SEQUENCE')
+        (
+          id: name,
+          schema: _signIn.database,
+          name: name,
+          kind: type.contains('VIEW') ? RelationKind.view : RelationKind.table,
+        ),
+  ];
+
+  @override
+  Future<List<RelationColumn>> columnsOf(Relation relation) async => [
+    for (final [name!, type!, isNullable!, key, ...] in await ask(
+      'SHOW COLUMNS FROM ${quoted(relation.schema)}.${quoted(relation.name)}',
+    ))
+      (name: name, type: type, required: isNullable == 'NO', isKey: key == 'PRI'),
+  ];
+
+  static final _long = RegExp('char|text|blob|binary|json');
+
+  @override
+  String startOfCell(RelationColumn column, String cell, int characters) =>
+      _long.hasMatch(column.type) ? 'LEFT($cell, $characters)' : cell;
+
+  @override
+  String quoted(String name) => '`${name.replaceAll('`', '``')}`';
+}

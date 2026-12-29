@@ -18,13 +18,14 @@ ServerContainer databaseContainer(
   String service = 'db',
   String number = '1',
   String? id,
+  DatabaseKind kind = DatabaseKind.postgres,
 }) => (
   id: id ?? name,
   name: name,
   project: project,
   service: service,
   number: number,
-  database: DatabaseKind.postgres,
+  database: kind,
   state: ContainerState.running,
 );
 

@@ -127,7 +127,7 @@ class ServerDatabases extends ChangeNotifier {
     missing = null;
     draft = (
       place: (kind: kind, container: null, port: kind.port),
-      signIn: (username: kind.superuser, password: '', database: kind.superuser),
+      signIn: (username: kind.superuser, password: '', database: kind.ownDatabase),
       saved: null,
     );
     _changed();

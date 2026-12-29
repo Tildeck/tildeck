@@ -42,7 +42,7 @@ void main() {
       client,
       '-db',
       [
-        'variable ${jsonEncode('POSTGRES_PASSWORD=${_env['TILDECK_TEST_POSTGRES_PASSWORD']}')}',
+        'variable ${jsonEncode('POSTGRES_PASSWORD=${_env['TILDECK_TEST_DATABASE_PASSWORD']}')}',
         for (final address in addresses) 'address $address',
         'network shop_default\n',
       ].join('\n'),

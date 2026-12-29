@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import '../ssh/containers.dart';
 import '../ssh/server_link.dart';
 import 'channel_socket.dart';
 import 'database_connection.dart';
 import 'database_kind.dart';
 import 'docker_databases.dart';
+import 'mysql_connection.dart';
 import 'postgres_connection.dart';
 
 typedef DatabasePlace = ({DatabaseKind kind, ServerContainer? container, int port});
@@ -29,8 +28,8 @@ class DatabaseAccess {
     if (addresses.isEmpty) throw const DatabaseException(DatabaseProblem.noAddress);
     late DatabaseException unreachable;
     for (final address in addresses) {
-      Future<Socket> dial() async => dialThrough(await link.client(), address, place.port);
-      final Socket socket;
+      Future<ChannelSocket> dial() async => dialThrough(await link.client(), address, place.port);
+      final ChannelSocket socket;
       try {
         socket = await dial();
       } on DatabaseException catch (e) {
@@ -40,6 +39,7 @@ class DatabaseAccess {
       }
       return switch (place.kind) {
         DatabaseKind.postgres => PostgresConnection.open(socket, dial, signIn),
+        DatabaseKind.mysql => MysqlConnection.open(socket, dial, signIn),
       };
     }
     throw unreachable;

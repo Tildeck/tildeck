@@ -388,6 +388,25 @@ void main() {
       expect((host.username, host.password, host.database), ('postgres', '', 'postgres'));
     });
 
+    test('MySQL and MariaDB settings come from the variables of either image', () async {
+      final [ofUser, ofRoot] = [testSecret(), testSecret()];
+      Future<DatabaseSignIn> signInWith(List<String> variables) async {
+        answers[' inspect '] = [
+          (0, [for (final each in variables) 'variable ${jsonEncode(each)}'].join('\n')),
+        ];
+        final settings = await docker().settingsOf(databaseContainer('db', kind: DatabaseKind.mysql));
+        expect(settings.port, 3306);
+        return (username: settings.username, password: settings.password, database: settings.database);
+      }
+
+      for (final brand in ['MYSQL', 'MARIADB']) {
+        final root = '${brand}_ROOT_PASSWORD=$ofRoot';
+        final named = ['${brand}_USER=shop', '${brand}_PASSWORD=$ofUser', '${brand}_DATABASE=orders'];
+        expect(await signInWith([root, ...named]) == (username: 'shop', password: ofUser, database: 'orders'), isTrue);
+        expect(await signInWith([root]) == (username: 'root', password: ofRoot, database: 'mysql'), isTrue);
+      }
+    });
+
     test('a failure never repeats a variable', () async {
       answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=${testSecret()}"\nsomething broke')];
       await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.failed, 'something broke'));
@@ -474,6 +493,11 @@ void main() {
     ]) {
       expect(kind(image), DatabaseKind.postgres, reason: image);
     }
+    for (final image in ['mysql:8.4', 'mariadb', 'lscr.io/linuxserver/mariadb:latest', 'percona/percona-server:8.0']) {
+      expect(kind(image), DatabaseKind.mysql, reason: image);
+    }
+    expect(kind('ghcr.io/shop/data', '3306/tcp, 33060/tcp'), DatabaseKind.mysql);
+    expect(kind('ghcr.io/shop/data', '33060/tcp'), isNull);
     expect(kind('ghcr.io/shop/data', '127.0.0.1:15432->5432/tcp'), DatabaseKind.postgres);
     expect(kind('prometheuscommunity/postgres-exporter', '9187/tcp'), isNull);
     expect(kind('nginx', '15432/tcp'), isNull);

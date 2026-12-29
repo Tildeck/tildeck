@@ -281,7 +281,8 @@ class _Messages extends StatelessWidget {
           for (final part in output.parts)
             ?switch (part) {
               ResultTable() => null,
-              CommandDone(:final tag) => _line(tag, c.muted),
+              CommandDone(:final tag, affected: null) => _line(tag, c.muted),
+              CommandDone(:final tag, :final affected?) => _line(tag, c.muted, above: t.rowsAffected(affected)),
               DatabaseMessage(:final text, :final detail, :final hint, :final isError, :final line) => _line(
                 [text, detail, hint].where((part) => part.isNotEmpty).join('\n'),
                 isError ? c.danger : c.ink,
@@ -303,12 +304,13 @@ class _Messages extends StatelessWidget {
             above,
             style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12.5),
           ),
-        Text(
-          text,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.left,
-          style: panelCode.copyWith(color: color, height: 1.45),
-        ),
+        if (text.isNotEmpty)
+          Text(
+            text,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            style: panelCode.copyWith(color: color, height: 1.45),
+          ),
       ],
     ),
   );

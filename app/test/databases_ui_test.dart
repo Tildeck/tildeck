@@ -282,6 +282,25 @@ void main() {
     expect(key('saveDatabase'), findsNothing, reason: 'there is no saved host to keep it with');
   });
 
+  testWidgets('MySQL on the server starts with its own user, and says how many rows a statement changed', (
+    tester,
+  ) async {
+    final shown = ShownDatabases(tester);
+    shown.server.onOpen = (database) => database.answer = (output) => output
+      ..finish('Rows matched: 3  Changed: 2  Warnings: 0', affected: 2)
+      ..finish('', affected: 1);
+    await shown.show();
+    await shown.tap('onServer-mysql');
+    await shown.tap('connectDatabase');
+    final signIn = shown.server.signIns.single;
+    expect((signIn.username, signIn.database), ('root', 'mysql'));
+    await shown.type('UPDATE orders SET total = 0');
+    await shown.tap('runQuery');
+    expect(find.text('2 rows affected'), findsOneWidget);
+    expect(find.text('Rows matched: 3  Changed: 2  Warnings: 0'), findsOneWidget);
+    expect(find.text('1 row affected'), findsOneWidget);
+  });
+
   testWidgets('a refused sign-in says what the database answered', (tester) async {
     final shown = ShownDatabases(tester)
       ..server.refusal = const DatabaseException(DatabaseProblem.refused, 'password authentication failed');

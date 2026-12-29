@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:async/async.dart' show StreamSinkTransformer;
 import 'package:postgres/messages.dart';
@@ -9,8 +8,9 @@ import 'package:postgres/postgres.dart';
 import 'package:stream_channel/stream_channel.dart';
 
 import 'database_connection.dart';
+import 'sql_connection.dart';
 
-class PostgresConnection extends DatabaseConnection {
+class PostgresConnection extends SqlConnection {
   PostgresConnection._(this._dial, this._wire, this._connection);
 
   final Dial _dial;
@@ -127,16 +127,9 @@ class PostgresConnection extends DatabaseConnection {
   @override
   void close() => _connection.close(force: true).ignore();
 
-  Future<List<List<String?>>> _ask(String sql) async {
-    final output = RunOutput(limits: const RunLimits(rows: 50000));
-    await run(sql, output);
-    if (output.error case final error?) throw DatabaseException(DatabaseProblem.refused, error.text);
-    return output.tables.single.rows;
-  }
-
   @override
   Future<List<String>> databases() async => [
-    for (final [name!] in await _ask(
+    for (final [name!] in await ask(
       'SELECT datname FROM pg_catalog.pg_database '
       "WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT') ORDER BY 1",
     ))
@@ -145,7 +138,7 @@ class PostgresConnection extends DatabaseConnection {
 
   @override
   Future<List<Relation>> relations() async => [
-    for (final [id!, schema!, name!, kind!] in await _ask(
+    for (final [id!, schema!, name!, kind!] in await ask(
       'SELECT c.oid, n.nspname, c.relname, c.relkind '
       'FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
       "WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm') AND NOT c.relispartition "
@@ -162,7 +155,7 @@ class PostgresConnection extends DatabaseConnection {
 
   @override
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [
-    for (final [name!, type!, required!, isKey!] in await _ask(
+    for (final [name!, type!, required!, isKey!] in await ask(
       'SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull, '
       'EXISTS (SELECT FROM pg_catalog.pg_constraint k '
       "WHERE k.conrelid = a.attrelid AND k.contype = 'p' AND a.attnum = ANY (k.conkey)) "
@@ -173,57 +166,11 @@ class PostgresConnection extends DatabaseConnection {
       (name: name, type: type, required: required == 't', isKey: isKey == 't'),
   ];
 
-  static const _mostCharactersInBrowsedCell = 10000;
-  static const _mostCharactersInBrowsedPage = 16 * 1000 * 1000;
-  static const _mostBytesInCharacter = 4;
+  @override
+  String startOfCell(RelationColumn column, String cell, int characters) => 'left($cell::text, $characters)';
 
   @override
-  Future<ResultTable> rowsOf(
-    Relation relation,
-    List<RelationColumn> columns, {
-    String filter = '',
-    RowOrder? order,
-    required int offset,
-    required int count,
-  }) async {
-    final cells = count * max<int>(1, columns.length);
-    final mostInCell = min<int>(_mostCharactersInBrowsedCell, _mostCharactersInBrowsedPage ~/ cells);
-    final shown = [
-      for (final RelationColumn(:name) in columns)
-        'left(t.${_quoted(name)}::text, ${mostInCell + 1}) AS ${_quoted(name)}',
-    ];
-    final sorted = [
-      if (order != null) 't.${_quoted(order.column)}${order.descending ? ' DESC' : ''}',
-      for (final column in columns)
-        if (column.isKey && column.name != order?.column) 't.${_quoted(column.name)}',
-    ];
-    final output = RunOutput(
-      limits: RunLimits(rows: count, bytes: cells * (mostInCell + 1) * _mostBytesInCharacter),
-    );
-    await run(
-      [
-        'SELECT ${shown.join(', ')}',
-        'FROM ${_quoted(relation.schema)}.${_quoted(relation.name)} AS t',
-        if (filter.trim().isNotEmpty) 'WHERE (\n$filter\n)',
-        if (sorted.isNotEmpty) 'ORDER BY ${sorted.join(', ')}',
-        'LIMIT $count OFFSET $offset',
-      ].join('\n'),
-      output,
-    );
-    if (output.error case final error?) throw DatabaseException(DatabaseProblem.refused, error.text);
-    final table = output.tables.single;
-    for (final (row, cells) in table.rows.indexed) {
-      for (final (column, cell) in cells.indexed) {
-        if (cell == null || cell.length <= mostInCell) continue;
-        final characters = cell.runes;
-        if (characters.length <= mostInCell) continue;
-        output.markCut(table, row, column, String.fromCharCodes(characters.take(mostInCell)));
-      }
-    }
-    return table;
-  }
-
-  static String _quoted(String name) => '"${name.replaceAll('"', '""')}"';
+  String quoted(String name) => '"${name.replaceAll('"', '""')}"';
 }
 
 class _Wire implements StreamChannelTransformer<Message, Message> {
