@@ -35,7 +35,7 @@ const (
 
 type limits struct {
 	rows        int64
-	bytes       int64
+	bytes       int
 	bytesInCell int
 }
 
@@ -203,12 +203,7 @@ func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits *
 			tellError(fmt.Errorf("%v", problem))
 		}
 	}()
-	incoming := &sqlexp.ReturnMessage{}
-	rows, err := conn.QueryContext(ctx, text, incoming)
-	if err == nil {
-		defer rows.Close()
-		err = s.tellResults(ctx, rows, incoming, limits, tellError)
-	}
+	err := s.tellResults(ctx, conn, text, limits, tellError)
 	if ctx.Err() != nil {
 		s.tell(eventStopped, nil)
 	} else if err != nil && !told && !s.wire.hasEnded() {
@@ -217,8 +212,14 @@ func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits *
 }
 
 func (s *session) tellResults(
-	ctx context.Context, rows *sql.Rows, incoming *sqlexp.ReturnMessage, limits *limits, tellError func(error),
+	ctx context.Context, conn *sql.Conn, text string, limits *limits, tellError func(error),
 ) error {
+	incoming := &sqlexp.ReturnMessage{}
+	rows, err := conn.QueryContext(ctx, text, incoming)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 	go func() {
 		select {
 		case <-s.wire.readToEnd:
@@ -282,9 +283,7 @@ func (s *session) tellRows(rows *sql.Rows, limits *limits) error {
 		if err := rows.Scan(places...); err != nil {
 			return err
 		}
-		row, bytes := encodeRow(columns, values, limits.bytesInCell)
-		limits.bytes -= bytes
-		s.tell(eventRow, row)
+		s.tell(eventRow, encodeRow(columns, values, limits))
 	}
 	s.tellAs(eventEndOfRows, total)
 	return nil

@@ -115,18 +115,20 @@ func textOfVariant(value any, most int) string {
 	return textOfAny(value, most)
 }
 
-func encodeRow(columns []column, values []any, most int) (row []byte, bytes int64) {
-	row = []byte{}
+func encodeRow(columns []column, values []any, limits *limits) []byte {
+	const oneMoreToShowTheCut = 1
+	row := []byte{}
 	for i, value := range values {
 		if value == nil {
 			row = binary.LittleEndian.AppendUint32(row, math.MaxUint32)
 			continue
 		}
-		text := columns[i].text(value, most)
-		text = text[:min(len(text), most+1)]
+		most := min(limits.bytesInCell, limits.bytes)
+		text := columns[i].text(value, most+oneMoreToShowTheCut)
+		text = text[:min(len(text), most+oneMoreToShowTheCut)]
+		limits.bytes -= min(len(text), most)
 		row = binary.LittleEndian.AppendUint32(row, uint32(len(text)))
 		row = append(row, text...)
-		bytes += int64(len(text))
 	}
-	return row, bytes
+	return row
 }

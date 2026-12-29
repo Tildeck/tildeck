@@ -274,7 +274,6 @@ flutter_run() {
   image="$(toolchain_image flutter)"
   go_image="$(toolchain_image golang)"
   go_volume="$cache-go-${go_image: -12}"
-  # Docker fills a new volume with what the image has at that path.
   docker run --rm -v "$go_volume:/usr/local/go" "$go_image" true || return 1
   docker run --rm "${FLUTTER_DOCKER_ARGS[@]}" \
     -v "$src:/work" -w /work/app \

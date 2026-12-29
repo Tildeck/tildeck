@@ -158,6 +158,8 @@ class MssqlConnection extends SqlConnection {
       (id: id, schema: schema, name: name, kind: type.trim() == 'V' ? RelationKind.view : RelationKind.table),
   ];
 
+  static const _ofClr = 240;
+
   @override
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [
     for (final [name!, type!, isNullable!, isKey!] in await ask(
@@ -172,13 +174,13 @@ class MssqlConnection extends SqlConnection {
       'AND k.index_id = i.index_id WHERE i.is_primary_key = 1 AND i.object_id = c.object_id '
       'AND k.column_id = c.column_id) THEN 1 ELSE 0 END '
       'FROM sys.columns c CROSS APPLY '
-      "(SELECT COALESCE(TYPE_NAME(c.user_type_id), TYPE_NAME(c.system_type_id), '') AS name) AS type "
+      "(SELECT ISNULL(TYPE_NAME(IIF(c.system_type_id = $_ofClr, c.user_type_id, c.system_type_id)), '') AS name) AS type "
       'WHERE c.object_id = ${relation.id} ORDER BY c.column_id',
     ))
       (name: name, type: type, required: isNullable == '0', isKey: isKey == '1'),
   ];
 
-  static final _long = RegExp('char|text|binary|image');
+  static final _long = RegExp(r'^(n?(var)?char|n?text|(var)?binary|image)\b');
   static final _document = RegExp(r'^(xml|json|vector)\b');
   static final _shape = RegExp(r'^(geometry|geography)$');
 

@@ -416,7 +416,6 @@ start_test_telnetd() {
 start_test_databases() {
   local password name address_once_set_up=127.0.0.1
   local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
-  # SQL Server wants an upper case letter too.
   password="A$(random_hex 18)" || return 1
   docker network create "$DATABASE_NET" >/dev/null || return 1
   docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1

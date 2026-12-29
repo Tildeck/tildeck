@@ -30,9 +30,16 @@ class _Unanswered extends ChannelSocket {
 }
 
 class _EndsWithTheAnswer extends ChannelSocket {
-  _EndsWithTheAnswer(super.channel);
+  _EndsWithTheAnswer(super.channel, this._question);
 
-  var isLast = false;
+  final int _question;
+  var _isAsked = false;
+
+  @override
+  void add(List<int> data) {
+    _isAsked |= data.first == _question;
+    super.add(data);
+  }
 
   @override
   StreamSubscription<Uint8List> listen(
@@ -43,7 +50,7 @@ class _EndsWithTheAnswer extends ChannelSocket {
   }) => super.listen(
     (data) {
       onData!(data);
-      if (!isLast) return;
+      if (!_isAsked) return;
       sleep(const Duration(milliseconds: 300));
       onDone!();
     },
@@ -246,6 +253,12 @@ void _behindSsh(String? host) {
     ]);
   });
 
+  test('never runs only the first part of a text', () async {
+    await make('CREATE TABLE precious (id int); INSERT INTO precious VALUES (1), (2)');
+    await run('DELETE FROM precious \x00 WHERE id = 1');
+    expect(await value('SELECT count(*) FROM precious WHERE id = 2'), '1');
+  });
+
   test('tells that a statement without a result is done, and what is wrong with one', () async {
     final done = (await run('CREATE TABLE quiet (id int)')).parts.single as CommandDone;
     expect((done.tag, done.affected), ('', null));
@@ -299,7 +312,7 @@ void _behindSsh(String? host) {
     await client.run(
       "SELECT TOP 50 REPLICATE('x', 1000), REPLICATE('y', 1000), NULL FROM sys.all_objects",
       rows: 1000,
-      bytes: 10000,
+      bytes: 9500,
       bytesInCell: 1000,
       onEvent: (event) => switch (event) {
         MssqlRow(:final cells) => bytes += cells.fold(0, (sum, cell) => sum + (cell?.length ?? 0)),
@@ -307,7 +320,8 @@ void _behindSsh(String? host) {
         _ => null,
       },
     );
-    expect((bytes, total), (10000, 50));
+    const oneMoreToShowTheCut = 1;
+    expect((bytes, total), (9500 + oneMoreToShowTheCut, 50));
   });
 
   test('stops a statement, long or late, and goes on with the same connection', () async {
@@ -367,11 +381,16 @@ void _behindSsh(String? host) {
     final deaf = await open(
       through: _Unanswered(await ssh.forwardLocal(host!, 1433), (data) => data.first == attention),
     );
-    final statement = expectLater(run("WAITFOR DELAY '00:01:00'", on: deaf), failsWith(DatabaseProblem.stopFailed));
+    final output = RunOutput();
+    final statement = expectLater(
+      deaf.run("SELECT 1 AS one; WAITFOR DELAY '00:01:00'", output),
+      failsWith(DatabaseProblem.stopFailed),
+    );
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await deaf.stop().timeout(const Duration(seconds: 10));
     await statement.timeout(const Duration(seconds: 1));
     expect(deaf.isOpen, isFalse);
+    expect(output.error, isNull);
   });
 
   test('waits no longer than its limit for an answer to a question of its own', () async {
@@ -467,9 +486,12 @@ void _behindSsh(String? host) {
   });
 
   test('notices a connection that ends together with an answer', () async {
-    final socket = _EndsWithTheAnswer(await ssh.forwardLocal(host!, 1433));
-    final other = await open(through: socket);
-    socket.isLast = true;
+    const login = 0x10, batch = 0x01;
+    await expectLater(
+      open(through: _EndsWithTheAnswer(await ssh.forwardLocal(host!, 1433), login)),
+      failsWith(DatabaseProblem.cutOff),
+    );
+    final other = await open(through: _EndsWithTheAnswer(await ssh.forwardLocal(host, 1433), batch));
     await expectLater(run('SELECT 1', on: other), failsWith(DatabaseProblem.cutOff));
     expect(other.isOpen, isFalse);
   });
@@ -487,10 +509,10 @@ void _behindSsh(String? host) {
     final databases = await database.databases();
     expect(databases.indexOf('shop') < databases.indexOf('master'), isTrue);
     await make('CREATE SCHEMA [my schema]');
-    await make('CREATE TYPE short FROM nvarchar(7)');
+    await make('CREATE TYPE short FROM nvarchar(7); CREATE TYPE charge FROM decimal(10,2)');
     await make(
       'CREATE TABLE [my schema].[Odd ]]name] ([a] int NOT NULL, [b ]]c] nvarchar(20) NOT NULL, d decimal(9,2), '
-      'e varchar(max), f datetime2(3), g varbinary(16), h short, i text, PRIMARY KEY ([b ]]c], a))',
+      'e varchar(max), f datetime2(3), g varbinary(16), h short, i text, j charge, PRIMARY KEY ([b ]]c], a))',
     );
     await make('CREATE VIEW seen AS SELECT 1 AS one');
     expect((await database.relations()).map((relation) => (relation.schema, relation.name, relation.kind)), [
@@ -506,12 +528,13 @@ void _behindSsh(String? host) {
       ('e', 'varchar(max)', false, false),
       ('f', 'datetime2(3)', false, false),
       ('g', 'varbinary(16)', false, false),
-      ('h', 'short', false, false),
+      ('h', 'nvarchar(7)', false, false),
       ('i', 'text', false, false),
+      ('j', 'decimal(10,2)', false, false),
     ]);
-    await make("INSERT INTO [my schema].[Odd ]]name] (a, [b ]]c], i) VALUES (1, 'x', 'long')");
+    await make("INSERT INTO [my schema].[Odd ]]name] (a, [b ]]c], i, j) VALUES (1, 'x', 'long', 2.5)");
     final rows = await database.rowsOf(odd, columns, offset: 0, count: 5);
-    expect(rows.rows.single, ['1', 'x', null, null, null, null, null, 'long']);
+    expect(rows.rows.single, ['1', 'x', null, null, null, null, null, 'long', '2.50']);
   });
 
   test('shows the rows of a table sorted, filtered, and in pages', () async {

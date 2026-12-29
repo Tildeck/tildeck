@@ -24,8 +24,8 @@ external int _open(
 @Native<Void Function(Int64, Pointer<Uint8>, Int32)>(symbol: 'TildeckMssqlReceive')
 external void _receive(int id, Pointer<Uint8> data, int length);
 
-@Native<Void Function(Int64, Pointer<Utf8>, Int64, Int64, Int64)>(symbol: 'TildeckMssqlRun')
-external void _run(int id, Pointer<Utf8> sql, int rows, int bytes, int bytesInCell);
+@Native<Void Function(Int64, Pointer<Uint8>, Int32, Int64, Int64, Int64)>(symbol: 'TildeckMssqlRun')
+external void _run(int id, Pointer<Uint8> sql, int length, int rows, int bytes, int bytesInCell);
 
 @Native<Void Function(Int64)>(symbol: 'TildeckMssqlStop')
 external void _stop(int id);
@@ -115,11 +115,10 @@ class MssqlClient {
   Future<void> get closed => _closed.future;
   bool get isOpen => !_closed.isCompleted;
 
-  void _received(Uint8List data) => using((arena) {
-    final copy = arena<Uint8>(data.length);
-    copy.asTypedList(data.length).setAll(0, data);
-    _receive(_id, copy, data.length);
-  });
+  static Pointer<Uint8> _copyOf(Uint8List data, Arena arena) =>
+      arena<Uint8>(data.length)..asTypedList(data.length).setAll(0, data);
+
+  void _received(Uint8List data) => using((arena) => _receive(_id, _copyOf(data, arena), data.length));
 
   void _ended() {
     if (!isOpen) return;
@@ -139,7 +138,8 @@ class MssqlClient {
     if (!isOpen) return Future.value(false);
     final running = _running = Completer();
     _listener = onEvent;
-    using((arena) => _run(_id, sql.toNativeUtf8(allocator: arena), rows, bytes, bytesInCell));
+    final text = utf8.encode(sql);
+    using((arena) => _run(_id, _copyOf(text, arena), text.length, rows, bytes, bytesInCell));
     return running.future;
   }
 
@@ -169,8 +169,8 @@ class MssqlClient {
       case _Kind.send:
         if (isOpen) _socket.add(data);
       case _Kind.opened:
-        if (!_opened.isCompleted) _opened.complete();
         if (_hasEnded) close();
+        if (!_opened.isCompleted) _opened.complete();
       case _Kind.refused:
         final {'text': String text, 'byServer': bool byServer} = _json(data) as Map<String, dynamic>;
         if (!_opened.isCompleted) _opened.completeError(MssqlRefusal(text, byServer: byServer));
