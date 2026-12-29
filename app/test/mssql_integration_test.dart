@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -9,6 +10,7 @@ import 'package:tildeck/database/channel_socket.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/mssql_connection.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck_mssql/tildeck_mssql.dart';
 
 import 'test_secrets.dart';
 
@@ -25,6 +27,30 @@ class _Unanswered extends ChannelSocket {
   void add(List<int> data) {
     if (!_isSilenced(data)) super.add(data);
   }
+}
+
+class _EndsWithTheAnswer extends ChannelSocket {
+  _EndsWithTheAnswer(super.channel);
+
+  var isLast = false;
+
+  @override
+  StreamSubscription<Uint8List> listen(
+    void Function(Uint8List data)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => super.listen(
+    (data) {
+      onData!(data);
+      if (!isLast) return;
+      sleep(const Duration(milliseconds: 300));
+      onDone!();
+    },
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
 }
 
 void main() {
@@ -159,7 +185,9 @@ void _behindSsh(String? host) {
       "SELECT CAST(922337203685477.5807 AS money) money, CAST(-0.5 AS smallmoney) small, CAST(1234567.5 AS float) f, "
       'CAST(0.1 AS real) r, CAST(1e20 AS float) big, CAST(1e-9 AS float) tiny, CAST(0 AS float) zero, NULL nothing, '
       "'' empty, CAST(CAST(1.50 AS decimal(5,2)) AS sql_variant) v, CAST(0xFF AS sql_variant) bytes, "
-      "CAST(CAST('2026-01-02' AS date) AS sql_variant) day",
+      "CAST(CAST('2026-01-02' AS date) AS sql_variant) day, "
+      "CAST(CAST('2026-01-02 13:14:15 +03:00' AS datetimeoffset) AS sql_variant) moment, "
+      "CAST(CAST('2026-01-02 13:14:15 +00:00' AS datetimeoffset) AS sql_variant) moment_utc",
     );
     expect(output.tables.single.rows.single, [
       '922337203685477.5807',
@@ -174,6 +202,8 @@ void _behindSsh(String? host) {
       '1.50',
       '0xFF',
       '2026-01-02 00:00:00',
+      '2026-01-02 13:14:15 +03:00',
+      '2026-01-02 13:14:15 +00:00',
     ]);
     expect(output.tables.single.columns.where((column) => column.isNumber).map((column) => column.name), [
       'money',
@@ -256,6 +286,30 @@ void _behindSsh(String? host) {
     expect((large.tables.single.rows.length, large.tables.single.total), (100, 10000));
   });
 
+  test('takes no more than its limit out of the driver', () async {
+    final client = MssqlClient(
+      await dialThrough(ssh, host!, 1433),
+      username: 'sa',
+      password: _env['TILDECK_TEST_DATABASE_PASSWORD']!,
+      database: 'master',
+    );
+    addTearDown(client.close);
+    await client.opened;
+    var (bytes, total) = (0, 0);
+    await client.run(
+      "SELECT TOP 50 REPLICATE('x', 1000), REPLICATE('y', 1000), NULL FROM sys.all_objects",
+      rows: 1000,
+      bytes: 10000,
+      bytesInCell: 1000,
+      onEvent: (event) => switch (event) {
+        MssqlRow(:final cells) => bytes += cells.fold(0, (sum, cell) => sum + (cell?.length ?? 0)),
+        MssqlRowCount(total: final seen) => total = seen,
+        _ => null,
+      },
+    );
+    expect((bytes, total), (10000, 50));
+  });
+
   test('stops a statement, long or late, and goes on with the same connection', () async {
     await make('SELECT * INTO d FROM ($_digits) x; CREATE TABLE #own (id int); CREATE TABLE after_long (id int)');
     final process = await value('SELECT @@SPID');
@@ -299,15 +353,23 @@ void _behindSsh(String? host) {
     expect((database.inTransaction, await value('SELECT count(*) FROM kept')), (false, '1'));
   });
 
+  test('stops a statement that only sends messages', () async {
+    for (var i = 0; i < 30; i++) {
+      final chatty = run("WHILE 1 = 1 PRINT 'again'");
+      await Future<void>.delayed(Duration(milliseconds: 20 + i));
+      await database.stop();
+      expect((await chatty).error, isA<StatementStopped>());
+    }
+  });
+
   test('gives up a connection when its statement can not be stopped', () async {
     const attention = 6;
     final deaf = await open(
       through: _Unanswered(await ssh.forwardLocal(host!, 1433), (data) => data.first == attention),
-      limit: const Duration(seconds: 1),
     );
     final statement = expectLater(run("WAITFOR DELAY '00:01:00'", on: deaf), failsWith(DatabaseProblem.stopFailed));
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    await deaf.stop().timeout(const Duration(milliseconds: 1500));
+    await deaf.stop().timeout(const Duration(seconds: 10));
     await statement.timeout(const Duration(seconds: 1));
     expect(deaf.isOpen, isFalse);
   });
@@ -349,20 +411,31 @@ void _behindSsh(String? host) {
     expect(await state(), ('shop', false));
     await run('USE archive');
     expect(await state(), ('archive', false));
-    for (final silence in ['NOEXEC', 'FMTONLY', 'SHOWPLAN_ALL', 'STATISTICS XML']) {
-      await run('SET $silence ON');
-      expect(await state(), ('archive', false), reason: silence);
-      await run('SET $silence OFF');
+    for (final (aside, mayBeInTransaction) in [
+      ('SHOWPLAN_ALL', false),
+      ('STATISTICS XML', false),
+      ('NOEXEC', true),
+      ('FMTONLY', true),
+    ]) {
+      await run('SET $aside ON');
+      expect(await state(), ('archive', mayBeInTransaction), reason: aside);
+      await run('SET $aside OFF');
+      expect(await state(), ('archive', false), reason: aside);
     }
+    await run('BEGIN TRANSACTION; SET NOEXEC ON');
+    expect(await state(), ('archive', true));
+    await run('SET NOEXEC OFF');
+    await run('ROLLBACK');
     await run('SET ROWCOUNT 1; USE shop');
     expect(await state(), ('shop', false));
   });
 
   test('shows a limited account what it may read, and says what it may not', () async {
     final password = 'Aa1${testSecret()}';
+    await make('CREATE TYPE phone FROM nvarchar(20)');
     await make(
       "CREATE LOGIN reader WITH PASSWORD = '$password'; CREATE USER reader FOR LOGIN reader; "
-      'CREATE TABLE open_one (id int); CREATE TABLE shut (id int); GRANT SELECT ON open_one TO reader',
+      'CREATE TABLE open_one (id int, number phone); CREATE TABLE shut (id int); GRANT SELECT ON open_one TO reader',
     );
     addTearDown(() => run('DROP USER reader; DROP LOGIN reader'));
     final reader = await open(username: 'reader', password: password, database: 'shop');
@@ -370,6 +443,7 @@ void _behindSsh(String? host) {
     expect(await reader.databases(), containsAll(['shop', 'master']));
     final seen = (await reader.relations()).single;
     expect(seen.name, 'open_one');
+    expect((await reader.columnsOf(seen)).map((column) => column.type), ['int', 'nvarchar(20)']);
     expect((await reader.rowsOf(seen, await reader.columnsOf(seen), offset: 0, count: 10)).total, 0);
     expect((await run('DELETE FROM open_one', on: reader)).error!.text, contains('denied'));
     reader.close();
@@ -389,6 +463,14 @@ void _behindSsh(String? host) {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     ssh.close();
     await cut.timeout(const Duration(seconds: 10));
+    expect(other.isOpen, isFalse);
+  });
+
+  test('notices a connection that ends together with an answer', () async {
+    final socket = _EndsWithTheAnswer(await ssh.forwardLocal(host!, 1433));
+    final other = await open(through: socket);
+    socket.isLast = true;
+    await expectLater(run('SELECT 1', on: other), failsWith(DatabaseProblem.cutOff));
     expect(other.isOpen, isFalse);
   });
 

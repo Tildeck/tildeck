@@ -7,6 +7,8 @@ import (
 	"github.com/golang-sql/sqlexp"
 )
 
+type endOfMessages struct{}
+
 type messages struct {
 	mutex   sync.Mutex
 	change  *sync.Cond
@@ -21,9 +23,13 @@ func collect(ctx context.Context, incoming *sqlexp.ReturnMessage) *messages {
 			message := incoming.Message(ctx)
 			m.mutex.Lock()
 			m.waiting = append(m.waiting, message)
+			isOver := ctx.Err() != nil
+			if isOver {
+				m.waiting = append(m.waiting, endOfMessages{})
+			}
 			m.mutex.Unlock()
 			m.change.Signal()
-			if ctx.Err() != nil {
+			if isOver {
 				return
 			}
 		}

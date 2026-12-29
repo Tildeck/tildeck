@@ -35,6 +35,7 @@ const (
 
 type limits struct {
 	rows        int64
+	bytes       int64
 	bytesInCell int
 }
 
@@ -144,7 +145,7 @@ func (s *session) disconnect() {
 	}()
 }
 
-func (s *session) start(text string, limits limits) {
+func (s *session) start(text string, limits *limits) {
 	s.mutex.Lock()
 	conn := s.conn
 	ctx, cancel := context.WithCancel(context.Background())
@@ -191,7 +192,7 @@ func (s *session) close() {
 	s.tell(eventClosed, nil)
 }
 
-func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits limits) {
+func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits *limits) {
 	told := false
 	tellError := func(err error) {
 		told = true
@@ -215,15 +216,13 @@ func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits l
 	}
 }
 
-type endOfWire struct{}
-
 func (s *session) tellResults(
-	ctx context.Context, rows *sql.Rows, incoming *sqlexp.ReturnMessage, limits limits, tellError func(error),
+	ctx context.Context, rows *sql.Rows, incoming *sqlexp.ReturnMessage, limits *limits, tellError func(error),
 ) error {
 	go func() {
 		select {
 		case <-s.wire.readToEnd:
-			_ = sqlexp.ReturnMessageEnqueue(ctx, incoming, endOfWire{})
+			_ = sqlexp.ReturnMessageEnqueue(ctx, incoming, endOfMessages{})
 		case <-ctx.Done():
 		}
 	}()
@@ -231,7 +230,7 @@ func (s *session) tellResults(
 	afterRows := false
 	for {
 		switch message := messages.next().(type) {
-		case endOfWire:
+		case endOfMessages:
 			return nil
 		case sqlexp.MsgNotice:
 			s.tellAs(eventMessage, map[string]any{"isError": false, "text": message.Message.String()})
@@ -257,7 +256,7 @@ func (s *session) tellResults(
 
 const rowsBetweenCounts = 1000
 
-func (s *session) tellRows(rows *sql.Rows, limits limits) error {
+func (s *session) tellRows(rows *sql.Rows, limits *limits) error {
 	types, err := rows.ColumnTypes()
 	if err != nil {
 		return err
@@ -274,7 +273,7 @@ func (s *session) tellRows(rows *sql.Rows, limits limits) error {
 	}
 	total := int64(0)
 	for ; rows.Next(); total++ {
-		if total >= limits.rows {
+		if total >= limits.rows || limits.bytes <= 0 {
 			if total%rowsBetweenCounts == 0 {
 				s.tellAs(eventRowCount, total)
 			}
@@ -283,7 +282,9 @@ func (s *session) tellRows(rows *sql.Rows, limits limits) error {
 		if err := rows.Scan(places...); err != nil {
 			return err
 		}
-		s.tell(eventRow, encodeRow(columns, values, limits.bytesInCell))
+		row, bytes := encodeRow(columns, values, limits.bytesInCell)
+		limits.bytes -= bytes
+		s.tell(eventRow, row)
 	}
 	s.tellAs(eventEndOfRows, total)
 	return nil

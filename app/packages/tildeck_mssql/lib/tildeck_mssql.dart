@@ -24,8 +24,8 @@ external int _open(
 @Native<Void Function(Int64, Pointer<Uint8>, Int32)>(symbol: 'TildeckMssqlReceive')
 external void _receive(int id, Pointer<Uint8> data, int length);
 
-@Native<Void Function(Int64, Pointer<Utf8>, Int64, Int64)>(symbol: 'TildeckMssqlRun')
-external void _run(int id, Pointer<Utf8> sql, int rows, int bytesInCell);
+@Native<Void Function(Int64, Pointer<Utf8>, Int64, Int64, Int64)>(symbol: 'TildeckMssqlRun')
+external void _run(int id, Pointer<Utf8> sql, int rows, int bytes, int bytesInCell);
 
 @Native<Void Function(Int64)>(symbol: 'TildeckMssqlStop')
 external void _stop(int id);
@@ -109,6 +109,7 @@ class MssqlClient {
   final _closed = Completer<void>();
   Completer<bool>? _running;
   void Function(MssqlEvent event)? _listener;
+  var _hasEnded = false;
 
   Future<void> get opened => _opened.future;
   Future<void> get closed => _closed.future;
@@ -122,6 +123,7 @@ class MssqlClient {
 
   void _ended() {
     if (!isOpen) return;
+    _hasEnded = true;
     final isWaiting = !_opened.isCompleted || _running != null;
     isWaiting ? _receive(_id, nullptr, 0) : close();
   }
@@ -129,6 +131,7 @@ class MssqlClient {
   Future<bool> run(
     String sql, {
     required int rows,
+    required int bytes,
     required int bytesInCell,
     required void Function(MssqlEvent event) onEvent,
   }) {
@@ -136,7 +139,7 @@ class MssqlClient {
     if (!isOpen) return Future.value(false);
     final running = _running = Completer();
     _listener = onEvent;
-    using((arena) => _run(_id, sql.toNativeUtf8(allocator: arena), rows, bytesInCell));
+    using((arena) => _run(_id, sql.toNativeUtf8(allocator: arena), rows, bytes, bytesInCell));
     return running.future;
   }
 
@@ -167,6 +170,7 @@ class MssqlClient {
         if (isOpen) _socket.add(data);
       case _Kind.opened:
         if (!_opened.isCompleted) _opened.complete();
+        if (_hasEnded) close();
       case _Kind.refused:
         final {'text': String text, 'byServer': bool byServer} = _json(data) as Map<String, dynamic>;
         if (!_opened.isCompleted) _opened.completeError(MssqlRefusal(text, byServer: byServer));
@@ -193,7 +197,7 @@ class MssqlClient {
       case _Kind.stopped:
         _listener?.call(const MssqlStopped());
       case _Kind.finished:
-        _finish(data.single == 1);
+        _finish(data.single == 1 && !_hasEnded);
       case _Kind.closed:
         _events.close();
     }

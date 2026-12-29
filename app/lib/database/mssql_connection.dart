@@ -31,6 +31,8 @@ class MssqlConnection extends SqlConnection {
     }
   }
 
+  static const _driverStillWaits = Duration(seconds: 4);
+
   Completer<void>? _running;
   Future<void>? _stopping;
   DatabaseProblem? _endedBy;
@@ -72,6 +74,7 @@ class MssqlConnection extends SqlConnection {
     final usable = await _client.run(
       sql,
       rows: output.limits.rows,
+      bytes: output.limits.bytes,
       bytesInCell: output.limits.bytesInCell,
       onEvent: (event) => _show(event, output),
     );
@@ -105,7 +108,7 @@ class MssqlConnection extends SqlConnection {
   Future<void> _stop(Completer<void> running) async {
     _endedBy = DatabaseProblem.stopFailed;
     _client.stop();
-    await running.future.timeout(_limit, onTimeout: close);
+    await running.future.timeout(_driverStillWaits, onTimeout: close);
     if (isOpen) _endedBy = null;
   }
 
@@ -131,6 +134,8 @@ class MssqlConnection extends SqlConnection {
     )) {
       _inTransaction = transactions != '0';
       _database = database;
+    } else if (output.tables.every((table) => table.rows.isEmpty)) {
+      _inTransaction = true;
     }
     return _database;
   }
@@ -156,17 +161,19 @@ class MssqlConnection extends SqlConnection {
   @override
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [
     for (final [name!, type!, isNullable!, isKey!] in await ask(
-      'SELECT c.name, TYPE_NAME(c.user_type_id) + CASE '
-      "WHEN TYPE_NAME(c.user_type_id) IN ('decimal', 'numeric') THEN CONCAT('(', c.precision, ',', c.scale, ')') "
-      "WHEN TYPE_NAME(c.user_type_id) IN ('time', 'datetime2', 'datetimeoffset') THEN CONCAT('(', c.scale, ')') "
-      "WHEN TYPE_NAME(c.user_type_id) NOT IN ('char', 'varchar', 'nchar', 'nvarchar', 'binary', 'varbinary') THEN '' "
+      "SELECT c.name, type.name + CASE WHEN type.name IN ('decimal', 'numeric') "
+      "THEN CONCAT('(', c.precision, ',', c.scale, ')') "
+      "WHEN type.name IN ('time', 'datetime2', 'datetimeoffset') THEN CONCAT('(', c.scale, ')') "
+      "WHEN type.name NOT IN ('char', 'varchar', 'nchar', 'nvarchar', 'binary', 'varbinary') THEN '' "
       "WHEN c.max_length = -1 THEN '(max)' "
-      "WHEN TYPE_NAME(c.user_type_id) LIKE 'n%' THEN CONCAT('(', c.max_length / 2, ')') "
+      "WHEN type.name LIKE 'n%' THEN CONCAT('(', c.max_length / 2, ')') "
       "ELSE CONCAT('(', c.max_length, ')') END, c.is_nullable, "
       'CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns k ON k.object_id = i.object_id '
       'AND k.index_id = i.index_id WHERE i.is_primary_key = 1 AND i.object_id = c.object_id '
       'AND k.column_id = c.column_id) THEN 1 ELSE 0 END '
-      'FROM sys.columns c WHERE c.object_id = ${relation.id} ORDER BY c.column_id',
+      'FROM sys.columns c CROSS APPLY '
+      "(SELECT COALESCE(TYPE_NAME(c.user_type_id), TYPE_NAME(c.system_type_id), '') AS name) AS type "
+      'WHERE c.object_id = ${relation.id} ORDER BY c.column_id',
     ))
       (name: name, type: type, required: isNullable == '0', isKey: isKey == '1'),
   ];

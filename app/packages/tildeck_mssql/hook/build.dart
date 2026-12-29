@@ -11,7 +11,7 @@ void main(List<String> arguments) => build(arguments, (input, output) async {
   final cache = input.outputDirectoryShared;
   final go = await Process.run(
     'go',
-    ['build', '-trimpath', '-buildmode=c-shared', '-ldflags=-s -w', '-o', library.toFilePath(), '.'],
+    ['build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-ldflags=-s -w', '-o', library.toFilePath(), '.'],
     workingDirectory: source.toFilePath(),
     environment: {
       'CGO_ENABLED': '1',

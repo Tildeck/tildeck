@@ -79,7 +79,11 @@ func textOfAny(value any, most int) string {
 		}
 		return "0"
 	case time.Time:
-		return value.Format("2006-01-02 15:04:05.9999999")
+		text := value.Format("2006-01-02 15:04:05.9999999")
+		if value.Location() != time.UTC {
+			text += value.Format(" -07:00")
+		}
+		return text
 	case []byte:
 		return "0x" + strings.ToUpper(hex.EncodeToString(value[:min(len(value), most)]))
 	}
@@ -111,8 +115,8 @@ func textOfVariant(value any, most int) string {
 	return textOfAny(value, most)
 }
 
-func encodeRow(columns []column, values []any, most int) []byte {
-	row := []byte{}
+func encodeRow(columns []column, values []any, most int) (row []byte, bytes int64) {
+	row = []byte{}
 	for i, value := range values {
 		if value == nil {
 			row = binary.LittleEndian.AppendUint32(row, math.MaxUint32)
@@ -122,6 +126,7 @@ func encodeRow(columns []column, values []any, most int) []byte {
 		text = text[:min(len(text), most+1)]
 		row = binary.LittleEndian.AppendUint32(row, uint32(len(text)))
 		row = append(row, text...)
+		bytes += int64(len(text))
 	}
-	return row
+	return row, bytes
 }

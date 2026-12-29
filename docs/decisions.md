@@ -434,4 +434,6 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | SQL Server is asked for a connection without TLS of its own. A server that demands TLS shows its refusal | As with the other databases, SSH encrypts the way to the server | Agent |
 | Tildeck names itself to SQL Server as `Tildeck`, not with the name of the device | The driver would send the name of the device | Agent |
 | After each run of the editor, Tildeck asks SQL Server for the open transactions and the current database. The question resets `@@ROWCOUNT` and `@@ERROR` between two runs | The driver tells neither, and closing a tab asks first when a transaction is open | Agent |
+| When SQL Server does not answer that question, for example after `SET NOEXEC ON`, a transaction counts as open | Closing the tab then asks once too often, and never too seldom | Agent |
+| A statement of SQL Server that does not stop within four seconds costs the connection, and the tab says so | The driver gives up after five seconds without telling, and the next statement would meet the rest of the old answer | Agent |
 | Errors of SQL Server are shown as `sqlcmd` shows them, with number, level, state, and line | They can be looked up as they stand | Agent |
