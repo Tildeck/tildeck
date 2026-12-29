@@ -137,10 +137,11 @@ void main() {
       expect((await sleeping).error!.text, contains('canceling statement'));
       final stopped = RunOutput();
       final endless = database.run(
-        "SELECT repeat('x', 1000) FROM generate_series(1, 5000), generate_series(1, 10000)",
+        "SELECT repeat('x', 1000) FROM generate_series(1, 5000) a, generate_series(1, 10000) b",
         stopped,
       );
       while ((stopped.tables.firstOrNull?.total ?? 0) < 2000) {
+        expect(stopped.error, isNull);
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       await database.stop();
