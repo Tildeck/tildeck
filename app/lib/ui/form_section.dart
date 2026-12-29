@@ -5,12 +5,13 @@ import '../theme.dart';
 /// The small heading that starts a part of a long form: what follows
 /// belongs together (where, who signs in, the terminal).
 class FormSectionTitle extends StatelessWidget {
-  const FormSectionTitle(this.title, {super.key, this.first = false});
+  const FormSectionTitle(this.title, {super.key, this.first = false, this.action});
 
   final String title;
 
   /// The form's first part: no room above it.
   final bool first;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +26,7 @@ class FormSectionTitle extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(child: Divider(height: 1, color: c.line)),
+          ?action,
         ],
       ),
     );

@@ -133,12 +133,7 @@ class DatabasesPageState extends State<DatabasesPage> {
 
   Widget _title(String text, {bool first = false, Widget? action}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Row(
-      children: [
-        Expanded(child: FormSectionTitle(text, first: first)),
-        ?action,
-      ],
-    ),
+    child: FormSectionTitle(text, first: first, action: action),
   );
 
   Widget _busyOr(String id, Widget? usual) => _databases.preparing == id

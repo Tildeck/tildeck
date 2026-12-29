@@ -56,11 +56,12 @@ class DatabasePage extends StatelessWidget {
         ),
       ],
     );
-    final query = DatabaseQuery(key: const ValueKey('databaseQuery'), database: database);
+    final back = desktop ? null : _BackToTables(onBack: () => databases.show(DatabaseView.relations));
+    final query = DatabaseQuery(key: const ValueKey('databaseQuery'), database: database, back: back);
     if (!desktop) {
       return switch (view) {
         DatabaseView.relations => list,
-        DatabaseView.rows => _RowsView(browser: database.browser),
+        DatabaseView.rows => _RowsView(browser: database.browser, back: back),
         DatabaseView.query => query,
       };
     }
@@ -173,6 +174,21 @@ class DatabasePage extends StatelessWidget {
   }
 }
 
+class _BackToTables extends StatelessWidget {
+  const _BackToTables({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const ValueKey('backToTables'),
+    tooltip: AppLocalizations.of(context).tablesTitle,
+    icon: const BackButtonIcon(),
+    iconSize: 20,
+    onPressed: onBack,
+  );
+}
+
 class _RelationList extends StatefulWidget {
   const _RelationList({required this.browser, required this.onShow});
 
@@ -271,9 +287,10 @@ class _RelationListState extends State<_RelationList> {
 }
 
 class _RowsView extends StatefulWidget {
-  const _RowsView({required this.browser});
+  const _RowsView({required this.browser, this.back});
 
   final DatabaseBrowser browser;
+  final Widget? back;
 
   @override
   State<_RowsView> createState() => _RowsViewState();
@@ -342,7 +359,7 @@ class _RowsViewState extends State<_RowsView> {
   Widget _bar(BuildContext context, Relation chosen) {
     final t = AppLocalizations.of(context);
     final name = Text(
-      '${chosen.schema}.${chosen.name}',
+      isDesktopLayout(context) ? '${chosen.schema}.${chosen.name}' : chosen.name,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textDirection: TextDirection.ltr,
@@ -396,9 +413,9 @@ class _RowsViewState extends State<_RowsView> {
           ? Row(
               spacing: 12,
               children: [
-                Flexible(child: name),
+                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 260), child: name),
                 parts,
-                Expanded(flex: 2, child: _columns ? const SizedBox.shrink() : where),
+                Expanded(child: _columns ? const SizedBox.shrink() : where),
                 refresh,
               ],
             )
@@ -408,6 +425,7 @@ class _RowsViewState extends State<_RowsView> {
               children: [
                 Row(
                   children: [
+                    ?widget.back,
                     Expanded(
                       child: Align(alignment: AlignmentDirectional.centerStart, child: name),
                     ),

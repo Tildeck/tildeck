@@ -10,6 +10,8 @@ import 'package:tildeck/database/docker_databases.dart';
 import 'package:tildeck/ssh/containers.dart';
 import 'package:tildeck/ssh/server_link.dart';
 
+import 'test_secrets.dart';
+
 ServerContainer databaseContainer(
   String name, {
   String project = 'shop',
@@ -40,7 +42,7 @@ class FakeDocker extends DockerDatabases {
     addresses: ['172.18.0.3'],
     port: 5432,
     username: 'shop',
-    password: 'from the container',
+    password: testSecret(),
     database: 'shop',
   );
 

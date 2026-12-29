@@ -14,6 +14,7 @@ import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
 import 'fake_database.dart';
+import 'test_secrets.dart';
 
 void main() {
   late FakeServer server;
@@ -25,7 +26,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await vault.load();
-    await vault.create('a master password');
+    await vault.create(testSecret());
     await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
     server = FakeServer();
     databases = ServerDatabases(
@@ -48,13 +49,13 @@ void main() {
 
   test('a container brings its own settings, and connecting keeps them', () async {
     await databases.chooseContainer(databases.containers!.first);
-    expect(databases.draft!.signIn, (username: 'shop', password: 'from the container', database: 'shop'));
+    expect(databases.draft!.signIn, (username: 'shop', password: server.docker.settings.password, database: 'shop'));
     expect(databases.saved, isEmpty);
 
     await databases.connect(databases.draft!, save: true);
     expect(databases.open!.name, 'shop');
     expect(databases.saved.single.isIn(server.docker.running.first), isTrue);
-    expect(KnownPasswords(vault, hostId: 'web').areIn('psql: from the container'), isTrue);
+    expect(KnownPasswords(vault, hostId: 'web').areIn('psql: ${server.docker.settings.password}'), isTrue);
 
     databases.closeDatabase();
     await connected();
@@ -116,7 +117,7 @@ void main() {
     expect(server.signIns, isEmpty);
 
     await databases.chooseContainer(server.docker.running.single);
-    expect(databases.draft!.signIn.password, 'from the container');
+    expect(databases.draft!.signIn.password, server.docker.settings.password);
     expect(server.signIns, isEmpty, reason: 'he looks at the form first');
     await databases.connect(databases.draft!, save: true);
     expect((databases.saved.single.id, databases.saved.single.container), (saved.id, 'blog-db'));
@@ -155,7 +156,7 @@ void main() {
     databases.switchTo('blog');
     expect((databases.open!.name, databases.open!.sql), ('blog', 'SELECT 1'));
     await pumpEventQueue();
-    expect(server.signIns.last, (username: 'shop', password: 'from the container', database: 'blog'));
+    expect(server.signIns.last, (username: 'shop', password: server.docker.settings.password, database: 'blog'));
     expect(server.open.where((database) => database.isOpen), hasLength(1));
   });
 

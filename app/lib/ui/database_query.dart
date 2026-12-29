@@ -20,9 +20,10 @@ import 'panel_parts.dart';
 import 'result_grid.dart';
 
 class DatabaseQuery extends StatefulWidget {
-  const DatabaseQuery({super.key, required this.database});
+  const DatabaseQuery({super.key, required this.database, this.back});
 
   final OpenDatabase database;
+  final Widget? back;
 
   @override
   State<DatabaseQuery> createState() => _DatabaseQueryState();
@@ -99,10 +100,7 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.enter, control: true): _run,
-          const SingleActivator(LogicalKeyboardKey.f5): _run,
-        },
+        bindings: {_LeavesControlEnter._runs: _run, const SingleActivator(LogicalKeyboardKey.f5): _run},
         child: CodeEditor(
           key: const ValueKey('sqlText'),
           controller: _sql,
@@ -112,6 +110,7 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
           autocompleteSymbols: false,
           chunkAnalyzer: const NonCodeChunkAnalyzer(),
           toolbarController: _toolbar,
+          shortcutsActivatorsBuilder: const _LeavesControlEnter(),
           padding: const EdgeInsets.fromLTRB(10, 10, 16, 10),
           style: codeStyle(context, language: ('sql', langSql)),
           indicatorBuilder: (context, controller, _, notifier) => Container(
@@ -172,9 +171,10 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
     final running = _editor.running;
     return Container(
       color: c.well,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: EdgeInsetsDirectional.fromSTEB(widget.back == null ? 12 : 4, 6, 12, 6),
       child: Row(
         children: [
+          ?widget.back,
           if (running)
             OutlinedButton.icon(
               key: const ValueKey('stopQuery'),
@@ -251,6 +251,18 @@ class _DatabaseQueryState extends State<DatabaseQuery> {
     final done = table.isWhole ? t.copied : '${t.copied}: ${_countOf(t, table)}';
     messenger.showSnackBar(SnackBar(content: Text(done)));
   }
+}
+
+class _LeavesControlEnter extends DefaultCodeShortcutsActivatorsBuilder {
+  const _LeavesControlEnter();
+
+  static const _runs = SingleActivator(LogicalKeyboardKey.enter, control: true);
+
+  @override
+  List<ShortcutActivator>? build(CodeShortcutType type) => [
+    for (final activator in super.build(type) ?? const <ShortcutActivator>[])
+      if (activator is! SingleActivator || activator.trigger != _runs.trigger || !activator.control) activator,
+  ];
 }
 
 class _Messages extends StatelessWidget {
