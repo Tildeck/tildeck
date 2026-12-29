@@ -36,6 +36,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<PersonalVault> openVault(WidgetTester tester) async {
+    late PersonalVault vault;
+    await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('databases');
+      addTearDown(() => dir.delete(recursive: true));
+      vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+      await vault.load();
+      await vault.create(testSecret());
+      await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
+    });
+    return vault;
+  }
+
   Finder shownText(String name, String text) => find.descendant(of: key(name), matching: find.text(text));
 
   testWidgets('a table is browsed: pages, order, and a filter', (tester) async {
@@ -310,16 +323,40 @@ void main() {
     expect(key('connectDatabase'), findsOneWidget);
   });
 
+  testWidgets('a statement that chooses another database changes the name above the tables', (tester) async {
+    final shown = ShownDatabases(tester);
+    await shown.show();
+    await shown.open();
+    await shown.tap('relation-public.customers');
+    shown.server.onOpen = (database) => database.answer = (_) => database.database = 'blog';
+    await shown.type('USE blog');
+    await shown.tap('runQuery');
+    expect(shownText('databaseMenu', 'blog'), findsOneWidget);
+    await shown.tap('showTables');
+    expect(key('rowFilter'), findsNothing);
+    await shown.tap('relation-public.orders');
+    expect(key('cell-0-0'), findsOneWidget);
+    expect(shown.server.signIns.last.database, 'blog');
+  });
+
+  testWidgets('a password that is not to be kept is not kept after a refusal either', (tester) async {
+    final vault = await openVault(tester);
+    final shown = ShownDatabases(tester, vault: vault, hostId: 'web')
+      ..server.refusal = const DatabaseException(DatabaseProblem.refused, 'no');
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    await tester.enterText(key('databasePort'), '5433');
+    await shown.tap('saveDatabase');
+    await shown.tap('connectDatabase');
+    shown.server.refusal = null;
+    await tester.tap(key('connectDatabase'));
+    await filesWritten(tester);
+    expect(shown.databases.open, isNotNull);
+    expect(vault.databasesOn('web'), isEmpty);
+  });
+
   testWidgets('a saved database opens with a tap, and can be deleted and brought back', (tester) async {
-    late PersonalVault vault;
-    await tester.runAsync(() async {
-      final dir = await Directory.systemTemp.createTemp('databases');
-      addTearDown(() => dir.delete(recursive: true));
-      vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
-      await vault.load();
-      await vault.create(testSecret());
-      await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
-    });
+    final vault = await openVault(tester);
     final shown = ShownDatabases(tester, vault: vault, hostId: 'web');
     await shown.show();
     await shown.tap('container-shop-db-1');

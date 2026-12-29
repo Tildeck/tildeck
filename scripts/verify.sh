@@ -422,10 +422,9 @@ start_test_databases() {
     MYSQL_ROOT_PASSWORD="$password" docker run -d --name "$name" --network "$DATABASE_NET" \
       -e MYSQL_ROOT_PASSWORD "$(toolchain_image "${name##*-}")" >/dev/null || return 1
   done
-  # Over TCP: while the images set themselves up, they answer on a socket only.
-  wait_for_database "$POSTGRES_CONTAINER" pg_isready -h 127.0.0.1 -U postgres || return 1
-  wait_for_database "$MYSQL_CONTAINER" mysqladmin ping -h 127.0.0.1 || return 1
-  wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping -h 127.0.0.1 || return 1
+  wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres || return 1
+  wait_for_database "$MYSQL_CONTAINER" mysqladmin ping || return 1
+  wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping || return 1
   export TILDECK_TEST_DATABASE_PASSWORD="$password"
   FLUTTER_DOCKER_ARGS+=(
     -e "TILDECK_TEST_POSTGRES_HOST=$POSTGRES_CONTAINER"
@@ -436,9 +435,9 @@ start_test_databases() {
 }
 
 wait_for_database() {
-  local container="$1" waited=0
+  local container="$1" waited=0 address_once_set_up=127.0.0.1
   shift
-  until docker exec "$container" "$@" >/dev/null 2>&1; do
+  until docker exec "$container" "$@" -h "$address_once_set_up" >/dev/null 2>&1; do
     sleep 1
     waited=$((waited + 1))
     if ((waited >= 120)); then

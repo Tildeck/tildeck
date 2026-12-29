@@ -92,7 +92,7 @@ class _FakeAccess extends DatabaseAccess {
     server.signIns.add(signIn);
     await server.whileConnecting?.call();
     if (server.refusal case final refusal?) throw refusal;
-    final database = FakeDatabase();
+    final database = FakeDatabase(signIn.database);
     server.onOpen?.call(database);
     server.open.add(database);
     return database;
@@ -104,6 +104,10 @@ const orders = (id: '2', schema: 'public', name: 'orders', kind: RelationKind.ta
 const recentOrders = (id: '3', schema: 'reports', name: 'recent_orders', kind: RelationKind.view);
 
 class FakeDatabase implements DatabaseConnection {
+  FakeDatabase(this.database);
+
+  @override
+  String database;
   final _closed = Completer<void>();
   final asked = <({Relation relation, String filter, RowOrder? order, int offset})>[];
   final ran = <String>[];

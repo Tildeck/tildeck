@@ -287,7 +287,7 @@ class _RelationListState extends State<_RelationList> {
 }
 
 class _RowsView extends StatefulWidget {
-  const _RowsView({required this.browser, this.back});
+  _RowsView({required this.browser, this.back}) : super(key: ObjectKey(browser));
 
   final DatabaseBrowser browser;
   final Widget? back;

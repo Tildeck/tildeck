@@ -153,6 +153,27 @@ void main() {
     expect((databases.saved.single.id, databases.saved.single.container), (saved.id, 'blog-db'));
   });
 
+  test('a container of another kind does not take the place of a saved database', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.docker.running = [databaseContainer('blog-db', project: 'blog', kind: DatabaseKind.mysql)];
+    await databases.chooseSaved(saved);
+    server.docker.settings = (
+      addresses: ['172.18.0.4'],
+      port: 3306,
+      username: 'blog',
+      password: testSecret(),
+      database: 'blog',
+    );
+    await databases.chooseContainer(server.docker.running.single);
+    expect((databases.draft!.place.port, databases.draft!.signIn.username), (3306, 'blog'));
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.saved.map((entry) => (entry.kind, entry.username)).toSet(), {
+      (DatabaseKind.postgres, 'shop'),
+      (DatabaseKind.mysql, 'blog'),
+    });
+  });
+
   test('the button of a container opens its saved database', () async {
     await connected();
     databases.closeDatabase();
@@ -369,6 +390,27 @@ void main() {
       expect(editor.wasLost, isFalse);
       await editor.run('SELECT 1');
       expect(server.open.last.ran, ['SELECT 1']);
+    });
+
+    test('takes the name and the tables with it when a statement chooses another database', () async {
+      final open = databases.open!..sql = 'USE archive';
+      final tables = open.browser;
+      server.onOpen = (database) => database.answer = (_) => database.database = 'archive';
+      await editor.run('USE archive');
+      await pumpEventQueue();
+      expect((open.name, open.sql), ('archive', 'USE archive'));
+      expect(databases.open, same(open));
+      expect(open.browser, isNot(same(tables)));
+      expect(open.browser.relations, isNotEmpty);
+      expect(server.signIns.last.database, 'archive');
+      expect(server.open.where((database) => database.isOpen), hasLength(2));
+
+      await editor.run('SELECT 1');
+      expect(server.open, hasLength(2), reason: 'the tables are not read again');
+      server.open.first.close();
+      await pumpEventQueue();
+      await editor.reconnect();
+      expect(server.signIns.last.database, 'archive');
     });
 
     test('says that a statement cut off in the middle may have finished', () async {

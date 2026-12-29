@@ -24,6 +24,7 @@ class DatabaseEditor extends ChangeNotifier {
   LostWork? lost;
 
   bool get wasLost => lost != null;
+  String? get database => _connection?.database;
   bool get isConnected => _connection?.isOpen ?? false;
   bool get inTransaction => _transactionWasOpen;
 

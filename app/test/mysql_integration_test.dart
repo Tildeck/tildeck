@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,10 +9,12 @@ import 'package:tildeck/database/channel_socket.dart';
 import 'package:tildeck/database/database_browser.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/mysql_connection.dart';
+import 'package:tildeck/l10n/app_localizations.dart';
 
 import 'test_secrets.dart';
 
 final _env = Platform.environment;
+final _hebrew = lookupAppLocalizations(const Locale('he')).tablesTitle;
 
 class _Unanswered extends ChannelSocket {
   _Unanswered(super.channel, this.statement);
@@ -107,7 +110,7 @@ void _behindSsh(String? host) {
     await run('CREATE TABLE raw (id binary(4), small varbinary(9), body blob, flag bit(1), doc json, day date)');
     final output = await run(
       "INSERT INTO raw VALUES (x'DEADBEEF', '', x'00FF', b'1', '{\"a\": 12345678901234567890}', '2026-01-02');"
-      "SELECT 12345678901234567890.10 AS n, '\u05e9\u05dc\u05d5\u05dd', NULL, '', raw.* FROM raw",
+      "SELECT 12345678901234567890.10 AS n, '$_hebrew', NULL, '', raw.* FROM raw",
     );
     expect(output.error?.text, isNull);
     final table = output.tables.single;
@@ -115,7 +118,7 @@ void _behindSsh(String? host) {
     expect(table.columns.map((column) => column.isNumber).skip(1), everyElement(isFalse));
     expect(table.rows.single, [
       '12345678901234567890.10',
-      '\u05e9\u05dc\u05d5\u05dd',
+      _hebrew,
       null,
       '',
       '0xDEADBEEF',
@@ -186,9 +189,9 @@ void _behindSsh(String? host) {
     await run('CREATE TABLE d AS $_digits; CREATE TABLE many AS SELECT a.d FROM d a, d b, d c, d e');
     final many = (await run('SELECT * FROM many')).tables.single;
     expect((many.rows.length, many.total, many.isWhole), (1000, 10000, false));
-    final cut = (await run("SELECT repeat('\u05d0', 1000000), 'small', repeat(x'00', 1000000)")).tables.single;
+    final cut = (await run("SELECT repeat('${_hebrew[0]}', 1000000), 'small', repeat(x'00', 1000000)")).tables.single;
     expect([for (var column = 0; column < 3; column++) cut.isCut(0, column)], [true, false, true]);
-    expect(cut.rows.single.first, '\u05d0' * 50000);
+    expect(cut.rows.single.first, _hebrew[0] * 50000);
     final large = await run("SELECT repeat('x', 1000) FROM many", limits: const RunLimits(bytes: 100 * 1000));
     expect((large.tables.single.rows.length, large.tables.single.total), (100, 10000));
   });
@@ -240,18 +243,31 @@ void _behindSsh(String? host) {
   });
 
   test('gives up a connection when its statement can not be stopped', () async {
-    for (final dialToStop in [
+    final leftOpen = <Future<void>>[];
+    const limit = Duration(seconds: 1);
+    const everything = '';
+    for (final dialToStop in <Dial>[
       () => dialThrough(ssh, host!, 1),
       () => Completer<ChannelSocket>().future,
-      () => unanswered('SET NAMES'),
+      () => unanswered(everything),
       () => unanswered('KILL QUERY'),
+      () => Future.delayed(limit * 1.5, () => dialThrough(ssh, host!, 3306)),
     ]) {
-      final alone = await open(dialToStop: dialToStop, limit: const Duration(seconds: 1));
+      final alone = await open(
+        dialToStop: () => dialToStop().then((socket) {
+          leftOpen.add(socket.done);
+          return socket;
+        }),
+        limit: limit,
+      );
       final statement = expectLater(alone.run('SELECT sleep(60)', RunOutput()), failsWith(DatabaseProblem.stopFailed));
       await alone.stop().timeout(const Duration(milliseconds: 1500));
       await statement.timeout(const Duration(seconds: 3));
       expect(alone.isOpen, isFalse);
     }
+    await Future<void>.delayed(limit * 2);
+    expect(leftOpen, hasLength(3));
+    await Future.wait(leftOpen).timeout(const Duration(seconds: 3));
   });
 
   test('waits no longer than its limit for an answer to a question of its own', () async {
@@ -266,6 +282,20 @@ void _behindSsh(String? host) {
     await expectLater(alone.run('SELECT missing', output).timeout(longest), failsWith(DatabaseProblem.timeout));
     expect(output.error!.text, contains('missing'));
     expect((alone.isOpen, alone.isRunning), (false, false));
+  });
+
+  test('knows which database its statements run in', () async {
+    await run('CREATE DATABASE IF NOT EXISTS archive; CREATE TABLE archive.old_orders (id int)');
+    addTearDown(() => run('DROP DATABASE archive'));
+    await run('BEGIN');
+    await run('use nowhere');
+    expect((database.database, database.inTransaction), ('shop', true));
+    final output = await run('SELECT 1; Use `archive`; SELECT missing');
+    expect(output.parts, hasLength(3), reason: 'its own question is not shown');
+    expect((database.database, database.inTransaction), ('archive', true));
+    expect((await database.relations()).map((relation) => (relation.schema, relation.name)), [
+      ('archive', 'old_orders'),
+    ]);
   });
 
   test('shows a limited account what it may read, and says what it may not', () async {
@@ -352,7 +382,7 @@ void _behindSsh(String? host) {
     await run(
       'CREATE TABLE orders (id int PRIMARY KEY, `in` int, note text, photo longblob, doc json, place point); '
       'INSERT INTO orders (id, `in`) VALUES ${[for (var i = 1; i <= 25; i++) '($i, ${i % 10})'].join(', ')}; '
-      "UPDATE orders SET note = repeat('\u05d0', 20000), photo = repeat(x'FF', 20000), doc = '[1]', "
+      "UPDATE orders SET note = repeat('${_hebrew[0]}', 20000), photo = repeat(x'FF', 20000), doc = '[1]', "
       'place = point(1, 2) WHERE id = 3',
     );
     final orders = await relation('orders');
@@ -364,7 +394,7 @@ void _behindSsh(String? host) {
     final first = await rows();
     expect(ids(first), [for (var i = 1; i <= 10; i++) '$i']);
     final [_, _, note, photo, doc, place] = first.rows[2];
-    expect((note, first.isCut(2, 2), first.isCut(1, 2)), ('\u05d0' * 10000, true, false));
+    expect((note, first.isCut(2, 2), first.isCut(1, 2)), (_hebrew[0] * 10000, true, false));
     expect((photo!.length, photo.startsWith('0xFFFF'), first.isCut(2, 3)), (10000, true, true));
     expect((doc, place!.startsWith('0x')), ('[1]', true));
     expect(ids(await rows(offset: 20)), ['21', '22', '23', '24', '25']);

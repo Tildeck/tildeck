@@ -98,6 +98,9 @@ class PostgresConnection extends SqlConnection {
   DatabaseProblem? _endedBy;
 
   @override
+  String get database => _wire._signIn.database;
+
+  @override
   Future<void> stop() async {
     final running = _running;
     if (running == null) return;

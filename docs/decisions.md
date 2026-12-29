@@ -425,4 +425,5 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The `mysql_dart` package is used unchanged, and Tildeck reads the rows on their way to it | The package damages bytes and drops all results but the first when it does not keep everything in memory | Agent |
 | Stop sends `KILL QUERY` from a second sign-in, again and again until the statements end. Where a `SLEEP` stands alone, MySQL ends it without an error, so the next statement of the text may still start, and its result is shown | MySQL has no other way to stop a statement without closing the connection | Agent |
 | After an error, a warning, or a stop, Tildeck asks MySQL for its warnings | It shows what the server has to say, tells whether a transaction is still open, and takes in a stop that came too late | Agent |
+| When a statement chooses another database with `USE`, the name and the tables above the query change with it | The name on the screen is always the database that the next statement runs in | Agent |
 | MySQL and MariaDB accounts that sign in with ed25519, PAM, or a socket are told that the method is not supported | No Dart package supports them | Agent |

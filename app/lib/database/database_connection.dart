@@ -140,6 +140,7 @@ class RunOutput {
 }
 
 abstract class DatabaseConnection {
+  String get database;
   Future<void> get closed;
   bool get isOpen;
   bool get inTransaction;

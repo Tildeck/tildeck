@@ -21,19 +21,24 @@ typedef AccessTo =
 enum DatabaseView { relations, rows, query }
 
 class OpenDatabase {
-  OpenDatabase(this.access, [DatabaseConnection? first])
-    : browser = DatabaseBrowser(access.connect, first),
-      editor = DatabaseEditor(access.connect);
+  OpenDatabase(this.access, [DatabaseConnection? first]) : browser = DatabaseBrowser(access.connect, first);
 
-  final DatabaseAccess access;
-  final DatabaseBrowser browser;
-  final DatabaseEditor editor;
+  DatabaseAccess access;
+  DatabaseBrowser browser;
+  late final editor = DatabaseEditor(() => access.connect());
   DatabaseView view = DatabaseView.relations;
   String sql = '';
 
   String get name => access.signIn.database;
   bool get closingInterrupts => editor.running || editor.inTransaction;
   bool get isConnected => browser.isConnected || editor.isConnected;
+
+  void browse(String database) {
+    access = access.to(database);
+    final before = browser;
+    browser = DatabaseBrowser(access.connect)..databases = before.databases;
+    before.dispose();
+  }
 
   void dispose() {
     browser.dispose();
@@ -107,7 +112,7 @@ class ServerDatabases extends ChangeNotifier {
   };
 
   Future<void> chooseContainer(ServerContainer container) {
-    final replaced = missing;
+    final replaced = missing?.kind == container.database ? missing : null;
     return _prepare(container.id, () async {
       final settings = await docker.settingsOf(container);
       final signIn = (username: settings.username, password: settings.password, database: settings.database);
@@ -222,8 +227,19 @@ class ServerDatabases extends ChangeNotifier {
   void _open(DatabaseAccess access, [DatabaseConnection? first]) {
     final opened = open = OpenDatabase(access, first);
     opened.browser.addListener(_changed);
-    opened.editor.addListener(_changed);
+    opened.editor.addListener(() => _editorChanged(opened));
     opened.browser.load();
+  }
+
+  void _editorChanged(OpenDatabase open) {
+    final database = open.editor.database;
+    if (database != null && database != open.name) {
+      open.browse(database);
+      open.browser
+        ..addListener(_changed)
+        ..load();
+    }
+    _changed();
   }
 
   void switchTo(String database) {

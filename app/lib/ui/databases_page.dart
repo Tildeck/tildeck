@@ -64,11 +64,7 @@ class DatabasesPageState extends State<DatabasesPage> {
             onLeave: _closeDatabase,
             onSwitch: _switchTo,
           ),
-          ServerDatabases(:final draft?) => _SignInForm(
-            key: ValueKey(draft.place),
-            databases: _databases,
-            draft: draft,
-          ),
+          ServerDatabases(:final draft?) => _SignInForm(databases: _databases, draft: draft),
           _ => _choices(context),
         },
       ),
@@ -218,7 +214,7 @@ class _Name extends StatelessWidget {
 }
 
 class _SignInForm extends StatefulWidget {
-  const _SignInForm({super.key, required this.databases, required this.draft});
+  const _SignInForm({required this.databases, required this.draft});
 
   final ServerDatabases databases;
   final SignInDraft draft;
