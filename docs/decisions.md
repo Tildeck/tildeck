@@ -413,3 +413,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Another database of the server opens in the same tab. Closing one asks first when a statement runs or a transaction is open | One tab for each server is easier to find | Agent |
 | A page of a table has 200 rows. It is ordered by the chosen column and then by the primary key, and a table without a key shows only its first page | Without a fixed order, rows would repeat or go missing between pages | Agent |
 | Databases in containers are offered only when Docker runs on the server itself | A Docker context can point at another machine, whose addresses this server cannot reach | Agent |
+| When `docker context inspect` fails, the tab shows Docker's own message and opens no container | Where the containers run is then not known, and the password of a database could go to another machine | Agent |
+| The form of a container shows the saved sign-in of the same account when there is one. Another account of the container is saved beside it | The settings of a container never replace what the user saved | Agent |
+| Opening a saved database writes nothing. An edit keeps what another device changed meanwhile, and an entry that was deleted there does not come back | It is how hosts and proxies are edited | Agent |
+| Locking the vault closes an unfinished sign-in form and keeps an open database | A form holds a password that nothing uses yet | Agent |

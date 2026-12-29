@@ -276,6 +276,14 @@ void main() {
     await databases.connect((place: place, signIn: other, saved: opened), save: true);
     expect(databases.saved.single.database, 'archive');
     expect(databases.saved.single.password == changed, isTrue);
+
+    databases.closeDatabase();
+    server.whileConnecting = null;
+    await databases.chooseSaved(databases.saved.single, edit: true);
+    server.whileConnecting = () => vault.delete(saved.id);
+    await databases.connect((place: place, signIn: signIn, saved: databases.draft!.saved), save: true);
+    expect(databases.open, isNotNull);
+    expect(databases.saved, isEmpty, reason: 'it was deleted on another device');
   });
 
   test('another database of the server opens with the same sign-in and keeps the query', () async {

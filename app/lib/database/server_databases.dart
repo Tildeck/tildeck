@@ -269,6 +269,7 @@ class ServerDatabases extends ChangeNotifier {
     final host = _savedOn;
     if (host == null) return;
     final (:place, :signIn, saved: before) = filled;
+    if (before != null && vault!.entry<DatabaseEntry>(before.id) == null) return;
     final container = place.container;
     DatabaseEntry entry(String id) => DatabaseEntry(
       id: id,
