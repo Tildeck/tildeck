@@ -390,3 +390,9 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The cloud button shows whether the sync is up to date, working, waiting to send, failing, or not connected, on the phone and in the sidebar | The icon was the same in every state | Shlomi |
 | New connection opens the recent hosts with the quick connect form under them | It led to the list of hosts, which looked like nothing had happened | Shlomi |
 | After a registration that was not answered, the app says that the account may exist, and keeps the same recovery key for the next try with that email | The server may have created it, and then only the recovery key the user has saved opens it without another device | Agent |
+
+## Releases (2026-12-29)
+
+| Decision | Why | Who |
+|---|---|---|
+| The release script runs no tests on the computer. It stops unless CI passed on exactly this code | CI tested the code before the merge, and tests it again before anything is published | Shlomi |
