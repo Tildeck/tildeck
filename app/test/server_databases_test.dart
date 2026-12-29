@@ -597,6 +597,29 @@ void main() {
     expect([table.isCut(0, 0), table.isCut(0, 1)], [true, true]);
   });
 
+  test('a run keeps its first error and that it was stopped, whatever came before', () {
+    final output = RunOutput(limits: const RunLimits(messages: 2));
+    for (var i = 0; i < 3; i++) {
+      output.finish('', affected: i);
+    }
+    for (var i = 0; i < 3; i++) {
+      output.message(DatabaseMessage('$i', isError: true));
+    }
+    output.message(const StatementStopped());
+    expect(
+      [
+        for (final part in output.parts)
+          switch (part) {
+            CommandDone(:final affected) => affected,
+            StatementStopped() => 'stopped',
+            DatabaseMessage(:final text) => text,
+            ResultTable() => null,
+          },
+      ],
+      [0, 1, '0', 'stopped'],
+    );
+  });
+
   test('a database is told by its image, or by the port it opens', () {
     DatabaseKind? kind(String image, [String ports = '']) => DatabaseKind.ofContainer(image: image, ports: ports);
     for (final image in [

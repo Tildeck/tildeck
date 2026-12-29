@@ -42,6 +42,11 @@ type limits struct {
 	bytesInCell int
 }
 
+func (l *limits) allowMessage() bool {
+	l.messages--
+	return l.messages >= 0
+}
+
 type session struct {
 	wire *wire
 
@@ -211,8 +216,10 @@ func (s *session) close() {
 func (s *session) run(ctx context.Context, conn *sql.Conn, text string, limits *limits) {
 	told := false
 	tellError := func(err error) {
+		if !told || limits.allowMessage() {
+			s.tellAs(eventMessage, map[string]any{"isError": true, "text": textOf(err)})
+		}
 		told = true
-		s.tellAs(eventMessage, map[string]any{"isError": true, "text": textOf(err)})
 	}
 	defer func() {
 		if problem := recover(); problem != nil {
@@ -248,14 +255,13 @@ func (s *session) tellResults(
 		case endOfMessages:
 			return nil
 		case sqlexp.MsgNotice:
-			if limits.messages > 0 {
-				limits.messages--
+			if limits.allowMessage() {
 				s.tellAs(eventMessage, map[string]any{"isError": false, "text": message.Message.String()})
 			}
 		case sqlexp.MsgError:
 			tellError(message.Error)
 		case sqlexp.MsgRowsAffected:
-			if !afterRows {
+			if !afterRows && limits.allowMessage() {
 				s.tellAs(eventAffected, message.Count)
 			}
 		case sqlexp.MsgNextResultSet:

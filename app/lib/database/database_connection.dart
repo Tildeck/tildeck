@@ -134,14 +134,17 @@ class RunOutput {
   void countRows(int total) => _table!.total = total;
 
   void finish(String tag, {int? affected}) {
-    if (_table == null) parts.add(CommandDone(tag, affected: affected));
+    if (_table == null && _allowsMessage()) parts.add(CommandDone(tag, affected: affected));
     _table = null;
   }
 
   void message(DatabaseMessage message) {
     if (message.isError) _table = null;
-    if (message.isError || _messages++ < limits.messages) parts.add(message);
+    final isOutcome = message is StatementStopped || message.isError && error == null;
+    if (isOutcome || _allowsMessage()) parts.add(message);
   }
+
+  bool _allowsMessage() => _messages++ < limits.messages;
 
   void markCut(ResultTable table, int row, int column, String shorter) {
     table.rows[row][column] = shorter;

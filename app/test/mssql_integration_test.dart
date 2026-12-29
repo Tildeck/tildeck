@@ -326,6 +326,19 @@ void _behindSsh(String? host) {
     );
     const oneMoreToShowTheCut = 1;
     expect((bytes, total, messages), (9500 + oneMoreToShowTheCut, 50, 10));
+    for (final (line, mostTold) in [('INSERT INTO #told VALUES (1)', 10), ('INSERT INTO #told VALUES (NULL)', 11)]) {
+      var told = 0;
+      await client.run(
+        'CREATE TABLE #told (id int NOT NULL); DECLARE @told int = 0; '
+        'WHILE @told < 50 BEGIN $line SET @told += 1 END; DROP TABLE #told',
+        rows: 1000,
+        messages: 10,
+        bytes: 1000,
+        bytesInCell: 1000,
+        onEvent: (_) => told++,
+      );
+      expect(told, mostTold, reason: line);
+    }
   });
 
   test('stops a statement, long or late, and goes on with the same connection', () async {
