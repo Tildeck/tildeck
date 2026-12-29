@@ -48,23 +48,32 @@ class DatabaseBrowser extends ChangeNotifier {
     };
   });
 
+  Future<void> loadAgain() async {
+    await load();
+    if (problem == null && chosen != null && !_disposed) await refresh();
+  }
+
   Future<void> show(Relation relation) {
     chosen = relation;
-    if (shown?.relation == relation) return refresh();
-    shown = null;
-    _wanted = _everything;
+    if (shown?.relation != relation) {
+      shown = null;
+      _wanted = _everything;
+    }
+    final wanted = _wanted;
     return _ask((connection, isCurrent) async {
       final columns = await connection.columnsOf(relation);
       if (!isCurrent()) return null;
-      return _rows(connection, relation, columns, _wanted);
+      return _rows(connection, relation, columns, wanted);
     });
   }
 
-  Future<void> refresh() => switch (chosen) {
-    null => load(),
-    final relation when shown == null => show(relation),
-    _ => _change(_wanted),
-  };
+  Future<void> refresh() => chosen == null ? load() : show(chosen!);
+
+  void giveUp() {
+    _request++;
+    loading = false;
+    notifyListeners();
+  }
 
   String get wantedFilter => _wanted.filter;
 

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/channel_socket.dart';
+import 'package:tildeck/database/database_browser.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/postgres_connection.dart';
 
@@ -295,6 +296,24 @@ void main() {
       final wide = await relation('wide');
       final page = await database.rowsOf(wide, await database.columnsOf(wide), offset: 0, count: 201);
       expect((page.rows.length, page.rows.last.first, page.isCut(200, 100)), (201, '201', true));
+    });
+
+    test('a table that is chosen again shows its new columns and keeps the filter', () async {
+      await run(
+        'CREATE TABLE shop.growing (id int PRIMARY KEY, old int); INSERT INTO shop.growing VALUES (1, 1), (2, 2)',
+      );
+      final browser = DatabaseBrowser(open);
+      addTearDown(browser.dispose);
+      final growing = await relation('growing');
+      await browser.show(growing);
+      await browser.filter('id = 2');
+      await run('ALTER TABLE shop.growing DROP COLUMN old; ALTER TABLE shop.growing ADD COLUMN fresh int');
+      await browser.show(growing);
+      expect(browser.problem, isNull);
+      expect(browser.shown!.columns.map((column) => column.name), ['id', 'fresh']);
+      expect(browser.shown!.rows.rows, [
+        ['2', null],
+      ]);
     });
 
     test('sorts by the key alone, without the columns that its index only includes', () async {

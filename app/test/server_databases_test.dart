@@ -185,6 +185,40 @@ void main() {
     expect(databases.saved.single.password == changed, isTrue);
   });
 
+  test('another account of a container is saved beside the first', () async {
+    await connected();
+    databases.closeDatabase();
+    await databases.chooseContainer(databases.containers!.first);
+    final other = (username: 'reports', password: testSecret(), database: 'shop');
+    await databases.connect((place: databases.draft!.place, signIn: other, saved: databases.draft!.saved), save: true);
+    expect(databases.saved.map((entry) => entry.username).toSet(), {'shop', 'reports'});
+  });
+
+  test('a list that could be read hides an earlier failure', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.docker.problem = const DockerException(DockerTrouble.failed, 'busy');
+    await databases.find();
+    expect(databases.findingProblem, isNotNull);
+    server.docker
+      ..problem = null
+      ..running = [databaseContainer('blog-db', project: 'blog')];
+    await databases.chooseSaved(saved);
+    expect((databases.missing?.id, databases.findingProblem), (saved.id, null));
+  });
+
+  test('disconnecting everything also drops what waits its turn', () async {
+    await connected();
+    final browser = databases.open!.browser;
+    await pumpEventQueue();
+    server.open.last.close();
+    final tries = server.signIns.length;
+    final waiting = browser.show(customers);
+    databases.disconnect();
+    await waiting;
+    expect((server.signIns.length, browser.loading), (tries, false));
+  });
+
   test('disconnecting everything ends an attempt to open a database', () async {
     await databases.chooseContainer(databases.containers!.first);
     server.whileConnecting = () async => databases.disconnect();

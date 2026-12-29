@@ -72,6 +72,9 @@ void main() {
     expect(key('cell-0-0'), findsOneWidget, reason: 'the rows that were there stay');
     await shown.tap('databaseAgain');
     expect(asked.last.filter, 'nothing = 1');
+    await tester.tap(key('refreshTables'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('column does not exist'), findsOneWidget, reason: 'the rows still do not match the box');
 
     await shown.tap('relation-public.orders');
     expect((asked.last.relation, asked.last.filter), (orders, ''));
