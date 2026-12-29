@@ -13,6 +13,7 @@ dependencies:
   # Reads MobaXterm's backup files, which are zip archives, and the values that
   # Termius's databases keep compressed with zstd.
   archive: ^4.7.1
+  async: ^2.13.1
   # The time between two clicks, which tests set.
   clock: ^1.1.2
   dartssh2: ^4.5.0
@@ -40,6 +41,10 @@ dependencies:
   pinenacl: ^0.6.0
   # Key generation and fingerprints; dartssh2 already depends on it.
   pointycastle: ^4.0.0
+  # The PostgreSQL driver of the database client (lib/database). Pinned: the
+  # client reads the messages of the protocol through its transformer, and
+  # test/postgres_integration_test.dart has to pass before each update.
+  postgres: 3.8.0
   # QR codes for setting up two-factor sign-in in an authenticator app.
   qr_flutter: ^4.1.0
   # The text editor of the files page: line numbers, search, and syntax
@@ -47,8 +52,11 @@ dependencies:
   re_editor: ^0.10.0
   re_highlight: ^0.0.3
   sodium: ^4.0.4
+  stream_channel: ^2.1.4
   tildeck_api:
     path: packages/tildeck_api
+  # The tables of the database client: rows and columns that scroll both ways.
+  two_dimensional_scrollables: 0.5.7
   # Opens web pages and links in the browser (lib/platform/open_link.dart).
   url_launcher: ^6.3.3
   # Reads SecureCRT's exported sessions.

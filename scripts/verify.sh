@@ -52,6 +52,8 @@ CONTRACT_DIR="out/$RUN_ID-contract"
 SSH_NET="tildeck-$RUN_ID-ssh"
 SSH_CONTAINER="tildeck-$RUN_ID-sshd"
 TELNET_CONTAINER="tildeck-$RUN_ID-telnetd"
+DATABASE_CONTAINER="tildeck-$RUN_ID-database"
+DATABASE_NET="tildeck-$RUN_ID-databases"
 SERVER_TEST_IMAGE="tildeck-server:verify"
 SERVER_RUNTIME_IMAGE="tildeck-server:verify-runtime"
 AGENT_TEST_IMAGE="tildeck-agent:verify"
@@ -95,6 +97,8 @@ cleanup() {
   relay_test_containers | sort | xargs docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f -v "$SSH_CONTAINER" >/dev/null 2>&1 || true
   docker rm -f -v "$TELNET_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$DATABASE_CONTAINER" >/dev/null 2>&1 || true
+  docker network rm "$DATABASE_NET" >/dev/null 2>&1 || true
   docker network rm "$SSH_NET" >/dev/null 2>&1 || true
   if [[ -n "$KEYS_LABEL" ]]; then remove_labelled volume; fi
   rm -rf "${ROOT:?}/$CONTRACT_DIR"
@@ -397,6 +401,30 @@ start_test_telnetd() {
   FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_TELNET_HOST=$TELNET_CONTAINER" -e TILDECK_TEST_TELNET_PORT=2323)
 }
 
+# A throwaway PostgreSQL server for the database client's tests, on a
+# network that only the test SSH server joins: the tests can reach it
+# through SSH and in no other way.
+start_test_database() {
+  local password waited=0
+  password="$(random_hex 18)" || return 1
+  docker network create "$DATABASE_NET" >/dev/null || return 1
+  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
+  POSTGRES_PASSWORD="$password" docker run -d --name "$DATABASE_CONTAINER" --network "$DATABASE_NET" \
+    -e POSTGRES_PASSWORD "$(toolchain_image postgres)" >/dev/null || return 1
+  # Over TCP: while the image sets itself up, it answers on its socket only.
+  until docker exec "$DATABASE_CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
+    sleep 1
+    waited=$((waited + 1))
+    if ((waited >= 60)); then
+      err "The test database did not become ready within 60s."
+      docker logs --tail 20 "$DATABASE_CONTAINER" >&2 || true
+      return 1
+    fi
+  done
+  export TILDECK_TEST_POSTGRES_PASSWORD="$password"
+  FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_POSTGRES_HOST=$DATABASE_CONTAINER" -e TILDECK_TEST_POSTGRES_PASSWORD)
+}
+
 # Writes the key files the client's import tests read, made by puttygen for
 # this run, so the tests never check the client's own output against itself:
 # a PuTTY key file for each format the client reads (versions 2 and 3, plain
@@ -470,9 +498,10 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH (with mosh-server), relay, and Telnet servers for the connection tests"
+  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and PostgreSQL servers for the connection tests"
   start_test_sshd || return 1
   start_test_telnetd || return 1
+  start_test_database || return 1
 
   section "app: one-time key files for the key import tests"
   make_test_key_files || return 1
@@ -497,7 +526,7 @@ verify_app() {
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
     TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE TILDECK_TEST_RELAY_TOKEN \
-    TILDECK_TEST_TEAM_INVITES
+    TILDECK_TEST_TEAM_INVITES TILDECK_TEST_POSTGRES_PASSWORD
 }
 
 verify_contract() {
