@@ -197,51 +197,54 @@ class _ResultGridState extends State<ResultGrid> {
     await Clipboard.setData(ClipboardData(text: values.length == 1 ? values.single ?? '' : asTabSeparated([values])));
   }
 
-  Future<void> _show(int row, int column) => showDialog<void>(
-    context: context,
-    builder: (context) {
-      final t = AppLocalizations.of(context);
-      final c = context.colors;
-      final value = _table.rows[row][column];
-      final name = visibleValue(_table.columns[column].name);
-      return AlertDialog(
-        title: Text(name, textDirection: TextDirection.ltr, style: panelCode.copyWith(fontSize: 16)),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 280, maxWidth: 640),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_table.isCut(row, column))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(t.valueCut, style: TextStyle(color: c.muted)),
-                ),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    value ?? 'NULL',
-                    key: const ValueKey('wholeValue'),
-                    textDirection: TextDirection.ltr,
-                    style: value == null
-                        ? panelCode.copyWith(color: c.muted, fontStyle: FontStyle.italic)
-                        : panelCode.copyWith(color: c.ink, height: 1.5),
+  Future<void> _show(int row, int column) {
+    final table = _table;
+    return showDialog<void>(
+      context: context,
+      builder: (context) {
+        final t = AppLocalizations.of(context);
+        final c = context.colors;
+        final value = table.rows[row][column];
+        final name = visibleValue(table.columns[column].name);
+        return AlertDialog(
+          title: Text(name, textDirection: TextDirection.ltr, style: panelCode.copyWith(fontSize: 16)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 280, maxWidth: 640),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (table.isCut(row, column))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(t.valueCut, style: TextStyle(color: c.muted)),
+                  ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      value ?? 'NULL',
+                      key: const ValueKey('wholeValue'),
+                      textDirection: TextDirection.ltr,
+                      style: value == null
+                          ? panelCode.copyWith(color: c.muted, fontStyle: FontStyle.italic)
+                          : panelCode.copyWith(color: c.ink, height: 1.5),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (value != null)
-            TextButton(
-              key: const ValueKey('copyWholeValue'),
-              onPressed: () => Clipboard.setData(ClipboardData(text: shownRow(_table, row)[column]!)),
-              child: Text(t.copy),
+              ],
             ),
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(t.closeSession)),
-        ],
-      );
-    },
-  );
+          ),
+          actions: [
+            if (value != null)
+              TextButton(
+                key: const ValueKey('copyWholeValue'),
+                onPressed: () => Clipboard.setData(ClipboardData(text: shownRow(table, row)[column]!)),
+                child: Text(t.copy),
+              ),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(t.closeSession)),
+          ],
+        );
+      },
+    );
+  }
 }

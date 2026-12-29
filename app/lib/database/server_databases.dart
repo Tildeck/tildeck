@@ -21,7 +21,9 @@ typedef AccessTo =
 enum DatabaseView { relations, rows, query }
 
 class OpenDatabase {
-  OpenDatabase(this.access) : browser = DatabaseBrowser(access.connect), editor = DatabaseEditor(access.connect);
+  OpenDatabase(this.access, [DatabaseConnection? first])
+    : browser = DatabaseBrowser(access.connect, first),
+      editor = DatabaseEditor(access.connect);
 
   final DatabaseAccess access;
   final DatabaseBrowser browser;
@@ -102,12 +104,13 @@ class ServerDatabases extends ChangeNotifier {
     final replaced = missing;
     return _prepare(container.id, () async {
       final settings = await docker.settingsOf(container);
+      final signIn = (username: settings.username, password: settings.password, database: settings.database);
+      final known =
+          replaced ?? saved.where((entry) => entry.isIn(container) && _isSameAccount(entry, signIn)).firstOrNull;
       return (
-        place: (kind: container.database!, container: container, port: replaced?.port ?? settings.port),
-        signIn: replaced == null
-            ? (username: settings.username, password: settings.password, database: settings.database)
-            : _signInOf(replaced),
-        saved: replaced,
+        place: (kind: container.database!, container: container, port: known?.port ?? settings.port),
+        signIn: known == null ? signIn : _signInOf(known),
+        saved: known,
       );
     });
   }
@@ -127,7 +130,7 @@ class ServerDatabases extends ChangeNotifier {
   Future<void> chooseSaved(DatabaseEntry entry, {bool edit = false}) => _prepare(
     entry.id,
     () async {
-      final same = entry.isInContainer ? (await docker.find()).where(entry.isIn).toList() : const [null];
+      final same = entry.isInContainer ? (containers = await docker.find()).where(entry.isIn).toList() : const [null];
       if (same.length != 1) return null;
       final place = (kind: entry.kind, container: same.single, port: entry.port);
       return (place: place, signIn: _signInOf(entry), saved: entry);
@@ -135,6 +138,9 @@ class ServerDatabases extends ChangeNotifier {
     missingWithout: entry,
     connects: !edit,
   );
+
+  static bool _isSameAccount(DatabaseEntry entry, DatabaseSignIn signIn) =>
+      (entry.username, entry.database) == (signIn.username, signIn.database);
 
   static DatabaseSignIn _signInOf(DatabaseEntry entry) =>
       (username: entry.username, password: entry.password, database: entry.database);
@@ -186,23 +192,27 @@ class ServerDatabases extends ChangeNotifier {
     problem = null;
     _changed();
     final access = _accessTo(link, docker, filled.place, filled.signIn);
+    DatabaseConnection? first;
     try {
-      (await access.connect()).close();
+      first = await access.connect();
       if (attempt != _attempt) return;
       if (save) await _save(filled);
       if (attempt != _attempt) return;
-      _open(access);
+      _open(access, first);
+      first = null;
       draft = null;
     } catch (e) {
       if (attempt != _attempt) return;
       problem = e;
+    } finally {
+      first?.close();
     }
     connecting = false;
     _changed();
   }
 
-  void _open(DatabaseAccess access) {
-    final opened = open = OpenDatabase(access);
+  void _open(DatabaseAccess access, [DatabaseConnection? first]) {
+    final opened = open = OpenDatabase(access, first);
     opened.browser.addListener(_changed);
     opened.editor.addListener(_changed);
     opened.browser.load();
@@ -240,7 +250,13 @@ class ServerDatabases extends ChangeNotifier {
     open.editor.reconnect();
   }
 
-  void disconnect() => link.disconnect();
+  void disconnect() {
+    _attempt++;
+    preparing = null;
+    connecting = false;
+    link.disconnect();
+    _changed();
+  }
 
   Future<void> _save(SignInDraft filled) async {
     final host = _savedOn;
@@ -264,7 +280,7 @@ class ServerDatabases extends ChangeNotifier {
     bool isSame(DatabaseEntry other) => mapEquals({...data, 'password': null}, {...other.dataJson(), 'password': null});
     final opened = before ?? saved.where(isSame).firstOrNull;
     if (opened != null && mapEquals(data, opened.dataJson())) return;
-    await vault!.put(onLatest(vault!, entry(opened?.id ?? vault!.newId()), opened: opened));
+    await vault!.putAllOrNone([onLatest(vault!, entry(opened?.id ?? vault!.newId()), opened: opened)]);
   }
 
   void _changed() {

@@ -175,6 +175,7 @@ class PostgresConnection extends DatabaseConnection {
 
   static const _mostCharactersInBrowsedCell = 10000;
   static const _mostCharactersInBrowsedPage = 16 * 1000 * 1000;
+  static const _mostBytesInCharacter = 4;
 
   @override
   Future<ResultTable> rowsOf(
@@ -185,10 +186,8 @@ class PostgresConnection extends DatabaseConnection {
     required int offset,
     required int count,
   }) async {
-    final mostInCell = min(
-      _mostCharactersInBrowsedCell,
-      _mostCharactersInBrowsedPage ~/ (count * max(1, columns.length)),
-    );
+    final cells = count * max<int>(1, columns.length);
+    final mostInCell = min<int>(_mostCharactersInBrowsedCell, _mostCharactersInBrowsedPage ~/ cells);
     final shown = [
       for (final RelationColumn(:name) in columns)
         'left(t.${_quoted(name)}::text, ${mostInCell + 1}) AS ${_quoted(name)}',
@@ -199,7 +198,7 @@ class PostgresConnection extends DatabaseConnection {
         if (column.isKey && column.name != order?.column) 't.${_quoted(column.name)}',
     ];
     final output = RunOutput(
-      limits: RunLimits(rows: count, bytes: _mostCharactersInBrowsedPage * 4),
+      limits: RunLimits(rows: count, bytes: cells * (mostInCell + 1) * _mostBytesInCharacter),
     );
     await run(
       [

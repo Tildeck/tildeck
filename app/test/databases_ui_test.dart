@@ -62,12 +62,16 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(asked.last.filter, "city = 'Haifa'");
+    await shown.tap('relation-public.customers');
+    expect(asked.last.filter, "city = 'Haifa'", reason: 'the filter is still in the box');
 
     await tester.enterText(key('rowFilter'), 'nothing = 1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.textContaining('column does not exist'), findsOneWidget);
     expect(key('cell-0-0'), findsOneWidget, reason: 'the rows that were there stay');
+    await shown.tap('databaseAgain');
+    expect(asked.last.filter, 'nothing = 1');
 
     await shown.tap('relation-public.orders');
     expect((asked.last.relation, asked.last.filter), (orders, ''));
@@ -157,6 +161,28 @@ void main() {
     await tester.tap(find.text('Result 1'));
     await tester.pumpAndSettle();
     expect(key('column-0'), findsOneWidget);
+  });
+
+  testWidgets('a value that is open stays itself when another result arrives', (tester) async {
+    final shown = ShownDatabases(tester);
+    final gate = Completer<void>();
+    late RunOutput running;
+    void answer(RunOutput output, String value) => output
+      ..startTable([(name: 'a', isNumber: false)])
+      ..row([Uint8List.fromList(value.codeUnits)])
+      ..finish('SELECT 1');
+    shown.server.onOpen = (database) => database
+      ..gate = gate
+      ..answer = (output) => answer(running = output, 'first');
+    await shown.show();
+    await shown.open();
+    await shown.type('SELECT 1');
+    await shown.tap('runQuery');
+    await shown.tap('cell-0-0');
+    answer(running, 'second');
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(await copiedBy(tester, () => shown.tap('copyWholeValue')), 'first');
   });
 
   testWidgets('an error that comes after a result was chosen is shown in its place', (tester) async {

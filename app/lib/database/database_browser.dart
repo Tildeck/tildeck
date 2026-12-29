@@ -6,18 +6,22 @@ typedef ShownRows = ({
   Relation relation,
   List<RelationColumn> columns,
   ResultTable rows,
-  String filter,
   RowOrder? order,
   int offset,
   bool hasMore,
 });
 
+typedef _Wanted = ({String filter, RowOrder? order, int offset});
+
 class DatabaseBrowser extends ChangeNotifier {
-  DatabaseBrowser(this._connect);
+  DatabaseBrowser(this._connect, [DatabaseConnection? first]) {
+    if (first != null) _keep(first);
+  }
 
   final Future<DatabaseConnection> Function() _connect;
 
   static const rowsInPage = 200;
+  static const _Wanted _everything = (filter: '', order: null, offset: 0);
 
   DatabaseConnection? _connection;
   var _request = 0;
@@ -28,6 +32,7 @@ class DatabaseBrowser extends ChangeNotifier {
   List<String> databases = const [];
   Relation? chosen;
   ShownRows? shown;
+  _Wanted _wanted = _everything;
   bool loading = false;
   Object? problem;
 
@@ -45,60 +50,57 @@ class DatabaseBrowser extends ChangeNotifier {
 
   Future<void> show(Relation relation) {
     chosen = relation;
-    if (shown?.relation != relation) shown = null;
+    if (shown?.relation == relation) return refresh();
+    shown = null;
+    _wanted = _everything;
     return _ask((connection, isCurrent) async {
       final columns = await connection.columnsOf(relation);
       if (!isCurrent()) return null;
-      return _rows(connection, relation, columns);
+      return _rows(connection, relation, columns, _wanted);
     });
   }
 
   Future<void> refresh() => switch (chosen) {
     null => load(),
     final relation when shown == null => show(relation),
-    _ => _again(offset: shown!.offset),
+    _ => _change(_wanted),
   };
 
-  Future<void> filter(String filter) => _again(filter: filter);
+  String get wantedFilter => _wanted.filter;
 
-  Future<void> sort(String column) => _again(
-    order: switch (shown?.order) {
+  Future<void> filter(String filter) => _change((filter: filter, order: _wanted.order, offset: 0));
+
+  Future<void> sort(String column) => _change((
+    filter: _wanted.filter,
+    order: switch (_wanted.order) {
       (column: final sorted, descending: false) when sorted == column => (column: column, descending: true),
       (column: final sorted, descending: true) when sorted == column => null,
       _ => (column: column, descending: false),
     },
-    keepsOrder: false,
-  );
+    offset: 0,
+  ));
 
-  Future<void> turnPage(int pages) => _again(offset: shown!.offset + pages * rowsInPage);
+  Future<void> turnPage(int pages) =>
+      _change((filter: _wanted.filter, order: _wanted.order, offset: shown!.offset + pages * rowsInPage));
 
   bool get hasKey => shown?.columns.any((column) => column.isKey) ?? false;
   bool get mayGoBack => (shown?.offset ?? 0) > 0;
   bool get mayGoOn => hasKey && (shown?.hasMore ?? false);
 
-  Future<void> _again({String? filter, RowOrder? order, bool keepsOrder = true, int offset = 0}) async {
+  Future<void> _change(_Wanted wanted) async {
     final shown = this.shown;
     if (shown == null) return;
-    await _ask(
-      (connection, _) => _rows(
-        connection,
-        shown.relation,
-        shown.columns,
-        filter: filter ?? shown.filter,
-        order: keepsOrder ? shown.order : order,
-        offset: offset,
-      ),
-    );
+    _wanted = wanted;
+    await _ask((connection, _) => _rows(connection, shown.relation, shown.columns, wanted));
   }
 
   Future<VoidCallback> _rows(
     DatabaseConnection connection,
     Relation relation,
-    List<RelationColumn> columns, {
-    String filter = '',
-    RowOrder? order,
-    int offset = 0,
-  }) async {
+    List<RelationColumn> columns,
+    _Wanted wanted,
+  ) async {
+    final (:filter, :order, :offset) = wanted;
     final rows = await connection.rowsOf(
       relation,
       columns,
@@ -109,15 +111,8 @@ class DatabaseBrowser extends ChangeNotifier {
     );
     final hasMore = rows.rows.length > rowsInPage;
     if (hasMore) rows.rows.removeLast();
-    return () => shown = (
-      relation: relation,
-      columns: columns,
-      rows: rows,
-      filter: filter,
-      order: order,
-      offset: offset,
-      hasMore: hasMore,
-    );
+    return () =>
+        shown = (relation: relation, columns: columns, rows: rows, order: order, offset: offset, hasMore: hasMore);
   }
 
   Future<void> _ask(Future<VoidCallback?> Function(DatabaseConnection connection, bool Function() isCurrent) work) {
@@ -132,7 +127,7 @@ class DatabaseBrowser extends ChangeNotifier {
       Object? failure;
       try {
         if (!isCurrent()) return;
-        final connection = isConnected ? _connection! : await _open();
+        final connection = isConnected ? _connection! : _keep(await _connect());
         if (_disposed) return connection.close();
         if (!isCurrent()) return;
         show = await work(connection, isCurrent);
@@ -147,8 +142,8 @@ class DatabaseBrowser extends ChangeNotifier {
     });
   }
 
-  Future<DatabaseConnection> _open() async {
-    final connection = _connection = await _connect();
+  DatabaseConnection _keep(DatabaseConnection connection) {
+    _connection = connection;
     connection.closed.whenComplete(() {
       if (!_disposed) notifyListeners();
     }).ignore();

@@ -297,7 +297,7 @@ class _RowsView extends StatefulWidget {
 }
 
 class _RowsViewState extends State<_RowsView> {
-  late final _filter = TextEditingController(text: _browser.shown?.filter);
+  late final _filter = TextEditingController(text: _browser.wantedFilter);
   late var _filtered = _browser.chosen;
   var _columns = false;
 

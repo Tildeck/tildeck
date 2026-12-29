@@ -409,9 +409,6 @@ start_test_telnetd() {
   FLUTTER_DOCKER_ARGS+=(-e "TILDECK_TEST_TELNET_HOST=$TELNET_CONTAINER" -e TILDECK_TEST_TELNET_PORT=2323)
 }
 
-# A throwaway PostgreSQL server for the database client's tests, on a
-# network that only the test SSH server joins: the tests can reach it
-# through SSH and in no other way.
 start_test_database() {
   local password waited=0
   password="$(random_hex 18)" || return 1

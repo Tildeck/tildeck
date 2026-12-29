@@ -37,17 +37,12 @@ class DockerDatabases {
   static bool _isUp(ServerContainer container) =>
       const {ContainerState.running, ContainerState.unhealthy}.contains(container.state);
 
-  static const _ownSockets = {'', 'unix:///var/run/docker.sock', 'unix:///run/docker.sock'};
+  static const _ownSockets = {'unix:///var/run/docker.sock', 'unix:///run/docker.sock'};
 
   Future<void> _requireThisServer() async {
-    if (!await _managesThisServer()) throw const DockerException(DockerTrouble.elsewhere);
-  }
-
-  Future<bool> _managesThisServer() async {
     final (exitCode, lines) = await _ask(const ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
-    if (exitCode == 0) return _ownSockets.contains(lines.lastOrNull ?? '');
-    final environment = await _run(r'echo "$DOCKER_HOST"');
-    return _ownSockets.contains(_linesOf(environment).lastOrNull ?? '');
+    if (exitCode != 0) throw _failure(lines);
+    if (!_ownSockets.contains(lines.lastOrNull)) throw const DockerException(DockerTrouble.elsewhere);
   }
 
   Future<ContainerSettings> settingsOf(ServerContainer container) async {

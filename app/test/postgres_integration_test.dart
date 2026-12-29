@@ -67,7 +67,10 @@ void main() {
     );
 
     test('refuses a wrong password, an unknown database, and a closed port', () async {
-      await expectLater(open(password: 'not it'), failsWith(DatabaseProblem.refused, 'password authentication failed'));
+      await expectLater(
+        open(password: testSecret()),
+        failsWith(DatabaseProblem.refused, 'password authentication failed'),
+      );
       await expectLater(open(database: 'nowhere'), failsWith(DatabaseProblem.refused, 'does not exist'));
       await expectLater(open(port: 1), failsWith(DatabaseProblem.unreachable));
     });

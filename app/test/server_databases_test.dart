@@ -78,12 +78,13 @@ void main() {
     expect(databases.saved, isEmpty);
 
     server.refusal = null;
+    final typed = testSecret();
     await databases.connect((
       place: databases.draft!.place,
-      signIn: (username: 'shop', password: 'typed', database: 'shop'),
+      signIn: (username: 'shop', password: typed, database: 'shop'),
       saved: null,
     ), save: true);
-    expect(databases.saved.single.password, 'typed');
+    expect(databases.saved.single.password == typed, isTrue);
   });
 
   test('a form does not keep its password when the vault locks, and an open database stays open', () async {
@@ -154,6 +155,42 @@ void main() {
     databases.closeDatabase();
     await databases.openContainer(server.docker.running.last);
     expect((databases.open, databases.draft?.place.container?.name), (null, 'blog-db'));
+  });
+
+  test('a container whose button was pressed and that was replaced meanwhile leaves the list to choose from', () async {
+    await connected();
+    final fromButton = ServerDatabases(
+      server.link,
+      vault: vault,
+      hostId: 'web',
+      accessTo: server.accessTo,
+      docker: server.docker,
+    );
+    addTearDown(fromButton.dispose);
+    final pressed = server.docker.running.first;
+    server.docker.running = [databaseContainer('blog-db', project: 'blog')];
+    await fromButton.openContainer(pressed);
+    expect(fromButton.missing, isNotNull);
+    expect(fromButton.containers!.single.name, 'blog-db');
+  });
+
+  test('the form of a container shows what was saved for it, not its settings', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    final changed = testSecret();
+    await vault.put(saved.changedBy({'password': changed}));
+    await databases.chooseContainer(databases.containers!.first);
+    expect(databases.draft!.signIn.password == changed, isTrue);
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.saved.single.password == changed, isTrue);
+  });
+
+  test('disconnecting everything ends an attempt to open a database', () async {
+    await databases.chooseContainer(databases.containers!.first);
+    server.whileConnecting = () async => databases.disconnect();
+    await databases.connect(databases.draft!, save: true);
+    expect((databases.open, databases.connecting, databases.saved.length), (null, false, 0));
+    expect(server.open.single.isOpen, isFalse);
   });
 
   test('a database goes with its host, and comes back with it', () async {
@@ -329,6 +366,8 @@ void main() {
       await expectLater(docker().find(), fails(DockerTrouble.elsewhere, ''));
       answers[' inspect '] = [(0, 'address 172.18.0.3')];
       await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.elsewhere, ''));
+      answers[' context '] = [(1, 'not allowed to ask')];
+      await expectLater(docker().find(), fails(DockerTrouble.failed, 'not allowed to ask'));
     });
 
     test('a server without Docker simply has none', () async {

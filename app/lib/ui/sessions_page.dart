@@ -1239,7 +1239,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final session = shownBeside.container?.origin ?? shownBeside;
     final opened = session.target;
     bool isShown(DatabasesTab tab) =>
-        container == null ? tab.origin == session : tab.databases.open?.access.place.container?.id == container.id;
+        tab.origin == session && (container == null || tab.databases.open?.access.place.container?.id == container.id);
     final before = _tabs.whereType<DatabasesTab>().where(isShown).firstOrNull;
     if (before != null) return _select(before);
     final own = _keptOnItsServer(({required asks}) async => session.target, opened: opened);
