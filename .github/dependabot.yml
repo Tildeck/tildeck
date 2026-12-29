@@ -74,6 +74,9 @@ updates:
       # So does xml 7.1.
       - dependency-name: "xml"
         versions: [">=7.1.0"]
+      # two_dimensional_scrollables 0.5.8 needs Flutter 3.47.
+      - dependency-name: "two_dimensional_scrollables"
+        versions: [">=0.5.8"]
     open-pull-requests-limit: 5
 
   # The images the server is built on (Node, Python, uv).
