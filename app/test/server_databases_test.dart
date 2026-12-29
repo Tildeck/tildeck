@@ -53,6 +53,11 @@ void main() {
     return databases.saved.last;
   }
 
+  SignInDraft filledWith(DatabaseSignIn signIn) {
+    final (:place, signIn: _, :saved, :isEdit) = databases.draft!;
+    return (place: place, signIn: signIn, saved: saved, isEdit: isEdit);
+  }
+
   test('a container brings its own settings, and connecting keeps them', () async {
     await databases.chooseContainer(databases.containers!.first);
     expect(databases.draft!.signIn, (username: 'shop', password: server.docker.settings.password, database: 'shop'));
@@ -83,6 +88,7 @@ void main() {
       place: databases.draft!.place,
       signIn: (username: 'shop', password: typed, database: 'shop'),
       saved: null,
+      isEdit: false,
     ), save: true);
     expect(databases.saved.single.password == typed, isTrue);
   });
@@ -185,12 +191,29 @@ void main() {
     expect(databases.saved.single.password == changed, isTrue);
   });
 
+  test('what another device does to a saved database stays when its container is chosen', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    final changed = testSecret();
+    await databases.chooseContainer(databases.containers!.first);
+    server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.saved.single.password == changed, isTrue);
+
+    databases.closeDatabase();
+    await databases.chooseContainer(databases.containers!.first);
+    server.whileConnecting = () => vault.delete(saved.id);
+    await databases.connect(filledWith((username: 'shop', password: testSecret(), database: 'shop')), save: true);
+    expect(databases.open, isNotNull);
+    expect(databases.saved, isEmpty);
+  });
+
   test('another account of a container is saved beside the first', () async {
     await connected();
     databases.closeDatabase();
     await databases.chooseContainer(databases.containers!.first);
     final other = (username: 'reports', password: testSecret(), database: 'shop');
-    await databases.connect((place: databases.draft!.place, signIn: other, saved: databases.draft!.saved), save: true);
+    await databases.connect(filledWith(other), save: true);
     expect(databases.saved.map((entry) => entry.username).toSet(), {'shop', 'reports'});
   });
 
@@ -217,6 +240,30 @@ void main() {
     databases.disconnect();
     await waiting;
     expect((server.signIns.length, browser.loading), (tries, false));
+  });
+
+  test('disconnecting everything while the tables are read again opens no other connection', () async {
+    await connected();
+    final browser = databases.open!.browser;
+    await browser.show(customers);
+    final tries = server.signIns.length;
+    final reading = server.open.last.reading = Completer();
+    final again = browser.load();
+    await pumpEventQueue();
+    databases.disconnect();
+    server.open.last.close();
+    reading.complete();
+    await again;
+    expect((server.signIns.length, browser.loading, browser.problem), (tries, false, null));
+  });
+
+  test('reading the tables again also reads the rows that are shown', () async {
+    await connected();
+    final browser = databases.open!.browser;
+    await browser.show(customers);
+    server.open.last.rowsInTable = 3;
+    await browser.load();
+    expect((browser.shown!.rows.rows.length, browser.loading), (3, false));
   });
 
   test('disconnecting everything ends an attempt to open a database', () async {
@@ -271,9 +318,9 @@ void main() {
     await databases.chooseSaved(saved, edit: true);
     final changed = testSecret();
     server.whileConnecting = () => vault.put(saved.changedBy({'password': changed}));
-    final (:place, :signIn, saved: opened) = databases.draft!;
+    final signIn = databases.draft!.signIn;
     final other = (username: signIn.username, password: signIn.password, database: 'archive');
-    await databases.connect((place: place, signIn: other, saved: opened), save: true);
+    await databases.connect(filledWith(other), save: true);
     expect(databases.saved.single.database, 'archive');
     expect(databases.saved.single.password == changed, isTrue);
 
@@ -281,7 +328,7 @@ void main() {
     server.whileConnecting = null;
     await databases.chooseSaved(databases.saved.single, edit: true);
     server.whileConnecting = () => vault.delete(saved.id);
-    await databases.connect((place: place, signIn: signIn, saved: databases.draft!.saved), save: true);
+    await databases.connect(filledWith(signIn), save: true);
     expect(databases.open, isNotNull);
     expect(databases.saved, isEmpty, reason: 'it was deleted on another device');
   });

@@ -10,7 +10,7 @@ import 'mysql_results.dart';
 import 'sql_connection.dart';
 
 class MysqlConnection extends SqlConnection {
-  MysqlConnection._(this._dial, this._signIn, this._socket, this._results, this._connection, this._id) {
+  MysqlConnection._(this._dial, this._signIn, this._socket, this._results, this._connection, this._id, this._limit) {
     _connection.onClose(_ended);
   }
 
@@ -20,18 +20,22 @@ class MysqlConnection extends SqlConnection {
   final MysqlResults _results;
   final MySQLConnection _connection;
   final String _id;
+  final Duration _limit;
 
-  static const _signInLimit = Duration(seconds: 15);
-  static const _stopLimit = Duration(seconds: 10);
   static const _untilNextStatementIsStopped = Duration(milliseconds: 500);
 
-  static Future<MysqlConnection> open(ChannelSocket dialled, Dial dial, DatabaseSignIn signIn) async {
+  static Future<MysqlConnection> open(
+    ChannelSocket dialled,
+    Dial dial,
+    DatabaseSignIn signIn, {
+    Duration limit = const Duration(seconds: 15),
+  }) async {
     final results = MysqlResults();
     dialled.hearThrough(results);
     try {
-      final connection = await _signInOver(dialled, signIn, database: signIn.database);
-      final id = (await connection.execute('SELECT CONNECTION_ID()')).rows.single.colAt(0)!;
-      return MysqlConnection._(dial, signIn, dialled, results, connection, id);
+      final connection = await _signInOver(dialled, signIn, limit, database: signIn.database);
+      final id = (await connection.execute('SELECT CONNECTION_ID()').timeout(limit)).rows.single.colAt(0)!;
+      return MysqlConnection._(dial, signIn, dialled, results, connection, id, limit);
     } catch (e) {
       dialled.destroy();
       throw _problemOf(e);
@@ -50,7 +54,12 @@ class MysqlConnection extends SqlConnection {
 
   static final _unknownMethod = RegExp(r'^Unsupported auth plugin name: (.*)$');
 
-  static Future<MySQLConnection> _signInOver(Socket socket, DatabaseSignIn signIn, {String? database}) async {
+  static Future<MySQLConnection> _signInOver(
+    Socket socket,
+    DatabaseSignIn signIn,
+    Duration limit, {
+    String? database,
+  }) async {
     final connection = await IOOverrides.runZoned(
       () => MySQLConnection.createConnection(
         host: _neverResolved,
@@ -63,8 +72,8 @@ class MysqlConnection extends SqlConnection {
       ),
       socketConnect: (host, port, {sourceAddress, sourcePort = 0, timeout}) async => socket,
     );
-    await connection.connect(timeoutMs: _signInLimit.inMilliseconds, setCharsetOnConnect: false);
-    await connection.execute('SET NAMES utf8mb4').timeout(_signInLimit);
+    await connection.connect(timeoutMs: limit.inMilliseconds, setCharsetOnConnect: false);
+    await connection.execute('SET NAMES utf8mb4').timeout(limit);
     return connection;
   }
 
@@ -123,7 +132,12 @@ class MysqlConnection extends SqlConnection {
 
   Future<void> _tellWarnings(RunOutput output) async {
     final told = RunOutput();
-    await _send('SHOW WARNINGS', told);
+    try {
+      await _send('SHOW WARNINGS', told).timeout(_limit);
+    } on TimeoutException {
+      _endedBy = DatabaseProblem.timeout;
+      return close();
+    }
     for (final [level, code, text] in told.tables.firstOrNull?.rows ?? const <List<String?>>[]) {
       final message = DatabaseMessage(MysqlResults.messageOf('$level', '$code', '$text'), isError: false);
       if (message.text != output.error?.text) output.message(message);
@@ -138,24 +152,27 @@ class MysqlConnection extends SqlConnection {
   }
 
   Future<void> _stop(Completer<void> running) async {
-    Socket? socket;
     try {
-      socket = await _dial();
-      final other = await _signInOver(socket, _signIn);
-      final waited = Stopwatch()..start();
-      while (!running.isCompleted) {
-        if (waited.elapsed > _stopLimit) throw TimeoutException('still running');
-        _stopWasSent = true;
-        await other.execute('KILL QUERY $_id').timeout(_stopLimit);
-        await Future.any([running.future, Future<void>.delayed(_untilNextStatementIsStopped)]);
-      }
-      other.close().ignore();
+      await _killUntilEnded(running).timeout(_limit);
     } catch (_) {
       if (running.isCompleted && !_stopWasSent) return;
       _endedBy = DatabaseProblem.stopFailed;
       close();
+    }
+  }
+
+  Future<void> _killUntilEnded(Completer<void> running) async {
+    final socket = await _dial();
+    try {
+      final other = await _signInOver(socket, _signIn, _limit);
+      while (!running.isCompleted && isOpen) {
+        _stopWasSent = true;
+        await other.execute('KILL QUERY $_id').timeout(_limit);
+        await Future.any([running.future, Future<void>.delayed(_untilNextStatementIsStopped)]);
+      }
+      other.close().ignore();
     } finally {
-      socket?.destroy();
+      socket.destroy();
     }
   }
 
@@ -195,7 +212,7 @@ class MysqlConnection extends SqlConnection {
       (name: name, type: type, required: isNullable == 'NO', isKey: key == 'PRI'),
   ];
 
-  static final _long = RegExp('char|text|blob|binary|json');
+  static final _long = RegExp('char|text|blob|binary|json|geom|point|linestring|polygon');
 
   @override
   String startOfCell(RelationColumn column, String cell, int characters) =>

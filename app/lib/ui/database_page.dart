@@ -159,7 +159,7 @@ class DatabasePage extends StatelessWidget {
             tooltip: t.refresh,
             icon: const Icon(Icons.refresh_rounded),
             iconSize: 20,
-            onPressed: database.browser.loading ? null : database.browser.loadAgain,
+            onPressed: database.browser.loading ? null : database.browser.load,
           ),
           if (!isDesktopLayout(context))
             IconButton(

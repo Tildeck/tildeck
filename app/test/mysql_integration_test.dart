@@ -1,15 +1,28 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/channel_socket.dart';
+import 'package:tildeck/database/database_browser.dart';
 import 'package:tildeck/database/database_connection.dart';
 import 'package:tildeck/database/mysql_connection.dart';
 
 import 'test_secrets.dart';
 
 final _env = Platform.environment;
+
+class _Unanswered extends ChannelSocket {
+  _Unanswered(super.channel, this.statement);
+
+  final String statement;
+
+  @override
+  void add(List<int> data) {
+    if (!latin1.decode(data).contains(statement)) super.add(data);
+  }
+}
 
 void main() {
   for (final brand in ['MYSQL', 'MARIADB']) {
@@ -30,15 +43,20 @@ void _behindSsh(String? host) {
     String? password,
     String database = 'mysql',
     int port = 3306,
+    ChannelSocket? through,
     Dial? dialToStop,
+    Duration limit = const Duration(seconds: 15),
   }) async {
     Future<ChannelSocket> dial() => dialThrough(ssh, host!, port);
-    return MysqlConnection.open(await dial(), dialToStop ?? dial, (
+    return MysqlConnection.open(through ?? await dial(), dialToStop ?? dial, (
       username: username,
       password: password ?? _env['TILDECK_TEST_DATABASE_PASSWORD']!,
       database: database,
-    ));
+    ), limit: limit);
   }
+
+  Future<ChannelSocket> unanswered(String statement) async =>
+      _Unanswered(await ssh.forwardLocal(host!, 3306), statement);
 
   Future<RunOutput> run(String sql, {RunLimits limits = const RunLimits()}) async {
     final output = RunOutput(limits: limits);
@@ -222,11 +240,32 @@ void _behindSsh(String? host) {
   });
 
   test('gives up a connection when its statement can not be stopped', () async {
-    final alone = await open(dialToStop: () => dialThrough(ssh, host!, 1));
-    final statement = expectLater(alone.run('SELECT sleep(60)', RunOutput()), failsWith(DatabaseProblem.stopFailed));
-    await alone.stop();
-    await statement;
-    expect(alone.isOpen, isFalse);
+    for (final dialToStop in [
+      () => dialThrough(ssh, host!, 1),
+      () => Completer<ChannelSocket>().future,
+      () => unanswered('SET NAMES'),
+      () => unanswered('KILL QUERY'),
+    ]) {
+      final alone = await open(dialToStop: dialToStop, limit: const Duration(seconds: 1));
+      final statement = expectLater(alone.run('SELECT sleep(60)', RunOutput()), failsWith(DatabaseProblem.stopFailed));
+      await alone.stop().timeout(const Duration(milliseconds: 1500));
+      await statement.timeout(const Duration(seconds: 3));
+      expect(alone.isOpen, isFalse);
+    }
+  });
+
+  test('waits no longer than its limit for an answer to a question of its own', () async {
+    const limit = Duration(seconds: 1);
+    const longest = Duration(seconds: 2);
+    await expectLater(
+      open(through: await unanswered('CONNECTION_ID'), limit: limit).timeout(longest),
+      failsWith(DatabaseProblem.timeout),
+    );
+    final alone = await open(through: await unanswered('SHOW WARNINGS'), limit: limit);
+    final output = RunOutput();
+    await expectLater(alone.run('SELECT missing', output).timeout(longest), failsWith(DatabaseProblem.timeout));
+    expect(output.error!.text, contains('missing'));
+    expect((alone.isOpen, alone.isRunning), (false, false));
   });
 
   test('shows a limited account what it may read, and says what it may not', () async {
@@ -333,5 +372,34 @@ void _behindSsh(String? host) {
     expect(ids(await rows(order: (column: 'in', descending: true), count: 3)), ['9', '19', '8']);
     expect(ids(await rows(filter: '`in` = 5 -- by the last digit')), ['5', '15', '25']);
     await expectLater(rows(filter: 'nothing = 1'), failsWith(DatabaseProblem.refused, 'nothing'));
+  });
+
+  test('shows a whole page of large shapes', () async {
+    final line = "ST_GeomFromText(concat('LINESTRING(0 0', repeat(',1 1', 5000), ')'))";
+    await run(
+      'CREATE TABLE d AS $_digits; CREATE TABLE shapes (id int PRIMARY KEY AUTO_INCREMENT, shape geometry); '
+      'INSERT INTO shapes (shape) SELECT $line FROM d a, d b, d c LIMIT 201',
+    );
+    final shapes = await relation('shapes');
+    final page = await database.rowsOf(shapes, await database.columnsOf(shapes), offset: 0, count: 201);
+    expect((page.rows.length, page.rows.last.first, page.isCut(200, 1)), (201, '201', true));
+  });
+
+  test('a table that is chosen again is no longer sorted by a column that was dropped', () async {
+    await run('CREATE TABLE growing (id int PRIMARY KEY, old int); INSERT INTO growing VALUES (1, 2), (2, 1), (3, 0)');
+    final browser = DatabaseBrowser(() => open(database: 'shop'));
+    addTearDown(browser.dispose);
+    final growing = await relation('growing');
+    await browser.show(growing);
+    await browser.filter('id < 3');
+    await browser.sort('old');
+    expect(browser.shown!.rows.rows.first.first, '2');
+    await run('ALTER TABLE growing DROP COLUMN old');
+    await browser.show(growing);
+    expect((browser.problem, browser.shown!.order, browser.wantedFilter), (null, null, 'id < 3'));
+    expect(browser.shown!.rows.rows, [
+      ['1'],
+      ['2'],
+    ]);
   });
 }

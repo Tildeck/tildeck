@@ -111,6 +111,7 @@ class FakeDatabase implements DatabaseConnection {
   int rowsInTable = 450;
   bool hasKey = true;
   Completer<void>? gate;
+  Completer<void>? reading;
   void Function(RunOutput output)? answer;
 
   @override
@@ -147,7 +148,10 @@ class FakeDatabase implements DatabaseConnection {
   Future<List<String>> databases() async => ['blog', 'postgres', 'shop'];
 
   @override
-  Future<List<Relation>> relations() async => [customers, orders, recentOrders];
+  Future<List<Relation>> relations() async {
+    await reading?.future;
+    return [customers, orders, recentOrders];
+  }
 
   @override
   Future<List<RelationColumn>> columnsOf(Relation relation) async => [
