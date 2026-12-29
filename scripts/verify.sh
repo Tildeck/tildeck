@@ -276,16 +276,24 @@ case $(cat "$state" 2>/dev/null) in
 esac
 web=8033c10e946f4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
 plain=6558dc0d720b4f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
+db=b41c5a7d9e204f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234
 name_of() ( case $1 in
   "$web") echo web ;;
   "$plain") echo plain ;;
+  "$db") echo db ;;
   *) echo "Error response from daemon: No such container: $1" >&2; exit 1 ;;
 esac )
 status() { if [ -e "$state-$1-stopped" ]; then echo "Exited (0) 2 seconds ago"; else echo "Up 3 days"; fi; }
 case $1 in
   ps)
-    echo "$web|web|$(status web)|\"shop\""
-    echo "$plain|plain|$(status plain)|\"\"" ;;
+    echo "$web|web|$(status web)|\"shop\"|\"web\"|\"1\"|\"nginx\"|\"80/tcp\""
+    [ ! -e "$state-db" ] || echo "$db|db|$(status db)|\"shop\"|\"db\"|\"1\"|\"postgres:18\"|\"5432/tcp\""
+    echo "$plain|plain|$(status plain)|\"\"|\"\"|\"\"|\"alpine\"|\"\"" ;;
+  context) cat "$state-context" 2>/dev/null || echo unix:///var/run/docker.sock ;;
+  inspect)
+    name_of "$4" >/dev/null || exit
+    cat "$state-db"
+    [ ! -e "$state-db-fails" ] || { echo "template parsing error" >&2; exit 1; } ;;
   stats)
     echo "$web|50.00%|15.26MiB / 15.36GiB"
     echo "$plain|0.00%|424KiB / 15.36GiB" ;;

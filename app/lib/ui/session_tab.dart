@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../database/server_databases.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/file_browser.dart';
 import '../ssh/ssh_connector.dart';
@@ -9,6 +10,7 @@ import '../ssh/terminal_session.dart';
 import '../terminal/pane_tree.dart';
 import '../theme.dart';
 import 'file_texts.dart' show ltr;
+import 'databases_page.dart' show DatabasesPageState;
 import 'files_page.dart' show FilesPageState;
 import 'host_avatar.dart';
 
@@ -256,6 +258,54 @@ final class FilesTab extends SessionTab {
   }
 }
 
+final class DatabasesTab extends SessionTab {
+  DatabasesTab(this.databases, {required this.origin, required this.serverName, required this.serverIsAddress});
+
+  final ServerDatabases databases;
+  final TerminalSession origin;
+  final String serverName;
+  final bool serverIsAddress;
+  final page = GlobalKey<DatabasesPageState>();
+
+  OpenDatabase? get _shown => databases.open;
+
+  @override
+  Listenable get changes => databases;
+
+  @override
+  String get title => switch (_shown) {
+    final shown? => '${shown.name} · $serverName',
+    null => serverName,
+  };
+
+  @override
+  bool get titleIsAddress => serverIsAddress;
+
+  @override
+  SessionState get state {
+    final shown = _shown;
+    final isBusy = shown == null ? databases.isBusy : shown.browser.loading || shown.editor.running;
+    final isConnected = shown == null ? databases.link.current != null : shown.isConnected;
+    return isConnected
+        ? SessionState.connected
+        : isBusy
+        ? SessionState.connecting
+        : SessionState.closed;
+  }
+
+  @override
+  bool get failed => state == SessionState.closed;
+
+  @override
+  bool get closingInterrupts => _shown?.closingInterrupts ?? false;
+
+  @override
+  Set<Object> get connections => {?databases.link.current};
+
+  @override
+  void dispose() => databases.dispose();
+}
+
 final class LogTab extends SessionTab {
   LogTab(this.title, this.page);
 
@@ -339,6 +389,7 @@ class TabMark extends StatelessWidget {
       ),
       TerminalTab() => _tile(c, Icons.terminal_rounded),
       FilesTab() => _tile(c, Icons.folder_rounded),
+      DatabasesTab() => _tile(c, Icons.storage_rounded),
       LogTab() => _tile(c, Icons.article_outlined),
       WorkspaceTab() => _tile(c, Icons.grid_view_rounded),
     };

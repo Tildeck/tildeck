@@ -78,50 +78,59 @@ class _UsageSummaryState extends State<UsageSummary> {
 
 double _shareOf(DiskUse disk) => disk.used / (disk.used + disk.free);
 
-Future<void> showServerUsage(BuildContext context, TerminalSession session, {required OpenContainer onContainer}) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.72,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
-                  child: Text(AppLocalizations.of(context).usageTitle, style: Theme.of(context).textTheme.titleLarge),
-                ),
-                Expanded(
-                  child: ScaffoldMessenger(
-                    child: Scaffold(
-                      backgroundColor: Colors.transparent,
-                      resizeToAvoidBottomInset: false,
-                      body: ServerUsage(
-                        session: session,
-                        onContainer: (container, view) {
-                          Navigator.pop(context);
-                          onContainer(container, view);
-                        },
-                      ),
-                    ),
+Future<void> showServerUsage(
+  BuildContext context,
+  TerminalSession session, {
+  required OpenContainer onContainer,
+  required ValueChanged<ServerContainer> onDatabase,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (context) => SafeArea(
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.72,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
+              child: Text(AppLocalizations.of(context).usageTitle, style: Theme.of(context).textTheme.titleLarge),
+            ),
+            Expanded(
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  resizeToAvoidBottomInset: false,
+                  body: ServerUsage(
+                    session: session,
+                    onContainer: (container, view) {
+                      Navigator.pop(context);
+                      onContainer(container, view);
+                    },
+                    onDatabase: (container) {
+                      Navigator.pop(context);
+                      onDatabase(container);
+                    },
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
-    );
+    ),
+  ),
+);
 
 class ServerUsage extends StatelessWidget {
-  const ServerUsage({super.key, required this.session, required this.onContainer});
+  const ServerUsage({super.key, required this.session, required this.onContainer, required this.onDatabase});
 
   final TerminalSession session;
   final OpenContainer onContainer;
+  final ValueChanged<ServerContainer> onDatabase;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -132,6 +141,7 @@ class ServerUsage extends StatelessWidget {
         monitor: monitor,
         containers: session.containers,
         onContainer: onContainer,
+        onDatabase: onDatabase,
       ),
       null => PanelNote(AppLocalizations.of(context).usageEnded),
     },
@@ -139,11 +149,18 @@ class ServerUsage extends StatelessWidget {
 }
 
 class _MonitorView extends StatefulWidget {
-  const _MonitorView({super.key, required this.monitor, required this.containers, required this.onContainer});
+  const _MonitorView({
+    super.key,
+    required this.monitor,
+    required this.containers,
+    required this.onContainer,
+    required this.onDatabase,
+  });
 
   final ServerMonitor monitor;
   final ContainerMonitor? containers;
   final OpenContainer onContainer;
+  final ValueChanged<ServerContainer> onDatabase;
 
   @override
   State<_MonitorView> createState() => _MonitorViewState();
@@ -246,6 +263,7 @@ class _MonitorViewState extends State<_MonitorView> {
               key: ObjectKey(widget.containers),
               monitor: widget.containers!,
               onOpen: widget.onContainer,
+              onDatabase: widget.onDatabase,
             ),
             UsagePart.ports => _ports(t),
             _ => _processes(t),

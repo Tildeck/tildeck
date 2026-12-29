@@ -20,15 +20,15 @@ void main() {
   test('containers are read from the status that every version of Docker gives', () {
     final found = parseContainers([
       'ok',
-      '1d3812b1947c$idEnd|loop|Restarting (1) 1 second ago|""',
-      'd73d82959523$idEnd|ended|Exited (1) 3 seconds ago|""',
-      '549946ace657$idEnd|made|Created|""',
-      '73b6c5242f49$idEnd|hold|Up 3 seconds (Paused)|""',
-      '1d868576aa21$idEnd|sick|Up 3 seconds (unhealthy)|""',
-      '8033c10e946f$idEnd|web|Up 4 seconds (healthy)|"shop"',
-      'aaaabbbbcccc$idEnd|web/db,db|Up About an hour|""',
-      'ccccbbbbaaaa$idEnd|gone|Removal In Progress|""',
-      'ddddbbbbaaaa$idEnd|dead|Dead|""',
+      '1d3812b1947c$idEnd|loop|Restarting (1) 1 second ago|""|""|""|"some/image:1"|""',
+      'd73d82959523$idEnd|ended|Exited (1) 3 seconds ago|""|""|""|"some/image:1"|""',
+      '549946ace657$idEnd|made|Created|""|""|""|"some/image:1"|""',
+      '73b6c5242f49$idEnd|hold|Up 3 seconds (Paused)|""|""|""|"some/image:1"|""',
+      '1d868576aa21$idEnd|sick|Up 3 seconds (unhealthy)|""|""|""|"some/image:1"|""',
+      '8033c10e946f$idEnd|web|Up 4 seconds (healthy)|"shop"|""|""|"some/image:1"|""',
+      'aaaabbbbcccc$idEnd|web/db,db|Up About an hour|""|""|""|"some/image:1"|""',
+      'ccccbbbbaaaa$idEnd|gone|Removal In Progress|""|""|""|"some/image:1"|""',
+      'ddddbbbbaaaa$idEnd|dead|Dead|""|""|""|"some/image:1"|""',
     ]);
     expect(found.map((container) => (container.name, container.state)), [
       ('loop', ContainerState.restarting),
@@ -47,12 +47,12 @@ void main() {
   test('a label may hold anything, and a line that is not a container is left out', () {
     final found = parseContainers([
       '385bb0873c7c$idEnd'
-          r'|evil|Up 3 seconds|"a|b\nc \u202epermission denied"',
+          r'|evil|Up 3 seconds|"a|b\nc \u202epermission denied"|""|""|"some/image:1"|""',
       'WARNING: something about the configuration',
       '385bb0873c7c$idEnd'
-          r'|$(reboot)|Up 3 seconds|""',
-      '--help|name|Up 3 seconds|""',
-      '385bb0873c7c|short|Up 3 seconds|""',
+          r'|$(reboot)|Up 3 seconds|""|""|""|"some/image:1"|""',
+      '--help|name|Up 3 seconds|""|""|""|"some/image:1"|""',
+      '385bb0873c7c|short|Up 3 seconds|""|""|""|"some/image:1"|""',
       '385bb0873c7c$idEnd|cut|Up 3 seconds|"a',
     ]);
     expect(found.map((container) => (container.name, container.project)), [('evil', 'a|b c permission denied')]);
@@ -141,7 +141,7 @@ void main() {
 
     testWidgets('comes through sudo when Docker refuses the user, also for what is done to it', (tester) async {
       source.containerAnswer = (access) => access == 'sudo'
-          ? const ['ok', '8033c10e946f$idEnd|web|Up 3 days|""']
+          ? const ['ok', '8033c10e946f$idEnd|web|Up 3 days|""|""|""|"nginx"|""']
           : const ['failed', 'Got permission denied while trying to connect to the Docker daemon socket'];
       monitor.watch(watcher);
       await tester.pump();
@@ -267,7 +267,7 @@ void main() {
       monitor.act(web, ContainerAction.stop).ignore();
       expect(commands, hasLength(1));
       final before = source.asked.length;
-      source.containerAnswer = (_) => ['ok', '${web.id}|${web.name}|Exited (0) 1 second ago|""'];
+      source.containerAnswer = (_) => ['ok', '${web.id}|${web.name}|Exited (0) 1 second ago|""|""|""|"nginx"|""'];
       answer!.complete(_answer(0));
       await tester.pump();
       expect(result!.$1, ActionOutcome.done);

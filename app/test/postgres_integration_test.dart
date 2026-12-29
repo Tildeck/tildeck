@@ -17,12 +17,14 @@ void main() {
     late SSHClient ssh;
     late PostgresConnection database;
 
-    Future<PostgresConnection> open({String? password, String database = 'postgres', int port = 5432}) =>
-        PostgresConnection.open(() => dialThrough(ssh, _host!, port), (
-          username: 'postgres',
-          password: password ?? _env['TILDECK_TEST_POSTGRES_PASSWORD']!,
-          database: database,
-        ));
+    Future<PostgresConnection> open({String? password, String database = 'postgres', int port = 5432}) async {
+      Future<Socket> dial() => dialThrough(ssh, _host!, port);
+      return PostgresConnection.open(await dial(), dial, (
+        username: 'postgres',
+        password: password ?? _env['TILDECK_TEST_POSTGRES_PASSWORD']!,
+        database: database,
+      ));
+    }
 
     Future<RunOutput> run(String sql, {RunLimits limits = const RunLimits()}) async {
       final output = RunOutput(limits: limits);

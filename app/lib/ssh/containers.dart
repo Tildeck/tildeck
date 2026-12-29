@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 
+import '../database/database_kind.dart';
 import '../vault/outside_text.dart';
 import 'server_monitor.dart';
 import 'shell_quote.dart';
@@ -32,17 +33,49 @@ enum ContainerState { running, unhealthy, paused, restarting, stopped, removing 
 
 enum ContainerAction { start, stop, restart }
 
-typedef ServerContainer = ({String id, String name, String project, ContainerState state});
+typedef ServerContainer = ({
+  String id,
+  String name,
+  String project,
+  String service,
+  String number,
+  DatabaseKind? database,
+  ContainerState state,
+});
 typedef ContainerLoad = ({double? cpu, int memory});
 
-final _container = RegExp(r'^([0-9a-f]{64})\|([^|]+)\|([^|]*)\|(".*")$');
+const containerList = ['ps', '-a', '--no-trunc', '--format', containerFormat];
+
+const containerFormat =
+    '{{.ID}}|{{.Names}}|{{.Status}}|{{json (.Label "com.docker.compose.project")}}'
+    '|{{json (.Label "com.docker.compose.service")}}|{{json (.Label "com.docker.compose.container-number")}}'
+    '|{{json .Image}}|{{json .Ports}}';
+
+const _jsonText = r'"(?:[^"\\]|\\.)*"';
+final _container = RegExp('^([0-9a-f]{64})\\|([^|]+)\\|([^|]*)((?:\\|$_jsonText){5})\$');
+final _texts = RegExp(_jsonText);
 final _containerName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$');
 
 List<ServerContainer> parseContainers(List<String> lines) => [
   for (final line in lines)
     if (_container.firstMatch(line) case final found?)
       if (found[2]!.split(',').where(_containerName.hasMatch).firstOrNull case final name?)
-        (id: found[1]!, name: name, project: _textOf(found[4]!), state: _stateOf(found[3]!)),
+        if ([for (final text in _texts.allMatches(found[4]!)) _textOf(text[0]!)] case [
+          final project,
+          final service,
+          final number,
+          final image,
+          final ports,
+        ])
+          (
+            id: found[1]!,
+            name: name,
+            project: project,
+            service: service,
+            number: number,
+            database: DatabaseKind.ofContainer(image: image, ports: ports),
+            state: _stateOf(found[3]!),
+          ),
 ];
 
 String _textOf(String json) {
@@ -85,6 +118,13 @@ double _unit(String prefix, {required bool binary}) {
   }
   return unit;
 }
+
+const _notAllowed = 'permission denied while trying to connect';
+final _fromDocker = RegExp('daemon|docker API');
+
+bool dockerRefused(Iterable<String> failure) => failure.any((line) => line.contains(_notAllowed));
+
+bool sudoRefused(Iterable<String> failure) => dockerRefused(failure) || !failure.any(_fromDocker.hasMatch);
 
 enum ActionOutcome { done, failed, noChannel, unknown }
 
@@ -176,19 +216,16 @@ class ContainerMonitor extends ChangeNotifier {
   Future<List<String>> _ask(UsageSource source, String question, DockerAccess access) =>
       source.ask('$question ${access.name}').timeout(_patience);
 
-  static const _notAllowed = 'permission denied while trying to connect';
-  static final _fromDocker = RegExp('daemon|docker API');
-
   Future<void> _readContainers(UsageSource source, bool Function() isCurrent) async {
     final settled = {..._acted};
     var access = this.access;
     var answer = await _ask(source, 'containers', access);
-    if (access == DockerAccess.direct && _dockerRefused(answer)) {
+    if (access == DockerAccess.direct && _failed(answer) && dockerRefused(answer)) {
       access = DockerAccess.sudo;
       answer = await _ask(source, 'containers', access);
     }
     if (!isCurrent()) return;
-    refused = access == DockerAccess.sudo && _sudoRefused(answer);
+    refused = access == DockerAccess.sudo && _failed(answer) && sudoRefused(answer);
     _acted.removeAll(settled);
     if (_failed(answer)) {
       containers = null;
@@ -206,7 +243,7 @@ class ContainerMonitor extends ChangeNotifier {
     if (!isCurrent()) return;
     if (_failed(answer)) {
       loads = const {};
-      _readsLoads = access == DockerAccess.direct || !_sudoRefused(answer);
+      _readsLoads = access == DockerAccess.direct || !sudoRefused(answer);
     } else {
       loads = parseLoads(answer);
     }
@@ -214,11 +251,6 @@ class ContainerMonitor extends ChangeNotifier {
   }
 
   bool _failed(List<String> answer) => answer.firstOrNull != 'ok';
-
-  bool _dockerRefused(List<String> answer) => _failed(answer) && answer.any((line) => line.contains(_notAllowed));
-
-  bool _sudoRefused(List<String> answer) =>
-      _dockerRefused(answer) || _failed(answer) && !answer.any(_fromDocker.hasMatch);
 
   Future<(ActionOutcome, String)> act(ServerContainer container, ContainerAction action) async {
     if (isBusy(container.id)) return (ActionOutcome.done, '');

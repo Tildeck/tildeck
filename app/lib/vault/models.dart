@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 
+import '../database/database_kind.dart';
+import '../ssh/containers.dart' show ServerContainer;
 import '../ssh/host_os.dart';
 import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';
@@ -63,6 +65,7 @@ sealed class VaultEntry {
     AppSettingEntry.recordType => AppSettingEntry.fromJson(id, data),
     ConnectionLogEntry.recordType => ConnectionLogEntry.fromJson(id, data),
     PortForwardEntry.recordType => PortForwardEntry.fromJson(id, data),
+    DatabaseEntry.recordType => DatabaseEntry.fromJson(id, data),
     ProxyEntry.recordType => ProxyEntry.fromJson(id, data),
     RelayEntry.recordType => RelayEntry.fromJson(id, data),
     IdentityEntry.recordType => IdentityEntry.fromJson(id, data),
@@ -906,6 +909,75 @@ class IdentityEntry extends VaultEntry {
     username: d['username'] as String,
     password: d['password'] as String?,
     keyId: d['key_id'] as String?,
+  );
+}
+
+class DatabaseEntry extends VaultEntry {
+  const DatabaseEntry({
+    required super.id,
+    required this.hostId,
+    required this.kind,
+    this.container = '',
+    this.project = '',
+    this.service = '',
+    this.number = '',
+    required this.port,
+    required this.username,
+    required this.password,
+    required this.database,
+  });
+
+  static const recordType = 'database';
+
+  final String hostId;
+  final DatabaseKind kind;
+  final String container;
+  final String project;
+  final String service;
+  final String number;
+  final int port;
+  final String username;
+  final String password;
+  final String database;
+
+  bool get isInContainer => container.isNotEmpty;
+
+  bool isIn(ServerContainer other) =>
+      isInContainer &&
+      other.database == kind &&
+      (project.isEmpty
+          ? other.project.isEmpty && other.name == container
+          : (other.project, other.service, other.number) == (project, service, number));
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {
+    'host_id': hostId,
+    'kind': kind.name,
+    'container': container,
+    'project': project,
+    'service': service,
+    'number': number,
+    'port': port,
+    'username': username,
+    'password': password,
+    'database': database,
+  };
+
+  static DatabaseEntry fromJson(String id, Map<String, dynamic> d) => DatabaseEntry(
+    id: id,
+    hostId: d['host_id'] as String,
+    kind: DatabaseKind.values.byName(d['kind'] as String),
+    container: d['container'] as String? ?? '',
+    project: d['project'] as String? ?? '',
+    service: d['service'] as String? ?? '',
+    number: d['number'] as String? ?? '',
+    port: d['port'] as int,
+    username: d['username'] as String,
+    password: d['password'] as String? ?? '',
+    database: d['database'] as String,
   );
 }
 

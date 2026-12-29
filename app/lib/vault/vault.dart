@@ -327,6 +327,13 @@ abstract class Vault extends ChangeNotifier {
   List<PortForwardEntry> get forwards =>
       _of<PortForwardEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+  List<DatabaseEntry> databasesOn(String hostId) =>
+      _of<DatabaseEntry>().where((database) => database.hostId == hostId).toList()
+        ..sort((a, b) => a.database.toLowerCase().compareTo(b.database.toLowerCase()));
+
+  List<DatabaseEntry> get databasesOfDeletedHosts =>
+      _of<DatabaseEntry>().where((database) => isDeletedForSure(database.hostId)).toList();
+
   /// Past connections, newest first.
   List<ConnectionLogEntry> get history =>
       _of<ConnectionLogEntry>().toList()..sort((a, b) => b.startedAt.compareTo(a.startedAt));

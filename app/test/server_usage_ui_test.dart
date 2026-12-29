@@ -34,7 +34,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(
-          body: ServerUsage(session: session, onContainer: (_, _) {}),
+          body: ServerUsage(session: session, onDatabase: (_) {}, onContainer: (_, _) {}),
         ),
       ),
     );
@@ -147,7 +147,12 @@ void main() {
   testWidgets('on a phone a refusal is said on the sheet, not under it', (tester) async {
     await show(tester, width: 412);
     source.endAnswer = 'refused';
-    showServerUsage(tester.element(find.byType(ServerUsage)), session, onContainer: (_, _) {}).ignore();
+    showServerUsage(
+      tester.element(find.byType(ServerUsage)),
+      session,
+      onDatabase: (_) {},
+      onContainer: (_, _) {},
+    ).ignore();
     await tester.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
     final list = find.descendant(of: sheet, matching: find.byType(CustomScrollView));

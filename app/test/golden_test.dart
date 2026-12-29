@@ -1001,6 +1001,7 @@ void main() {
                     onView: (_) {},
                     onSnippet: (_) {},
                     onContainer: (_, _) {},
+                    onDatabase: (_) {},
                     onClose: () {},
                     onResize: (_) {},
                     onResized: () {},

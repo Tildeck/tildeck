@@ -9,10 +9,11 @@ import 'panel_parts.dart';
 typedef OpenContainer = void Function(ServerContainer container, ContainerView view);
 
 class ContainersView extends StatefulWidget {
-  const ContainersView({super.key, required this.monitor, required this.onOpen});
+  const ContainersView({super.key, required this.monitor, required this.onOpen, required this.onDatabase});
 
   final ContainerMonitor monitor;
   final OpenContainer onOpen;
+  final ValueChanged<ServerContainer> onDatabase;
 
   @override
   State<ContainersView> createState() => _ContainersViewState();
@@ -69,6 +70,7 @@ class _ContainersViewState extends State<ContainersView> {
                 load: _monitor.loads[container.id],
                 busy: _monitor.isBusy(container.id),
                 onOpen: (view) => widget.onOpen(container, view),
+                onDatabase: () => widget.onDatabase(container),
                 onAct: (action) => _act(container, action),
               ),
           ],
@@ -139,6 +141,7 @@ class _ContainerRow extends StatelessWidget {
     required this.load,
     required this.busy,
     required this.onOpen,
+    required this.onDatabase,
     required this.onAct,
   });
 
@@ -146,6 +149,7 @@ class _ContainerRow extends StatelessWidget {
   final ContainerLoad? load;
   final bool busy;
   final ValueChanged<ContainerView> onOpen;
+  final VoidCallback onDatabase;
   final ValueChanged<ContainerAction> onAct;
 
   @override
@@ -206,6 +210,14 @@ class _ContainerRow extends StatelessWidget {
                   style: muted,
                 ),
               ],
+            ),
+          if (isUp && container.database != null)
+            IconButton(
+              key: ValueKey('containerDatabase-${container.name}'),
+              tooltip: t.openDatabase,
+              icon: Icon(Icons.storage_rounded, size: 19, color: c.brand),
+              visualDensity: VisualDensity.compact,
+              onPressed: onDatabase,
             ),
           if (busy)
             const Padding(

@@ -19,9 +19,9 @@ class PostgresConnection extends DatabaseConnection {
   static const _signInLimit = Duration(seconds: 15);
   static const _stopLimit = Duration(seconds: 10);
 
-  static Future<PostgresConnection> open(Dial dial, DatabaseSignIn signIn) async {
+  static Future<PostgresConnection> open(Socket dialled, Dial dial, DatabaseSignIn signIn) async {
     final wire = _Wire(signIn);
-    Socket? socket = await dial();
+    Socket? socket = dialled;
     try {
       final connection = await IOOverrides.runZoned(
         () => Connection.open(
@@ -39,9 +39,9 @@ class PostgresConnection extends DatabaseConnection {
           ),
         ),
         socketConnect: (host, port, {sourceAddress, sourcePort = 0, timeout}) async {
-          final dialled = socket!;
+          final unused = socket!;
           socket = null;
-          return dialled;
+          return unused;
         },
       );
       return PostgresConnection._(dial, wire, connection);

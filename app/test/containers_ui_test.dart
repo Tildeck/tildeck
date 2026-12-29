@@ -58,7 +58,11 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(
-          body: ServerUsage(session: session, onContainer: (container, view) => opened.add((container.name, view))),
+          body: ServerUsage(
+            session: session,
+            onDatabase: (_) {},
+            onContainer: (container, view) => opened.add((container.name, view)),
+          ),
         ),
       ),
     );

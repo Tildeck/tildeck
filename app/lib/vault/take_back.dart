@@ -59,7 +59,7 @@ Future<TakeBack> changeForNow(
   Iterable<VaultEntry> entries = const [],
   Iterable<VaultEntry> deleting = const [],
 }) async {
-  final deleted = latestOf(vault, [...deleting, ..._logsGoingWith(vault, deleting)]);
+  final deleted = latestOf(vault, [...deleting, ..._goingWithTheirHosts(vault, deleting)]);
   final changed = [for (final entry in entries) (before: vault.entry<VaultEntry>(entry.id), after: entry)];
   Future<void> takeBack() => vault.putAll(
     [
@@ -92,9 +92,12 @@ Future<TakeBack> deleteFromVaults(Iterable<({Vault vault, VaultEntry entry})> pl
   return () => Future.wait([for (final takeBack in takeBacks) takeBack()]);
 }
 
-Iterable<SessionLogEntry> _logsGoingWith(Vault vault, Iterable<VaultEntry> deleting) {
+Iterable<VaultEntry> _goingWithTheirHosts(Vault vault, Iterable<VaultEntry> deleting) {
   final hosts = {for (final host in deleting.whereType<HostEntry>()) host.id};
-  return vault.sessionLogs.where((log) => !log.note.bookmarked && hosts.contains(log.hostId));
+  return [
+    ...vault.sessionLogs.where((log) => !log.note.bookmarked && hosts.contains(log.hostId)),
+    for (final host in hosts) ...vault.databasesOn(host),
+  ];
 }
 
 Map<String, Object?> _stillAs(VaultEntry after, VaultEntry latest, VaultEntry before) {

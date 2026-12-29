@@ -1,0 +1,293 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/database/database_connection.dart';
+import 'package:tildeck/database/database_editor.dart';
+import 'package:tildeck/database/database_kind.dart';
+import 'package:tildeck/database/docker_databases.dart';
+import 'package:tildeck/database/server_databases.dart';
+import 'package:tildeck/vault/known_passwords.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/take_back.dart';
+import 'package:tildeck/vault/vault.dart';
+import 'package:tildeck/vault/vault_crypto.dart';
+
+import 'fake_database.dart';
+
+void main() {
+  late FakeServer server;
+  late PersonalVault vault;
+  late ServerDatabases databases;
+
+  setUp(() async {
+    final dir = await Directory.systemTemp.createTemp('databases');
+    addTearDown(() => dir.delete(recursive: true));
+    vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
+    await vault.load();
+    await vault.create('a master password');
+    await vault.put(const HostEntry(id: 'web', name: 'Web', host: 'web.test', username: 'ops'));
+    server = FakeServer();
+    databases = ServerDatabases(
+      server.link,
+      vault: vault,
+      hostId: 'web',
+      accessTo: server.accessTo,
+      docker: server.docker,
+    );
+    addTearDown(databases.dispose);
+    await databases.find();
+  });
+
+  Future<DatabaseEntry> connected({String container = 'shop-db-1'}) async {
+    await databases.chooseContainer(databases.containers!.singleWhere((other) => other.name == container));
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.problem, isNull);
+    return databases.saved.last;
+  }
+
+  test('a container brings its own settings, and connecting keeps them', () async {
+    await databases.chooseContainer(databases.containers!.first);
+    expect(databases.draft!.signIn, (username: 'shop', password: 'from the container', database: 'shop'));
+    expect(databases.saved, isEmpty);
+
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.open!.name, 'shop');
+    expect(databases.saved.single.isIn(server.docker.running.first), isTrue);
+    expect(KnownPasswords(vault, hostId: 'web').areIn('psql: from the container'), isTrue);
+
+    databases.closeDatabase();
+    await connected();
+    expect(databases.saved, hasLength(1), reason: 'the same database is kept once');
+  });
+
+  test('a refused sign-in keeps the form and saves nothing', () async {
+    server.refusal = const DatabaseException(DatabaseProblem.refused, 'no');
+    await databases.chooseContainer(databases.containers!.first);
+    await databases.connect(databases.draft!, save: true);
+    expect(databases.problem, isA<DatabaseException>());
+    expect(databases.open, isNull);
+    expect(databases.draft, isNotNull);
+    expect(databases.saved, isEmpty);
+
+    server.refusal = null;
+    await databases.connect((
+      place: databases.draft!.place,
+      signIn: (username: 'shop', password: 'typed', database: 'shop'),
+      saved: null,
+    ), save: true);
+    expect(databases.saved.single.password, 'typed');
+  });
+
+  test('without the box ticked, or without a saved host, nothing is kept', () async {
+    await databases.chooseContainer(databases.containers!.first);
+    await databases.connect(databases.draft!, save: false);
+    expect(databases.open, isNotNull);
+    expect(databases.saved, isEmpty);
+
+    final elsewhere = ServerDatabases(server.link, vault: vault, accessTo: server.accessTo, docker: server.docker);
+    addTearDown(elsewhere.dispose);
+    expect(elsewhere.maySave, isFalse);
+    elsewhere.chooseServer(DatabaseKind.postgres);
+    await elsewhere.connect(elsewhere.draft!, save: true);
+    expect(elsewhere.open, isNotNull);
+    expect(vault.databasesOn('web'), isEmpty);
+  });
+
+  test('a saved database is found again after its container was replaced', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.docker.running = [
+      databaseContainer('shop_db_1', id: 'another'),
+      databaseContainer('blog-db', project: 'blog'),
+    ];
+    await databases.chooseSaved(saved);
+    expect(databases.open!.access.place.container!.id, 'another');
+    expect(databases.saved.single.id, saved.id);
+  });
+
+  test('a saved database whose container is gone is never sent elsewhere by itself', () async {
+    final saved = await connected();
+    databases.closeDatabase();
+    server.signIns.clear();
+    server.docker.running = [databaseContainer('blog-db', project: 'blog')];
+    await databases.chooseSaved(saved);
+    expect((databases.missing?.id, databases.open), (saved.id, null));
+    expect(server.signIns, isEmpty);
+
+    await databases.chooseContainer(server.docker.running.single);
+    expect(databases.draft!.signIn.password, 'from the container');
+    expect(server.signIns, isEmpty, reason: 'he looks at the form first');
+    await databases.connect(databases.draft!, save: true);
+    expect((databases.saved.single.id, databases.saved.single.container), (saved.id, 'blog-db'));
+  });
+
+  test('the button of a container opens its saved database', () async {
+    await connected();
+    databases.closeDatabase();
+    await databases.openContainer(server.docker.running.first);
+    expect(databases.open?.name, 'shop');
+    databases.closeDatabase();
+    await databases.openContainer(server.docker.running.last);
+    expect((databases.open, databases.draft?.place.container?.name), (null, 'blog-db'));
+  });
+
+  test('a database goes with its host, and comes back with it', () async {
+    await connected();
+    final takeBack = await changeForNow(vault, deleting: [vault.entry<HostEntry>('web')!]);
+    expect(vault.databasesOn('web'), isEmpty);
+    await takeBack();
+    expect(vault.databasesOn('web'), hasLength(1));
+
+    await vault.delete('web');
+    expect(vault.databasesOfDeletedHosts, hasLength(1));
+    await vault.put(const HostEntry(id: 'other', name: 'Other', host: 'other.test', username: 'ops'));
+    final other = ServerDatabases(server.link, vault: vault, hostId: 'other', accessTo: server.accessTo);
+    addTearDown(other.dispose);
+    await other.removeThoseOfDeletedHosts();
+    expect(vault.databasesOn('web'), isEmpty);
+  });
+
+  test('another database of the server opens with the same sign-in and keeps the query', () async {
+    await connected();
+    databases.open!.sql = 'SELECT 1';
+    await pumpEventQueue();
+    databases.switchTo('blog');
+    expect((databases.open!.name, databases.open!.sql), ('blog', 'SELECT 1'));
+    await pumpEventQueue();
+    expect(server.signIns.last, (username: 'shop', password: 'from the container', database: 'blog'));
+    expect(server.open.where((database) => database.isOpen), hasLength(1));
+  });
+
+  group('the editor', () {
+    late DatabaseEditor editor;
+
+    setUp(() async {
+      await connected();
+      editor = databases.open!.editor;
+      await pumpEventQueue();
+      server.open.clear();
+    });
+
+    test('asks before it runs anything again after a drop', () async {
+      await editor.run('BEGIN');
+      server.open.single.inTransaction = true;
+      await editor.run('UPDATE orders SET total = 0');
+      expect(editor.inTransaction, isTrue);
+      server.open.single.close();
+      await pumpEventQueue();
+      expect(editor.lost, LostWork.openTransaction);
+
+      await editor.run('COMMIT');
+      expect(server.open.single.ran, hasLength(2), reason: 'nothing runs on another connection by itself');
+      await editor.reconnect();
+      expect(editor.wasLost, isFalse);
+      await editor.run('SELECT 1');
+      expect(server.open.last.ran, ['SELECT 1']);
+    });
+
+    test('says that a statement cut off in the middle may have finished', () async {
+      server.onOpen = (database) => database.gate = Completer();
+      final running = editor.run('DELETE FROM orders');
+      await pumpEventQueue();
+      server.open.single.close();
+      await running;
+      expect((editor.lost, editor.running), (LostWork.unknown, false));
+    });
+
+    test('stop ends the statement and keeps the connection', () async {
+      server.onOpen = (database) => database.gate = Completer();
+      final running = editor.run('SELECT pg_sleep(60)');
+      await pumpEventQueue();
+      await editor.stop();
+      await running;
+      expect((server.open.single.stops, editor.wasLost, editor.running), (1, false, false));
+    });
+  });
+
+  group('Docker', () {
+    const id = 'b41c5a7d9e204f0c1d7be2a95836c0f1e2d3b4a5968778695a4b3c2d1e0f1234';
+    const list = '$id|db|Up 3 days|"shop"|"db"|"1"|"postgres:18"|"5432/tcp"';
+    late Map<String, List<(int, String)>> answers;
+    final asked = <String>[];
+
+    DockerDatabases docker() => DockerDatabases((command) async {
+      asked.add(command);
+      final kind = answers.keys.firstWhere(command.contains, orElse: () => fail('unexpected: $command'));
+      final left = answers[kind]!;
+      final (exitCode, text) = left.length == 1 ? left.single : left.removeAt(0);
+      return dockerAnswer(text, exitCode: exitCode);
+    });
+
+    setUp(() {
+      asked.clear();
+      answers = {
+        ' ps ': [(0, list)],
+        ' context ': [(0, 'unix:///var/run/docker.sock')],
+      };
+    });
+
+    Matcher fails(DockerTrouble trouble, String message) => throwsA(
+      isA<DockerException>().having((e) => e.trouble, 'trouble', trouble).having((e) => e.message, 'message', message),
+    );
+
+    test('settings come from the variables of the image, with its defaults', () async {
+      answers[' inspect '] = [
+        (
+          0,
+          'variable "POSTGRES_PASSWORD=a=b \\"c\\""\nvariable "POSTGRES_USER=shop"\naddress 172.18.0.3\naddress \nnetwork shop',
+        ),
+      ];
+      final found = docker();
+      final settings = await found.settingsOf((await found.find()).single);
+      expect(settings.addresses, ['172.18.0.3']);
+      expect(settings.password, 'a=b "c"');
+      expect((settings.username, settings.database, settings.port), ('shop', 'shop', 5432));
+
+      answers[' inspect '] = [(0, 'network host')];
+      final host = await found.settingsOf(databaseContainer('db'));
+      expect(host.addresses, ['127.0.0.1']);
+      expect((host.username, host.password, host.database), ('postgres', '', 'postgres'));
+    });
+
+    test('a failure never repeats a variable', () async {
+      answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=hidden"\nsomething broke')];
+      await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.failed, 'something broke'));
+    });
+
+    test('sudo is tried once the user may not use Docker', () async {
+      const denied = (1, 'permission denied while trying to connect to the Docker daemon socket');
+      answers[' ps '] = [denied, (0, list)];
+      expect((await docker().find()).single.name, 'db');
+      expect(asked.last, contains('sudo -n'));
+
+      answers[' ps '] = [denied, (1, 'sudo: a password is required')];
+      await expectLater(docker().find(), fails(DockerTrouble.notAllowed, ''));
+    });
+
+    test('containers of another machine are not offered', () async {
+      answers[' context '] = [(0, 'ssh://ops@elsewhere')];
+      await expectLater(docker().find(), fails(DockerTrouble.elsewhere, ''));
+    });
+
+    test('a server without Docker simply has none', () async {
+      answers[' ps '] = [(1, '')];
+      expect(await docker().find(), isEmpty);
+    });
+  });
+
+  test('a database is told by its image, or by the port it opens', () {
+    DatabaseKind? kind(String image, [String ports = '']) => DatabaseKind.ofContainer(image: image, ports: ports);
+    for (final image in [
+      'postgres',
+      'postgres:18-alpine',
+      'registry.test:5000/team/postgres:17@sha256:00',
+      'postgis/postgis',
+    ]) {
+      expect(kind(image), DatabaseKind.postgres, reason: image);
+    }
+    expect(kind('ghcr.io/shop/data', '127.0.0.1:15432->5432/tcp'), DatabaseKind.postgres);
+    expect(kind('prometheuscommunity/postgres-exporter', '9187/tcp'), isNull);
+    expect(kind('nginx', '15432/tcp'), isNull);
+  });
+}

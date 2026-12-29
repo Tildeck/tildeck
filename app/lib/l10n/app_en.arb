@@ -4604,5 +4604,105 @@
       }
     }
   },
-  "teamFinishRemoval": "Finish the removal"
+  "teamFinishRemoval": "Finish the removal",
+  "databasesTitle": "Databases",
+  "openDatabase": "Open the database",
+  "savedDatabases": "Saved",
+  "databaseContainers": "Containers",
+  "noDatabaseContainers": "No database container is running.",
+  "databaseOnServer": "Installed on the server",
+  "dockerElsewhere": "Docker on this server manages the containers of another machine, so they can't be reached from here.",
+  "databaseMoved": "The container {name} was not found. Choose where the database is now.",
+  "@databaseMoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "databaseLabel": "Database",
+  "databaseMissing": "Enter the name of the database",
+  "databaseUserMissing": "Enter a username",
+  "saveDatabase": "Save in the vault",
+  "allDatabases": "All databases",
+  "closeDatabaseTitle": "Close {name}?",
+  "@closeDatabaseTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "closeDatabaseBody": "What runs there stops, and an open transaction is cancelled.",
+  "filterTables": "Filter tables",
+  "noTables": "No tables",
+  "tablesTitle": "Tables",
+  "tableRows": "Rows",
+  "tableColumns": "Columns",
+  "sqlQuery": "Query",
+  "rowsWhere": "Filter (WHERE)",
+  "previousPage": "Previous page",
+  "nextPage": "Next page",
+  "pagesNeedKey": "Without a primary key, only the first {count} rows are shown.",
+  "@pagesNeedKey": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noRows": "No rows",
+  "stopQuery": "Stop",
+  "rowCount": "{count, plural, =1{1 row} other{{count} rows}}",
+  "@rowCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "rowsOfTotal": "First {shown} of {total} rows",
+  "@rowsOfTotal": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "resultNumber": "Result {number}",
+  "@resultNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "queryMessages": "Messages",
+  "errorAtLine": "Line {line}",
+  "@errorAtLine": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      }
+    }
+  },
+  "copyResult": "Copy the result",
+  "copyValue": "Copy the value",
+  "copyRow": "Copy the row",
+  "valueCut": "The value is longer. Only its beginning is shown.",
+  "transactionOpen": "Transaction open",
+  "transactionLost": "The open transaction was cancelled.",
+  "statementUnknown": "The server may have finished the statement, or not.",
+  "databaseForwardingOff": "The server does not allow reaching databases over SSH. Set AllowTcpForwarding to yes or local in its sshd_config.",
+  "databaseNoChannel": "The server allows no more channels on this connection. Close a terminal or a database and try again.",
+  "databaseUnreachable": "Nothing answered at the database's port. Check the port and that the database is running.",
+  "databaseNoAddress": "The container has no network address, so the server can't reach it.",
+  "databaseTimeout": "The database did not answer in time.",
+  "databaseRefused": "The database refused the connection.",
+  "databaseCutOff": "The connection to the database closed.",
+  "databaseStopFailed": "The statement did not stop, so the connection was closed. It may still be running on the server.",
+  "databaseCopyUnsupported": "COPY from or to this device is not supported. The connection was closed."
 }

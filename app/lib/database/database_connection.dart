@@ -7,6 +7,7 @@ enum DatabaseProblem {
   forwardingOff,
   noFreeChannel,
   unreachable,
+  noAddress,
   timeout,
   refused,
   cutOff,
