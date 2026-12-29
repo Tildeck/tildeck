@@ -140,7 +140,6 @@ class RunOutput {
 }
 
 abstract class DatabaseConnection {
-  String get database;
   Future<void> get closed;
   bool get isOpen;
   bool get inTransaction;
@@ -150,6 +149,7 @@ abstract class DatabaseConnection {
   Future<void> stop();
   void close();
 
+  Future<String?> currentDatabase();
   Future<List<String>> databases();
   Future<List<Relation>> relations();
   Future<List<RelationColumn>> columnsOf(Relation relation);

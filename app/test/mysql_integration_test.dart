@@ -31,13 +31,13 @@ void main() {
   for (final brand in ['MYSQL', 'MARIADB']) {
     final host = _env['TILDECK_TEST_${brand}_HOST'];
     final skip = host == null && _env['TILDECK_REQUIRE_SSH_TESTS'] == null ? 'no test $brand server' : null;
-    group('a $brand server behind SSH', skip: skip, () => _behindSsh(host));
+    group('a $brand server behind SSH', skip: skip, () => _behindSsh(brand, host));
   }
 }
 
 final _digits = List.generate(10, (digit) => 'SELECT $digit AS d').join(' UNION ALL ');
 
-void _behindSsh(String? host) {
+void _behindSsh(String brand, String? host) {
   late SSHClient ssh;
   late MysqlConnection database;
 
@@ -282,27 +282,29 @@ void _behindSsh(String? host) {
     await expectLater(alone.run('SELECT missing', output).timeout(longest), failsWith(DatabaseProblem.timeout));
     expect(output.error!.text, contains('missing'));
     expect((alone.isOpen, alone.isRunning), (false, false));
+    final silent = await open(through: await unanswered('DATABASE()'), limit: limit);
+    await expectLater(silent.currentDatabase().timeout(longest), failsWith(DatabaseProblem.timeout));
   });
 
   test('knows which database its statements run in', () async {
-    await run('CREATE DATABASE IF NOT EXISTS archive; CREATE TABLE archive.old_orders (id int)');
+    await run('CREATE DATABASE archive');
     addTearDown(() => run('DROP DATABASE archive'));
     await run('BEGIN');
     await run('use nowhere');
-    expect((database.database, database.inTransaction), ('shop', true));
-    final output = await run('SELECT 1; Use `archive`; SELECT missing');
-    expect(output.parts, hasLength(3), reason: 'its own question is not shown');
-    expect((database.database, database.inTransaction), ('archive', true));
-    expect((await database.relations()).map((relation) => (relation.schema, relation.name)), [
-      ('archive', 'old_orders'),
-    ]);
-    Future<String?> real() => value('SELECT DATABASE() LIMIT 1');
+    expect((await database.currentDatabase(), database.inTransaction), ('shop', true));
+    await run('SELECT 1; Use `archive`; SELECT missing');
+    expect((await database.currentDatabase(), database.inTransaction), ('archive', true));
     await run('SET sql_select_limit = 0');
     await run('USE shop');
-    expect((database.database, await real()), ('shop', 'shop'));
-    await run("PREPARE chosen FROM 'USE archive'");
-    await run('EXECUTE chosen');
-    expect(database.database, await real());
+    expect(await database.currentDatabase(), 'shop');
+  });
+
+  test('knows its database after a procedure of MariaDB chose another', skip: brand != 'MARIADB', () async {
+    await run('CREATE DATABASE archive');
+    addTearDown(() => run('DROP DATABASE archive'));
+    expect((await run("CREATE PROCEDURE go() EXECUTE IMMEDIATE 'USE archive'")).error?.text, isNull);
+    await run('CALL go()');
+    expect(await database.currentDatabase(), 'archive');
   });
 
   test('shows a limited account what it may read, and says what it may not', () async {

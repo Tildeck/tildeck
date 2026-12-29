@@ -10,8 +10,7 @@ import 'mysql_results.dart';
 import 'sql_connection.dart';
 
 class MysqlConnection extends SqlConnection {
-  MysqlConnection._(this._dial, this._signIn, this._socket, this._results, this._connection, this._id, this._limit)
-    : _database = _signIn.database {
+  MysqlConnection._(this._dial, this._signIn, this._socket, this._results, this._connection, this._id, this._limit) {
     _connection.onClose(_ended);
   }
 
@@ -22,7 +21,6 @@ class MysqlConnection extends SqlConnection {
   final MySQLConnection _connection;
   final String _id;
   final Duration _limit;
-  String _database;
 
   static const _untilNextStatementIsStopped = Duration(milliseconds: 500);
 
@@ -92,9 +90,6 @@ class MysqlConnection extends SqlConnection {
   }
 
   @override
-  String get database => _database;
-
-  @override
   Future<void> get closed => _closed.future;
 
   @override
@@ -115,9 +110,6 @@ class MysqlConnection extends SqlConnection {
       await _stopping;
       final hasMore = output.error != null || _results.warnings > 0 || _stopWasSent;
       if (isOpen && hasMore) await _tellWarnings(output);
-      if (isOpen && _mayChooseDatabase.hasMatch(sql)) {
-        if (await _answerTo('SELECT DATABASE() LIMIT 1') case [[final chosen?]]) _database = chosen;
-      }
     } finally {
       _stopping = null;
       _stopWasSent = false;
@@ -144,8 +136,6 @@ class MysqlConnection extends SqlConnection {
       if (message.text != output.error?.text) output.message(message);
     }
   }
-
-  static final _mayChooseDatabase = RegExp(r'\b(use|execute)\b', caseSensitive: false);
 
   Future<List<List<String?>>> _answerTo(String question) async {
     final output = RunOutput();
@@ -196,6 +186,13 @@ class MysqlConnection extends SqlConnection {
   }
 
   @override
+  Future<String?> currentDatabase() async {
+    final answer = await _answerTo('SELECT DATABASE() LIMIT 1');
+    if (!isOpen) throw DatabaseException(_endedBy ?? DatabaseProblem.cutOff);
+    return answer.firstOrNull?.single;
+  }
+
+  @override
   Future<List<String>> databases() async => [
     for (final [name!] in await ask(
       'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA '
@@ -208,7 +205,12 @@ class MysqlConnection extends SqlConnection {
   Future<List<Relation>> relations() async => [
     for (final [name!, type!] in await ask('SHOW FULL TABLES'))
       if (type != 'SEQUENCE')
-        (id: name, schema: _database, name: name, kind: type.contains('VIEW') ? RelationKind.view : RelationKind.table),
+        (
+          id: name,
+          schema: _signIn.database,
+          name: name,
+          kind: type.contains('VIEW') ? RelationKind.view : RelationKind.table,
+        ),
   ];
 
   @override

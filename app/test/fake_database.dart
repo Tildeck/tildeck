@@ -106,7 +106,6 @@ const recentOrders = (id: '3', schema: 'reports', name: 'recent_orders', kind: R
 class FakeDatabase implements DatabaseConnection {
   FakeDatabase(this.database);
 
-  @override
   String database;
   final _closed = Completer<void>();
   final asked = <({Relation relation, String filter, RowOrder? order, int offset})>[];
@@ -147,6 +146,9 @@ class FakeDatabase implements DatabaseConnection {
     isRunning = true;
     await gate!.future.whenComplete(() => isRunning = false);
   }
+
+  @override
+  Future<String?> currentDatabase() async => database;
 
   @override
   Future<List<String>> databases() async => ['blog', 'postgres', 'shop'];
