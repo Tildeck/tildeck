@@ -72,6 +72,22 @@ void main() {
     expect(channel.closed, isTrue);
   });
 
+  for (final input in ['', 'a line']) {
+    test('a command that reads "$input" is told where its input ends', () async {
+      final output = outputOf(
+        Future.value(channel.session),
+        within: const Duration(seconds: 5),
+        input: utf8.encode(input),
+      );
+      await pumpEventQueue();
+      final sent = [for (final message in channel.sent.whereType<SSH_Message_Channel_Data>()) ...message.data];
+      expect(utf8.decode(sent), input);
+      expect(channel.sent.whereType<SSH_Message_Channel_EOF>(), hasLength(1));
+      channel.end();
+      await output;
+    });
+  }
+
   test('a command that never stops writing is given up at the limit', () async {
     const limit = 256 * 1024;
     final output = expectLater(

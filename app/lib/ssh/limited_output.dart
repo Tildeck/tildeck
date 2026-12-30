@@ -12,7 +12,7 @@ class TooMuchOutput implements Exception {
 Future<Uint8List> outputOf(
   Future<SSHSession> opening, {
   required Duration within,
-  List<int> input = const [],
+  List<int>? input,
   int atMost = mostCommandOutput,
 }) async {
   final sinceAsked = Stopwatch()..start();
@@ -37,7 +37,7 @@ Future<Uint8List> outputOf(
     onDone: () => ended.isCompleted ? null : ended.complete(),
   );
   try {
-    if (input.isNotEmpty) {
+    if (input != null) {
       session.write(Uint8List.fromList(input));
       session.stdin.close().ignore();
     }
