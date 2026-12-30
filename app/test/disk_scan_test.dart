@@ -34,6 +34,27 @@ void main() {
     expect(root.others ~/ 1024, 11);
   });
 
+  test('volumes of the same disk that are mounted beside it are listed with their full path', () {
+    final root = parseDiskItems([
+      'root /data',
+      'root /backup',
+      'root /backup/old',
+      'folder 20 /data',
+      'folder 40 /backup/new',
+      'folder 50 /backup',
+      'folder 30 /backup/old',
+    ], disk: '/data')!;
+    expect(_tree(root), ':100(/backup:80(new:40 old:30))');
+    final above = parseDiskItems([
+      'root /data',
+      'root /',
+      'folder 20 /data',
+      'folder 9 /srv',
+      'folder 10 /',
+    ], disk: '/data')!;
+    expect(_tree(above), ':30(/:10(srv:9))');
+  });
+
   test('a scan that did not reach the disk itself has no answer, and a line of another place is left out', () {
     expect(parseDiskItems(['folder 9 /data/a'], disk: '/data'), isNull);
     final root = parseDiskItems([

@@ -20,15 +20,15 @@ case $type in zfs) device=${device%%/*} ;; btrfs) ;; *) device= ;; esac;
 case $pass in
 find) if [ "$at" = "$disk" ]; then found=yes; volume=$device; fi ;;
 add) if [ "$volume" ] && [ "$device" = "$volume" ]; then case $at in
-*/.snapshots) ;;
-"${disk%/}"/?*) set -- "$@" "$at" ;;
+*/.snapshots|"$disk") ;;
+*) set -- "$@" "$at" ;;
 esac; fi ;;
 esac;
 done </proc/mounts;
 done;
 [ "$found" ] || exit;
 { { printf "root %s\n" "$@" >&3;
-$as du -xak "$@" 2>&1 >&3 | awk "/^du: / && index(\$0, \"No such file\") == 0 { n = 1 } END { if (n) print \"unread\" }" >&3; } 3>&1; } | awk -v least="$least" "
+{ $as du -xak "$@" 2>&1 >&3 || [ $? -lt 128 ] || echo "du: killed"; } | awk "/^du: / && index(\$0, \"No such file\") == 0 { n = 1 } END { if (n) print \"unread\" }" >&3; } 3>&1; } | awk -v least="$least" "
 /^root / { roots[substr(\$0, 6)] = 1; print; next }
 /^[0-9]+\t\// {
 at = index(\$0, \"\t\"); size = substr(\$0, 1, at - 1) + 0; path = substr(\$0, at + 1);
@@ -74,18 +74,19 @@ DiskItem? parseDiskItems(List<String> lines, {required String disk}) {
       if (_item.firstMatch(line) case final found?)
         found[3]!: DiskItem(found[3]!, size: int.parse(found[2]!) * _bytesInKilobyte, isFolder: found[1] == 'folder'),
   };
+  final roots = {for (final line in lines) ?_root.firstMatch(line)?[1]};
   DiskItem? folderOf(DiskItem item) {
     var path = item.path;
     while (path != disk && path != '/') {
       path = _parentOf(path);
       if (items[path] case final folder?) return folder;
     }
-    return null;
+    return item.path != disk && roots.contains(item.path) ? items[disk] : null;
   }
 
   final mounted = [
-    for (final line in lines)
-      if (items[_root.firstMatch(line)?[1]] case final item?) (item: item, size: item.size),
+    for (final path in roots)
+      if (items[path] case final item?) (item: item, size: item.size),
   ];
   for (final (:item, :size) in mounted) {
     for (var folder = folderOf(item); folder != null; folder = folderOf(folder)) {
@@ -95,7 +96,8 @@ DiskItem? parseDiskItems(List<String> lines, {required String disk}) {
   for (final item in items.values) {
     final folder = folderOf(item);
     if (folder == null) continue;
-    item.name = withoutControls(item.path.substring(folder.path == '/' ? 1 : folder.path.length + 1));
+    final above = folder.path == '/' ? '/' : '${folder.path}/';
+    item.name = withoutControls(item.path.startsWith(above) ? item.path.substring(above.length) : item.path);
     folder.items.add(item);
   }
   for (final item in items.values) {

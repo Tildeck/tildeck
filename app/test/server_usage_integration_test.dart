@@ -120,6 +120,21 @@ void main() {
       expect(scan.isPartial, isTrue, reason: 'the folder of root is closed to others');
     });
 
+    test('a scan whose reading was killed in the middle says that it is not whole', () async {
+      final killed = await run(client, 'mktemp -d /tmp/killed-XXXXXX');
+      addTearDown(() => run(client, 'rm -rf $killed'));
+      await run(
+        client,
+        "printf '%s\\n' '#!/bin/sh' 'echo \"9\t/\"' 'kill -9 \$\$' > $killed/du && chmod 755 $killed/du",
+      );
+      final channel = await client.execute('PATH=$killed:\$PATH ${diskScanCommand(_wholeDisk)}');
+      final answer = StringBuffer();
+      channel.stdout.listen((bytes) => answer.write(utf8.decode(bytes)));
+      await until(() async => '$answer'.endsWith('done\n'), 'the scan');
+      channel.stdin.close().ignore();
+      expect('$answer', 'root /\nfolder 9 /\nunread\ndone\n');
+    });
+
     test('a scan that is stopped, or loses its connection, ends on the server', () async {
       final watching = await connect();
       addTearDown(watching.close);

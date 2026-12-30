@@ -97,7 +97,7 @@ class FakeUsage implements UsageSource {
       case 'disk':
         return [
           'Filesystem 1024-blocks Used Available Capacity Mounted on',
-          '/dev/sda1 80000000 56800000 23200000 71% /',
+          '/dev/sda1 80000000 $usedOnRoot 23200000 71% /',
           '/dev/sdb1 500000000 190000000 310000000 38% /data',
         ];
       case 'processes':
@@ -133,12 +133,15 @@ class FakeUsage implements UsageSource {
     return forward;
   }
 
+  int usedOnRoot = 56800000;
+  DiskUse? scannedLast;
   final scanned = <String>[];
   late StreamController<String> scanning;
 
   @override
   Stream<String> scan(DiskUse disk) {
     scanned.add(disk.mount);
+    scannedLast = disk;
     scanning = StreamController();
     return scanning.stream;
   }

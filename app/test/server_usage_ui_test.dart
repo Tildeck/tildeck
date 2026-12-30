@@ -131,7 +131,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: _key('diskItem-/var/log/syslog.1'), matching: find.byType(IconButton)));
       expect(openedFolders, ['/var/log'], reason: 'a file is shown in its folder');
-      for (var i = 0; i < 3; i++) {
+      await tester.tap(_key('scanBack'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('scanBack'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('diskItem-/usr'));
+      await tester.pumpAndSettle();
+      expect(_key('diskOthers'), findsOneWidget, reason: 'a folder of small files only opens too');
+      for (var i = 0; i < 2; i++) {
         await tester.tap(_key('scanBack'));
         await tester.pumpAndSettle();
       }
@@ -139,9 +146,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(_key('diskItem-/var'), findsOneWidget);
       expect(source.scanned, ['/']);
+      source.usedOnRoot = 40000000;
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 3));
       await tester.tap(_key('scanAgain'));
       await tester.pump();
       expect(source.scanned, ['/', '/']);
+      expect(source.scannedLast!.used, 40000000 * 1024);
       expect(tester.takeException(), isNull);
       await close(tester);
     });

@@ -232,7 +232,10 @@ class _MonitorViewState extends State<_MonitorView> {
           scan: scan,
           onBack: () => setState(() => _monitor.showsScan = false),
           onStop: () => setState(_monitor.dropScan),
-          onAgain: () => _scan(scan.disk, again: true),
+          onAgain: () => _scan(
+            _monitor.disks.where((disk) => disk.mount == scan.disk.mount).firstOrNull ?? scan.disk,
+            again: true,
+          ),
           onFiles: widget.onFiles,
         );
       }

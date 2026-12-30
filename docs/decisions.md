@@ -381,7 +381,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | When `sudo` needs no password, the scan runs with it. Otherwise the list says that some folders could not be read | The same rule as for Docker | Shlomi |
 | One scan brings every item above 1/5000 of the used space, and the rest of each folder is one row, Others | A folder opens at once, without another scan, and the answer stays small on a disk with millions of files | Agent |
 | The scan goes on when the panel closes, and its list stays until the terminal closes or another scan starts | A large disk takes minutes, and a sheet on a phone closes by a slip | Agent |
-| Volumes of the same Btrfs or ZFS disk that are mounted under it are scanned too, except `.snapshots` | They share the space of the disk, and `/home` is often one of them. A snapshot counts the same data again | Agent |
+| All mounted volumes of the same Btrfs or ZFS disk are scanned too, except `.snapshots`. One that is not under the disk is listed with its full path | They share the space of the disk, and `/home` is often one of them. A snapshot counts the same data again | Agent |
 
 ## Connecting to a server (2026-12-28)
 

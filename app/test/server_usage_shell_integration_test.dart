@@ -166,6 +166,14 @@ void main() {
     await shell.tap('disk-/');
     await openFiles('/tmp');
     expect(find.byType(FilesPage, skipOffstage: false), findsOneWidget);
+
+    await shell.tap('filesSource');
+    await shell.tap('source-local');
+    await shell.until(() => !shell.shows('serverPane'), 'this computer on both sides');
+    await shell.tap('tab-0');
+    await openFiles('/tmp');
+    expect(find.byType(FilesPage, skipOffstage: false), findsNWidgets(2));
+    expect(shell.shows('serverPane'), isTrue);
     await run('rm -rf $large');
     await leave(tester, shell);
   }, skip: skip);

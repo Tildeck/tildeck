@@ -1559,7 +1559,10 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   void _openFilesOf(TerminalSession session, {String? folder}) {
-    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.isOver(session) && tab.open).firstOrNull;
+    final shown = _tabs
+        .whereType<FilesTab>()
+        .where((tab) => tab.isOver(session) && tab.open && (folder == null || tab.browser.isShown))
+        .firstOrNull;
     final files = shown ?? _filesOf(session);
     shown == null ? _add(files) : _select(files);
     if (folder == null) return;

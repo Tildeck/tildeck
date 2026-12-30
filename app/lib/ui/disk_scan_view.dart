@@ -128,7 +128,7 @@ class _DiskScanViewState extends State<DiskScanView> {
             icon: item.isFolder ? Icons.folder_rounded : Icons.insert_drive_file_outlined,
             size: _sizeText(item.size),
             share: item.size / folder.size,
-            onOpen: item.items.isEmpty ? null : () => setState(() => _opened.add(item)),
+            onOpen: item.isFolder ? () => setState(() => _opened.add(item)) : null,
             onFiles: () => widget.onFiles(item.isFolder ? item.path : folder.path),
           ),
         if (others)
