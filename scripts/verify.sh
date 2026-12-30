@@ -6,7 +6,7 @@
 #   scripts/verify.sh                  full run: every area
 #   scripts/verify.sh --changed        only the areas changed against main (guards always run)
 #   scripts/verify.sh --area <name>    one area: server | agent | panel | image | app | contract | guards,
-#                                      or a part of app: app-code | app-apk | app-tests | app-tests-2-of-8
+#                                      or a part of app: app-code | app-apk | app-tests | app-tests-2-of-10
 #   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI);
 #                                      app is printed as the parts that run side by side
 #
@@ -50,7 +50,7 @@ use_windows_worktree_in_wsl
 
 AREAS_ALL="server agent panel image app contract guards"
 APP_PARTS="app-code app-apk app-tests"
-APP_TEST_SHARDS=8
+APP_TEST_SHARDS=10
 # Seconds on a GitHub runner, slowest first, so that the parts take the same
 # time. A file that is not listed counts as APP_TEST_FILE_SECONDS.
 APP_SLOW_TESTS="sessions_shell:160 mosh_integration:120 workspace_tabs:100 tab_strip:80 sftp_integration:70"
