@@ -690,6 +690,24 @@ async def test_the_state_in_memory_is_the_state_of_the_database(dana):
     assert remembered.head == team_log.digest(team.log.events[-1][0])
 
 
+async def test_what_is_remembered_gives_way_to_another_history_of_the_same_length(dana):
+    team = await OnServer.created(dana)
+    restored = OnServer(Log(team.log.events[:1]))
+    await team.change(dana, {"type": "rename_team", "name": "Before"})
+    async with async_session() as session:
+        remembered = await teams.replayed(session, team.id)
+        await session.execute(text("DELETE FROM teams"))
+        await session.commit()
+    assert (await dana.post("", **restored.log.example()[0])).status_code == 204
+    await restored.change(dana, {"type": "rename_team", "name": "After"})
+
+    teams._replayed[team.id] = remembered
+    async with async_session() as session:
+        now = await teams.replayed(session, team.id)
+    assert now.number == remembered.number
+    assert now.head == team_log.digest(restored.log.events[-1][0]) != remembered.head
+
+
 async def test_a_team_created_again_after_it_was_erased_starts_from_its_first_event(dana):
     team = await OnServer.created(dana)
     first = Log(team.log.events[:1])

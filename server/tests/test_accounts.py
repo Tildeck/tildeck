@@ -612,6 +612,12 @@ async def test_a_malformed_request_gets_the_stable_error_body(client, mail):
     assert (await client.post("/api/account/signin", json=bad_key, headers=H)).json() == {"error": "invalid_request"}
 
 
+async def test_a_text_with_many_commas_is_not_taken_for_many_values(client):
+    commas = 2000 * 5
+    answered = await client.post("/api/account/prelogin", json={"email": "a" + "," * commas}, headers=H)
+    assert answered.status_code == 422
+
+
 @pytest.mark.parametrize("path", ["/api/account/prelogin", "/api/sync/records"])
 async def test_nested_lists_are_refused_before_they_are_parsed(client, mail, path):
     keys = Keys("user@example.test")
