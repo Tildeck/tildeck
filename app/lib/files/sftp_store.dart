@@ -461,6 +461,9 @@ class SftpStore extends FileStore {
         }, stop);
         await Future.wait(writes);
         if (failure case final failure?) throw failure;
+      } catch (_) {
+        _closeDraft(draft).ignore();
+        rethrow;
       } finally {
         lane.close();
       }
@@ -518,7 +521,7 @@ class SftpStore extends FileStore {
     } on FileProblemException {
       return null;
     } on SftpStatusError catch (e) {
-      if (e.code == SftpStatusCode.noSuchFile) return null;
+      if (_refused(e)) return null;
       rethrow;
     }
   });

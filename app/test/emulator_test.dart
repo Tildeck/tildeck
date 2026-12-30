@@ -920,7 +920,7 @@ void main() {
             return shown(terminal, last - height + 1, last);
           }
 
-          for (final count in [1, width, width * height, width * height * 2 + 3, 6000]) {
+          for (final count in [1, width, width * height, width * height * 2 + 3, 20001]) {
             final repeated = screen()..write('ab$character\x1b[${count}b');
             final typed = screen()..write('ab$character${character * count}');
             expect(repeated.buffer.cursorX, typed.buffer.cursorX, reason: '$count');

@@ -30,7 +30,9 @@ class _Server implements SftpClient {
 
   final Map<String, Object> names;
   final requestsByPath = <String>[];
+  final handles = <_Handle>[];
   var mayGiveAway = true;
+  String? refusesToOpen;
   void Function(_Server server, String path)? afterOpening;
 
   static Never _refuse(int code) => throw SftpStatusError(code, 'refused');
@@ -80,6 +82,7 @@ class _Server implements SftpClient {
 
   @override
   Future<SftpFile> open(String filename, {SftpFileOpenMode mode = SftpFileOpenMode.read}) async {
+    if (filename == refusesToOpen) _refuse(SftpStatusCode.permissionDenied);
     final creates = mode.flag & SftpFileOpenMode.create.flag != 0;
     if (mode.flag & SftpFileOpenMode.exclusive.flag != 0 && names.containsKey(filename)) {
       _refuse(SftpStatusCode.failure);
@@ -88,6 +91,7 @@ class _Server implements SftpClient {
     final file = _follow(filename);
     if (mode.flag & SftpFileOpenMode.truncate.flag != 0) file.text = '';
     final handle = _Handle(this, file);
+    handles.add(handle);
     afterOpening?.call(this, filename);
     return handle;
   }
@@ -187,6 +191,20 @@ void main() {
     expectSecretIsUntouched();
   });
 
+  test('a transfer that fails leaves no file open on the server', () async {
+    serve(_File('old'));
+    final draft = await store.draft(target, replaces: await store.info(target));
+    final failed = store.write(
+      draft,
+      Stream.error(const FileProblemException(FileProblem.failed)),
+      offset: 0,
+      onProgress: (_) {},
+      stop: StopSignal(),
+    );
+    await expectLater(failed, failsWith(FileProblem.failed));
+    expect(server.handles.every((handle) => handle.closed), isTrue);
+  });
+
   test('a replaced file keeps its owner and its whole mode', () async {
     serve(_File('old', mode: setId, owner: _other));
     final draft = await store.draft(target, replaces: await store.info(target));
@@ -260,7 +278,10 @@ void main() {
       expectSecretIsUntouched();
     });
 
-    test('a draft that is gone is not left', () async {
+    test('a draft that is gone, or may not be opened, is not left', () async {
+      server.refusesToOpen = draft.path;
+      expect(await store.leftOf(draft), isNull);
+      server.refusesToOpen = null;
       server.names.remove(draft.path);
       expect(await store.leftOf(draft), isNull);
     });

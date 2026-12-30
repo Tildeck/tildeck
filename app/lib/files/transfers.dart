@@ -803,7 +803,7 @@ class TransferCenter extends ChangeNotifier {
       final same = now.size == job.source.size && now.modified == job.source.modified;
       final left = await to.leftOf(draft);
       if (left == null) {
-        job.draft = null;
+        await _discard(t, job);
         return _copyFile(t, job);
       }
       final arrived = same ? left.size ?? 0 : 0;
