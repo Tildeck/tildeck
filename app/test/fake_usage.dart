@@ -133,6 +133,37 @@ class FakeUsage implements UsageSource {
     return forward;
   }
 
+  final scanned = <String>[];
+  late StreamController<String> scanning;
+
+  @override
+  Stream<String> scan(DiskUse disk) {
+    scanned.add(disk.mount);
+    scanning = StreamController();
+    return scanning.stream;
+  }
+
+  static const _kilobytesInGigabyte = 1024 * 1024;
+
+  void answerScan({bool isPartial = false}) {
+    for (final (kind, path, gigabytes) in const [
+      ('folder', '/', 54.0),
+      ('folder', '/var', 41.2),
+      ('folder', '/var/lib', 33.5),
+      ('folder', '/var/lib/docker', 31.0),
+      ('file', '/var/lib/docker/overlay.img', 30.2),
+      ('folder', '/var/log', 6.9),
+      ('file', '/var/log/syslog.1', 5.1),
+      ('folder', '/srv', 7.4),
+      ('folder', '/usr', 3.1),
+      ('file', '/swapfile', 2.0),
+    ]) {
+      scanning.add('$kind ${(gigabytes * _kilobytesInGigabyte).round()} $path');
+    }
+    if (isPartial) scanning.add('denied');
+    scanning.add('done');
+  }
+
   @override
   Future<void> close() async => closed = true;
 }
