@@ -1,8 +1,8 @@
 name: Verify area
 
 # Reusable job: one scripts/verify.sh area on a GitHub-hosted Linux runner
-# with Docker. Called by ci.yml (changed areas, or all of them) and by
-# publish.yml (the release gate), so the definition lives in one place.
+# with Docker. Called by ci.yml (changed areas, or all of them), and by
+# publish.yml and android-cache.yml for the APK.
 on:
   workflow_call:
     inputs:

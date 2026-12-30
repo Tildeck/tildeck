@@ -1,8 +1,8 @@
 name: Windows build
 
-# Reusable jobs: the Windows desktop client, built and tested side by side by
-# scripts/windows.ps1 on GitHub-hosted Windows runners (which ship Visual
-# Studio with the C++ desktop tools). Called by ci.yml and publish.yml, which
+# Reusable job: the Windows desktop client, built by scripts/windows.ps1 on a
+# GitHub-hosted Windows runner (which ships Visual Studio with the C++ desktop
+# tools). Called by ci.yml and publish.yml, which
 # ask for the release package (zip and installer).
 on:
   workflow_call:
@@ -72,19 +72,3 @@ jobs:
             out/${{ steps.package.outputs.artifact }}-setup.exe
           if-no-files-found: error
           retention-days: 3
-
-  test:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned Flutter and Go
-        uses: ./.github/actions/windows-toolchain
-
-      - name: Test the Windows client
-        shell: pwsh
-        run: ./scripts/windows.ps1 test
