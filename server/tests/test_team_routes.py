@@ -690,6 +690,23 @@ async def test_the_state_in_memory_is_the_state_of_the_database(dana):
     assert remembered.head == team_log.digest(team.log.events[-1][0])
 
 
+async def test_a_team_created_again_after_it_was_erased_starts_from_its_first_event(dana):
+    team = await OnServer.created(dana)
+    first = Log(team.log.events[:1])
+    for name in ("Two", "Three", "Four"):
+        await team.change(dana, {"type": "rename_team", "name": name})
+    async with async_session() as session:
+        assert (await teams.replayed(session, team.id)).number == 4
+        await session.execute(text("DELETE FROM teams"))
+        await session.commit()
+
+    assert (await dana.post("", **first.example()[0])).status_code == 204
+
+    assert refusal(await team.send(dana, {"type": "rename_team", "name": "Five"})) == (409, "team_changed")
+    async with async_session() as session:
+        assert (await teams.replayed(session, team.id)).number == 1
+
+
 @pytest.fixture
 async def shared(dana, noam, ruth):
     team = await OnServer.created(dana)

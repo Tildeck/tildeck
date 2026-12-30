@@ -11,6 +11,7 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import timedelta
+from email.utils import parseaddr
 from urllib.parse import urlparse
 from zoneinfo import available_timezones
 
@@ -169,8 +170,8 @@ def _validate_port(key: str, value: str) -> None:
         raise InvalidSettingValue(key)
 
 
-def _validate_email(key: str, value: str) -> None:
-    if not is_email(value):
+def _validate_sender(key: str, value: str) -> None:
+    if any(c.isspace() for c in value) or not is_email(parseaddr(value)[1]):
         raise InvalidSettingValue(key)
 
 
@@ -200,7 +201,7 @@ def _validate_idle_days(key: str, value: str) -> None:
 VALIDATORS = {
     "public_url": _validate_url,
     "smtp_port": _validate_port,
-    "smtp_from": _validate_email,
+    "smtp_from": _validate_sender,
     "device_idle_days": _validate_idle_days,
     "account_deletion_days": _validate_grace_days,
     "require_totp_grace_days": _validate_grace_days,

@@ -191,3 +191,22 @@ async def test_the_body_of_a_push_is_read_only_from_a_device_that_is_signed_in(c
     assert (refused.status_code, refused.json(), pieces_read) == (401, {"error": "unauthorized"}, 0)
     accepted = await client.post("/api/sync/records", content=body(), headers=auth)
     assert (accepted.status_code, pieces_read) == (200, 2)
+
+
+async def test_a_push_of_the_most_changes_is_taken(client, mail):  # noqa: F811
+    auth = await signed_up(client, mail)
+    changes = [live(str(uuid.uuid4()), 1) for _ in range(sync_routes.MAX_CHANGES)]
+    assert len((await push(client, auth, *changes))["accepted"]) == sync_routes.MAX_CHANGES
+
+
+async def test_the_body_of_a_push_is_read_only_when_the_address_is_confirmed(client, mail):  # noqa: F811
+    token = await register(client, Keys("new@example.test"))
+    read = []
+
+    async def body():
+        read.append(True)
+        yield b'{"changes": []}'
+
+    refused = await client.post("/api/sync/records", content=body(), headers=bearer(token))
+    assert (refused.status_code, refused.json()) == (403, {"error": "email_not_verified"})
+    assert not read

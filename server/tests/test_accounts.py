@@ -510,13 +510,13 @@ async def test_a_disabled_account_cannot_collect_an_approved_device(client, mail
 
 
 async def test_bodies_over_the_cap_are_refused_before_they_are_read(client):
-    big = b"x" * (1024 * 1024 + 1)
+    big = b"x" * (128 * 1024 + 1)
     declared = await client.post("/api/account/prelogin", content=big, headers=H)
     assert (declared.status_code, declared.json()) == (413, {"error": "invalid_request"})
 
     async def chunks():
         for _ in range(3):
-            yield b"x" * (512 * 1024)
+            yield b"x" * (64 * 1024)
 
     streamed = await client.post("/api/account/prelogin", content=chunks(), headers=H)
     assert (streamed.status_code, streamed.json()) == (413, {"error": "invalid_request"})
@@ -610,3 +610,13 @@ async def test_a_malformed_request_gets_the_stable_error_body(client, mail):
     assert (res.status_code, res.json()) == (422, {"error": "invalid_request"})
     bad_key = {"email": "a@example.test", "auth_key": b64(8)[:5], "device": device()}
     assert (await client.post("/api/account/signin", json=bad_key, headers=H)).json() == {"error": "invalid_request"}
+
+
+@pytest.mark.parametrize("path", ["/api/account/prelogin", "/api/sync/records"])
+async def test_nested_lists_are_refused_before_they_are_parsed(client, mail, path):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    await verify(client, mail, keys)
+    nested = 200_000 if path.startswith("/api/sync/") else 15_000
+    refused = await client.post(path, content=b"[" * nested + b"]" * nested + b"," * nested, headers=bearer(token))
+    assert (refused.status_code, refused.json()) == (413, {"error": "invalid_request"})
