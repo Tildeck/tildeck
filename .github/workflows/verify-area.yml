@@ -10,6 +10,11 @@ on:
         description: an area that scripts/verify.sh --print-areas prints
         required: true
         type: string
+      minutes:
+        description: Minutes after which the job is stopped
+        required: false
+        type: number
+        default: 10
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
   verify:
     name: ${{ inputs.area }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.minutes }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -27,3 +27,5 @@ jobs:
     uses: ./.github/workflows/verify-area.yml
     with:
       area: app-apk
+      # Nobody waits for this run, and without a cache it downloads everything.
+      minutes: 30

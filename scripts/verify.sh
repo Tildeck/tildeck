@@ -440,11 +440,9 @@ start_test_telnetd() {
 }
 
 start_test_databases() {
-  local password name address_once_set_up=127.0.0.1
-  local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
+  local password name
   password="A$(random_hex 18)" || return 1
   docker network create "$DATABASE_NET" >/dev/null || return 1
-  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
   POSTGRES_PASSWORD="$password" docker run -d --name "$POSTGRES_CONTAINER" --network "$DATABASE_NET" \
     -e POSTGRES_PASSWORD "$(toolchain_image postgres)" >/dev/null || return 1
   for name in "$MYSQL_CONTAINER" "$MARIADB_CONTAINER"; do
@@ -454,11 +452,17 @@ start_test_databases() {
   MSSQL_SA_PASSWORD="$password" SQLCMDPASSWORD="$password" docker run -d --name "$MSSQL_CONTAINER" \
     --network "$DATABASE_NET" --memory 3g -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD \
     -e SQLCMDPASSWORD "$(toolchain_image mssql)" >/dev/null || return 1
+  export TILDECK_TEST_DATABASE_PASSWORD="$password"
+}
+
+connect_test_databases() {
+  local address_once_set_up=127.0.0.1
+  local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
+  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
   wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres -h "$address_once_set_up" || return 1
   wait_for_database "$MYSQL_CONTAINER" mysqladmin ping -h "$address_once_set_up" || return 1
   wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping -h "$address_once_set_up" || return 1
   wait_for_database "$MSSQL_CONTAINER" "${sqlcmd[@]}" -S "$address_once_set_up" || return 1
-  export TILDECK_TEST_DATABASE_PASSWORD="$password"
   FLUTTER_DOCKER_ARGS+=(
     -e "TILDECK_TEST_POSTGRES_HOST=$POSTGRES_CONTAINER"
     -e "TILDECK_TEST_MYSQL_HOST=$MYSQL_CONTAINER"
@@ -578,7 +582,7 @@ verify_app_code() {
 }
 
 verify_app_tests() {
-  local shard="${1:-1}" shards="${2:-1}" files
+  local shard="${1:-1}" shards="${2:-1}" files flutter_pull
   files="$(cd app && find test -name '*_test.dart' | LC_ALL=C sort \
     | awk -v shard="$shard" -v shards="$shards" 'NR % shards == shard % shards' | tr '\n' ' ')"
   if [[ -z "$files" ]]; then
@@ -587,17 +591,21 @@ verify_app_tests() {
   fi
 
   section "app: container images for the tests"
-  pull_toolchain_images flutter golang openssh telnet postgres mysql mariadb mssql keygen || return 1
+  pull_toolchain_images flutter golang &
+  flutter_pull=$!
+  pull_toolchain_images openssh telnet postgres mysql mariadb mssql keygen || return 1
 
   section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and database servers for the connection tests"
+  start_test_databases || return 1
   start_test_sshd || return 1
   start_test_telnetd || return 1
-  start_test_databases || return 1
+  connect_test_databases || return 1
 
   section "app: one-time key files for the key import tests"
   make_test_key_files || return 1
 
   section "app: tests and golden images, part $shard of $shards"
+  wait "$flutter_pull" || return 1
   flutter_run "
     flutter pub get --enforce-lockfile
     flutter test $files
