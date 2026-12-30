@@ -13,9 +13,10 @@
 # always increases), and CHANGELOG.md's Unreleased section becomes the new
 # version's section.
 #
-# The tag vX.Y.Z triggers .github/workflows/publish.yml, which verifies again
-# and publishes the server image to GHCR, the Android APK, and the Windows
-# package as a GitHub Release with that version's changelog section. Nothing
+# The tag vX.Y.Z triggers .github/workflows/publish.yml, which builds and
+# publishes the server image to GHCR, the Android APK, and the Windows package
+# as a GitHub Release with that version's changelog section. It runs no tests
+# either, so the CI check here is what keeps broken code out. Nothing
 # is built or published from this machine. Never force-pushes, never stages
 # anything but the release files, never rewrites a published version.
 
@@ -145,7 +146,7 @@ cat <<PLAN
   4. git commit -m "Release version $next"      (VERSION, app/pubspec.yaml, CHANGELOG.md only)
   5. git tag -a $tag -m "Release version $next"
   6. git push origin main, then git push origin $tag   (no force)
-  7. CI (publish.yml): verify, server image to GHCR, APK and Windows package to a GitHub Release
+  7. CI (publish.yml): builds, no tests; server image to GHCR, APK and Windows package to a GitHub Release
 PLAN
 
 if [[ "$DRY_RUN" == true ]]; then

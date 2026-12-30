@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # verify.sh - the single verification entry point. The same commands run on a
-# developer machine, in CI, and before a release.
+# developer machine and in CI.
 #
 #   scripts/verify.sh                  full run: every area
 #   scripts/verify.sh --changed        only the areas changed against main (guards always run)
