@@ -564,9 +564,6 @@ verify_app() {
 
 verify_app_code() {
   section "app: format and analyze"
-  # Formatting covers the code this repository owns; generated code (the API
-  # client, gen-l10n output) is excluded. Single quotes on purpose: the
-  # command substitution runs inside the container, not here.
   # shellcheck disable=SC2016
   flutter_run '
     echo "-- flutter pub get (the committed pubspec.lock must be current)"
@@ -584,7 +581,7 @@ verify_app_code() {
 verify_app_tests() {
   local shard="${1:-1}" shards="${2:-1}" files flutter_pull
   files="$(cd app && find test -name '*_test.dart' | LC_ALL=C sort \
-    | awk -v shard="$shard" -v shards="$shards" 'NR % shards == shard % shards' | tr '\n' ' ')"
+    | awk -v shard="$shard" -v shards="$shards" 'NR % shards == shard % shards' | tr '\n' ' ')" || return 1
   if [[ -z "$files" ]]; then
     err "No test files for part $shard of $shards."
     return 1
