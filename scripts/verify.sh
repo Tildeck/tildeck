@@ -6,7 +6,7 @@
 #   scripts/verify.sh                  full run: every area
 #   scripts/verify.sh --changed        only the areas changed against main (guards always run)
 #   scripts/verify.sh --area <name>    one area: server | agent | panel | image | app | contract | guards,
-#                                      or a part of app: app-code | app-apk | app-tests | app-tests-2-of-6
+#                                      or a part of app: app-code | app-apk | app-tests | app-tests-2-of-8
 #   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI);
 #                                      app is printed as the parts that run side by side
 #
@@ -50,7 +50,7 @@ use_windows_worktree_in_wsl
 
 AREAS_ALL="server agent panel image app contract guards"
 APP_PARTS="app-code app-apk app-tests"
-APP_TEST_SHARDS=6
+APP_TEST_SHARDS=8
 APP_TEST_SHARD_PATTERN='^app-tests-([1-9][0-9]*)-of-([1-9][0-9]*)$'
 RUN_ID="verify-$$-$(date +%s)"
 NET="tildeck-$RUN_ID"
@@ -865,7 +865,7 @@ for area in $AREAS; do
   if verify_area "$area"; then PASSED+=("$area"); else FAILED+=("$area"); fi
 done
 for area in $AREAS_ALL; do
-  tr ' ' '\n' <<<"$AREAS" | grep -qE "^$area(-|\$)" || SKIPPED+=("$area")
+  grep -qE "(^| )$area(-| |\$)" <<<"$AREAS" || SKIPPED+=("$area")
 done
 
 section "summary"

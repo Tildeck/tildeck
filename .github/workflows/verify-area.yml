@@ -27,6 +27,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Restore the Android build files
+        id: android
+        if: inputs.area == 'app-apk'
+        uses: ./.github/actions/android-cache
+
       - name: Verify ${{ inputs.area }}
         # The area reaches the shell through the environment, never by
         # interpolating ${{ }} into the script: inputs are data, and
@@ -34,3 +39,17 @@ jobs:
         env:
           AREA: ${{ inputs.area }}
         run: bash scripts/verify.sh --area "$AREA"
+
+      # Pull requests and tags only read the files that a branch run saved.
+      - name: Take the Android build files over from the container
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
+        env:
+          CACHE_DIR: ${{ steps.android.outputs.path }}
+        run: sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
+
+      - name: Save the Android build files
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.android.outputs.path }}
+          key: ${{ steps.android.outputs.key }}

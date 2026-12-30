@@ -245,7 +245,7 @@ pull_toolchain_images() {
   for stage in "$@"; do
     image="$(toolchain_image "$stage")" || return 1
     docker image inspect "$image" >/dev/null 2>&1 && continue
-    docker pull --quiet "$image" &
+    { docker pull --quiet "$image" || { sleep 5 && docker pull --quiet "$image"; }; } &
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
@@ -279,14 +279,15 @@ random_hex() {
 # FLUTTER_DOCKER_ARGS, an array, adds docker run options (a network, test
 # environment variables) for one call.
 FLUTTER_DOCKER_ARGS=()
-# FLUTTER_CACHE names the cache volumes (default tildeck): code that is not
+# FLUTTER_CACHE names the cache volumes (default tildeck), or with a path
+# the directories, which CI keeps between runs: code that is not
 # trusted builds with caches of its own, so it cannot leave anything behind
 # for the trusted builds.
 flutter_run() {
   local image go_image go_volume src="${FLUTTER_SRC:-$ROOT}" cache="${FLUTTER_CACHE:-tildeck}"
   image="$(toolchain_image flutter)"
   go_image="$(toolchain_image golang)"
-  go_volume="$cache-go-${go_image: -12}"
+  go_volume="tildeck-go-${go_image: -12}"
   docker run --rm -v "$go_volume:/usr/local/go" "$go_image" true || return 1
   docker run --rm "${FLUTTER_DOCKER_ARGS[@]}" \
     -v "$src:/work" -w /work/app \
