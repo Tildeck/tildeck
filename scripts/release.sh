@@ -15,10 +15,9 @@
 #
 # The tag vX.Y.Z triggers .github/workflows/publish.yml, which builds and
 # publishes the server image to GHCR, the Android APK, and the Windows package
-# as a GitHub Release with that version's changelog section. It runs no tests
-# either, so the CI check here is what keeps broken code out. Nothing
-# is built or published from this machine. Never force-pushes, never stages
-# anything but the release files, never rewrites a published version.
+# as a GitHub Release with that version's changelog section, without tests.
+# Nothing is built or published from this machine. Never force-pushes, never
+# stages anything but the release files, never rewrites a published version.
 
 set -euo pipefail
 

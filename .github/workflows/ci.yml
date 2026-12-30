@@ -2,9 +2,10 @@ name: CI
 
 # Pull requests verify only the areas they touch; the guards always run. A
 # weekly sweep and a manual run verify everything, and also audit the locked
-# dependencies for published advisories. Every verification job calls
-# scripts/verify.sh, so CI and developer machines run exactly the same
-# commands. A release repeats no tests, so this is where they must pass. The "summary" job is the single required status check.
+# dependencies for published advisories. The jobs call scripts/verify.sh and
+# scripts/windows.ps1, so CI and developer machines run the same commands. A
+# release repeats no tests, so this is where they must pass. The "summary" job
+# is the single required status check.
 on:
   pull_request:
   schedule:
