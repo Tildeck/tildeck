@@ -239,6 +239,19 @@ toolchain_image() {
   printf '%s\n' "$image"
 }
 
+pull_toolchain_images() {
+  local stage image pid failed=0
+  local -a pids=()
+  for stage in "$@"; do
+    image="$(toolchain_image "$stage")" || return 1
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    docker pull --quiet "$image" &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+  return "$failed"
+}
+
 version() {
   tr -d '[:space:]' <"$ROOT/VERSION"
 }

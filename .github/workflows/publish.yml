@@ -1,12 +1,13 @@
 name: Publish release
 
 # Runs when scripts/release.sh pushes a vX.Y.Z tag. A release cannot ship
-# broken: everything is gated on the full verification, the same jobs CI
-# runs. Then, in order:
-#   1. the server image (with the panel) and the relay agent image are
-#      pushed to GHCR,
-#   2. the signed Android APK and the Windows client (zip and installer) are built,
-#   3. a GitHub Release is created from the version's CHANGELOG section with
+# broken: nothing is published before the full verification, the same jobs
+# CI runs, has passed.
+#   1. Beside the verification, the signed Android APK and the Windows client
+#      (zip and installer) are built and kept as artifacts of the run.
+#   2. After it, the server image (with the panel) and the relay agent image
+#      are pushed to GHCR.
+#   3. A GitHub Release is created from the version's CHANGELOG section with
 #      those files attached, and published only when all of them exist.
 # A published version is never rewritten: an existing published release, or
 # a tag that does not match VERSION, stops the run.
@@ -28,8 +29,10 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      areas: ${{ steps.areas.outputs.areas }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,12 +59,18 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: List every area
+        id: areas
+        run: |
+          areas="$(bash scripts/verify.sh --print-areas)"
+          echo "areas=$areas" >> "$GITHUB_OUTPUT"
+
   verify:
     needs: preflight
     strategy:
       fail-fast: true
       matrix:
-        area: [server, agent, panel, image, app, contract, guards]
+        area: ${{ fromJSON(needs.preflight.outputs.areas) }}
     uses: ./.github/workflows/verify-area.yml
     with:
       area: ${{ matrix.area }}
@@ -69,6 +78,7 @@ jobs:
   server-image:
     needs: [preflight, verify]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -117,6 +127,7 @@ jobs:
   agent-image:
     needs: [preflight, verify]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -158,8 +169,9 @@ jobs:
           sbom: true
 
   android:
-    needs: [preflight, verify]
+    needs: preflight
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: release
     steps:
       - name: Checkout
@@ -204,14 +216,15 @@ jobs:
           retention-days: 3
 
   windows:
-    needs: [preflight, verify]
+    needs: preflight
     uses: ./.github/workflows/windows-build.yml
     with:
       package: true
 
   release:
-    needs: [preflight, server-image, agent-image, android, windows]
+    needs: [preflight, verify, server-image, agent-image, android, windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

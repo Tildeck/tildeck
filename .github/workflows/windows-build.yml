@@ -1,10 +1,9 @@
 name: Windows build
 
-# Reusable job: the Windows desktop client, built by scripts/windows.ps1 on a
-# GitHub-hosted Windows runner (which ships Visual Studio with the C++
-# desktop tools). Flutter and Go are installed at the exact versions pinned
-# in scripts/toolchain/Dockerfile. Called by ci.yml and publish.yml; publish
-# asks for the release package (zip and installer).
+# Reusable jobs: the Windows desktop client, built and tested side by side by
+# scripts/windows.ps1 on GitHub-hosted Windows runners (which ship Visual
+# Studio with the C++ desktop tools). Called by ci.yml and publish.yml, which
+# ask for the release package (zip and installer).
 on:
   workflow_call:
     inputs:
@@ -24,7 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     outputs:
       artifact: ${{ steps.package.outputs.artifact }}
     steps:
@@ -33,41 +32,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the pinned Flutter
-        shell: pwsh
-        run: |
-          $pin = Select-String -Path scripts/toolchain/Dockerfile -Pattern '^FROM ghcr\.io/cirruslabs/flutter:([0-9.]+)@\S+ AS flutter$'
-          if (-not $pin) { throw 'No Flutter pin in scripts/toolchain/Dockerfile.' }
-          $version = $pin.Matches[0].Groups[1].Value
-          $dir = Join-Path $env:RUNNER_TEMP 'flutter'
-          git clone --quiet --depth 1 --branch $version https://github.com/flutter/flutter.git $dir
-          if ($LASTEXITCODE -ne 0) { throw "Could not fetch Flutter $version." }
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir 'bin')
-          & (Join-Path $dir 'bin/flutter.bat') config --no-analytics
-
-      # The SQL Server driver is built with cgo, by this Go and the GCC that
-      # the runner ships.
-      - name: Read the Go pin
-        id: go
-        shell: pwsh
-        run: |
-          $pin = Select-String -Path scripts/toolchain/Dockerfile -Pattern '^FROM golang:([0-9.]+)-\S+@\S+ AS golang$'
-          if (-not $pin) { throw 'No Go pin in scripts/toolchain/Dockerfile.' }
-          "version=$($pin.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
-
-      - name: Install the pinned Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ steps.go.outputs.version }}
-          cache: false
+      - name: Install the pinned Flutter and Go
+        uses: ./.github/actions/windows-toolchain
 
       - name: Build the Windows client
         shell: pwsh
         run: ./scripts/windows.ps1 build
-
-      - name: Test the Windows client
-        shell: pwsh
-        run: ./scripts/windows.ps1 test
 
       - name: Package
         id: package
@@ -102,3 +72,19 @@ jobs:
             out/${{ steps.package.outputs.artifact }}-setup.exe
           if-no-files-found: error
           retention-days: 3
+
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Flutter and Go
+        uses: ./.github/actions/windows-toolchain
+
+      - name: Test the Windows client
+        shell: pwsh
+        run: ./scripts/windows.ps1 test
