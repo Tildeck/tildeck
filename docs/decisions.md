@@ -402,6 +402,15 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 |---|---|---|
 | The release script runs no tests on the computer. It stops unless CI passed on exactly this code | CI tested the code before the merge, and tests it again before anything is published | Shlomi |
 
+## Time of CI (2026-12-30)
+
+| Decision | Why | Who |
+|---|---|---|
+| CI takes at most 10 minutes, for a pull request and for a release | A run took 33 to 38 minutes, and a release 42 more | Shlomi |
+| The tests of the client are split between jobs that run side by side, and every test still runs. Every job that somebody waits for is stopped after 10 minutes | One job ran all of them one after another. The runners of GitHub stay free for a public repository | Agent |
+| A release builds the Windows client beside the verification, and signs the APK that the verification built. Nothing is signed or published before everything has passed | The builds waited for the whole verification before they started. The release key is now out of reach of the build | Agent |
+| The Android build tools are kept in a cache that only `main` writes, for pull requests and for releases | Downloading them took 4 of the 10 minutes of the APK | Agent |
+
 ## Databases on a server (2026-12-29)
 
 | Decision | Why | Who |

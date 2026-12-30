@@ -1,0 +1,31 @@
+name: Android cache
+
+# Builds the APK on main, which saves the NDK, CMake, and Gradle files that the
+# pull requests and the releases then restore. GitHub deletes a cache that
+# nothing read for seven days, so this also runs twice a week.
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/toolchain/Dockerfile
+      - app/android/**
+      - .github/actions/android-cache/**
+      - .github/workflows/android-cache.yml
+  schedule:
+    - cron: "41 2 * * 2,5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    uses: ./.github/workflows/verify-area.yml
+    with:
+      area: app-apk
+      # Nobody waits for this run, and without a cache it downloads everything.
+      minutes: 30

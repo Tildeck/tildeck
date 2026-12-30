@@ -5,8 +5,10 @@
 #
 #   scripts/verify.sh                  full run: every area
 #   scripts/verify.sh --changed        only the areas changed against main (guards always run)
-#   scripts/verify.sh --area <name>    one area: server | agent | panel | image | app | contract | guards
-#   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI)
+#   scripts/verify.sh --area <name>    one area: server | agent | panel | image | app | contract | guards,
+#                                      or a part of app: app-code | app-apk | app-tests | app-tests-2-of-10
+#   scripts/verify.sh --changed --print-areas   print the changed areas as JSON, run nothing (CI);
+#                                      app is printed as the parts that run side by side
 #
 # Areas:
 #   server    ruff, and pytest against a throwaway PostgreSQL, the oldest
@@ -16,8 +18,9 @@
 #             refuses to start without real settings
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
-#   app       Dart and Go format, flutter analyze, go vet, tests with golden images,
-#             release APK
+#   app       app-code: Dart and Go format, flutter analyze, go vet
+#             app-tests: tests with golden images, against throwaway servers
+#             app-apk: release APK
 #   contract  server/openapi.json and app/packages/tildeck_api match the server code
 #   guards    text (locales, Hebrew, dashes), Compose, secrets, line endings,
 #             file modes, the repository root, shellcheck, shfmt
@@ -46,6 +49,13 @@ use_windows_worktree_in_wsl() {
 use_windows_worktree_in_wsl
 
 AREAS_ALL="server agent panel image app contract guards"
+APP_PARTS="app-code app-apk app-tests"
+APP_TEST_SHARDS=10
+# Seconds on a GitHub runner, slowest first, so that the parts take the same
+# time. A file that is not listed counts as APP_TEST_FILE_SECONDS.
+APP_SLOW_TESTS="sessions_shell:160 mosh_integration:120 workspace_tabs:100 tab_strip:80 sftp_integration:70"
+APP_TEST_FILE_SECONDS=6
+APP_TEST_SHARD_PATTERN='^app-tests-([1-9][0-9]*)-of-([1-9][0-9]*)$'
 RUN_ID="verify-$$-$(date +%s)"
 NET="tildeck-$RUN_ID"
 PG_CONTAINER="tildeck-$RUN_ID-db"
@@ -132,7 +142,7 @@ changed_files() {
 # The areas a list of changed paths touches. Shared tooling (this script, the
 # script library, the toolchain pins, the CI workflows) touches every area.
 areas_for() {
-  local files="$1" areas="" shared='^(scripts/verify\.sh|scripts/lib/|scripts/toolchain/|\.github/workflows/|VERIFY_ALL)'
+  local files="$1" areas="" shared='^(scripts/verify\.sh|scripts/lib/|scripts/toolchain/|\.github/(workflows|actions)/|VERIFY_ALL)'
   if grep -qE "^(server|agent)/|$shared" <<<"$files"; then areas+=" server"; fi
   if grep -qE "^agent/|$shared" <<<"$files"; then areas+=" agent"; fi
   if grep -qE "^panel/|$shared" <<<"$files"; then areas+=" panel"; fi
@@ -142,12 +152,32 @@ areas_for() {
   printf '%s guards\n' "$areas"
 }
 
+is_area() {
+  local name
+  for name in $AREAS_ALL $APP_PARTS; do [[ "$1" == "$name" ]] && return 0; done
+  [[ "$1" =~ $APP_TEST_SHARD_PATTERN ]] && ((BASH_REMATCH[1] <= BASH_REMATCH[2]))
+}
+
+parallel_areas() {
+  local area shard
+  for area in $1; do
+    if [[ "$area" != app ]]; then
+      printf '%s\n' "$area"
+      continue
+    fi
+    printf '%s\n' app-code app-apk
+    for ((shard = 1; shard <= APP_TEST_SHARDS; shard++)); do
+      printf 'app-tests-%s-of-%s\n' "$shard" "$APP_TEST_SHARDS"
+    done
+  done
+}
+
 select_areas() {
   case "$1" in
     full) printf '%s\n' "$AREAS_ALL" ;;
     area)
-      if ! grep -qw -- "$2" <<<"$AREAS_ALL" || [[ -z "$2" ]]; then
-        err "Unknown area: ${2:-<none>} (expected one of: $AREAS_ALL)"
+      if ! is_area "$2"; then
+        err "Unknown area: ${2:-<none>} (expected one of: $AREAS_ALL $APP_PARTS app-tests-<n>-of-<total>)"
         exit 2
       fi
       printf '%s\n' "$2"
@@ -414,11 +444,9 @@ start_test_telnetd() {
 }
 
 start_test_databases() {
-  local password name address_once_set_up=127.0.0.1
-  local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
+  local password name
   password="A$(random_hex 18)" || return 1
   docker network create "$DATABASE_NET" >/dev/null || return 1
-  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
   POSTGRES_PASSWORD="$password" docker run -d --name "$POSTGRES_CONTAINER" --network "$DATABASE_NET" \
     -e POSTGRES_PASSWORD "$(toolchain_image postgres)" >/dev/null || return 1
   for name in "$MYSQL_CONTAINER" "$MARIADB_CONTAINER"; do
@@ -428,11 +456,17 @@ start_test_databases() {
   MSSQL_SA_PASSWORD="$password" SQLCMDPASSWORD="$password" docker run -d --name "$MSSQL_CONTAINER" \
     --network "$DATABASE_NET" --memory 3g -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD \
     -e SQLCMDPASSWORD "$(toolchain_image mssql)" >/dev/null || return 1
+  export TILDECK_TEST_DATABASE_PASSWORD="$password"
+}
+
+connect_test_databases() {
+  local address_once_set_up=127.0.0.1
+  local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
+  docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
   wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres -h "$address_once_set_up" || return 1
   wait_for_database "$MYSQL_CONTAINER" mysqladmin ping -h "$address_once_set_up" || return 1
   wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping -h "$address_once_set_up" || return 1
   wait_for_database "$MSSQL_CONTAINER" "${sqlcmd[@]}" -S "$address_once_set_up" || return 1
-  export TILDECK_TEST_DATABASE_PASSWORD="$password"
   FLUTTER_DOCKER_ARGS+=(
     -e "TILDECK_TEST_POSTGRES_HOST=$POSTGRES_CONTAINER"
     -e "TILDECK_TEST_MYSQL_HOST=$MYSQL_CONTAINER"
@@ -529,18 +563,11 @@ make_test_key_files() {
 }
 
 verify_app() {
-  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and database servers for the connection tests"
-  start_test_sshd || return 1
-  start_test_telnetd || return 1
-  start_test_databases || return 1
+  verify_app_code && verify_app_tests && verify_app_apk
+}
 
-  section "app: one-time key files for the key import tests"
-  make_test_key_files || return 1
-
-  section "app: format, analyze, tests and golden images, release APK"
-  # Formatting covers the code this repository owns; generated code (the API
-  # client, gen-l10n output) is excluded. Single quotes on purpose: the
-  # command substitution runs inside the container, not here.
+verify_app_code() {
+  section "app: format and analyze"
   # shellcheck disable=SC2016
   flutter_run '
     echo "-- flutter pub get (the committed pubspec.lock must be current)"
@@ -552,15 +579,70 @@ verify_app() {
     (cd packages/tildeck_mssql/go && go vet .)
     echo "-- flutter analyze"
     flutter analyze
-    echo "-- flutter test"
-    flutter test
-    echo "-- flutter build apk --release"
-    flutter build apk --release --build-name='"$(version)"'
-  ' || return 1
+  '
+}
+
+app_test_files() {
+  (cd app && find test -name '*_test.dart') | LC_ALL=C sort \
+    | awk -v shard="$1" -v shards="$2" -v slow="$APP_SLOW_TESTS" -v usual="$APP_TEST_FILE_SECONDS" '
+      function give(file, seconds, part, least) {
+        least = 1
+        for (part = 2; part <= shards; part++) if (load[part] < load[least]) least = part
+        load[least] += seconds
+        if (least == shard) printf "%s ", file
+      }
+      { files[NR] = $0; found[$0] = 1 }
+      END {
+        count = split(slow, entries, " ")
+        for (i = 1; i <= count; i++) {
+          split(entries[i], entry, ":")
+          file = "test/" entry[1] "_test.dart"
+          if (file in found) { give(file, entry[2]); delete found[file] }
+        }
+        for (i = 1; i <= NR; i++) if (files[i] in found) give(files[i], usual)
+      }'
+}
+
+verify_app_tests() {
+  local shard="${1:-1}" shards="${2:-1}" files flutter_pull
+  files="$(app_test_files "$shard" "$shards")" || return 1
+  if [[ -z "$files" ]]; then
+    err "No test files for part $shard of $shards."
+    return 1
+  fi
+
+  section "app: container images for the tests"
+  pull_toolchain_images flutter golang &
+  flutter_pull=$!
+  pull_toolchain_images openssh telnet postgres mysql mariadb mssql keygen || return 1
+
+  section "app: throwaway OpenSSH (with mosh-server), relay, Telnet, and database servers for the connection tests"
+  start_test_databases || return 1
+  start_test_sshd || return 1
+  start_test_telnetd || return 1
+  connect_test_databases || return 1
+
+  section "app: one-time key files for the key import tests"
+  make_test_key_files || return 1
+
+  section "app: tests and golden images, part $shard of $shards"
+  wait "$flutter_pull" || return 1
+  flutter_run "
+    flutter pub get --enforce-lockfile
+    flutter test $files
+  " || return 1
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
     TILDECK_TEST_SSH_KEY_PASSPHRASE TILDECK_TEST_KEY_PASSPHRASE TILDECK_TEST_RELAY_TOKEN \
     TILDECK_TEST_TEAM_INVITES TILDECK_TEST_DATABASE_PASSWORD
+}
+
+verify_app_apk() {
+  section "app: release APK"
+  flutter_run '
+    flutter pub get --enforce-lockfile
+    flutter build apk --release --build-name='"$(version)"'
+  '
 }
 
 verify_contract() {
@@ -776,7 +858,7 @@ while (($# > 0)); do
       shift
       ;;
     -h | --help)
-      sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -792,8 +874,7 @@ AREAS="$(select_areas "$MODE" "$AREA")"
 # CI asks which areas a change touches, so the path-to-area mapping lives
 # only here. Printed as a JSON array for a job matrix; nothing runs.
 if [[ "$PRINT_ONLY" == true ]]; then
-  # shellcheck disable=SC2086
-  printf '%s\n' $AREAS | awk 'BEGIN { printf "[" } { printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 } END { print "]" }'
+  parallel_areas "$AREAS" | awk 'BEGIN { printf "[" } { printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 } END { print "]" }'
   exit 0
 fi
 
@@ -802,12 +883,18 @@ log "verify: mode=$MODE areas=[${AREAS# }]"
 PASSED=()
 FAILED=()
 SKIPPED=()
-for area in $AREAS_ALL; do
-  if grep -qw "$area" <<<"$AREAS"; then
-    if "verify_$area"; then PASSED+=("$area"); else FAILED+=("$area"); fi
+verify_area() {
+  if [[ "$1" =~ $APP_TEST_SHARD_PATTERN ]]; then
+    verify_app_tests "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
   else
-    SKIPPED+=("$area")
+    "verify_${1//-/_}"
   fi
+}
+for area in $AREAS; do
+  if verify_area "$area"; then PASSED+=("$area"); else FAILED+=("$area"); fi
+done
+for area in $AREAS_ALL; do
+  grep -qE "(^| )$area(-| |\$)" <<<"$AREAS" || SKIPPED+=("$area")
 done
 
 section "summary"

@@ -24,6 +24,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       areas: ${{ steps.areas.outputs.areas }}
       windows: ${{ steps.areas.outputs.windows }}
@@ -47,7 +48,7 @@ jobs:
           fi
           echo "areas=$areas" >> "$GITHUB_OUTPUT"
           # The Windows desktop build follows the app area.
-          if echo "$areas" | grep -q '"app"'; then windows=true; else windows=false; fi
+          if echo "$areas" | grep -q '"app-code"'; then windows=true; else windows=false; fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
           echo "areas: $areas, windows: $windows"
 
@@ -74,6 +75,7 @@ jobs:
   dependency-audit:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,6 +118,7 @@ jobs:
     needs: [changes, verify, windows, dependency-audit]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Evaluate results
         env:

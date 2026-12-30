@@ -15,6 +15,7 @@ import 'package:tildeck/vault/vault_crypto.dart';
 import 'databases_support.dart';
 import 'fake_database.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 const _phone = Size(400, 860);
 
@@ -29,11 +30,8 @@ void main() {
     return copied;
   }
 
-  Future<void> filesWritten(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+  Future<void> settledOnce(WidgetTester tester, bool Function() done, String what) async {
+    await tester.until(done, what);
     await tester.pumpAndSettle();
   }
 
@@ -393,8 +391,7 @@ void main() {
     await shown.tap('connectDatabase');
     shown.server.refusal = null;
     await tester.tap(key('connectDatabase'));
-    await filesWritten(tester);
-    expect(shown.databases.open, isNotNull);
+    await settledOnce(tester, () => shown.databases.open != null, 'the database to open');
     expect(vault.databasesOn('web'), isEmpty);
   });
 
@@ -404,7 +401,7 @@ void main() {
     await shown.show();
     await shown.tap('container-shop-db-1');
     await tester.tap(key('connectDatabase'));
-    await filesWritten(tester);
+    await settledOnce(tester, () => shown.databases.open != null, 'the database to open');
     final id = vault.databasesOn('web').single.id;
     await shown.tap('allDatabases');
     await shown.tap('saved-$id');
@@ -412,12 +409,11 @@ void main() {
     await shown.tap('allDatabases');
     await shown.tap('savedActions-$id');
     await tester.tap(key('deleteDatabase'));
-    await tester.pumpAndSettle();
-    await filesWritten(tester);
-    expect(key('saved-$id'), findsNothing);
+    await settledOnce(tester, () => key('saved-$id').evaluate().isEmpty, 'the database to leave the list');
+    await tester.untilSaved(vault);
     await tester.tap(find.text('Undo'));
-    await filesWritten(tester);
-    expect(key('saved-$id'), findsOneWidget);
+    await settledOnce(tester, () => key('saved-$id').evaluate().isNotEmpty, 'the database to come back');
+    await tester.untilSaved(vault);
   });
 
   test('a row is copied as a spreadsheet takes it', () {
