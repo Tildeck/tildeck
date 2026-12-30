@@ -605,7 +605,7 @@ verify_app_tests() {
   wait "$flutter_pull" || return 1
   flutter_run "
     flutter pub get --enforce-lockfile
-    flutter test $files
+    flutter test ${CI:+--concurrency=$(nproc)} $files
   " || return 1
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
