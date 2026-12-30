@@ -515,6 +515,7 @@ class SftpStore extends FileStore {
 
   @override
   Future<RemoteEntry?> leftOf(Draft draft) => _run((sftp) async {
+    await _closeDraft(draft);
     try {
       final (_, file) = await _openOf(sftp, draft);
       return _entryOf(draft.path, await file.stat());
@@ -621,8 +622,9 @@ class SftpStore extends FileStore {
   Future<void> _finishRights(SftpClient sftp, Draft draft, RemoteEntry? replaced) async {
     final changed = replaced?.permissions != null && !replaced!.sharesRightsWith(draft.hasRightsOf);
     final mode = changed ? replaced.permissions : draft.permissions;
-    final isReady = !changed && (mode == null || mode & (_setIdOrSticky | _ownerWrites) == _ownerWrites);
-    if (mode == null || isReady) return;
+    if (mode == null) return;
+    final isReady = !changed && mode & (_setIdOrSticky | _ownerWrites) == _ownerWrites;
+    if (isReady) return;
     final (own, file) = await _openOf(sftp, draft);
     if (changed) {
       await _giveOwner(file, replaced);

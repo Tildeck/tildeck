@@ -286,6 +286,15 @@ void main() {
     }
   });
 
+  test('a partial file that was deleted during a pause is not left, also while the connection stays', () async {
+    serve(_File('old'));
+    final draft = await store.draft(target, replaces: await store.info(target));
+    await write(draft, 'half');
+    server.names.remove(draft.path);
+    expect(await store.leftOf(draft), isNull);
+    expect(server.handles.every((handle) => handle.closed), isTrue);
+  });
+
   group('after the connection was lost', () {
     late Draft draft;
 
