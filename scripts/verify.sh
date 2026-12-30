@@ -51,6 +51,10 @@ use_windows_worktree_in_wsl
 AREAS_ALL="server agent panel image app contract guards"
 APP_PARTS="app-code app-apk app-tests"
 APP_TEST_SHARDS=8
+# Seconds on a GitHub runner, slowest first, so that the parts take the same
+# time. A file that is not listed counts as APP_TEST_FILE_SECONDS.
+APP_SLOW_TESTS="sessions_shell:160 mosh_integration:120 workspace_tabs:100 tab_strip:80 sftp_integration:70"
+APP_TEST_FILE_SECONDS=6
 APP_TEST_SHARD_PATTERN='^app-tests-([1-9][0-9]*)-of-([1-9][0-9]*)$'
 RUN_ID="verify-$$-$(date +%s)"
 NET="tildeck-$RUN_ID"
@@ -578,10 +582,30 @@ verify_app_code() {
   '
 }
 
+app_test_files() {
+  (cd app && find test -name '*_test.dart') | LC_ALL=C sort \
+    | awk -v shard="$1" -v shards="$2" -v slow="$APP_SLOW_TESTS" -v usual="$APP_TEST_FILE_SECONDS" '
+      function give(file, seconds, part, least) {
+        least = 1
+        for (part = 2; part <= shards; part++) if (load[part] < load[least]) least = part
+        load[least] += seconds
+        if (least == shard) printf "%s ", file
+      }
+      { files[NR] = $0; found[$0] = 1 }
+      END {
+        count = split(slow, entries, " ")
+        for (i = 1; i <= count; i++) {
+          split(entries[i], entry, ":")
+          file = "test/" entry[1] "_test.dart"
+          if (file in found) { give(file, entry[2]); delete found[file] }
+        }
+        for (i = 1; i <= NR; i++) if (files[i] in found) give(files[i], usual)
+      }'
+}
+
 verify_app_tests() {
   local shard="${1:-1}" shards="${2:-1}" files flutter_pull
-  files="$(cd app && find test -name '*_test.dart' | LC_ALL=C sort \
-    | awk -v shard="$shard" -v shards="$shards" 'NR % shards == shard % shards' | tr '\n' ' ')" || return 1
+  files="$(app_test_files "$shard" "$shards")" || return 1
   if [[ -z "$files" ]]; then
     err "No test files for part $shard of $shards."
     return 1
@@ -605,7 +629,7 @@ verify_app_tests() {
   wait "$flutter_pull" || return 1
   flutter_run "
     flutter pub get --enforce-lockfile
-    flutter test ${CI:+--concurrency=$(nproc)} $files
+    flutter test $files
   " || return 1
   FLUTTER_DOCKER_ARGS=()
   unset TILDECK_TEST_SSH_PASSWORD TILDECK_TEST_SSH_KEY TILDECK_TEST_SSH_KEY_ENCRYPTED \
