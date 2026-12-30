@@ -110,6 +110,12 @@ class FilesPageState extends State<FilesPage> {
 
   void _redraw() => setState(() {});
 
+  void showFolder(String folder) {
+    _editors.show(null);
+    setState(() => _active = _sides.indexWhere((side) => side.browser == _main));
+    _main.open(folder).ignore();
+  }
+
   void _start() {
     if (!mounted) return;
     for (final side in _sides) {

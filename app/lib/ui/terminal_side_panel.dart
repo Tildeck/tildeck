@@ -29,6 +29,7 @@ class TerminalSidePanel extends StatelessWidget {
     required this.onSnippet,
     required this.onContainer,
     required this.onDatabase,
+    required this.onFiles,
     required this.onClose,
     required this.onResize,
     required this.onResized,
@@ -47,6 +48,7 @@ class TerminalSidePanel extends StatelessWidget {
   final ValueChanged<SnippetChoice> onSnippet;
   final OpenContainer onContainer;
   final ValueChanged<ServerContainer> onDatabase;
+  final ValueChanged<String> onFiles;
   final VoidCallback onClose;
   final VoidCallback? onKeyBar;
   final bool over;
@@ -172,6 +174,7 @@ class TerminalSidePanel extends StatelessWidget {
                     session: session,
                     onContainer: onContainer,
                     onDatabase: onDatabase,
+                    onFiles: onFiles,
                   ),
                   SidePanelView.appearance => AppearanceList(vault: vault, session: session, onKeyBar: onKeyBar),
                   SidePanelView.logs => _LogsBeside(key: ObjectKey(session), logs: logs!),

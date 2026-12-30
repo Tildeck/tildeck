@@ -972,7 +972,8 @@ void main() {
     testWidgets('server usage beside the terminal $locale ${mode.name}', (tester) async {
       desktop(tester);
       final vault = (await tester.runAsync(() => sampleVault(unlocked: true)))!;
-      final monitor = ServerMonitor(FakeUsage(), isShown: () => true);
+      final usage = FakeUsage();
+      final monitor = ServerMonitor(usage, isShown: () => true);
       final session = showSample(UsageSession(sampleTarget)..os = HostOs.ubuntu)
         ..monitor = monitor
         ..docker = ContainerMonitor(
@@ -1002,6 +1003,7 @@ void main() {
                     onSnippet: (_) {},
                     onContainer: (_, _) {},
                     onDatabase: (_) {},
+                    onFiles: (_) {},
                     onClose: () {},
                     onResize: (_) {},
                     onResized: () {},
@@ -1017,6 +1019,17 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
       }
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/server_usage_${locale}_${mode.name}.png'));
+      await tester.tap(find.byKey(const ValueKey('disk-/')));
+      await tester.pump();
+      usage.scanning.add('seen 21810380');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/disk_scan_${locale}_${mode.name}.png'));
+      usage.answerScan(isPartial: true);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/disk_items_${locale}_${mode.name}.png'));
+      await tester.tap(find.byKey(const ValueKey('scanBack')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(lookupAppLocalizations(Locale(locale)).portsTitle));
       await tester.pump(const Duration(milliseconds: 400));
       await monitor.openTunnel(monitor.ports![2]);

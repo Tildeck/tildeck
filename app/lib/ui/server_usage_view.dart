@@ -9,6 +9,7 @@ import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import 'file_texts.dart' show formatSize, ltr;
 import 'containers_view.dart';
+import 'disk_scan_view.dart';
 import 'panel_parts.dart';
 import 'search_box.dart';
 import 'usage_graph.dart';
@@ -83,6 +84,7 @@ Future<void> showServerUsage(
   TerminalSession session, {
   required OpenContainer onContainer,
   required ValueChanged<ServerContainer> onDatabase,
+  required ValueChanged<String> onFiles,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -114,6 +116,10 @@ Future<void> showServerUsage(
                       Navigator.pop(context);
                       onDatabase(container);
                     },
+                    onFiles: (folder) {
+                      Navigator.pop(context);
+                      onFiles(folder);
+                    },
                   ),
                 ),
               ),
@@ -126,11 +132,18 @@ Future<void> showServerUsage(
 );
 
 class ServerUsage extends StatelessWidget {
-  const ServerUsage({super.key, required this.session, required this.onContainer, required this.onDatabase});
+  const ServerUsage({
+    super.key,
+    required this.session,
+    required this.onContainer,
+    required this.onDatabase,
+    required this.onFiles,
+  });
 
   final TerminalSession session;
   final OpenContainer onContainer;
   final ValueChanged<ServerContainer> onDatabase;
+  final ValueChanged<String> onFiles;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -142,6 +155,7 @@ class ServerUsage extends StatelessWidget {
         containers: session.containers,
         onContainer: onContainer,
         onDatabase: onDatabase,
+        onFiles: onFiles,
       ),
       null => PanelNote(AppLocalizations.of(context).usageEnded),
     },
@@ -155,12 +169,14 @@ class _MonitorView extends StatefulWidget {
     required this.containers,
     required this.onContainer,
     required this.onDatabase,
+    required this.onFiles,
   });
 
   final ServerMonitor monitor;
   final ContainerMonitor? containers;
   final OpenContainer onContainer;
   final ValueChanged<ServerContainer> onDatabase;
+  final ValueChanged<String> onFiles;
 
   @override
   State<_MonitorView> createState() => _MonitorViewState();
@@ -200,10 +216,29 @@ class _MonitorViewState extends State<_MonitorView> {
     _monitor.watch(this, part);
   }
 
+  void _scan(DiskUse disk, {bool again = false}) => setState(() {
+    if (again || _monitor.scan?.disk.mount != disk.mount) _monitor.scanDisk(disk);
+    _monitor.showsScan = true;
+    _query = '';
+  });
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _monitor,
     builder: (context, _) {
+      if (_monitor.scan case final scan? when _monitor.showsScan) {
+        return DiskScanView(
+          key: ObjectKey(scan),
+          scan: scan,
+          onBack: () => setState(() => _monitor.showsScan = false),
+          onStop: () => setState(_monitor.dropScan),
+          onAgain: () => _scan(
+            _monitor.disks.where((disk) => disk.mount == scan.disk.mount).firstOrNull ?? scan.disk,
+            again: true,
+          ),
+          onFiles: widget.onFiles,
+        );
+      }
       final t = AppLocalizations.of(context);
       final part = _monitor.ended ? UsagePart.ports : _monitor.chosenPart;
       return CustomScrollView(
@@ -308,8 +343,11 @@ class _MonitorViewState extends State<_MonitorView> {
         for (final disk in disks) ...[
           const SizedBox(height: 12),
           _Total(
+            key: ValueKey('disk-${disk.mount}'),
             name: disk.mount == '/' ? t.usageDisk : ltr(disk.mount),
             share: _shareOf(disk),
+            action: t.scanDisk,
+            onTap: () => _scan(disk),
             details: t.usageFree(ltr(formatSize(disk.free, locale))),
             child: LinearProgressIndicator(
               value: _shareOf(disk),
@@ -412,17 +450,27 @@ class _MonitorViewState extends State<_MonitorView> {
 }
 
 class _Total extends StatelessWidget {
-  const _Total({required this.name, required this.share, required this.child, this.details});
+  const _Total({
+    super.key,
+    required this.name,
+    required this.share,
+    required this.child,
+    this.details,
+    this.action,
+    this.onTap,
+  });
 
   final String name;
   final double? share;
   final String? details;
   final Widget child;
+  final String? action;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final muted = TextStyle(color: context.colors.muted, fontSize: 12);
-    return Column(
+    final total = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 4,
       children: [
@@ -436,12 +484,19 @@ class _Total extends StatelessWidget {
               textDirection: TextDirection.ltr,
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
             ),
+            if (onTap != null) Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.muted),
           ],
         ),
         child,
         if (details case final details?) Text(details, style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
       ],
     );
+    return onTap == null
+        ? total
+        : Tooltip(
+            message: action,
+            child: InkWell(borderRadius: BorderRadius.circular(6), onTap: onTap, child: total),
+          );
   }
 }
 

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/ssh/disk_scan.dart';
 import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/server_monitor.dart';
@@ -29,6 +30,8 @@ Future<bool> _trust({
   required HostKeyStatus status,
   KnownHost? previous,
 }) async => true;
+
+const DiskUse _wholeDisk = (mount: '/', used: 1024 * 1024 * 1024, free: 0);
 
 Future<SSHClient> connect() => SshConnector(knownHosts: MemoryKnownHosts()).connect(target, promptHostKey: _trust);
 
@@ -99,6 +102,60 @@ void main() {
       await until(() async => await find(pid) == null, 'the process to end');
       final first = (await find(1))!;
       expect(await source.ask('end 1 ${first.start}'), ['refused']);
+    });
+
+    test('a disk is scanned with the names and sizes of what fills it', () async {
+      final made = await run(client, 'mktemp -d "/tmp/scan me XXXXXX"');
+      addTearDown(() => run(client, "rm -rf '$made'"));
+      await run(client, 'mkdir "$made/it\'s" && head -c 30000000 /dev/zero > "$made/it\'s/big file"');
+      final source = (await SshUsageSource.open(client))!;
+      addTearDown(source.close);
+      final scan = DiskScan(_wholeDisk, source.scan(_wholeDisk));
+      addTearDown(scan.dispose);
+      await until(() async => scan.state != ScanState.running, 'the scan');
+      DiskItem inside(DiskItem folder, String name) => folder.items.singleWhere((item) => item.name == name);
+      final file = inside(inside(inside(inside(scan.root!, 'tmp'), made.split('/').last), "it's"), 'big file');
+      expect(file.isFolder, isFalse);
+      expect(file.size, inInclusiveRange(30000000, 31000000));
+      expect(scan.isPartial, isTrue, reason: 'the folder of root is closed to others');
+    });
+
+    test('a scan whose reading was killed in the middle says that it is not whole', () async {
+      final killed = await run(client, 'mktemp -d /tmp/killed-XXXXXX');
+      addTearDown(() => run(client, 'rm -rf $killed'));
+      await run(
+        client,
+        "printf '%s\\n' '#!/bin/sh' 'echo \"9\t/\"' 'kill -9 \$\$' > $killed/du && chmod 755 $killed/du",
+      );
+      final channel = await client.execute('PATH=$killed:\$PATH ${diskScanCommand(_wholeDisk)}');
+      final answer = StringBuffer();
+      channel.stdout.listen((bytes) => answer.write(utf8.decode(bytes)));
+      await until(() async => '$answer'.endsWith('done\n'), 'the scan');
+      channel.stdin.close().ignore();
+      expect('$answer', 'root /\nfolder 9 /\nunread\ndone\n');
+    });
+
+    test('a scan that is stopped, or loses its connection, ends on the server', () async {
+      final watching = await connect();
+      addTearDown(watching.close);
+      const endless = r'while :; do echo "4	/a/file"; done';
+      final slow = await run(watching, 'mktemp -d /tmp/slow-XXXXXX');
+      addTearDown(() => run(watching, 'rm -rf $slow'));
+      await run(watching, "printf '%s\\n' '#!/bin/sh' '$endless' > $slow/du && chmod 755 $slow/du");
+      Future<int> running() async => int.parse(await run(watching, "ps -ef | grep -c '[s]low-.*/du' || true"));
+      for (final end in [
+        (SSHClient client, SSHSession scan) => scan.stdin.close(),
+        (client, _) async => client.close(),
+      ]) {
+        final scanning = await connect();
+        addTearDown(scanning.close);
+        final channel = await scanning.execute('PATH=$slow:\$PATH ${diskScanCommand(_wholeDisk)}');
+        channel.stdout.listen((_) {}, onError: (_) {});
+        channel.stderr.listen((_) {}, onError: (_) {});
+        await until(() async => await running() > 0, 'the scan to start');
+        await end(scanning, channel);
+        await until(() async => await running() == 0, 'the scan to end');
+      }
     });
 
     test('nothing stays on the server when the connection breaks', () async {
