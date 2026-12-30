@@ -90,6 +90,50 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  group('a deletion that the server made up', () {
+    late String id;
+    late Map<String, Object?> live;
+
+    setUp(() async {
+      id = a.vault.newId();
+      await a.vault.put(host(id, 'Database'));
+      await a.sync();
+      live = Map.of(server.records[id]!);
+      server.records[id] = {
+        'id': id,
+        'version': 9,
+        'deleted': true,
+        'nonce': null,
+        'ct': null,
+        'revision': ++server.revision,
+      };
+      await b.sync();
+      expect(b.vault.isDeleted(id), isTrue, reason: 'this device never had it');
+    });
+
+    Future<void> uploadAfterTheServerWentBack(Device device) async {
+      server.records[id] = {...live, 'revision': ++server.revision};
+      await device.sync();
+      expect(device.vault.serverBehind, {id});
+      await device.vault.uploadAgain();
+      await expectEverywhere(['Database'], on: [device, a]);
+      expect(server.records[id]!['deleted'], isFalse);
+    }
+
+    test('is not made real by uploading the copy of a device', () => uploadAfterTheServerWentBack(b));
+
+    test('nor after a restart', () async => uploadAfterTheServerWentBack(await restarted(b)));
+
+    test('nor by a move to a new server', () async {
+      server = FakeSyncServer();
+      await moveToTheNewServer(b);
+      await b.sync();
+      expect(server.records, isNot(contains(id)));
+      await moveToTheNewServer(a);
+      await expectEverywhere(['Database'], on: [a, b]);
+    });
+  });
+
   group('three devices move to a new server at different times', () {
     late Device c;
     setUp(() async => c = await secondDevice(a, name: 'c'));

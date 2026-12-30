@@ -147,7 +147,8 @@ final _runnable = {
       .split(' '),
 };
 
-bool isRunnable(String name) => _runnable.contains(extensionOf(name));
+bool isRunnable(String name) =>
+    name.contains('.') && _runnable.contains(name.substring(name.lastIndexOf('.') + 1).toLowerCase());
 
 const _images = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'};
 

@@ -539,7 +539,10 @@ class TransferCenter extends ChangeNotifier {
     job
       ..draft = null
       ..offset = 0;
-    if (draft.inPlace) return;
+    if (draft.inPlace) {
+      if (t.to.connected) await t.to.discard(draft).catchError((Object _) {});
+      return;
+    }
     try {
       if (!t.to.connected) throw const FileProblemException(FileProblem.disconnected);
       await t.to.discard(draft);
@@ -798,7 +801,12 @@ class TransferCenter extends ChangeNotifier {
       if (now == null) throw const FileProblemException(FileProblem.notFound);
       _checkStopped(t);
       final same = now.size == job.source.size && now.modified == job.source.modified;
-      final arrived = same ? (await to.info(draft.path))?.size ?? 0 : 0;
+      final left = await to.leftOf(draft);
+      if (left == null) {
+        job.draft = null;
+        return _copyFile(t, job);
+      }
+      final arrived = same ? left.size ?? 0 : 0;
       final sure = min(arrived, job.offset) - to.unsureTail;
       job
         ..source = now

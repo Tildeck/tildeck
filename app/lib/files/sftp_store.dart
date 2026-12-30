@@ -13,6 +13,27 @@ import 'entry.dart';
 import 'file_store.dart';
 import 'pace.dart';
 
+typedef _Owner = (int? user, int? group);
+
+class _OwnDraft {
+  _OwnDraft(SftpFile this.file, {required this.isEmpty}) : owner = _ownerOf(file);
+
+  SftpFile? file;
+  bool isEmpty;
+  Future<_Owner?> owner;
+
+  static Future<_Owner?> _ownerOf(SftpFile file) async {
+    try {
+      final attrs = await file.stat();
+      return (attrs.userID, attrs.groupID);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void changedOwner() => owner = _ownerOf(file!);
+}
+
 class SftpStore extends FileStore {
   SftpStore(this._open, {this.onClose, bool Function()? autoReconnect}) : autoReconnect = autoReconnect ?? (() => true);
 
@@ -36,6 +57,7 @@ class SftpStore extends FileStore {
   Future<SftpClient>? _opening;
   int _attempt = 0;
   int _holds = 0;
+  final _ownDrafts = <String, _OwnDraft>{};
 
   @override
   bool get isLocal => false;
@@ -84,6 +106,9 @@ class SftpStore extends FileStore {
     if (sftp == null && _opening == null) return;
     _sftp = null;
     _opening = null;
+    for (final own in _ownDrafts.values) {
+      own.file = null;
+    }
     _attempt++;
     if (sftp != null) {
       sftp.close().ignore();
@@ -405,10 +430,9 @@ class SftpStore extends FileStore {
     required StopSignal stop,
   }) => _run(
     (sftp) => _tellingFull(sftp, parentOf(draft.path), () async {
-      var mode = SftpFileOpenMode.write;
-      if (!draft.inPlace) mode |= SftpFileOpenMode.create;
-      if (!draft.inPlace && offset == 0) mode |= SftpFileOpenMode.truncate;
-      final file = await sftp.open(draft.path, mode: mode);
+      final (own, file) = await _openOf(sftp, draft);
+      if (offset == 0 && !draft.inPlace && !own.isEmpty) await file.setStat(SftpFileAttrs(size: 0));
+      own.isEmpty = false;
       final lane = PaceLane(Pace.of(connectionOf(sftp) ?? sftp));
       final writes = <Future<void>>{};
       Object? failure;
@@ -439,7 +463,6 @@ class SftpStore extends FileStore {
         if (failure case final failure?) throw failure;
       } finally {
         lane.close();
-        await file.close();
       }
     }),
   );
@@ -449,76 +472,155 @@ class SftpStore extends FileStore {
   static Future<String> _written(SftpClient sftp, String target, RemoteEntry? replaces) async =>
       replaces != null && replaces.isLink ? await sftp.absolute(target) : target;
 
-  static Future<void> _giveRights(SftpFile file, int mode, RemoteEntry? like) async {
-    if (like?.ownerId != null) {
-      final mine = await file.stat();
-      if (mine.userID != like!.ownerId || mine.groupID != like.groupId) {
-        await file.setStat(SftpFileAttrs(userID: like.ownerId, groupID: like.groupId));
-      }
-    }
-    await file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode & 0x1ff | _ownerWrites)));
+  Future<(_OwnDraft, SftpFile)> _openOf(SftpClient sftp, Draft draft) async {
+    final own = _ownDrafts[draft.path];
+    if (own?.file case final file?) return (own!, file);
+    final owner = await own?.owner;
+    if (own == null || owner == null) throw const FileProblemException(FileProblem.failed);
+    final file = await _openUnlessRedirected(sftp, draft.path, owner, otherwise: FileProblem.failed);
+    own
+      ..file = file
+      ..isEmpty = false;
+    return (own, file);
   }
 
-  static Future<int?> _takeRights(SftpClient sftp, Draft draft, RemoteEntry? replaced) async {
-    final mode = replaced?.permissions;
-    if (mode == null || replaced!.sharesRightsWith(draft.hasRightsOf)) return draft.permissions;
-    final file = await sftp.open(draft.path, mode: SftpFileOpenMode.write);
+  static Future<SftpFile> _openUnlessRedirected(
+    SftpClient sftp,
+    String path,
+    _Owner owner, {
+    required FileProblem otherwise,
+  }) async {
+    final file = await sftp.open(path, mode: SftpFileOpenMode.write);
     try {
-      await _giveRights(file, mode, replaced);
-    } finally {
-      await file.close();
+      final opened = _entryOf(path, await file.stat());
+      final named = _entryOf(path, await sftp.stat(path, followLink: false));
+      if (_isSameFile(opened, named) && (opened.ownerId, opened.groupId) == owner) return file;
+      throw FileProblemException(otherwise);
+    } catch (_) {
+      file.close().ignore();
+      rethrow;
     }
-    return mode;
   }
+
+  static bool _isSameFile(RemoteEntry opened, RemoteEntry named) =>
+      !named.isLink &&
+      !opened.isDirectory &&
+      !opened.isSpecial &&
+      opened.size == named.size &&
+      opened.ownerId == named.ownerId &&
+      opened.groupId == named.groupId;
+
+  @override
+  Future<RemoteEntry?> leftOf(Draft draft) => _run((sftp) async {
+    try {
+      final (_, file) = await _openOf(sftp, draft);
+      return _entryOf(draft.path, await file.stat());
+    } on FileProblemException {
+      return null;
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.noSuchFile) return null;
+      rethrow;
+    }
+  });
+
+  Future<void> _closeDraft(Draft draft) async {
+    final own = _ownDrafts[draft.path];
+    final file = own?.file;
+    own?.file = null;
+    await file?.close();
+  }
+
+  static Future<void> _giveOwner(SftpFile file, RemoteEntry like) async {
+    if (like.ownerId == null) return;
+    final mine = await file.stat();
+    if (mine.userID == like.ownerId && mine.groupID == like.groupId) return;
+    await file.setStat(SftpFileAttrs(userID: like.ownerId, groupID: like.groupId));
+  }
+
+  static Future<void> _setMode(SftpFile file, int mode) => file.setStat(SftpFileAttrs(mode: SftpFileMode.value(mode)));
 
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) => _run((sftp) async {
     final real = await _written(sftp, target, replaces);
     final path = joinRemote(parentOf(real), draftName());
     final mode = replaces?.permissions ?? permissions;
-    if (mode == null) return Draft(path, target, replaces: replaces);
+    final SftpFile file;
     try {
-      final file = await sftp.open(
-        path,
-        mode: SftpFileOpenMode.write | SftpFileOpenMode.create | SftpFileOpenMode.exclusive,
-      );
-      try {
-        await _giveRights(file, mode, replaces);
-      } finally {
-        await file.close();
-      }
-      return Draft(path, target, permissions: mode, replaces: replaces, hasRightsOf: replaces);
+      file = await sftp.open(path, mode: SftpFileOpenMode.write | SftpFileOpenMode.create | SftpFileOpenMode.exclusive);
     } on SftpStatusError catch (e) {
-      if (!_refused(e)) rethrow;
-      await sftp.remove(path).catchError((Object _) {});
-      if (replaces == null) return Draft(path, real);
-      return Draft(real, real, inPlace: true, permissions: mode, replaces: replaces)..mustNotCost(await info(real));
+      if (!_refused(e) || replaces == null || mode == null) rethrow;
+      return _draftInPlace(sftp, real, replaces, mode);
     }
+    var draft = Draft(path, target, replaces: replaces);
+    if (mode != null) {
+      try {
+        if (replaces != null) await _giveOwner(file, replaces);
+        await _setMode(file, mode & 0x1ff | _ownerWrites);
+        draft = Draft(path, target, permissions: mode, replaces: replaces, hasRightsOf: replaces);
+      } on SftpStatusError catch (e) {
+        if (!_refused(e)) rethrow;
+        if (replaces != null) {
+          file.close().ignore();
+          await sftp.remove(path).catchError((Object _) {});
+          return _draftInPlace(sftp, real, replaces, mode);
+        }
+      }
+    }
+    _ownDrafts[path] = _OwnDraft(file, isEmpty: true);
+    return draft;
   });
+
+  Future<Draft> _draftInPlace(SftpClient sftp, String real, RemoteEntry replaces, int mode) async {
+    final draft = Draft(real, real, inPlace: true, permissions: mode, replaces: replaces)
+      ..mustNotCost(await info(real));
+    final file = await _openUnlessRedirected(sftp, real, (
+      replaces.ownerId,
+      replaces.groupId,
+    ), otherwise: FileProblem.changed);
+    _ownDrafts[real] = _OwnDraft(file, isEmpty: false);
+    return draft;
+  }
 
   @override
   Future<String> commit(Draft draft, int length) => _run((sftp) async {
     if (draft.inPlace) {
-      await sftp.setStat(draft.path, SftpFileAttrs(size: length));
+      final (_, file) = await _openOf(sftp, draft);
+      await file.setStat(SftpFileAttrs(size: length));
       if (draft.permissions case final mode? when mode & _setIdOrSticky != 0) {
-        await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode))).catchError((Object _) {});
+        await _setMode(file, mode).catchError((Object _) {});
       }
+      await _closeDraft(draft);
+      _ownDrafts.remove(draft.path);
       return draft.target;
     }
     final target = await _written(sftp, draft.target, draft.replaces);
     final there = await info(target);
     draft.mustNotCost(there);
-    if (await _takeRights(sftp, draft, there ?? draft.replaces) case final mode?
-        when mode & (_setIdOrSticky | _ownerWrites) != _ownerWrites) {
-      await sftp.setStat(draft.path, SftpFileAttrs(mode: SftpFileMode.value(mode)));
-    }
+    if (there != null && there.isLink) throw const FileProblemException(FileProblem.changed);
+    await _finishRights(sftp, draft, there ?? draft.replaces);
+    await _closeDraft(draft);
     if (draft.replaces != null && (await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {
       await _swap(sftp, draft.path, target);
+      _ownDrafts.remove(draft.path);
       return target;
     }
     await sftp.rename(draft.path, target);
+    _ownDrafts.remove(draft.path);
     return target;
   });
+
+  Future<void> _finishRights(SftpClient sftp, Draft draft, RemoteEntry? replaced) async {
+    final changed = replaced?.permissions != null && !replaced!.sharesRightsWith(draft.hasRightsOf);
+    final mode = changed ? replaced.permissions : draft.permissions;
+    final isReady = !changed && (mode == null || mode & (_setIdOrSticky | _ownerWrites) == _ownerWrites);
+    if (mode == null || isReady) return;
+    final (own, file) = await _openOf(sftp, draft);
+    if (changed) {
+      await _giveOwner(file, replaced);
+      own.changedOwner();
+    }
+    await _setMode(file, mode);
+  }
 
   static Future<void> _swap(SftpClient sftp, String path, String target) async {
     final original = joinRemote(parentOf(target), draftName());
@@ -539,6 +641,8 @@ class SftpStore extends FileStore {
 
   @override
   Future<void> discard(Draft draft) async {
+    _closeDraft(draft).ignore();
+    _ownDrafts.remove(draft.path);
     if (draft.inPlace) return;
     await _run((sftp) async {
       try {

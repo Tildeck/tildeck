@@ -32,6 +32,7 @@ import 'connection_log.dart';
 import 'containers.dart';
 import 'host_os.dart';
 import 'known_hosts.dart';
+import 'limited_output.dart';
 import 'path_completion.dart';
 import 'reconnection.dart';
 import 'serial.dart';
@@ -223,13 +224,15 @@ class TerminalSession extends ChangeNotifier {
     ];
   }
 
+  static const _longestLookup = Duration(seconds: 8);
+
   bool get _serverRunsCommands => _ranCommand || os != null;
 
   Future<String> _execute(SSHClient client, String command, String input) async {
     final lookup = await openChannelOn(client, () => client.execute(command));
     lookup.write(_charset.encode(input));
     lookup.stdin.close().ignore();
-    return _charset.decode(lookup.stdout.cast()).join();
+    return _charset.decode(Stream.value(await outputOf(lookup, within: _longestLookup))).join();
   }
 
   final line = LineTracker();
@@ -881,10 +884,8 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
-      final out = await openChannelOn(
-        client,
-        () => client.run(historyCommand, stderr: false),
-      ).timeout(const Duration(seconds: 8));
+      final asked = await openChannelOn(client, () => client.execute(historyCommand));
+      final out = await outputOf(asked, within: _longestLookup);
       if (run != _run || !readsServerHistory) return;
       _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
@@ -894,7 +895,7 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _detectOs(int run, SSHClient client) async {
     try {
-      final out = await client.run(osCommand, stderr: false).timeout(const Duration(seconds: 8));
+      final out = await outputOf(await client.execute(osCommand), within: _longestLookup);
       final found = parseOs(utf8.decode(out, allowMalformed: true));
       if (found == null || run != _run) return;
       os = found;
@@ -928,10 +929,13 @@ class TerminalSession extends ChangeNotifier {
 
   void complete(String command) {
     final draft = _draft;
-    draft == null ? completeInShell(command) : draft.replace(command);
+    draft == null ? completeInShell(command) : draft.replace(withoutControlKeys(command));
   }
 
-  void completeInShell(String command) => _replaceLine(command, whenUnknown: command);
+  void completeInShell(String command) {
+    final line = withoutControlKeys(command.replaceAll(RegExp(r'[\t\r\n]+'), ' '));
+    _replaceLine(line, whenUnknown: line);
+  }
 
   void eraseTyped() => _replaceLine('', whenUnknown: '');
 

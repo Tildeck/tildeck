@@ -594,12 +594,14 @@ abstract class Vault extends ChangeNotifier {
   int get waitingChanges => _records.values.where((r) => r.dirty).length;
 
   StoredRecord _startedOver(StoredRecord record) {
-    if (!_opens(record)) return record.copyWith(dirty: false, synced: false, behind: false);
+    if (!_opens(record)) return _notOffered(record);
     final first = record.version == 1 ? record : _reencrypt(record, 1);
     return first.offered(holdsEdit: record.holdsEdit);
   }
 
-  bool _opens(StoredRecord record) => record.deleted || _decrypt(record) != null;
+  static StoredRecord _notOffered(StoredRecord record) => record.copyWith(dirty: false, synced: false, behind: false);
+
+  bool _opens(StoredRecord record) => record.deleted ? _proven(record) : _decrypt(record) != null;
 
   /// Every record changed here and not yet accepted by the server.
   List<StoredRecord> get dirtyRecords => [
@@ -674,7 +676,7 @@ abstract class Vault extends ChangeNotifier {
     _requireUnlocked();
     for (final id in serverBehind) {
       final record = _records[id]!;
-      _records[id] = record.offered(holdsEdit: record.holdsEdit);
+      _records[id] = _opens(record) ? record.offered(holdsEdit: record.holdsEdit) : _notOffered(record);
     }
     _cursor = 0;
     notifyListeners();
