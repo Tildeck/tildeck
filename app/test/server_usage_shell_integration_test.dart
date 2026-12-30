@@ -55,11 +55,17 @@ void main() {
     await shell.settle();
   }
 
+  Future<void> findSshd(WidgetTester tester, Shell shell) async {
+    await tester.enterText(shell.key('searchProcesses'), 'sshd');
+    final row = find.descendant(of: find.byType(ListTile), matching: find.textContaining('sshd'));
+    await shell.until(() => row.evaluate().isNotEmpty, 'the processes');
+  }
+
   testWidgets('the numbers under the terminal open the panel beside it, and the setting removes both', (tester) async {
     final shell = await connect(tester, size: const Size(1280, 800));
     await shell.until(() => shell.shows('usageSummary'), 'the numbers');
     await shell.tap('usageSummary');
-    await shell.until(() => find.textContaining('sshd').evaluate().isNotEmpty, 'the processes');
+    await findSshd(tester, shell);
     expect(shell.shows('cpuGraph'), isTrue);
     await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(serverUsage: false)));
     await shell.settle();
@@ -76,7 +82,7 @@ void main() {
     );
     await shell.tap('sessionMenu');
     await shell.tap('openUsage');
-    await shell.until(() => find.textContaining('sshd').evaluate().isNotEmpty, 'the processes');
+    await findSshd(tester, shell);
     expect(shell.shows('cpuGraph'), isTrue);
     await leave(tester, shell);
   }, skip: skip);
