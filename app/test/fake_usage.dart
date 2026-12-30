@@ -160,7 +160,7 @@ class FakeUsage implements UsageSource {
     ]) {
       scanning.add('$kind ${(gigabytes * _kilobytesInGigabyte).round()} $path');
     }
-    if (isPartial) scanning.add('denied');
+    if (isPartial) scanning.add('unread');
     scanning.add('done');
   }
 

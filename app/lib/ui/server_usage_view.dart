@@ -185,7 +185,6 @@ class _MonitorView extends StatefulWidget {
 class _MonitorViewState extends State<_MonitorView> {
   var _byMemory = false;
   var _query = '';
-  var _showsScan = false;
 
   ServerMonitor get _monitor => widget.monitor;
 
@@ -219,18 +218,19 @@ class _MonitorViewState extends State<_MonitorView> {
 
   void _scan(DiskUse disk, {bool again = false}) => setState(() {
     if (again || _monitor.scan?.disk.mount != disk.mount) _monitor.scanDisk(disk);
-    _showsScan = true;
+    _monitor.showsScan = true;
+    _query = '';
   });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _monitor,
     builder: (context, _) {
-      if (_monitor.scan case final scan? when _showsScan) {
+      if (_monitor.scan case final scan? when _monitor.showsScan) {
         return DiskScanView(
           key: ObjectKey(scan),
           scan: scan,
-          onBack: () => setState(() => _showsScan = false),
+          onBack: () => setState(() => _monitor.showsScan = false),
           onStop: () => setState(_monitor.dropScan),
           onAgain: () => _scan(scan.disk, again: true),
           onFiles: widget.onFiles,

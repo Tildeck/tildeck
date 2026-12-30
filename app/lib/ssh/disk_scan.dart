@@ -10,30 +10,33 @@ import 'shell_quote.dart';
 const _scanScript = r'''
 [ -r /proc/mounts ] && command -v du >/dev/null && command -v awk >/dev/null || exit;
 { renice -n 19 -p $$; ionice -c 3 -p $$; } >/dev/null 2>&1;
-disk=$1; least=$2; as=; user=$(id -u);
-if [ "$user" != 0 ] && sudo -n true </dev/null >/dev/null 2>&1; then as="sudo -n"; user=0; fi;
-volume=; set -- "$disk";
+disk=$1; least=$2; as=; export LC_ALL=C;
+if [ "$(id -u)" != 0 ] && sudo -n du -xak /dev/null </dev/null >/dev/null 2>&1; then as="sudo -n"; fi;
+found=; volume=; set -- "$disk";
 for pass in find add; do
 while read -r device at type more; do
 at=$(printf %b "$at");
 case $type in zfs) device=${device%%/*} ;; btrfs) ;; *) device= ;; esac;
 case $pass in
-find) if [ "$at" = "$disk" ]; then volume=$device; fi ;;
+find) if [ "$at" = "$disk" ]; then found=yes; volume=$device; fi ;;
 add) if [ "$volume" ] && [ "$device" = "$volume" ]; then case $at in
 */.snapshots) ;;
-"${disk%/}"/?*) set -- "$@" "$at"; printf "mount %s\n" "$at" ;;
+"${disk%/}"/?*) set -- "$@" "$at" ;;
 esac; fi ;;
 esac;
 done </proc/mounts;
 done;
-{ { $as env LC_ALL=C du -xak "$@" 2>&1 >&3 | awk "/denied/ { n = 1 } END { if (n) print \"denied\" }" >&3; } 3>&1; } | LC_ALL=C awk -v least="$least" -v user="$user" "
+[ "$found" ] || exit;
+{ { printf "root %s\n" "$@" >&3;
+$as du -xak "$@" 2>&1 >&3 | awk "/^du: / && index(\$0, \"No such file\") == 0 { n = 1 } END { if (n) print \"unread\" }" >&3; } 3>&1; } | awk -v least="$least" "
+/^root / { roots[substr(\$0, 6)] = 1; print; next }
 /^[0-9]+\t\// {
 at = index(\$0, \"\t\"); size = substr(\$0, 1, at - 1) + 0; path = substr(\$0, at + 1);
-isFolder = index(last, path == \"/\" ? path : path \"/\") == 1; last = path;
+isFolder = path in roots || index(last, path \"/\") == 1; last = path;
 if (isFolder == 0) seen += size;
-if (size >= least) printf \"%s %.0f %s\n\", isFolder ? \"folder\" : \"file\", size, path;
+if (size >= least || path in roots) printf \"%s %.0f %s\n\", isFolder ? \"folder\" : \"file\", size, path;
 if (++count % 5000 == 0) { printf \"seen %.0f\n\", seen; fflush() } }
-\$0 == \"denied\" && user { print }
+\$0 == \"unread\" { print }
 END { print \"done\" }" &
 read -r stop;
 kill $! 2>/dev/null''';
@@ -58,7 +61,7 @@ class DiskItem {
 }
 
 final _item = RegExp(r'^(folder|file) (\d+) (/.*)$');
-final _mount = RegExp(r'^mount (/.*)$');
+final _root = RegExp(r'^root (/.*)$');
 
 String _parentOf(String path) {
   final cut = path.lastIndexOf('/');
@@ -82,7 +85,7 @@ DiskItem? parseDiskItems(List<String> lines, {required String disk}) {
 
   final mounted = [
     for (final line in lines)
-      if (items[_mount.firstMatch(line)?[1]] case final item?) (item: item, size: item.size),
+      if (items[_root.firstMatch(line)?[1]] case final item?) (item: item, size: item.size),
   ];
   for (final (:item, :size) in mounted) {
     for (var folder = folderOf(item); folder != null; folder = folderOf(folder)) {
@@ -120,6 +123,7 @@ class DiskScan extends ChangeNotifier {
   int seen = 0;
   bool isPartial = false;
   DiskItem? root;
+  final opened = <DiskItem>[];
 
   static final _seen = RegExp(r'^seen (\d+)$');
 
@@ -128,7 +132,7 @@ class DiskScan extends ChangeNotifier {
       seen = int.parse(found[1]!) * _bytesInKilobyte;
       notifyListeners();
     } else if (line == 'done') {
-      isPartial = _lines.contains('denied');
+      isPartial = _lines.contains('unread');
       root = parseDiskItems(_lines, disk: disk.mount);
       _end(root == null ? ScanState.failed : ScanState.done);
     } else {

@@ -27,7 +27,7 @@ class DiskScanView extends StatefulWidget {
 }
 
 class _DiskScanViewState extends State<DiskScanView> {
-  final _inside = <DiskItem>[];
+  List<DiskItem> get _opened => widget.scan.opened;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -35,7 +35,7 @@ class _DiskScanViewState extends State<DiskScanView> {
     builder: (context, _) {
       final t = AppLocalizations.of(context);
       final scan = widget.scan;
-      final folder = _inside.lastOrNull ?? scan.root;
+      final folder = _opened.lastOrNull ?? scan.root;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -48,7 +48,7 @@ class _DiskScanViewState extends State<DiskScanView> {
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                   iconSize: 20,
                   icon: const BackButtonIcon(),
-                  onPressed: _inside.isEmpty ? widget.onBack : () => setState(_inside.removeLast),
+                  onPressed: _opened.isEmpty ? widget.onBack : () => setState(_opened.removeLast),
                 ),
                 Expanded(
                   child: Text(
@@ -128,7 +128,7 @@ class _DiskScanViewState extends State<DiskScanView> {
             icon: item.isFolder ? Icons.folder_rounded : Icons.insert_drive_file_outlined,
             size: _sizeText(item.size),
             share: item.size / folder.size,
-            onOpen: item.items.isEmpty ? null : () => setState(() => _inside.add(item)),
+            onOpen: item.items.isEmpty ? null : () => setState(() => _opened.add(item)),
             onFiles: () => widget.onFiles(item.isFolder ? item.path : folder.path),
           ),
         if (others)

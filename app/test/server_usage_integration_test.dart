@@ -105,15 +105,16 @@ void main() {
     });
 
     test('a disk is scanned with the names and sizes of what fills it', () async {
-      await run(client, 'mkdir -p "/tmp/scan me/it\'s" && head -c 30000000 /dev/zero > "/tmp/scan me/it\'s/big file"');
-      addTearDown(() => run(client, "rm -rf '/tmp/scan me'"));
+      final made = await run(client, 'mktemp -d "/tmp/scan me XXXXXX"');
+      addTearDown(() => run(client, "rm -rf '$made'"));
+      await run(client, 'mkdir "$made/it\'s" && head -c 30000000 /dev/zero > "$made/it\'s/big file"');
       final source = (await SshUsageSource.open(client))!;
       addTearDown(source.close);
       final scan = DiskScan(_wholeDisk, source.scan(_wholeDisk));
       addTearDown(scan.dispose);
       await until(() async => scan.state != ScanState.running, 'the scan');
       DiskItem inside(DiskItem folder, String name) => folder.items.singleWhere((item) => item.name == name);
-      final file = inside(inside(inside(inside(scan.root!, 'tmp'), 'scan me'), "it's"), 'big file');
+      final file = inside(inside(inside(inside(scan.root!, 'tmp'), made.split('/').last), "it's"), 'big file');
       expect(file.isFolder, isFalse);
       expect(file.size, inInclusiveRange(30000000, 31000000));
       expect(scan.isPartial, isTrue, reason: 'the folder of root is closed to others');
@@ -123,19 +124,17 @@ void main() {
       final watching = await connect();
       addTearDown(watching.close);
       const endless = r'while :; do echo "4	/a/file"; done';
-      await run(
-        watching,
-        "mkdir -p ~/slow && printf '%s\\n' '#!/bin/sh' '$endless' > ~/slow/du && chmod 755 ~/slow/du",
-      );
-      addTearDown(() => run(watching, 'rm -rf ~/slow'));
-      Future<int> running() async => int.parse(await run(watching, "ps -ef | grep -c '[s]low/du' || true"));
+      final slow = await run(watching, 'mktemp -d /tmp/slow-XXXXXX');
+      addTearDown(() => run(watching, 'rm -rf $slow'));
+      await run(watching, "printf '%s\\n' '#!/bin/sh' '$endless' > $slow/du && chmod 755 $slow/du");
+      Future<int> running() async => int.parse(await run(watching, "ps -ef | grep -c '[s]low-.*/du' || true"));
       for (final end in [
         (SSHClient client, SSHSession scan) => scan.stdin.close(),
         (client, _) async => client.close(),
       ]) {
         final scanning = await connect();
         addTearDown(scanning.close);
-        final channel = await scanning.execute('PATH=~/slow:\$PATH ${diskScanCommand(_wholeDisk)}');
+        final channel = await scanning.execute('PATH=$slow:\$PATH ${diskScanCommand(_wholeDisk)}');
         channel.stdout.listen((_) {}, onError: (_) {});
         channel.stderr.listen((_) {}, onError: (_) {});
         await until(() async => await running() > 0, 'the scan to start');

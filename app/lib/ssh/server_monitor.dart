@@ -312,6 +312,7 @@ class ServerMonitor extends ChangeNotifier {
   }
 
   DiskScan? scan;
+  bool showsScan = false;
 
   void scanDisk(DiskUse disk) {
     dropScan();

@@ -147,6 +147,19 @@ void main() {
     });
   }
 
+  testWidgets('a search for a process does not go on hidden after a scan', (tester) async {
+    await show(tester);
+    await tester.enterText(_key('searchProcesses'), 'shop');
+    await tester.pump();
+    expect(processNames(tester), ['node']);
+    await tester.tap(_key('disk-/'));
+    await tester.pump();
+    await tester.tap(_key('scanBack'));
+    await tester.pump();
+    expect(processNames(tester).length, greaterThan(1));
+    await close(tester);
+  });
+
   testWidgets('a scan is stopped, a broken one is said, and a scan ends with its terminal', (tester) async {
     await show(tester);
     await tester.tap(_key('disk-/data'));

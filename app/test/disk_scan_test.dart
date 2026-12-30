@@ -19,10 +19,11 @@ void main() {
 
   test('volumes of the same disk count in the folders above them', () {
     final root = parseDiskItems([
-      'mount /data/home',
-      'mount /data/var/lib',
-      'mount /data/var/lib/docker',
-      'mount /data/small',
+      'root /data',
+      'root /data/home',
+      'root /data/var/lib',
+      'root /data/var/lib/docker',
+      'root /data/small',
       'folder 9 /data/etc',
       'folder 20 /data',
       'folder 50 /data/home',
