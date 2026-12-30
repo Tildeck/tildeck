@@ -138,7 +138,14 @@ void main() {
 
     final partial = server.namesIn('/home/deploy').single;
     await (server..online = true).removeFile('/home/deploy/$partial');
+    final gate = server.writesWaitFor = Completer();
+    server.writesUntilGate = 1;
     center.resume(transfer);
+    while (server.namesIn('/home/deploy').isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(server.namesIn('/home/deploy').single, isNot(partial));
+    gate.complete();
     await transfer.finished;
     expect(transfer.state, TransferState.done);
     expect(server.namesIn('/home/deploy'), ['a.txt']);

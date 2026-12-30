@@ -9,7 +9,20 @@ class TooMuchOutput implements Exception {
   const TooMuchOutput();
 }
 
-Future<Uint8List> outputOf(SSHSession session, {required Duration within, int atMost = mostCommandOutput}) async {
+Future<Uint8List> outputOf(
+  Future<SSHSession> opening, {
+  required Duration within,
+  List<int> input = const [],
+  int atMost = mostCommandOutput,
+}) async {
+  final sinceAsked = Stopwatch()..start();
+  final session = await opening.timeout(
+    within,
+    onTimeout: () {
+      opening.then((late) => late.channel.destroy()).ignore();
+      throw TimeoutException(null, within);
+    },
+  );
   final output = BytesBuilder(copy: false);
   final ended = Completer<void>();
   void add(Uint8List piece) {
@@ -24,7 +37,11 @@ Future<Uint8List> outputOf(SSHSession session, {required Duration within, int at
     onDone: () => ended.isCompleted ? null : ended.complete(),
   );
   try {
-    await ended.future.timeout(within);
+    if (input.isNotEmpty) {
+      session.write(Uint8List.fromList(input));
+      session.stdin.close().ignore();
+    }
+    await ended.future.timeout(within - sinceAsked.elapsed);
     return output.takeBytes();
   } finally {
     reading.cancel().ignore();

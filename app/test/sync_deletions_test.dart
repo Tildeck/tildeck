@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +124,22 @@ void main() {
     test('is not made real by uploading the copy of a device', () => uploadAfterTheServerWentBack(b));
 
     test('nor after a restart', () async => uploadAfterTheServerWentBack(await restarted(b)));
+
+    test('nor when an older version of the app already offered it', () async {
+      b.vault.lock();
+      await b.vault.flush();
+      final file = b.readFile();
+      final record = (file['records'] as List).cast<Map<String, dynamic>>().singleWhere((record) => record['id'] == id);
+      record
+        ..['dirty'] = true
+        ..['synced'] = false;
+      file['cursor'] = 0;
+      await b.file.writeAsString(jsonEncode(file));
+      server.records[id] = {...live, 'revision': ++server.revision};
+      final updated = await restarted(b);
+      await expectEverywhere(['Database'], on: [updated, a]);
+      expect(server.records[id]!['deleted'], isFalse);
+    });
 
     test('nor by a move to a new server', () async {
       server = FakeSyncServer();

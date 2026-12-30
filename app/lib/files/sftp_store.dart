@@ -545,6 +545,10 @@ class SftpStore extends FileStore {
   @override
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions}) => _run((sftp) async {
     final real = await _written(sftp, target, replaces);
+    return _tellingFull(sftp, parentOf(real), () => _newDraft(sftp, target, real, replaces, permissions));
+  });
+
+  Future<Draft> _newDraft(SftpClient sftp, String target, String real, RemoteEntry? replaces, int? permissions) async {
     final path = joinRemote(parentOf(real), draftName());
     final mode = replaces?.permissions ?? permissions;
     final SftpFile file;
@@ -571,7 +575,7 @@ class SftpStore extends FileStore {
     }
     _ownDrafts[path] = _OwnDraft(file, isEmpty: true);
     return draft;
-  });
+  }
 
   Future<Draft> _draftInPlace(SftpClient sftp, String real, RemoteEntry replaces, int mode) async {
     final draft = Draft(real, real, inPlace: true, permissions: mode, replaces: replaces)
@@ -580,6 +584,7 @@ class SftpStore extends FileStore {
       replaces.ownerId,
       replaces.groupId,
     ), otherwise: FileProblem.changed);
+    _closeDraft(draft).ignore();
     _ownDrafts[real] = _OwnDraft(file, isEmpty: false);
     return draft;
   }
@@ -604,11 +609,12 @@ class SftpStore extends FileStore {
     await _closeDraft(draft);
     if (draft.replaces != null && (await sftp.handshake).extensions['posix-rename@openssh.com'] != '1') {
       await _swap(sftp, draft.path, target);
-      _ownDrafts.remove(draft.path);
-      return target;
+    } else {
+      await sftp.rename(draft.path, target);
     }
-    await sftp.rename(draft.path, target);
     _ownDrafts.remove(draft.path);
+    final wasRedirected = (await info(target))?.isLink ?? false;
+    if (wasRedirected) throw const FileProblemException(FileProblem.failed);
     return target;
   });
 

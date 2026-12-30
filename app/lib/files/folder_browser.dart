@@ -282,6 +282,7 @@ abstract class FolderBrowser extends ChangeNotifier {
     for (final folders in levels.reversed) {
       await each(folders, (folder) async {
         await _checkNotRedirected(folder);
+        if (deletion._stopped) return;
         await store.removeFolder(folder.path);
         deletion.done++;
       });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 
@@ -64,6 +66,19 @@ void main() {
     expect(server.namesIn('/home/deploy'), isEmpty);
     expect(removedElsewhere(), isEmpty);
     expect(server.namesIn('/srv'), ['keep.txt']);
+  });
+
+  test('Stop keeps a folder that is still being checked', () async {
+    await open({});
+    server.addFolder('/home/deploy/logs');
+    await browser.open('/home/deploy');
+    final check = server.infoWaitsFor = Completer();
+    final deleting = deleteLogs();
+    await pumpEventQueue();
+    browser.deleting!.stop();
+    check.complete();
+    await deleting;
+    expect(server.namesIn('/home/deploy'), ['logs']);
   });
 
   test('a folder reached through a link is deleted', () async {

@@ -1,7 +1,9 @@
+// ignore_for_file: implementation_imports
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:dartssh2/src/sftp/sftp_statvfs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/files/file_store.dart';
 import 'package:tildeck/files/sftp_store.dart';
@@ -33,6 +35,7 @@ class _Server implements SftpClient {
   final handles = <_Handle>[];
   var mayGiveAway = true;
   String? refusesToOpen;
+  var isFull = false;
   void Function(_Server server, String path)? afterOpening;
 
   static Never _refuse(int code) => throw SftpStatusError(code, 'refused');
@@ -87,6 +90,7 @@ class _Server implements SftpClient {
     if (mode.flag & SftpFileOpenMode.exclusive.flag != 0 && names.containsKey(filename)) {
       _refuse(SftpStatusCode.failure);
     }
+    if (creates && isFull) _refuse(SftpStatusCode.failure);
     if (creates && !names.containsKey(filename)) names[filename] = _File('');
     final file = _follow(filename);
     if (mode.flag & SftpFileOpenMode.truncate.flag != 0) file.text = '';
@@ -95,6 +99,22 @@ class _Server implements SftpClient {
     afterOpening?.call(this, filename);
     return handle;
   }
+
+  @override
+  Future<SftpStatVfs> statvfs(String path) async => SftpStatVfs(
+    blockSize: 4096,
+    fundamentalBlockSize: 4096,
+    totalBlocks: 100,
+    freeBlocks: 0,
+    freeBlocksForNonRoot: 0,
+    totalInodes: 100,
+    freeInodes: 50,
+    freeInodesForNonRoot: 50,
+    fileSystemId: 1,
+    isReadOnly: false,
+    isNoSuid: false,
+    maximumFilenameLength: 255,
+  );
 
   @override
   Future<void> rename(String oldPath, String newPath) async =>
@@ -176,7 +196,7 @@ void main() {
       final draft = await store.draft(target, replaces: await store.info(target));
       redirect(draft.path);
       final length = await write(draft, 'new');
-      await store.commit(draft, length);
+      await expectLater(store.commit(draft, length), failsWith(FileProblem.failed), reason: 'it was not saved there');
       expectSecretIsUntouched();
     });
   }
@@ -187,7 +207,7 @@ void main() {
     final length = await write(draft, 'new');
     redirect(draft.path);
     (server.names[target]! as _File).mode = setId;
-    await store.commit(draft, length);
+    await expectLater(store.commit(draft, length), failsWith(FileProblem.failed));
     expectSecretIsUntouched();
   });
 
@@ -203,6 +223,12 @@ void main() {
     );
     await expectLater(failed, failsWith(FileProblem.failed));
     expect(server.handles.every((handle) => handle.closed), isTrue);
+  });
+
+  test('a full disk is told when the server cannot even create the file', () async {
+    serve(_File('old'));
+    server.isFull = true;
+    await expectLater(store.draft('/srv/new.txt'), failsWith(FileProblem.noSpace));
   });
 
   test('a replaced file keeps its owner and its whole mode', () async {
@@ -234,6 +260,15 @@ void main() {
       await store.commit(draft, await write(draft, 'new'));
       expect(written.state, ('new', setId, _other));
       expectSecretIsUntouched();
+    });
+
+    test('a file written again after a pause is open once', () async {
+      serve(_File('older', owner: _other));
+      server.mayGiveAway = false;
+      final replaces = await store.info(target);
+      await store.draft(target, replaces: replaces);
+      await store.draft(target, replaces: replaces);
+      expect(server.handles.where((handle) => !handle.closed), hasLength(1));
     });
 
     for (final (what, secretText) in [('another size', 'secret'), ('the same size', 'older')]) {

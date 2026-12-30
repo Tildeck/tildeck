@@ -63,7 +63,7 @@ void main() {
   setUp(() => channel = _Channel());
 
   test('the output of a command is read to its end, and its channel is closed', () async {
-    final output = outputOf(channel.session, within: const Duration(seconds: 5));
+    final output = outputOf(Future.value(channel.session), within: const Duration(seconds: 5));
     channel
       ..answer(utf8.encode('one '))
       ..answer(utf8.encode('two'))
@@ -75,7 +75,7 @@ void main() {
   test('a command that never stops writing is given up at the limit', () async {
     const limit = 256 * 1024;
     final output = expectLater(
-      outputOf(channel.session, within: const Duration(seconds: 30), atMost: limit),
+      outputOf(Future.value(channel.session), within: const Duration(seconds: 30), atMost: limit),
       throwsA(isA<TooMuchOutput>()),
     );
     await channel.answerWithoutEnd(limit * 4);
@@ -84,7 +84,15 @@ void main() {
   });
 
   test('a command that does not end in time leaves no open channel behind', () async {
-    await expectLater(outputOf(channel.session, within: soon), throwsA(isA<TimeoutException>()));
+    await expectLater(outputOf(Future.value(channel.session), within: soon), throwsA(isA<TimeoutException>()));
+    expect(channel.closed, isTrue);
+  });
+
+  test('waiting for a channel counts too, and a channel that comes late is closed', () async {
+    final opening = Completer<SSHSession>();
+    await expectLater(outputOf(opening.future, within: soon), throwsA(isA<TimeoutException>()));
+    opening.complete(channel.session);
+    await pumpEventQueue();
     expect(channel.closed, isTrue);
   });
 

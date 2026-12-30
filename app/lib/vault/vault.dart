@@ -706,7 +706,7 @@ abstract class Vault extends ChangeNotifier {
 
     final remoteDoc = remote.deleted ? null : _decrypt(remote);
     final offeredAgain = local != null && local.dirty && !local.synced && remote.version < local.version;
-    if (offeredAgain && (local.deleted ? !remote.deleted : remoteDoc == null && _opens(local))) {
+    if (offeredAgain && (local.deleted ? !remote.deleted : remoteDoc == null) && _opens(local)) {
       _records[remote.id] = _reencrypt(local, remote.version + 1);
       return;
     }

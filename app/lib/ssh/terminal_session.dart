@@ -229,10 +229,9 @@ class TerminalSession extends ChangeNotifier {
   bool get _serverRunsCommands => _ranCommand || os != null;
 
   Future<String> _execute(SSHClient client, String command, String input) async {
-    final lookup = await openChannelOn(client, () => client.execute(command));
-    lookup.write(_charset.encode(input));
-    lookup.stdin.close().ignore();
-    return _charset.decode(Stream.value(await outputOf(lookup, within: _longestLookup))).join();
+    final opening = openChannelOn(client, () => client.execute(command));
+    final output = await outputOf(opening, within: _longestLookup, input: _charset.encode(input));
+    return _charset.decode(Stream.value(output)).join();
   }
 
   final line = LineTracker();
@@ -884,8 +883,8 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _loadHistory(int run, SSHClient client) async {
     try {
-      final asked = await openChannelOn(client, () => client.execute(historyCommand));
-      final out = await outputOf(asked, within: _longestLookup);
+      final opening = openChannelOn(client, () => client.execute(historyCommand));
+      final out = await outputOf(opening, within: _longestLookup);
       if (run != _run || !readsServerHistory) return;
       _ranCommand = true;
       history = parseHistory(utf8.decode(out, allowMalformed: true));
@@ -895,7 +894,7 @@ class TerminalSession extends ChangeNotifier {
 
   Future<void> _detectOs(int run, SSHClient client) async {
     try {
-      final out = await outputOf(await client.execute(osCommand), within: _longestLookup);
+      final out = await outputOf(client.execute(osCommand), within: _longestLookup);
       final found = parseOs(utf8.decode(out, allowMalformed: true));
       if (found == null || run != _run) return;
       os = found;
