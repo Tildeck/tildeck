@@ -22,6 +22,11 @@ package-lock.json text eol=lf
 pubspec.lock text eol=lf
 server/openapi.json text eol=lf
 
+# The Go toolchain writes and checks LF.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+
 # Binary assets. A line-ending conversion would corrupt them.
 *.png binary
 *.ico binary

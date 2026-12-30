@@ -40,9 +40,15 @@ typedef RelationColumn = ({String name, String type, bool required, bool isKey})
 typedef RowOrder = ({String column, bool descending});
 
 class RunLimits {
-  const RunLimits({this.rows = 1000, this.bytes = 16 * 1024 * 1024, this.bytesInCell = 100 * 1000});
+  const RunLimits({
+    this.rows = 1000,
+    this.messages = 1000,
+    this.bytes = 16 * 1024 * 1024,
+    this.bytesInCell = 100 * 1000,
+  });
 
   final int rows;
+  final int messages;
   final int bytes;
   final int bytesInCell;
 }
@@ -82,10 +88,12 @@ class DatabaseMessage extends RunPart {
   final int? line;
 }
 
+class StatementStopped extends DatabaseMessage {
+  const StatementStopped() : super('', isError: true);
+}
+
 class RunOutput {
   RunOutput({this.limits = const RunLimits()});
-
-  static const _mostMessages = 1000;
 
   final RunLimits limits;
   final parts = <RunPart>[];
@@ -112,6 +120,7 @@ class RunOutput {
   String _textOf(Uint8List cell, {required void Function() onCut}) {
     var end = cell.length;
     final most = min(limits.bytesInCell, limits.bytes - _bytes);
+    _bytes += min(end, most);
     if (end > most) {
       end = most;
       while (end > 0 && cell[end] & 0xc0 == 0x80) {
@@ -119,19 +128,23 @@ class RunOutput {
       }
       onCut();
     }
-    _bytes += end;
     return utf8.decode(Uint8List.sublistView(cell, 0, end), allowMalformed: true);
   }
 
+  void countRows(int total) => _table!.total = total;
+
   void finish(String tag, {int? affected}) {
-    if (_table == null) parts.add(CommandDone(tag, affected: affected));
+    if (_table == null && _allowsMessage()) parts.add(CommandDone(tag, affected: affected));
     _table = null;
   }
 
   void message(DatabaseMessage message) {
     if (message.isError) _table = null;
-    if (message.isError || _messages++ < _mostMessages) parts.add(message);
+    final isOutcome = message is StatementStopped || message.isError && error == null;
+    if (isOutcome || _allowsMessage()) parts.add(message);
   }
+
+  bool _allowsMessage() => _messages++ < limits.messages;
 
   void markCut(ResultTable table, int row, int column, String shorter) {
     table.rows[row][column] = shorter;

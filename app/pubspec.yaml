@@ -59,6 +59,10 @@ dependencies:
   stream_channel: ^2.1.4
   tildeck_api:
     path: packages/tildeck_api
+  # Microsoft SQL Server, through Microsoft's own driver, which is written in
+  # Go: building the app needs Go and a C compiler (see hook/build.dart there).
+  tildeck_mssql:
+    path: packages/tildeck_mssql
   # The tables of the database client: rows and columns that scroll both ways.
   two_dimensional_scrollables: 0.5.7
   # Opens web pages and links in the browser (lib/platform/open_link.dart).
@@ -107,6 +111,13 @@ flutter:
     # The libraries behind security keys on Android (android/app/build.gradle.kts).
     - assets/licences/apache-2.0.txt
     - assets/licences/slf4j.txt
+    # The SQL Server driver and what it is built from (packages/tildeck_mssql/go).
+    - assets/licences/go-mssqldb.txt
+    - assets/licences/mssql-always-encrypted.txt
+    - assets/licences/sqlexp.txt
+    - assets/licences/uuid.txt
+    - assets/licences/decimal.txt
+    - assets/licences/go.txt
     # The logos of the systems that hosts run (lib/ui/os_logos.dart).
     - assets/licences/system-logos.txt
     # This build's version (lib/updates.dart).

@@ -16,7 +16,8 @@
 #             refuses to start without real settings
 #   panel     panel lint, type checks, and the static build
 #   image     the server runtime image (with the panel) builds and runs as non-root
-#   app       Dart format, flutter analyze, tests with golden images, release APK
+#   app       Dart and Go format, flutter analyze, go vet, tests with golden images,
+#             release APK
 #   contract  server/openapi.json and app/packages/tildeck_api match the server code
 #   guards    text (locales, Hebrew, dashes), Compose, secrets, line endings,
 #             file modes, the repository root, shellcheck, shfmt
@@ -55,6 +56,7 @@ TELNET_CONTAINER="tildeck-$RUN_ID-telnetd"
 POSTGRES_CONTAINER="tildeck-$RUN_ID-postgres"
 MYSQL_CONTAINER="tildeck-$RUN_ID-mysql"
 MARIADB_CONTAINER="tildeck-$RUN_ID-mariadb"
+MSSQL_CONTAINER="tildeck-$RUN_ID-mssql"
 DATABASE_NET="tildeck-$RUN_ID-databases"
 SERVER_TEST_IMAGE="tildeck-server:verify"
 SERVER_RUNTIME_IMAGE="tildeck-server:verify-runtime"
@@ -99,7 +101,7 @@ cleanup() {
   relay_test_containers | sort | xargs docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f -v "$SSH_CONTAINER" >/dev/null 2>&1 || true
   docker rm -f -v "$TELNET_CONTAINER" >/dev/null 2>&1 || true
-  docker rm -f -v "$POSTGRES_CONTAINER" "$MYSQL_CONTAINER" "$MARIADB_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f -v "$POSTGRES_CONTAINER" "$MYSQL_CONTAINER" "$MARIADB_CONTAINER" "$MSSQL_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$DATABASE_NET" >/dev/null 2>&1 || true
   docker network rm "$SSH_NET" >/dev/null 2>&1 || true
   if [[ -n "$KEYS_LABEL" ]]; then remove_labelled volume; fi
@@ -412,8 +414,9 @@ start_test_telnetd() {
 }
 
 start_test_databases() {
-  local password name
-  password="$(random_hex 18)" || return 1
+  local password name address_once_set_up=127.0.0.1
+  local -a sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -Q "SELECT 1")
+  password="A$(random_hex 18)" || return 1
   docker network create "$DATABASE_NET" >/dev/null || return 1
   docker network connect "$DATABASE_NET" "$SSH_CONTAINER" || return 1
   POSTGRES_PASSWORD="$password" docker run -d --name "$POSTGRES_CONTAINER" --network "$DATABASE_NET" \
@@ -422,22 +425,27 @@ start_test_databases() {
     MYSQL_ROOT_PASSWORD="$password" docker run -d --name "$name" --network "$DATABASE_NET" \
       -e MYSQL_ROOT_PASSWORD "$(toolchain_image "${name##*-}")" >/dev/null || return 1
   done
-  wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres || return 1
-  wait_for_database "$MYSQL_CONTAINER" mysqladmin ping || return 1
-  wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping || return 1
+  MSSQL_SA_PASSWORD="$password" SQLCMDPASSWORD="$password" docker run -d --name "$MSSQL_CONTAINER" \
+    --network "$DATABASE_NET" --memory 3g -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD \
+    -e SQLCMDPASSWORD "$(toolchain_image mssql)" >/dev/null || return 1
+  wait_for_database "$POSTGRES_CONTAINER" pg_isready -U postgres -h "$address_once_set_up" || return 1
+  wait_for_database "$MYSQL_CONTAINER" mysqladmin ping -h "$address_once_set_up" || return 1
+  wait_for_database "$MARIADB_CONTAINER" mariadb-admin ping -h "$address_once_set_up" || return 1
+  wait_for_database "$MSSQL_CONTAINER" "${sqlcmd[@]}" -S "$address_once_set_up" || return 1
   export TILDECK_TEST_DATABASE_PASSWORD="$password"
   FLUTTER_DOCKER_ARGS+=(
     -e "TILDECK_TEST_POSTGRES_HOST=$POSTGRES_CONTAINER"
     -e "TILDECK_TEST_MYSQL_HOST=$MYSQL_CONTAINER"
     -e "TILDECK_TEST_MARIADB_HOST=$MARIADB_CONTAINER"
+    -e "TILDECK_TEST_MSSQL_HOST=$MSSQL_CONTAINER"
     -e TILDECK_TEST_DATABASE_PASSWORD
   )
 }
 
 wait_for_database() {
-  local container="$1" waited=0 address_once_set_up=127.0.0.1
+  local container="$1" waited=0
   shift
-  until docker exec "$container" "$@" -h "$address_once_set_up" >/dev/null 2>&1; do
+  until docker exec "$container" "$@" >/dev/null 2>&1; do
     sleep 1
     waited=$((waited + 1))
     if ((waited >= 120)); then
@@ -538,7 +546,10 @@ verify_app() {
     echo "-- flutter pub get (the committed pubspec.lock must be current)"
     flutter pub get --enforce-lockfile
     echo "-- dart format"
-    dart format --output none --set-exit-if-changed $(find lib test -name "*.dart" ! -name "app_localizations*")
+    dart format --output none --set-exit-if-changed $(find lib test packages/tildeck_mssql -name "*.dart" ! -name "app_localizations*")
+    echo "-- gofmt and go vet"
+    test -z "$(gofmt -l packages/tildeck_mssql/go)"
+    (cd packages/tildeck_mssql/go && go vet .)
     echo "-- flutter analyze"
     flutter analyze
     echo "-- flutter test"

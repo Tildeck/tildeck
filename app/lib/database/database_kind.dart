@@ -12,6 +12,13 @@ enum DatabaseKind {
     superuser: 'root',
     ownDatabase: 'mysql',
     images: {'mysql', 'mysql-server', 'mariadb', 'percona', 'percona-server'},
+  ),
+  mssql(
+    title: 'Microsoft SQL Server',
+    port: 1433,
+    superuser: 'sa',
+    ownDatabase: 'master',
+    images: {'mssql/server', 'mssql/rhel/server', 'azure-sql-edge'},
   );
 
   const DatabaseKind({
@@ -29,9 +36,12 @@ enum DatabaseKind {
   final Set<String> images;
 
   static DatabaseKind? ofContainer({required String image, required String ports}) {
-    final name = image.split('@').first.split('/').last.split(':').first;
+    final name = '/${image.split('@').first.replaceFirst(RegExp(r':[^/]*$'), '')}';
     return values
-        .where((kind) => kind.images.contains(name) || RegExp('\\b${kind.port}/tcp').hasMatch(ports))
+        .where(
+          (kind) =>
+              kind.images.any((known) => name.endsWith('/$known')) || RegExp('\\b${kind.port}/tcp').hasMatch(ports),
+        )
         .firstOrNull;
   }
 }

@@ -27,6 +27,13 @@ void registerBundledLicences() {
       ('YubiKit', 'assets/licences/apache-2.0.txt'),
       ('JSpecify', 'assets/licences/apache-2.0.txt'),
       ('SLF4J', 'assets/licences/slf4j.txt'),
+      ('go-mssqldb', 'assets/licences/go-mssqldb.txt'),
+      ('mssql-always-encrypted', 'assets/licences/mssql-always-encrypted.txt'),
+      ('sqlexp', 'assets/licences/sqlexp.txt'),
+      ('civil', 'assets/licences/apache-2.0.txt'),
+      ('google/uuid', 'assets/licences/uuid.txt'),
+      ('decimal', 'assets/licences/decimal.txt'),
+      ('Go', 'assets/licences/go.txt'),
       ('System logos', 'assets/licences/system-logos.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));

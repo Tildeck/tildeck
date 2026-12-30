@@ -315,6 +315,24 @@ void main() {
     expect(find.text('1 row affected'), findsOneWidget);
   });
 
+  testWidgets('SQL Server on the server starts with its own user, and says that a statement ran or was stopped', (
+    tester,
+  ) async {
+    final shown = ShownDatabases(tester);
+    shown.server.onOpen = (database) => database.answer = (output) => output
+      ..finish('')
+      ..message(const StatementStopped());
+    await shown.show();
+    await shown.tap('onServer-mssql');
+    await shown.tap('connectDatabase');
+    final signIn = shown.server.signIns.single;
+    expect((signIn.username, signIn.database), ('sa', 'master'));
+    await shown.type('CREATE TABLE a (id int); SELECT * FROM a');
+    await shown.tap('runQuery');
+    expect(find.text('Done'), findsOneWidget);
+    expect(find.text('The statement was stopped.'), findsOneWidget);
+  });
+
   testWidgets('a refused sign-in says what the database answered', (tester) async {
     final shown = ShownDatabases(tester)
       ..server.refusal = const DatabaseException(DatabaseProblem.refused, 'password authentication failed');

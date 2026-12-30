@@ -392,6 +392,12 @@ void main() {
       expect(server.open.last.ran, ['SELECT 1']);
     });
 
+    test('knows of a transaction that only the question after the statement tells', () async {
+      server.onOpen = (database) => database.whenAskedForState = () => database.inTransaction = true;
+      await editor.run('BEGIN TRANSACTION');
+      expect(editor.inTransaction, isTrue);
+    });
+
     test('takes the name and the tables with it when a statement chooses another database', () async {
       final open = databases.open!..sql = 'USE archive';
       final tables = open.browser;
@@ -496,6 +502,16 @@ void main() {
       }
     });
 
+    test('SQL Server settings come from its newer or older variable', () async {
+      final password = testSecret();
+      for (final variable in ['MSSQL_SA_PASSWORD', 'SA_PASSWORD']) {
+        answers[' inspect '] = [(0, 'variable ${jsonEncode('$variable=$password')}')];
+        final settings = await docker().settingsOf(databaseContainer('db', kind: DatabaseKind.mssql));
+        expect((settings.port, settings.username, settings.database), (1433, 'sa', 'master'));
+        expect(settings.password == password, isTrue);
+      }
+    });
+
     test('a failure never repeats a variable', () async {
       answers[' inspect '] = [(1, 'variable "POSTGRES_PASSWORD=${testSecret()}"\nsomething broke')];
       await expectLater(docker().settingsOf(databaseContainer('db')), fails(DockerTrouble.failed, 'something broke'));
@@ -572,6 +588,38 @@ void main() {
     expect([for (var column = 0; column < 3; column++) table.isCut(0, column)], [false, true, true]);
   });
 
+  test('a cell that is cut inside a character uses up the limit', () {
+    final output = RunOutput(limits: const RunLimits(bytes: 4))
+      ..startTable([for (final name in 'ab'.split('')) (name: name, isNumber: false)])
+      ..row([utf8.encode('A\u{1F600}'), utf8.encode('h')]);
+    final table = output.tables.single;
+    expect(table.rows.single, ['A', '']);
+    expect([table.isCut(0, 0), table.isCut(0, 1)], [true, true]);
+  });
+
+  test('a run keeps its first error and that it was stopped, whatever came before', () {
+    final output = RunOutput(limits: const RunLimits(messages: 2));
+    for (var i = 0; i < 3; i++) {
+      output.finish('', affected: i);
+    }
+    for (var i = 0; i < 3; i++) {
+      output.message(DatabaseMessage('$i', isError: true));
+    }
+    output.message(const StatementStopped());
+    expect(
+      [
+        for (final part in output.parts)
+          switch (part) {
+            CommandDone(:final affected) => affected,
+            StatementStopped() => 'stopped',
+            DatabaseMessage(:final text) => text,
+            ResultTable() => null,
+          },
+      ],
+      [0, 1, '0', 'stopped'],
+    );
+  });
+
   test('a database is told by its image, or by the port it opens', () {
     DatabaseKind? kind(String image, [String ports = '']) => DatabaseKind.ofContainer(image: image, ports: ports);
     for (final image in [
@@ -586,6 +634,11 @@ void main() {
       expect(kind(image), DatabaseKind.mysql, reason: image);
     }
     expect(kind('ghcr.io/shop/data', '3306/tcp, 33060/tcp'), DatabaseKind.mysql);
+    for (final image in ['mcr.microsoft.com/mssql/server:2022-latest', 'mcr.microsoft.com/azure-sql-edge']) {
+      expect(kind(image), DatabaseKind.mssql, reason: image);
+    }
+    expect(kind('shop/server:2', '8080/tcp'), isNull);
+    expect(kind('shop/server:2', '1433/tcp'), DatabaseKind.mssql);
     expect(kind('ghcr.io/shop/data', '33060/tcp'), isNull);
     expect(kind('ghcr.io/shop/data', '127.0.0.1:15432->5432/tcp'), DatabaseKind.postgres);
     expect(kind('prometheuscommunity/postgres-exporter', '9187/tcp'), isNull);

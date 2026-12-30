@@ -44,9 +44,9 @@ class DatabaseEditor extends ChangeNotifier {
       if (stopping) return;
       clock.start();
       await connection.run(sql, output);
-      _transactionWasOpen = connection.inTransaction;
       took = clock.elapsed;
       database = await connection.currentDatabase();
+      _transactionWasOpen = connection.inTransaction;
     } catch (e) {
       problem = e;
       if (clock.isRunning) _lose(LostWork.unknown);
