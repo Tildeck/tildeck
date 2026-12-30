@@ -513,6 +513,31 @@ void main() {
       expect(byKey('localPane'), findsOneWidget);
     });
 
+    testWidgets('a folder asked for from outside comes in front of an open editor and of the other side', (
+      tester,
+    ) async {
+      await open(tester, size: deskSize);
+      await tester.tap(byKey('row-notes.txt'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tap(tester, 'action-edit');
+      final page = tester.state<FilesPageState>(find.byType(FilesPage));
+      expect(page.stepsBack, isTrue, reason: 'the editor is in front');
+      page.showFolder('/home/deploy/logs');
+      await tester.pumpAndSettle();
+      expect(page.stepsBack, isFalse);
+      expect(browser.path, '/home/deploy/logs');
+      expect(byKey('openEditor-notes.txt'), findsOneWidget, reason: 'the file stays open');
+
+      await tester.tapAt(tester.getCenter(byKey('localPane')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'toggleTwoPanes');
+      expect(byKey('serverPane'), findsNothing);
+      page.showFolder('/home/deploy');
+      await tester.pumpAndSettle();
+      expect(byKey('serverPane'), findsOneWidget);
+      expect(byKey('row-notes.txt'), findsOneWidget);
+    });
+
     testWidgets('files from the system land in the folder they are dropped on', (tester) async {
       final dropped = (await tester.runAsync(() async {
         final dir = await Directory.systemTemp.createTemp('tildeck-drop');

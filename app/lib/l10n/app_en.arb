@@ -1711,6 +1711,12 @@
       }
     }
   },
+  "scanDisk": "What fills this disk",
+  "scanAgain": "Scan again",
+  "stopScan": "Stop",
+  "scanFailed": "The scan did not finish.",
+  "scanPartial": "Some folders could not be read.",
+  "diskOthers": "Others",
   "usageEnded": "No longer reading this server's usage.",
   "processesTitle": "Processes",
   "portsTitle": "Ports",

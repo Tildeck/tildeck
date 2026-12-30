@@ -1558,10 +1558,20 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  void _openFilesOf(TerminalSession session) {
-    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.isOver(session) && tab.open).firstOrNull;
-    shown == null ? _add(_filesOf(session)) : _select(shown);
+  void _openFilesOf(TerminalSession session, {String? folder}) {
+    final shown = _tabs
+        .whereType<FilesTab>()
+        .where((tab) => tab.isOver(session) && tab.open && (folder == null || tab.browser.isShown))
+        .firstOrNull;
+    final files = shown ?? _filesOf(session);
+    shown == null ? _add(files) : _select(files);
+    if (folder == null) return;
+    final page = files.page.currentState;
+    page == null ? files.browser.open(folder).ignore() : page.showFolder(folder);
   }
+
+  void _openFolderOf(TerminalSession shownBeside, String folder) =>
+      _openFilesOf(shownBeside.container?.origin ?? shownBeside, folder: folder);
 
   void _openHostFiles(HostPlace place) {
     final (:browser, :opened, :server) = _browse(place);
@@ -2310,6 +2320,7 @@ class _SessionsPageState extends State<SessionsPage> {
           session,
           onContainer: (container, view) => _openContainer(session, container, view),
           onDatabase: (container) => _openDatabases(session, container: container),
+          onFiles: (folder) => _openFolderOf(session, folder),
         );
       case _TabAction.broadcast:
         await _chooseBroadcast(tab as TerminalTab);
@@ -2919,6 +2930,7 @@ class _SessionsPageState extends State<SessionsPage> {
     onSnippet: (choice) => _useSnippet(session, choice),
     onContainer: (container, view) => _openContainer(session, container, view),
     onDatabase: (container) => _openDatabases(session, container: container),
+    onFiles: (folder) => _openFolderOf(session, folder),
     onKeyBar: widget.showKeyBar ? _editKeyBar : null,
     onClose: () => setState(() => _side = null),
     onResize: (delta) => setState(

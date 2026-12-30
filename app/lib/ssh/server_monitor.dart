@@ -8,6 +8,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'disk_scan.dart';
 import 'server_usage.dart';
 import 'shared_connection.dart';
 
@@ -15,17 +16,14 @@ abstract interface class UsageSource {
   int get pageSize;
   Future<List<String>> ask(String question);
   Future<SSHPortForward> forward(ListeningPort port, {required int from, required VoidCallback onRefused});
+  Stream<String> scan(DiskUse disk);
   Future<void> close();
 }
 
 class SshUsageSource implements UsageSource {
   SshUsageSource._(this._client, this._channel) {
     _channel.stderr.listen((_) {});
-    _channel.stdout
-        .cast<List<int>>()
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen(_heard, onError: (_) {}, onDone: _ended);
+    _linesOf(_channel).listen(_heard, onError: (_) {}, onDone: _ended);
   }
 
   static const _patience = Duration(seconds: 10);
@@ -98,11 +96,31 @@ class SshUsageSource implements UsageSource {
       _client.forwardLocalPort(port.destination, port.port, bindPort: from, onConnectionError: (_, _) => onRefused());
 
   @override
-  Future<void> close() async {
+  Stream<String> scan(DiskUse disk) {
+    final opening = _client.execute(diskScanCommand(disk));
+    final lines = StreamController<String>(onCancel: () => opening.then(_end, onError: (_) {}));
+    opening.then((channel) {
+      channel.stderr.listen((_) {});
+      lines.addStream(_linesOf(channel)).whenComplete(lines.close).ignore();
+    }, onError: (Object e) => (lines..addError(e)).close()).ignore();
+    return lines.stream;
+  }
+
+  static Stream<String> _linesOf(SSHSession channel) => channel.stdout
+      .cast<List<int>>()
+      .transform(const Utf8Decoder(allowMalformed: true))
+      .transform(const LineSplitter());
+
+  static Future<void> _end(SSHSession channel) async {
+    channel.stdin.close().ignore();
+    await channel.done.timeout(_patience, onTimeout: () {}).catchError((_) {});
+    channel.channel.destroy();
+  }
+
+  @override
+  Future<void> close() {
     _ended();
-    _channel.stdin.close().ignore();
-    await _channel.done.timeout(_patience, onTimeout: () {}).catchError((_) {});
-    _channel.channel.destroy();
+    return _end(_channel);
   }
 }
 
@@ -293,6 +311,19 @@ class ServerMonitor extends ChangeNotifier {
     }
   }
 
+  DiskScan? scan;
+  bool showsScan = false;
+
+  void scanDisk(DiskUse disk) {
+    dropScan();
+    scan = DiskScan(disk, _source.scan(disk));
+  }
+
+  void dropScan() {
+    scan?.dispose();
+    scan = null;
+  }
+
   final tunnels = <ServerTunnel>[];
   void Function(ListeningPort port)? onRefused;
   final _opening = <ListeningPort>{};
@@ -342,6 +373,7 @@ class ServerMonitor extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _next?.cancel();
+    dropScan();
     for (final tunnel in tunnels) {
       tunnel._forward.close().ignore();
     }

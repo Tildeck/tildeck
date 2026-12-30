@@ -80,6 +80,8 @@ class FileBrowser extends FolderBrowser {
 
   final sides = <FilesSide>[];
 
+  bool get isShown => sides.isEmpty || sides.any((side) => side.browser == this);
+
   Set<FileBrowser> get shownServers {
     final servers = {for (final side in sides) ?_server(side)};
     return servers.isEmpty ? {this} : servers;
