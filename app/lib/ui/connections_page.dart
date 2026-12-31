@@ -6,6 +6,7 @@ import '../ssh/port_forwarding.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'grouped_list.dart';
 import 'port_forwards_page.dart' show ConnectRule, forwardStatusText;
 import 'file_texts.dart' show startOf;
 import 'session_bar.dart';
@@ -70,7 +71,7 @@ class ConnectionsPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
                 if (tabs.isNotEmpty)
-                  _card(c, [
+                  _rows([
                     for (final (i, tab) in tabs.indexed)
                       SessionRow(
                         key: ValueKey('connection-$i'),
@@ -82,11 +83,11 @@ class ConnectionsPage extends StatelessWidget {
                   ]),
                 if (transferring.isNotEmpty) ...[
                   heading(t.transfersTitle),
-                  _card(c, [for (final connection in transferring) _transfers(context, connection)]),
+                  _rows([for (final connection in transferring) _transfers(context, connection)]),
                 ],
                 if (rules.isNotEmpty) ...[
                   heading(t.forwardsTitle),
-                  _card(c, [for (final (:vault, :rule) in rules) _forward(context, vault, rule)]),
+                  _rows([for (final (:vault, :rule) in rules) _forward(context, vault, rule)]),
                 ],
                 const SizedBox(height: 20),
                 Align(
@@ -106,15 +107,7 @@ class ConnectionsPage extends StatelessWidget {
     );
   }
 
-  Widget _card(TildeckColors c, List<Widget> rows) => Card.outlined(
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      children: [
-        for (final (i, row) in rows.indexed) ...[if (i > 0) Divider(height: 1, color: c.line), row],
-      ],
-    ),
-  );
+  Widget _rows(List<Widget> rows) => GroupedList(indent: 66, children: rows);
 
   Widget _transfers(BuildContext context, TransferConnection connection) {
     final t = AppLocalizations.of(context);

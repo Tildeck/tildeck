@@ -2,7 +2,7 @@ name: Windows build
 
 # Reusable job: the Windows desktop client, built by scripts/windows.ps1 on a
 # GitHub-hosted Windows runner (which ships Visual Studio with the C++ desktop
-# tools). Called by ci.yml and publish.yml, which
+# tools). Called by ci.yml, publish.yml, and test-version.yml, which
 # ask for the release package (zip and installer).
 on:
   workflow_call:
@@ -12,6 +12,10 @@ on:
         required: false
         type: boolean
         default: false
+      version:
+        description: The version to build instead of the one in VERSION
+        required: false
+        type: string
     outputs:
       artifact:
         description: The name of the uploaded package artifact, when packaged
@@ -31,6 +35,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set the version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          printf '%s\n' "$VERSION" > VERSION
+          sed -i "s/^version: [^+]*/version: $VERSION/" app/pubspec.yaml
 
       - name: Install the pinned Flutter and Go
         uses: ./.github/actions/windows-toolchain

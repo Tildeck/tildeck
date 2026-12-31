@@ -50,6 +50,7 @@ import 'package:tildeck/ui/keys_page.dart';
 import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/host_key_dialog.dart';
 import 'package:tildeck/ui/password_pages.dart';
+import 'package:tildeck/ui/phone_look.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/ui/relay_agents_page.dart';
 import 'package:tildeck/ui/snippets_page.dart';
@@ -116,7 +117,6 @@ void desktop(WidgetTester tester) {
 
 final onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
 
-/// The app's localization and themes around a single screen.
 Widget screen(String locale, ThemeMode mode, Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: buildTheme(Brightness.light),
@@ -130,6 +130,7 @@ Widget screen(String locale, ThemeMode mode, Widget child) => MaterialApp(
     GlobalWidgetsLocalizations.delegate,
     GlobalCupertinoLocalizations.delegate,
   ],
+  builder: (_, child) => PhoneLook(child: child!),
   home: child,
 );
 
@@ -1254,7 +1255,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(PopupMenuButton<VoidCallback>).first);
+      await tester.tap(find.byKey(const ValueKey('forwardMenu-Browse from home')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('editForward')));
       await tester.pumpAndSettle();
@@ -1551,7 +1552,14 @@ void main() {
       await shell.tap('placeConnections');
       await shell.settle(30);
       await look('connections');
+      await shell.tap('placeSettings');
+      await shell.settle(30);
+      await look('settings');
       await shell.tap('placeHosts');
+      await shell.tap('hostMenu-core');
+      await shell.settle(30);
+      await look('host_menu');
+      await shell.back();
       await shell.tap('openMenu');
       await shell.settle(30);
       await look('menu');

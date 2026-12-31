@@ -5,6 +5,7 @@ import 'package:tildeck/database/server_databases.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/databases_page.dart';
+import 'package:tildeck/ui/phone_look.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'fake_database.dart';
@@ -50,6 +51,7 @@ class ShownDatabases {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        builder: (_, child) => PhoneLook(child: child!),
         home: Scaffold(
           body: DatabasesPage(
             key: page,

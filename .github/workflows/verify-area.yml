@@ -2,7 +2,7 @@ name: Verify area
 
 # Reusable job: one scripts/verify.sh area on a GitHub-hosted Linux runner
 # with Docker. Called by ci.yml (changed areas, or all of them), and by
-# publish.yml and android-cache.yml for the APK.
+# publish.yml, test-version.yml, and android-cache.yml for the APK.
 on:
   workflow_call:
     inputs:
@@ -20,6 +20,10 @@ on:
         required: false
         type: boolean
         default: false
+      version:
+        description: The version to build instead of the one in VERSION
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -36,6 +40,15 @@ jobs:
           # The guards list tracked files and --changed compares with main.
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Set the version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          printf '%s\n' "$VERSION" > VERSION
+          sed -i "s/^version: [^+]*/version: $VERSION/" app/pubspec.yaml
 
       - name: Restore the Android build files
         id: android

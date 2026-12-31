@@ -412,6 +412,18 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A release builds the APK and the Windows client side by side, and still installs and starts the Windows package. Nothing is signed or published before both have passed | The builds waited for each other. The release key is now out of reach of the build | Agent |
 | The Android build tools are kept in a cache that only `main` writes, for pull requests and for releases | Downloading them took 4 of the 10 minutes of the APK | Agent |
 
+## Versions to try before a release (2026-12-31)
+
+| Decision | Why | Who |
+|---|---|---|
+| A version can be made from `main` before a release, or from a pull request before its merge, for Android and Windows | He wants to use a change on his own devices before he approves it | Shlomi |
+| It is signed with the release key and installs over the regular app. This replaces the rule that no preview receives the key | A separate app does not hold his hosts and settings | Shlomi |
+| A version from `main` is published on GitHub as a Pre-release. A version from a pull request is not published | Code that he did not approve does not belong on the public releases page | Shlomi |
+| The server and the relay agent are not part of a test version for now | To be looked at again later | Shlomi |
+| Only code that passed CI is built. A pull request must come from this repository and contain the current `main` | The files are signed with the release key, and the tree that is built is the tree that CI tested | Agent |
+| The workflow runs on the branch of the pull request, and the job that reads the key checks out `main` | The cache of `main`, which releases restore, stays out of reach of a pull request, and none of its scripts run beside the key. Its workflow file does count, as it always did: whoever can push a branch can use the `release` environment | Agent |
+| It is named after the next patch version and keeps the Android build number of the last release | The app then offers the next release as usual, and the last release can be installed back over it | Agent |
+
 ## Databases on a server (2026-12-29)
 
 | Decision | Why | Who |
@@ -453,3 +465,14 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | When SQL Server does not answer that question, for example after `SET NOEXEC ON`, a transaction counts as open, and the name of the database stays as it was | Closing the tab then asks once too often, and never too seldom. Nothing runs in this mode, and the question is asked again after the run that ends it | Agent |
 | A statement of SQL Server that does not stop within four seconds costs the connection, and the tab says so | The driver gives up after five seconds without telling, and the next statement would meet the rest of the old answer | Agent |
 | Errors of SQL Server are shown as `sqlcmd` shows them, with number, level, state, and line | They can be looked up as they stand | Agent |
+
+## The look of the phone (2026-12-31)
+
+| Decision | Why | Who |
+|---|---|---|
+| The phone looks like an iOS app, in its flat form without glass. Only the look changes: no action is added, removed, or moved | He likes the style and does not want to lose or gain functions | Shlomi |
+| In Hebrew, saved hosts are connections and open ones are sessions | A saved entry is not always a server | Shlomi |
+| Tablets and open foldables keep the look they had | They use the desktop layout, which the change is not about | Agent |
+| The font stays Heebo | Apple licenses its font only for its own platforms | Agent |
+| The large title does not shrink into the bar when the list scrolls | The search below it stays in place, and there is nothing to keep in step with the scrolling | Agent |
+| Beside the title of a list, the button that adds an entry is a plus sign on every phone. Before, it had its text from 400 pixels up | The title stays in the middle | Agent |

@@ -159,6 +159,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> with ItemSelection {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: TextField(
                         key: const ValueKey('knownHostsSearch'),
+                        textAlignVertical: TextAlignVertical.center,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: t.searchServers),
                       ),

@@ -144,7 +144,7 @@ void main() {
     );
     await tester.tapKey('forwardSwitch-Db');
     for (final (field, text, expected) in [('forwardName', 'Database', 1), ('forwardBindPort', '9001', 2)]) {
-      await tester.tap(find.byType(PopupMenuButton<VoidCallback>));
+      await tester.tap(find.byKey(ValueKey('forwardMenu-${vault.forwards.single.name}')));
       await tester.pumpAndSettle();
       await tester.tapKey('editForward');
       await tester.type(field, text);

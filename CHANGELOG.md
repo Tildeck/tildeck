@@ -6,6 +6,21 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Versions to try before a release appear on the releases page of GitHub, marked as Pre-release, for Android and Windows. They install over the regular app, and nobody is offered one as an update.
+
+### Changed
+
+- On a phone, Tildeck has a new look: large titles, lists in rounded groups, menus that open from the bottom of the screen, a flat tab bar, and coloured icons in the settings. The menu button is at the top of the hosts, and every action is still there. Windows and tablets keep their look.
+- In Hebrew, a saved host is called a connection, and an open one a session, because a host is not always a server.
+
+### Fixed
+
+- On a phone, the list of hosts keeps its room above the open keyboard, so the hosts that a search finds stay in view.
+
+## 0.2.1 (2026-12-31)
+
+### Added
+
 - What fills a disk. Click a disk in the server usage panel, and the folders and files on it are listed from the largest, each folder opens to what is inside it, and any of them opens in the files. The scan runs only when you ask for it, at the lowest priority, and can be stopped. Nothing is installed on the server. When the user of the connection may not read everything, `sudo` is used only if it needs no password.
 - A small client for the PostgreSQL, MySQL, MariaDB, and Microsoft SQL Server databases of a server. It opens from the menu of the terminal, or from a button beside a database container, over the same SSH connection. Nothing is installed, and no port is opened on the server or on your device. Choose a container and its user, password, and database are filled in from its settings, or connect to a database that is installed on the server itself. Browse the tables with sorting and filters, or run any SQL, stop it, and copy the results. The sign-in is saved encrypted and syncs to your devices. A database on a host of a team's shared vault is not saved.
 

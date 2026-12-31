@@ -7,6 +7,7 @@ import 'package:tildeck/teams/teams.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/copy_to_vault.dart';
 import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/ui/phone_look.dart';
 import 'package:tildeck/ui/team_notices.dart';
 import 'package:tildeck/ui/team_page.dart';
 import 'package:tildeck/ui/team_vault_page.dart';
@@ -53,6 +54,7 @@ void main() {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
+          builder: (_, child) => PhoneLook(child: child!),
           home: page,
         ),
       );

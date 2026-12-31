@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # The product version comes from the repo-root VERSION file; the release
 # workflow writes it here. Pull requests never change it.
-version: 0.2.0+2000
+version: 0.2.1+2001
 
 environment:
   sdk: ^3.12.0
