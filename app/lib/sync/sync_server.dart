@@ -83,6 +83,7 @@ class AccountDetails {
   final bool changesAccount;
 
   String get email => _view.email;
+  bool get emailVerified => _view.emailVerified;
   String? get pendingEmail => _view.pendingEmail;
   bool get emailChangeAvailable => _view.emailChangeAvailable;
   int get deletionDays => _view.deletionDays;

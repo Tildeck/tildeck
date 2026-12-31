@@ -96,8 +96,6 @@ class ErrorBody(BaseModel):
 
 
 class ApiError(Exception):
-    """A refusal with a stable error code; rendered as {"error": code}."""
-
     def __init__(
         self,
         status_code: int,
