@@ -416,10 +416,10 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 ### The phone's own look (2026-12-31)
 
 - A phone has a flat look of its own, in the style of iOS, in all three palettes and in light and dark. `PhoneLook` (lib/ui/phone_look.dart) puts it above the navigator when the layout is the phone's, so Windows, tablets, and open foldables keep theirs. The colours and measures come from `TildeckColors.onPhone` and `LookShape.onPhone` in lib/theme.dart.
-- Hosts, Connections, and Settings have a large title (`largeTitleBar`) in place of the logo. It stays in place while the list scrolls, as the search does.
+- Hosts, Connections, and Settings have a large title (`largeTitleBar`) in place of the logo. It stays in place while the list scrolls, as the search does. On a low screen, such as a phone on its side, the title is in the bar itself.
 - Lists are rounded groups with an indented line between the rows (`GroupedList` and `GroupedRow` in lib/ui/grouped_list.dart). `ItemGrid` and the lists of rules, logs, and history draw themselves so on a phone, from the same widgets in both layouts: a menu that is open while a foldable opens keeps its row, so its action still runs.
 - A menu is one list of entries for both layouts: `ActionMenuButton` (lib/ui/action_menu.dart) opens it as a popup in the desktop layout and as a sheet from the bottom on a phone. The menus of selected text and of a database cell stay at the finger.
-- The bar above a terminal, its keys, and its messages take the colours of the terminal's theme.
+- The bar above a terminal, its keys, and its messages take the colours of the terminal's theme, with its text made stronger until it is readable in all of them.
 - Pages slide in from the side. Only Android's own gesture goes back, because an edge swipe of the app would meet it and the swipe between connections.
 - In Hebrew a saved host is a connection and an open one is a session. The texts say server only where a server is meant.
 - Tests: the phone goldens, with the settings and the menu of a host added; a menu has the same entries on a phone and on a tablet; the last action of a long menu on a low screen; only a phone has the look, also after the window changes its size.

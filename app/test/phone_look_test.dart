@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
+import 'package:tildeck/terminal/terminal_themes.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/grouped_list.dart';
 import 'package:tildeck/ui/phone_look.dart';
 import 'package:tildeck/ui/port_forwards_page.dart';
+import 'package:tildeck/ui/terminal_colors.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'hosts_support.dart';
@@ -84,6 +86,11 @@ void main() {
     expect(byKey('deleteSelected'), findsOneWidget);
   });
 
+  testWidgets('the hosts have as much room on a low screen as under the bar with the logo', (tester) async {
+    await Shell.start(tester, size: const Size(740, 360), hosts: [_server]);
+    expect(tester.getSize(find.byType(ListView)).height, greaterThanOrEqualTo(168));
+  });
+
   testWidgets('a session offers its menu in a sheet after a long press', (tester) async {
     final shell = await Shell.start(tester, size: _phone);
     await shell.tap('host-alpha');
@@ -103,6 +110,20 @@ void main() {
     await shell.resize(_tablet);
     expect(host().shape.phone, isFalse);
     expect(GroupedRow.holds(host()), isFalse);
+  });
+
+  testWidgets('on a phone the text over the colours of any terminal is readable', (tester) async {
+    double contrast(Color a, Color b) {
+      final (one, other) = (a.computeLuminance() + 0.05, b.computeLuminance() + 0.05);
+      return one > other ? one / other : other / one;
+    }
+
+    for (final named in terminalThemes) {
+      final c = colorsOfTerminal(named.theme, phone: true);
+      final field = Color.alphaBlend(c.fill, c.page);
+      expect(contrast(c.ink, field), greaterThan(4.5), reason: named.id);
+      expect(contrast(c.muted, c.page), greaterThan(4.5), reason: named.id);
+    }
   });
 
   testWidgets('a computer never has the phone look', (tester) async {

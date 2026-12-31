@@ -745,7 +745,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         button('newGroup', Icons.create_new_folder_outlined, t.newGroup, _onNewGroup),
         button('filterTags', Icons.sell_outlined, t.tagsLabel, _showTags),
         const Spacer(),
-        ActionMenuButton<HostSort>(
+        PopupMenuButton<HostSort>(
           key: const ValueKey('sortHosts'),
           tooltip: t.sortHosts,
           icon: Icon(Icons.sort_rounded, size: 20, color: c.muted),

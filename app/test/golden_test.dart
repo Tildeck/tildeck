@@ -117,7 +117,6 @@ void desktop(WidgetTester tester) {
 
 final onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
 
-/// The app's localization and themes around a single screen.
 Widget screen(String locale, ThemeMode mode, Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: buildTheme(Brightness.light),

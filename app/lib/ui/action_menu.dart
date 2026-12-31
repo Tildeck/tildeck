@@ -19,8 +19,6 @@ class ActionMenuButton<T> extends PopupMenuButton<T> {
     super.iconColor,
     super.padding,
     super.position,
-    super.borderRadius,
-    super.style,
     this.about,
   }) : super(icon: child == null ? icon ?? const _MoreIcon() : null);
 

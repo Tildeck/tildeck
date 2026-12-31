@@ -6,7 +6,6 @@ import '../local/local_shell.dart';
 import '../settings/device_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionTarget;
 import '../theme.dart';
-import 'action_menu.dart';
 
 String localShellName(AppLocalizations t, LocalShell shell) => switch (shell.kind) {
   LocalShellKind.pwsh => 'PowerShell',
@@ -38,7 +37,7 @@ class LocalTerminalButton extends StatelessWidget {
           onPressed: () => open(shells.first),
         ),
         if (shells.length > 1)
-          ActionMenuButton<LocalShell>(
+          PopupMenuButton<LocalShell>(
             key: const ValueKey('chooseLocalTerminal'),
             tooltip: t.chooseLocalTerminal,
             padding: EdgeInsets.zero,

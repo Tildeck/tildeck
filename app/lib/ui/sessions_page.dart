@@ -3179,7 +3179,6 @@ class _SessionsPageState extends State<SessionsPage> {
 
   Widget _phoneBar(SessionTab tab) {
     final t = AppLocalizations.of(context);
-    final c = context.colors;
     final bar = SessionBar(
       tab: tab,
       count: _tabs.length,
@@ -3201,7 +3200,7 @@ class _SessionsPageState extends State<SessionsPage> {
           IconButton(
             key: const ValueKey('broadcastOff'),
             tooltip: t.broadcastOn(_broadcast.length),
-            icon: Icon(Icons.cell_tower, color: c.danger),
+            icon: Builder(builder: (context) => Icon(Icons.cell_tower, color: context.colors.danger)),
             onPressed: () => setState(() => _typeTogether(const {})),
           ),
         ListenableBuilder(
