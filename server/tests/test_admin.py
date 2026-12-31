@@ -190,12 +190,21 @@ async def test_used_up_admin_codes_look_like_a_wrong_password_from_every_address
         body = {"username": USERNAME, "password": PASSWORD, "code": code}
         return panel.post("/api/admin/session", json=body, headers=seen_from(address))
 
-    for _ in range(10):
-        assert (await attempt(phone.wrong(), "203.0.113.9")).status_code == 401
+    for i in range(10):
+        assert (await attempt(phone.wrong(), f"203.0.113.{100 + i}")).status_code == 401
     refused = await attempt(phone.next(), "203.0.113.10")
     assert (refused.status_code, refused.json()) == (401, {"error": "invalid_credentials"})
     admin_routes.limiter.reset()
     assert (await attempt(phone.code(), "203.0.113.10")).status_code == 200
+
+
+async def test_repeating_a_right_admin_password_does_not_tell_that_it_is_right(panel, monkeypatch):
+    _, phone = await set_up(panel, monkeypatch)
+    for i, password in enumerate((PASSWORD, secrets.token_urlsafe(24))):
+        body = {"username": USERNAME, "password": password, "code": phone.wrong()}
+        stranger = seen_from(f"203.0.113.{i}")
+        codes = [(await panel.post("/api/admin/session", json=body, headers=stranger)).status_code for _ in range(12)]
+        assert codes == [401] * 10 + [429] * 2
 
 
 async def test_a_code_in_other_digits_is_refused_like_a_wrong_one(panel, monkeypatch):

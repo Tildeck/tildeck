@@ -213,12 +213,12 @@ async def sign_in(
     ok = await accounts.verify_key(usable.password_hash if usable else None, body.password)
     step = None
     if ok and admin:
-        limiter.give_back(password_attempts)
         code_attempts = f"admin-totp:{admin.id}"
         if limiter.take(code_attempts, CODE_LIMIT):
             step = admins.totp_step(admins.secret_of(admin), body.code, admin.totp_last_step)
         if step is not None:
             limiter.give_back(code_attempts)
+            limiter.give_back(password_attempts)
     if admin is None or step is None:
         audit.record(
             session,
