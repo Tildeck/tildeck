@@ -208,6 +208,11 @@ class Shell {
     await settle();
   }
 
+  Future<void> openFromMenu(String page) async {
+    await tap('openMenu');
+    await tap('nav-$page');
+  }
+
   Future<void> back() async {
     await tester.binding.handlePopRoute();
     await settle();
