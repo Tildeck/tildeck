@@ -11,7 +11,6 @@ class ServerThatNeverReplaces implements SftpClient {
 
   final Map<String, String> files;
   final refusesToRename = <String>{};
-  final modes = <String, int>{};
 
   static Never _refuse(int code) => throw SftpStatusError(code, 'refused');
 
@@ -28,9 +27,6 @@ class ServerThatNeverReplaces implements SftpClient {
   @override
   Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async =>
       SftpFileAttrs(size: files[path]?.length ?? _refuse(SftpStatusCode.noSuchFile));
-
-  @override
-  Future<void> setStat(String path, SftpFileAttrs attrs) async => modes[path] = attrs.mode!.value;
 
   @override
   Future<void> remove(String filename) async {
@@ -59,8 +55,7 @@ class ServerWithOwners extends ServerThatNeverReplaces {
     return SftpFileAttrs(size: size, mode: SftpFileMode.value(mode), userID: user, groupID: group);
   }
 
-  @override
-  Future<void> setStat(String path, SftpFileAttrs attrs) async {
+  Future<void> change(String path, SftpFileAttrs attrs) async {
     final now = rights[path]!;
     final user = attrs.userID ?? now.user, group = attrs.groupID ?? now.group;
     if (!mayGiveAway && user != now.user) ServerThatNeverReplaces._refuse(SftpStatusCode.permissionDenied);
@@ -97,7 +92,7 @@ class _OpenFile implements SftpFile {
   Future<SftpFileAttrs> stat() => server.stat(path);
 
   @override
-  Future<void> setStat(SftpFileAttrs attrs) => server.setStat(path, attrs);
+  Future<void> setStat(SftpFileAttrs attrs) => server.change(path, attrs);
 
   @override
   Future<void> close() async {}
@@ -144,18 +139,20 @@ void main() {
   test(
     'a partial file can still be written when the user is asked again before it replaces a read-only file',
     () async {
-      const readOnly = 0x124;
-      final server = ServerThatNeverReplaces({'/etc/app.conf': 'newer', draft.path: 'new'});
+      const path = '/etc/app.conf', ownerWrites = 0x80;
+      const Rights readOnly = (mode: 0x124, user: 1, group: 1);
+      final server = ServerWithOwners({path: 'old'}, {path: readOnly});
       final store = storeOn(server);
-      final ofReadOnly = Draft(draft.path, draft.target, permissions: readOnly, replaces: approved);
-      await expectLater(store.commit(ofReadOnly, 3), throwsA(isA<FileProblemException>()));
-      expect(server.modes, isEmpty);
-      await store.commit(ofReadOnly.goingTo(draft.target, replaces: await store.info(draft.target)), 3);
+      final partial = await store.draft(path, replaces: await store.info(path));
+      server.files[path] = 'newer';
+      await expectLater(store.commit(partial, 0), throwsA(isA<FileProblemException>()));
+      expect(server.rights[partial.path]!.mode & ownerWrites, ownerWrites);
+      await store.commit(partial.goingTo(path, replaces: await store.info(path)), 0);
       expect(
-        [server.files, server.modes],
+        [server.files, server.rights],
         [
-          {'/etc/app.conf': 'new'},
-          {draft.path: readOnly},
+          {path: ''},
+          {path: readOnly},
         ],
       );
     },

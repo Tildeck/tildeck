@@ -13,6 +13,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_shell.dart' show FakeShell, screenSize;
 import 'test_secrets.dart';
 
 /// Real file work finishes outside the fake clock.
@@ -52,6 +53,108 @@ void main() {
     session.history = ['uptime', 'df -h'];
     expect(recentCommands(session), ['ls -la', 'df -h', 'uptime'], reason: "this session's first, then the server's");
     expect(recentCommands(session, saved: ['free -m', 'uptime']), ['free -m', 'uptime', 'df -h']);
+  });
+
+  test('a command is offered without the characters that nobody can see', () {
+    final session = _session()
+      ..history = [
+        'ls\x1b\x07\x9f -la',
+        'cat a\u200b\u2060\u00adb\ufeff',
+        'echo \u202eabc\u202c \u2066x\u2069\u061c',
+        'id\u2028\u2029\tuser',
+        'rm\u200d\u200c\ufe0f x',
+        'cat \u0645\u06cc\u200c\u062e',
+        'echo \u{1f469}\u200d\u{1f4bb}',
+      ];
+    expect(recentCommands(session).reversed, [
+      'ls -la',
+      'cat ab',
+      'echo abc x',
+      'id user',
+      'rm x',
+      'cat \u0645\u06cc\u200c\u062e',
+      'echo \u{1f469}\u200d\u{1f4bb}',
+    ]);
+  });
+
+  testWidgets('a command recalled on the server is kept as it can be seen', (tester) async {
+    final shell = FakeShell();
+    await shell.open(tester);
+    shell.session.terminal.textInput('\x1b[A');
+    shell.showLine('uptime\u3164');
+    await tester.pump();
+    shell.session.terminal.textInput('\r');
+    await tester.pump();
+    expect(shell.session.commands, ['uptime']);
+  });
+
+  group('Run', () {
+    const command = 'systemctl restart nginx.service redis';
+
+    Future<FakeShell> show(
+      WidgetTester tester,
+      List<String> history, {
+      double width = 420,
+      double textScale = 1,
+      String locale = 'en',
+    }) async {
+      screenSize(tester, Size(width, 740));
+      final vault = await _vault(tester);
+      final shell = FakeShell();
+      await shell.open(tester);
+      shell.session.history = history;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          locale: Locale(locale),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: CommandList(vault: vault, session: shell.session),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return shell;
+    }
+
+    Future<void> tap(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('starts a command at once when its row shows all of it', (tester) async {
+      final shell = await show(tester, [command]);
+      await tap(tester, 'runCommand-0');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(shell.commands, [command]);
+    });
+
+    for (final (why, width, textScale, text) in [
+      ('a long command', 420.0, 1.0, '$command ${'x' * 200}; reboot'),
+      ('large text', 420.0, 1.6, command),
+      ('a narrow screen', 260.0, 1.0, command),
+    ]) {
+      testWidgets('shows a command first that its row cuts because of $why', (tester) async {
+        final shell = await show(tester, [text], width: width, textScale: textScale, locale: 'he');
+        await tap(tester, 'runCommand-0');
+        expect(shell.commands, isEmpty);
+        final whole = find.byKey(const ValueKey('linesPreview'));
+        expect(tester.widget<Text>(whole).data, text);
+        expect(tester.widget<Text>(whole).textDirection, TextDirection.ltr);
+        await tester.tap(find.byType(TextButton));
+        await tester.pumpAndSettle();
+        expect((shell.commands.length, shell.line), (0, ''));
+
+        await tap(tester, 'runCommand-0');
+        await tap(tester, 'confirmLines');
+        expect(shell.commands, [text]);
+      });
+    }
   });
 
   testWidgets('a recent command is saved as a snippet with it filled in', (tester) async {

@@ -42,13 +42,61 @@ void main() {
     expect(sshCommand(web), 'ssh deploy@web.example.com');
     expect(sshCommand(inner, jumps: [web]), 'ssh -p 2200 -J deploy@web.example.com ops@2001:db8::1');
     expect(sshCommand(web, jumps: [inner, web]), contains('-J ops@[2001:db8::1]:2200,deploy@web.example.com'));
-    expect(
-      sshCommand(const SshAddress(host: 'web', port: 22, username: r'$(reboot)')),
-      r"ssh '$(reboot)@web'",
-      reason: 'a name from an imported file must not run anything when pasted in a shell',
-    );
     expect(sshLink(web), 'ssh://deploy@web.example.com');
     expect(sshLink(inner), 'ssh://ops@[2001:db8::1]:2200');
     expect(sshLink(const SshAddress(host: 'web', port: 22, username: 'a b')), 'ssh://a%20b@web');
+  });
+
+  test('a host is written as an ssh command only when every shell reads it as the same words', () {
+    SshAddress at(String host, {String username = 'ops', int port = 22}) =>
+        SshAddress(host: host, port: port, username: username);
+    expect(sshCommand(at('web', username: r'EXAMPLE\dana')), r'ssh "EXAMPLE\dana@web"');
+    expect(
+      sshCommand(
+        at('web', username: 'dana@corp'),
+        jumps: [at('gate', username: 'ops@corp')],
+      ),
+      'ssh -J ops@corp@gate dana@corp@web',
+    );
+    expect(sshCommand(at('fe80::1%eth0')), 'ssh ops@fe80::1%eth0');
+    expect(sshCommand(at('web', username: '', port: 2200)), 'ssh -p 2200 web');
+    const unusual = [
+      "x';Write-Output MARKER #",
+      r'$(reboot)',
+      'a&b',
+      'a|b',
+      'a\nb',
+      'a b',
+      'a -b',
+      '-oProxyCommand=x',
+      '%PATH%',
+      'a"b',
+      '\u05d0',
+      r'\a',
+      r'a\',
+      r'a\-b',
+      r'a\b\c',
+    ];
+    for (final text in unusual) {
+      expect(sshCommand(at('web', username: text)), isNull, reason: text);
+      expect(sshCommand(at(text)), isNull, reason: text);
+      expect(
+        sshCommand(at('web'), jumps: [at('gate', username: text)]),
+        isNull,
+        reason: text,
+      );
+      expect(sshCommand(at('web'), jumps: [at(text)]), isNull, reason: text);
+    }
+    expect(sshCommand(at('')), isNull);
+  });
+
+  test('a jump host is not written with what ssh itself changes in one', () {
+    const web = SshAddress(host: 'web', port: 22, username: 'ops');
+    for (final jump in const [
+      SshAddress(host: 'gate', port: 22, username: r'EXAMPLE\dana'),
+      SshAddress(host: 'fe80::1%eth0', port: 22, username: 'ops'),
+    ]) {
+      expect(sshCommand(web, jumps: [jump]), isNull);
+    }
   });
 }

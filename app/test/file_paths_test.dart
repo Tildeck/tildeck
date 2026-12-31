@@ -61,6 +61,15 @@ void main() {
     expect(isRunnable('report.pdf'), isFalse);
   });
 
+  test('a program is known also when its whole name is the ending, but a name without a dot is no program', () {
+    for (final name in ['.bat', '.CMD', '.exe', '.lnk']) {
+      expect(isRunnable(name), isTrue, reason: name);
+    }
+    for (final name in ['bat', 'sh', '.bashrc', '.']) {
+      expect(isRunnable(name), isFalse, reason: name);
+    }
+  });
+
   group('a folder', () {
     late FakeServer server;
     late FakeServerBrowser browser;

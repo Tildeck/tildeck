@@ -88,16 +88,20 @@ SshAddress _addressOf(Vault vault, HostEntry host) {
   return SshAddress(host: effective.host, port: effective.port, username: effective.username);
 }
 
-String sshCommandFor(Vault vault, HostEntry host) => sshCommand(
+String? sshCommandFor(Vault vault, HostEntry host) => sshCommand(
   _addressOf(vault, host),
   jumps: [for (final hop in jumpChainOf(vault, host).reversed) _addressOf(vault, hop)],
 );
 
 String sshLinkFor(Vault vault, HostEntry host) => sshLink(_addressOf(vault, host));
 
-Future<void> copyForHost(BuildContext context, String text) async {
+Future<void> copyForHost(BuildContext context, String? text) async {
   final t = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
+  if (text == null) {
+    messenger.showSnackBar(SnackBar(content: Text(t.noSshCommand)));
+    return;
+  }
   await Clipboard.setData(ClipboardData(text: text));
   messenger.showSnackBar(SnackBar(content: Text(t.copiedText(text))));
 }

@@ -206,7 +206,7 @@ class SharedVault extends Vault {
 
   Uint8List sealKeyTo(PublicMemberKeys member) => _teamCrypto.sealSharedKey(_heldKey, member);
 
-  bool reads(StoredRecord record) => record.deleted ? _proven(record) : _decrypt(record) != null;
+  bool reads(StoredRecord record) => _opens(record);
 
   bool accepts(StoredRecord record, PublicMemberKeys? authorKeys) =>
       authorKeys != null && holds(record, authorKeys) && reads(record);

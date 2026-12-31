@@ -216,6 +216,9 @@ void main() {
     shell.session.complete('uptime');
     await settle(tester);
     expect((held(tester), shell.sent), ('uptime', ''), reason: 'a command from the history takes its place');
+    shell.session.complete('upti\x0fme\x1b[A\x7f\x9b');
+    await settle(tester);
+    expect((held(tester), shell.sent), ('uptime[A', ''), reason: 'keys hidden in a command are left out');
 
     final secret = testSecret();
     await tester.enterText(field, 'mysql -p');

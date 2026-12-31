@@ -19,6 +19,16 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An email tells you about repeated failed sign-ins to your account, and another one about wrong two-factor codes that came with your right master password. Each is sent at most once a day. Operators set the two numbers in the settings, or with `SIGNIN_ALERT_FAILURES` and `SIGNIN_ALERT_CODES`.
 - When the mail server, its port, or its connection security changes in the panel, the SMTP password has to be typed again. **For operators:** an SMTP password from the environment is used only when the panel sets none of the three. A server that has only `SMTP_PASSWORD` in the environment has to set `SMTP_HOST`, `SMTP_PORT`, and `SMTP_SECURITY` there too, or it sends no email after the update. The checks on the overview say so.
 - The email that confirms an address can be sent again 5 times in 15 minutes. The app shows when a request was refused, and no longer says that the email was sent.
+- Saving or replacing a file on a server, and deleting a folder there, stay with the file and the folder you chose when another user of the server changes them meanwhile. Tildeck stops with an error instead.
+- A deletion that did not come from one of your devices is never passed on to your other devices.
+- Text that a server sends can no longer make the app stop answering or fill its memory: very long prompts, a character repeated without end, and commands that never stop writing.
+- Control keys hidden in a snippet or in a command from the history are left out when it is put on the line.
+- A file on a server that is named only `.bat`, `.exe`, or another ending of a program is no longer opened in a program of this computer.
+- **Copy as an ssh command** works only for hosts whose user names and addresses every shell reads the same way. For other hosts Tildeck says so and copies nothing.
+- An imported host never has agent forwarding turned on, whatever its file or its group says. The report of the import says for how many hosts it was left off, and you can turn it on in the host.
+- A sync server that shows another email address for your account no longer makes a device forget what it knows about that server. Deleted entries stay deleted, and Tildeck still tells you when the server went back to an older state.
+- **Run** in the list of commands starts a command at once only when its row shows all of it. Otherwise the whole command is shown first, with **Run** and **Cancel**. Characters that cannot be seen are removed from commands in the list.
+- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. A PNG, GIF, lossless WebP, or progressive JPEG of more than 16 megapixels, and an animation of more than 4, can be downloaded instead.
 
 ## 0.2.0 (2026-12-29)
 

@@ -262,6 +262,35 @@ void main() {
       expect(here.textOf('/me/backup.zip'), 'PK');
     });
 
+    for (final (what, picture, shownSide) in [
+      ('a small picture', base64Decode(_pixel), 1),
+      ('a large ordinary JPEG', _jpeg(5000), 2048),
+      ('a large ordinary WebP', Uint8List.fromList(zlib.decode(base64Decode(_lossyWebp))), 2048),
+      ('a large PNG', _pngHeader(5000), null),
+      ('a large progressive JPEG', _jpeg(5000, frame: 0xc2), null),
+      ('a large JPEG with one color in each scan', _jpeg(5000, colors: 3), null),
+      ('a large JPEG with a filler that hides its kind', _jpeg(5000, filler: true), null),
+      ('a large lossless WebP', base64Decode(_losslessWebp), null),
+      ('an animation of 3000 by 3000 pixels', base64Decode(_animatedWebp), null),
+    ]) {
+      testWidgets('$what ${shownSide == null ? 'is offered as a download' : 'shows, at most 2048 pixels wide'}', (
+        tester,
+      ) async {
+        server.addBytes('/home/deploy/logo.png', picture);
+        await open(tester, size: phoneSize);
+        await tap(tester, 'entry-logo.png');
+        final shown = find.byWidgetPredicate((widget) => widget is RawImage && widget.image != null);
+        final refused = find.text('Too large to open here. Download it instead.');
+        for (var i = 0; i < 1000 && shown.evaluate().isEmpty && refused.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump();
+        }
+        expect(shown.evaluate().map((image) => (image.widget as RawImage).image!.width), [?shownSide]);
+        expect(refused, shownSide == null ? findsOneWidget : findsNothing);
+        expect(byKey('previewDownload'), findsOneWidget);
+      });
+    }
+
     testWidgets('the first connection that fails can be tried again', (tester) async {
       server.online = false;
       await open(tester, size: phoneSize);
@@ -922,4 +951,63 @@ void main() {
       expect(byKey('local-row-AppData'), findsOneWidget);
     });
   });
+}
+
+const _lossyWebp =
+    'eNrtybFKQgEAQNEnLjo52CaETYFfkEMYhoJLiIPOhYsQDS0OErr53ARH9RcaHEIICppqcxUHERqTnGqIzH7C7dzpwqmUisWr+yCoFfLlavkkXf3/2fBgHMmEyTCZ+93+tZ8fp5N0LLrJ9Ro3q+Zl6iz+EV1ej7pP82zibnJ7+FN/P/16e22tB/3vxfHR58PFOcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGeK/80gkkSZK0z3Yio2bF';
+
+const _losslessWebp = 'UklGRh4AAABXRUJQVlA4TBEAAAAvh9PhBAdQjyKXp/+BiOh/AAA=';
+
+const _animatedWebp =
+    'UklGRoQAAABXRUJQVlA4WAoAAAACAAAAtwsAtwsAQU5JTQYAAAAAAAAAAABBTk1GJgAAAAAAAAAAALcLALcLAGQAAAJWUDhMDgAAAC+3y+0CBxAR/Q9ERP8DQU5NRioAAAAAAAAAAAC3CwC3CwBkAAAAVlA4TBEAAAAvt8vtAgfQ//73v/+BiOh/AAA=';
+
+List<int> _uint32(int value) => [value >> 24 & 0xff, value >> 16 & 0xff, value >> 8 & 0xff, value & 0xff];
+
+Uint8List _pngHeader(int side) {
+  List<int> chunk(String type, List<int> data) {
+    final content = [...ascii.encode(type), ...data];
+    return [..._uint32(data.length), ...content, ..._uint32(_crc32(content))];
+  }
+
+  return Uint8List.fromList([
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk('IHDR', [..._uint32(side), ..._uint32(side), 8, 2, 0, 0, 0]),
+    ...chunk('IDAT', zlib.encode([0])),
+  ]);
+}
+
+int _crc32(List<int> bytes) {
+  var crc = 0xffffffff;
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var bit = 0; bit < 8; bit++) {
+      crc = crc.isOdd ? crc >> 1 ^ 0xedb88320 : crc >> 1;
+    }
+  }
+  return crc ^ 0xffffffff;
+}
+
+Uint8List _jpeg(int side, {int frame = 0xc0, int colors = 1, bool filler = false}) {
+  List<int> segment(int marker, List<int> data) => [
+    0xff,
+    marker,
+    data.length + 2 >> 8,
+    data.length + 2 & 0xff,
+    ...data,
+  ];
+  List<int> onlyZeros(int table) => [table, 1, ...List.filled(15, 0), 0];
+  final size = [side >> 8, side & 0xff];
+  final blocks = (side / 8).ceil();
+  return Uint8List.fromList([
+    ...[0xff, 0xd8, if (filler) 0xff],
+    ...segment(0xdb, [0, ...List.filled(64, 1)]),
+    ...segment(frame, [
+      ...[8, ...size, ...size, colors],
+      for (var color = 1; color <= colors; color++) ...[color, 0x11, 0],
+    ]),
+    ...segment(0xc4, [...onlyZeros(0x00), ...onlyZeros(0x10)]),
+    ...segment(0xda, [1, 1, 0, 0, 63, 0]),
+    ...Uint8List(blocks * blocks ~/ 4 + 1),
+    ...[0xff, 0xd9],
+  ]);
 }
