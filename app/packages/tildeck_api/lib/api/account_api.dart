@@ -1120,7 +1120,7 @@ class AccountApi {
 
   /// Signin
   ///
-  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and nothing else until another device or an email link approves it.
+  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and the code to show, and nothing else, until another device or an email link approves it with that code.
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -1161,7 +1161,7 @@ class AccountApi {
 
   /// Signin
   ///
-  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and nothing else until another device or an email link approves it.
+  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and the code to show, and nothing else, until another device or an email link approves it with that code.
   ///
   /// Parameters:
   ///

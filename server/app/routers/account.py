@@ -681,8 +681,8 @@ async def signin(
     """An active device whose token expired receives a new one and the wrapped
     vault key. A device the account does not know, one whose token still works,
     and one that has not collected its approval wait for approval: the device
-    gets a one-time claim token and nothing else until another device or an
-    email link approves it."""
+    gets a one-time claim token and the code to show, and nothing else, until
+    another device or an email link approves it with that code."""
     account = await _first_factor(session, request, body)
     if deletion.is_scheduled(account):
         await _signin_code(session, request, account, body.totp_code, use=False)
