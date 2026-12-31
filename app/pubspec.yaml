@@ -42,7 +42,7 @@ dependencies:
   path_parsing: ^1.1.0
   # The public half of an Ed25519 key from a PKCS#8 file; dartssh2 already
   # depends on it.
-  pinenacl: ^0.6.0
+  pinenacl: ^0.7.0
   # Key generation and fingerprints; dartssh2 already depends on it.
   pointycastle: ^4.0.0
   # The PostgreSQL driver of the database client (lib/database). Pinned: the
