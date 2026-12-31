@@ -4,6 +4,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ## Unreleased
 
+## 0.2.1 (2026-12-31)
+
 ### Added
 
 - What fills a disk. Click a disk in the server usage panel, and the folders and files on it are listed from the largest, each folder opens to what is inside it, and any of them opens in the files. The scan runs only when you ask for it, at the lowest priority, and can be stopped. Nothing is installed on the server. When the user of the connection may not read everything, `sudo` is used only if it needs no password.
