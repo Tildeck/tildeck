@@ -28,14 +28,13 @@ jobs:
       pull-requests: read
     outputs:
       version: ${{ steps.choose.outputs.version }}
-      build-number: ${{ steps.choose.outputs.build-number }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The build number stays that of the last release: Android has none
+      # The Android build number stays that of the last release: there is none
       # between it and the next one, and with an equal number the regular app
       # and a test version install over each other in both directions.
       - name: Check the code and choose the version
@@ -47,10 +46,10 @@ jobs:
           source scripts/lib/common.sh
           label=beta
           if [ "$GITHUB_REF" != refs/heads/main ]; then
-            number="$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number,isCrossRepository \
-              --jq 'map(select(.isCrossRepository | not))[0].number // empty')"
+            number="$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number,headRefOid \
+              --jq 'map(select(.headRefOid == env.GITHUB_SHA))[0].number // empty')"
             if [ -z "$number" ]; then
-              err "$GITHUB_REF_NAME has no open pull request to main."
+              err "$GITHUB_REF_NAME has no open pull request to main with this commit."
               exit 1
             fi
             if [ "$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .behind_by)" != 0 ]; then
@@ -64,10 +63,7 @@ jobs:
             exit 1
           fi
           IFS=. read -r major minor patch <<< "$(version)"
-          {
-            echo "version=$major.$minor.$((patch + 1))-$label.$GITHUB_RUN_NUMBER"
-            echo "build-number=$(sed -n 's/^version: .*+//p' app/pubspec.yaml)"
-          } | tee -a "$GITHUB_OUTPUT"
+          echo "version=$major.$minor.$((patch + 1))-$label.$GITHUB_RUN_NUMBER" | tee -a "$GITHUB_OUTPUT"
 
   apk:
     needs: preflight
@@ -76,7 +72,6 @@ jobs:
       area: app-apk
       keep-apk: true
       version: ${{ needs.preflight.outputs.version }}
-      build-number: ${{ needs.preflight.outputs.build-number }}
 
   windows:
     needs: preflight
@@ -84,7 +79,6 @@ jobs:
     with:
       package: true
       version: ${{ needs.preflight.outputs.version }}
-      build-number: ${{ needs.preflight.outputs.build-number }}
 
   # The same as the android job of publish.yml. It always runs the scripts of
   # main, so no script or build of a pull request runs beside the key.
@@ -134,7 +128,7 @@ jobs:
           retention-days: 3
 
   pre-release:
-    if: github.ref == 'refs/heads/main'
+    if: contains(needs.preflight.outputs.version, '-beta.')
     needs: [preflight, windows, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10

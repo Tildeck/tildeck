@@ -16,10 +16,6 @@ on:
         description: The version to build instead of the one in VERSION
         required: false
         type: string
-      build-number:
-        description: The Android build number of that version
-        required: false
-        type: string
     outputs:
       artifact:
         description: The name of the uploaded package artifact, when packaged
@@ -45,10 +41,9 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
-          BUILD_NUMBER: ${{ inputs.build-number }}
         run: |
           printf '%s\n' "$VERSION" > VERSION
-          sed -i "s/^version: .*/version: $VERSION+$BUILD_NUMBER/" app/pubspec.yaml
+          sed -i "s/^version: [^+]*/version: $VERSION/" app/pubspec.yaml
 
       - name: Install the pinned Flutter and Go
         uses: ./.github/actions/windows-toolchain
