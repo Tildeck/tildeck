@@ -27,6 +27,7 @@ from tests.test_accounts import (  # noqa: F401 - mail is a fixture
     bearer,
     mail,
     register,
+    seen_from,
     verify,
 )
 from tests.test_totp import fullwidth, wrong_code
@@ -169,6 +170,32 @@ async def test_admin_attempts_sent_at_once_cannot_get_past_the_limit(panel, monk
     body = {"username": USERNAME, "password": secrets.token_urlsafe(24), "code": phone.wrong()}
     answers = await asyncio.gather(*(panel.post("/api/admin/session", json=body) for _ in range(15)))
     assert sorted(a.status_code for a in answers) == [401] * 10 + [429] * 5
+
+
+async def test_failed_admin_sign_ins_from_another_address_do_not_keep_the_administrator_out(panel, monkeypatch):
+    _, phone = await set_up(panel, monkeypatch)
+    wrong = {"username": USERNAME, "password": secrets.token_urlsafe(24), "code": phone.wrong()}
+    right = {"username": USERNAME, "password": PASSWORD, "code": phone.next()}
+    stranger = seen_from("203.0.113.9")
+    codes = [(await panel.post("/api/admin/session", json=wrong, headers=stranger)).status_code for _ in range(11)]
+    assert codes == [401] * 10 + [429]
+    assert (await panel.post("/api/admin/session", json=right, headers=stranger)).status_code == 429
+    assert (await panel.post("/api/admin/session", json=right)).status_code == 200
+
+
+async def test_used_up_admin_codes_look_like_a_wrong_password_from_every_address(panel, monkeypatch):
+    _, phone = await set_up(panel, monkeypatch)
+
+    def attempt(code: str, address: str):
+        body = {"username": USERNAME, "password": PASSWORD, "code": code}
+        return panel.post("/api/admin/session", json=body, headers=seen_from(address))
+
+    for _ in range(10):
+        assert (await attempt(phone.wrong(), "203.0.113.9")).status_code == 401
+    refused = await attempt(phone.next(), "203.0.113.10")
+    assert (refused.status_code, refused.json()) == (401, {"error": "invalid_credentials"})
+    admin_routes.limiter.reset()
+    assert (await attempt(phone.code(), "203.0.113.10")).status_code == 200
 
 
 async def test_a_code_in_other_digits_is_refused_like_a_wrong_one(panel, monkeypatch):

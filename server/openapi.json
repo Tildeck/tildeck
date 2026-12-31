@@ -3585,6 +3585,16 @@
             },
             "description": "Invalid request"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
           "503": {
             "content": {
               "application/json": {

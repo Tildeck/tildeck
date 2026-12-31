@@ -91,13 +91,26 @@ REGISTRY: dict[str, SettingSpec] = {
             key="signin_limit_per_account",
             env_var="SIGNIN_LIMIT_PER_ACCOUNT",
             default="10",
-            description="Failed sign-in and recovery attempts allowed per account in 15 minutes",
+            description="Wrong passwords or recovery keys allowed per account and client address in 15 minutes, "
+            "and wrong two-factor codes allowed per account",
         ),
         SettingSpec(
             key="signin_limit_per_address",
             env_var="SIGNIN_LIMIT_PER_ADDRESS",
             default="30",
             description="Account requests allowed per client address in 15 minutes",
+        ),
+        SettingSpec(
+            key="signin_alert_failures",
+            env_var="SIGNIN_ALERT_FAILURES",
+            default="10",
+            description="Wrong passwords or recovery keys for an account in 15 minutes before its owner is emailed",
+        ),
+        SettingSpec(
+            key="signin_alert_codes",
+            env_var="SIGNIN_ALERT_CODES",
+            default="3",
+            description="Wrong two-factor codes with the right password in 15 minutes before the owner is emailed",
         ),
         SettingSpec(
             key="account_deletion_days",
@@ -207,6 +220,8 @@ VALIDATORS = {
     "require_totp_grace_days": _validate_grace_days,
     "signin_limit_per_account": _validate_positive_int,
     "signin_limit_per_address": _validate_positive_int,
+    "signin_alert_failures": _validate_positive_int,
+    "signin_alert_codes": _validate_positive_int,
 }
 
 

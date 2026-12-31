@@ -41,10 +41,9 @@ from app.routers.teams import TeamId
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
-# Setup and sign-in attempts per client address, and failed sign-ins per
-# administrator, in the limiter's 15-minute window.
 ADDRESS_LIMIT = 30
-USERNAME_LIMIT = 10
+PASSWORD_LIMIT = 10
+CODE_LIMIT = 10
 limiter = RateLimiter()
 
 USERNAME_PATTERN = r"^[A-Za-z0-9._@-]{3,100}$"
@@ -202,10 +201,8 @@ async def sign_in(
     """Password and TOTP code. Failures look the same whichever part was
     wrong, and are logged."""
     _limit_address(request)
-    # Counted as a failure from the start, as for accounts: concurrent
-    # attempts cannot all pass while the password is being checked.
-    user_key = f"admin:{body.username.lower()}"
-    if not limiter.take(user_key, USERNAME_LIMIT):
+    password_attempts = f"admin:{body.username.lower()}|{client_address(request)}"
+    if not limiter.take(password_attempts, PASSWORD_LIMIT):
         raise ApiError(429, ErrorCode.rate_limited)
     # Locked until this attempt commits: two sign-ins with the same code
     # cannot both read the old last step and both pass.
@@ -214,7 +211,14 @@ async def sign_in(
     # Verified even without a usable administrator, so the time taken does
     # not tell which usernames exist.
     ok = await accounts.verify_key(usable.password_hash if usable else None, body.password)
-    step = admins.totp_step(admins.secret_of(admin), body.code, admin.totp_last_step) if ok and admin else None
+    step = None
+    if ok and admin:
+        limiter.give_back(password_attempts)
+        code_attempts = f"admin-totp:{admin.id}"
+        if limiter.take(code_attempts, CODE_LIMIT):
+            step = admins.totp_step(admins.secret_of(admin), body.code, admin.totp_last_step)
+        if step is not None:
+            limiter.give_back(code_attempts)
     if admin is None or step is None:
         audit.record(
             session,
@@ -226,7 +230,6 @@ async def sign_in(
         )
         await session.commit()
         raise ApiError(401, ErrorCode.invalid_credentials)
-    limiter.give_back(user_key)
     admin.totp_last_step = step
     token, csrf = await admins.open_session(session, admin)
     audit.record(
