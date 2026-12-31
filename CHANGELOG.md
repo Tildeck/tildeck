@@ -15,6 +15,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The server refuses requests that take far more memory to read than their size. Requests outside sync may have up to 128 KiB, before 1 MiB, and a device sends its changes only after the address of its account is confirmed.
 - The address of an account is a plain email address. A name beside it, or several addresses, is refused.
 - After a restore of the database, the server reads the history of a team again when what it remembers no longer matches.
+- Failed sign-ins of somebody else no longer keep you out of your account. Wrong passwords and recovery keys are counted for the address they come from, and wrong two-factor codes are counted apart from them. Administrators sign in under the same rule.
+- An email tells you about repeated failed sign-ins to your account, and another one about wrong two-factor codes that came with your right master password. Each is sent at most once a day. Operators set the two numbers in the settings, or with `SIGNIN_ALERT_FAILURES` and `SIGNIN_ALERT_CODES`.
+- When the mail server, its port, or its connection security changes in the panel, the SMTP password has to be typed again. **For operators:** an SMTP password from the environment is used only when the panel sets none of the three. A server that has only `SMTP_PASSWORD` in the environment has to set `SMTP_HOST`, `SMTP_PORT`, and `SMTP_SECURITY` there too, or it sends no email after the update. The checks on the overview say so.
+- The email that confirms an address can be sent again 5 times in 15 minutes. The app shows when a request was refused, and no longer says that the email was sent.
 
 ## 0.2.0 (2026-12-29)
 

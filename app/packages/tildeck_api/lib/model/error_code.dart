@@ -69,6 +69,7 @@ enum ErrorCode {
   invalidTotp._(r'invalid_totp'),
   csrfFailed._(r'csrf_failed'),
   settingLocked._(r'setting_locked'),
+  smtpPasswordRequired._(r'smtp_password_required'),
   notFound._(r'not_found'),
   ;
 
@@ -186,6 +187,7 @@ class ErrorCodeTypeTransformer {
         case r'invalid_totp': return ErrorCode.invalidTotp;
         case r'csrf_failed': return ErrorCode.csrfFailed;
         case r'setting_locked': return ErrorCode.settingLocked;
+        case r'smtp_password_required': return ErrorCode.smtpPasswordRequired;
         case r'not_found': return ErrorCode.notFound;
         default:
           if (!allowNull) {

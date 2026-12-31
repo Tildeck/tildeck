@@ -488,6 +488,7 @@
           "invalid_totp",
           "csrf_failed",
           "setting_locked",
+          "smtp_password_required",
           "not_found"
         ],
         "title": "ErrorCode",
@@ -3617,6 +3618,16 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
           },
           "503": {
             "content": {

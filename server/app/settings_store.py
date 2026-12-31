@@ -91,13 +91,26 @@ REGISTRY: dict[str, SettingSpec] = {
             key="signin_limit_per_account",
             env_var="SIGNIN_LIMIT_PER_ACCOUNT",
             default="10",
-            description="Failed sign-in and recovery attempts allowed per account in 15 minutes",
+            description="Wrong passwords or recovery keys allowed per account and client address in 15 minutes, "
+            "and wrong two-factor codes allowed per account",
         ),
         SettingSpec(
             key="signin_limit_per_address",
             env_var="SIGNIN_LIMIT_PER_ADDRESS",
             default="30",
             description="Account requests allowed per client address in 15 minutes",
+        ),
+        SettingSpec(
+            key="signin_alert_failures",
+            env_var="SIGNIN_ALERT_FAILURES",
+            default="10",
+            description="Wrong passwords or recovery keys for an account in 15 minutes before its owner is emailed",
+        ),
+        SettingSpec(
+            key="signin_alert_codes",
+            env_var="SIGNIN_ALERT_CODES",
+            default="3",
+            description="Wrong two-factor codes with the right password in 15 minutes before the owner is emailed",
         ),
         SettingSpec(
             key="account_deletion_days",
@@ -207,6 +220,8 @@ VALIDATORS = {
     "require_totp_grace_days": _validate_grace_days,
     "signin_limit_per_account": _validate_positive_int,
     "signin_limit_per_address": _validate_positive_int,
+    "signin_alert_failures": _validate_positive_int,
+    "signin_alert_codes": _validate_positive_int,
 }
 
 
@@ -259,6 +274,42 @@ async def get_value(session: AsyncSession, key: str) -> str | None:
     if row is not None:
         return crypto.decrypt(row.value_encrypted)
     return spec.default
+
+
+SMTP_DESTINATION = ("smtp_host", "smtp_port", "smtp_security")
+SMTP_KEYS = (*SMTP_DESTINATION, "smtp_username", "smtp_password", "smtp_from")
+
+
+@dataclass(frozen=True)
+class SmtpSettings:
+    values: dict[str, str | None]
+    environment_password_withheld: bool
+
+
+async def smtp_settings(session: AsyncSession) -> SmtpSettings:
+    stored = dict(
+        (await session.execute(select(Setting.key, Setting.value_encrypted).where(Setting.key.in_(SMTP_KEYS)))).all()
+    )
+    from_env = {key: env_value(REGISTRY[key]) for key in SMTP_KEYS}
+    values = {
+        key: from_env[key] or (crypto.decrypt(stored[key]) if key in stored else REGISTRY[key].default)
+        for key in SMTP_KEYS
+    }
+    withheld = from_env["smtp_password"] is not None and any(
+        key in stored and from_env[key] is None for key in SMTP_DESTINATION
+    )
+    if withheld:
+        values["smtp_password"] = None
+    return SmtpSettings(values, withheld)
+
+
+def smtp_password_must_be_sent_again(before: SmtpSettings, after: SmtpSettings) -> bool:
+    if before.values["smtp_password"] is None or env_value(REGISTRY["smtp_password"]) is not None:
+        return False
+    moved = {key for key in SMTP_DESTINATION if before.values[key] != after.values[key]}
+    if not after.values["smtp_host"]:
+        moved.discard("smtp_host")
+    return bool(moved)
 
 
 async def get_days(session: AsyncSession, key: str) -> timedelta:

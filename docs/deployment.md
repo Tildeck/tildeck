@@ -139,7 +139,7 @@ Open the site in a browser. It asks for the one-time setup token that the server
 
 Each start prints a new token until the first administrator exists, and only the last one works.
 
-Then open **Settings** in the panel and set the public address, `https://` included, and the mail server. The mail server's name, user name, and password come from your mail provider: use a mailbox or an app password made for Tildeck. The panel stores the password encrypted and never shows it again. The same settings can come from the `SMTP_` lines in `.env` instead, which then win over the panel. The **Checks** list on the overview shows what is still missing.
+Then open **Settings** in the panel and set the public address, `https://` included, and the mail server. The mail server's name, user name, and password come from your mail provider: use a mailbox or an app password made for Tildeck. The panel stores the password encrypted and never shows it again. The same settings can come from the `SMTP_` lines in `.env` instead, which then win over the panel. A password in `.env` is used only when the server, port, and security mode are not set in the panel, so set them in `.env` too. The **Checks** list on the overview shows what is still missing.
 
 Registration is closed until you change it: choose invitations or open registration, and send people the public address. Without a mail server everything works except the messages: accounts are created by invitation only, a new device is approved from another device, and you change an account's email address for its owner in the panel.
 

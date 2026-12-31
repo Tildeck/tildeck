@@ -11,6 +11,7 @@ from enum import StrEnum
 
 from fastapi import Header
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 PROTOCOL_VERSION = 1
 PROTOCOL_HEADER = "Tildeck-Protocol"
@@ -80,6 +81,7 @@ class ErrorCode(StrEnum):
     invalid_totp = "invalid_totp"
     csrf_failed = "csrf_failed"
     setting_locked = "setting_locked"
+    smtp_password_required = "smtp_password_required"
     not_found = "not_found"
 
 
@@ -97,11 +99,18 @@ class ApiError(Exception):
     """A refusal with a stable error code; rendered as {"error": code}."""
 
     def __init__(
-        self, status_code: int, code: ErrorCode, *, erase_at: datetime | None = None, deletion_days: int | None = None
+        self,
+        status_code: int,
+        code: ErrorCode,
+        *,
+        erase_at: datetime | None = None,
+        deletion_days: int | None = None,
+        after_answer: BackgroundTask | None = None,
     ):
         super().__init__(code.value)
         self.status_code = status_code
         self.body = ErrorBody(error=code, erase_at=erase_at, deletion_days=deletion_days)
+        self.after_answer = after_answer
 
 
 def require_protocol(tildeck_protocol: int | None = Header(default=None, alias=PROTOCOL_HEADER)) -> None:

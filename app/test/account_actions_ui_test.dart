@@ -199,6 +199,24 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('a refused confirmation email shows the error and can be asked for again', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..resendsLeft = 0;
+    final vault = await openAccount(tester, syncs: false);
+    await tap(tester, 'resendVerification');
+    await say(tester, t.errorRateLimited);
+    await tester.pumpAndSettle();
+    expect(find.text(t.emailSent), findsNothing);
+    expect(enabled(tester, 'resendVerification'), isTrue);
+
+    server.resendsLeft = 1;
+    await tap(tester, 'resendVerification');
+    await say(tester, t.emailSent);
+    expect(enabled(tester, 'resendVerification'), isFalse);
+    await leave(tester, vault);
+  });
+
   testApp('the email address changes through a link, and can be cancelled', (tester) async {
     final vault = await openAccount(tester);
     Future<void> change() async {

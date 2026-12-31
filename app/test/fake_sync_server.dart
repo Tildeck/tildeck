@@ -64,6 +64,7 @@ class FakeSyncServer {
   int deletionDays = 7;
 
   bool sendsEmail = true;
+  int resendsLeft = 5;
   String? pendingEmail;
 
   bool totpRequired = false;
@@ -267,6 +268,11 @@ class FakeSyncServer {
       _setPassword(body['new'] as Map<String, dynamic>);
       if (body['keep_other_devices'] != true) _revokeOthers(caller);
       passwordChanges++;
+      return http.Response('', 204);
+    }
+    if (request.method == 'POST' && path == '/api/account/verify-email/resend') {
+      if (resendsLeft == 0) return _error(429, 'rate_limited');
+      resendsLeft--;
       return http.Response('', 204);
     }
     if (request.method == 'DELETE' && path == '/api/account/email') {
