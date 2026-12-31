@@ -339,9 +339,10 @@ void main() {
   testWidgets('a phone runs a snippet on hosts from the Snippets page', (tester) async {
     final vault = await openVault(tester, phone);
     await tester.pumpWidget(app(vault));
-    await until(tester, () => shows('openSnippets'));
-    await tester.ensureVisible(byKey('openSnippets'));
-    await tester.tap(byKey('openSnippets'));
+    await until(tester, () => shows('openMenu'));
+    await tester.tap(byKey('openMenu'));
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('nav-snippets'));
     await tester.pumpAndSettle();
     await tester.tap(byKey('runSnippet-Uptime'));
     await tester.pumpAndSettle();
