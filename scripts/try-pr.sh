@@ -21,8 +21,10 @@
 #
 # A preview runs the change's code with the development stack's secrets
 # (.env) and data, so a pull request from a fork is refused unless you read
-# it and pass --trust-fork. Its APK then builds with separate caches. No
-# preview build ever receives the release signing key.
+# it and pass --trust-fork. Its APK then builds with separate caches.
+#
+# For a pull request's version that installs over the regular app, see
+# .github/workflows/test-version.yml.
 #
 # Never merges, never pushes, never edits your working tree.
 
@@ -38,7 +40,7 @@ ACTIVE_FILE="$STATE_DIR/active"
 SNAPSHOT_FILE="$STATE_DIR/db-before-preview.dump"
 
 usage() {
-  sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
