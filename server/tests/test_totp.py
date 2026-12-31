@@ -10,7 +10,20 @@ from sqlalchemy import text
 
 from app import admins
 from app.db import engine
-from tests.test_accounts import H, Keys, b64, bearer, clean, device, mail, register  # noqa: F401 - fixtures
+from tests.test_accounts import (  # noqa: F401 - fixtures
+    H,
+    Keys,
+    b64,
+    bearer,
+    clean,
+    device,
+    mail,
+    register,
+    sealed,
+    verify,
+    warnings,
+    wrong_signin,
+)
 
 
 def fullwidth(code: str) -> str:
@@ -153,6 +166,61 @@ async def test_sign_in_needs_the_code_and_a_code_works_once(client, mail, monkey
     # Signing in with the code does not use up the limit.
     for _ in range(12):
         assert (await signin(totp_code=phone.next())).status_code == 202
+
+
+async def test_wrong_codes_at_sign_in_leave_the_password_change_and_recovery_open(client, mail, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SIGNIN_LIMIT_PER_ADDRESS", "100")
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    await verify(client, mail, keys)
+    phone = await turn_on(client, token, monkeypatch)
+    body = {"email": keys.email, "auth_key": keys.auth_key, "device": device()}
+
+    def signin(**extra):
+        return client.post("/api/account/signin", json={**body, **extra}, headers=H)
+
+    assert [(await signin()).json()["error"] for _ in range(11)] == ["totp_required"] * 11
+    codes = []
+    for attempt in range(1, 12):
+        codes.append((await signin(totp_code=phone.wrong())).status_code)
+        assert len(warnings(mail, "signin_codes_failed")) == (attempt >= 3), attempt
+    assert codes == [401] * 10 + [429]
+    assert not warnings(mail, "signin_failures"), "the password was right each time"
+
+    code = phone.next()
+    assert (await signin(totp_code=code)).json() == {"error": "rate_limited"}
+    recovery = {"email": keys.email, "recovery_auth_key": keys.recovery_auth_key, "totp_code": code}
+    assert (await client.post("/api/account/recovery/start", json=recovery, headers=H)).status_code == 200
+    new = {"kdf": keys.kdf, "auth_key": b64(32), "wrap_pw": sealed()}
+    change = {"auth_key": keys.auth_key, "new": new, "totp_code": code}
+    assert (await client.post("/api/account/password", json=change, headers=bearer(token))).status_code == 204
+
+
+async def test_wrong_codes_on_a_signed_in_device_have_one_limit_of_their_own(client, mail, monkeypatch):  # noqa: F811
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    phone = await turn_on(client, token, monkeypatch)
+
+    def turn_off(code: str):
+        return client.post("/api/account/totp/disable", json={"code": code}, headers=bearer(token))
+
+    assert [(await turn_off(phone.wrong())).status_code for _ in range(11)] == [401] * 10 + [429]
+    code = phone.next()
+    proof = {"auth_key": keys.auth_key, "deletion_days": 7, "totp_code": code}
+    assert (await client.post("/api/account/delete", json=proof, headers=bearer(token))).status_code == 429
+    body = {"email": keys.email, "auth_key": keys.auth_key, "device": device(), "totp_code": code}
+    assert (await client.post("/api/account/signin", json=body, headers=H)).status_code == 202
+
+
+async def test_a_warning_does_not_recommend_two_factor_sign_in_that_is_on(client, mail, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SIGNIN_ALERT_FAILURES", "1")
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    await verify(client, mail, keys)
+    await turn_on(client, token, monkeypatch)
+    await wrong_signin(client, keys.email, "203.0.113.1")
+    [warning] = warnings(mail, "signin_failures")
+    assert "Two-factor sign-in is off" not in warning.body
 
 
 async def _waiting_behind(holder_pid: int, count: int) -> bool:

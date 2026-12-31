@@ -91,7 +91,9 @@ async def test_an_emptied_setting_goes_back_to_its_default(session):
         await settings_store.set_value(session, key, "", actor="admin@test")
         await session.flush()
 
-    entries = (await session.scalars(select(AuditEntry).where(AuditEntry.entity == "setting"))).all()
+    entries = (
+        await session.scalars(select(AuditEntry).where(AuditEntry.entity == "setting").order_by(AuditEntry.id))
+    ).all()
     assert [(e.entity_id, e.old_value, e.new_value) for e in entries] == [
         ("account_deletion_days", None, "30"),
         ("account_deletion_days", "30", "7"),

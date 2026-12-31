@@ -97,7 +97,7 @@ class FakeUsage implements UsageSource {
       case 'disk':
         return [
           'Filesystem 1024-blocks Used Available Capacity Mounted on',
-          '/dev/sda1 80000000 56800000 23200000 71% /',
+          '/dev/sda1 80000000 $usedOnRoot 23200000 71% /',
           '/dev/sdb1 500000000 190000000 310000000 38% /data',
         ];
       case 'processes':
@@ -131,6 +131,40 @@ class FakeUsage implements UsageSource {
     final forward = FakeForward(from == 0 ? 50123 : from, onRefused);
     forwards.add(forward);
     return forward;
+  }
+
+  int usedOnRoot = 56800000;
+  DiskUse? scannedLast;
+  final scanned = <String>[];
+  late StreamController<String> scanning;
+
+  @override
+  Stream<String> scan(DiskUse disk) {
+    scanned.add(disk.mount);
+    scannedLast = disk;
+    scanning = StreamController();
+    return scanning.stream;
+  }
+
+  static const _kilobytesInGigabyte = 1024 * 1024;
+
+  void answerScan({bool isPartial = false}) {
+    for (final (kind, path, gigabytes) in const [
+      ('folder', '/', 54.0),
+      ('folder', '/var', 41.2),
+      ('folder', '/var/lib', 33.5),
+      ('folder', '/var/lib/docker', 31.0),
+      ('file', '/var/lib/docker/overlay.img', 30.2),
+      ('folder', '/var/log', 6.9),
+      ('file', '/var/log/syslog.1', 5.1),
+      ('folder', '/srv', 7.4),
+      ('folder', '/usr', 3.1),
+      ('file', '/swapfile', 2.0),
+    ]) {
+      scanning.add('$kind ${(gigabytes * _kilobytesInGigabyte).round()} $path');
+    }
+    if (isPartial) scanning.add('unread');
+    scanning.add('done');
   }
 
   @override

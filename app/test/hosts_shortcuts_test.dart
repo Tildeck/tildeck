@@ -47,6 +47,29 @@ void main() {
     expect(foldedGroups(vault), isEmpty);
   });
 
+  for (final desktop in [false, true]) {
+    testWidgets('a press anywhere on the row of a group folds it, ${desktop ? 'on a computer' : 'on a phone'}', (
+      tester,
+    ) async {
+      final vault = await tester.vaultWith(tree());
+      await tester.showHosts(vault, desktop: desktop);
+      await tester.tap(find.text('Web'));
+      await tester.pumpAndSettle();
+      expect(byKey('host-web'), findsNothing);
+      expect(byKey('host-db'), findsOneWidget);
+      final empty = desktop
+          ? tester.getRect(byKey('groupMenu-Office/Web')).centerRight + const Offset(80, 0)
+          : tester.getRect(byKey('openFolder-Office/Web')).centerLeft - const Offset(16, 0);
+      await tester.tapAt(empty);
+      await tester.pumpAndSettle();
+      expect(byKey('host-web'), findsOneWidget);
+      await tester.tap(byKey('groupMenu-Office/Web'));
+      await tester.pumpAndSettle();
+      expect(byKey('groupRename'), findsOneWidget);
+      expect(byKey('host-web'), findsOneWidget, reason: 'the buttons of the row do not fold it');
+    });
+  }
+
   test('folding follows a group that is renamed, moved, or taken apart, also when that is undone', () async {
     final vault = await newVault(tree());
     await foldGroup(vault, 'Office', folded: true);

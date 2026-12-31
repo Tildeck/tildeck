@@ -39,6 +39,7 @@ part 'model/accepted.dart';
 part 'model/access_notice.dart';
 part 'model/account_view.dart';
 part 'model/added_relay_agent.dart';
+part 'model/approve_request.dart';
 part 'model/claim_request.dart';
 part 'model/conflict.dart';
 part 'model/deletion_request.dart';

@@ -1,0 +1,32 @@
+name: Android cache
+description: Restores the NDK, CMake, and Gradle files of the Android build, and points the build scripts at them
+
+outputs:
+  path:
+    description: The directory to save
+    value: ${{ steps.path.outputs.path }}
+  key:
+    description: The key to save it under
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  complete:
+    description: "true when this exact key was restored, so there is nothing to save"
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Choose the directory
+      id: path
+      shell: bash
+      run: |
+        mkdir -p "$HOME/android-cache"
+        echo "path=$HOME/android-cache" >> "$GITHUB_OUTPUT"
+        echo "FLUTTER_CACHE=$HOME/android-cache/tildeck" >> "$GITHUB_ENV"
+
+    - name: Restore
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.path.outputs.path }}
+        key: android-${{ hashFiles('scripts/toolchain/Dockerfile', 'app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: android-

@@ -93,4 +93,24 @@ void main() {
       expect(isYesNoQuestion(line), isFalse, reason: line);
     }
   });
+
+  test('a very long line does not hold up the app', () {
+    const length = 20000;
+    final spaces = ' ' * length;
+    final reading = Stopwatch()..start();
+    for (final line in [
+      'Continue? (y/n)${spaces}x',
+      'password$spaces',
+      '${spaces}password${spaces}x',
+      r'(y/n)$ ' * (length ~/ 7),
+      '(y/n${'/a' * length}',
+    ]) {
+      isYesNoQuestion(line);
+      isPasswordPrompt(line);
+      isShellPrompt(line);
+    }
+    expect(reading.elapsed, lessThan(const Duration(seconds: 1)));
+    expect(isYesNoQuestion('Continue? (y/n)$spaces'), isTrue);
+    expect(isYesNoQuestion('${'a file ' * 200}: remove it? (y/n) '), isTrue);
+  });
 }

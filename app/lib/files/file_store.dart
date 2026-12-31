@@ -118,6 +118,8 @@ abstract class FileStore {
 
   Future<Draft> draft(String target, {RemoteEntry? replaces, int? permissions});
 
+  Future<RemoteEntry?> leftOf(Draft draft) => info(draft.path);
+
   Future<String> commit(Draft draft, int length);
 
   Future<void> discard(Draft draft);

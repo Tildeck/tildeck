@@ -2,9 +2,10 @@ name: CI
 
 # Pull requests verify only the areas they touch; the guards always run. A
 # weekly sweep and a manual run verify everything, and also audit the locked
-# dependencies for published advisories. Every verification job calls
-# scripts/verify.sh, so CI, developer machines, and the release run exactly
-# the same commands. The "summary" job is the single required status check.
+# dependencies for published advisories. The jobs call scripts/verify.sh and
+# scripts/windows.ps1, so CI and developer machines run the same commands. A
+# release repeats no tests, so this is where they must pass. The "summary" job
+# is the single required status check.
 on:
   pull_request:
   schedule:
@@ -24,6 +25,7 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       areas: ${{ steps.areas.outputs.areas }}
       windows: ${{ steps.areas.outputs.windows }}
@@ -47,7 +49,7 @@ jobs:
           fi
           echo "areas=$areas" >> "$GITHUB_OUTPUT"
           # The Windows desktop build follows the app area.
-          if echo "$areas" | grep -q '"app"'; then windows=true; else windows=false; fi
+          if echo "$areas" | grep -q '"app-code"'; then windows=true; else windows=false; fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
           echo "areas: $areas, windows: $windows"
 
@@ -68,12 +70,31 @@ jobs:
     with:
       package: true
 
+  windows-test:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Flutter and Go
+        uses: ./.github/actions/windows-toolchain
+
+      - name: Test the Windows client
+        shell: pwsh
+        run: ./scripts/windows.ps1 test
+
   # Weekly and manual only. Security posture is time-based: a dependency
   # that was clean last week can have an advisory today without any commit.
   # Both audits run in the same pinned images the product is built on.
   dependency-audit:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,9 +134,10 @@ jobs:
   # The single required status check. Succeeds when every job passed or was
   # skipped as unaffected; fails on any failure or cancellation.
   summary:
-    needs: [changes, verify, windows, dependency-audit]
+    needs: [changes, verify, windows, windows-test, dependency-audit]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Evaluate results
         env:
@@ -123,7 +145,7 @@ jobs:
         run: |
           echo "$RESULTS"
           failed=0
-          for job in changes verify windows dependency-audit; do
+          for job in changes verify windows windows-test dependency-audit; do
             result="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
             echo "$job: $result"
             case "$result" in

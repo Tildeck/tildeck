@@ -38,12 +38,15 @@ MIN_KDF_MEM = 64 * 1024 * 1024
 DEFAULT_KDF = {"ops": MIN_KDF_OPS, "mem": MIN_KDF_MEM}
 
 
+_NEVER_IN_A_PLAIN_ADDRESS = frozenset(',;:"\\()[]<>\uff20\ufe6b')
+_ENCODED_WORD = "=?"
+
+
 def is_email(value: str) -> bool:
-    """One @ with something before it, no whitespace, and a dot inside the
-    domain. Checked without a regular expression: the pattern this replaces
-    could backtrack for a long time on crafted input."""
     local, at, domain = value.partition("@")
-    if not at or not local or "@" in domain or any(c.isspace() for c in value):
+    if not at or not local or "@" in domain or _ENCODED_WORD in value:
+        return False
+    if not value.isprintable() or any(c.isspace() or c in _NEVER_IN_A_PLAIN_ADDRESS for c in value):
         return False
     name, dot, top = domain.rpartition(".")
     return bool(dot and name and top)
@@ -136,6 +139,19 @@ def new_token() -> tuple[str, str]:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("ascii", errors="replace")).hexdigest()
+
+
+def approval_code(claim_token_hash: str) -> str:
+    digest = hmac.digest(claim_token_hash.encode(), b"tildeck device approval code", "sha256")
+    return f"{int.from_bytes(digest) % 1_000_000:06d}"
+
+
+def is_approval_code(typed: str, claim_token_hash: str | None) -> bool:
+    if claim_token_hash is None:
+        return False
+    return hmac.compare_digest(
+        "".join(typed.split()).encode(errors="replace"), approval_code(claim_token_hash).encode()
+    )
 
 
 def new_id() -> str:

@@ -199,6 +199,56 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('a refused confirmation email shows the error and can be asked for again', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..emailVerified = false
+      ..resendsLeft = 0;
+    final vault = await openAccount(tester, syncs: false);
+    await tap(tester, 'resendVerification');
+    await say(tester, t.errorRateLimited);
+    await tester.pumpAndSettle();
+    expect(find.text(t.emailSent), findsNothing);
+    expect(enabled(tester, 'resendVerification'), isTrue);
+
+    server.resendsLeft = 1;
+    await tap(tester, 'resendVerification');
+    await say(tester, t.emailSent);
+    expect(enabled(tester, 'resendVerification'), isFalse);
+    await leave(tester, vault);
+  });
+
+  testApp('asking for the confirmation email after the address was confirmed starts the sync', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..emailVerified = false;
+    final vault = await openAccount(tester, syncs: false);
+    await tester.until(() => shown('resendVerification'), 'the request for the email');
+    server
+      ..refuse = null
+      ..emailVerified = true;
+    await tap(tester, 'resendVerification');
+    await tester.until(() => !shown('resendVerification'), 'the sync');
+    expect(find.text(t.emailSent), findsNothing);
+    await leave(tester, vault);
+  });
+
+  testApp('the app does not say that the confirmation email was sent when it cannot tell', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..emailVerified = false;
+    final vault = await openAccount(tester, syncs: false);
+    await tester.until(() => shown('resendVerification'), 'the request for the email');
+    server
+      ..refuse = null
+      ..emailVerified = true
+      ..losesAnswersOf.add('/api/account');
+    await tap(tester, 'resendVerification');
+    await tester.until(() => !shown('resendVerification'), 'the sync');
+    expect(find.text(t.emailSent), findsNothing);
+    await leave(tester, vault);
+  });
+
   testApp('the email address changes through a link, and can be cancelled', (tester) async {
     final vault = await openAccount(tester);
     Future<void> change() async {
@@ -451,6 +501,9 @@ void main() {
     expect(marked(), isTrue);
     await tap(tester, 'settings-account');
     await tap(tester, 'approve-phone');
+    await tester.until(() => shown('totpCode'), 'the question for the code');
+    await tester.enterText(keyed('totpCode'), server.approvalCode);
+    await tap(tester, 'totpCodeContinue');
     await tester.until(() => !shown('approve-phone'), 'the approval');
     await goBack();
     expect(marked(), isFalse);
@@ -501,6 +554,20 @@ void main() {
       expect(shown(key), isFalse, reason: key);
     }
     expect(find.text(t.accountActionsTitle), findsNothing);
+    await leave(tester, vault);
+  });
+
+  testApp('an older server approves a device without a code', (tester) async {
+    server.older = true;
+    final vault = await openAccount(tester);
+    server.devices['phone'] = {'id': 'phone', 'name': 'Phone', 'status': 'pending', 'token': testSecret()};
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, 'placeSettings');
+    await tap(tester, 'settings-account');
+    await tap(tester, 'approve-phone');
+    await tester.until(() => server.devices['phone']!['status'] == 'active', 'the approval');
+    expect(shown('totpCode'), isFalse);
     await leave(tester, vault);
   });
 

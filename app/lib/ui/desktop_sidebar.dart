@@ -45,6 +45,16 @@ Widget deskSectionTheme(BuildContext context, Widget child) {
 
 enum DeskSection { hosts, keys, identities, knownHosts, forwards, snippets, history, settings, connections }
 
+List<(DeskSection, IconData, String)> _vaultSections(AppLocalizations t) => [
+  (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
+  (DeskSection.keys, Icons.key_outlined, t.keysTitle),
+  (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
+  (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
+  (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
+  (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
+  (DeskSection.history, Icons.history_rounded, t.historyTitle),
+];
+
 class DesktopSidebar extends StatelessWidget {
   const DesktopSidebar({
     super.key,
@@ -83,16 +93,6 @@ class DesktopSidebar extends StatelessWidget {
 
   static const width = 232.0;
   static const railWidth = 56.0;
-
-  static List<(DeskSection, IconData, String)> _vaultSections(AppLocalizations t) => [
-    (DeskSection.hosts, Icons.dns_outlined, t.hostsTitle),
-    (DeskSection.keys, Icons.key_outlined, t.keysTitle),
-    (DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-    (DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-    (DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-    (DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-    (DeskSection.history, Icons.history_rounded, t.historyTitle),
-  ];
 
   @override
   Widget build(BuildContext context) => Material(
@@ -336,22 +336,75 @@ class DesktopSidebar extends StatelessWidget {
   }
 }
 
-Future<void> showSidebarOver(BuildContext context, DesktopSidebar Function(BuildContext context) sidebar) =>
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black38,
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (context, _, _) => Align(alignment: AlignmentDirectional.centerStart, child: sidebar(context)),
-      transitionBuilder: (context, shown, _, child) {
-        final from = Directionality.of(context) == TextDirection.rtl ? 1.0 : -1.0;
-        return SlideTransition(
-          position: Tween(
-            begin: Offset(from, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: shown, curve: Curves.easeOutCubic)),
-          child: child,
-        );
-      },
+class PhoneMenu extends StatelessWidget {
+  const PhoneMenu({super.key, required this.onSection});
+
+  final ValueChanged<DeskSection> onSection;
+
+  static const _width = 280.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final c = context.colors;
+    return Material(
+      color: c.desk,
+      child: SafeArea(
+        right: Directionality.of(context) == TextDirection.rtl,
+        left: Directionality.of(context) == TextDirection.ltr,
+        child: SizedBox(
+          width: _width,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 14),
+                child: Row(
+                  children: [
+                    TildeckLogo(tile: c.deskBright, stroke: c.desk, size: 26),
+                    const SizedBox(width: 10),
+                    Text(
+                      t.appName,
+                      style: TextStyle(color: c.deskInk, fontWeight: FontWeight.w800, fontSize: 20),
+                    ),
+                  ],
+                ),
+              ),
+              for (final (section, icon, label) in _vaultSections(t))
+                if (section != DeskSection.hosts)
+                  ListTile(
+                    key: ValueKey('nav-${section.name}'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    leading: Icon(icon, color: c.deskMuted),
+                    title: Text(
+                      label,
+                      style: TextStyle(color: c.deskInk, fontWeight: FontWeight.w600),
+                    ),
+                    onTap: () => onSection(section),
+                  ),
+            ],
+          ),
+        ),
+      ),
     );
+  }
+}
+
+Future<void> showSidebarOver(BuildContext context, WidgetBuilder sidebar) => showGeneralDialog<void>(
+  context: context,
+  barrierDismissible: true,
+  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  barrierColor: Colors.black38,
+  transitionDuration: const Duration(milliseconds: 160),
+  pageBuilder: (context, _, _) => Align(alignment: AlignmentDirectional.centerStart, child: sidebar(context)),
+  transitionBuilder: (context, shown, _, child) {
+    final from = Directionality.of(context) == TextDirection.rtl ? 1.0 : -1.0;
+    return SlideTransition(
+      position: Tween(
+        begin: Offset(from, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: shown, curve: Curves.easeOutCubic)),
+      child: child,
+    );
+  },
+);

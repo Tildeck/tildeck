@@ -6,7 +6,36 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- What fills a disk. Click a disk in the server usage panel, and the folders and files on it are listed from the largest, each folder opens to what is inside it, and any of them opens in the files. The scan runs only when you ask for it, at the lowest priority, and can be stopped. Nothing is installed on the server. When the user of the connection may not read everything, `sudo` is used only if it needs no password.
 - A small client for the PostgreSQL, MySQL, MariaDB, and Microsoft SQL Server databases of a server. It opens from the menu of the terminal, or from a button beside a database container, over the same SSH connection. Nothing is installed, and no port is opened on the server or on your device. Choose a container and its user, password, and database are filled in from its settings, or connect to a database that is installed on the server itself. Browse the tables with sorting and filters, or run any SQL, stop it, and copy the results. The sign-in is saved encrypted and syncs to your devices. A database on a host of a team's shared vault is not saved.
+
+### Changed
+
+- A press anywhere on the row of a group opens or folds it, and the number of its hosts is a tag with a server icon.
+- On a phone, keys, identities, known hosts, port forwarding, snippets, and history are in a menu that opens from the side, from a button beside the logo.
+- The terminal settings are four pages: Terminal look, Typing and copying, Connections, and Logs and history. What you already chose is kept.
+- On a phone, the bar above a connection has a button that closes it, and a connection that ended can be closed from its message.
+
+### Security
+
+- A new device shows a 6-digit code, and approving it, in the app or from the email, needs that code typed. An app from before this version cannot approve a device or be approved on a server with this version: update the server and the apps together.
+- The server refuses requests that take far more memory to read than their size. Requests outside sync may have up to 128 KiB, before 1 MiB, and a device sends its changes only after the address of its account is confirmed.
+- The address of an account is a plain email address. A name beside it, or several addresses, is refused.
+- After a restore of the database, the server reads the history of a team again when what it remembers no longer matches.
+- Failed sign-ins of somebody else no longer keep you out of your account. Wrong passwords and recovery keys are counted for the address they come from, and wrong two-factor codes are counted apart from them. Administrators sign in under the same rule.
+- An email tells you about repeated failed sign-ins to your account, and another one about wrong two-factor codes that came with your right master password. Each is sent at most once a day. Operators set the two numbers in the settings, or with `SIGNIN_ALERT_FAILURES` and `SIGNIN_ALERT_CODES`.
+- When the mail server, its port, or its connection security changes in the panel, the SMTP password has to be typed again. **For operators:** an SMTP password from the environment is used only when the panel sets none of the three. A server that has only `SMTP_PASSWORD` in the environment has to set `SMTP_HOST`, `SMTP_PORT`, and `SMTP_SECURITY` there too, or it sends no email after the update. The checks on the overview say so.
+- The email that confirms an address can be sent again 5 times in 15 minutes. The app shows when a request was refused, and no longer says that the email was sent.
+- Saving or replacing a file on a server, and deleting a folder there, stay with the file and the folder you chose when another user of the server changes them meanwhile. Tildeck stops with an error instead.
+- A deletion that did not come from one of your devices is never passed on to your other devices.
+- Text that a server sends can no longer make the app stop answering or fill its memory: very long prompts, a character repeated without end, and commands that never stop writing.
+- Control keys hidden in a snippet or in a command from the history are left out when it is put on the line.
+- A file on a server that is named only `.bat`, `.exe`, or another ending of a program is no longer opened in a program of this computer.
+- **Copy as an ssh command** works only for hosts whose user names and addresses every shell reads the same way. For other hosts Tildeck says so and copies nothing.
+- An imported host never has agent forwarding turned on, whatever its file or its group says. The report of the import says for how many hosts it was left off, and you can turn it on in the host.
+- A sync server that shows another email address for your account no longer makes a device forget what it knows about that server. Deleted entries stay deleted, and Tildeck still tells you when the server went back to an older state.
+- **Run** in the list of commands starts a command at once only when its row shows all of it. Otherwise the whole command is shown first, with **Run** and **Cancel**. Characters that cannot be seen are removed from commands in the list.
+- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. Too large to open, and offered as a download instead: a PNG, a GIF, a lossless or transparent WebP, or a JPEG saved in several passes of more than 16 megapixels, an animation of more than 4, and any other picture of more than 1000.
 
 ## 0.2.0 (2026-12-29)
 

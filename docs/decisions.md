@@ -65,7 +65,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 
 | Decision | Why | Who |
 |---|---|---|
-| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Terminal turns it off | Agent |
+| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Logs and history turns it off | Agent |
 | Programs on a server may write to the clipboard, never read it; on by default, with a switch | tmux and vim users expect it. Reading would let a server take a copied password | Agent |
 | A changed server key is refused also while the vault is locked. Only the public keys of open sessions' servers stay in memory then | Reconnecting must not weaken host key checking | Agent |
 | Telnet does not reconnect by itself | A Telnet logout looks like a dropped connection | Agent |
@@ -377,6 +377,11 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Actions, logs, and terminals name a container by its id, and an action is never sent twice | A name can pass to another container between two readings | Agent |
 | The CPU of a container is its share of the whole machine | It compares with the number above it. Docker counts each core as 100% | Agent |
 | A log opens with its last 500 lines | Enough to see what happened, without loading a whole log over a slow line | Agent |
+| Clicking a disk scans what fills it, and lists the folders and files from the largest. The scan starts only by a click, can be stopped, runs at the lowest priority, stays on the same disk, and deletes nothing. A folder opens in the files | A mistake in a list of the largest folders could take a server down | Shlomi |
+| When `sudo` needs no password, the scan runs with it. Otherwise the list says that some folders could not be read | The same rule as for Docker | Shlomi |
+| One scan brings every item above 1/5000 of the used space, and the rest of each folder is one row, Others | A folder opens at once, without another scan, and the answer stays small on a disk with millions of files | Agent |
+| The scan goes on when the panel closes, and its list stays until the terminal closes or another scan starts | A large disk takes minutes, and a sheet on a phone closes by a slip | Agent |
+| All mounted volumes of the same Btrfs or ZFS disk are scanned too, except `.snapshots`. One that is not under the disk is listed with its full path | They share the space of the disk, and `/home` is often one of them. A snapshot counts the same data again | Agent |
 
 ## Connecting to a server (2026-12-28)
 
@@ -395,7 +400,17 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 
 | Decision | Why | Who |
 |---|---|---|
-| The release script runs no tests on the computer. It stops unless CI passed on exactly this code | CI tested the code before the merge, and tests it again before anything is published | Shlomi |
+| The release script runs no tests on the computer. It stops unless CI passed on exactly this code | CI tested the code before the merge | Shlomi |
+
+## Time of CI (2026-12-30)
+
+| Decision | Why | Who |
+|---|---|---|
+| CI takes at most 10 minutes, for a pull request and for a release | A run took 33 to 38 minutes, and a release 42 more | Shlomi |
+| A release does not run the tests again | The tests passed on the same code before the merge, and with them a release took 9.6 minutes, too close to the limit | Shlomi |
+| The tests of the client are split between jobs that run side by side, and every test still runs. Every job that somebody waits for is stopped after 10 minutes | One job ran all of them one after another. The runners of GitHub stay free for a public repository | Agent |
+| A release builds the APK and the Windows client side by side, and still installs and starts the Windows package. Nothing is signed or published before both have passed | The builds waited for each other. The release key is now out of reach of the build | Agent |
+| The Android build tools are kept in a cache that only `main` writes, for pull requests and for releases | Downloading them took 4 of the 10 minutes of the APK | Agent |
 
 ## Databases on a server (2026-12-29)
 

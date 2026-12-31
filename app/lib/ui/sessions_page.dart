@@ -47,6 +47,7 @@ import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
 import '../vault/host_settings.dart' show agentOf;
 import '../vault/models.dart';
+import '../vault/outside_text.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
@@ -103,7 +104,6 @@ import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
 import 'update_dialog.dart';
-import 'vault_sections.dart';
 import 'vault_switcher.dart' show vaultNameOf;
 import 'window_frame.dart';
 import 'workspace_chip.dart' show renameWorkspace;
@@ -1558,10 +1558,20 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
-  void _openFilesOf(TerminalSession session) {
-    final shown = _tabs.whereType<FilesTab>().where((tab) => tab.isOver(session) && tab.open).firstOrNull;
-    shown == null ? _add(_filesOf(session)) : _select(shown);
+  void _openFilesOf(TerminalSession session, {String? folder}) {
+    final shown = _tabs
+        .whereType<FilesTab>()
+        .where((tab) => tab.isOver(session) && tab.open && (folder == null || tab.browser.isShown))
+        .firstOrNull;
+    final files = shown ?? _filesOf(session);
+    shown == null ? _add(files) : _select(files);
+    if (folder == null) return;
+    final page = files.page.currentState;
+    page == null ? files.browser.open(folder).ignore() : page.showFolder(folder);
   }
+
+  void _openFolderOf(TerminalSession shownBeside, String folder) =>
+      _openFilesOf(shownBeside.container?.origin ?? shownBeside, folder: folder);
 
   void _openHostFiles(HostPlace place) {
     final (:browser, :opened, :server) = _browse(place);
@@ -1633,7 +1643,7 @@ class _SessionsPageState extends State<SessionsPage> {
         if (command != null) session.runTogether(command);
       case PasteHere(:final snippet):
         final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
-        final command = filled == null ? null : withoutEnterAtEnd(filled);
+        final command = filled == null ? null : withoutEnterAtEnd(withoutControlKeys(filled));
         if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
       case RunInTerminals(:final snippet):
         await _runInTerminals(session, snippet);
@@ -2310,6 +2320,7 @@ class _SessionsPageState extends State<SessionsPage> {
           session,
           onContainer: (container, view) => _openContainer(session, container, view),
           onDatabase: (container) => _openDatabases(session, container: container),
+          onFiles: (folder) => _openFolderOf(session, folder),
         );
       case _TabAction.broadcast:
         await _chooseBroadcast(tab as TerminalTab);
@@ -2477,6 +2488,7 @@ class _SessionsPageState extends State<SessionsPage> {
         showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
         notice: SaveOffer(vault: widget.vault, session: session),
         onReconnect: () => _reconnect(tab),
+        onClose: isDesktopLayout(context) ? null : () => _close([tab]),
         onSignInAgain: session.container == null && _maySignInAgain(session)
             ? () => _reconnectTo(tab, _signInAgain(session))
             : null,
@@ -2919,6 +2931,7 @@ class _SessionsPageState extends State<SessionsPage> {
     onSnippet: (choice) => _useSnippet(session, choice),
     onContainer: (container, view) => _openContainer(session, container, view),
     onDatabase: (container) => _openDatabases(session, container: container),
+    onFiles: (folder) => _openFolderOf(session, folder),
     onKeyBar: widget.showKeyBar ? _editKeyBar : null,
     onClose: () => setState(() => _side = null),
     onResize: (delta) => setState(
@@ -2941,7 +2954,6 @@ class _SessionsPageState extends State<SessionsPage> {
       vault: widget.vault,
       onConnect: _open,
       desktop: isDesktopLayout(context),
-      sections: isDesktopLayout(context) ? null : _vaultSections(),
       onFiles: _openHostFiles,
       onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
@@ -3000,22 +3012,15 @@ class _SessionsPageState extends State<SessionsPage> {
   void _pushSection(DeskSection section) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _sectionPage(section)));
 
-  Widget _vaultSections() {
-    final t = AppLocalizations.of(context);
-    return VaultSections(
-      sections: [
-        for (final (key, section, icon, label) in [
-          ('openKeys', DeskSection.keys, Icons.key_rounded, t.keysTitle),
-          ('openIdentities', DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-          ('openSnippets', DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-          ('openKnownHosts', DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-          ('openForwards', DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-          ('openHistory', DeskSection.history, Icons.history_rounded, t.historyTitle),
-        ])
-          (key: key, icon: icon, label: label, open: () => _pushSection(section)),
-      ],
-    );
-  }
+  void _openPhoneMenu() => showSidebarOver(
+    context,
+    (menu) => PhoneMenu(
+      onSection: (section) {
+        Navigator.pop(menu);
+        _pushSection(section);
+      },
+    ),
+  );
 
   static const _phonePlaces = [DeskSection.hosts, DeskSection.connections, DeskSection.settings];
 
@@ -3055,8 +3060,14 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _phoneHome() {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    AppBar bar(Widget title, [List<Widget>? actions]) =>
-        AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk, titleSpacing: 16, title: title, actions: actions);
+    AppBar bar(Widget title, {Widget? leading, List<Widget>? actions}) => AppBar(
+      backgroundColor: c.desk,
+      foregroundColor: c.deskInk,
+      titleSpacing: leading == null ? 16 : 4,
+      leading: leading,
+      title: title,
+      actions: actions,
+    );
     final hosts = Scaffold(
       appBar: bar(
         Row(
@@ -3066,7 +3077,13 @@ class _SessionsPageState extends State<SessionsPage> {
             Text(t.appName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
           ],
         ),
-        [
+        leading: IconButton(
+          key: const ValueKey('openMenu'),
+          tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+          icon: const Icon(Icons.menu_rounded),
+          onPressed: _openPhoneMenu,
+        ),
+        actions: [
           IconButton(
             key: const ValueKey('lockVault'),
             tooltip: t.lockNow,
@@ -3247,6 +3264,12 @@ class _SessionsPageState extends State<SessionsPage> {
           _TabAction.newConnection,
           ..._tabActions(tab).where((action) => action != _TabAction.files && action != _TabAction.terminal),
         ], tab),
+      ),
+      IconButton(
+        key: const ValueKey('sessionClose'),
+        tooltip: t.closeSession,
+        icon: const Icon(Icons.close_rounded),
+        onPressed: () => _close([tab]),
       ),
     ];
   }

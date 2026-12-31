@@ -355,6 +355,8 @@ void main() {
     app.connector.last('alpha.test').send('router> ');
     await app.settle();
     await app.tap('nav-settings');
+    await tester.drag(app.key('settings-general'), const Offset(0, -400));
+    await app.settle();
     await app.tap('settings-about');
     await app.tap('checkForUpdates');
     await app.until(() => app.shows('updateNow'), 'the update');

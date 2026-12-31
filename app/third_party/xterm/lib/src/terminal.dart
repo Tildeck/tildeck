@@ -25,6 +25,7 @@ import 'package:xterm/src/core/tabs.dart';
 import 'package:xterm/src/ui/cursor_type.dart';
 import 'package:xterm/src/utils/ascii.dart';
 import 'package:xterm/src/utils/circular_buffer.dart';
+import 'package:xterm/src/utils/unicode_v11.dart';
 
 /// [Terminal] is an interface to interact with command line applications. It
 /// translates escape sequences from the application into updates to the
@@ -653,7 +654,10 @@ class Terminal with Observable implements TerminalState, EscapeHandler {
       return;
     }
 
-    for (var i = 0; i < count; i++) {
+    final screen = viewWidth * viewHeight;
+    final charactersInRow = max(1, viewWidth ~/ max(1, unicodeV11.wcwidth(_precedingCodepoint)));
+    final written = count <= screen ? count : screen + (count - screen) % charactersInRow;
+    for (var i = 0; i < written; i++) {
       _buffer.writeChar(_precedingCodepoint);
     }
   }
