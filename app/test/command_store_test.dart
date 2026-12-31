@@ -196,6 +196,25 @@ void main() {
     expect((of('web').length, of('db').length), (1, 1));
   });
 
+  test('a saved command is offered as it can be seen, once, and without a password that was broken up', () async {
+    final secret = testSecret();
+    await vault.putAll([
+      vault.entry<HostEntry>('web')!.copyWith(password: () => secret),
+      CommandHistoryEntry(
+        id: 'earlier',
+        hostId: 'web',
+        device: 'other',
+        commands: [
+          (command: 'mysql -p${secret.substring(0, 4)}\u200b${secret.substring(4)}', at: 1),
+          (command: 'up\u202etime\u2028\u200d', at: 2),
+          (command: 'uptime', at: 3),
+        ],
+      ),
+    ]);
+    expect(of('web').length, 1);
+    expect(of('web').single, 'uptime');
+  });
+
   test('a password saved in one entry of a server is known on every other entry with its address', () async {
     final secret = testSecret(), elsewhere = testSecret();
     final command = 'mysql -p$secret', other = 'mysql -p$elsewhere';

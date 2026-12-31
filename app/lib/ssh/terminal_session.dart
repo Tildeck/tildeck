@@ -370,8 +370,9 @@ class TerminalSession extends ChangeNotifier {
   })?
   panel;
 
-  void _ran(String command) {
-    if (showsPassword(command)) return;
+  void _ran(String entered) {
+    final command = visibleCommand(entered);
+    if (command.isEmpty || showsPassword(command)) return;
     commands
       ..remove(command)
       ..add(command);

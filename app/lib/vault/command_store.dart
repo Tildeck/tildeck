@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'known_passwords.dart';
 import 'models.dart';
+import 'outside_text.dart';
 import 'vault.dart';
 import 'when_unlocked.dart';
 
@@ -101,7 +102,8 @@ class CommandStore {
       for (final MapEntry(:key, :value) in byHost.entries)
         if (KnownPasswords(_vault, hostId: key) case final passwords)
           for (final c in value)
-            if (!passwords.areIn(c.command)) (hostId: key, command: c.command, at: c.at),
+            if (visibleCommand(c.command) case final command when !passwords.areIn(command))
+              (hostId: key, command: command, at: c.at),
     ]..sort((a, b) => b.at.compareTo(a.at));
     final seen = <(String, String)>{};
     return [

@@ -3408,6 +3408,7 @@
   "highlightWarnings": "Warnings",
   "highlightSuccess": "Successes",
   "runSnippet": "Run",
+  "runCommandTitle": "Run this command?",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
   "serialConnection": "Serial connection",

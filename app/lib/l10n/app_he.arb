@@ -1561,6 +1561,7 @@
   "highlightWarnings": "אזהרות",
   "highlightSuccess": "הצלחות",
   "runSnippet": "הרצה",
+  "runCommandTitle": "להריץ את הפקודה הזו?",
   "errSerial": "לא ניתן היה לפתוח את היציאה הטורית. כדאי לבדוק שההתקן מחובר ושאף תוכנה אחרת לא משתמשת בה.",
   "serial": "טורי",
   "serialConnection": "חיבור טורי",

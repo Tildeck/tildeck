@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 
 import '../l10n/app_localizations.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/command_store.dart';
+import '../vault/outside_text.dart';
 import '../vault/vault.dart';
+import 'paste_dialog.dart' show confirmLines;
 import 'search_box.dart';
 import 'snippet_editor.dart';
 
 List<String> recentCommands(TerminalSession session, {Iterable<String>? saved, int limit = 300}) {
   final seen = <String>{};
   return [
-    for (final c in [...saved ?? session.commands.reversed, ...session.history.reversed])
+    for (final c in [...saved ?? session.commands.reversed, ...session.history.reversed].map(visibleCommand))
       if (!session.showsPassword(c) && seen.add(c)) c,
   ].take(limit).toList();
 }
@@ -86,11 +89,23 @@ class CommandList extends StatefulWidget {
 class _CommandListState extends State<CommandList> {
   var _query = '';
   var _everyHost = false;
+  final _shownCommands = <int, GlobalKey>{};
 
   void _use(void Function(String command) how, String command) {
     how(command);
     widget.session.panel?.focus();
     widget.onUsed?.call();
+  }
+
+  Future<void> _run(BuildContext context, String command, GlobalKey shownCommand) async {
+    final shown = shownCommand.currentContext?.findRenderObject();
+    final isWhole = shown is RenderParagraph && !shown.didExceedMaxLines;
+    if (!isWhole) {
+      final t = AppLocalizations.of(context);
+      final agreed = await confirmLines(context, command, title: t.runCommandTitle, action: t.runSnippet, runs: false);
+      if (!agreed || !mounted) return;
+    }
+    _use(widget.session.runTogether, command);
   }
 
   @override
@@ -186,12 +201,14 @@ class _CommandListState extends State<CommandList> {
                       itemCount: shown.length,
                       itemBuilder: (context, i) {
                         final (:host, :command) = shown[i];
+                        final shownCommand = _shownCommands[i] ??= GlobalKey();
                         return ListTile(
                           key: ValueKey('command-$i'),
                           dense: true,
                           contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
                           title: Text(
                             command,
+                            key: shownCommand,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             textDirection: TextDirection.ltr,
@@ -224,7 +241,7 @@ class _CommandListState extends State<CommandList> {
                                 visualDensity: VisualDensity.compact,
                                 color: c.brand,
                                 icon: const Icon(Icons.play_arrow_rounded),
-                                onPressed: () => _use(session.runTogether, command),
+                                onPressed: () => _run(context, command, shownCommand),
                               ),
                             ],
                           ),
