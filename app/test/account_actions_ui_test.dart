@@ -202,6 +202,7 @@ void main() {
   testApp('a refused confirmation email shows the error and can be asked for again', (tester) async {
     server
       ..refuse = 'email_not_verified'
+      ..emailVerified = false
       ..resendsLeft = 0;
     final vault = await openAccount(tester, syncs: false);
     await tap(tester, 'resendVerification');
@@ -214,6 +215,21 @@ void main() {
     await tap(tester, 'resendVerification');
     await say(tester, t.emailSent);
     expect(enabled(tester, 'resendVerification'), isFalse);
+    await leave(tester, vault);
+  });
+
+  testApp('asking for the confirmation email after the address was confirmed starts the sync', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..emailVerified = false;
+    final vault = await openAccount(tester, syncs: false);
+    await tester.until(() => shown('resendVerification'), 'the request for the email');
+    server
+      ..refuse = null
+      ..emailVerified = true;
+    await tap(tester, 'resendVerification');
+    await tester.until(() => !shown('resendVerification'), 'the sync');
+    expect(find.text(t.emailSent), findsNothing);
     await leave(tester, vault);
   });
 
