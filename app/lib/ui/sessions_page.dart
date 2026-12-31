@@ -3040,19 +3040,21 @@ class _SessionsPageState extends State<SessionsPage> {
           if (current != null) _phoneBar(current),
           Expanded(
             key: const ValueKey('content'),
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: current != null,
-              child: SafeArea(
-                top: false,
-                left: current != null,
-                right: current != null,
-                bottom: current != null,
-                child: Column(
-                  children: [
-                    Expanded(child: _content(_phoneHome())),
-                    if (current is! FilesTab) TransferStrip(center: TransferCenter.instance),
-                  ],
+            child: Builder(
+              builder: (body) => MediaQuery.removePadding(
+                context: body,
+                removeTop: current != null,
+                child: SafeArea(
+                  top: false,
+                  left: current != null,
+                  right: current != null,
+                  bottom: current != null,
+                  child: Column(
+                    children: [
+                      Expanded(child: _content(_phoneHome())),
+                      if (current is! FilesTab) TransferStrip(center: TransferCenter.instance),
+                    ],
+                  ),
                 ),
               ),
             ),

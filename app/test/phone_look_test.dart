@@ -91,6 +91,13 @@ void main() {
     expect(tester.getSize(find.byType(ListView)).height, greaterThanOrEqualTo(168));
   });
 
+  testWidgets('the found hosts stay in view while the keyboard is open', (tester) async {
+    await Shell.start(tester, size: _phone, hosts: [_server]);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(250));
+  });
+
   testWidgets('a session offers its menu in a sheet after a long press', (tester) async {
     final shell = await Shell.start(tester, size: _phone);
     await shell.tap('host-alpha');

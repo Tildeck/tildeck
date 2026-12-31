@@ -18,6 +18,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, Tildeck has a new look: large titles, lists in rounded groups, menus that open from the bottom of the screen, a flat tab bar, and coloured icons in the settings. Every button and action is where it was. Windows and tablets keep their look.
 - In Hebrew, a saved host is called a connection, and an open one a session, because a host is not always a server.
 
+### Fixed
+
+- On a phone, the list of hosts keeps its room above the open keyboard, so the hosts that a search finds stay in view.
+
 ## 0.2.0 (2026-12-29)
 
 ### Added
