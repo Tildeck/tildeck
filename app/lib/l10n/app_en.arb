@@ -2820,6 +2820,14 @@
       }
     }
   },
+  "importAgentForwardingLeftOff": "{count, plural, =1{Agent forwarding was left off for 1 host} other{Agent forwarding was left off for {count} hosts}}",
+  "@importAgentForwardingLeftOff": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "importSkippedSaved": "{count, plural, =1{1 was already saved and stayed as it is} other{{count} were already saved and stayed as they are}}",
   "@importSkippedSaved": {
     "placeholders": {

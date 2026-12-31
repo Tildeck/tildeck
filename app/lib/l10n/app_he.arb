@@ -1249,6 +1249,7 @@
   "importAddedForwards": "{count, plural, =1{נוסף כלל אחד להעברת פורטים} other{נוספו {count} כללים להעברת פורטים}}",
   "importAddedProxies": "{count, plural, =1{נוסף Proxy אחד} other{נוספו {count} שרתי Proxy}}",
   "importTrustedServers": "{count, plural, =1{שרת אחד נוסף לשרתים המוכרים} other{{count} שרתים נוספו לשרתים המוכרים}}",
+  "importAgentForwardingLeftOff": "{count, plural, =1{בשרת אחד Agent forwarding נשאר כבוי} other{ב-{count} שרתים Agent forwarding נשאר כבוי}}",
   "importSkippedSaved": "{count, plural, =1{אחד כבר היה שמור ונשאר כמו שהוא} other{{count} כבר היו שמורים ונשארו כמו שהם}}",
   "importUnusable": "{count, plural, =1{באחד לא היה אפשר להשתמש} other{ב-{count} לא היה אפשר להשתמש}}",
   "importKeyFileMissing": "קובץ המפתח לא נמצא. אפשר להוסיף את המפתח בעמוד המפתחות ולבחור אותו בשרת.",
