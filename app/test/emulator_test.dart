@@ -911,6 +911,26 @@ void main() {
       expect(terminal.repeats, 65535);
     });
 
+    for (final (width, height) in [(80, 24), (7, 5)]) {
+      for (final character in ['x', '\u6f22']) {
+        test('$character repeated past a screen of $width columns ends as the whole count would', () {
+          Terminal screen() => Terminal()..resize(width, height);
+          String end(Terminal terminal) {
+            final last = terminal.buffer.lines.length - 1;
+            return shown(terminal, last - height + 1, last);
+          }
+
+          for (final count in [1, width, width * height, width * height * 2 + 3, 20001]) {
+            final repeated = screen()..write('ab$character\x1b[${count}b');
+            final typed = screen()..write('ab$character${character * count}');
+            expect(repeated.buffer.cursorX, typed.buffer.cursorX, reason: '$count');
+            expect(end(repeated), end(typed), reason: '$count');
+            expect(repeated.buffer.lines.length, lessThanOrEqualTo(height * 4), reason: '$count');
+          }
+        });
+      }
+    }
+
     test('a sequence that was cut gives way to the next one', () {
       final terminal = Terminal()..write('\x1b[3\x1b[1mok');
       expect(shown(terminal, 0, 0), 'ok');

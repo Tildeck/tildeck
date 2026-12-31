@@ -24,6 +24,7 @@ import '../terminal/terminal_text.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/outside_text.dart';
 import 'connection_log_view.dart';
 import 'input_line.dart';
 import 'mosh_silence.dart';
@@ -713,7 +714,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
-    final command = withoutEnterAtEnd(filled);
+    final command = withoutEnterAtEnd(withoutControlKeys(filled));
     if (_input.isReady || linesOf(command).length < 2) return session.complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();

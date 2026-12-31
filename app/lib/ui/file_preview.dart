@@ -1,8 +1,11 @@
-import 'dart:typed_data';
+import 'dart:math';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../files/entry.dart';
+import '../files/image_header.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
@@ -24,7 +27,31 @@ Future<void> showImagePreview(
   );
 }
 
-class _ImagePreview extends StatelessWidget {
+Future<ImageProvider?> _smallEnough(Uint8List file) async {
+  const longestSide = 2048;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(file);
+  try {
+    final header = await ui.ImageDescriptor.encoded(buffer);
+    final width = header.width, height = header.height, pixels = width * height;
+    final isTooLarge = pixels > mostPixelsToDecode(file) || pixels > mostPixelsOfAnimation && await _isAnimated(header);
+    header.dispose();
+    if (isTooLarge) return null;
+    final scale = min(1.0, longestSide / max(width, height));
+    int scaled(int side) => max(1, (side * scale).round());
+    return ResizeImage(MemoryImage(file), width: scaled(width), height: scaled(height));
+  } finally {
+    buffer.dispose();
+  }
+}
+
+Future<bool> _isAnimated(ui.ImageDescriptor header) async {
+  final codec = await header.instantiateCodec();
+  final frames = codec.frameCount;
+  codec.dispose();
+  return frames > 1;
+}
+
+class _ImagePreview extends StatefulWidget {
   const _ImagePreview({required this.entry, required this.bytes, required this.onDownload});
 
   final RemoteEntry entry;
@@ -32,18 +59,28 @@ class _ImagePreview extends StatelessWidget {
   final VoidCallback onDownload;
 
   @override
+  State<_ImagePreview> createState() => _ImagePreviewState();
+}
+
+class _ImagePreviewState extends State<_ImagePreview> {
+  late final _image = _smallEnough(widget.bytes);
+
+  @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    Widget message(String text) => Center(
+      child: Text(text, style: TextStyle(color: c.muted)),
+    );
     return Scaffold(
       key: const ValueKey('imagePreview'),
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(entry.name, textDirection: TextDirection.ltr, overflow: TextOverflow.ellipsis),
+            Text(widget.entry.name, textDirection: TextDirection.ltr, overflow: TextOverflow.ellipsis),
             Text(
-              formatSize(bytes.length, localeOf(context)),
+              formatSize(widget.bytes.length, localeOf(context)),
               textDirection: TextDirection.ltr,
               style: TextStyle(fontSize: 12, color: c.muted),
             ),
@@ -56,7 +93,7 @@ class _ImagePreview extends StatelessWidget {
             icon: const Icon(Icons.download_rounded),
             onPressed: () {
               Navigator.pop(context);
-              onDownload();
+              widget.onDownload();
             },
           ),
           const SizedBox(width: 8),
@@ -64,15 +101,21 @@ class _ImagePreview extends StatelessWidget {
       ),
       body: SafeArea(
         child: SizedBox.expand(
-          child: InteractiveViewer(
-            maxScale: 12,
-            child: Image.memory(
-              bytes,
-              fit: BoxFit.scaleDown,
-              errorBuilder: (_, _, _) => Center(
-                child: Text(t.imageUnreadable, style: TextStyle(color: c.muted)),
+          child: FutureBuilder(
+            future: _image,
+            builder: (_, header) => switch (header) {
+              AsyncSnapshot(hasError: true) => message(t.imageUnreadable),
+              AsyncSnapshot(data: final image?) => InteractiveViewer(
+                maxScale: 12,
+                child: Image(
+                  image: image,
+                  fit: BoxFit.scaleDown,
+                  errorBuilder: (_, _, _) => message(t.imageUnreadable),
+                ),
               ),
-            ),
+              AsyncSnapshot(connectionState: ConnectionState.done) => message(t.fileErrorTooLarge),
+              _ => const SizedBox(),
+            },
           ),
         ),
       ),

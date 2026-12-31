@@ -17,6 +17,7 @@ class ImportResult {
   final snippets = <String>[];
   final forwards = <String>[];
   final proxies = <String>[];
+  final agentForwardingLeftOff = <String>[];
   var trustedServers = 0;
   final alreadySaved = <String>[];
   final unusable = <Unusable>[];
@@ -283,6 +284,9 @@ class _Import {
       keyId ??= id;
     }
     final jumps = [for (final hop in host.jumps) await _jumpHost(hop, keyFile: host.jumpKeyFile)];
+    final wouldForwardAgent =
+        host.agentForwarding ?? GroupSettings.of(vault, host.group).agentForwarding?.value ?? false;
+    if (wouldForwardAgent && !host.telnet) result.agentForwardingLeftOff.add(name);
     entries.add(
       HostEntry(
         id: id,
@@ -301,7 +305,7 @@ class _Import {
         group: host.group,
         tags: host.tags,
         protocol: host.telnet ? ConnectionProtocol.telnet : ConnectionProtocol.ssh,
-        agentForwarding: host.agentForwarding,
+        agentForwarding: wouldForwardAgent ? false : host.agentForwarding,
         startupSnippetId: host.startupSnippet == null ? null : snippetId(host.startupSnippet!),
         env: host.env,
         mosh: host.mosh,

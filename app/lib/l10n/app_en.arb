@@ -881,6 +881,17 @@
     }
   },
   "approveDevice": "Approve",
+  "approveDeviceTitle": "Approve ⁨{device}⁩?",
+  "@approveDeviceTitle": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "approveDeviceHelp": "Type the 6-digit code that the new device shows.",
+  "approvalCodeLabel": "Approval code",
+  "errorWrongApprovalCode": "That code is not right. Type the code that the new device shows now.",
   "removeDevice": "Remove",
   "removeDeviceTitle": "Remove {device}?",
   "@removeDeviceTitle": {
@@ -1473,6 +1484,7 @@
   },
   "copySshCommand": "Copy as an ssh command",
   "copySshLink": "Copy as an ssh:// link",
+  "noSshCommand": "This host cannot be written as an ssh command: a user name or an address has unusual characters.",
   "addToHomeScreen": "Add to home screen",
   "homeScreenName": "Name on the home screen",
   "homeScreenNameHelp": "This name shows on the home screen, also while the vault is locked.",
@@ -2822,6 +2834,14 @@
       }
     }
   },
+  "importAgentForwardingLeftOff": "{count, plural, =1{Agent forwarding was left off for 1 host} other{Agent forwarding was left off for {count} hosts}}",
+  "@importAgentForwardingLeftOff": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "importSkippedSaved": "{count, plural, =1{1 was already saved and stayed as it is} other{{count} were already saved and stayed as they are}}",
   "@importSkippedSaved": {
     "placeholders": {
@@ -3402,6 +3422,7 @@
   "highlightWarnings": "Warnings",
   "highlightSuccess": "Successes",
   "runSnippet": "Run",
+  "runCommandTitle": "Run this command?",
   "errSerial": "The serial port could not open. Check that the device is connected and that no other program is using it.",
   "serial": "Serial",
   "serialConnection": "Serial connection",
@@ -4588,7 +4609,7 @@
   "teamNoticeEndedCopies": "The copies on this device were deleted.",
   "teamNoticeAttention": "A shared vault needs your attention",
   "teamNoticeEraseToo": "The shared vaults of your teams are deleted from this device with it, also changes that were not sent.",
-  "teamNoticeOtherAccount": "With another account than before, the shared vaults of your teams are deleted from this device. First copy the entries that you want to keep to your personal vault.",
+  "teamNoticeOtherAccount": "On another server, or with a new account, the shared vaults of your teams are deleted from this device. First copy the entries that you want to keep to your personal vault.",
   "teamNoticeOtherVault": "Either way, the shared vaults of your teams are deleted from this device. To keep entries of them, cancel and copy them to your personal vault first.",
   "teamNoticeDeleteAccount": "Your teams stop syncing at once too, and other members have to remove you from them. What you saved in shared vaults stays there.",
   "teamNoticeOnlyOwner": "You are the only owner of {teams}. After this nobody can manage it or take your place. First make someone else an owner, or delete the team.",

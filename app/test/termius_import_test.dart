@@ -144,7 +144,8 @@ void main() {
         {'LANG': 'C.UTF-8'},
       ],
     );
-    expect((web.agentForwarding, web.mosh, web.backspaceIsCtrlH), (true, true, true));
+    expect((web.agentForwarding, web.mosh, web.backspaceIsCtrlH), (false, true, true));
+    expect(result.agentForwardingLeftOff, ['web']);
     final startup = vault.entry<SnippetEntry>(web.startupSnippetId)!;
     expect((startup.name, startup.command, startup.folder), ('Top', 'htop', 'Tools'));
   });

@@ -41,10 +41,9 @@ from app.routers.teams import TeamId
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], include_in_schema=False)
 
-# Setup and sign-in attempts per client address, and failed sign-ins per
-# administrator, in the limiter's 15-minute window.
 ADDRESS_LIMIT = 30
-USERNAME_LIMIT = 10
+PASSWORD_LIMIT = 10
+CODE_LIMIT = 10
 limiter = RateLimiter()
 
 USERNAME_PATTERN = r"^[A-Za-z0-9._@-]{3,100}$"
@@ -199,22 +198,21 @@ class SignIn(BaseModel):
 async def sign_in(
     body: SignIn, request: Request, response: Response, session: AsyncSession = Depends(get_db)
 ) -> SessionView:
-    """Password and TOTP code. Failures look the same whichever part was
-    wrong, and are logged."""
     _limit_address(request)
-    # Counted as a failure from the start, as for accounts: concurrent
-    # attempts cannot all pass while the password is being checked.
-    user_key = f"admin:{body.username.lower()}"
-    if not limiter.take(user_key, USERNAME_LIMIT):
+    password_attempts = f"admin:{body.username.lower()}|{client_address(request)}"
+    if not limiter.take(password_attempts, PASSWORD_LIMIT):
         raise ApiError(429, ErrorCode.rate_limited)
-    # Locked until this attempt commits: two sign-ins with the same code
-    # cannot both read the old last step and both pass.
     admin = await session.scalar(select(Admin).where(Admin.username == body.username).with_for_update())
     usable = admin if admin is not None and admin.disabled_at is None else None
-    # Verified even without a usable administrator, so the time taken does
-    # not tell which usernames exist.
     ok = await accounts.verify_key(usable.password_hash if usable else None, body.password)
-    step = admins.totp_step(admins.secret_of(admin), body.code, admin.totp_last_step) if ok and admin else None
+    step = None
+    if ok and admin:
+        code_attempts = f"admin-totp:{admin.id}"
+        if limiter.take(code_attempts, CODE_LIMIT):
+            step = admins.totp_step(admins.secret_of(admin), body.code, admin.totp_last_step)
+        if step is not None:
+            limiter.give_back(code_attempts)
+            limiter.give_back(password_attempts)
     if admin is None or step is None:
         audit.record(
             session,
@@ -226,7 +224,6 @@ async def sign_in(
         )
         await session.commit()
         raise ApiError(401, ErrorCode.invalid_credentials)
-    limiter.give_back(user_key)
     admin.totp_last_step = step
     token, csrf = await admins.open_session(session, admin)
     audit.record(
@@ -595,6 +592,7 @@ async def change_settings(
         settings_store.SettingLocked: (409, ErrorCode.setting_locked),
         settings_store.InvalidSettingValue: (422, ErrorCode.invalid_request),
     }
+    smtp_before = await settings_store.smtp_settings(session)
     for key, value in body.values.items():
         try:
             if len(value) > 2000:
@@ -604,6 +602,10 @@ async def change_settings(
             await session.rollback()
             status, code = refusals[type(e)]
             return JSONResponse({"error": code.value, "key": key}, status_code=status)
+    smtp_now = await settings_store.smtp_settings(session)
+    if "smtp_password" not in body.values and settings_store.smtp_password_must_be_sent_again(smtp_before, smtp_now):
+        await session.rollback()
+        return JSONResponse({"error": ErrorCode.smtp_password_required.value, "key": "smtp_password"}, status_code=422)
     await totp_policy.note_when_required(session)
     await session.commit()
     return Response(status_code=204)
@@ -611,6 +613,7 @@ async def change_settings(
 
 class ServerHealth(BaseModel):
     email_missing: list[str]
+    email_password_withheld: bool
     public_url: str | None
     public_url_https: bool
     version: str
@@ -624,9 +627,11 @@ async def server_health(
     public_url = await settings_store.get_value(session, "public_url") or None
     asks = await settings_store.get_value(session, "update_check") == "on"
     email_missing = await mailer.missing_settings(session)
+    smtp = await settings_store.smtp_settings(session)
     await session.commit()
     return ServerHealth(
         email_missing=email_missing,
+        email_password_withheld="smtp_password" in email_missing and smtp.environment_password_withheld,
         public_url=public_url,
         public_url_https=public_url is not None and public_url.lower().startswith("https://"),
         version=get_app_version(),

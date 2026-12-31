@@ -123,6 +123,35 @@ void main() {
     expect(server.namesIn('/home/deploy'), ['a.txt']);
   });
 
+  test('resuming starts over when what arrived is gone', () async {
+    here.addFile('/me/a.txt', '${'a' * 2048}${'b' * 2000}');
+    server
+      ..writesWaitFor = Completer()
+      ..writesUntilGate = 2;
+    final transfer = upload(['/me/a.txt']).single;
+    while (transfer.done < 2048) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    server.online = false;
+    server.writesWaitFor!.complete();
+    await transfer.finished;
+
+    final partial = server.namesIn('/home/deploy').single;
+    await (server..online = true).removeFile('/home/deploy/$partial');
+    final gate = server.writesWaitFor = Completer();
+    server.writesUntilGate = 1;
+    center.resume(transfer);
+    while (server.namesIn('/home/deploy').isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(server.namesIn('/home/deploy').single, isNot(partial));
+    gate.complete();
+    await transfer.finished;
+    expect(transfer.state, TransferState.done);
+    expect(server.namesIn('/home/deploy'), ['a.txt']);
+    expect(server.textOf('/home/deploy/a.txt'), '${'a' * 2048}${'b' * 2000}');
+  });
+
   test('disconnecting everything leaves every transfer resumable', () async {
     for (var i = 1; i <= 4; i++) {
       here.addFile('/me/$i.txt', 'file $i');

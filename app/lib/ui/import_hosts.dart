@@ -608,6 +608,13 @@ class _ImportReport extends StatelessWidget {
             color: c.success,
             title: t.importTrustedServers(result.trustedServers),
           ),
+        if (result.agentForwardingLeftOff.isNotEmpty)
+          _ReportPart(
+            icon: Icons.key_off_outlined,
+            color: c.muted,
+            title: t.importAgentForwardingLeftOff(result.agentForwardingLeftOff.length),
+            names: result.agentForwardingLeftOff,
+          ),
         if (result.alreadySaved.isNotEmpty)
           _ReportPart(
             icon: Icons.done_all_rounded,
