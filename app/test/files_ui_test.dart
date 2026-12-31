@@ -270,6 +270,7 @@ void main() {
       ('a large progressive JPEG', _jpeg(5000, frame: 0xc2), null),
       ('a large JPEG with one color in each scan', _jpeg(5000, colors: 3), null),
       ('a large JPEG with a filler that hides its kind', _jpeg(5000, filler: true), null),
+      ('a large ordinary WebP with a color profile', _withColorProfile(zlib.decode(base64Decode(_lossyWebp))), 2048),
       ('a large lossless WebP', base64Decode(_losslessWebp), null),
       ('an animation of 3000 by 3000 pixels', base64Decode(_animatedWebp), null),
     ]) {
@@ -960,6 +961,17 @@ const _losslessWebp = 'UklGRh4AAABXRUJQVlA4TBEAAAAvh9PhBAdQjyKXp/+BiOh/AAA=';
 
 const _animatedWebp =
     'UklGRoQAAABXRUJQVlA4WAoAAAACAAAAtwsAtwsAQU5JTQYAAAAAAAAAAABBTk1GJgAAAAAAAAAAALcLALcLAGQAAAJWUDhMDgAAAC+3y+0CBxAR/Q9ERP8DQU5NRioAAAAAAAAAAAC3CwC3CwBkAAAAVlA4TBEAAAAvt8vtAgfQ//73v/+BiOh/AAA=';
+
+Uint8List _withColorProfile(List<int> simpleWebp) {
+  final side = [4999 & 0xff, 4999 >> 8, 0];
+  final chunks = [
+    ...[...ascii.encode('VP8X'), 10, 0, 0, 0, 0x20, 0, 0, 0, ...side, ...side],
+    ...[...ascii.encode('ICCP'), 3, 0, 0, 0, 1, 2, 3, 0],
+    ...simpleWebp.skip(12),
+  ];
+  final size = _uint32(chunks.length + 4).reversed;
+  return Uint8List.fromList([...ascii.encode('RIFF'), ...size, ...ascii.encode('WEBP'), ...chunks]);
+}
 
 List<int> _uint32(int value) => [value >> 24 & 0xff, value >> 16 & 0xff, value >> 8 & 0xff, value & 0xff];
 

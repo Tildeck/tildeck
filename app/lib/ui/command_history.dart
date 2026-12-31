@@ -97,10 +97,15 @@ class _CommandListState extends State<CommandList> {
     widget.onUsed?.call();
   }
 
+  bool _isWhole(BuildContext shownCommand) {
+    final text = shownCommand.findRenderObject()! as RenderParagraph;
+    final list = Scrollable.of(shownCommand).context.findRenderObject()! as RenderBox;
+    final place = MatrixUtils.transformRect(text.getTransformTo(list), Offset.zero & text.size);
+    return !text.didExceedMaxLines && place.top >= 0 && place.bottom <= list.size.height;
+  }
+
   Future<void> _run(BuildContext context, String command, GlobalKey shownCommand) async {
-    final shown = shownCommand.currentContext?.findRenderObject();
-    final isWhole = shown is RenderParagraph && !shown.didExceedMaxLines;
-    if (!isWhole) {
+    if (!_isWhole(shownCommand.currentContext!)) {
       final t = AppLocalizations.of(context);
       final agreed = await confirmLines(context, command, title: t.runCommandTitle, action: t.runSnippet, runs: false);
       if (!agreed || !mounted) return;

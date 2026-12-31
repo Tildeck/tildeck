@@ -134,6 +134,20 @@ void main() {
       expect(shell.commands, [command]);
     });
 
+    testWidgets('shows a command first when the edge of the list hides a part of it', (tester) async {
+      const twoLines = '$command; systemctl status nginx';
+      final shell = await show(tester, [for (var i = 0; i < 40; i++) '$twoLines $i']);
+      final first = tester.getRect(find.text('$twoLines 39'));
+      final list = tester.getRect(find.byType(ListView));
+      await tester.drag(find.byType(ListView), Offset(0, list.top - first.center.dy - 20));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text('$twoLines 39')).top, lessThan(list.top));
+      await tap(tester, 'runCommand-0');
+      expect(shell.commands, isEmpty);
+      await tap(tester, 'confirmLines');
+      expect(shell.commands, ['$twoLines 39']);
+    });
+
     for (final (why, width, textScale, text) in [
       ('a long command', 420.0, 1.0, '$command ${'x' * 200}; reboot'),
       ('large text', 420.0, 1.6, command),
