@@ -32,6 +32,15 @@ Future<String?> askTotpCode(BuildContext context, {String? title}) => showDialog
   builder: (_) => _CodeDialog(title: title),
 );
 
+Future<String?> askApprovalCode(BuildContext context, String device) {
+  final t = AppLocalizations.of(context);
+  return showDialog<String>(
+    context: context,
+    builder: (_) =>
+        _CodeDialog(title: t.approveDeviceTitle(device), help: t.approveDeviceHelp, confirm: t.approveDevice),
+  );
+}
+
 Future<bool> setUpTwoFactor(
   BuildContext context,
   AccountService accounts, {
@@ -76,9 +85,11 @@ String? twoFactorDueText(AppLocalizations t, SyncEngine engine) {
 }
 
 class _CodeDialog extends StatefulWidget {
-  const _CodeDialog({this.title});
+  const _CodeDialog({this.title, this.help, this.confirm});
 
   final String? title;
+  final String? help;
+  final String? confirm;
 
   @override
   State<_CodeDialog> createState() => _CodeDialogState();
@@ -109,7 +120,7 @@ class _CodeDialogState extends State<_CodeDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(t.totpCodeHelp),
+            Text(widget.help ?? t.totpCodeHelp),
             const SizedBox(height: 16),
             _CodeField(controller: _code, onSubmitted: _done),
           ],
@@ -117,7 +128,11 @@ class _CodeDialogState extends State<_CodeDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t.cancel)),
-        FilledButton(key: const ValueKey('totpCodeContinue'), onPressed: _done, child: Text(t.continueButton)),
+        FilledButton(
+          key: const ValueKey('totpCodeContinue'),
+          onPressed: _done,
+          child: Text(widget.confirm ?? t.continueButton),
+        ),
       ],
     );
   }

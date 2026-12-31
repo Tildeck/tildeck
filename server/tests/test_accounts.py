@@ -109,6 +109,10 @@ def link_from(message: mailer.Mail, purpose: str) -> str:
     return match.group(1)
 
 
+async def approve(client, target: dict, code: str, token: str):
+    return await client.post(f"/api/devices/{target['id']}/approve", json={"code": code}, headers=bearer(token))
+
+
 async def register(client, keys: Keys) -> str:
     res = await client.post("/api/account/register", json=keys.register_body(), headers=H)
     assert res.status_code == 201, res.status_code
@@ -240,7 +244,8 @@ async def test_a_new_device_waits_for_approval_and_only_it_can_collect_the_vault
     assert page.status_code == 200 and "Phone" in page.text and "<form" in page.text
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).json() == {"error": "device_pending"}
 
-    assert (await client.post(approve_link)).status_code == 200
+    typed = {"code": pending["approval_code"]}
+    assert (await client.post(approve_link, data=typed)).status_code == 200
     collected = await client.post("/api/devices/claim", json=claim, headers=H)
     assert collected.status_code == 200
     assert collected.json()["vault"]["wrap_pw"] == keys.wrap_pw
@@ -249,7 +254,7 @@ async def test_a_new_device_waits_for_approval_and_only_it_can_collect_the_vault
 
     # The claim token and the link are single use.
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).json() == {"error": "invalid_token"}
-    assert (await client.post(approve_link)).status_code == 410
+    assert (await client.post(approve_link, data=typed)).status_code == 410
     assert (await client.get("/api/account", headers=bearer(first))).status_code == 200
 
 
@@ -266,7 +271,7 @@ async def test_an_existing_device_approves_and_revokes(client, mail):
 
     listed = (await client.get("/api/account", headers=bearer(first))).json()["devices"]
     assert {d["status"] for d in listed} == {"active", "pending"}
-    assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    assert (await approve(client, phone, pending["approval_code"], first)).status_code == 204
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": pending["claim_token"]}, headers=H
@@ -279,7 +284,7 @@ async def test_an_existing_device_approves_and_revokes(client, mail):
     again = await client.post("/api/account/signin", json=signin, headers=H)
     assert again.status_code == 202 and again.json()["status"] == "pending"
     assert (await client.get("/api/account", headers=bearer(phone_token))).status_code == 401
-    assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    assert (await approve(client, phone, again.json()["approval_code"], first)).status_code == 204
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": again.json()["claim_token"]}, headers=H
@@ -310,15 +315,15 @@ async def test_an_approval_not_collected_yet_is_not_given_to_another_sign_in(cli
     phone = device("Phone")
     signin = {"email": keys.email, "auth_key": keys.auth_key, "device": phone}
 
-    async def approve() -> None:
-        assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    async def approved(code: str) -> None:
+        assert (await approve(client, phone, code, first)).status_code == 204
 
     async def collect(claim_token: str):
         body = {"device_id": phone["id"], "claim_token": claim_token}
         return await client.post("/api/devices/claim", json=body, headers=H)
 
     asked = (await client.post("/api/account/signin", json=signin, headers=H)).json()
-    await approve()
+    await approved(asked["approval_code"])
 
     again = await client.post("/api/account/signin", json=signin, headers=H)
     assert again.status_code == 202, again.status_code
@@ -326,7 +331,7 @@ async def test_an_approval_not_collected_yet_is_not_given_to_another_sign_in(cli
     assert (await collect(asked["claim_token"])).json() == {"error": "invalid_token"}
     assert (await collect(again.json()["claim_token"])).json() == {"error": "device_pending"}
 
-    await approve()
+    await approved(again.json()["approval_code"])
     collected = await collect(again.json()["claim_token"])
     assert collected.status_code == 200, collected.status_code
     token = collected.json()["device_token"]
@@ -355,7 +360,7 @@ async def test_changing_the_password_signs_out_other_devices(client, mail):
             "/api/account/signin", json={"email": keys.email, "auth_key": keys.auth_key, "device": phone}, headers=H
         )
     ).json()
-    await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))
+    await approve(client, phone, pending["approval_code"], first)
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": pending["claim_token"]}, headers=H
@@ -416,6 +421,147 @@ async def test_repeated_failures_are_rate_limited(client, mail):
     assert codes[:10] == [401] * 10 and codes[10] == 429
     right = {**body, "auth_key": keys.auth_key}
     assert (await client.post("/api/account/signin", json=right, headers=H)).json() == {"error": "rate_limited"}
+
+
+def seen_from(address: str) -> dict:
+    return {**H, "X-Forwarded-For": address}
+
+
+def wrong_signin(client, email: str, address: str):
+    body = {"email": email, "auth_key": b64(32), "device": device()}
+    return client.post("/api/account/signin", json=body, headers=seen_from(address))
+
+
+def warnings(mail, kind: str) -> list[mailer.Mail]:
+    subject = mailer.strings("en")[f"{kind}_subject"]
+    return [m for m in mail.sent if m.subject == subject]
+
+
+@pytest.mark.parametrize("path", ["/api/account/signin", "/api/account/recovery/start"])
+async def test_failures_from_another_address_do_not_keep_the_owner_out(client, mail, path):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    wrong = {"email": keys.email, "auth_key": b64(32), "recovery_auth_key": b64(32), "device": device()}
+    right = {**wrong, "auth_key": keys.auth_key, "recovery_auth_key": keys.recovery_auth_key}
+    stranger = seen_from("203.0.113.9")
+    codes = [(await client.post(path, json=wrong, headers=stranger)).status_code for _ in range(11)]
+    assert codes == [401] * 10 + [429]
+    assert (await client.post(path, json=right, headers=stranger)).status_code == 429
+
+    assert (await client.post("/api/account/signin", json=right, headers=H)).status_code == 202
+    assert (await client.post("/api/account/recovery/start", json=right, headers=H)).status_code == 200
+    new = {"kdf": keys.kdf, "auth_key": b64(32), "wrap_pw": sealed()}
+    change = {"auth_key": keys.auth_key, "new": new}
+    assert (await client.post("/api/account/password", json=change, headers=bearer(token))).status_code == 204
+
+
+async def test_failures_from_all_addresses_together_send_one_email_a_day(client, mail, monkeypatch):
+    keys = Keys("user@example.test")
+    await register(client, keys)
+    await verify(client, mail, keys)
+    for i in range(9):
+        await wrong_signin(client, keys.email, f"203.0.113.{i}")
+    assert not warnings(mail, "signin_failures")
+    for i in range(9, 14):
+        await wrong_signin(client, keys.email, f"203.0.113.{i}")
+    [warning] = warnings(mail, "signin_failures")
+    assert warning.to == keys.email and "Two-factor sign-in is off" in warning.body
+
+    tomorrow = clock.now() + timedelta(hours=25)
+    monkeypatch.setattr(clock, "now", lambda: tomorrow)
+    await asyncio.gather(*(wrong_signin(client, keys.email, f"203.0.113.{i}") for i in range(20, 30)))
+    assert len(warnings(mail, "signin_failures")) == 2
+
+
+async def test_failures_are_reported_only_to_a_confirmed_address_of_an_enabled_account(client, mail, monkeypatch):
+    monkeypatch.setenv("SIGNIN_ALERT_FAILURES", "1")
+    keys = Keys("user@example.test")
+    await register(client, keys)
+    await wrong_signin(client, keys.email, "203.0.113.1")
+    await wrong_signin(client, "nobody@example.test", "203.0.113.1")
+    await verify(client, mail, keys)
+    for value, sent in (("now()", 0), ("NULL", 1)):
+        async with engine.begin() as conn:
+            await conn.execute(text(f"UPDATE accounts SET disabled_at = {value}"))
+        await wrong_signin(client, keys.email, "203.0.113.1")
+        assert len(warnings(mail, "signin_failures")) == sent
+
+
+async def test_a_warning_that_was_not_sent_is_tried_again_at_the_next_failure(client, mail, monkeypatch):
+    monkeypatch.setenv("SIGNIN_ALERT_FAILURES", "1")
+    keys = Keys("user@example.test")
+    await register(client, keys)
+    await verify(client, mail, keys)
+
+    class Failing:
+        async def send(self, _session, _message):
+            raise OSError("offline")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(app.state, "mailer", Failing())
+        assert (await wrong_signin(client, keys.email, "203.0.113.1")).status_code == 401
+    with monkeypatch.context() as unset:
+        unset.delenv("SMTP_HOST")
+        await wrong_signin(client, keys.email, "203.0.113.1")
+    assert not warnings(mail, "signin_failures")
+    await wrong_signin(client, keys.email, "203.0.113.1")
+    assert len(warnings(mail, "signin_failures")) == 1
+
+
+async def test_the_answer_does_not_wait_for_the_warning(client, mail, monkeypatch):
+    monkeypatch.setenv("SIGNIN_ALERT_FAILURES", "1")
+    keys = Keys("user@example.test")
+    await register(client, keys)
+    await verify(client, mail, keys)
+    order = []
+
+    class Noting:
+        async def send(self, _session, _message):
+            order.append("mail")
+
+    async def noting_answers(scope, receive, send):
+        async def note(message):
+            await send(message)
+            if message["type"] == "http.response.body":
+                order.append("answer")
+
+        await app(scope, receive, note)
+
+    monkeypatch.setattr(app.state, "mailer", Noting())
+    async with AsyncClient(transport=ASGITransport(app=noting_answers), base_url="http://test") as noted:
+        assert (await wrong_signin(noted, keys.email, "203.0.113.1")).status_code == 401
+    assert order == ["answer", "mail"]
+
+
+async def test_the_confirmation_email_is_sent_again_only_a_few_times(client, mail):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    path = "/api/account/verify-email/resend"
+    answers = [await client.post(path, headers=bearer(token)) for _ in range(6)]
+    assert [a.status_code for a in answers] == [204] * 5 + [429]
+    assert answers[-1].json() == {"error": "rate_limited"}
+    assert len(mail.sent) == 6
+
+
+async def test_a_confirmation_email_that_the_mail_server_refused_is_not_reported_as_sent(client, mail, monkeypatch):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+
+    class Failing:
+        async def send(self, _session, _message):
+            raise OSError("offline")
+
+    monkeypatch.setattr(app.state, "mailer", Failing())
+    refused = await client.post("/api/account/verify-email/resend", headers=bearer(token))
+    assert (refused.status_code, refused.json()) == (503, {"error": "email_unavailable"})
+
+
+async def test_resends_count_against_the_limit_of_the_address(client, mail, monkeypatch):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    monkeypatch.setenv("SIGNIN_LIMIT_PER_ADDRESS", "2")
+    path = "/api/account/verify-email/resend"
+    assert [(await client.post(path, headers=bearer(token))).status_code for _ in range(2)] == [204, 429]
 
 
 async def test_attempts_sent_at_once_cannot_get_past_the_limit(client, mail):
@@ -510,13 +656,13 @@ async def test_a_disabled_account_cannot_collect_an_approved_device(client, mail
 
 
 async def test_bodies_over_the_cap_are_refused_before_they_are_read(client):
-    big = b"x" * (1024 * 1024 + 1)
+    big = b"x" * (128 * 1024 + 1)
     declared = await client.post("/api/account/prelogin", content=big, headers=H)
     assert (declared.status_code, declared.json()) == (413, {"error": "invalid_request"})
 
     async def chunks():
         for _ in range(3):
-            yield b"x" * (512 * 1024)
+            yield b"x" * (64 * 1024)
 
     streamed = await client.post("/api/account/prelogin", content=chunks(), headers=H)
     assert (streamed.status_code, streamed.json()) == (413, {"error": "invalid_request"})
@@ -610,3 +756,19 @@ async def test_a_malformed_request_gets_the_stable_error_body(client, mail):
     assert (res.status_code, res.json()) == (422, {"error": "invalid_request"})
     bad_key = {"email": "a@example.test", "auth_key": b64(8)[:5], "device": device()}
     assert (await client.post("/api/account/signin", json=bad_key, headers=H)).json() == {"error": "invalid_request"}
+
+
+async def test_a_text_with_many_commas_is_not_taken_for_many_values(client):
+    commas = 2000 * 5
+    answered = await client.post("/api/account/prelogin", json={"email": "a" + "," * commas}, headers=H)
+    assert answered.status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/api/account/prelogin", "/api/sync/records"])
+async def test_nested_lists_are_refused_before_they_are_parsed(client, mail, path):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+    await verify(client, mail, keys)
+    nested = 200_000 if path.startswith("/api/sync/") else 15_000
+    refused = await client.post(path, content=b"[" * nested + b"]" * nested + b"," * nested, headers=bearer(token))
+    assert (refused.status_code, refused.json()) == (413, {"error": "invalid_request"})

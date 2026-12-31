@@ -521,6 +521,12 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/sync_signed_in_${locale}_${mode.name}.png'),
       );
+      await tester.tap(find.byKey(const ValueKey('approve-phone')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/approve_device_${locale}_${mode.name}.png'),
+      );
     });
 
     testWidgets('relay agents $locale ${mode.name}', (tester) async {
@@ -1128,7 +1134,7 @@ void main() {
 
     testWidgets('waiting for approval $locale ${mode.name}', (tester) async {
       phone(tester);
-      final server = FakeSyncServer();
+      final server = FakeSyncServer()..shownApprovalCode = '123456';
       final password = sampleMasterPassword;
       final pending = (await tester.runAsync(() async {
         final first = syncServices(await sampleVault(unlocked: true), server);

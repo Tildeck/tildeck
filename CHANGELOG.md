@@ -22,6 +22,27 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 - On a phone, the list of hosts keeps its room above the open keyboard, so the hosts that a search finds stay in view.
 
+### Security
+
+- A new device shows a 6-digit code, and approving it, in the app or from the email, needs that code typed. An app from before this version cannot approve a device or be approved on a server with this version: update the server and the apps together.
+- The server refuses requests that take far more memory to read than their size. Requests outside sync may have up to 128 KiB, before 1 MiB, and a device sends its changes only after the address of its account is confirmed.
+- The address of an account is a plain email address. A name beside it, or several addresses, is refused.
+- After a restore of the database, the server reads the history of a team again when what it remembers no longer matches.
+- Failed sign-ins of somebody else no longer keep you out of your account. Wrong passwords and recovery keys are counted for the address they come from, and wrong two-factor codes are counted apart from them. Administrators sign in under the same rule.
+- An email tells you about repeated failed sign-ins to your account, and another one about wrong two-factor codes that came with your right master password. Each is sent at most once a day. Operators set the two numbers in the settings, or with `SIGNIN_ALERT_FAILURES` and `SIGNIN_ALERT_CODES`.
+- When the mail server, its port, or its connection security changes in the panel, the SMTP password has to be typed again. **For operators:** an SMTP password from the environment is used only when the panel sets none of the three. A server that has only `SMTP_PASSWORD` in the environment has to set `SMTP_HOST`, `SMTP_PORT`, and `SMTP_SECURITY` there too, or it sends no email after the update. The checks on the overview say so.
+- The email that confirms an address can be sent again 5 times in 15 minutes. The app shows when a request was refused, and no longer says that the email was sent.
+- Saving or replacing a file on a server, and deleting a folder there, stay with the file and the folder you chose when another user of the server changes them meanwhile. Tildeck stops with an error instead.
+- A deletion that did not come from one of your devices is never passed on to your other devices.
+- Text that a server sends can no longer make the app stop answering or fill its memory: very long prompts, a character repeated without end, and commands that never stop writing.
+- Control keys hidden in a snippet or in a command from the history are left out when it is put on the line.
+- A file on a server that is named only `.bat`, `.exe`, or another ending of a program is no longer opened in a program of this computer.
+- **Copy as an ssh command** works only for hosts whose user names and addresses every shell reads the same way. For other hosts Tildeck says so and copies nothing.
+- An imported host never has agent forwarding turned on, whatever its file or its group says. The report of the import says for how many hosts it was left off, and you can turn it on in the host.
+- A sync server that shows another email address for your account no longer makes a device forget what it knows about that server. Deleted entries stay deleted, and Tildeck still tells you when the server went back to an older state.
+- **Run** in the list of commands starts a command at once only when its row shows all of it. Otherwise the whole command is shown first, with **Run** and **Cancel**. Characters that cannot be seen are removed from commands in the list.
+- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. Too large to open, and offered as a download instead: a PNG, a GIF, a lossless or transparent WebP, or a JPEG saved in several passes of more than 16 megapixels, an animation of more than 4, and any other picture of more than 1000.
+
 ## 0.2.0 (2026-12-29)
 
 ### Added

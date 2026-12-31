@@ -259,6 +259,9 @@ mixin MemoryFiles on FileStore {
   }
 
   @override
+  Future<RemoteEntry?> leftOf(Draft draft) => info(draft.path);
+
+  @override
   Future<String> commit(Draft draft, int length) async {
     _check(draft.target);
     if (draft.inPlace) return draft.target;

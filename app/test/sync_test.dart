@@ -620,6 +620,24 @@ void main() {
     expect(server.records[id]!['version'], 1);
   });
 
+  test('a server that names another address does not become another server at the next sign-in', () async {
+    final a = await firstDevice();
+    final id = a.vault.newId();
+    await a.vault.put(host(id, 'Database'));
+    await a.sync();
+    final old = Map.of(server.records[id]!);
+    await a.vault.delete(id);
+    await a.sync();
+    server.account = {'email': 'other@example.test'};
+    await a.engine.loadDetails();
+    expect(a.vault.account!.email, 'other@example.test');
+    server.records[id] = old;
+    await a.vault.setAccount(null);
+    await a.vault.setAccount(accountFor(server.tokenA, 'a'));
+    await a.sync();
+    expect((a.vault.hosts.length, a.engine.problem), (0, SyncProblem.serverBehind));
+  });
+
   test('signing out and in to the same account still notices a server that went back', () async {
     final a = await firstDevice();
     final id = a.vault.newId();

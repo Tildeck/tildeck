@@ -151,9 +151,10 @@ async def test_an_account_with_the_longest_address_can_still_do_everything(clien
     keys.email = long
 
     assert answer(await signin(client, keys, auth_key=b64(32))()) == (401, "invalid_credentials")
-    assert (await signin(client, keys)()).status_code == 202
+    pending = await signin(client, keys)()
+    assert pending.status_code == 202
     approval = link_from(message_to(mail, long, "new device"), "approve")
-    assert (await client.post(approval)).status_code == 200
+    assert (await client.post(approval, data={"code": pending.json()["approval_code"]})).status_code == 200
     assert (await replace_key(client, keys, token, b64(32))).status_code == 204
     deletion = await client.post(
         "/api/account/delete", json={"auth_key": keys.auth_key, "deletion_days": 7}, headers=bearer(token)

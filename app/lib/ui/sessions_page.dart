@@ -46,6 +46,7 @@ import '../vault/biometric_unlock.dart';
 import '../vault/command_store.dart';
 import '../vault/host_settings.dart' show agentOf;
 import '../vault/models.dart';
+import '../vault/outside_text.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
@@ -1644,7 +1645,7 @@ class _SessionsPageState extends State<SessionsPage> {
         if (command != null) session.runTogether(command);
       case PasteHere(:final snippet):
         final filled = await snippetCommandToRun(context, snippet, action: AppLocalizations.of(context).paste);
-        final command = filled == null ? null : withoutEnterAtEnd(filled);
+        final command = filled == null ? null : withoutEnterAtEnd(withoutControlKeys(filled));
         if (command != null && mounted && await confirmSnippetLines(context, session, command)) session.paste(command);
       case RunInTerminals(:final snippet):
         await _runInTerminals(session, snippet);
