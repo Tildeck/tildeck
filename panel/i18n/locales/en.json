@@ -87,7 +87,8 @@
     "email": {
       "label": "Email",
       "good": "The mail server is set up. Whether messages arrive is not checked here.",
-      "missing": "Not set up. Still needed: {settings}. Until then there are no approval links and no security messages, and only invitations can create accounts."
+      "missing": "Not set up. Still needed: {settings}. Until then there are no approval links and no security messages, and only invitations can create accounts.",
+      "withheld": "Off. The SMTP password comes from the server's environment, but the mail server, port, or connection security is set here. Set SMTP_HOST, SMTP_PORT, and SMTP_SECURITY in the environment too."
     },
     "release": {
       "label": "Updates",
@@ -293,11 +294,19 @@
       },
       "signin_limit_per_account": {
         "label": "Failed sign-ins per account",
-        "help": "Allowed in 15 minutes before the account is paused."
+        "help": "Wrong passwords or recovery keys allowed from one address in 15 minutes. After that, only that address has to wait. The same number of wrong two-factor codes is allowed for the whole account."
       },
       "signin_limit_per_address": {
         "label": "Requests per address",
         "help": "Account requests allowed from one address in 15 minutes."
+      },
+      "signin_alert_failures": {
+        "label": "Email about failed sign-ins",
+        "help": "Wrong passwords or recovery keys in 15 minutes, from all addresses together, before the account is emailed. At most one email a day."
+      },
+      "signin_alert_codes": {
+        "label": "Email about wrong codes",
+        "help": "Wrong two-factor codes with the right password in 15 minutes before the account is emailed. At most one email a day."
       }
     },
     "choices": {
@@ -413,6 +422,7 @@
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
     "csrf_failed": "The page lost its session token. Reload the page and try again.",
     "setting_locked": "This value is set in the server's environment and cannot be changed here.",
+    "smtp_password_required": "The mail server, port, or connection security changed. Type the SMTP password again.",
     "invalid_request": "That value is not valid here.",
     "not_found": "This item no longer exists.",
     "unauthorized": "Your session ended. Sign in again.",

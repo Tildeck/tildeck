@@ -19,6 +19,7 @@ lib/model/accepted.dart
 lib/model/access_notice.dart
 lib/model/account_view.dart
 lib/model/added_relay_agent.dart
+lib/model/approve_request.dart
 lib/model/claim_request.dart
 lib/model/conflict.dart
 lib/model/deletion_request.dart

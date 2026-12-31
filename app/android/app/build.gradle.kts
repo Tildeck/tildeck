@@ -24,26 +24,9 @@ android {
         versionName = flutter.versionName
     }
 
-    // The release key exists only in CI (the publish workflow decodes it from
-    // repository secrets into a temporary file). Without it, a release build
-    // falls back to the debug key, so local release builds still work but can
-    // never be mistaken for a published APK: Android refuses to update one
-    // with the other.
-    val releaseKeystore = System.getenv("TILDECK_KEYSTORE_FILE")
-    signingConfigs {
-        if (releaseKeystore != null) {
-            create("release") {
-                storeFile = file(releaseKeystore)
-                storePassword = System.getenv("TILDECK_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("TILDECK_KEY_ALIAS")
-                keyPassword = System.getenv("TILDECK_KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

@@ -54,6 +54,12 @@
       },
       "AccountView": {
         "properties": {
+          "approval_code_required": {
+            "default": false,
+            "description": "Approving a device needs the code that it shows",
+            "title": "Approval Code Required",
+            "type": "boolean"
+          },
           "deletion_days": {
             "default": 0,
             "description": "Days a deleted account can be restored; 0 erases at once",
@@ -159,6 +165,21 @@
           "token"
         ],
         "title": "AddedRelayAgent",
+        "type": "object"
+      },
+      "ApproveRequest": {
+        "properties": {
+          "code": {
+            "description": "The code that the waiting device shows",
+            "maxLength": 20,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ApproveRequest",
         "type": "object"
       },
       "ClaimRequest": {
@@ -428,6 +449,7 @@
           "device_revoked",
           "device_not_found",
           "invalid_token",
+          "wrong_approval_code",
           "token_expired",
           "recovery_failed",
           "totp_required",
@@ -466,6 +488,7 @@
           "invalid_totp",
           "csrf_failed",
           "setting_locked",
+          "smtp_password_required",
           "not_found"
         ],
         "title": "ErrorCode",
@@ -1642,6 +1665,18 @@
       "SigninResult": {
         "description": "The answer to a sign-in: either the device is active (signed_in) or it\nwaits for approval (pending). One shape, so clients switch on status.",
         "properties": {
+          "approval_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown on this device and typed where it is approved",
+            "title": "Approval Code"
+          },
           "claim_token": {
             "anyOf": [
               {
@@ -3091,7 +3126,7 @@
     },
     "/api/account/signin": {
       "post": {
-        "description": "An active device whose token expired receives a new one and the wrapped\nvault key. A device the account does not know, one whose token still works,\nand one that has not collected its approval wait for approval: the device\ngets a one-time claim token and nothing else until another device or an\nemail link approves it.",
+        "description": "An active device whose token expired receives a new one and the wrapped\nvault key. A device the account does not know, one whose token still works,\nand one that has not collected its approval wait for approval: the device\ngets a one-time claim token and the code to show, and nothing else, until\nanother device or an email link approves it with that code.",
         "operationId": "signin",
         "parameters": [
           {
@@ -3584,6 +3619,16 @@
             },
             "description": "Invalid request"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -3592,7 +3637,7 @@
                 }
               }
             },
-            "description": "Email is not configured"
+            "description": "The email was not sent"
           }
         },
         "summary": "Resend Verification",
@@ -3833,6 +3878,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -3855,7 +3910,7 @@
                 }
               }
             },
-            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+            "description": "Wrong code, or account refused"
           },
           "404": {
             "content": {

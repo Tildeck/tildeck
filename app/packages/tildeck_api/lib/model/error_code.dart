@@ -30,6 +30,7 @@ enum ErrorCode {
   deviceRevoked._(r'device_revoked'),
   deviceNotFound._(r'device_not_found'),
   invalidToken._(r'invalid_token'),
+  wrongApprovalCode._(r'wrong_approval_code'),
   tokenExpired._(r'token_expired'),
   recoveryFailed._(r'recovery_failed'),
   totpRequired._(r'totp_required'),
@@ -68,6 +69,7 @@ enum ErrorCode {
   invalidTotp._(r'invalid_totp'),
   csrfFailed._(r'csrf_failed'),
   settingLocked._(r'setting_locked'),
+  smtpPasswordRequired._(r'smtp_password_required'),
   notFound._(r'not_found'),
   ;
 
@@ -146,6 +148,7 @@ class ErrorCodeTypeTransformer {
         case r'device_revoked': return ErrorCode.deviceRevoked;
         case r'device_not_found': return ErrorCode.deviceNotFound;
         case r'invalid_token': return ErrorCode.invalidToken;
+        case r'wrong_approval_code': return ErrorCode.wrongApprovalCode;
         case r'token_expired': return ErrorCode.tokenExpired;
         case r'recovery_failed': return ErrorCode.recoveryFailed;
         case r'totp_required': return ErrorCode.totpRequired;
@@ -184,6 +187,7 @@ class ErrorCodeTypeTransformer {
         case r'invalid_totp': return ErrorCode.invalidTotp;
         case r'csrf_failed': return ErrorCode.csrfFailed;
         case r'setting_locked': return ErrorCode.settingLocked;
+        case r'smtp_password_required': return ErrorCode.smtpPasswordRequired;
         case r'not_found': return ErrorCode.notFound;
         default:
           if (!allowNull) {

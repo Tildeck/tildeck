@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -17,6 +18,14 @@ class Deletion {
   bool _stopped = false;
 
   void stop() => _stopped = true;
+}
+
+class _DoomedFolder {
+  _DoomedFolder(this.path, this.realPath);
+
+  final String path;
+  final String realPath;
+  final files = <RemoteEntry>[];
 }
 
 abstract class FolderBrowser extends ChangeNotifier {
@@ -188,6 +197,7 @@ abstract class FolderBrowser extends ChangeNotifier {
   Deletion? deleting;
 
   static const _removalsAtOnce = 16;
+  static const _removalsForOneCheck = 16;
 
   Future<void> deleteAll(List<RemoteEntry> list) => guard(() async {
     final deletion = deleting = Deletion._();
@@ -202,51 +212,92 @@ abstract class FolderBrowser extends ChangeNotifier {
 
   Future<Object?> _removeAll(List<RemoteEntry> list, Deletion deletion) async {
     Object? first;
-    Future<void> each<T>(List<T> items, Future<void> Function(T item) act) async {
+    Future<void> attempt(Future<void> Function() act) async {
+      try {
+        await act();
+      } catch (e) {
+        first ??= e;
+        if (problemOf(e) == FileProblem.disconnected) deletion.stop();
+      }
+      _tellSometimes();
+    }
+
+    Future<void> each<T>(Iterable<T> items, Future<void> Function(T item) act) async {
       final waiting = items.iterator;
       Future<void> lane() async {
         while (!deletion._stopped && waiting.moveNext()) {
-          try {
-            await act(waiting.current);
-          } catch (e) {
-            first ??= e;
-            if (problemOf(e) == FileProblem.disconnected) deletion.stop();
-          }
-          _tellSometimes();
+          final item = waiting.current;
+          await attempt(() => act(item));
         }
       }
 
       await Future.wait([for (var i = 0; i < _removalsAtOnce; i++) lane()]);
     }
 
-    final files = <RemoteEntry>[];
-    final levels = <List<RemoteEntry>>[];
-    void sort(List<RemoteEntry> found, List<RemoteEntry> folders) {
-      for (final entry in found) {
-        (entry.isDirectory && !entry.isLink ? folders : files).add(entry);
-      }
-      deletion.found += found.length;
-    }
-
-    var level = <RemoteEntry>[];
-    sort(list, level);
-    while (level.isNotEmpty) {
-      levels.add(level);
-      final below = <RemoteEntry>[];
-      await each(level, (folder) async => sort(await store.list(folder.path), below));
-      level = below;
-    }
-    await each(files, (file) async {
+    Future<void> removeFile(RemoteEntry file) async {
       await store.removeFile(file.path);
       deletion.done++;
+    }
+
+    bool isFolder(RemoteEntry entry) => entry.isDirectory && !entry.isLink;
+
+    deletion.found += list.length;
+    var level = <_DoomedFolder>[];
+    await each(list.where(isFolder), (folder) async {
+      final parent = store.parent(folder.path);
+      final realParent = store.isLocal ? parent : await store.realPath(parent);
+      level.add(_DoomedFolder(folder.path, store.join(realParent, folder.name)));
+    });
+    final levels = <List<_DoomedFolder>>[];
+    while (level.isNotEmpty) {
+      levels.add(level);
+      final below = <_DoomedFolder>[];
+      await each(level, (folder) async {
+        for (final entry in await store.list(folder.path)) {
+          deletion.found++;
+          if (isFolder(entry)) {
+            below.add(_DoomedFolder(entry.path, store.join(folder.realPath, entry.name)));
+          } else {
+            folder.files.add(entry);
+          }
+        }
+      });
+      level = below;
+    }
+
+    await each(list.where((entry) => !isFolder(entry)), removeFile);
+    final parts = [
+      for (final folder in levels.expand((level) => level))
+        for (var from = 0; from < folder.files.length; from += _removalsForOneCheck)
+          (folder, folder.files.sublist(from, min(from + _removalsForOneCheck, folder.files.length))),
+    ];
+    await each(parts, (part) async {
+      final (folder, files) = part;
+      await _checkNotRedirected(folder);
+      for (final file in files) {
+        if (deletion._stopped) return;
+        await attempt(() => removeFile(file));
+      }
     });
     for (final folders in levels.reversed) {
       await each(folders, (folder) async {
+        await _checkNotRedirected(folder);
+        if (deletion._stopped) return;
         await store.removeFolder(folder.path);
         deletion.done++;
       });
     }
     return first;
+  }
+
+  Future<void> _checkNotRedirected(_DoomedFolder folder) async {
+    if (store.isLocal) return;
+    final realPath = store.realPath(folder.path)..ignore();
+    final now = await store.info(folder.path);
+    if (now == null) throw const FileProblemException(FileProblem.notFound);
+    if (now.isLink || !now.isDirectory || await realPath != folder.realPath) {
+      throw const FileProblemException(FileProblem.changed);
+    }
   }
 
   final _sinceTold = Stopwatch()..start();

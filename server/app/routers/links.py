@@ -1,4 +1,5 @@
 import html
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -9,7 +10,7 @@ from app import accounts, audit, clock, deletion
 from app.db import get_db
 from app.mailer import notify, text
 from app.models import Account, Device, EmailToken
-from app.protocol import ApiError
+from app.protocol import ApiError, ErrorCode
 from app.routers.account import approve_device
 from app.routers.account_changes import set_address
 
@@ -24,6 +25,9 @@ body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; backgr
   font-family: system-ui, "Segoe UI", sans-serif; }}
 main {{ max-width: 30rem; margin: 1.5rem; padding: 2rem; background: #fff; border-radius: 1rem; border: 1px solid #d2ddde; }}
 h1 {{ margin: 0 0 .75rem; font-size: 1.6rem; }} p {{ line-height: 1.5; color: #54666b; }}
+label {{ display: block; font-weight: 700; }} form p {{ color: inherit; }}
+input {{ display: block; box-sizing: border-box; width: 100%; margin: .4rem 0 1rem; padding: .6rem .8rem; font: inherit; font-size: 1.4rem;
+  letter-spacing: .2em; color: inherit; background: transparent; border: 1px solid #8da4a7; border-radius: .6rem; }}
 button {{ font: inherit; font-weight: 700; padding: .7rem 1.4rem; border: 0; border-radius: .6rem; background: #0f766e; color: #fff; cursor: pointer; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #081013; color: #ebf4f3; }} main {{ background: #101c20; border-color: #26383d; }}
   p {{ color: #8da4a7; }} button {{ background: #2dd4bf; color: #061a1a; }} }}
@@ -114,22 +118,45 @@ async def approve_page(token: str, request: Request, session: AsyncSession = Dep
     if found is None:
         return _invalid(request)
     _, account, device = found
-    button = html.escape(text(account.locale, "approve_button"))
-    form = f'<form method="post"><button type="submit">{button}</button></form>'
-    return _page(account.locale, "approve_title", "approve_page_body", form=form, device=device.name)
+    return _approve_form(account, device)
+
+
+def _approve_form(account: Account, device: Device, *, wrong_code: bool = False) -> HTMLResponse:
+    label, wrong, button = (
+        html.escape(text(account.locale, key)) for key in ("approve_code_label", "approve_code_wrong", "approve_button")
+    )
+    form = (
+        '<form method="post">'
+        + (f'<p role="alert">{wrong}</p>' if wrong_code else "")
+        + f'<label>{label}<input name="code" inputmode="numeric" autocomplete="off" dir="ltr" required autofocus></label>'
+        f'<button type="submit">{button}</button></form>'
+    )
+    return _page(
+        account.locale,
+        "approve_title",
+        "approve_page_body",
+        status=403 if wrong_code else 200,
+        form=form,
+        device=device.name,
+    )
 
 
 @router.post("/approve/{token}")
 async def approve_confirm(token: str, request: Request, session: AsyncSession = Depends(get_db)) -> HTMLResponse:
-    found = await _usable(session, token, "approve", lock=True)
+    code = parse_qs((await request.body()).decode(errors="replace")).get("code", [""])[0]
+    if await _usable(session, token, "approve", lock=True) is None:
+        return _invalid(request)
+    found = await _pending(session, token)
     if found is None:
         return _invalid(request)
-    link, account = found
+    link, account, device = found
     link.used_at = clock.now()
     try:
-        await approve_device(request, session, account, link.device_id or "", f"{account.email} (email link)")
-    except ApiError:
-        return _invalid(request)
+        await approve_device(request, session, account, device.id, code, f"{account.email} (email link)")
+    except ApiError as refused:
+        if refused.body.error is not ErrorCode.wrong_approval_code:
+            return _invalid(request)
+        return _approve_form(account, device, wrong_code=True)
     return _page(account.locale, "approved_title", "approved_body")
 
 

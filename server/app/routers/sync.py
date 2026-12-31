@@ -25,30 +25,30 @@ from app.routers.account import (
     current_device,
     locked_account,
     refuse_unverified,
-    signed_in_device,
     signed_in_errors,
+    syncing_caller,
 )
 
 
-class SignedInBeforeTheBody(APIRoute):
+class SyncingBeforeTheBody(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
         handle = super().get_route_handler()
         if self.body_field is None:
             return handle
 
-        async def signed_in_first(request: Request) -> Response:
+        async def syncing_first(request: Request) -> Response:
             async with async_session() as session:
-                await signed_in_device(request.headers.get("authorization"), session)
+                await syncing_caller(session, request.headers.get("authorization"))
             return await handle(request)
 
-        return signed_in_first
+        return syncing_first
 
 
 router = APIRouter(
     prefix="/api/sync",
     tags=["sync"],
     dependencies=[Depends(require_protocol)],
-    route_class=SignedInBeforeTheBody,
+    route_class=SyncingBeforeTheBody,
 )
 
 MAX_CHANGES = 500

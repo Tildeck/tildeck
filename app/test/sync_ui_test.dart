@@ -339,7 +339,20 @@ void main() {
     expect(find.text('Waiting for approval'), findsOneWidget);
 
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('approve-phone')));
+    final wrong = otherCode(server.approvalCode);
+    for (final typed in [wrong, server.approvalCode]) {
+      await tester.tap(find.byKey(const ValueKey('approve-phone')));
+      await tester.pumpAndSettle();
+      expect(find.text('Approve \u2068Phone\u2069?'), findsOneWidget);
+      expect(find.textContaining(server.approvalCode), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('totpCode')), typed);
+      await tester.tap(find.byKey(const ValueKey('totpCodeContinue')));
+      if (typed == wrong) {
+        await waitFor(tester, () => shown(find.textContaining('That code is not right')), 'the refusal');
+        expect(server.devices['phone']!['status'], 'pending');
+        await tester.pumpAndSettle();
+      }
+    }
     await waitFor(tester, () => !shown(find.byKey(const ValueKey('approve-phone'))), 'the approval');
     expect(server.devices['phone']!['status'], 'active');
   });

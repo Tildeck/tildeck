@@ -70,6 +70,8 @@ class Account(Base):
     totp_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     totp_pending_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    signin_failures_mailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    signin_codes_failed_mailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The last revision assigned to one of this account's records.
     revision: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

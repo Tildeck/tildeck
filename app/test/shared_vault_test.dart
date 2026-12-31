@@ -395,13 +395,8 @@ void main() {
     ]);
     final brought = await readBackup(exportBackup(danas), password, vaultCrypto);
     expect({for (final entry in brought) entry.id}, {'own'});
-    SyncAccount account(String email) => SyncAccount(
-      server: 'https://sync.example.com',
-      email: email,
-      deviceId: 'device',
-      deviceName: 'Laptop',
-      token: testSecret(),
-    );
+    SyncAccount account(String email, {String server = 'https://sync.example.com'}) =>
+        SyncAccount(server: server, email: email, deviceId: 'device', deviceName: 'Laptop', token: testSecret());
     await danas.setAccount(account('dana@example.com'));
     expect(danas.entry<JoinedTeamEntry>('joined'), isNull);
     await danas.put(JoinedTeamEntry(id: 'joined', ownAccount: dana, team: team, addedBy: noam, addedByKeys: keys));
@@ -409,6 +404,8 @@ void main() {
     await danas.setAccount(account('dana@example.com'));
     expect(danas.entry<JoinedTeamEntry>('joined')!.addedByKeys, keys);
     await danas.setAccount(account('other@example.com'));
+    expect(danas.entry<JoinedTeamEntry>('joined')!.addedByKeys, keys);
+    await danas.setAccount(account('dana@example.com', server: 'https://other.example.com'));
     expect((danas.entry<JoinedTeamEntry>('joined'), danas.hosts.single.id), (null, 'own'));
   });
 }

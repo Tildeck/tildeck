@@ -59,12 +59,9 @@ class MemoryMailer(Mailer):
 
 class SmtpMailer(Mailer):
     async def send(self, session: AsyncSession, mail: Mail) -> None:
-        values = {
-            key: await settings_store.get_value(session, key)
-            for key in ("smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password", "smtp_from")
-        }
+        smtp = await settings_store.smtp_settings(session)
         await session.commit()
-        await run_in_threadpool(_deliver, values, mail)
+        await run_in_threadpool(_deliver, smtp.values, mail)
 
 
 def _deliver(values: dict[str, str | None], mail: Mail) -> None:
@@ -100,10 +97,15 @@ def _deliver(values: dict[str, str | None], mail: Mail) -> None:
 
 
 async def missing_settings(session: AsyncSession) -> list[str]:
-    needed = ["smtp_host", "smtp_from", "public_url"]
-    if await settings_store.get_value(session, "smtp_username"):
-        needed.append("smtp_password")
-    return [key for key in needed if not await settings_store.get_value(session, key)]
+    smtp = (await settings_store.smtp_settings(session)).values
+    needed = {
+        "smtp_host": smtp["smtp_host"],
+        "smtp_from": smtp["smtp_from"],
+        "public_url": await settings_store.get_value(session, "public_url"),
+    }
+    if smtp["smtp_username"]:
+        needed["smtp_password"] = smtp["smtp_password"]
+    return [key for key, value in needed.items() if not value]
 
 
 async def email_configured(session: AsyncSession) -> bool:

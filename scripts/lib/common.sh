@@ -239,6 +239,19 @@ toolchain_image() {
   printf '%s\n' "$image"
 }
 
+pull_toolchain_images() {
+  local stage image pid failed=0
+  local -a pids=()
+  for stage in "$@"; do
+    image="$(toolchain_image "$stage")" || return 1
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    { docker pull --quiet "$image" || { sleep 5 && docker pull --quiet "$image"; }; } &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+  return "$failed"
+}
+
 version() {
   tr -d '[:space:]' <"$ROOT/VERSION"
 }
@@ -255,25 +268,12 @@ random_hex() {
   printf '%s\n' "$hex"
 }
 
-# Run a shell command in the Flutter toolchain container, in app/ of the
-# source tree $FLUTTER_SRC (default: this checkout). Caches survive between
-# runs in named volumes: pub packages, Gradle, and the NDK and CMake that the
-# Android build installs into the SDK on first use. The image runs as root,
-# so whatever it wrote under app/ is handed back to the calling user. The
-# release signing variables pass through when set (the publish workflow
-# only; app/android/app/build.gradle.kts reads them).
-#
-# FLUTTER_DOCKER_ARGS, an array, adds docker run options (a network, test
-# environment variables) for one call.
 FLUTTER_DOCKER_ARGS=()
-# FLUTTER_CACHE names the cache volumes (default tildeck): code that is not
-# trusted builds with caches of its own, so it cannot leave anything behind
-# for the trusted builds.
 flutter_run() {
   local image go_image go_volume src="${FLUTTER_SRC:-$ROOT}" cache="${FLUTTER_CACHE:-tildeck}"
   image="$(toolchain_image flutter)"
   go_image="$(toolchain_image golang)"
-  go_volume="$cache-go-${go_image: -12}"
+  go_volume="tildeck-go-${go_image: -12}"
   docker run --rm -v "$go_volume:/usr/local/go" "$go_image" true || return 1
   docker run --rm "${FLUTTER_DOCKER_ARGS[@]}" \
     -v "$src:/work" -w /work/app \
@@ -283,10 +283,22 @@ flutter_run() {
     -v "$cache-android-cmake:/opt/android-sdk-linux/cmake" \
     -v "$go_volume:/usr/local/go:ro" \
     -e PUB_CACHE=/root/.pub-cache \
-    -e TILDECK_KEYSTORE_FILE -e TILDECK_KEYSTORE_PASSWORD -e TILDECK_KEY_ALIAS -e TILDECK_KEY_PASSWORD \
     "$image" bash -c "trap 'chown -R $(id -u):$(id -g) /work/app' EXIT
       export PATH=\"\$PATH:/usr/local/go/bin\"
       flutter config --no-analytics >/dev/null 2>&1; set -e; $1"
+}
+
+sign_apk() {
+  local built="$1" keystore="$2" signed="$3" tools=/opt/android-sdk-linux/build-tools/36.0.0
+  cp "$built" "$signed" || return 1
+  docker run --rm --network none \
+    -v "$keystore:/release.keystore:ro" -v "$(cd "$(dirname "$signed")" && pwd):/out" \
+    -e TILDECK_KEYSTORE_PASSWORD -e TILDECK_KEY_ALIAS -e TILDECK_KEY_PASSWORD \
+    "$(toolchain_image flutter)" sh -c '
+      "$1/apksigner" sign --v3-signing-enabled false --ks /release.keystore --ks-key-alias "$TILDECK_KEY_ALIAS" \
+        --ks-pass env:TILDECK_KEYSTORE_PASSWORD --key-pass env:TILDECK_KEY_PASSWORD "/out/$2" &&
+        "$1/zipalign" -c -P 16 4 "/out/$2" &&
+        "$1/apksigner" verify --print-certs "/out/$2"' sign "$tools" "$(basename "$signed")"
 }
 
 # Build the server runtime image, with the panel, from a source tree.

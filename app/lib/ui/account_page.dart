@@ -67,6 +67,7 @@ String accountErrorText(AppLocalizations t, Object error) => switch (error) {
     'invalid_credentials' => t.errorInvalidCredentials,
     'recovery_failed' => t.errorRecoveryFailed,
     'invalid_totp' => t.errorInvalidTotp,
+    'wrong_approval_code' => t.errorWrongApprovalCode,
     'totp_setup_required' => t.errorTwoFactorRequired,
     'totp_required_by_server' => t.totpRequiredHere,
     'totp_already_enabled' => t.errorTotpAlreadyOn,
@@ -412,6 +413,23 @@ class _PendingDeviceViewState extends State<PendingDeviceView> {
             pending.emailApproval ? t.pendingBodyEmail(deviceName) : t.pendingBody(deviceName),
             style: text.bodyLarge?.copyWith(height: 1.5),
           ),
+          if (pending.approvalCode case final code?) ...[
+            const SizedBox(height: 20),
+            Text(t.approvalCodeLabel, style: text.bodyMedium?.copyWith(color: c.muted)),
+            const SizedBox(height: 4),
+            Text(
+              '${code.substring(0, 3)} ${code.substring(3)}',
+              key: const ValueKey('approvalCode'),
+              textDirection: TextDirection.ltr,
+              textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+              style: const TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: 36,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 4,
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Row(
             children: [
@@ -482,11 +500,13 @@ class _SignedInViewState extends State<_SignedInView> {
     }
   }
 
-  Future<void> _deviceAction(Future<void> Function(SyncServer, String) action) async {
+  Future<bool> _deviceAction(Future<void> Function(SyncServer, String) action) async {
     final account = s.vault.account;
-    if (account == null) return;
+    if (account == null) return false;
+    var done = false;
     try {
       await action(s.engine.serverFor(account.server), account.token);
+      done = true;
     } on SyncFailure catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -495,6 +515,16 @@ class _SignedInViewState extends State<_SignedInView> {
       }
     }
     await _loadDevices();
+    return done;
+  }
+
+  Future<void> _approve(api.DeviceView device) async {
+    String? code;
+    if (s.engine.details?.approvalNeedsCode ?? false) {
+      code = await askApprovalCode(context, device.name);
+      if (code == null) return;
+    }
+    await _deviceAction((server, token) => server.approve(token, device.id, code));
   }
 
   Future<void> _syncNow() async {
@@ -815,11 +845,14 @@ class _SignedInViewState extends State<_SignedInView> {
                     ),
                   if (engine.problem == SyncProblem.emailNotConfirmed)
                     OutlinedButton(
+                      key: const ValueKey('resendVerification'),
                       onPressed: _sent
                           ? null
                           : () async {
-                              await _deviceAction((server, token) => server.resendVerification(token));
-                              if (mounted) setState(() => _sent = true);
+                              final sent = await _deviceAction((server, token) => server.resendVerification(token));
+                              if (!mounted || !sent) return;
+                              if (s.engine.details?.emailVerified != false) return _syncNow();
+                              setState(() => _sent = true);
                             },
                       child: Text(_sent ? t.emailSent : t.resendEmail),
                     ),
@@ -941,7 +974,7 @@ class _SignedInViewState extends State<_SignedInView> {
                 TextButton(onPressed: () => _remove(device), child: Text(t.removeDevice)),
                 FilledButton(
                   key: ValueKey('approve-${device.id}'),
-                  onPressed: () => _deviceAction((server, token) => server.approve(token, device.id)),
+                  onPressed: () => _approve(device),
                   child: Text(t.approveDevice),
                 ),
               ],

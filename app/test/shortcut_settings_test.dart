@@ -171,6 +171,8 @@ void main() {
   testWidgets('on a phone the same page changes the keys of a connected keyboard', (tester) async {
     final shell = await Shell.start(tester, size: const Size(360, 740), keyBar: true);
     await shell.tap('placeSettings');
+    await tester.drag(shell.key('settings-general'), const Offset(0, -400));
+    await shell.settle();
     await shell.tap('settings-shortcuts');
     expect(find.textContaining('keyboard connected to this device'), findsOneWidget);
     expect(shell.shows('shortcut-splitBeside'), isFalse, reason: 'there is no split view');
