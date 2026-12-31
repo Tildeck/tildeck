@@ -78,12 +78,6 @@ IconData settingsIcon(SettingsCategory category) => switch (category) {
   SettingsCategory.about => Icons.info_outline_rounded,
 };
 
-/// Everything that can be set, in one place: on the desktop the groups
-/// beside their content, on a phone a list of groups that open as pages.
-///
-/// The settings of these groups are edited
-/// together and saved with one bar. The master password and the account
-/// are actions, with their own buttons.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -547,7 +541,6 @@ class _SaveBarState extends State<SaveBar> {
   }
 }
 
-/// A setting's label, with its explanation under it.
 class SettingLabel extends StatelessWidget {
   const SettingLabel(this.title, {super.key, this.help});
 

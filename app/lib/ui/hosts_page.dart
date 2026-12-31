@@ -1122,7 +1122,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     final name = group.isEmpty ? t.ungrouped : leafOf(group);
     final count = list.countUnder(group);
     final settings = place.groupNamed(group)?.hasSettings ?? false;
-    final collapsed = foldedGroups(place).contains(group);
+    final collapsed = !_filtered && foldedGroups(place).contains(group);
+    final toggle = _filtered ? null : () => _toggleFolder(place, group);
     final droppable = _dragging && _dropGroup == (place, group);
     final id = place.refTo(group);
     final header = Container(
@@ -1140,11 +1141,10 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          key: ValueKey('folderRow-$id'),
           canRequestFocus: false,
           excludeFromSemantics: true,
           borderRadius: BorderRadius.circular(10),
-          onTap: () => _toggleFolder(place, group),
+          onTap: toggle,
           child: Row(
             children: [
               IconButton(
@@ -1157,7 +1157,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                   color: c.muted,
                   textDirection: Directionality.of(context),
                 ),
-                onPressed: () => _toggleFolder(place, group),
+                onPressed: toggle,
               ),
               Flexible(
                 fit: widget.desktop ? FlexFit.loose : FlexFit.tight,

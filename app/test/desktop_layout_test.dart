@@ -34,7 +34,6 @@ void main() {
       expect(find.byType(BackButton), findsNothing, reason: section);
       expect(find.byKey(const ValueKey('nav-hosts')), findsOneWidget);
     }
-    // Every group of the settings opens in place too.
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await settle(tester);
     for (final (group, title) in [
@@ -56,9 +55,7 @@ void main() {
     }
     await tester.tap(find.byKey(const ValueKey('nav-hosts')));
     await settle(tester);
-
-    // The sidebar is the menu.
-    expect(find.byKey(const ValueKey('openMenu')), findsNothing);
+    expect(find.byKey(const ValueKey('openMenu')), findsNothing, reason: 'the sidebar is the menu');
   });
 
   testWidgets('a phone upright keeps the phone layout', (tester) async {

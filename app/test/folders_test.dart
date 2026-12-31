@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/host_folders.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -135,7 +136,11 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('hostSearch')), 'nginx');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('host-h1')), findsOneWidget);
+    await tester.tap(find.text('Prod'));
+    await tester.pumpAndSettle();
+    expect(foldedGroups(vault), ['Prod'], reason: 'a search shows every group open, and a press then folds nothing');
     await tester.enterText(find.byKey(const ValueKey('hostSearch')), '');
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('folderToggle-Prod')));
     await tester.pumpAndSettle();
 

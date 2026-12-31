@@ -1322,7 +1322,6 @@ class _StatusBannerState extends State<_StatusBanner> {
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        // In a narrow pane the buttons go under the text.
         child: LayoutBuilder(
           builder: (context, box) {
             final status = Row(
