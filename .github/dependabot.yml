@@ -125,6 +125,12 @@ updates:
       # one in the Compose files. Both move only on purpose.
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # The client tests stay on two long-term support versions, MySQL 8.4 and
+      # MariaDB 11.8. Both move only on purpose.
+      - dependency-name: "mysql"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "mariadb"
+        update-types: ["version-update:semver-major"]
 
   # PostgreSQL in the production and development Compose files.
   - package-ecosystem: "docker-compose"
