@@ -118,8 +118,11 @@ void main() {
     final vault = await openVault(tester);
     await tester.pumpWidget(app(vault));
     await tester.pumpAndSettle();
-    expect(find.text('Web  1'), findsOneWidget, reason: 'the folder by its own name, with its hosts');
-    expect(find.text('Prod  2'), findsOneWidget, reason: 'counting the folders inside');
+    expect(find.text('Web'), findsOneWidget, reason: 'the folder by its own name');
+    Finder counted(String folder, String count) =>
+        find.descendant(of: find.byKey(ValueKey('group-$folder')), matching: find.byTooltip(count));
+    expect(counted('Prod/Web', '1 host'), findsOneWidget);
+    expect(counted('Prod', '2 hosts'), findsOneWidget, reason: 'counting the folders inside');
     expect(find.byKey(const ValueKey('host-h1')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('folderToggle-Prod')));

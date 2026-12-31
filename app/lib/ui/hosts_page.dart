@@ -46,7 +46,6 @@ class HostsPage extends StatefulWidget {
     required this.vault,
     required this.onConnect,
     this.localShells,
-    this.sections,
     this.desktop = false,
     this.onFiles,
     this.onLogs,
@@ -65,8 +64,6 @@ class HostsPage extends StatefulWidget {
   /// The shells for local terminals; null looks for them on the desktop.
   final List<LocalShell>? localShells;
 
-  final Widget? sections;
-
   /// In the desktop layout: the hosts as a grid, edited in a side panel,
   /// and no buttons for what the sidebar has.
   final bool desktop;
@@ -83,6 +80,41 @@ class HostsPage extends StatefulWidget {
 
   @override
   State<HostsPage> createState() => _HostsPageState();
+}
+
+class _HostCount extends StatelessWidget {
+  const _HostCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = AppLocalizations.of(context).hostsCounted(count);
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(color: c.muted.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.dns_outlined, size: 12, color: c.muted),
+              const SizedBox(width: 4),
+              Text(
+                '$count',
+                style: TextStyle(color: c.muted, fontSize: 11.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class DraggedGroup {
@@ -422,12 +454,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
               above: [
                 ..._notices(context),
-                if (!_filtered) ...[
-                  const SizedBox(height: 4),
-                  _phoneAdding(context),
-                  if (widget.sections case final sections?) ...[const SizedBox(height: 12), sections],
-                  ..._shortcuts(context),
-                ],
+                if (!_filtered) ...[const SizedBox(height: 4), _phoneAdding(context), ..._shortcuts(context)],
               ],
             ),
           ),
@@ -1110,61 +1137,73 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         color: droppable ? c.brand.withValues(alpha: 0.16) : null,
         border: Border.all(color: droppable ? c.brand : Colors.transparent),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            key: ValueKey('folderToggle-$id'),
-            tooltip: collapsed ? t.expandFolder : t.collapseFolder,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              collapsed ? Icons.chevron_right_rounded : Icons.expand_more_rounded,
-              size: 20,
-              color: c.muted,
-              textDirection: Directionality.of(context),
-            ),
-            onPressed: () => _toggleFolder(place, group),
-          ),
-          if (widget.desktop) ...[
-            Flexible(
-              child: Text(
-                name,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleSmall?.copyWith(color: c.groupInk, fontWeight: FontWeight.w700),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text('$count', style: text.labelMedium?.copyWith(color: c.muted)),
-          ] else
-            Expanded(
-              child: Text(
-                '$name  $count',
-                overflow: TextOverflow.ellipsis,
-                style: text.labelLarge?.copyWith(color: c.groupInk, fontWeight: FontWeight.w700),
-              ),
-            ),
-          if (group.isNotEmpty) ...[
-            const SizedBox(width: 4),
-            IconButton(
-              key: ValueKey('openFolder-$id'),
-              tooltip: t.openFolderHosts,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.playlist_play_rounded, size: 20, color: c.muted),
-              onPressed: count == 0
-                  ? null
-                  : () => _connectAll([for (final host in list.hostsUnder(group)) place.at(host)]),
-            ),
-            if (place.takesChanges) ...[
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('folderRow-$id'),
+          canRequestFocus: false,
+          excludeFromSemantics: true,
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _toggleFolder(place, group),
+          child: Row(
+            children: [
               IconButton(
-                key: ValueKey('groupSettings-$id'),
-                tooltip: t.groupSettings,
+                key: ValueKey('folderToggle-$id'),
+                tooltip: collapsed ? t.expandFolder : t.collapseFolder,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.tune_rounded, size: 18, color: settings ? c.brand : c.muted),
-                onPressed: () => _editGroup(place, group),
+                icon: Icon(
+                  collapsed ? Icons.chevron_right_rounded : Icons.expand_more_rounded,
+                  size: 20,
+                  color: c.muted,
+                  textDirection: Directionality.of(context),
+                ),
+                onPressed: () => _toggleFolder(place, group),
               ),
-              _groupMenu(t, place, group),
+              Flexible(
+                fit: widget.desktop ? FlexFit.loose : FlexFit.tight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: (widget.desktop ? text.titleSmall : text.labelLarge)?.copyWith(
+                          color: c.groupInk,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _HostCount(count),
+                  ],
+                ),
+              ),
+              if (group.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: ValueKey('openFolder-$id'),
+                  tooltip: t.openFolderHosts,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.playlist_play_rounded, size: 20, color: c.muted),
+                  onPressed: count == 0
+                      ? null
+                      : () => _connectAll([for (final host in list.hostsUnder(group)) place.at(host)]),
+                ),
+                if (place.takesChanges) ...[
+                  IconButton(
+                    key: ValueKey('groupSettings-$id'),
+                    tooltip: t.groupSettings,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.tune_rounded, size: 18, color: settings ? c.brand : c.muted),
+                    onPressed: () => _editGroup(place, group),
+                  ),
+                  _groupMenu(t, place, group),
+                ],
+              ],
             ],
-          ],
-        ],
+          ),
+        ),
       ),
     );
     if (!widget.desktop || group.isEmpty) return header;

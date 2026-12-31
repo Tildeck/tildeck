@@ -415,7 +415,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### The phone, and motion (2026-10-04)
 
-- On a phone, the hosts page names its other pages: Keys, Identities, Snippets, History, and Port forwarding as labelled chips in a row that scrolls sideways, instead of five icons without words. Add host and Quick connect share the width below them.
+- On a phone, the other pages of the vault (Keys, Identities, Known hosts, Port forwarding, Snippets, and History) are in a menu that opens from the side, from a button beside the logo. Add host and Quick connect share the width above the hosts.
 - On the desktop, the side panel (a host's or a group's editor) slides in from the side and fades in over 180 ms when it opens. Hover on cards and tabs already moves in 140 ms, and pages fade between each other (phase 1).
 - Phase 5, the last of design-plans/ui-polish-proposal.html.
 - Tests: the phone goldens regenerated; the desktop layout tests open the panel through its entrance.
@@ -494,7 +494,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Session logs (2026-10-02)
 
-- Settings, Terminal has the recording of session logs, off by default. Each session's output is kept encrypted with the vault, in `session_logs`: under `%LOCALAPPDATA%` on Windows, and in the app's `no_backup` folder on Android. A page lists, searches, opens, and deletes them, and they are deleted after 30 days unless the user chooses otherwise. The last log of each saved host is also a vault record, `session_log`, and syncs. The format and the keys are in the security model, *Terminal logs*; the code is in `app/lib/terminal/session_logs.dart`, `log_file.dart`, and `synced_logs.dart`, and `plain_logs.dart` converts the text files of earlier versions.
+- Settings, Logs and history has the recording of session logs, off by default. Each session's output is kept encrypted with the vault, in `session_logs`: under `%LOCALAPPDATA%` on Windows, and in the app's `no_backup` folder on Android. A page lists, searches, opens, and deletes them, and they are deleted after 30 days unless the user chooses otherwise. The last log of each saved host is also a vault record, `session_log`, and syncs. The format and the keys are in the security model, *Terminal logs*; the code is in `app/lib/terminal/session_logs.dart`, `log_file.dart`, and `synced_logs.dart`, and `plain_logs.dart` converts the text files of earlier versions.
 - A log is what the screen showed as plain text: colors, cursor movement, titles, and other escape sequences and control characters are left out, and lines end with a line feed. What is typed and not echoed (a password at a prompt) is not in it; everything shown is.
 - A log that cannot be written does not stop the session.
 - Tests: the cleaning; the file format cut or damaged at any point; keys across a lock, another vault, and a damaged vault; the conversion of plain logs; the synced log of a host between two devices.
@@ -712,7 +712,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Terminal options (2026-10-02)
 
-- Holiday plan, wave 2. Settings, Terminal adds the font (the bundled JetBrains Mono, or the system's own monospace fonts: Cascadia Mono, Consolas, Courier New on Windows, Droid Sans Mono on Android, with JetBrains Mono behind a missing one), the line height (1.0 to 1.6), the cursor (block, underline, bar), the bell (a short flash of the screen, the system's alert sound, or nothing), the lines kept above the screen for new sessions (1,000 to 50,000), and copying on select (a selection is copied once it stops changing for 300 ms).
+- Holiday plan, wave 2. Settings, Terminal look (copying on select is in Typing and copying) adds the font (the bundled JetBrains Mono, or the system's own monospace fonts: Cascadia Mono, Consolas, Courier New on Windows, Droid Sans Mono on Android, with JetBrains Mono behind a missing one), the line height (1.0 to 1.6), the cursor (block, underline, bar), the bell (a short flash of the screen, the system's alert sound, or nothing), the lines kept above the screen for new sessions (1,000 to 50,000), and copying on select (a selection is copied once it stops changing for 300 ms).
 - They are vault preferences, synced like the color scheme; `TerminalOptions.of` reads them with their defaults and ignores a value outside the choices, from another device or version. Right-click already copied a selection or pasted.
 - Tests: options from the preferences, with odd values ignored; the fonts offered per system; a visual bell flashing and no bell showing nothing; the cursor and font reaching the terminal; a finished selection copied once. Golden: the terminal settings with the new options.
 
@@ -753,7 +753,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 - From the Termius research. A session tells a drop from an exit: an SSH shell that ends without an exit status or signal dropped (`ConnectProblem.disconnected`); one that exits is a normal close; one the user closes is neither.
 - After a drop, or a failed attempt to come back (unreachable, timeout), the session's panel counts down and replaces the session with a new one: 2, 5, 10, 20, then every 30 seconds, until it is back or the user cancels, and at once when the network returns. The banner shows the wait and the attempt, with "Reconnect now" and "Cancel". A refused sign-in or a host key question never repeats on its own. An automatic reconnection of a tab in the background does not switch to it.
-- A vault preference (Settings, Terminal, "Reconnect when the connection drops"), on by default.
+- A vault preference (Settings, Connections, "Reconnect when the connection drops"), on by default.
 - Tests: against OpenSSH, killing the server's process for the connection is a drop while `exit` is not; the panel counting down and reconnecting, waiting longer after a failed attempt, and not reconnecting after an exit, a refused sign-in, a cancel, or with the preference off.
 
 ### Importing from CSV and PuTTY, exporting CSV (2026-10-02)
@@ -788,7 +788,7 @@ Approved by Shlomi on 2026-10-01, after the proof of concept (steps 1 to 7) was 
 
 ### Keyword highlighting (2026-10-02)
 
-- Holiday plan, wave 2 (Termius has it since 7.50). Words in the output stand out on a translucent background: errors in red, warnings in amber, successes in green, matched as whole words in any case, as written (not as patterns). The default lists are in `KeywordRules`; Settings, Terminal turns it off or edits each list (comma-separated), synced as vault preferences.
+- Holiday plan, wave 2 (Termius has it since 7.50). Words in the output stand out on a translucent background: errors in red, warnings in amber, successes in green, matched as whole words in any case, as written (not as patterns). The default lists are in `KeywordRules`; Settings, Terminal look turns it off or edits each list (comma-separated), synced as vault preferences.
 - `KeywordHighlighter` scans the lines on the screen and a screen above it shortly after output arrives, marks a line again only when its text changed, and releases the oldest marks past 2000 lines, so long output stays cheap. Search highlights are separate and unchanged.
 - Tests: whole words, case, colors, words with symbols taken as written; the preferences choosing the words or turning it off; new output marked once, a changed line marked again, everything released with the terminal. Goldens: the terminal with the defaults, the settings.
 

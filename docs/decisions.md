@@ -65,7 +65,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 
 | Decision | Why | Who |
 |---|---|---|
-| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Terminal turns it off | Agent |
+| The commands run on saved hosts are kept in the encrypted vault, synced, and on by default. What the server does not show, such as a typed password, is never kept | Termius offers them on every device. One switch in Settings, Logs and history turns it off | Agent |
 | Programs on a server may write to the clipboard, never read it; on by default, with a switch | tmux and vim users expect it. Reading would let a server take a copied password | Agent |
 | A changed server key is refused also while the vault is locked. Only the public keys of open sessions' servers stay in memory then | Reconnecting must not weaken host key checking | Agent |
 | Telnet does not reconnect by itself | A Telnet logout looks like a dropped connection | Agent |
