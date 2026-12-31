@@ -34,17 +34,20 @@ void main() {
       expect(find.byType(BackButton), findsNothing, reason: section);
       expect(find.byKey(const ValueKey('nav-hosts')), findsOneWidget);
     }
-    // Every group of the settings opens in place too.
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await settle(tester);
     for (final (group, title) in [
-      ('terminal', 'Color scheme'),
+      ('general', 'Language'),
+      ('terminalLook', 'Color scheme'),
+      ('typing', 'Copy on select'),
+      ('connections', 'Post-quantum key exchange'),
+      ('logs', 'Save session logs'),
       ('security', 'Lock after inactivity'),
       ('password', 'Change master password'),
       ('account', 'Account and sync'),
       ('shortcuts', 'Ctrl+Shift+T'),
-      ('general', 'Language'),
     ]) {
+      await tester.ensureVisible(find.byKey(ValueKey('settings-$group')));
       await tester.tap(find.byKey(ValueKey('settings-$group')));
       await settle(tester);
       expect(find.text(title), findsWidgets, reason: group);
@@ -52,17 +55,14 @@ void main() {
     }
     await tester.tap(find.byKey(const ValueKey('nav-hosts')));
     await settle(tester);
-
-    // The hosts list does not repeat the sidebar's buttons.
-    expect(find.byKey(const ValueKey('openSnippets')), findsNothing);
-    expect(find.byKey(const ValueKey('openForwards')), findsNothing);
+    expect(find.byKey(const ValueKey('openMenu')), findsNothing, reason: 'the sidebar is the menu');
   });
 
   testWidgets('a phone upright keeps the phone layout', (tester) async {
     await show(tester, const Size(590, 900));
     expect(find.byKey(const ValueKey('nav-hosts')), findsNothing);
     expect(find.byKey(const ValueKey('placeConnections')), findsOneWidget);
-    expect(find.byKey(const ValueKey('openSnippets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('openMenu')), findsOneWidget);
   });
 
   testWidgets('a phone on its side keeps the phone layout', (tester) async {

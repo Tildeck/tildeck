@@ -104,7 +104,6 @@ import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
 import 'transfers_view.dart';
 import 'update_dialog.dart';
-import 'vault_sections.dart';
 import 'vault_switcher.dart' show vaultNameOf;
 import 'window_frame.dart';
 import 'workspace_chip.dart' show renameWorkspace;
@@ -2489,6 +2488,7 @@ class _SessionsPageState extends State<SessionsPage> {
         showStatusLine: !widget.showKeyBar || isDesktopLayout(context),
         notice: SaveOffer(vault: widget.vault, session: session),
         onReconnect: () => _reconnect(tab),
+        onClose: isDesktopLayout(context) ? null : () => _close([tab]),
         onSignInAgain: session.container == null && _maySignInAgain(session)
             ? () => _reconnectTo(tab, _signInAgain(session))
             : null,
@@ -2954,7 +2954,6 @@ class _SessionsPageState extends State<SessionsPage> {
       vault: widget.vault,
       onConnect: _open,
       desktop: isDesktopLayout(context),
-      sections: isDesktopLayout(context) ? null : _vaultSections(),
       onFiles: _openHostFiles,
       onLogs: _openLogsOf,
       onOpenWorkspace: _openWorkspace,
@@ -3013,22 +3012,15 @@ class _SessionsPageState extends State<SessionsPage> {
   void _pushSection(DeskSection section) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _sectionPage(section)));
 
-  Widget _vaultSections() {
-    final t = AppLocalizations.of(context);
-    return VaultSections(
-      sections: [
-        for (final (key, section, icon, label) in [
-          ('openKeys', DeskSection.keys, Icons.key_rounded, t.keysTitle),
-          ('openIdentities', DeskSection.identities, Icons.badge_outlined, t.identitiesTitle),
-          ('openSnippets', DeskSection.snippets, Icons.code_rounded, t.snippetsTitle),
-          ('openKnownHosts', DeskSection.knownHosts, Icons.verified_user_outlined, t.knownHostsTitle),
-          ('openForwards', DeskSection.forwards, Icons.swap_horiz_rounded, t.forwardsTitle),
-          ('openHistory', DeskSection.history, Icons.history_rounded, t.historyTitle),
-        ])
-          (key: key, icon: icon, label: label, open: () => _pushSection(section)),
-      ],
-    );
-  }
+  void _openPhoneMenu() => showSidebarOver(
+    context,
+    (menu) => PhoneMenu(
+      onSection: (section) {
+        Navigator.pop(menu);
+        _pushSection(section);
+      },
+    ),
+  );
 
   static const _phonePlaces = [DeskSection.hosts, DeskSection.connections, DeskSection.settings];
 
@@ -3068,8 +3060,14 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _phoneHome() {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    AppBar bar(Widget title, [List<Widget>? actions]) =>
-        AppBar(backgroundColor: c.desk, foregroundColor: c.deskInk, titleSpacing: 16, title: title, actions: actions);
+    AppBar bar(Widget title, {Widget? leading, List<Widget>? actions}) => AppBar(
+      backgroundColor: c.desk,
+      foregroundColor: c.deskInk,
+      titleSpacing: leading == null ? 16 : 4,
+      leading: leading,
+      title: title,
+      actions: actions,
+    );
     final hosts = Scaffold(
       appBar: bar(
         Row(
@@ -3079,7 +3077,13 @@ class _SessionsPageState extends State<SessionsPage> {
             Text(t.appName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
           ],
         ),
-        [
+        leading: IconButton(
+          key: const ValueKey('openMenu'),
+          tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+          icon: const Icon(Icons.menu_rounded),
+          onPressed: _openPhoneMenu,
+        ),
+        actions: [
           IconButton(
             key: const ValueKey('lockVault'),
             tooltip: t.lockNow,
@@ -3260,6 +3264,12 @@ class _SessionsPageState extends State<SessionsPage> {
           _TabAction.newConnection,
           ..._tabActions(tab).where((action) => action != _TabAction.files && action != _TabAction.terminal),
         ], tab),
+      ),
+      IconButton(
+        key: const ValueKey('sessionClose'),
+        tooltip: t.closeSession,
+        icon: const Icon(Icons.close_rounded),
+        onPressed: () => _close([tab]),
       ),
     ];
   }
