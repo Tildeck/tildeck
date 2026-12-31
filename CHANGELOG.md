@@ -16,6 +16,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - Text that a server sends can no longer make the app stop answering or fill its memory: very long prompts, a character repeated without end, and commands that never stop writing.
 - Control keys hidden in a snippet or in a command from the history are left out when it is put on the line.
 - A file on a server that is named only `.bat`, `.exe`, or another ending of a program is no longer opened in a program of this computer.
+- **Copy as an ssh command** works only for hosts whose user names and addresses every shell reads the same way. For other hosts Tildeck says so and copies nothing.
+- An imported host never has agent forwarding turned on, whatever its file or its group says. The report of the import says for how many hosts it was left off, and you can turn it on in the host.
+- A sync server that shows another email address for your account no longer makes a device forget what it knows about that server. Deleted entries stay deleted, and Tildeck still tells you when the server went back to an older state.
+- **Run** in the list of commands starts a command at once only when its row shows all of it. Otherwise the whole command is shown first, with **Run** and **Cancel**. Characters that cannot be seen are removed from commands in the list.
+- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. A PNG, GIF, animated WebP, or progressive JPEG of more than 16 megapixels can be downloaded instead.
 
 ## 0.2.0 (2026-12-29)
 
