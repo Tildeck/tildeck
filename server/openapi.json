@@ -3637,7 +3637,7 @@
                 }
               }
             },
-            "description": "Email is not configured"
+            "description": "The email was not sent"
           }
         },
         "summary": "Resend Verification",

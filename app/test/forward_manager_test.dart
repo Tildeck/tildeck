@@ -281,7 +281,7 @@ void main() {
       rules: [rule],
       connector: UnreachableConnector(),
     );
-    await shell.tap('openForwards');
+    await shell.openFromMenu('forwards');
     await shell.tap('forwardSwitch-Grafana');
     await shell.settle();
     await shell.back();

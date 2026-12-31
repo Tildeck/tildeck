@@ -835,7 +835,7 @@ void main() {
         vault: vault,
         settings: DeviceSettingsStore(),
         sync: syncServices(vault, FakeSyncServer()),
-        initial: SettingsCategory.terminal,
+        initial: SettingsCategory.terminalLook,
       );
       await tester.pumpWidget(screen(locale, mode, page));
       await tester.pumpAndSettle();
@@ -1551,6 +1551,10 @@ void main() {
       await shell.tap('placeConnections');
       await shell.settle(30);
       await look('connections');
+      await shell.tap('placeHosts');
+      await shell.tap('openMenu');
+      await shell.settle(30);
+      await look('menu');
     });
   }
 }

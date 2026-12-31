@@ -238,11 +238,14 @@ void main() {
       expect(shell.shows('connection-2'), isFalse);
     });
 
-    testWidgets('the hosts come first: the search stays, the other pages are one row, and each opens', (tester) async {
+    testWidgets('the hosts come first: the search stays, and the other pages open from the menu', (tester) async {
       final shell = await Shell.start(tester, size: phone, hosts: [for (var i = 10; i < 40; i++) telnetHost('host$i')]);
-      for (final entry in ['openIdentities', 'openSnippets', 'openKnownHosts', 'openForwards', 'openHistory']) {
-        expect(tester.getRect(shell.key(entry)).top, tester.getRect(shell.key('openKeys')).top, reason: entry);
+      await shell.tap('openMenu');
+      for (final page in ['keys', 'identities', 'snippets', 'knownHosts', 'forwards', 'history']) {
+        expect(shell.shows('nav-$page'), isTrue, reason: page);
       }
+      await shell.back();
+      expect(shell.shows('nav-keys'), isFalse);
       expect(tester.getRect(shell.key('host-host10')).bottom, lessThan(phone.height * 0.55));
       final search = tester.getRect(shell.key('hostSearch'));
       await tester.drag(shell.key('host-host12'), const Offset(0, -900));
@@ -251,15 +254,43 @@ void main() {
       expect(tester.getRect(shell.key('hostSearch')), search);
       await tester.dragFrom(tester.getCenter(find.byType(HostsPage)), const Offset(0, 2000));
       await shell.settle();
-      await shell.tap('openKnownHosts');
+      await shell.openFromMenu('knownHosts');
       await shell.settle(30);
-      expect(shell.shows('openKeys'), isFalse);
+      expect(shell.shows('openMenu'), isFalse);
+      expect(shell.shows('nav-knownHosts'), isFalse, reason: 'the menu closed behind the page');
       await shell.back();
       await shell.settle(30);
       await shell.tap('placeSettings');
-      expect(shell.shows('settings-terminal'), isTrue);
+      expect(shell.shows('settings-terminalLook'), isTrue);
       await shell.back();
-      expect(shell.shows('openKeys'), isTrue);
+      expect(shell.shows('openMenu'), isTrue);
+    });
+
+    testWidgets('a session that ended is closed from its message, which a computer leaves to the tab', (tester) async {
+      final shell = await Shell.start(tester, size: phone);
+      await open(shell, 'alpha');
+      expect(shell.shows('closeEnded'), isFalse);
+      shell.connector.last('alpha.test').hangUp();
+      await shell.settle();
+      await shell.resize(const Size(1280, 800));
+      expect(shell.shows('reconnectNow'), isTrue);
+      expect(shell.shows('closeEnded'), isFalse);
+      await shell.resize(phone);
+      await shell.tap('closeEnded');
+      expect(shell.shows('confirmClose'), isFalse, reason: 'nothing is interrupted');
+      expect(shell.shows('sessionSwitcher'), isFalse);
+      expect(shell.shows('hostSearch'), isTrue);
+    });
+
+    testWidgets('an open session is closed from its own bar, after a question', (tester) async {
+      final shell = await Shell.start(tester, size: phone);
+      await open(shell, 'alpha');
+      await shell.tap('sessionClose');
+      expect(shell.connector.last('alpha.test').closed, isFalse, reason: 'not before the answer');
+      await shell.tap('confirmClose');
+      expect(shell.connector.last('alpha.test').closed, isTrue);
+      expect(shell.shows('sessionSwitcher'), isFalse);
+      expect(shell.shows('hostSearch'), isTrue);
     });
   });
 
@@ -537,14 +568,14 @@ void main() {
       }
 
       expectWhole('hosts');
-      await shell.tap('openForwards');
+      await shell.openFromMenu('forwards');
       expectWhole('forwards');
       await shell.tap('addForward');
       await shell.tap('saveForward');
       expectWhole('rule');
       await shell.back();
       await shell.back();
-      await shell.tap('openIdentities');
+      await shell.openFromMenu('identities');
       await shell.tap('addIdentity');
       expectWhole('identity');
       await shell.back();
@@ -564,7 +595,7 @@ void main() {
     await shell.tap('importFirstHosts');
     expect(shell.shows('importPickFile'), isTrue);
     await shell.back();
-    await shell.tap('openForwards');
+    await shell.openFromMenu('forwards');
     await shell.tap('forwardsAddHost');
     expect(shell.shows('host'), isTrue);
   });
@@ -1077,7 +1108,7 @@ void main() {
         const PortForwardEntry(id: 'f1', name: 'db', hostId: 'nas', bindPort: 5433, destHost: 'db', destPort: 5432),
       ),
     );
-    await shell.tap('openForwards');
+    await shell.openFromMenu('forwards');
     await shell.tap('forwardSwitch-db');
     await shell.back();
     await shell.tap('placeConnections');
@@ -1086,7 +1117,7 @@ void main() {
     gate.complete();
     await shell.settle();
     await shell.tap('placeHosts');
-    await shell.tap('openForwards');
+    await shell.openFromMenu('forwards');
     expect(tester.widget<Switch>(shell.key('forwardSwitch-db')).value, isFalse);
     expect(tester.widget<Text>(shell.key('forwardStatus-db')).data, contains('Off'), reason: 'no late failure');
   });

@@ -1112,7 +1112,7 @@ async def revoke_device(
     "/account/verify-email/resend",
     status_code=204,
     operation_id="resendVerification",
-    responses=signed_in_errors((429, "Too many requests"), (503, "Email is not configured")),
+    responses=signed_in_errors((429, "Too many requests"), (503, "The email was not sent")),
 )
 async def resend_verification(
     request: Request, caller: Caller = Depends(signed_in_device), session: AsyncSession = Depends(get_db)
@@ -1125,7 +1125,8 @@ async def resend_verification(
             raise ApiError(429, ErrorCode.rate_limited)
         link = await new_link(session, caller.account, "verify", VERIFY_TTL)
         await session.commit()
-        await mail_account(request, session, caller.account, "verify", link=link)
+        if not await mail_account(request, session, caller.account, "verify", link=link):
+            raise ApiError(503, ErrorCode.email_unavailable)
     return Response(status_code=204)
 
 
