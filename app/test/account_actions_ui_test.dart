@@ -233,6 +233,22 @@ void main() {
     await leave(tester, vault);
   });
 
+  testApp('the app does not say that the confirmation email was sent when it cannot tell', (tester) async {
+    server
+      ..refuse = 'email_not_verified'
+      ..emailVerified = false;
+    final vault = await openAccount(tester, syncs: false);
+    await tester.until(() => shown('resendVerification'), 'the request for the email');
+    server
+      ..refuse = null
+      ..emailVerified = true
+      ..losesAnswersOf.add('/api/account');
+    await tap(tester, 'resendVerification');
+    await tester.until(() => !shown('resendVerification'), 'the sync');
+    expect(find.text(t.emailSent), findsNothing);
+    await leave(tester, vault);
+  });
+
   testApp('the email address changes through a link, and can be cancelled', (tester) async {
     final vault = await openAccount(tester);
     Future<void> change() async {

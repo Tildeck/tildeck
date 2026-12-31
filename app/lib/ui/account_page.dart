@@ -851,7 +851,7 @@ class _SignedInViewState extends State<_SignedInView> {
                           : () async {
                               final sent = await _deviceAction((server, token) => server.resendVerification(token));
                               if (!mounted || !sent) return;
-                              if (s.engine.details?.emailVerified ?? false) return _syncNow();
+                              if (s.engine.details?.emailVerified != false) return _syncNow();
                               setState(() => _sent = true);
                             },
                       child: Text(_sent ? t.emailSent : t.resendEmail),
