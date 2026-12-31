@@ -8,6 +8,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 - What fills a disk. Click a disk in the server usage panel, and the folders and files on it are listed from the largest, each folder opens to what is inside it, and any of them opens in the files. The scan runs only when you ask for it, at the lowest priority, and can be stopped. Nothing is installed on the server. When the user of the connection may not read everything, `sudo` is used only if it needs no password.
 - A small client for the PostgreSQL, MySQL, MariaDB, and Microsoft SQL Server databases of a server. It opens from the menu of the terminal, or from a button beside a database container, over the same SSH connection. Nothing is installed, and no port is opened on the server or on your device. Choose a container and its user, password, and database are filled in from its settings, or connect to a database that is installed on the server itself. Browse the tables with sorting and filters, or run any SQL, stop it, and copy the results. The sign-in is saved encrypted and syncs to your devices. A database on a host of a team's shared vault is not saved.
+- Versions to try before a release appear on the releases page of GitHub, marked as Pre-release, for Android and Windows. They install over the regular app, and nobody is offered one as an update.
 
 ### Changed
 

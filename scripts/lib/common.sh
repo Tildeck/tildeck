@@ -301,6 +301,22 @@ sign_apk() {
         "$1/apksigner" verify --print-certs "/out/$2"' sign "$tools" "$(basename "$signed")"
 }
 
+ci_passed_on() {
+  [[ "$(gh api "repos/{owner}/{repo}/commits/$1/check-runs?check_name=summary" \
+    --jq 'any(.check_runs[]; .conclusion == "success")' 2>/dev/null)" == true ]]
+}
+
+ci_passed() {
+  local head tree sha
+  head="$(git rev-parse HEAD)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  for sha in "$head" $(gh api "repos/{owner}/{repo}/commits/$head/pulls" --jq '.[].head.sha' 2>/dev/null); do
+    [[ "$(gh api "repos/{owner}/{repo}/git/commits/$sha" --jq .tree.sha 2>/dev/null)" == "$tree" ]] || continue
+    ci_passed_on "$sha" && return 0
+  done
+  return 1
+}
+
 # Build the server runtime image, with the panel, from a source tree.
 # $1: the tree (a checkout or a worktree). $2: the image tag.
 build_server_image() {

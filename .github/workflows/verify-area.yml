@@ -2,7 +2,7 @@ name: Verify area
 
 # Reusable job: one scripts/verify.sh area on a GitHub-hosted Linux runner
 # with Docker. Called by ci.yml (changed areas, or all of them), and by
-# publish.yml and android-cache.yml for the APK.
+# publish.yml, test-version.yml, and android-cache.yml for the APK.
 on:
   workflow_call:
     inputs:
@@ -20,6 +20,18 @@ on:
         required: false
         type: boolean
         default: false
+      ref:
+        description: The commit to build instead of the one the workflow was started on
+        required: false
+        type: string
+      version:
+        description: The version to build instead of the one in VERSION
+        required: false
+        type: string
+      build-number:
+        description: The Android build number of that version
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -36,6 +48,17 @@ jobs:
           # The guards list tracked files and --changed compares with main.
           fetch-depth: 0
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Set the version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build-number }}
+        run: |
+          printf '%s\n' "$VERSION" > VERSION
+          sed -i "s/^version: .*/version: $VERSION+$BUILD_NUMBER/" app/pubspec.yaml
 
       - name: Restore the Android build files
         id: android
@@ -59,15 +82,16 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # Pull requests and tags only read the files that a branch run saved.
+      # Pull requests, tags, and test versions only read the files that a
+      # branch run saved.
       - name: Take the Android build files over from the container
-        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/') && inputs.ref == ''
         env:
           CACHE_DIR: ${{ steps.android.outputs.path }}
         run: sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
 
       - name: Save the Android build files
-        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/') && inputs.ref == ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.android.outputs.path }}

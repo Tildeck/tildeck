@@ -4,7 +4,7 @@
 
 Tildeck is a free, open source SSH client for Windows and Android (Flutter) with end-to-end encrypted sync through a self-hosted server (Python FastAPI, PostgreSQL, Docker Compose) and a web admin panel for operators (Nuxt, served by the server).
 
-**Stage: product implementation** (the foundation is done). The order and status of the product steps are in the plan's "Product implementation plan". The security model, [docs/security-model.md](docs/security-model.md), is approved; changing it needs Shlomi's approval. What exists today: the repository baseline; the server in `server/` (FastAPI, settings registry, activity log, Alembic, health endpoints, `server/openapi.json`, one `server/Dockerfile` that also builds the panel); the admin panel in `panel/`; the relay agent in `agent/`, one Python file with its own image, documented in `docs/relay-agent.md` and `docs/relay-protocol.md`; the client in `app/` with the generated API client in `app/packages/tildeck_api`; `docker-compose.yml`, `.env.example`, and the development Compose template; `scripts/local.sh` and `scripts/verify.sh` with `scripts/lib/common.sh` and the toolchain pins in `scripts/toolchain/Dockerfile`. `scripts/windows.ps1` builds and runs the Windows client on Windows; `scripts/try-pr.sh` previews a pull request; `scripts/release.sh` cuts a release. CI (`.github/workflows/`) and Dependabot run on the public GitHub repository `Tildeck/tildeck`.
+**Stage: product implementation** (the foundation is done). The order and status of the product steps are in the plan's "Product implementation plan". The security model, [docs/security-model.md](docs/security-model.md), is approved; changing it needs Shlomi's approval. What exists today: the repository baseline; the server in `server/` (FastAPI, settings registry, activity log, Alembic, health endpoints, `server/openapi.json`, one `server/Dockerfile` that also builds the panel); the admin panel in `panel/`; the relay agent in `agent/`, one Python file with its own image, documented in `docs/relay-agent.md` and `docs/relay-protocol.md`; the client in `app/` with the generated API client in `app/packages/tildeck_api`; `docker-compose.yml`, `.env.example`, and the development Compose template; `scripts/local.sh` and `scripts/verify.sh` with `scripts/lib/common.sh` and the toolchain pins in `scripts/toolchain/Dockerfile`. `scripts/windows.ps1` builds and runs the Windows client on Windows; `scripts/try-pr.sh` previews a pull request; `scripts/release.sh` cuts a release; `.github/workflows/test-version.yml` builds a version to try before one. CI (`.github/workflows/`) and Dependabot run on the public GitHub repository `Tildeck/tildeck`.
 
 Before reporting work as done, run `scripts/verify.sh --changed` (or `--area <name>`) in WSL; it needs only Docker.
 
@@ -30,6 +30,18 @@ Before reporting work as done, run `scripts/verify.sh --changed` (or `--area <na
 - User-facing strings, including email content, go through the localization system in English and Hebrew from the start. UIs support RTL and LTR and light and dark themes. Terminal content is always LTR.
 - The server returns stable error codes. Clients map them to localized messages.
 - The server's committed OpenAPI document is the client and server contract. The app's Dart API client (`app/packages/tildeck_api`) is generated from it; never edit generated code by hand. Change the server, run `scripts/local.sh contract` (re-exports the document and regenerates the client), and commit all three together.
+
+## Test versions
+
+A test version is the Android APK, signed with the release key, and the Windows installer. Both install over the regular app. Make one only when Shlomi asks for it. The server and the relay agent are not part of it.
+
+1. Start it on `main`, and start a new run for every version instead of running an old one again. It takes about 10 minutes, and `gh` prints the address of the run.
+   - A pre-release from `main` (`X.Y.Z-beta.N`): `gh workflow run test-version.yml --ref main`. The run publishes it on GitHub as a Pre-release.
+   - A version from an open pull request (`X.Y.Z-pr<number>.N`): `gh workflow run test-version.yml --ref main -f pr=<number>`. The branch must contain the current `main`, and its CI must have passed.
+2. For a pull request, download the files with `gh run download <run> -p android -p 'tildeck-*' -D <folder>` and hand them to Shlomi. They are never published.
+3. For a pull request, delete the run with `gh run delete <run>`, also when it failed or the download did not work. Until then, anybody who is signed in to GitHub can download its files.
+
+A test version works on the user's real data. Before Shlomi installs one, check whether its changes write data that the last release cannot read, and tell him.
 
 ## Known traps
 
