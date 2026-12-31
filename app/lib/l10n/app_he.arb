@@ -611,6 +611,7 @@
   "connectWith": "התחברות עם ⁨{protocol}⁩",
   "copySshCommand": "העתקה כפקודת ssh",
   "copySshLink": "העתקה כקישור ⁦ssh://⁩",
+  "noSshCommand": "אי אפשר לכתוב את השרת הזה כפקודת ssh: יש תווים חריגים בשם משתמש או בכתובת.",
   "addToHomeScreen": "הוספה למסך הבית",
   "homeScreenName": "שם במסך הבית",
   "homeScreenNameHelp": "השם הזה מופיע במסך הבית גם כשהכספת נעולה.",

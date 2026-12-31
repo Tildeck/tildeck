@@ -13,6 +13,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_shell.dart' show FakeClipboard;
 import 'test_secrets.dart';
 
 void main() {
@@ -110,6 +111,27 @@ void main() {
       body: HostsPage(vault: vault, onConnect: (ConnectionTarget _) {}),
     ),
   );
+
+  testWidgets('a host that cannot be written as an ssh command says so and copies nothing', (tester) async {
+    final vault = await openVault(tester);
+    final clipboard = FakeClipboard(tester);
+    Future<void> copyCommand() async {
+      await tester.tap(find.byKey(const ValueKey('hostMenu-h2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('hostCopyCommand')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app(vault));
+    await tester.pumpAndSettle();
+    await copyCommand();
+    expect(clipboard.copied, ['ssh root@db.example.com']);
+    await tester.runAsync(() => vault.put(vault.entry<HostEntry>('h2')!.copyWith(username: "root'; reboot #")));
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await copyCommand();
+    expect(clipboard.copied, hasLength(1));
+    expect(find.textContaining('cannot be written as an ssh command'), findsOneWidget);
+  });
 
   testWidgets('folders nest and fold; a host is duplicated with everything but its name', (tester) async {
     tester.view.physicalSize = const Size(600, 1400);
