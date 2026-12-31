@@ -4,6 +4,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ## Unreleased
 
+### Added
+
+- Versions to try before a release appear on the releases page of GitHub, marked as Pre-release, for Android and Windows. They install over the regular app, and nobody is offered one as an update.
+
 ## 0.2.1 (2026-12-31)
 
 ### Added

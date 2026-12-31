@@ -65,18 +65,6 @@ if [[ "$DRY_RUN" == false && ! "$BUMP" =~ ^(patch|minor|major)$ ]]; then
   exit 2
 fi
 
-ci_passed() {
-  local head tree sha
-  head="$(git rev-parse HEAD)"
-  tree="$(git rev-parse 'HEAD^{tree}')"
-  for sha in "$head" $(gh api "repos/{owner}/{repo}/commits/$head/pulls" --jq '.[].head.sha' 2>/dev/null); do
-    [[ "$(gh api "repos/{owner}/{repo}/git/commits/$sha" --jq .tree.sha 2>/dev/null)" == "$tree" ]] || continue
-    [[ "$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?check_name=summary" \
-      --jq 'any(.check_runs[]; .conclusion == "success")' 2>/dev/null)" == true ]] && return 0
-  done
-  return 1
-}
-
 # --- Preflight ---------------------------------------------------------------
 # Every problem is collected. A dry run reports them and still shows the
 # plan; a real run stops.

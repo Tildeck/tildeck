@@ -1,0 +1,165 @@
+name: Test version
+
+# A version to install and try before the next release. The APK is signed with
+# the release key, so it installs over the regular app. Started by hand:
+#   gh workflow run test-version.yml --ref main       builds main as X.Y.Z-beta.N and
+#                                                     publishes a GitHub Pre-release
+#   gh workflow run test-version.yml --ref <branch>   builds the open pull request of that
+#                                                     branch as X.Y.Z-pr<number>.N and keeps
+#                                                     it only as artifacts of the run
+# A run on the branch itself keeps its cache apart from the one of main.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-version-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.choose.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Android build number stays that of the last release: there is none
+      # between it and the next one, and with an equal number the regular app
+      # and a test version install over each other in both directions.
+      - name: Check the code and choose the version
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          source scripts/lib/common.sh
+          label=beta
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            number="$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number,headRefOid \
+              --jq 'map(select(.headRefOid == env.GITHUB_SHA))[0].number // empty')"
+            if [ -z "$number" ]; then
+              err "$GITHUB_REF_NAME has no open pull request to main with this commit."
+              exit 1
+            fi
+            if [ "$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .behind_by)" != 0 ]; then
+              err "Pull request $number does not contain the current main. Update its branch and wait for CI."
+              exit 1
+            fi
+            label="pr$number"
+          fi
+          if ! ci_passed; then
+            err "CI has not passed on this code. On main, run it with 'gh workflow run ci.yml --ref main' and wait for it."
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$(version)"
+          echo "version=$major.$minor.$((patch + 1))-$label.$GITHUB_RUN_NUMBER" | tee -a "$GITHUB_OUTPUT"
+
+  apk:
+    needs: preflight
+    uses: ./.github/workflows/verify-area.yml
+    with:
+      area: app-apk
+      keep-apk: true
+      version: ${{ needs.preflight.outputs.version }}
+
+  windows:
+    needs: preflight
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      package: true
+      version: ${{ needs.preflight.outputs.version }}
+
+  # The same as the android job of publish.yml. It always runs the scripts of
+  # main, so no script or build of a pull request runs beside the key.
+  android:
+    needs: [preflight, apk, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+
+      - name: Take the APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/apk
+
+      - name: Sign the APK with the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TILDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TILDECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TILDECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$TILDECK_KEYSTORE_PASSWORD" ] || [ -z "$TILDECK_KEY_ALIAS" ] || [ -z "$TILDECK_KEY_PASSWORD" ]; then
+            echo "The Android signing secrets are not set in the release environment." >&2
+            exit 1
+          fi
+          mkdir -p out
+          keystore="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          source scripts/lib/common.sh
+          sign_apk "$RUNNER_TEMP/apk/app-release.apk" "$keystore" "out/tildeck-$VERSION.apk"
+
+      - name: Keep the signed APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: out/tildeck-${{ needs.preflight.outputs.version }}.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  pre-release:
+    if: contains(needs.preflight.outputs.version, '-beta.')
+    needs: [preflight, windows, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Collect the APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: ${{ runner.temp }}/assets
+
+      - name: Collect the Windows files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.windows.outputs.artifact }}
+          path: ${{ runner.temp }}/assets
+
+      # A pre-release is never the latest release, so neither the app nor the
+      # server offers it to anyone.
+      - name: Publish the GitHub Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          awk '/^## Unreleased/ { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$RUNNER_TEMP"/assets/tildeck-* --prerelease --target "$GITHUB_SHA" \
+            --title "Tildeck $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
