@@ -538,6 +538,19 @@ async def test_the_confirmation_email_is_sent_again_only_a_few_times(client, mai
     assert len(mail.sent) == 6
 
 
+async def test_a_confirmation_email_that_the_mail_server_refused_is_not_reported_as_sent(client, mail, monkeypatch):
+    keys = Keys("user@example.test")
+    token = await register(client, keys)
+
+    class Failing:
+        async def send(self, _session, _message):
+            raise OSError("offline")
+
+    monkeypatch.setattr(app.state, "mailer", Failing())
+    refused = await client.post("/api/account/verify-email/resend", headers=bearer(token))
+    assert (refused.status_code, refused.json()) == (503, {"error": "email_unavailable"})
+
+
 async def test_resends_count_against_the_limit_of_the_address(client, mail, monkeypatch):
     keys = Keys("user@example.test")
     token = await register(client, keys)
