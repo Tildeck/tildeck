@@ -497,28 +497,36 @@ void main() {
     final result = await importAll(vault, found, readKeyFile: source.readKeyFile);
     expect(result.keys, ['id_ecdsa', 'id_ed25519'], reason: 'each key once');
     final web = vault.hosts.single;
-    expect((vault.entry<KeyEntry>(web.keyId)!.name, web.agentForwarding), ('id_ecdsa', true));
+    expect((vault.entry<KeyEntry>(web.keyId)!.name, web.agentForwarding), ('id_ecdsa', false));
+    expect(result.agentForwardingLeftOff, ['web']);
   });
 
-  test('an imported host that refuses agent forwarding does not get it from a group that has it', () async {
+  test('an imported host never forwards the agent, whether its file or its group would turn that on', () async {
     final vault = await newVault([const GroupEntry(id: 'g', name: 'Work', agentForwarding: true)]);
     ImportedHost inWork(String alias, {bool? agentForwarding, List<String> jumps = const []}) =>
         ImportedHost(alias: alias, group: 'Work', agentForwarding: agentForwarding, jumps: jumps);
-    await importAll(
+    final result = await importAll(
       vault,
       ImportFound(
         hosts: [
+          ImportedHost(alias: 'elsewhere'),
+          ImportedHost(alias: 'asks', agentForwarding: true),
+          ImportedHost(alias: 'console', group: 'Work', telnet: true),
           inWork('refuses', agentForwarding: false, jumps: ['gate']),
           inWork('silent'),
           inWork('gate', agentForwarding: false),
         ],
       ),
-      only: const {'refuses', 'silent'},
+      only: const {'elsewhere', 'asks', 'console', 'refuses', 'silent'},
     );
     expect(
       {for (final host in vault.hosts) host.name: SessionSettings.of(vault, host).agentForwarding},
-      {'refuses': false, 'silent': true, 'gate': false},
+      {
+        for (final name in const ['elsewhere', 'asks', 'console', 'refuses', 'silent', 'gate']) name: false,
+      },
     );
+    expect(byName(vault)['elsewhere']!.agentForwarding, isNull);
+    expect(result.agentForwardingLeftOff, ['asks', 'silent']);
   });
 
   test('a protected key is asked about once, and is kept with or without its passphrase', () async {
@@ -674,7 +682,7 @@ void main() {
     addTearDown(() => home.delete(recursive: true));
     File('${home.path}/.ssh/config')
       ..createSync(recursive: true)
-      ..writeAsStringSync(config);
+      ..writeAsStringSync('$config\nHost db\n  ForwardAgent yes\n');
     final vault = await tester.vaultWith([
       const HostEntry(id: 'h1', name: 'Bastion', host: 'bastion.example.com', port: 2222, username: 'jump'),
     ]);
@@ -691,6 +699,7 @@ void main() {
     expect(find.text('\u2068web-01\u2069, \u2068db\u2069'), findsOneWidget);
     expect(find.text('\u2068other\u2069'), findsOneWidget, reason: 'the jump host it had to create');
     expect(find.text('\u2068bastion\u2069'), findsOneWidget, reason: 'the one already saved');
+    expect(find.text('Agent forwarding was left off for 1 host'), findsOneWidget);
     expect(find.textContaining('\u2068~/.ssh/id_rsa'), findsOneWidget, reason: 'the key file that is not there');
     await tester.tapKey('importDone');
     expect(vault.hosts.map((h) => h.name).toSet(), {'Bastion', 'web-01', 'db', 'other'});

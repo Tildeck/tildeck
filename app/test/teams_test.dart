@@ -556,6 +556,22 @@ void main() {
       );
     });
 
+    test('is noticed also after a sign-in with another address than the server named last', () async {
+      final id = await dana.createTeam();
+      await dana.add(noam, TeamRole.editor);
+      final backup = world.server.backup();
+      await dana.teams.removeMember(id, noamId);
+      world.server.restore(backup);
+      dana.own.account = {'email': 'other@example.test'};
+      await dana.engine.loadDetails();
+      expect(dana.vault.account!.email, 'other@example.test');
+      await dana.vault.setAccount(null);
+      await dana.signIn(dana.own.tokenA);
+      await dana.sync();
+      expect(dana.team.problem, TeamProblem.serverWentBack);
+      expect(dana.team.team.members.keys, isNot(contains(noamId)));
+    });
+
     test('a deleted vault that is back does not make anyone someone who was removed', () async {
       final id = await dana.createTeam();
       await dana.add(noam, TeamRole.editor);

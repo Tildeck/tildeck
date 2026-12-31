@@ -61,6 +61,7 @@ void main() {
           body: ServerUsage(
             session: session,
             onDatabase: (_) {},
+            onFiles: (_) {},
             onContainer: (container, view) => opened.add((container.name, view)),
           ),
         ),

@@ -53,6 +53,9 @@ class FakeSyncServer {
   bool totpEnabled = false;
   String totpCode = testCode();
 
+  final approvalCode = testCode();
+  String? shownApprovalCode;
+
   /// The TOTP secret the server hands out when two-factor sign-in starts.
   final totpSecret = testTotpSecret();
 
@@ -62,6 +65,7 @@ class FakeSyncServer {
   int deletionDays = 7;
 
   bool sendsEmail = true;
+  int resendsLeft = 5;
   String? pendingEmail;
 
   bool totpRequired = false;
@@ -241,6 +245,7 @@ class FakeSyncServer {
           'email_change_available': sendsEmail,
           'pending_email': pendingEmail,
           'deletion_days': deletionDays,
+          'approval_code_required': true,
           'relay_agents_available': relaysAvailable,
           'teams_available': teams?.on ?? false,
         },
@@ -264,6 +269,11 @@ class FakeSyncServer {
       _setPassword(body['new'] as Map<String, dynamic>);
       if (body['keep_other_devices'] != true) _revokeOthers(caller);
       passwordChanges++;
+      return http.Response('', 204);
+    }
+    if (request.method == 'POST' && path == '/api/account/verify-email/resend') {
+      if (resendsLeft == 0) return _error(429, 'rate_limited');
+      resendsLeft--;
       return http.Response('', 204);
     }
     if (request.method == 'DELETE' && path == '/api/account/email') {
@@ -333,6 +343,7 @@ class FakeSyncServer {
       final device = devices[action[1]];
       if (device == null) return _error(404, 'device_not_found');
       if (action[2] == 'approve') {
+        if (!older && body['code'] != approvalCode) return _error(403, 'wrong_approval_code');
         device['status'] = 'active';
       } else {
         device
@@ -454,6 +465,7 @@ class FakeSyncServer {
         'status': 'pending',
         'device_id': device['id'],
         'claim_token': device['claim'],
+        if (!older) 'approval_code': shownApprovalCode ?? approvalCode,
         'email_approval': true,
       }),
       202,

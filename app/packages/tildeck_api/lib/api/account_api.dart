@@ -24,16 +24,18 @@ class AccountApi {
   ///
   /// * [String] deviceId (required):
   ///
+  /// * [ApproveRequest] approveRequest (required):
+  ///
   /// * [int] tildeckProtocol:
   ///
   /// * [String] authorization:
-  Future<Response> approveDeviceWithHttpInfo(String deviceId, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+  Future<Response> approveDeviceWithHttpInfo(String deviceId, ApproveRequest approveRequest, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
     // ignore: prefer_const_declarations
     final path = r'/api/devices/{device_id}/approve'
       .replaceAll('{device_id}', deviceId);
 
     // ignore: prefer_final_locals
-    Object? postBody;
+    Object? postBody = approveRequest;
 
     final queryParams = <QueryParam>[];
     final headerParams = <String, String>{};
@@ -46,7 +48,7 @@ class AccountApi {
       headerParams[r'authorization'] = parameterToString(authorization);
     }
 
-    const contentTypes = <String>[];
+    const contentTypes = <String>['application/json'];
 
 
     return apiClient.invokeAPI(
@@ -67,11 +69,13 @@ class AccountApi {
   ///
   /// * [String] deviceId (required):
   ///
+  /// * [ApproveRequest] approveRequest (required):
+  ///
   /// * [int] tildeckProtocol:
   ///
   /// * [String] authorization:
-  Future<void> approveDevice(String deviceId, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
-    final response = await approveDeviceWithHttpInfo(deviceId, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
+  Future<void> approveDevice(String deviceId, ApproveRequest approveRequest, { int? tildeckProtocol, String? authorization, Future<void>? abortTrigger, }) async {
+    final response = await approveDeviceWithHttpInfo(deviceId, approveRequest, tildeckProtocol: tildeckProtocol, authorization: authorization, abortTrigger: abortTrigger,);
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }
@@ -1116,7 +1120,7 @@ class AccountApi {
 
   /// Signin
   ///
-  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and nothing else until another device or an email link approves it.
+  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and the code to show, and nothing else, until another device or an email link approves it with that code.
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -1157,7 +1161,7 @@ class AccountApi {
 
   /// Signin
   ///
-  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and nothing else until another device or an email link approves it.
+  /// An active device whose token expired receives a new one and the wrapped vault key. A device the account does not know, one whose token still works, and one that has not collected its approval wait for approval: the device gets a one-time claim token and the code to show, and nothing else, until another device or an email link approves it with that code.
   ///
   /// Parameters:
   ///

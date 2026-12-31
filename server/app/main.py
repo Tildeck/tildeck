@@ -96,7 +96,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(exc.body.model_dump(mode="json", exclude_none=True), status_code=exc.status_code)
+        return JSONResponse(
+            exc.body.model_dump(mode="json", exclude_none=True),
+            status_code=exc.status_code,
+            background=exc.after_answer,
+        )
 
     @app.exception_handler(RequestTooLarge)
     async def too_large(request: Request, exc: RequestTooLarge) -> JSONResponse:

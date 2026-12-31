@@ -17,7 +17,7 @@ from app.routers.sync import (
     MAX_CIPHERTEXT,
     PULL_LIMIT,
     UUID_PATTERN,
-    SignedInBeforeTheBody,
+    SyncingBeforeTheBody,
 )
 from app.routers.teams import (
     ACCOUNT_CANNOT_USE_TEAMS,
@@ -36,7 +36,7 @@ router = APIRouter(
     prefix="/api/sync/vaults",
     tags=["shared vaults"],
     dependencies=[Depends(require_protocol)],
-    route_class=SignedInBeforeTheBody,
+    route_class=SyncingBeforeTheBody,
 )
 
 VAULT_BYTES = 8 * 1024 * 1024

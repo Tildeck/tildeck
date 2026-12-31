@@ -30,13 +30,22 @@ async def restore_number(session: AsyncSession) -> str:
     return (await session.scalars(select(RestoreNumber.value))).one()
 
 
+async def _events_from(session: AsyncSession, team_id: str, number: int) -> list[TeamEvent]:
+    events = await session.scalars(
+        select(TeamEvent).where(TeamEvent.team_id == team_id, TeamEvent.number >= number).order_by(TeamEvent.number)
+    )
+    return list(events)
+
+
 async def replayed(session: AsyncSession, team_id: str) -> team_log.Team:
     team = _replayed.pop(team_id, None)
-    events = await session.scalars(
-        select(TeamEvent)
-        .where(TeamEvent.team_id == team_id, TeamEvent.number > (team.number if team else 0))
-        .order_by(TeamEvent.number)
-    )
+    events = await _events_from(session, team_id, team.number if team else 1)
+    if team is not None:
+        still_stored = bool(events) and team_log.digest(events[0].event) == team.head
+        if still_stored:
+            events = events[1:]
+        else:
+            team, events = None, await _events_from(session, team_id, 1)
     for row in events:
         if team is None:
             team = team_log.start(row.event, row.signature)

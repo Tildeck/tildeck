@@ -4,6 +4,7 @@ const { call } = useAdmin()
 
 interface ServerHealth {
   email_missing: string[]
+  email_password_withheld: boolean
   public_url: string | null
   public_url_https: boolean
   version: string
@@ -31,7 +32,9 @@ const checks = computed<Check[]>(() => {
       id: 'email',
       state: missing ? 'attention' : 'good',
       title: t('checks.email.label'),
-      text: missing ? t('checks.email.missing', { settings: missing }) : t('checks.email.good'),
+      text: h.email_password_withheld
+        ? t('checks.email.withheld')
+        : missing ? t('checks.email.missing', { settings: missing }) : t('checks.email.good'),
       settings: missing !== '',
     },
     {

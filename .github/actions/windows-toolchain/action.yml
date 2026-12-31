@@ -1,0 +1,33 @@
+name: Windows toolchain
+description: Installs Flutter and Go at the versions pinned in scripts/toolchain/Dockerfile
+
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Flutter
+      shell: pwsh
+      run: |
+        $pin = Select-String -Path scripts/toolchain/Dockerfile -Pattern '^FROM ghcr\.io/cirruslabs/flutter:([0-9.]+)@\S+ AS flutter$'
+        if (-not $pin) { throw 'No Flutter pin in scripts/toolchain/Dockerfile.' }
+        $version = $pin.Matches[0].Groups[1].Value
+        $dir = Join-Path $env:RUNNER_TEMP 'flutter'
+        git clone --quiet --depth 1 --branch $version https://github.com/flutter/flutter.git $dir
+        if ($LASTEXITCODE -ne 0) { throw "Could not fetch Flutter $version." }
+        Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir 'bin')
+        & (Join-Path $dir 'bin/flutter.bat') config --no-analytics
+
+    # The SQL Server driver is built with cgo, by this Go and the GCC that
+    # the runner ships.
+    - name: Read the Go pin
+      id: go
+      shell: pwsh
+      run: |
+        $pin = Select-String -Path scripts/toolchain/Dockerfile -Pattern '^FROM golang:([0-9.]+)-\S+@\S+ AS golang$'
+        if (-not $pin) { throw 'No Go pin in scripts/toolchain/Dockerfile.' }
+        "version=$($pin.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
+
+    - name: Install the pinned Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ steps.go.outputs.version }}
+        cache: false

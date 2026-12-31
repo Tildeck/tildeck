@@ -99,8 +99,7 @@ void main() {
       await shell.tap('conflictKeepBoth');
       await shell.until(() => screenOf(session).replaceAll('\n', '').contains("(2).txt' "), 'the new name');
       session.terminal.textInput('\x15cat dropped*; rm dropped*\r');
-      await shell.until(() => screenOf(session).contains('second'), 'both files');
-      expect(screenOf(session), contains('first'));
+      await shell.until(() => screenOf(session).contains('secondfirst'), 'both files');
     });
 
     group('shared text', () {

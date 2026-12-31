@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/host_folders.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -13,6 +14,7 @@ import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
 
+import 'fake_shell.dart' show FakeClipboard;
 import 'test_secrets.dart';
 
 void main() {
@@ -111,6 +113,27 @@ void main() {
     ),
   );
 
+  testWidgets('a host that cannot be written as an ssh command says so and copies nothing', (tester) async {
+    final vault = await openVault(tester);
+    final clipboard = FakeClipboard(tester);
+    Future<void> copyCommand() async {
+      await tester.tap(find.byKey(const ValueKey('hostMenu-h2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('hostCopyCommand')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(app(vault));
+    await tester.pumpAndSettle();
+    await copyCommand();
+    expect(clipboard.copied, ['ssh root@db.example.com']);
+    await tester.runAsync(() => vault.put(vault.entry<HostEntry>('h2')!.copyWith(username: "root'; reboot #")));
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await copyCommand();
+    expect(clipboard.copied, hasLength(1));
+    expect(find.textContaining('cannot be written as an ssh command'), findsOneWidget);
+  });
+
   testWidgets('folders nest and fold; a host is duplicated with everything but its name', (tester) async {
     tester.view.physicalSize = const Size(600, 1400);
     tester.view.devicePixelRatio = 1;
@@ -118,8 +141,11 @@ void main() {
     final vault = await openVault(tester);
     await tester.pumpWidget(app(vault));
     await tester.pumpAndSettle();
-    expect(find.text('Web  1'), findsOneWidget, reason: 'the folder by its own name, with its hosts');
-    expect(find.text('Prod  2'), findsOneWidget, reason: 'counting the folders inside');
+    expect(find.text('Web'), findsOneWidget, reason: 'the folder by its own name');
+    Finder counted(String folder, String count) =>
+        find.descendant(of: find.byKey(ValueKey('group-$folder')), matching: find.byTooltip(count));
+    expect(counted('Prod/Web', '1 host'), findsOneWidget);
+    expect(counted('Prod', '2 hosts'), findsOneWidget, reason: 'counting the folders inside');
     expect(find.byKey(const ValueKey('host-h1')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('folderToggle-Prod')));
@@ -132,7 +158,11 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('hostSearch')), 'nginx');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('host-h1')), findsOneWidget);
+    await tester.tap(find.text('Prod'));
+    await tester.pumpAndSettle();
+    expect(foldedGroups(vault), ['Prod'], reason: 'a search shows every group open, and a press then folds nothing');
     await tester.enterText(find.byKey(const ValueKey('hostSearch')), '');
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('folderToggle-Prod')));
     await tester.pumpAndSettle();
 

@@ -24,6 +24,7 @@ import '../terminal/terminal_text.dart';
 import '../terminal/terminal_themes.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/outside_text.dart';
 import 'connection_log_view.dart';
 import 'input_line.dart';
 import 'mosh_silence.dart';
@@ -47,6 +48,7 @@ class TerminalPanel extends StatefulWidget {
     required this.showKeyBar,
     bool? showStatusLine,
     required this.onReconnect,
+    this.onClose,
     TerminalTheme? theme,
     this.fontSize = defaultFontSize,
     this.snippets = const [],
@@ -77,6 +79,7 @@ class TerminalPanel extends StatefulWidget {
   final bool showKeyBar;
   final bool showStatusLine;
   final VoidCallback onReconnect;
+  final VoidCallback? onClose;
   final TerminalTheme theme;
   final double fontSize;
   final List<SnippetEntry> snippets;
@@ -711,7 +714,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
     final t = AppLocalizations.of(context);
     final filled = await snippetCommandToRun(context, snippet, action: t.insertAction);
     if (filled == null || !mounted) return;
-    final command = withoutEnterAtEnd(filled);
+    final command = withoutEnterAtEnd(withoutControlKeys(filled));
     if (_input.isReady || linesOf(command).length < 2) return session.complete(command);
     if (!await confirmSnippetLines(context, session, command)) return;
     session.eraseTyped();
@@ -1034,6 +1037,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                               child: _StatusBanner(
                                 session: session,
                                 onReconnect: widget.onReconnect,
+                                onClose: widget.onClose,
                                 onSignInAgain: widget.onSignInAgain,
                                 onEditHost: widget.onEditHost,
                                 onPlainSsh: widget.onPlainSsh,
@@ -1272,6 +1276,7 @@ class _StatusBanner extends StatefulWidget {
   const _StatusBanner({
     required this.session,
     required this.onReconnect,
+    this.onClose,
     this.onSignInAgain,
     this.onEditHost,
     this.onPlainSsh,
@@ -1279,6 +1284,7 @@ class _StatusBanner extends StatefulWidget {
 
   final TerminalSession session;
   final VoidCallback onReconnect;
+  final VoidCallback? onClose;
 
   final VoidCallback? onSignInAgain;
   final VoidCallback? onEditHost;
@@ -1317,7 +1323,6 @@ class _StatusBannerState extends State<_StatusBanner> {
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        // In a narrow pane the buttons go under the text.
         child: LayoutBuilder(
           builder: (context, box) {
             final status = Row(
@@ -1380,6 +1385,8 @@ class _StatusBannerState extends State<_StatusBanner> {
                   onPressed: session.cancelReconnect,
                   child: Text(t.cancel),
                 ),
+              if (!connecting && reconnectIn == null && widget.onClose != null)
+                TextButton(key: const ValueKey('closeEnded'), onPressed: widget.onClose, child: Text(t.closeSession)),
               if (!connecting)
                 TextButton(
                   key: const ValueKey('reconnectNow'),

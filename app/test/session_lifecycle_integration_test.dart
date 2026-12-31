@@ -383,7 +383,7 @@ void main() {
         );
         return free;
       }))!;
-      await shell.tap('openForwards');
+      await shell.openFromMenu('forwards');
       await shell.tap('forwardSwitch-db');
       await shell.until(() => shell.shows('trustHostKey'), 'the host key question');
       expect(methods(), isNot(contains('askForNotifications')));

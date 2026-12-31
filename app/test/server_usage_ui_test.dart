@@ -7,6 +7,7 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/ssh/server_monitor.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/file_texts.dart' show formatSize;
 import 'package:tildeck/ui/server_usage_view.dart';
 
 import 'fake_shell.dart' show FakeClipboard;
@@ -19,12 +20,14 @@ Finder _key(String name) => find.byKey(ValueKey(name));
 void main() {
   late FakeUsage source;
   late UsageSession session;
+  late List<String> openedFolders;
 
   Future<void> show(WidgetTester tester, {String locale = 'en', double width = 320}) async {
     tester.view.physicalSize = Size(width, 760);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     source = FakeUsage();
+    openedFolders = [];
     session = UsageSession(_target)..monitor = ServerMonitor(source, isShown: () => true);
     addTearDown(session.dispose);
     await tester.pumpWidget(
@@ -34,7 +37,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(
-          body: ServerUsage(session: session, onDatabase: (_) {}, onContainer: (_, _) {}),
+          body: ServerUsage(session: session, onDatabase: (_) {}, onFiles: openedFolders.add, onContainer: (_, _) {}),
         ),
       ),
     );
@@ -105,6 +108,92 @@ void main() {
     await close(tester);
   });
 
+  for (final locale in ['en', 'he']) {
+    testWidgets('a disk is scanned only when it is chosen, and its folders open without another scan, $locale', (
+      tester,
+    ) async {
+      final t = lookupAppLocalizations(Locale(locale));
+      await show(tester, locale: locale, width: 280);
+      expect(source.scanned, isEmpty);
+      await tester.tap(_key('disk-/'));
+      await tester.pump();
+      source.scanning.add('seen 20971520');
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining(formatSize(20 * 1024 * 1024 * 1024, locale)), findsOneWidget);
+      source.answerScan(isPartial: true);
+      await tester.pumpAndSettle();
+      expect(find.text(t.scanPartial), findsOneWidget);
+      expect(_key('diskOthers'), findsOneWidget);
+      await tester.tap(_key('diskItem-/var'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('diskItem-/var/log'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: _key('diskItem-/var/log/syslog.1'), matching: find.byType(IconButton)));
+      expect(openedFolders, ['/var/log'], reason: 'a file is shown in its folder');
+      await tester.tap(_key('scanBack'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('scanBack'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('diskItem-/usr'));
+      await tester.pumpAndSettle();
+      expect(_key('diskOthers'), findsOneWidget, reason: 'a folder of small files only opens too');
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(_key('scanBack'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(_key('disk-/'));
+      await tester.pumpAndSettle();
+      expect(_key('diskItem-/var'), findsOneWidget);
+      expect(source.scanned, ['/']);
+      source.usedOnRoot = 40000000;
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.tap(_key('scanAgain'));
+      await tester.pump();
+      expect(source.scanned, ['/', '/']);
+      expect(source.scannedLast!.used, 40000000 * 1024);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a search for a process does not go on hidden after a scan', (tester) async {
+    await show(tester);
+    await tester.enterText(_key('searchProcesses'), 'shop');
+    await tester.pump();
+    expect(processNames(tester), ['node']);
+    await tester.tap(_key('disk-/'));
+    await tester.pump();
+    await tester.tap(_key('scanBack'));
+    await tester.pump();
+    expect(processNames(tester).length, greaterThan(1));
+    await close(tester);
+  });
+
+  testWidgets('a scan is stopped, a broken one is said, and a scan ends with its terminal', (tester) async {
+    await show(tester);
+    await tester.tap(_key('disk-/data'));
+    await tester.pump();
+    await tester.tap(_key('scanStop'));
+    await tester.pump();
+    expect(source.scanning.hasListener, isFalse);
+    expect(_key('disk-/data'), findsOneWidget);
+
+    await tester.tap(_key('disk-/data'));
+    await tester.pump();
+    source.scanning.add('file 9 /data/half');
+    await source.scanning.close();
+    await tester.pump();
+    expect(find.textContaining('did not finish'), findsOneWidget);
+    expect(find.textContaining('half'), findsNothing);
+
+    await tester.tap(_key('scanAgain'));
+    await tester.pump();
+    await close(tester);
+    expect(source.scanning.hasListener, isFalse);
+  });
+
   testWidgets('a port opens on this device, its address is copied, and it closes', (tester) async {
     final clipboard = FakeClipboard(tester);
     await show(tester);
@@ -144,6 +233,29 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('on a phone the sheet closes when a folder opens in the files', (tester) async {
+    await show(tester, width: 412);
+    final folders = <String>[];
+    showServerUsage(
+      tester.element(find.byType(ServerUsage)),
+      session,
+      onDatabase: (_) {},
+      onFiles: folders.add,
+      onContainer: (_, _) {},
+    ).ignore();
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    Finder inSheet(String key) => find.descendant(of: sheet, matching: _key(key));
+    await tester.tap(inSheet('disk-/'));
+    await tester.pump();
+    source.answerScan();
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: inSheet('diskItem-/srv'), matching: find.byType(IconButton)));
+    await tester.pumpAndSettle();
+    expect((folders.single, sheet.evaluate().isEmpty), ('/srv', true));
+    await close(tester);
+  });
+
   testWidgets('on a phone a refusal is said on the sheet, not under it', (tester) async {
     await show(tester, width: 412);
     source.endAnswer = 'refused';
@@ -151,6 +263,7 @@ void main() {
       tester.element(find.byType(ServerUsage)),
       session,
       onDatabase: (_) {},
+      onFiles: (_) {},
       onContainer: (_, _) {},
     ).ignore();
     await tester.pumpAndSettle();

@@ -228,7 +228,7 @@ void main() {
     await tester.pumpWidget(
       app(SettingsPage(vault: vault, settings: store, sync: services(vault), mobileOptions: true)),
     );
-    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.tap(find.byKey(const ValueKey('settings-logs')));
     await tester.pumpAndSettle();
     final days = find.byKey(const ValueKey('sessionLogDays'));
     await tester.scrollUntilVisible(days, 200, scrollable: find.byType(Scrollable).last);
@@ -253,7 +253,7 @@ void main() {
     await tester.pumpWidget(
       app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
     );
-    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.tap(find.byKey(const ValueKey('settings-connections')));
     await tester.pumpAndSettle();
     final toggle = find.byKey(const ValueKey('postQuantumSwitch'));
     await tester.scrollUntilVisible(toggle, 200, scrollable: find.byType(Scrollable).last);
@@ -464,7 +464,7 @@ void main() {
     final vault = await openVault(tester);
     final store = DeviceSettingsStore();
     await tester.pumpWidget(
-      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.terminal)),
+      app(SettingsPage(vault: vault, settings: store, sync: services(vault), initial: SettingsCategory.terminalLook)),
     );
     await tester.pumpAndSettle();
     final field = find.descendant(of: byKey('highlightErrors'), matching: find.byType(TextField));
@@ -506,7 +506,7 @@ void main() {
     await tester.pumpWidget(
       app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
     );
-    await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+    await tester.tap(find.byKey(const ValueKey('settings-connections')));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
     await tester.ensureVisible(row);
@@ -769,7 +769,7 @@ void main() {
     await tester.pumpWidget(
       app(SettingsPage(vault: vault, settings: DeviceSettingsStore(), sync: services(vault), mobileOptions: true)),
     );
-    await tester.tap(byKey('settings-terminal'));
+    await tester.tap(byKey('settings-typing'));
     await tester.pumpAndSettle();
     Future<void> tapInList(String key) async {
       await tester.scrollUntilVisible(byKey(key), 200, scrollable: find.byType(Scrollable).last);
