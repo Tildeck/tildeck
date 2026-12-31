@@ -1,26 +1,21 @@
 name: Test version
 
-# A version to install and try before the next release, signed with the release
-# key, so that it installs over the regular app. Started by hand on main:
-#   gh workflow run test-version.yml --ref main              from main: vX.Y.Z-beta.N,
-#                                                            published as a GitHub Pre-release
-#   gh workflow run test-version.yml --ref main -f pr=<n>    from pull request <n>: X.Y.Z-pr<n>.N,
-#                                                            kept only as artifacts of the run
-# Only code that passed CI is built, and never code from a fork. The scripts
-# that see the release key are those of main.
+# A version to install and try before the next release. The APK is signed with
+# the release key, so it installs over the regular app. Started by hand:
+#   gh workflow run test-version.yml --ref main       builds main as X.Y.Z-beta.N and
+#                                                     publishes a GitHub Pre-release
+#   gh workflow run test-version.yml --ref <branch>   builds the open pull request of that
+#                                                     branch as X.Y.Z-pr<number>.N and keeps
+#                                                     it only as artifacts of the run
+# A run on the branch itself keeps its cache apart from the one of main.
 on:
   workflow_dispatch:
-    inputs:
-      pr:
-        description: The number of an open pull request. Empty builds main.
-        required: false
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-version-${{ inputs.pr || 'main' }}
+  group: test-version-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +27,6 @@ jobs:
       checks: read
       pull-requests: read
     outputs:
-      sha: ${{ steps.choose.outputs.sha }}
       version: ${{ steps.choose.outputs.version }}
       build-number: ${{ steps.choose.outputs.build-number }}
     steps:
@@ -44,49 +38,33 @@ jobs:
       # The build number stays that of the last release: Android has none
       # between it and the next one, and with an equal number the regular app
       # and a test version install over each other in both directions.
-      - name: Choose the code and the version
+      - name: Check the code and choose the version
         id: choose
         env:
-          PR: ${{ inputs.pr }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           source scripts/lib/common.sh
+          label=beta
           if [ "$GITHUB_REF" != refs/heads/main ]; then
-            err "Start this workflow on main."
-            exit 1
+            number="$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not))[0].number // empty')"
+            if [ -z "$number" ]; then
+              err "$GITHUB_REF_NAME has no open pull request to main."
+              exit 1
+            fi
+            if [ "$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .behind_by)" != 0 ]; then
+              err "Pull request $number does not contain the current main. Update its branch and wait for CI."
+              exit 1
+            fi
+            label="pr$number"
           fi
-          if [ -z "$PR" ]; then
-            sha="$GITHUB_SHA"
-            label=beta
-            if ! ci_passed; then
-              err "CI has not passed on this code. Run it with 'gh workflow run ci.yml --ref main' and wait for it."
-              exit 1
-            fi
-          else
-            if [[ ! "$PR" =~ ^[1-9][0-9]*$ ]]; then
-              err "Not a pull request number."
-              exit 1
-            fi
-            read -r state base repository sha < <(gh api "repos/$GH_REPO/pulls/$PR" \
-              --jq '[.state, .base.ref, .head.repo.full_name // "none", .head.sha] | join(" ")')
-            label="pr$PR"
-            if [ "$state" != open ] || [ "$base" != main ] || [ "$repository" != "$GH_REPO" ]; then
-              err "Pull request $PR is not an open pull request to main from this repository."
-              exit 1
-            fi
-            if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$sha" --jq .behind_by)" != 0 ]; then
-              err "Pull request $PR does not contain the current main. Update its branch and wait for CI."
-              exit 1
-            fi
-            if ! ci_passed_on "$sha"; then
-              err "CI has not passed on the last commit of pull request $PR."
-              exit 1
-            fi
+          if ! ci_passed; then
+            err "CI has not passed on this code. On main, run it with 'gh workflow run ci.yml --ref main' and wait for it."
+            exit 1
           fi
           IFS=. read -r major minor patch <<< "$(version)"
           {
-            echo "sha=$sha"
             echo "version=$major.$minor.$((patch + 1))-$label.$GITHUB_RUN_NUMBER"
             echo "build-number=$(sed -n 's/^version: .*+//p' app/pubspec.yaml)"
           } | tee -a "$GITHUB_OUTPUT"
@@ -97,7 +75,6 @@ jobs:
     with:
       area: app-apk
       keep-apk: true
-      ref: ${{ needs.preflight.outputs.sha }}
       version: ${{ needs.preflight.outputs.version }}
       build-number: ${{ needs.preflight.outputs.build-number }}
 
@@ -106,12 +83,11 @@ jobs:
     uses: ./.github/workflows/windows-build.yml
     with:
       package: true
-      ref: ${{ needs.preflight.outputs.sha }}
       version: ${{ needs.preflight.outputs.version }}
       build-number: ${{ needs.preflight.outputs.build-number }}
 
-  # The same as the android job of publish.yml. It checks out main, not the
-  # commit that was built, so no code of a pull request runs beside the key.
+  # The same as the android job of publish.yml. It always runs the scripts of
+  # main, so no script or build of a pull request runs beside the key.
   android:
     needs: [preflight, apk, windows]
     runs-on: ubuntu-latest
@@ -122,6 +98,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: main
 
       - name: Take the APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -157,7 +134,7 @@ jobs:
           retention-days: 3
 
   pre-release:
-    if: inputs.pr == ''
+    if: github.ref == 'refs/heads/main'
     needs: [preflight, windows, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -188,8 +165,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.preflight.outputs.version }}
-          SHA: ${{ needs.preflight.outputs.sha }}
         run: |
           awk '/^## Unreleased/ { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "$RUNNER_TEMP"/assets/tildeck-* --prerelease --target "$SHA" \
+          gh release create "v$VERSION" "$RUNNER_TEMP"/assets/tildeck-* --prerelease --target "$GITHUB_SHA" \
             --title "Tildeck $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

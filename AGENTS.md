@@ -35,9 +35,9 @@ Before reporting work as done, run `scripts/verify.sh --changed` (or `--area <na
 
 A test version is the Android APK, signed with the release key, and the Windows installer. Both install over the regular app. Make one only when Shlomi asks for it. The server and the relay agent are not part of it.
 
-1. Start it on `main`, and start a new run for every version instead of running an old one again. It takes about 10 minutes, and `gh` prints the address of the run.
+1. Start a new run for every version. It takes about 7 minutes, and `gh` prints the address of the run.
    - A pre-release from `main` (`X.Y.Z-beta.N`): `gh workflow run test-version.yml --ref main`. The run publishes it on GitHub as a Pre-release.
-   - A version from an open pull request (`X.Y.Z-pr<number>.N`): `gh workflow run test-version.yml --ref main -f pr=<number>`. The branch must contain the current `main`, and its CI must have passed.
+   - A version from an open pull request (`X.Y.Z-pr<number>.N`): `gh workflow run test-version.yml --ref <branch of the pull request>`. The branch must contain the current `main`, and its CI must have passed.
 2. For a pull request, download the files with `gh run download <run> -p android -p 'tildeck-*' -D <folder>` and hand them to Shlomi. They are never published.
 3. For a pull request, delete the run with `gh run delete <run>`, also when it failed or the download did not work. Until then, anybody who is signed in to GitHub can download its files.
 

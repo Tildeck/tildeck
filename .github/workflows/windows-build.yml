@@ -12,10 +12,6 @@ on:
         required: false
         type: boolean
         default: false
-      ref:
-        description: The commit to build instead of the one the workflow was started on
-        required: false
-        type: string
       version:
         description: The version to build instead of the one in VERSION
         required: false
@@ -43,7 +39,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref }}
 
       - name: Set the version
         if: inputs.version != ''

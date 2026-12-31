@@ -421,7 +421,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A version from `main` is published on GitHub as a Pre-release. A version from a pull request is not published | Code that he did not approve does not belong on the public releases page | Shlomi |
 | The server and the relay agent are not part of a test version for now | To be looked at again later | Shlomi |
 | Only code that passed CI is built. A pull request must come from this repository and contain the current `main` | The files are signed with the release key, and the tree that is built is the tree that CI tested | Agent |
-| The workflow runs on `main`, and the job that reads the key checks out `main` | No code of a pull request runs beside the key | Agent |
+| The workflow runs on the branch of the pull request, and the job that reads the key checks out `main` | The cache of `main`, which releases restore, stays out of reach of a pull request, and none of its scripts run beside the key. Its workflow file does count, as it always did: whoever can push a branch can use the `release` environment | Agent |
 | It is named after the next patch version and keeps the Android build number of the last release | The app then offers the next release as usual, and the last release can be installed back over it | Agent |
 
 ## Databases on a server (2026-12-29)

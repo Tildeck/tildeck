@@ -20,10 +20,6 @@ on:
         required: false
         type: boolean
         default: false
-      ref:
-        description: The commit to build instead of the one the workflow was started on
-        required: false
-        type: string
       version:
         description: The version to build instead of the one in VERSION
         required: false
@@ -48,7 +44,6 @@ jobs:
           # The guards list tracked files and --changed compares with main.
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ inputs.ref }}
 
       - name: Set the version
         if: inputs.version != ''
@@ -82,16 +77,15 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # Pull requests, tags, and test versions only read the files that a
-      # branch run saved.
+      # Pull requests and tags only read the files that a branch run saved.
       - name: Take the Android build files over from the container
-        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/') && inputs.ref == ''
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
         env:
           CACHE_DIR: ${{ steps.android.outputs.path }}
         run: sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
 
       - name: Save the Android build files
-        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/') && inputs.ref == ''
+        if: inputs.area == 'app-apk' && steps.android.outputs.complete != 'true' && startsWith(github.ref, 'refs/heads/')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.android.outputs.path }}
