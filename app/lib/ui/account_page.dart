@@ -482,11 +482,13 @@ class _SignedInViewState extends State<_SignedInView> {
     }
   }
 
-  Future<void> _deviceAction(Future<void> Function(SyncServer, String) action) async {
+  Future<bool> _deviceAction(Future<void> Function(SyncServer, String) action) async {
     final account = s.vault.account;
-    if (account == null) return;
+    if (account == null) return false;
+    var done = false;
     try {
       await action(s.engine.serverFor(account.server), account.token);
+      done = true;
     } on SyncFailure catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -495,6 +497,7 @@ class _SignedInViewState extends State<_SignedInView> {
       }
     }
     await _loadDevices();
+    return done;
   }
 
   Future<void> _syncNow() async {
@@ -815,11 +818,12 @@ class _SignedInViewState extends State<_SignedInView> {
                     ),
                   if (engine.problem == SyncProblem.emailNotConfirmed)
                     OutlinedButton(
+                      key: const ValueKey('resendVerification'),
                       onPressed: _sent
                           ? null
                           : () async {
-                              await _deviceAction((server, token) => server.resendVerification(token));
-                              if (mounted) setState(() => _sent = true);
+                              final sent = await _deviceAction((server, token) => server.resendVerification(token));
+                              if (mounted && sent) setState(() => _sent = true);
                             },
                       child: Text(_sent ? t.emailSent : t.resendEmail),
                     ),
