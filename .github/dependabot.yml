@@ -125,12 +125,23 @@ updates:
       # one in the Compose files. Both move only on purpose.
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # The client tests stay on two long-term support versions, MySQL 8.4 and
+      # MariaDB 11.8. Both move only on purpose.
+      - dependency-name: "mysql"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "mariadb"
+        update-types: ["version-update:semver-major"]
 
   # PostgreSQL in the production and development Compose files.
   - package-ecosystem: "docker-compose"
     directories: ["/", "/docs/development"]
     schedule: { interval: "weekly", day: "monday" }
     cooldown: { default-days: 7 }
+    ignore:
+      # A new major version does not read the data files of the old one, so
+      # every operator must back up and restore. It moves only on purpose.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
