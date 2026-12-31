@@ -1,8 +1,9 @@
 import 'dart:typed_data';
 
-const _pixelsDecodedInFull = 16 << 20;
-const _pixelsDecodedReduced = 64 * _pixelsDecodedInFull;
-const mostPixelsOfAnimation = _pixelsDecodedInFull ~/ 4;
+const _megapixel = 1000 * 1000;
+const _pixelsDecodedInFull = 16 * _megapixel;
+const _pixelsDecodedReduced = 1000 * _megapixel;
+const mostPixelsOfAnimation = 4 * _megapixel;
 
 int mostPixelsToDecode(Uint8List file) =>
     _isJpegReadInOnePass(file) || _isLossyWebp(file) ? _pixelsDecodedReduced : _pixelsDecodedInFull;
@@ -24,7 +25,12 @@ bool _isJpegReadInOnePass(Uint8List file) {
 }
 
 bool _isLossyWebp(Uint8List file) {
-  if (file.length < 16) return false;
-  String tag(int at) => String.fromCharCodes(file, at, at + 4);
-  return tag(0) == 'RIFF' && tag(8) == 'WEBP' && tag(12) == 'VP8 ';
+  String tag(int at) => at + 8 <= file.length ? String.fromCharCodes(file, at, at + 4) : '';
+  if (tag(0) != 'RIFF' || tag(8) != 'WEBP') return false;
+  var at = 12;
+  while (tag(at) == 'VP8X' || tag(at) == 'ICCP') {
+    final size = ByteData.sublistView(file).getUint32(at + 4, Endian.little);
+    at += 8 + size + size % 2;
+  }
+  return tag(at) == 'VP8 ';
 }

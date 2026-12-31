@@ -35,7 +35,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - An imported host never has agent forwarding turned on, whatever its file or its group says. The report of the import says for how many hosts it was left off, and you can turn it on in the host.
 - A sync server that shows another email address for your account no longer makes a device forget what it knows about that server. Deleted entries stay deleted, and Tildeck still tells you when the server went back to an older state.
 - **Run** in the list of commands starts a command at once only when its row shows all of it. Otherwise the whole command is shown first, with **Run** and **Cancel**. Characters that cannot be seen are removed from commands in the list.
-- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. A PNG, GIF, lossless WebP, or progressive JPEG of more than 16 megapixels, and an animation of more than 4, can be downloaded instead.
+- Pictures on a server open at no more than 2048 pixels on their longer side, and take much less memory. Too large to open, and offered as a download instead: a PNG, a GIF, a lossless or transparent WebP, or a JPEG saved in several passes of more than 16 megapixels, an animation of more than 4, and any other picture of more than 1000.
 
 ## 0.2.0 (2026-12-29)
 
