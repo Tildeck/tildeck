@@ -261,6 +261,42 @@ async def get_value(session: AsyncSession, key: str) -> str | None:
     return spec.default
 
 
+SMTP_DESTINATION = ("smtp_host", "smtp_port", "smtp_security")
+SMTP_KEYS = (*SMTP_DESTINATION, "smtp_username", "smtp_password", "smtp_from")
+
+
+@dataclass(frozen=True)
+class SmtpSettings:
+    values: dict[str, str | None]
+    environment_password_withheld: bool
+
+
+async def smtp_settings(session: AsyncSession) -> SmtpSettings:
+    stored = dict(
+        (await session.execute(select(Setting.key, Setting.value_encrypted).where(Setting.key.in_(SMTP_KEYS)))).all()
+    )
+    from_env = {key: env_value(REGISTRY[key]) for key in SMTP_KEYS}
+    values = {
+        key: from_env[key] or (crypto.decrypt(stored[key]) if key in stored else REGISTRY[key].default)
+        for key in SMTP_KEYS
+    }
+    withheld = from_env["smtp_password"] is not None and any(
+        key in stored and from_env[key] is None for key in SMTP_DESTINATION
+    )
+    if withheld:
+        values["smtp_password"] = None
+    return SmtpSettings(values, withheld)
+
+
+def smtp_password_must_be_sent_again(before: SmtpSettings, after: SmtpSettings) -> bool:
+    if before.values["smtp_password"] is None or env_value(REGISTRY["smtp_password"]) is not None:
+        return False
+    moved = {key for key in SMTP_DESTINATION if before.values[key] != after.values[key]}
+    if not after.values["smtp_host"]:
+        moved.discard("smtp_host")
+    return bool(moved)
+
+
 async def get_days(session: AsyncSession, key: str) -> timedelta:
     value = await get_value(session, key)
     return timedelta(days=int(value or REGISTRY[key].default))

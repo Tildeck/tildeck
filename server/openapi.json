@@ -466,6 +466,7 @@
           "invalid_totp",
           "csrf_failed",
           "setting_locked",
+          "smtp_password_required",
           "not_found"
         ],
         "title": "ErrorCode",

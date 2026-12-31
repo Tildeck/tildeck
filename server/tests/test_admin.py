@@ -14,7 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import accounts, admins, clock
+from app import accounts, admins, clock, mailer, settings_store
 from app.db import engine
 from app.main import app
 from app.routers import account as account_routes
@@ -365,6 +365,63 @@ async def test_a_stored_secret_is_removed_with_the_other_changes_and_logged_with
         ("setting_changed", None, "(secret)"),
     ]
     assert secret not in activity.text
+
+
+async def test_another_mail_server_needs_the_stored_password_again(panel, session, monkeypatch):
+    csrf, _ = await set_up(panel, monkeypatch)
+
+    async def save(**values) -> tuple[int, dict | None]:
+        res = await panel.put("/api/admin/settings", json={"values": values}, headers=csrf)
+        return res.status_code, None if res.status_code == 204 else res.json()
+
+    saved = (204, None)
+    refused = (422, {"error": "smtp_password_required", "key": "smtp_password"})
+    password = secrets.token_urlsafe(24)
+    assert await save(smtp_host="mail.example.test", smtp_password=password) == saved
+
+    for change in ({"smtp_host": "other.example.test"}, {"smtp_port": "2525"}, {"smtp_security": "none"}):
+        assert await save(smtp_from="other@example.test", **change) == refused, change
+    smtp = (await settings_store.smtp_settings(session)).values
+    assert (smtp["smtp_host"], smtp["smtp_port"], smtp["smtp_security"]) == ("mail.example.test", "587", "starttls")
+    assert smtp["smtp_from"] is None and smtp["smtp_password"] == password
+
+    assert await save(smtp_port="587", smtp_username="tildeck") == saved, "the destination stays the same"
+    assert await save(smtp_host="") == saved
+    assert await save(smtp_host="other.example.test") == refused
+    assert await save(smtp_host="other.example.test", smtp_password=secrets.token_urlsafe(24)) == saved
+    assert await save(smtp_port="2525", smtp_password="") == saved
+    assert await save(smtp_host="third.example.test") == saved, "no password is stored"
+
+
+async def test_an_environment_password_goes_only_to_a_server_from_the_environment(panel, session, monkeypatch):
+    csrf, _ = await set_up(panel, monkeypatch)
+    password = secrets.token_urlsafe(24)
+    for var, value in {
+        "PUBLIC_URL": "https://sync.example.test",
+        "SMTP_FROM": "tildeck@example.test",
+        "SMTP_USERNAME": "tildeck",
+        "SMTP_PASSWORD": password,
+        "SMTP_HOST": "mail.example.test",
+    }.items():
+        monkeypatch.setenv(var, value)
+
+    async def state() -> tuple:
+        health = (await panel.get("/api/admin/health")).json()
+        used = (await settings_store.smtp_settings(session)).values["smtp_password"]
+        return health["email_missing"], health["email_password_withheld"], used
+
+    async def save(**values) -> int:
+        return (await panel.put("/api/admin/settings", json={"values": values}, headers=csrf)).status_code
+
+    assert await state() == ([], False, password)
+    assert await save(smtp_port="2525") == 204
+    assert await state() == (["smtp_password"], True, None)
+    assert await mailer.email_configured(session) is False
+    monkeypatch.setenv("SMTP_PORT", "465")
+    assert await state() == ([], False, password), "the environment wins over the stored port"
+    monkeypatch.delenv("SMTP_PORT")
+    assert await save(smtp_port="") == 204
+    assert await state() == ([], False, password)
 
 
 async def test_an_invitation_registers_one_address_once_and_confirms_it(panel, client, monkeypatch):

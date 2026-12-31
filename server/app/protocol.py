@@ -79,6 +79,7 @@ class ErrorCode(StrEnum):
     invalid_totp = "invalid_totp"
     csrf_failed = "csrf_failed"
     setting_locked = "setting_locked"
+    smtp_password_required = "smtp_password_required"
     not_found = "not_found"
 
 

@@ -87,7 +87,8 @@
     "email": {
       "label": "Email",
       "good": "The mail server is set up. Whether messages arrive is not checked here.",
-      "missing": "Not set up. Still needed: {settings}. Until then there are no approval links and no security messages, and only invitations can create accounts."
+      "missing": "Not set up. Still needed: {settings}. Until then there are no approval links and no security messages, and only invitations can create accounts.",
+      "withheld": "Off. The SMTP password comes from the server's environment, but the mail server, port, or connection security is set here. Set SMTP_HOST, SMTP_PORT, and SMTP_SECURITY in the environment too."
     },
     "release": {
       "label": "Updates",
@@ -413,6 +414,7 @@
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
     "csrf_failed": "The page lost its session token. Reload the page and try again.",
     "setting_locked": "This value is set in the server's environment and cannot be changed here.",
+    "smtp_password_required": "The mail server, port, or connection security changed. Type the SMTP password again.",
     "invalid_request": "That value is not valid here.",
     "not_found": "This item no longer exists.",
     "unauthorized": "Your session ended. Sign in again.",

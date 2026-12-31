@@ -595,6 +595,7 @@ async def change_settings(
         settings_store.SettingLocked: (409, ErrorCode.setting_locked),
         settings_store.InvalidSettingValue: (422, ErrorCode.invalid_request),
     }
+    smtp_before = await settings_store.smtp_settings(session)
     for key, value in body.values.items():
         try:
             if len(value) > 2000:
@@ -604,6 +605,10 @@ async def change_settings(
             await session.rollback()
             status, code = refusals[type(e)]
             return JSONResponse({"error": code.value, "key": key}, status_code=status)
+    smtp_now = await settings_store.smtp_settings(session)
+    if "smtp_password" not in body.values and settings_store.smtp_password_must_be_sent_again(smtp_before, smtp_now):
+        await session.rollback()
+        return JSONResponse({"error": ErrorCode.smtp_password_required.value, "key": "smtp_password"}, status_code=422)
     await totp_policy.note_when_required(session)
     await session.commit()
     return Response(status_code=204)
@@ -611,6 +616,7 @@ async def change_settings(
 
 class ServerHealth(BaseModel):
     email_missing: list[str]
+    email_password_withheld: bool
     public_url: str | None
     public_url_https: bool
     version: str
@@ -624,9 +630,11 @@ async def server_health(
     public_url = await settings_store.get_value(session, "public_url") or None
     asks = await settings_store.get_value(session, "update_check") == "on"
     email_missing = await mailer.missing_settings(session)
+    smtp = await settings_store.smtp_settings(session)
     await session.commit()
     return ServerHealth(
         email_missing=email_missing,
+        email_password_withheld="smtp_password" in email_missing and smtp.environment_password_withheld,
         public_url=public_url,
         public_url_https=public_url is not None and public_url.lower().startswith("https://"),
         version=get_app_version(),
