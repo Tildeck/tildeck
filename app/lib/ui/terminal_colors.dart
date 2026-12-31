@@ -31,7 +31,7 @@ TildeckColors colorsOfTerminal(TerminalTheme theme) {
 class InTerminalColors extends StatefulWidget {
   const InTerminalColors({super.key, required this.theme, required this.child});
 
-  final TerminalTheme theme;
+  final TerminalTheme? theme;
   final Widget child;
 
   @override
@@ -40,10 +40,18 @@ class InTerminalColors extends StatefulWidget {
 
 class _InTerminalColorsState extends State<InTerminalColors> {
   LookShape? _shape;
-  late ThemeData _theme;
+  ThemeData? _theme;
 
-  ThemeData _build(LookShape shape) =>
-      themeOf(colorsOfTerminal(widget.theme), ThemeData.estimateBrightnessForColor(widget.theme.background), shape);
+  ThemeData? _build(LookShape shape) {
+    final terminal = widget.theme;
+    if (terminal == null) return null;
+    final colors = colorsOfTerminal(terminal);
+    return themeOf(
+      shape.phone ? colors.onPhone : colors,
+      ThemeData.estimateBrightnessForColor(terminal.background),
+      shape,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -61,5 +69,5 @@ class _InTerminalColorsState extends State<InTerminalColors> {
   }
 
   @override
-  Widget build(BuildContext context) => Theme(data: _theme, child: widget.child);
+  Widget build(BuildContext context) => Theme(data: _theme ?? Theme.of(context), child: widget.child);
 }

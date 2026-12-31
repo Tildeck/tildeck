@@ -7,6 +7,7 @@ import '../vault/shown_vaults.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'action_menu.dart';
 import 'copy_to_vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'editor_panel.dart';
@@ -180,14 +181,14 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
           onPressed: forNew == null ? null : () => _add(forNew),
         ),
         if (forNew != null)
-          PopupMenuButton<VoidCallback>(
+          ActionMenuButton<VoidCallback>(
             key: const ValueKey('snippetsMenu'),
             onSelected: (action) => action(),
             itemBuilder: (_) => [
               PopupMenuItem(
                 key: const ValueKey('newSnippetFolder'),
                 value: () => addSnippetFolder(context, forNew),
-                child: Text(t.newFolder),
+                child: MenuLabel(Icons.create_new_folder_outlined, t.newFolder),
               ),
             ],
           ),
@@ -213,7 +214,7 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
             ),
           ),
           if (folder.isNotEmpty && !selecting && vault.takesChanges)
-            PopupMenuButton<VoidCallback>(
+            ActionMenuButton<VoidCallback>(
               key: ValueKey('folderMenu-${vault.refTo(folder)}'),
               iconSize: 18,
               iconColor: c.muted,
@@ -222,17 +223,17 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
                 PopupMenuItem(
                   key: const ValueKey('addToFolder'),
                   value: () => _add(vault, folder: folder),
-                  child: Text(t.addSnippet),
+                  child: MenuLabel(Icons.add_rounded, t.addSnippet),
                 ),
                 PopupMenuItem(
                   key: const ValueKey('renameFolder'),
                   value: () => renameSnippetFolder(context, vault, folder),
-                  child: Text(t.renameFolder),
+                  child: MenuLabel(Icons.drive_file_rename_outline_rounded, t.renameFolder),
                 ),
                 PopupMenuItem(
                   key: const ValueKey('deleteFolder'),
                   value: () => deleteSnippetFolder(context, vault, folder),
-                  child: Text(t.deleteFolder),
+                  child: MenuLabel.delete(t.deleteFolder),
                 ),
               ],
             ),
@@ -284,40 +285,44 @@ class _SnippetsPageState extends State<SnippetsPage> with ItemSelection, EditorP
               icon: const Icon(Icons.play_arrow_rounded),
               onPressed: () => _run(place),
             ),
-          PopupMenuButton<VoidCallback>(
+          ActionMenuButton<VoidCallback>(
             key: ValueKey('snippetMenu-$name'),
             iconColor: c.muted,
             onSelected: (action) => action(),
             itemBuilder: (_) => [
               if (vault.takesChanges)
-                PopupMenuItem(key: const ValueKey('editSnippet'), value: () => _edit(place), child: Text(t.editAction))
+                PopupMenuItem(
+                  key: const ValueKey('editSnippet'),
+                  value: () => _edit(place),
+                  child: MenuLabel(Icons.edit_outlined, t.editAction),
+                )
               else
                 PopupMenuItem(
                   key: const ValueKey('copySnippet'),
                   value: () => copySnippet(context, snippet),
-                  child: Text(t.copy),
+                  child: MenuLabel(Icons.copy_rounded, t.copy),
                 ),
               PopupMenuItem(
                 key: const ValueKey('selectItem'),
                 value: () => toggleSelected(id),
-                child: Text(t.selectAction),
+                child: MenuLabel(Icons.check_circle_outline_rounded, t.selectAction),
               ),
               if (vault.takesChanges) ...[
                 PopupMenuItem(
                   key: const ValueKey('moveSnippet'),
                   value: () => _move(vault, [snippet]),
-                  child: Text(t.moveToFolder),
+                  child: MenuLabel(Icons.drive_file_move_outlined, t.moveToFolder),
                 ),
                 if (mayCopyFrom(vault))
                   PopupMenuItem(
                     key: const ValueKey('snippetCopyToVault'),
                     value: () => copyToVaultWithDialog(context, vault, [snippet]),
-                    child: Text(t.copyToVault),
+                    child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
                   ),
                 PopupMenuItem(
                   key: const ValueKey('deleteSnippet'),
                   value: () => _delete([place]),
-                  child: Text(t.deleteAction),
+                  child: MenuLabel.delete(t.deleteAction),
                 ),
               ],
             ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'desktop_sidebar.dart';
+import 'grouped_list.dart';
 
 class ItemCard extends StatefulWidget {
   const ItemCard({
@@ -44,10 +45,11 @@ class _ItemCardState extends State<ItemCard> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final accent = widget.iconColor ?? c.brand;
-    final lit = _hover && widget.onTap != null;
+    final grouped = GroupedRow.holds(context);
+    final lit = _hover && widget.onTap != null && !grouped;
     final shape = context.shape;
-    final round = BorderRadius.circular(shape.cardRadius);
-    final marked = widget.selected || widget.open;
+    final round = BorderRadius.circular(grouped ? 0 : shape.cardRadius);
+    final marked = (widget.selected || widget.open) && !grouped;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -154,7 +156,9 @@ class ItemGrid extends StatelessWidget {
   final double minWidth;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => context.shape.phone ? GroupedList(children: children) : _columns();
+
+  Widget _columns() => LayoutBuilder(
     builder: (context, box) {
       final gap = context.shape.cardGap;
       final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
@@ -184,7 +188,9 @@ class HeaderAddButton extends StatelessWidget {
   static const _roomForLabel = 400.0;
 
   @override
-  Widget build(BuildContext context) => MediaQuery.sizeOf(context).width < _roomForLabel
+  Widget build(BuildContext context) => context.shape.phone
+      ? IconButton(tooltip: label, onPressed: onPressed, icon: const Icon(Icons.add_rounded, size: 28))
+      : MediaQuery.sizeOf(context).width < _roomForLabel
       ? IconButton.filled(
           tooltip: label,
           style: IconButton.styleFrom(

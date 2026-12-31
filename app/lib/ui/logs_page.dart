@@ -13,8 +13,10 @@ import '../terminal/session_logs.dart';
 import '../terminal/synced_logs.dart';
 import '../theme.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'file_texts.dart';
+import 'grouped_list.dart';
 import 'history_page.dart' show durationText;
 import 'item_card.dart';
 import 'item_selection.dart';
@@ -240,7 +242,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
     return AppBar(
       title: Text(t.logsTitle),
       actions: [
-        PopupMenuButton<VoidCallback>(
+        ActionMenuButton<VoidCallback>(
           key: const ValueKey('logsMenu'),
           tooltip: t.moreActions,
           onSelected: (action) => action(),
@@ -249,7 +251,7 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
               key: const ValueKey('deleteShownLogs'),
               enabled: deletable.isNotEmpty,
               value: () => _delete(deletable),
-              child: Text(t.deleteAllLogs),
+              child: MenuLabel.delete(t.deleteAllLogs),
             ),
           ],
         ),
@@ -465,13 +467,13 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
       ),
       trailing: selecting
           ? null
-          : PopupMenuButton<VoidCallback>(
+          : ActionMenuButton<VoidCallback>(
               key: ValueKey('logMenu-${log.id}'),
               tooltip: t.moreActions,
               iconColor: c.muted,
               onSelected: (action) => action(),
               itemBuilder: (_) => [
-                PopupMenuItem(value: () => _open(log), child: Text(t.open)),
+                PopupMenuItem(value: () => _open(log), child: MenuLabel(Icons.open_in_new_rounded, t.open)),
                 ...logNoteItems(
                   context,
                   log.note,
@@ -483,12 +485,12 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
                   key: const ValueKey('deleteLog'),
                   enabled: !log.recording,
                   value: () => _delete([log]),
-                  child: Text(t.deleteAction),
+                  child: MenuLabel.delete(t.deleteAction),
                 ),
               ],
             ),
     );
-    return Padding(padding: const EdgeInsets.only(bottom: 8), child: card);
+    return card;
   }
 
   @override
@@ -519,7 +521,15 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
                     itemBuilder: (_, i) => i == 0
                         ? _controls(t, shown)
                         : switch (rows[i - 1]) {
-                            final SavedLog log => _card(t, log),
+                            final SavedLog log when context.shape.phone => GroupedRow(
+                              first: rows[i - 2] is String,
+                              last: i == rows.length || rows[i] is String,
+                              child: _card(t, log),
+                            ),
+                            final SavedLog log => Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _card(t, log),
+                            ),
                             final name => _heading('$name'),
                           },
                   ),
@@ -556,5 +566,9 @@ PopupMenuItem<VoidCallback> logCopyItem(
     }
   }
 
-  return PopupMenuItem(key: const ValueKey('saveLogCopy'), value: save, child: Text(t.saveLogCopy));
+  return PopupMenuItem(
+    key: const ValueKey('saveLogCopy'),
+    value: save,
+    child: MenuLabel(Icons.save_alt_rounded, t.saveLogCopy),
+  );
 }

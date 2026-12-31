@@ -49,6 +49,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     this._navShownInk,
     this._navShownIcon,
     this._navFooterLine,
+    this._ground,
   });
 
   /// The window behind everything.
@@ -89,6 +90,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   final Color? _navShownInk;
   final Color? _navShownIcon;
   final Color? _navFooterLine;
+  final Color? _ground;
 
   Color get field => _field ?? surface;
   Color get well => _well ?? page;
@@ -101,6 +103,38 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
   Color get navShownInk => _navShownInk ?? deskInk;
   Color get navShownIcon => _navShownIcon ?? brandBright;
   Color get navFooterLine => _navFooterLine ?? deskMuted.withValues(alpha: 0.2);
+
+  TildeckColors get onPhone {
+    final ground = _ground ?? page;
+    return TildeckColors(
+      page: ground,
+      surface: surface,
+      raised: raised.computeLuminance() > 0.9 ? surface : raised,
+      line: line,
+      tint: tint,
+      ink: ink,
+      muted: muted,
+      brand: brand,
+      brandBright: brandBright,
+      brandContrast: brandContrast,
+      success: success,
+      danger: danger,
+      desk: ground,
+      deskInk: ink,
+      deskMuted: brand,
+      deskBright: brand,
+      shadow: shadow,
+      field: raised.computeLuminance() > 0.9 ? surface : raised,
+      well: ground,
+      panel: _panel,
+      cardLine: Colors.transparent,
+      cardHover: _cardHover,
+      groupInk: ink,
+      ground: ground,
+    );
+  }
+
+  Color get fill => muted.withValues(alpha: ink.computeLuminance() > 0.5 ? 0.17 : 0.12);
 
   Color get brandOnInk => ink.computeLuminance() > 0.5 ? light.brand : brandBright;
 
@@ -172,6 +206,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     navShown: Color(0xFF12302F),
     navShownInk: Color(0xFF5EEAD4),
     navFooterLine: Colors.transparent,
+    ground: Color(0xFF0B1416),
   );
 
   static const midnightLight = TildeckColors(
@@ -199,6 +234,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     navShownInk: Color(0xFF0F766E),
     navShownIcon: Color(0xFF0F766E),
     navFooterLine: Colors.transparent,
+    ground: Color(0xFFE9EEEF),
   );
 
   static const daylightLight = TildeckColors(
@@ -219,6 +255,7 @@ class TildeckColors extends ThemeExtension<TildeckColors> {
     deskMuted: Color(0xFF4C5F63),
     deskBright: Color(0xFF0F766E),
     shadow: Color(0x14101A1E),
+    ground: Color(0xFFF1F4F4),
   );
 
   static const daylightDark = TildeckColors(
@@ -263,31 +300,52 @@ const _materialSegmentHeight = 40.0;
 
 @immutable
 class LookShape extends ThemeExtension<LookShape> {
-  const LookShape({required this.layered});
+  const LookShape({required this.layered, this.phone = false});
 
   static LookShape of(ThemePalette palette) =>
       palette == ThemePalette.midnight ? const LookShape(layered: true) : const LookShape(layered: false);
 
   final bool layered;
+  final bool phone;
+
+  LookShape get onPhone => LookShape(layered: layered, phone: true);
 
   bool get _dense => layered && _desktop;
 
-  double get cardRadius => layered ? 8 : 12;
+  double get cardRadius => phone
+      ? 14
+      : layered
+      ? 8
+      : 12;
   double get cardPadding => layered ? 8 : 10;
   double get cardGap => layered ? 8 : 12;
-  double get mark => layered ? 32 : 38;
+  double get mark => phone
+      ? 36
+      : layered
+      ? 32
+      : 38;
   double get groupGap => layered ? 14 : 10;
   double get contentCorner => layered ? 10 : 0;
   double get navIcon => _dense ? 18 : 19;
   EdgeInsets? get choicePadding => _dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10) : null;
   Duration get arrival => layered ? const Duration(milliseconds: 140) : Duration.zero;
 
-  double text(double usual) => _dense ? min(usual, usual >= 15 ? 13.5 : 13) : usual;
+  double text(double usual) => phone
+      ? usual + 1.5
+      : _dense
+      ? min(usual, usual >= 15 ? 13.5 : 13)
+      : usual;
 
-  double smallText(double usual) => _dense ? min(usual, 12) : usual;
+  double smallText(double usual) => phone
+      ? usual + 1
+      : _dense
+      ? min(usual, 12)
+      : usual;
 
   List<BoxShadow> cardShadow(TildeckColors c, {required bool lifted}) => [
-    if (lifted)
+    if (phone)
+      ...[]
+    else if (lifted)
       BoxShadow(color: c.shadow, blurRadius: 14, offset: const Offset(0, 4))
     else if (layered)
       BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 2)),
@@ -342,7 +400,8 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
   final d = _desktop;
   final dense = shape._dense;
   final layered = shape.layered;
-  const radius = 8.0;
+  final phone = shape.phone;
+  final radius = phone ? 13.0 : 8.0;
   final control = layered ? (d ? 36.0 : 48.0) : (d ? 38.0 : 46.0);
   final buttonDensity = layered ? VisualDensity.standard : null;
   final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
@@ -376,20 +435,25 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
     visualDensity: d ? VisualDensity.compact : VisualDensity.standard,
     extensions: [c, shape],
   );
+  final fieldPadding = phone ? 9.0 : (layered ? (d ? 12.25 : 12.0) : (d ? 12.0 : 14.0));
   final label = TextStyle(fontFamily: 'Heebo', fontWeight: FontWeight.w600, fontSize: dense ? 13 : (d ? 13.5 : 15));
   final buttonPadding = EdgeInsets.symmetric(horizontal: d ? 14 : 18);
-  OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(radius),
-    borderSide: BorderSide(color: color, width: width),
-  );
-  return base.copyWith(
+  final fieldLine = phone ? Colors.transparent : c.line;
+  OutlineInputBorder border(Color color, [double width = 1]) {
+    final corners = BorderRadius.circular(radius), side = BorderSide(color: color, width: width);
+    return phone
+        ? _LabelInsideBorder(borderRadius: corners, borderSide: side)
+        : OutlineInputBorder(borderRadius: corners, borderSide: side);
+  }
+
+  final look = base.copyWith(
     textTheme: _scale(base.textTheme, c.ink, c.muted, shape),
     iconTheme: IconThemeData(color: c.muted, size: dense ? 18 : (d ? 20 : 22)),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: c.field,
+      fillColor: phone ? c.fill : c.field,
       isDense: d,
-      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: layered ? (d ? 12.25 : 12) : (d ? 12 : 14)),
+      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: fieldPadding),
       prefixIconConstraints: dense ? const BoxConstraints(minWidth: 40, minHeight: 36) : null,
       suffixIconConstraints: dense ? const BoxConstraints(minWidth: 36, minHeight: 36) : null,
       hintStyle: TextStyle(color: c.muted),
@@ -398,8 +462,9 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       helperStyle: TextStyle(color: c.muted, fontSize: d ? 12 : 12.5),
       helperMaxLines: 8,
       errorMaxLines: 8,
-      border: border(c.line),
-      enabledBorder: border(c.line),
+      border: border(fieldLine),
+      enabledBorder: border(fieldLine),
+      disabledBorder: phone ? border(fieldLine) : null,
       focusedBorder: border(c.brand, 1.6),
       errorBorder: border(c.danger),
       focusedErrorBorder: border(c.danger, 1.6),
@@ -417,13 +482,13 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: c.surface,
-        foregroundColor: c.ink,
+        backgroundColor: phone ? c.fill : c.surface,
+        foregroundColor: phone ? c.brand : c.ink,
         minimumSize: Size(0, control),
         visualDensity: buttonDensity,
         padding: buttonPadding,
         shape: rounded,
-        side: BorderSide(color: c.line),
+        side: phone ? BorderSide.none : BorderSide(color: c.line),
         textStyle: label,
       ),
     ),
@@ -442,11 +507,15 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
-        backgroundColor: c.field,
+        backgroundColor: phone ? c.fill : c.field,
         foregroundColor: c.muted,
-        selectedBackgroundColor: c.tint,
+        selectedBackgroundColor: !phone
+            ? c.tint
+            : brightness == Brightness.dark
+            ? c.ink.withValues(alpha: 0.28)
+            : c.raised,
         selectedForegroundColor: c.ink,
-        side: BorderSide(color: c.line),
+        side: phone ? BorderSide.none : BorderSide(color: c.line),
         shape: rounded,
         minimumSize: Size(0, control),
         visualDensity: dense ? VisualDensity(vertical: (control - _materialSegmentHeight) / 4) : buttonDensity,
@@ -456,8 +525,8 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
     chipTheme: ChipThemeData(
       backgroundColor: c.raised,
       selectedColor: c.tint,
-      side: BorderSide(color: c.line),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      side: phone ? BorderSide.none : BorderSide(color: c.line),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(phone ? 18 : 6)),
       labelStyle: TextStyle(fontFamily: 'Heebo', fontSize: dense ? 12 : (d ? 12.5 : 13), color: c.ink),
       padding: const EdgeInsets.symmetric(horizontal: 4),
     ),
@@ -466,7 +535,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(phone ? shape.cardRadius : 10),
         side: BorderSide(color: c.cardLine),
       ),
     ),
@@ -484,8 +553,8 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       shadowColor: c.shadow,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: c.line),
+        borderRadius: BorderRadius.circular(phone ? 22 : 14),
+        side: phone ? BorderSide.none : BorderSide(color: c.line),
       ),
       titleTextStyle: TextStyle(fontFamily: 'Heebo', fontSize: d ? 18 : 20, fontWeight: FontWeight.w700, color: c.ink),
     ),
@@ -495,7 +564,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       elevation: 8,
       shadowColor: c.shadow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(phone ? 14 : 10),
         side: BorderSide(color: c.line),
       ),
       textStyle: TextStyle(fontFamily: 'Heebo', fontSize: dense ? 13 : (d ? 13.5 : 14.5), color: c.ink),
@@ -523,7 +592,7 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       backgroundColor: c.ink,
       contentTextStyle: TextStyle(fontFamily: 'Heebo', fontSize: 14, color: c.page),
       actionTextColor: c.brandOnInk,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(phone ? 14 : 10)),
     ),
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
     appBarTheme: AppBarTheme(
@@ -556,6 +625,81 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
         TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
         TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
       },
+    ),
+  );
+  return phone ? _onPhone(look, c) : look;
+}
+
+class _LabelInsideBorder extends OutlineInputBorder {
+  const _LabelInsideBorder({super.borderRadius, super.borderSide});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    double? gapStart,
+    double gapExtent = 0,
+    double gapPercentage = 0,
+    TextDirection? textDirection,
+  }) => super.paint(canvas, rect, textDirection: textDirection);
+}
+
+ThemeData _onPhone(ThemeData look, TildeckColors c) {
+  Color shown(Set<WidgetState> states) => states.contains(WidgetState.selected) ? c.brand : c.muted;
+  return look.copyWith(
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: c.ink.withValues(alpha: 0.07),
+    appBarTheme: look.appBarTheme.copyWith(
+      centerTitle: true,
+      toolbarHeight: 50,
+      iconTheme: IconThemeData(color: c.brand, size: 24),
+      actionsIconTheme: IconThemeData(color: c.brand, size: 24),
+      titleTextStyle: TextStyle(fontFamily: 'Heebo', fontSize: 17, fontWeight: FontWeight.w700, color: c.ink),
+    ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 60,
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: Colors.transparent,
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(size: 25, color: shown(states))),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(fontFamily: 'Heebo', fontSize: 11.5, fontWeight: FontWeight.w600, color: shown(states)),
+      ),
+    ),
+    popupMenuTheme: look.popupMenuTheme.copyWith(
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontFamily: 'Heebo',
+          fontSize: 16.5,
+          color: states.contains(WidgetState.disabled) ? c.muted.withValues(alpha: 0.6) : c.ink,
+        ),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.page,
+      modalBackgroundColor: c.page,
+      surfaceTintColor: Colors.transparent,
+      dragHandleColor: c.muted.withValues(alpha: 0.45),
+      dragHandleSize: const Size(38, 5),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: c.line),
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      thumbIcon: const WidgetStatePropertyAll(Icon(Icons.circle, color: Colors.transparent)),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? c.brand : c.muted.withValues(alpha: 0.35),
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
   );
 }

@@ -10,6 +10,7 @@ import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'device_key.dart' show keyLabel;
 import 'entry_users.dart';
 import 'file_texts.dart';
@@ -45,41 +46,87 @@ List<PopupMenuEntry<HostAction>> hostMenu(
   bool copies = false,
 }) => [
   if (host.telnet == null)
-    PopupMenuItem(key: const ValueKey('hostConnect'), value: HostAction.connect, child: Text(t.connectButton))
+    PopupMenuItem(
+      key: const ValueKey('hostConnect'),
+      value: HostAction.connect,
+      child: MenuLabel(Icons.play_arrow_rounded, t.connectButton),
+    )
   else ...[
     PopupMenuItem(
       key: const ValueKey('hostConnectSsh'),
       value: HostAction.connectSsh,
-      child: Text(t.connectWith('SSH')),
+      child: MenuLabel(Icons.play_arrow_rounded, t.connectWith('SSH')),
     ),
     PopupMenuItem(
       key: const ValueKey('hostConnectTelnet'),
       value: HostAction.connectTelnet,
-      child: Text(t.connectWith('Telnet')),
+      child: MenuLabel(Icons.play_arrow_rounded, t.connectWith('Telnet')),
     ),
   ],
   if (files && host.isSsh)
-    PopupMenuItem(key: const ValueKey('hostFiles'), value: HostAction.files, child: Text(t.filesTitle)),
-  if (logs) PopupMenuItem(key: const ValueKey('hostLogs'), value: HostAction.logs, child: Text(t.logsTitle)),
+    PopupMenuItem(
+      key: const ValueKey('hostFiles'),
+      value: HostAction.files,
+      child: MenuLabel(Icons.folder_outlined, t.filesTitle),
+    ),
+  if (logs)
+    PopupMenuItem(
+      key: const ValueKey('hostLogs'),
+      value: HostAction.logs,
+      child: MenuLabel(Icons.article_outlined, t.logsTitle),
+    ),
   const PopupMenuDivider(),
-  if (changes) PopupMenuItem(key: const ValueKey('hostEdit'), value: HostAction.edit, child: Text(t.editAction)),
-  PopupMenuItem(key: const ValueKey('hostSelect'), value: HostAction.select, child: Text(t.selectAction)),
+  if (changes)
+    PopupMenuItem(
+      key: const ValueKey('hostEdit'),
+      value: HostAction.edit,
+      child: MenuLabel(Icons.edit_outlined, t.editAction),
+    ),
+  PopupMenuItem(
+    key: const ValueKey('hostSelect'),
+    value: HostAction.select,
+    child: MenuLabel(Icons.check_circle_outline_rounded, t.selectAction),
+  ),
   if (changes) ...[
-    PopupMenuItem(key: const ValueKey('hostMove'), value: HostAction.move, child: Text(t.moveToGroup)),
-    PopupMenuItem(key: const ValueKey('hostDuplicate'), value: HostAction.duplicate, child: Text(t.duplicateAction)),
+    PopupMenuItem(
+      key: const ValueKey('hostMove'),
+      value: HostAction.move,
+      child: MenuLabel(Icons.drive_file_move_outlined, t.moveToGroup),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('hostDuplicate'),
+      value: HostAction.duplicate,
+      child: MenuLabel(Icons.copy_rounded, t.duplicateAction),
+    ),
   ],
   if (copies)
-    PopupMenuItem(key: const ValueKey('hostCopyToVault'), value: HostAction.copyToVault, child: Text(t.copyToVault)),
+    PopupMenuItem(
+      key: const ValueKey('hostCopyToVault'),
+      value: HostAction.copyToVault,
+      child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
+    ),
   if (hostShortcutsSupported)
-    PopupMenuItem(key: const ValueKey('hostHomeScreen'), value: HostAction.homeScreen, child: Text(t.addToHomeScreen)),
+    PopupMenuItem(
+      key: const ValueKey('hostHomeScreen'),
+      value: HostAction.homeScreen,
+      child: MenuLabel(Icons.add_to_home_screen_rounded, t.addToHomeScreen),
+    ),
   if (host.isSsh) ...[
     const PopupMenuDivider(),
-    PopupMenuItem(key: const ValueKey('hostCopyCommand'), value: HostAction.copyCommand, child: Text(t.copySshCommand)),
-    PopupMenuItem(key: const ValueKey('hostCopyLink'), value: HostAction.copyLink, child: Text(t.copySshLink)),
+    PopupMenuItem(
+      key: const ValueKey('hostCopyCommand'),
+      value: HostAction.copyCommand,
+      child: MenuLabel(Icons.terminal_rounded, t.copySshCommand),
+    ),
+    PopupMenuItem(
+      key: const ValueKey('hostCopyLink'),
+      value: HostAction.copyLink,
+      child: MenuLabel(Icons.link_rounded, t.copySshLink),
+    ),
   ],
   if (changes) ...[
     const PopupMenuDivider(),
-    PopupMenuItem(key: const ValueKey('hostDelete'), value: HostAction.delete, child: Text(t.deleteAction)),
+    PopupMenuItem(key: const ValueKey('hostDelete'), value: HostAction.delete, child: MenuLabel.delete(t.deleteAction)),
   ],
 ];
 

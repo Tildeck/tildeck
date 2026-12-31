@@ -9,9 +9,12 @@ import 'package:tildeck/ui/settings_page.dart';
 import 'package:tildeck/ui/terminal_panel.dart';
 import 'package:tildeck/ui/terminal_side_panel.dart';
 
+import 'golden_test.dart' show loadFonts;
 import 'shell_harness.dart';
 
 void main() {
+  setUpAll(loadFonts);
+
   Future<void> onWindows(Future<void> Function() body) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     try {

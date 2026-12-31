@@ -9,6 +9,7 @@ import '../ssh/local_files.dart';
 import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'file_editor_page.dart' show EditorFindBar, isDesktop;
 import 'file_texts.dart';
 import 'item_card.dart' show EmptyPage;
@@ -217,7 +218,7 @@ class _OpenLogViewState extends State<_OpenLogView> {
               onPressed: _copy,
             ),
           ],
-          PopupMenuButton<VoidCallback>(
+          ActionMenuButton<VoidCallback>(
             key: const ValueKey('logViewMenu'),
             tooltip: t.moreActions,
             onSelected: (action) => action(),
@@ -234,7 +235,7 @@ class _OpenLogViewState extends State<_OpenLogView> {
                 key: const ValueKey('deleteLog'),
                 enabled: !widget.page.log.recording,
                 value: _delete,
-                child: Text(t.deleteAction),
+                child: MenuLabel.delete(t.deleteAction),
               ),
             ],
           ),

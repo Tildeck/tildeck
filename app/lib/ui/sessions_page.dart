@@ -16,7 +16,6 @@ import '../files/document_store.dart';
 import '../files/transfers.dart';
 import '../l10n/app_localizations.dart';
 import '../local/local_shell.dart';
-import '../logo.dart';
 import '../one_at_a_time.dart';
 import '../platform/background_connections.dart';
 import '../platform/clipboard_files.dart' show clipboardFilesSupported;
@@ -50,6 +49,7 @@ import '../vault/models.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'account_page.dart';
+import 'action_menu.dart';
 import 'app_commands.dart';
 import 'arrival.dart';
 import 'attach_files.dart';
@@ -70,6 +70,7 @@ import 'identities_page.dart';
 import 'key_bar_editor.dart';
 import 'keys_page.dart';
 import 'keep_size.dart';
+import 'large_title_bar.dart';
 import 'known_hosts_page.dart';
 import 'local_shells.dart' show localShellName;
 import 'login_prompt_dialog.dart';
@@ -98,6 +99,7 @@ import 'tab_strip.dart';
 import 'team_notices.dart' show EndedAccessNotice, TeamAttentionLine;
 import 'team_page.dart';
 import 'terminal_appearance.dart';
+import 'terminal_colors.dart';
 import 'terminal_chooser.dart';
 import 'terminal_panel.dart';
 import 'terminal_side_panel.dart';
@@ -2261,28 +2263,33 @@ class _SessionsPageState extends State<SessionsPage> {
           PopupMenuItem(
             key: ValueKey(key),
             value: action,
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 20,
-                  color: action == _TabAction.broadcast && _broadcast.isNotEmpty ? c.danger : c.muted,
-                ),
-                const SizedBox(width: 14),
-                Flexible(child: Text(label)),
-              ],
-            ),
+            child: isDesktopLayout(context)
+                ? Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 20,
+                        color: action == _TabAction.broadcast && _broadcast.isNotEmpty ? c.danger : c.muted,
+                      ),
+                      const SizedBox(width: 14),
+                      Flexible(child: Text(label)),
+                    ],
+                  )
+                : MenuLabel(icon, label, danger: action == _TabAction.broadcast && _broadcast.isNotEmpty),
           ),
     ];
   }
 
   Future<void> _tabMenu(StripTab tab, Offset at) async {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final action = await showMenu<_TabAction>(
-      context: context,
-      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
-      items: _menuOf(context, _tabActions(tab), tab),
-    );
+    final items = _menuOf(context, _tabActions(tab), tab);
+    final action = isDesktopLayout(context)
+        ? await showMenu<_TabAction>(
+            context: context,
+            position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+            items: items,
+          )
+        : await showActionSheet<_TabAction>(context, items);
     if (action != null && mounted) await _act(action, tab);
   }
 
@@ -3059,23 +3066,10 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _phoneHome() {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    AppBar bar(Widget title, {Widget? leading, List<Widget>? actions}) => AppBar(
-      backgroundColor: c.desk,
-      foregroundColor: c.deskInk,
-      titleSpacing: leading == null ? 16 : 4,
-      leading: leading,
-      title: title,
-      actions: actions,
-    );
     final hosts = Scaffold(
-      appBar: bar(
-        Row(
-          children: [
-            TildeckLogo(tile: c.deskBright, stroke: c.desk, size: 26),
-            const SizedBox(width: 10),
-            Text(t.appName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
-          ],
-        ),
+      appBar: largeTitleBar(
+        context,
+        t.hostsTitle,
         leading: IconButton(
           key: const ValueKey('openMenu'),
           tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
@@ -3112,7 +3106,7 @@ class _SessionsPageState extends State<SessionsPage> {
         hosts,
         switch (place) {
           DeskSection.connections => Scaffold(
-            appBar: bar(Text(t.connectionsTitle, style: const TextStyle(fontWeight: FontWeight.w700))),
+            appBar: largeTitleBar(context, t.sessionsTitle),
             body: ConnectionsPage(
               vault: widget.vault,
               tabs: [..._tabs],
@@ -3141,29 +3135,25 @@ class _SessionsPageState extends State<SessionsPage> {
         border: Border(top: BorderSide(color: c.line)),
       ),
       child: NavigationBar(
-        height: 64,
-        backgroundColor: c.surface,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: c.brand.withValues(alpha: 0.18),
         selectedIndex: _phonePlaces.indexOf(_phonePlace),
         onDestinationSelected: (i) => _showSection(_phonePlaces[i]),
         destinations: [
           NavigationDestination(
             key: const ValueKey('placeHosts'),
             icon: const Icon(Icons.dns_outlined),
-            selectedIcon: Icon(Icons.dns_rounded, color: c.brand),
+            selectedIcon: const Icon(Icons.dns_rounded),
             label: t.hostsTitle,
           ),
           NavigationDestination(
             key: const ValueKey('placeConnections'),
             icon: _connectionsBadge(const Icon(Icons.terminal_rounded)),
-            selectedIcon: _connectionsBadge(Icon(Icons.terminal_rounded, color: c.brand)),
-            label: t.connectionsTitle,
+            selectedIcon: _connectionsBadge(const Icon(Icons.terminal_rounded)),
+            label: t.sessionsTitle,
           ),
           NavigationDestination(
             key: const ValueKey('placeSettings'),
             icon: const Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded, color: c.brand),
+            selectedIcon: const Icon(Icons.settings_rounded),
             label: t.settingsTitle,
           ),
         ],
@@ -3190,7 +3180,7 @@ class _SessionsPageState extends State<SessionsPage> {
   Widget _phoneBar(SessionTab tab) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    return SessionBar(
+    final bar = SessionBar(
       tab: tab,
       count: _tabs.length,
       others: _tabs.where((other) => other != tab),
@@ -3216,13 +3206,16 @@ class _SessionsPageState extends State<SessionsPage> {
           ),
         ListenableBuilder(
           listenable: tab.changes,
-          builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: _phoneActions(tab)),
+          builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: _phoneActions(context, tab)),
         ),
       ],
     );
+    return tab is TerminalTab
+        ? InTerminalColors(theme: sessionTheme(widget.vault, tab.session).theme, child: bar)
+        : bar;
   }
 
-  List<Widget> _phoneActions(SessionTab tab) {
+  List<Widget> _phoneActions(BuildContext context, SessionTab tab) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     final connected = tab.state == SessionState.connected;
@@ -3249,7 +3242,7 @@ class _SessionsPageState extends State<SessionsPage> {
           icon: const Icon(Icons.terminal_rounded),
           onPressed: () => _openTerminalOf(tab),
         ),
-      PopupMenuButton<_TabAction>(
+      ActionMenuButton<_TabAction>(
         key: const ValueKey('sessionMenu'),
         tooltip: t.moreActions,
         iconColor: c.deskMuted,

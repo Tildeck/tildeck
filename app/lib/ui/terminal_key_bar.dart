@@ -65,7 +65,7 @@ class TerminalKeyBar extends StatelessWidget {
     ].where((keys) => keys.isNotEmpty).toList();
     return Material(
       key: const ValueKey('keyBar'),
-      color: c.surface,
+      color: context.shape.phone ? c.page : c.surface,
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: c.line)),
@@ -226,10 +226,12 @@ class _KeyButtonState extends State<KeyButton> {
             ? c.brand
             : held
             ? c.brand.withValues(alpha: 0.18)
+            : context.shape.phone
+            ? c.fill
             : c.raised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: held ? c.brand : c.line),
+          side: context.shape.phone && !held ? BorderSide.none : BorderSide(color: held ? c.brand : c.line),
         ),
         child: InkWell(
           key: ValueKey('${widget.keyPrefix}-${key.id}'),
@@ -321,7 +323,7 @@ class _TerminalKeypadState extends State<TerminalKeypad> {
     final grid = _grid(rows);
     return Material(
       key: const ValueKey('keypad'),
-      color: c.surface,
+      color: context.shape.phone ? c.page : c.surface,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

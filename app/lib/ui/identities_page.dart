@@ -6,6 +6,7 @@ import '../vault/models.dart';
 import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'action_menu.dart';
 import 'copy_to_vault.dart';
 import 'editor_panel.dart';
 import 'entry_users.dart';
@@ -176,26 +177,33 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
     );
   }
 
-  Widget _menu(AppLocalizations t, IdentityPlace place) => PopupMenuButton<VoidCallback>(
+  Widget _menu(AppLocalizations t, IdentityPlace place) => ActionMenuButton<VoidCallback>(
     key: ValueKey('identityMenu-${place.entry.name}'),
     tooltip: t.moreActions,
     iconSize: 18,
     iconColor: context.colors.muted,
     onSelected: (run) => run(),
     itemBuilder: (_) => [
-      PopupMenuItem(value: () => _open(place.vault, place.entry.id), child: Text(t.editAction)),
+      PopupMenuItem(
+        value: () => _open(place.vault, place.entry.id),
+        child: MenuLabel(Icons.edit_outlined, t.editAction),
+      ),
       if (mayCopyToVault(place))
         PopupMenuItem(
           key: const ValueKey('identityCopyToVault'),
           value: () => copyToVaultWithDialog(context, place.vault, [place.entry]),
-          child: Text(t.copyToVault),
+          child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
         ),
       PopupMenuItem(
         key: const ValueKey('selectItem'),
         value: () => toggleSelected(_idOf(place)),
-        child: Text(t.selectAction),
+        child: MenuLabel(Icons.check_circle_outline_rounded, t.selectAction),
       ),
-      PopupMenuItem(key: const ValueKey('deleteIdentity'), value: () => _delete([place]), child: Text(t.deleteAction)),
+      PopupMenuItem(
+        key: const ValueKey('deleteIdentity'),
+        value: () => _delete([place]),
+        child: MenuLabel.delete(t.deleteAction),
+      ),
     ],
   );
 }

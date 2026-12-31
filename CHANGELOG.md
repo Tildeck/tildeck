@@ -15,6 +15,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - On a phone, keys, identities, known hosts, port forwarding, snippets, and history are in a menu that opens from the side, from a button beside the logo.
 - The terminal settings are four pages: Terminal look, Typing and copying, Connections, and Logs and history. What you already chose is kept.
 - On a phone, the bar above a connection has a button that closes it, and a connection that ended can be closed from its message.
+- On a phone, Tildeck has a new look: large titles, lists in rounded groups, menus that open from the bottom of the screen, a flat tab bar, and coloured icons in the settings. Every button and action is where it was. Windows and tablets keep their look.
+- In Hebrew, a saved host is called a connection, and an open one a session, because a host is not always a server.
 
 ## 0.2.0 (2026-12-29)
 

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 
 bool get draggingWithMouse =>
@@ -208,7 +209,7 @@ class SelectionBar extends StatelessWidget {
                   onPressed: action.run,
                 ),
         if (more.isNotEmpty)
-          PopupMenuButton<VoidCallback>(
+          ActionMenuButton<VoidCallback>(
             key: const ValueKey('moreSelected'),
             tooltip: t.moreActions,
             onSelected: (run) => run(),
@@ -217,7 +218,9 @@ class SelectionBar extends StatelessWidget {
                 PopupMenuItem(
                   key: ValueKey(action.id),
                   value: action.run,
-                  child: Text(action.label, style: TextStyle(color: colorOf(action))),
+                  child: isDesktopLayout(context)
+                      ? Text(action.label, style: TextStyle(color: colorOf(action)))
+                      : MenuLabel(action.icon, action.label, danger: action.danger),
                 ),
             ],
           ),

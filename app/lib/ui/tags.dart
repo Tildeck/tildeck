@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../vault/tags.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'action_menu.dart';
 import 'name_dialog.dart';
 import 'suggestions.dart';
 import 'undo.dart';
@@ -218,7 +219,7 @@ class _TagsDialogState extends State<_TagsDialog> {
                         ),
                       ),
                       if (_changeable(tag).isNotEmpty)
-                        PopupMenuButton<VoidCallback>(
+                        ActionMenuButton<VoidCallback>(
                           key: ValueKey('tagMenu-$tag'),
                           tooltip: t.moreActions,
                           iconSize: 18,
@@ -227,12 +228,12 @@ class _TagsDialogState extends State<_TagsDialog> {
                             PopupMenuItem(
                               key: const ValueKey('renameTag'),
                               value: () => _rename(tag),
-                              child: Text(t.renameAction),
+                              child: MenuLabel(Icons.drive_file_rename_outline_rounded, t.renameAction),
                             ),
                             PopupMenuItem(
                               key: const ValueKey('deleteTag'),
                               value: () => _delete(tag),
-                              child: Text(t.deleteAction),
+                              child: MenuLabel.delete(t.deleteAction),
                             ),
                           ],
                         ),

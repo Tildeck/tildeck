@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../terminal/log_note.dart';
 import '../terminal/session_logs.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 
 Future<LogNote?> _change(
   BuildContext context,
@@ -47,12 +48,15 @@ List<PopupMenuEntry<VoidCallback>> logNoteItems(
     PopupMenuItem(
       key: const ValueKey('bookmarkLog'),
       value: onBookmark,
-      child: Text(note.bookmarked ? t.logBookmarkRemove : t.logBookmark),
+      child: MenuLabel(
+        note.bookmarked ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
+        note.bookmarked ? t.logBookmarkRemove : t.logBookmark,
+      ),
     ),
     PopupMenuItem(
       key: const ValueKey('commentLog'),
       value: onComment,
-      child: Text(note.comment.isEmpty ? t.logCommentAdd : t.logCommentEdit),
+      child: MenuLabel(Icons.comment_outlined, note.comment.isEmpty ? t.logCommentAdd : t.logCommentEdit),
     ),
   ];
 }

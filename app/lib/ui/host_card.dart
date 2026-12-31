@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'host_actions.dart';
 import 'copy_to_vault.dart';
 import 'host_avatar.dart';
@@ -220,15 +221,42 @@ class _HostCardState extends State<HostCard> {
 
   Widget _menuButton(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return PopupMenuButton<HostAction>(
+    return ActionMenuButton<HostAction>(
       key: ValueKey('hostMenu-$_ref'),
       tooltip: t.moreActions,
       iconSize: 18,
       iconColor: context.colors.muted,
       onSelected: widget.onAction,
+      about: _sheetHeader(context),
       itemBuilder: (_) => _menu(t),
     );
   }
+
+  Widget _sheetHeader(BuildContext context) => Row(
+    children: [
+      HostAvatar.of(_host, size: context.shape.mark),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [_name(context), const SizedBox(height: 2), _address(context)],
+        ),
+      ),
+    ],
+  );
+
+  Widget _name(BuildContext context) => Text(
+    _host.name,
+    style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(14.5)),
+  );
+
+  Widget _address(BuildContext context) => Text(
+    withInheritedAddress(widget.vault, _host).label,
+    textDirection: TextDirection.ltr,
+    textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(color: context.colors.muted, fontSize: context.shape.smallText(12.5)),
+  );
 
   Widget _about(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -239,18 +267,9 @@ class _HostCardState extends State<HostCard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          host.name,
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: context.shape.text(14.5)),
-        ),
+        _name(context),
         const SizedBox(height: 2),
-        Text(
-          withInheritedAddress(widget.vault, host).label,
-          textDirection: TextDirection.ltr,
-          textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: c.muted, fontSize: context.shape.smallText(12.5)),
-        ),
+        _address(context),
         if (jumpChainOf(widget.vault, host) case [final nearest, ...])
           Text(t.viaHost(nearest.name), key: ValueKey('via-$_ref'), overflow: TextOverflow.ellipsis, style: small),
         if (host.cloud case CloudOrigin(

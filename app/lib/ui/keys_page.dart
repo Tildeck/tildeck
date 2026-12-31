@@ -15,6 +15,7 @@ import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
 import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'copy_to_vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'device_key.dart';
@@ -375,7 +376,7 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
     final t = AppLocalizations.of(context);
     final (:vault, entry: key) = place;
     final changeable = vault.takesChanges;
-    return PopupMenuButton<String>(
+    return ActionMenuButton<String>(
       key: ValueKey('keyMenu-${key.name}'),
       iconSize: 18,
       iconColor: context.colors.muted,
@@ -408,33 +409,65 @@ class _KeysPageState extends State<KeysPage> with ItemSelection {
         }
       },
       itemBuilder: (_) => [
-        PopupMenuItem(key: const ValueKey('keyDetails'), value: 'details', child: Text(t.keyDetailsTitle)),
+        PopupMenuItem(
+          key: const ValueKey('keyDetails'),
+          value: 'details',
+          child: MenuLabel(Icons.info_outline_rounded, t.keyDetailsTitle),
+        ),
         if (info != null) ...[
-          PopupMenuItem(key: const ValueKey('copyPublicKey'), value: 'copy', child: Text(t.copyPublicKey)),
+          PopupMenuItem(
+            key: const ValueKey('copyPublicKey'),
+            value: 'copy',
+            child: MenuLabel(Icons.copy_rounded, t.copyPublicKey),
+          ),
           if (widget.connect != null &&
               widget.check != null &&
               (key.deviceKey == null || deviceKeyState == DeviceKeyState.here))
-            PopupMenuItem(key: const ValueKey('installKey'), value: 'install', child: Text(t.installKey)),
+            PopupMenuItem(
+              key: const ValueKey('installKey'),
+              value: 'install',
+              child: MenuLabel(Icons.upload_rounded, t.installKey),
+            ),
           if (changeable) ...[
             if (key.privateKey != null)
-              PopupMenuItem(key: const ValueKey('exportKey'), value: 'export', child: Text(t.exportKey)),
+              PopupMenuItem(
+                key: const ValueKey('exportKey'),
+                value: 'export',
+                child: MenuLabel(Icons.ios_share_rounded, t.exportKey),
+              ),
             if (key.certificate == null)
-              PopupMenuItem(key: const ValueKey('addCertificate'), value: 'certificate', child: Text(t.addCertificate))
+              PopupMenuItem(
+                key: const ValueKey('addCertificate'),
+                value: 'certificate',
+                child: MenuLabel(Icons.workspace_premium_outlined, t.addCertificate),
+              )
             else
               PopupMenuItem(
                 key: const ValueKey('removeCertificate'),
                 value: 'removeCertificate',
-                child: Text(t.removeCertificate),
+                child: MenuLabel(Icons.remove_circle_outline_rounded, t.removeCertificate),
               ),
           ],
         ],
         if (changeable) ...[
           if (key.privateKey != null)
-            PopupMenuItem(key: const ValueKey('replaceKey'), value: 'replace', child: Text(t.replaceKey)),
+            PopupMenuItem(
+              key: const ValueKey('replaceKey'),
+              value: 'replace',
+              child: MenuLabel(Icons.autorenew_rounded, t.replaceKey),
+            ),
           if (mayCopyToVault(place))
-            PopupMenuItem(key: const ValueKey('keyCopyToVault'), value: 'copyToVault', child: Text(t.copyToVault)),
-          PopupMenuItem(key: const ValueKey('selectItem'), value: 'select', child: Text(t.selectAction)),
-          PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: Text(t.deleteAction)),
+            PopupMenuItem(
+              key: const ValueKey('keyCopyToVault'),
+              value: 'copyToVault',
+              child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
+            ),
+          PopupMenuItem(
+            key: const ValueKey('selectItem'),
+            value: 'select',
+            child: MenuLabel(Icons.check_circle_outline_rounded, t.selectAction),
+          ),
+          PopupMenuItem(key: const ValueKey('deleteKey'), value: 'delete', child: MenuLabel.delete(t.deleteAction)),
         ],
       ],
     );

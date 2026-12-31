@@ -914,7 +914,12 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => InTerminalColors(
+    theme: context.shape.phone ? widget.theme : null,
+    child: Builder(builder: _panel),
+  );
+
+  Widget _panel(BuildContext context) {
     final appDirection = Directionality.of(context);
     final t = AppLocalizations.of(context);
     final c = context.colors;
@@ -1214,6 +1219,7 @@ class _SearchBar extends StatelessWidget {
                   focusNode: focus,
                   textDirection: TextDirection.ltr,
                   autocorrect: false,
+                  textAlignVertical: TextAlignVertical.center,
                   onChanged: onChanged,
                   decoration: InputDecoration(
                     isDense: true,

@@ -9,6 +9,7 @@ import '../local/local_browser.dart';
 import '../settings/device_settings.dart';
 import '../ssh/file_browser.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
 import 'deletion_bar.dart';
 import 'file_actions.dart';
@@ -348,7 +349,7 @@ class FilesPageState extends State<FilesPage> {
           icon: const Icon(Icons.delete_outline_rounded),
           onPressed: () => _withChosen((entries) => _do.delete(_main, entries)),
         ),
-        PopupMenuButton<FileAction>(
+        ActionMenuButton<FileAction>(
           key: const ValueKey('selectionMore'),
           tooltip: t.moreActions,
           iconColor: c.deskMuted,
@@ -419,7 +420,7 @@ class FilesPageState extends State<FilesPage> {
                 }
               : null,
         ),
-        PopupMenuButton<VoidCallback>(
+        ActionMenuButton<VoidCallback>(
           key: const ValueKey('filesView'),
           tooltip: t.viewOptions,
           iconColor: c.deskMuted,
@@ -461,7 +462,7 @@ class FilesPageState extends State<FilesPage> {
             ),
           ],
         ),
-        PopupMenuButton<String>(
+        ActionMenuButton<String>(
           key: const ValueKey('filesUpload'),
           tooltip: t.upload,
           enabled: ready,
@@ -709,7 +710,7 @@ class _EntryTile extends StatelessWidget {
           if (owner.isNotEmpty) Text(owner, textDirection: TextDirection.ltr, style: mono),
         ],
       ),
-      trailing: PopupMenuButton<FileAction>(
+      trailing: ActionMenuButton<FileAction>(
         key: ValueKey('entryMenu-${entry.name}'),
         tooltip: t.moreActions,
         onSelected: (action) => action.run(),

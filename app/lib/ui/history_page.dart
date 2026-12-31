@@ -10,6 +10,7 @@ import '../vault/models.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import 'desktop_sidebar.dart' show isDesktopLayout;
+import 'grouped_list.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart' show roomForNavigationButtons;
 import 'log_tabs.dart';
@@ -155,10 +156,15 @@ class _HistoryPageState extends State<HistoryPage> {
               if (matchesWords(_query, [?vault.placeOf(entry.hostId)?.host.name, entry.label, ?entry.device]))
                 (i, entry),
           ];
+          final phone = context.shape.phone;
           return ListView.separated(
             padding: EdgeInsets.fromLTRB(0, 8, 0, 8 + roomForNavigationButtons(context)),
             itemCount: shown.isEmpty ? 2 : shown.length + 1,
-            separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : Divider(height: 1, color: c.line),
+            separatorBuilder: (_, i) => i == 0
+                ? SizedBox(height: phone ? 14 : 8)
+                : phone
+                ? const SizedBox.shrink()
+                : Divider(height: 1, color: c.line),
             itemBuilder: (context, row) {
               if (row == 0) {
                 return Padding(
@@ -199,7 +205,8 @@ class _HistoryPageState extends State<HistoryPage> {
                 if (entry.endedAt != null) durationText(t, entry.endedAt!.difference(entry.startedAt)),
                 if (entry.device != null) entry.device!,
               ].join('  ·  ');
-              return ListTile(
+              final line = ListTile(
+                contentPadding: phone ? const EdgeInsetsDirectional.only(start: 16, end: 4) : null,
                 key: ValueKey('history-$i'),
                 leading: Icon(
                   entry.failed
@@ -252,6 +259,12 @@ class _HistoryPageState extends State<HistoryPage> {
                         (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(place);
                       },
               );
+              return !phone
+                  ? line
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: GroupedRow(first: row == 1, last: row == shown.length, indent: 56, child: line),
+                    );
             },
           );
         },

@@ -90,6 +90,7 @@ class _GroupPickerState extends State<_GroupPicker> {
               key: const ValueKey('groupSearch'),
               controller: _typed,
               autofocus: isDesktopLayout(context),
+              textAlignVertical: TextAlignVertical.center,
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) {
                 if (isNew) {

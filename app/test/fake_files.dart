@@ -16,6 +16,7 @@ import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/file_browser.dart';
 import 'package:tildeck/ssh/ssh_connector.dart' show ConnectException, ConnectProblem;
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/phone_look.dart';
 
 final fakeTime = DateTime(2026, 9, 30, 14, 5);
 
@@ -465,6 +466,7 @@ Widget fakeApp(
     GlobalWidgetsLocalizations.delegate,
     GlobalCupertinoLocalizations.delegate,
   ],
+  builder: (_, child) => PhoneLook(child: child!),
   home: home,
 );
 

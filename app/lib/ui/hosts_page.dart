@@ -16,6 +16,7 @@ import '../vault/host_list.dart';
 import '../vault/models.dart';
 import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'cloud_group_line.dart';
 import 'connect_host.dart';
 import 'copy_to_vault.dart';
@@ -26,6 +27,7 @@ import 'host_actions.dart';
 import 'host_card.dart';
 import 'host_editor_page.dart';
 import 'import_hosts.dart';
+import 'grouped_list.dart';
 import 'item_selection.dart';
 import 'local_shells.dart';
 import 'mouse_drag.dart';
@@ -478,6 +480,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       child: TextField(
         key: const ValueKey('hostSearch'),
         controller: _search,
+        textAlignVertical: TextAlignVertical.center,
         onChanged: (_) => _searched(),
         onSubmitted: _submitSearch,
         decoration: InputDecoration(
@@ -742,7 +745,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         button('newGroup', Icons.create_new_folder_outlined, t.newGroup, _onNewGroup),
         button('filterTags', Icons.sell_outlined, t.tagsLabel, _showTags),
         const Spacer(),
-        PopupMenuButton<HostSort>(
+        ActionMenuButton<HostSort>(
           key: const ValueKey('sortHosts'),
           tooltip: t.sortHosts,
           icon: Icon(Icons.sort_rounded, size: 20, color: c.muted),
@@ -866,14 +869,14 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         children: [
           Expanded(child: _searchField(context)),
           if (_shells.isNotEmpty) _localTerminalButton(),
-          PopupMenuButton<HostSort>(
+          ActionMenuButton<HostSort>(
             key: const ValueKey('sortHosts'),
             tooltip: t.sortHosts,
             icon: const Icon(Icons.sort_rounded),
             onSelected: _sortBy,
             itemBuilder: (_) => _sortItems(t),
           ),
-          PopupMenuButton<VoidCallback>(
+          ActionMenuButton<VoidCallback>(
             key: const ValueKey('hostsMenu'),
             tooltip: t.moreActions,
             onSelected: (run) => run(),
@@ -882,11 +885,19 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                 key: const ValueKey('newGroup'),
                 enabled: _onNewGroup != null,
                 value: _onNewGroup,
-                child: Text(t.newGroup),
+                child: MenuLabel(Icons.create_new_folder_outlined, t.newGroup),
               ),
-              PopupMenuItem(key: const ValueKey('filterTags'), value: _showTags, child: Text(t.tagsLabel)),
+              PopupMenuItem(
+                key: const ValueKey('filterTags'),
+                value: _showTags,
+                child: MenuLabel(Icons.sell_outlined, t.tagsLabel),
+              ),
               if (_showsPersonal)
-                PopupMenuItem(key: const ValueKey('importHosts'), value: _import, child: Text(t.importExportTitle)),
+                PopupMenuItem(
+                  key: const ValueKey('importHosts'),
+                  value: _import,
+                  child: MenuLabel(Icons.import_export_rounded, t.importExportTitle),
+                ),
             ],
           ),
         ],
@@ -1015,6 +1026,14 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
 
   Widget _rowInList(Vault place, List<HostEntry> hosts, int i, String? markedId) {
     final c = context.colors;
+    if (context.shape.phone) {
+      return GroupedRow(
+        first: i == 0,
+        last: i == hosts.length - 1,
+        indent: 64,
+        child: _hostCard(place.at(hosts[i]), HostCardShape.row, markedId),
+      );
+    }
     final round = Radius.circular(context.shape.cardRadius);
     final border = BorderSide(color: c.line);
     final framed = c.cardLine == c.line;
@@ -1234,13 +1253,13 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           key: const ValueKey('groupOpenAll'),
           enabled: hosts.isNotEmpty,
           value: () => _connectAll([for (final host in hosts) place.at(host)]),
-          child: Text(t.openFolderHosts),
+          child: MenuLabel(Icons.playlist_play_rounded, t.openFolderHosts),
         ),
         if (place.takesChanges) ...[
           PopupMenuItem(
             key: const ValueKey('groupEdit'),
             value: () => _editGroup(place, group),
-            child: Text(t.groupSettings),
+            child: MenuLabel(Icons.tune_rounded, t.groupSettings),
           ),
           ..._groupActions(t, place, group),
         ],
@@ -1249,7 +1268,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     run?.call();
   }
 
-  Widget _groupMenu(AppLocalizations t, Vault place, String group) => PopupMenuButton<VoidCallback>(
+  Widget _groupMenu(AppLocalizations t, Vault place, String group) => ActionMenuButton<VoidCallback>(
     key: ValueKey('groupMenu-${place.refTo(group)}'),
     tooltip: t.moreActions,
     iconSize: 18,
@@ -1262,28 +1281,28 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     PopupMenuItem(
       key: const ValueKey('groupAddHost'),
       value: () => _addHost(vault: place, group: group),
-      child: Text(t.addHostHere),
+      child: MenuLabel(Icons.add_rounded, t.addHostHere),
     ),
     PopupMenuItem(
       key: const ValueKey('groupAddGroup'),
       value: () => createGroupWithDialog(context, place, parent: group),
-      child: Text(t.newSubgroup),
+      child: MenuLabel(Icons.create_new_folder_outlined, t.newSubgroup),
     ),
     const PopupMenuDivider(),
     PopupMenuItem(
       key: const ValueKey('groupRename'),
       value: () => _changeGroup(() => renameGroupWithDialog(context, place, group)),
-      child: Text(t.renameAction),
+      child: MenuLabel(Icons.drive_file_rename_outline_rounded, t.renameAction),
     ),
     PopupMenuItem(
       key: const ValueKey('groupMove'),
       value: () => _changeGroup(() => moveGroupWithDialog(context, place, group)),
-      child: Text(t.moveAction),
+      child: MenuLabel(Icons.drive_file_move_outlined, t.moveAction),
     ),
     PopupMenuItem(
       key: const ValueKey('groupDelete'),
       value: () => _changeGroup(() => deleteGroupWithDialog(context, place, group)),
-      child: Text(t.deleteAction),
+      child: MenuLabel.delete(t.deleteAction),
     ),
   ];
 

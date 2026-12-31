@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'file_texts.dart' show ltr;
+import 'grouped_list.dart';
 import 'session_tab.dart';
 import 'status_bar_style.dart';
 
@@ -45,6 +46,7 @@ class SessionBar extends StatelessWidget {
         ),
         child: Material(
           color: c.desk,
+          shape: Border(bottom: BorderSide(color: c.line)),
           child: SafeArea(
             bottom: false,
             child: GestureDetector(
@@ -167,11 +169,12 @@ class SessionRow extends StatelessWidget {
   }
 
   Widget _row(AppLocalizations t, TildeckColors c) => ListTile(
+    minTileHeight: 64,
     selected: selected,
     selectedColor: c.ink,
     selectedTileColor: c.brand.withValues(alpha: 0.12),
     contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
-    leading: TabMark(tab: tab, ring: c.surface, size: 34),
+    leading: TabMark(tab: tab, ring: c.raised, size: 34),
     title: Row(
       children: [
         Flexible(
@@ -232,42 +235,51 @@ Future<void> showSessionSwitcher(
                 ),
               ),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final (i, tab) in tabs().indexed)
-                      SessionRow(
-                        key: ValueKey('switch-$i'),
-                        tab: tab,
-                        selected: tab == current(),
-                        onTap: () {
-                          Navigator.pop(sheet);
-                          onSelect(tab);
-                        },
-                        onMenu: (at) {
-                          Navigator.pop(sheet);
-                          onMenu(tab, at);
-                        },
-                        onClose: () async {
-                          await onClose(tab);
-                          if (sheet.mounted && tabs().isEmpty) Navigator.pop(sheet);
-                        },
-                      ),
-                  ],
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: GroupedList(
+                    indent: 66,
+                    children: [
+                      for (final (i, tab) in tabs().indexed)
+                        SessionRow(
+                          key: ValueKey('switch-$i'),
+                          tab: tab,
+                          selected: tab == current(),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            onSelect(tab);
+                          },
+                          onMenu: (at) {
+                            Navigator.pop(sheet);
+                            onMenu(tab, at);
+                          },
+                          onClose: () async {
+                            await onClose(tab);
+                            if (sheet.mounted && tabs().isEmpty) Navigator.pop(sheet);
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               ),
-              Divider(height: 1, color: c.line),
-              ListTile(
-                key: const ValueKey('switchNew'),
-                leading: SizedBox.square(dimension: 34, child: Icon(Icons.add_rounded, color: c.brand)),
-                title: Text(
-                  t.newConnection,
-                  style: TextStyle(color: c.brand, fontWeight: FontWeight.w700),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: GroupedList(
+                  children: [
+                    ListTile(
+                      key: const ValueKey('switchNew'),
+                      leading: SizedBox.square(dimension: 34, child: Icon(Icons.add_rounded, color: c.brand)),
+                      title: Text(
+                        t.newConnection,
+                        style: TextStyle(color: c.brand, fontWeight: FontWeight.w700),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        onNew();
+                      },
+                    ),
+                  ],
                 ),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  onNew();
-                },
               ),
             ],
           ),

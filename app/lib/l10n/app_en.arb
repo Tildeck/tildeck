@@ -298,6 +298,7 @@
   "hostsTitle": "Hosts",
   "connectionsTitle": "Connections",
   "noConnectionsYet": "Nothing is open. Tap a host to connect, and every terminal, server's files, and running port forward shows here.",
+  "sessionsTitle": "Connections",
   "openSessionsTitle": "Open sessions",
   "noHostsYet": "No saved hosts yet. Add one, or connect once with quick connect.",
   "addHost": "Add host",
