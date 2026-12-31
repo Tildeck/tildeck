@@ -2435,6 +2435,7 @@
   "forgetKnownHost": "Stop trusting this key",
   "forgetKnownHosts": "Stop trusting",
   "searchServers": "Search servers",
+  "searchTargets": "Search servers",
   "navVault": "VAULT",
   "navSettings": "SETTINGS",
   "showSidebar": "Show the sidebar",

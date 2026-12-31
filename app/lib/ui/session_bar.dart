@@ -114,14 +114,14 @@ class SessionBar extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 5),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: attention ? c.brandBright : Colors.transparent,
-                    border: Border.all(color: attention ? c.brandBright : c.deskMuted, width: 1.5),
+                    color: attention ? c.brand : Colors.transparent,
+                    border: Border.all(color: attention ? c.brand : c.deskMuted, width: 1.5),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     '$count',
                     style: TextStyle(
-                      color: attention ? c.desk : c.deskInk,
+                      color: attention ? c.brandContrast : c.deskInk,
                       fontSize: 11.5,
                       height: 1,
                       fontWeight: FontWeight.w800,

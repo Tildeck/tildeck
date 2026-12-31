@@ -439,6 +439,8 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
   final label = TextStyle(fontFamily: 'Heebo', fontWeight: FontWeight.w600, fontSize: dense ? 13 : (d ? 13.5 : 15));
   final buttonPadding = EdgeInsets.symmetric(horizontal: d ? 14 : 18);
   final fieldLine = phone ? Colors.transparent : c.line;
+  final fieldMuted = phone ? Color.lerp(c.muted, c.ink, 0.15)! : c.muted;
+  final fieldLabel = phone ? Color.lerp(c.brand, c.ink, 0.25)! : c.brand;
   OutlineInputBorder border(Color color, [double width = 1]) {
     final corners = BorderRadius.circular(radius), side = BorderSide(color: color, width: width);
     return phone
@@ -456,9 +458,9 @@ ThemeData themeOf(TildeckColors c, Brightness brightness, LookShape shape) {
       contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: fieldPadding),
       prefixIconConstraints: dense ? const BoxConstraints(minWidth: 40, minHeight: 36) : null,
       suffixIconConstraints: dense ? const BoxConstraints(minWidth: 36, minHeight: 36) : null,
-      hintStyle: TextStyle(color: c.muted),
-      labelStyle: TextStyle(color: c.muted),
-      floatingLabelStyle: TextStyle(color: c.brand, fontWeight: FontWeight.w600),
+      hintStyle: TextStyle(color: fieldMuted),
+      labelStyle: TextStyle(color: fieldMuted),
+      floatingLabelStyle: TextStyle(color: fieldLabel, fontWeight: FontWeight.w600),
       helperStyle: TextStyle(color: c.muted, fontSize: d ? 12 : 12.5),
       helperMaxLines: 8,
       errorMaxLines: 8,
@@ -667,10 +669,17 @@ ThemeData _onPhone(ThemeData look, TildeckColors c) {
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
       indicatorColor: Colors.transparent,
-      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused) ? c.brand.withValues(alpha: 0.16) : Colors.transparent,
+      ),
       iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(size: 25, color: shown(states))),
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => TextStyle(fontFamily: 'Heebo', fontSize: 11.5, fontWeight: FontWeight.w600, color: shown(states)),
+        (states) => TextStyle(
+          fontFamily: 'Heebo',
+          fontSize: 11.5,
+          fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
+          color: shown(states),
+        ),
       ),
     ),
     popupMenuTheme: look.popupMenuTheme.copyWith(
@@ -694,11 +703,17 @@ ThemeData _onPhone(ThemeData look, TildeckColors c) {
       ),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        final thumb = states.contains(WidgetState.selected) ? c.brandContrast : Colors.white;
+        return states.contains(WidgetState.disabled) ? thumb.withValues(alpha: 0.6) : thumb;
+      }),
       thumbIcon: const WidgetStatePropertyAll(Icon(Icons.circle, color: Colors.transparent)),
-      trackColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? c.brand : c.muted.withValues(alpha: 0.35),
-      ),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        final disabled = states.contains(WidgetState.disabled);
+        return states.contains(WidgetState.selected)
+            ? c.brand.withValues(alpha: disabled ? 0.4 : 1)
+            : c.muted.withValues(alpha: disabled ? 0.18 : 0.35);
+      }),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
   );

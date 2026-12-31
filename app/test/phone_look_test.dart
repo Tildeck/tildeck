@@ -1,9 +1,17 @@
+import 'dart:async';
+
+import 'package:dartssh2/dartssh2.dart' show SSHClient;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/grouped_list.dart';
+import 'package:tildeck/ui/phone_look.dart';
+import 'package:tildeck/ui/port_forwards_page.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'hosts_support.dart';
 import 'shell_harness.dart';
 
 const _phone = Size(360, 740);
@@ -46,6 +54,36 @@ void main() {
     expect(shell.vault.hosts, isEmpty);
   });
 
+  testWidgets('an action chosen after the phone was unfolded with its menu open still runs', (tester) async {
+    const rule = PortForwardEntry(id: 'r', name: 'Db', hostId: 'web', bindPort: 9000, destHost: 'db', destPort: 1);
+    final vault = await tester.vaultWith([_server, rule]);
+    final manager = ForwardManager();
+    addTearDown(manager.dispose);
+    tester.window(_phone);
+    await tester.pumpWidget(
+      localized(
+        PhoneLook(
+          child: PortForwardsPage(
+            vault: vault,
+            settings: DeviceSettingsStore(),
+            manager: manager,
+            connect: (_, _) =>
+                ({required attended}) => Completer<SSHClient>().future,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('forwardMenu-Db'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    tester.window(_tablet);
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('selectItem'));
+    await tester.pumpAndSettle();
+    expect(byKey('deleteSelected'), findsOneWidget);
+  });
+
   testWidgets('a session offers its menu in a sheet after a long press', (tester) async {
     final shell = await Shell.start(tester, size: _phone);
     await shell.tap('host-alpha');
@@ -58,13 +96,13 @@ void main() {
 
   testWidgets('only a phone has the phone look, also after the screen changes its size', (tester) async {
     final shell = await Shell.start(tester, size: _phone, hosts: [_server]);
-    LookShape shape() => tester.element(shell.key('host-web')).shape;
-    expect(shape().phone, isTrue);
-    expect(find.byType(GroupedRow), findsWidgets);
+    BuildContext host() => tester.element(shell.key('host-web'));
+    expect(host().shape.phone, isTrue);
+    expect(GroupedRow.holds(host()), isTrue);
 
     await shell.resize(_tablet);
-    expect(shape().phone, isFalse);
-    expect(find.byType(GroupedRow), findsNothing);
+    expect(host().shape.phone, isFalse);
+    expect(GroupedRow.holds(host()), isFalse);
   });
 
   testWidgets('a computer never has the phone look', (tester) async {

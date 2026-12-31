@@ -270,14 +270,12 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
                         padding: listPadding(context),
                         itemCount: rules.length,
                         separatorBuilder: (context, _) => SizedBox(height: context.shape.phone ? 0 : 8),
-                        itemBuilder: (context, i) => context.shape.phone
-                            ? GroupedRow(
-                                first: i == 0,
-                                last: i == rules.length - 1,
-                                indent: 54,
-                                child: _card(t, rules[i]),
-                              )
-                            : _card(t, rules[i]),
+                        itemBuilder: (_, i) => GroupedRow(
+                          first: i == 0,
+                          last: i == rules.length - 1,
+                          indent: 54,
+                          child: _card(t, rules[i]),
+                        ),
                       ),
               ),
             ),

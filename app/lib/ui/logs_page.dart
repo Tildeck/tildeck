@@ -521,14 +521,13 @@ class _OpenLogsPageState extends State<_OpenLogsPage> with ItemSelection {
                     itemBuilder: (_, i) => i == 0
                         ? _controls(t, shown)
                         : switch (rows[i - 1]) {
-                            final SavedLog log when context.shape.phone => GroupedRow(
-                              first: rows[i - 2] is String,
-                              last: i == rows.length || rows[i] is String,
-                              child: _card(t, log),
-                            ),
                             final SavedLog log => Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _card(t, log),
+                              padding: EdgeInsets.only(bottom: context.shape.phone ? 0 : 8),
+                              child: GroupedRow(
+                                first: rows[i - 2] is String,
+                                last: i == rows.length || rows[i] is String,
+                                child: _card(t, log),
+                              ),
                             ),
                             final name => _heading('$name'),
                           },

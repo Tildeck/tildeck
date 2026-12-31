@@ -205,66 +205,68 @@ class _HistoryPageState extends State<HistoryPage> {
                 if (entry.endedAt != null) durationText(t, entry.endedAt!.difference(entry.startedAt)),
                 if (entry.device != null) entry.device!,
               ].join('  ·  ');
-              final line = ListTile(
-                contentPadding: phone ? const EdgeInsetsDirectional.only(start: 16, end: 4) : null,
-                key: ValueKey('history-$i'),
-                leading: Icon(
-                  entry.failed
-                      ? Icons.error_outline_rounded
-                      : entry.files
-                      ? Icons.folder_open_rounded
-                      : Icons.history_rounded,
-                  color: entry.failed ? c.danger : c.brand,
+              return Padding(
+                padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 0),
+                child: GroupedRow(
+                  first: row == 1,
+                  last: row == shown.length,
+                  indent: 56,
+                  child: ListTile(
+                    contentPadding: phone ? const EdgeInsetsDirectional.only(start: 16, end: 4) : null,
+                    key: ValueKey('history-$i'),
+                    leading: Icon(
+                      entry.failed
+                          ? Icons.error_outline_rounded
+                          : entry.files
+                          ? Icons.folder_open_rounded
+                          : Icons.history_rounded,
+                      color: entry.failed ? c.danger : c.brand,
+                    ),
+                    title: Text(
+                      saved?.name ?? entry.label,
+                      textDirection: saved == null ? TextDirection.ltr : null,
+                      textAlign: saved == null ? start : null,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (saved != null) Text(entry.label, textDirection: TextDirection.ltr, textAlign: start),
+                        Text(details, style: TextStyle(color: c.muted, fontSize: 12)),
+                      ],
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (saved != null) ?VaultBadge.of(place!.vault),
+                        if (log != null)
+                          IconButton(
+                            key: ValueKey('historyLog-$i'),
+                            tooltip: t.openLog,
+                            color: c.brand,
+                            icon: const Icon(Icons.article_outlined),
+                            onPressed: () => _openLog(log, owners),
+                          ),
+                        if (unsaved)
+                          IconButton(
+                            key: ValueKey('saveHistory-$i'),
+                            tooltip: t.saveAsHost,
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            onPressed: () => showNewHostEditor(context, vault, template: host),
+                          )
+                        else if (host != null)
+                          SizedBox(width: 48, child: Icon(Icons.replay_rounded, color: c.muted)),
+                      ],
+                    ),
+                    onTap: place == null
+                        ? null
+                        : () {
+                            Navigator.maybePop(context);
+                            (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(place);
+                          },
+                  ),
                 ),
-                title: Text(
-                  saved?.name ?? entry.label,
-                  textDirection: saved == null ? TextDirection.ltr : null,
-                  textAlign: saved == null ? start : null,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (saved != null) Text(entry.label, textDirection: TextDirection.ltr, textAlign: start),
-                    Text(details, style: TextStyle(color: c.muted, fontSize: 12)),
-                  ],
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (saved != null) ?VaultBadge.of(place!.vault),
-                    if (log != null)
-                      IconButton(
-                        key: ValueKey('historyLog-$i'),
-                        tooltip: t.openLog,
-                        color: c.brand,
-                        icon: const Icon(Icons.article_outlined),
-                        onPressed: () => _openLog(log, owners),
-                      ),
-                    if (unsaved)
-                      IconButton(
-                        key: ValueKey('saveHistory-$i'),
-                        tooltip: t.saveAsHost,
-                        icon: const Icon(Icons.bookmark_add_outlined),
-                        onPressed: () => showNewHostEditor(context, vault, template: host),
-                      )
-                    else if (host != null)
-                      SizedBox(width: 48, child: Icon(Icons.replay_rounded, color: c.muted)),
-                  ],
-                ),
-                onTap: place == null
-                    ? null
-                    : () {
-                        Navigator.maybePop(context);
-                        (entry.files ? widget.onFiles ?? widget.onReconnect : widget.onReconnect)(place);
-                      },
               );
-              return !phone
-                  ? line
-                  : Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: GroupedRow(first: row == 1, last: row == shown.length, indent: 56, child: line),
-                    );
             },
           );
         },

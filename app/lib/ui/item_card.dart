@@ -156,17 +156,22 @@ class ItemGrid extends StatelessWidget {
   final double minWidth;
 
   @override
-  Widget build(BuildContext context) => context.shape.phone ? GroupedList(children: children) : _columns();
-
-  Widget _columns() => LayoutBuilder(
+  Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final gap = context.shape.cardGap;
-      final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
+      final phone = context.shape.phone;
+      final gap = phone ? 0.0 : context.shape.cardGap;
+      final columns = phone ? 1 : ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(
         spacing: gap,
         runSpacing: gap,
-        children: [for (final child in children) SizedBox(width: width, child: child)],
+        children: [
+          for (final (i, child) in children.indexed)
+            SizedBox(
+              width: width,
+              child: GroupedRow(first: i == 0, last: i == children.length - 1, child: child),
+            ),
+        ],
       );
     },
   );

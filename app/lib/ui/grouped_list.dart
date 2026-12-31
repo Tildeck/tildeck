@@ -22,7 +22,8 @@ class GroupedList extends StatelessWidget {
 class GroupedRow extends StatelessWidget {
   const GroupedRow({super.key, required this.first, required this.last, this.indent = 60, required this.child});
 
-  static bool holds(BuildContext context) => context.findAncestorWidgetOfExactType<GroupedRow>() != null;
+  static bool holds(BuildContext context) =>
+      context.shape.phone && context.findAncestorWidgetOfExactType<GroupedRow>() != null;
 
   final bool first;
   final bool last;
@@ -32,16 +33,17 @@ class GroupedRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final round = Radius.circular(context.shape.cardRadius);
+    final phone = context.shape.phone;
+    final round = phone ? Radius.circular(context.shape.cardRadius) : Radius.zero;
     return Material(
-      color: c.raised,
-      clipBehavior: Clip.antiAlias,
+      color: phone ? c.raised : Colors.transparent,
+      clipBehavior: phone ? Clip.antiAlias : Clip.none,
       borderRadius: BorderRadius.vertical(top: first ? round : Radius.zero, bottom: last ? round : Radius.zero),
       child: Stack(
         fit: StackFit.passthrough,
         children: [
           child,
-          if (!first)
+          if (phone && !first)
             PositionedDirectional(
               top: 0,
               start: indent,
