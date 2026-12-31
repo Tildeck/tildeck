@@ -137,6 +137,11 @@ updates:
     directories: ["/", "/docs/development"]
     schedule: { interval: "weekly", day: "monday" }
     cooldown: { default-days: 7 }
+    ignore:
+      # A new major version does not read the data files of the old one, so
+      # every operator must back up and restore. It moves only on purpose.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
