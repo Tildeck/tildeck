@@ -524,18 +524,13 @@ class PersonalVault extends Vault {
     return sealed;
   }
 
-  static Map<String, Object> _placeOf(SyncAccount account) => {
-    'server': account.server,
-    'email': account.email.trim().toLowerCase(),
-  };
-
-  Map<String, Object?>? _lastAccount() {
+  String? _lastServer() {
     final account = _account, sealed = _sealedLastAccount;
-    if (account != null) return _placeOf(account);
+    if (account != null) return account.server;
     if (sealed == null) return null;
     try {
       final plain = crypto.decryptLocal(_vaultKey!, _vaultId!, sealed);
-      return jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+      return (jsonDecode(utf8.decode(plain)) as Map<String, dynamic>)['server'] as String?;
     } catch (_) {
       return null;
     }
@@ -549,7 +544,7 @@ class PersonalVault extends Vault {
     _requireUnlocked();
     if (newWrap != null) _takeWrap(newWrap);
     if (account == null) {
-      if (_account != null) _sealedLastAccount = _sealLocal(_placeOf(_account!));
+      if (_account != null) _sealedLastAccount = _sealLocal({'server': _account!.server});
       _setAccount(null);
     } else {
       _signInTo(account, newAccount: newAccount);
@@ -567,7 +562,7 @@ class PersonalVault extends Vault {
   }
 
   void _signInTo(SyncAccount account, {bool newAccount = false}) {
-    final elsewhere = newAccount || !mapEquals(_lastAccount(), _placeOf(account));
+    final elsewhere = newAccount || _lastServer() != account.server;
     _sealedLastAccount = null;
     _setAccount(account);
     _cursor = 0;
