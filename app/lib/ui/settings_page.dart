@@ -22,6 +22,8 @@ import 'choice_card.dart';
 import 'desktop_sidebar.dart';
 import 'erase_vault_page.dart';
 import 'file_settings.dart';
+import 'grouped_list.dart';
+import 'large_title_bar.dart';
 import 'password_pages.dart';
 import 'shortcut_settings.dart';
 import 'teams_page.dart';
@@ -317,23 +319,81 @@ class SettingsPageState extends State<SettingsPage> {
     final t = AppLocalizations.of(context);
     final c = context.colors;
     return Scaffold(
-      appBar: AppBar(title: Text(t.settingsTitle)),
+      appBar: largeTitleBar(context, t.settingsTitle),
       bottomNavigationBar: SaveBar(draft: _draft),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          for (final category in _shownCategories)
-            ListTile(
-              key: ValueKey('settings-${category.name}'),
-              leading: _leading(context, category, Icon(settingsIcon(category), color: c.brand)),
-              title: Text(settingsTitle(t, category), style: const TextStyle(fontWeight: FontWeight.w600)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _push(category),
+          for (final (i, group) in _phoneGroups.indexed) ...[
+            if (i > 0) const SizedBox(height: 22),
+            GroupedList(
+              children: [
+                for (final category in _shownCategories)
+                  if (group.contains(category))
+                    ListTile(
+                      key: ValueKey('settings-${category.name}'),
+                      contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 12),
+                      leading: _leading(context, category, _ColouredIcon(category)),
+                      title: Text(settingsTitle(t, category)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: c.muted),
+                      onTap: () => _push(category),
+                    ),
+              ],
             ),
+          ],
         ],
       ),
     );
   }
+}
+
+const _phoneGroups = [
+  {
+    SettingsCategory.general,
+    SettingsCategory.terminalLook,
+    SettingsCategory.typing,
+    SettingsCategory.connections,
+    SettingsCategory.logs,
+    SettingsCategory.files,
+  },
+  {
+    SettingsCategory.security,
+    SettingsCategory.password,
+    SettingsCategory.account,
+    SettingsCategory.team,
+    SettingsCategory.backup,
+  },
+  {SettingsCategory.shortcuts, SettingsCategory.about},
+];
+
+class _ColouredIcon extends StatelessWidget {
+  const _ColouredIcon(this.category);
+
+  final SettingsCategory category;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 30,
+    height: 30,
+    decoration: BoxDecoration(
+      color: switch (category) {
+        SettingsCategory.terminalLook => const Color(0xFF334155),
+        SettingsCategory.typing || SettingsCategory.security => const Color(0xFF2563EB),
+        SettingsCategory.connections => const Color(0xFF16A34A),
+        SettingsCategory.logs => const Color(0xFFEA7A0C),
+        SettingsCategory.files => const Color(0xFF0891B2),
+        SettingsCategory.password => const Color(0xFFB45309),
+        SettingsCategory.account => const Color(0xFF0F766E),
+        SettingsCategory.team => const Color(0xFFBE185D),
+        SettingsCategory.general ||
+        SettingsCategory.backup ||
+        SettingsCategory.shortcuts ||
+        SettingsCategory.about => const Color(0xFF6B7280),
+      },
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Icon(settingsIcon(category), size: 19, color: Colors.white),
+  );
 }
 
 class SettingsDraft extends ChangeNotifier {

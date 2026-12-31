@@ -3,17 +3,20 @@ import 'package:xterm/xterm.dart' show TerminalTheme;
 
 import '../theme.dart';
 
-TildeckColors colorsOfTerminal(TerminalTheme theme) {
+TildeckColors colorsOfTerminal(TerminalTheme theme, {bool phone = false}) {
   final ground = theme.background;
-  final base = TildeckColors.of(ThemePalette.tildeck, ThemeData.estimateBrightnessForColor(ground));
-  Color ink(double strength) => Color.alphaBlend(theme.foreground.withValues(alpha: strength), ground);
-  return TildeckColors(
+  final brightness = ThemeData.estimateBrightnessForColor(ground);
+  final base = TildeckColors.of(ThemePalette.tildeck, brightness);
+  final strongest = brightness == Brightness.dark ? Colors.white : Colors.black;
+  final front = phone ? Color.lerp(theme.foreground, strongest, 0.5)! : theme.foreground;
+  Color ink(double strength) => Color.alphaBlend(front.withValues(alpha: strength), ground);
+  final colors = TildeckColors(
     page: ground,
     surface: ground,
     raised: ink(0.08),
     line: ink(0.2),
     tint: Color.alphaBlend(base.brand.withValues(alpha: 0.2), ground),
-    ink: theme.foreground,
+    ink: front,
     muted: ink(0.75),
     brand: base.brand,
     brandBright: base.brandBright,
@@ -21,17 +24,18 @@ TildeckColors colorsOfTerminal(TerminalTheme theme) {
     success: base.success,
     danger: base.danger,
     desk: ground,
-    deskInk: theme.foreground,
+    deskInk: front,
     deskMuted: ink(0.75),
     deskBright: base.brandBright,
     shadow: base.shadow,
   );
+  return phone ? colors.onPhone : colors;
 }
 
 class InTerminalColors extends StatefulWidget {
   const InTerminalColors({super.key, required this.theme, required this.child});
 
-  final TerminalTheme theme;
+  final TerminalTheme? theme;
   final Widget child;
 
   @override
@@ -40,10 +44,17 @@ class InTerminalColors extends StatefulWidget {
 
 class _InTerminalColorsState extends State<InTerminalColors> {
   LookShape? _shape;
-  late ThemeData _theme;
+  ThemeData? _theme;
 
-  ThemeData _build(LookShape shape) =>
-      themeOf(colorsOfTerminal(widget.theme), ThemeData.estimateBrightnessForColor(widget.theme.background), shape);
+  ThemeData? _build(LookShape shape) {
+    final terminal = widget.theme;
+    if (terminal == null) return null;
+    return themeOf(
+      colorsOfTerminal(terminal, phone: shape.phone),
+      ThemeData.estimateBrightnessForColor(terminal.background),
+      shape,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -61,5 +72,5 @@ class _InTerminalColorsState extends State<InTerminalColors> {
   }
 
   @override
-  Widget build(BuildContext context) => Theme(data: _theme, child: widget.child);
+  Widget build(BuildContext context) => Theme(data: _theme ?? Theme.of(context), child: widget.child);
 }

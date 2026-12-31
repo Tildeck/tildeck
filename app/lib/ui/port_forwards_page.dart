@@ -12,9 +12,11 @@ import '../vault/shown_vaults.dart';
 import '../vault/take_back.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
+import 'action_menu.dart';
 import 'copy_to_vault.dart';
 import 'editor_panel.dart';
 import 'forward_editor.dart';
+import 'grouped_list.dart';
 import 'host_editor_page.dart' show showNewHostEditor;
 import 'item_card.dart';
 import 'item_selection.dart';
@@ -267,8 +269,13 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
                     : ListView.separated(
                         padding: listPadding(context),
                         itemCount: rules.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) => _card(t, rules[i]),
+                        separatorBuilder: (context, _) => SizedBox(height: context.shape.phone ? 0 : 8),
+                        itemBuilder: (_, i) => GroupedRow(
+                          first: i == 0,
+                          last: i == rules.length - 1,
+                          indent: 54,
+                          child: _card(t, rules[i]),
+                        ),
                       ),
               ),
             ),
@@ -293,31 +300,35 @@ class _PortForwardsPageState extends State<PortForwardsPage> with ItemSelection,
         if (!tapSelects(id) && _doubleClick.completes(id)) _toggle(place);
       },
       onLongPress: () => toggleSelected(id),
-      menu: PopupMenuButton<VoidCallback>(
+      menu: ActionMenuButton<VoidCallback>(
         key: ValueKey('forwardMenu-${rule.name}'),
         tooltip: t.moreActions,
         onSelected: (run) => run(),
         itemBuilder: (_) => [
           if (vault.takesChanges)
-            PopupMenuItem(key: const ValueKey('editForward'), value: () => _edit(place), child: Text(t.editAction)),
+            PopupMenuItem(
+              key: const ValueKey('editForward'),
+              value: () => _edit(place),
+              child: MenuLabel(Icons.edit_outlined, t.editAction),
+            ),
           PopupMenuItem(
             key: const ValueKey('selectItem'),
             value: () => toggleSelected(id),
-            child: Text(t.selectAction),
+            child: MenuLabel(Icons.check_circle_outline_rounded, t.selectAction),
           ),
           if (vault.takesChanges) ...[
             PopupMenuItem(
               key: const ValueKey('duplicateForward'),
               value: () => _duplicate(place),
-              child: Text(t.duplicateAction),
+              child: MenuLabel(Icons.copy_rounded, t.duplicateAction),
             ),
             if (mayCopyFrom(vault))
               PopupMenuItem(
                 key: const ValueKey('forwardCopyToVault'),
                 value: () => copyToVaultWithDialog(context, vault, [rule]),
-                child: Text(t.copyToVault),
+                child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
               ),
-            PopupMenuItem(value: () => _delete([place]), child: Text(t.deleteAction)),
+            PopupMenuItem(value: () => _delete([place]), child: MenuLabel.delete(t.deleteAction)),
           ],
         ],
       ),
@@ -371,7 +382,9 @@ class _RuleCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       color: selected ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.raised) : null,
-      shape: selected || open
+      shape: GroupedRow.holds(context)
+          ? const RoundedRectangleBorder()
+          : selected || open
           ? RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: BorderSide(color: c.brand, width: 1.5),

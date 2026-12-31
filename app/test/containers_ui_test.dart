@@ -115,7 +115,7 @@ void main() {
         for (final action in ['Logs', 'Terminal', 'Restart', 'Stop', 'Start'])
           if (_key('container$action').evaluate().isNotEmpty) action,
       };
-      await tester.tapAt(const Offset(5, 895));
+      await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
       return shown;
     }

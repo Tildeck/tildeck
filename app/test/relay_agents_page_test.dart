@@ -89,6 +89,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     await tester.until(() => find.text(t.relayNone).evaluate().isNotEmpty, 'the empty list');
+    await tester.pump(const Duration(seconds: 1));
     await tester.tap(keyed('addRelay'));
     await tester.pump(const Duration(seconds: 1));
     await tester.enterText(keyed('newName'), 'Office');

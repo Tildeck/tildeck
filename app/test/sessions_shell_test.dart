@@ -153,14 +153,22 @@ void main() {
         await shell.settle();
       }
 
+      Future<void> terminalColours(String theme) async {
+        await tester.runAsync(() => shell.vault.put(shell.vault.preferences.copyWith(terminalTheme: theme)));
+        await shell.settle();
+      }
+
       expect(icons(), Brightness.light);
       await change((now) => now.copyWith(downloadFolder: () => 'content://tree/folder'));
       expect(icons(), Brightness.light, reason: 'the bar under it is dark');
       await change((now) => now.copyWith(palette: ThemePalette.daylight));
-      expect(icons(), Brightness.dark, reason: 'this theme has a light bar');
+      expect(icons(), Brightness.light, reason: 'the bar has the colours of the terminal, not of the app');
+      await terminalColours('solarized-light');
+      expect(icons(), Brightness.dark, reason: 'these terminal colours are light');
       await change((now) => now.copyWith(themeMode: ThemeMode.dark));
-      expect(icons(), Brightness.light);
-      await change((now) => now.copyWith(themeMode: ThemeMode.light, palette: ThemePalette.tildeck));
+      expect(icons(), Brightness.dark);
+      await change((now) => now.copyWith(themeMode: ThemeMode.light));
+      await terminalColours('tildeck-dark');
       expect(icons(), Brightness.light);
       shell.vault.lock();
       await shell.settle();

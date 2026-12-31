@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../ssh/containers.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'file_texts.dart' show formatSize, ltr;
 import 'panel_parts.dart';
 
@@ -225,7 +226,7 @@ class _ContainerRow extends StatelessWidget {
               child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
             )
           else
-            PopupMenuButton<VoidCallback>(
+            ActionMenuButton<VoidCallback>(
               key: ValueKey('containerActions-${container.name}'),
               tooltip: t.containerActions,
               iconSize: 20,

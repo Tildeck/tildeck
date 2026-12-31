@@ -8,6 +8,15 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 - Versions to try before a release appear on the releases page of GitHub, marked as Pre-release, for Android and Windows. They install over the regular app, and nobody is offered one as an update.
 
+### Changed
+
+- On a phone, Tildeck has a new look: large titles, lists in rounded groups, menus that open from the bottom of the screen, a flat tab bar, and coloured icons in the settings. The menu button is at the top of the hosts, and every action is still there. Windows and tablets keep their look.
+- In Hebrew, a saved host is called a connection, and an open one a session, because a host is not always a server.
+
+### Fixed
+
+- On a phone, the list of hosts keeps its room above the open keyboard, so the hosts that a search finds stay in view.
+
 ## 0.2.1 (2026-12-31)
 
 ### Added

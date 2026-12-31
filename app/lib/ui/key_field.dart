@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../vault/device_keys.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 import 'choice_field.dart';
 import 'device_key.dart';
 import 'key_editor.dart';
@@ -51,7 +52,7 @@ class KeyField extends StatelessWidget {
         const SizedBox(width: 4),
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: PopupMenuButton<Future<String?> Function()>(
+          child: ActionMenuButton<Future<String?> Function()>(
             key: ValueKey('${owner}AddKey'),
             tooltip: t.addKey,
             icon: const Icon(Icons.add),
@@ -63,24 +64,24 @@ class KeyField extends StatelessWidget {
               PopupMenuItem(
                 key: ValueKey('${owner}GenerateKey'),
                 value: () => showKeyGenerator(context, vault),
-                child: Text(t.generateKey),
+                child: MenuLabel(Icons.auto_awesome_outlined, t.generateKey),
               ),
               PopupMenuItem(
                 key: ValueKey('${owner}ImportKey'),
                 value: () => showKeyEditor(context, vault),
-                child: Text(t.importKey),
+                child: MenuLabel(Icons.download_rounded, t.importKey),
               ),
               if (holdsHardwareKeys && DeviceKeys.of(vault.personal).supported)
                 PopupMenuItem(
                   key: ValueKey('${owner}DeviceKey'),
                   value: () => showDeviceKeyCreator(context, vault),
-                  child: Text(t.deviceKeyCreate),
+                  child: MenuLabel(Icons.phonelink_lock_rounded, t.deviceKeyCreate),
                 ),
               if (securityKeys != null)
                 PopupMenuItem(
                   key: ValueKey('${owner}SecurityKey'),
                   value: () => showSecurityKeyCreator(context, vault, securityKeys),
-                  child: Text(t.createOnSecurityKey),
+                  child: MenuLabel(Icons.usb_rounded, t.createOnSecurityKey),
                 ),
             ],
           ),

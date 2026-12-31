@@ -277,7 +277,7 @@ class _HostChooserState extends State<_HostChooser> {
                 children: [
                   SearchBox(
                     fieldKey: const ValueKey('searchTargets'),
-                    hint: t.searchServers,
+                    hint: t.searchTargets,
                     onChanged: (v) => setState(() => _query = v),
                   ),
                   const SizedBox(height: 6),

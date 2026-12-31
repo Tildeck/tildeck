@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/containers.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import 'action_menu.dart';
 import 'database_page.dart';
 import 'database_parts.dart';
 import 'database_texts.dart';
@@ -166,7 +167,7 @@ class DatabasesPageState extends State<DatabasesPage> {
       contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
       trailing: _busyOr(
         entry.id,
-        PopupMenuButton<VoidCallback>(
+        ActionMenuButton<VoidCallback>(
           key: ValueKey('savedActions-${entry.id}'),
           tooltip: t.moreActions,
           iconColor: context.colors.muted,
@@ -175,12 +176,12 @@ class DatabasesPageState extends State<DatabasesPage> {
             PopupMenuItem(
               key: const ValueKey('editDatabase'),
               value: () => _databases.chooseSaved(entry, edit: true),
-              child: Text(t.editAction),
+              child: MenuLabel(Icons.edit_outlined, t.editAction),
             ),
             PopupMenuItem(
               key: const ValueKey('deleteDatabase'),
               value: () => deleteWithUndo(context, _databases.vault!, entry, t.entryDeleted(ltr(entry.database))),
-              child: Text(t.deleteAction),
+              child: MenuLabel.delete(t.deleteAction),
             ),
           ],
         ),

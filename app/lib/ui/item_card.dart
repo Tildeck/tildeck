@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'desktop_sidebar.dart';
+import 'grouped_list.dart';
 
 class ItemCard extends StatefulWidget {
   const ItemCard({
@@ -44,10 +45,11 @@ class _ItemCardState extends State<ItemCard> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final accent = widget.iconColor ?? c.brand;
-    final lit = _hover && widget.onTap != null;
+    final grouped = GroupedRow.holds(context);
+    final lit = _hover && widget.onTap != null && !grouped;
     final shape = context.shape;
-    final round = BorderRadius.circular(shape.cardRadius);
-    final marked = widget.selected || widget.open;
+    final round = BorderRadius.circular(grouped ? 0 : shape.cardRadius);
+    final marked = (widget.selected || widget.open) && !grouped;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -156,13 +158,20 @@ class ItemGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final gap = context.shape.cardGap;
-      final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
+      final phone = context.shape.phone;
+      final gap = phone ? 0.0 : context.shape.cardGap;
+      final columns = phone ? 1 : ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(1, 4);
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(
         spacing: gap,
         runSpacing: gap,
-        children: [for (final child in children) SizedBox(width: width, child: child)],
+        children: [
+          for (final (i, child) in children.indexed)
+            SizedBox(
+              width: width,
+              child: GroupedRow(first: i == 0, last: i == children.length - 1, child: child),
+            ),
+        ],
       );
     },
   );
@@ -184,7 +193,9 @@ class HeaderAddButton extends StatelessWidget {
   static const _roomForLabel = 400.0;
 
   @override
-  Widget build(BuildContext context) => MediaQuery.sizeOf(context).width < _roomForLabel
+  Widget build(BuildContext context) => context.shape.phone
+      ? IconButton(tooltip: label, onPressed: onPressed, icon: const Icon(Icons.add_rounded, size: 28))
+      : MediaQuery.sizeOf(context).width < _roomForLabel
       ? IconButton.filled(
           tooltip: label,
           style: IconButton.styleFrom(

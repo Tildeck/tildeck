@@ -35,6 +35,7 @@ class _SearchBoxState extends State<SearchBox> {
     controller: _text,
     autofocus: widget.autofocus,
     autocorrect: false,
+    textAlignVertical: TextAlignVertical.center,
     onChanged: (_) => _changed(),
     decoration: InputDecoration(
       isDense: true,

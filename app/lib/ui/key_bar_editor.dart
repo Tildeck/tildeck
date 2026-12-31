@@ -5,6 +5,7 @@ import '../terminal/key_bar_layout.dart';
 import '../terminal/sticky_modifiers.dart';
 import '../theme.dart';
 import '../vault/vault_crypto.dart';
+import 'action_menu.dart';
 import 'settings_page.dart';
 import 'terminal_key_bar.dart';
 
@@ -176,12 +177,12 @@ class _GroupTile extends StatelessWidget {
                 ),
               ),
               if (group.custom)
-                PopupMenuButton<VoidCallback>(
+                ActionMenuButton<VoidCallback>(
                   key: ValueKey('keyGroupMenu-${group.id}'),
                   onSelected: (run) => run(),
                   itemBuilder: (_) => [
-                    PopupMenuItem(value: onEdit, child: Text(t.editAction)),
-                    PopupMenuItem(value: onDelete, child: Text(t.deleteAction)),
+                    PopupMenuItem(value: onEdit, child: MenuLabel(Icons.edit_outlined, t.editAction)),
+                    PopupMenuItem(value: onDelete, child: MenuLabel.delete(t.deleteAction)),
                   ],
                 ),
               Switch(key: ValueKey('keyGroupShown-${group.id}'), value: group.shown, onChanged: onShown),

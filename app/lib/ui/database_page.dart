@@ -5,6 +5,7 @@ import '../database/database_connection.dart';
 import '../database/server_databases.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'database_parts.dart';
 import 'database_query.dart';
 import 'database_texts.dart';
@@ -121,7 +122,7 @@ class DatabasePage extends StatelessWidget {
             onPressed: onLeave,
           ),
           Expanded(
-            child: PopupMenuButton<String>(
+            child: ActionMenuButton<String>(
               key: const ValueKey('databaseMenu'),
               tooltip: t.databaseLabel,
               enabled: others.length > 1,

@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
 import '../vault/vault.dart';
+import 'action_menu.dart';
 
 String inheritedHint(AppLocalizations t, Inherited<Object> from, String value) => switch (from.identity) {
   null => t.inheritedFromGroup(value, from.group),
@@ -211,7 +212,7 @@ class JumpHostsField extends StatelessWidget {
               ],
             ),
           if (more.isNotEmpty)
-            PopupMenuButton<String>(
+            ActionMenuButton<String>(
               key: const ValueKey('addJumpHost'),
               tooltip: t.addJumpHost,
               onSelected: (id) => onChanged([...hops, id], direct: false),

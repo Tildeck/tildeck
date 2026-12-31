@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/serial.dart';
 import '../ssh/serial_settings.dart';
 import '../theme.dart';
+import 'action_menu.dart';
 import 'form_section.dart';
 
 class SerialPortsButton extends StatelessWidget {
@@ -14,7 +15,7 @@ class SerialPortsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
-    return PopupMenuButton<String>(
+    return ActionMenuButton<String>(
       key: const ValueKey('serialPorts'),
       icon: const Icon(Icons.usb_rounded),
       tooltip: t.serialPortsFound,

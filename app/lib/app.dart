@@ -36,6 +36,7 @@ import 'teams/teams.dart';
 import 'theme.dart';
 import 'ui/account_page.dart';
 import 'ui/security_key_dialog.dart';
+import 'ui/phone_look.dart';
 import 'ui/sessions_page.dart';
 import 'ui/status_bar_style.dart';
 import 'ui/vault_gate.dart';
@@ -354,13 +355,17 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       scaffoldMessengerKey: _messenger,
-      builder: (context, child) => StatusBarStyle(
-        over: context.colors.page,
-        child: UpdateScope(
-          updates: _updates,
-          child: SecurityKeysScope(
-            keys: _securityKeys,
-            child: widget.ownTitleBar ?? Platform.isWindows ? WindowFrame(child: child!) : child!,
+      builder: (context, child) => PhoneLook(
+        child: Builder(
+          builder: (context) => StatusBarStyle(
+            over: context.colors.page,
+            child: UpdateScope(
+              updates: _updates,
+              child: SecurityKeysScope(
+                keys: _securityKeys,
+                child: widget.ownTitleBar ?? Platform.isWindows ? WindowFrame(child: child!) : child!,
+              ),
+            ),
           ),
         ),
       ),

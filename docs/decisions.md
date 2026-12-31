@@ -465,3 +465,14 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | When SQL Server does not answer that question, for example after `SET NOEXEC ON`, a transaction counts as open, and the name of the database stays as it was | Closing the tab then asks once too often, and never too seldom. Nothing runs in this mode, and the question is asked again after the run that ends it | Agent |
 | A statement of SQL Server that does not stop within four seconds costs the connection, and the tab says so | The driver gives up after five seconds without telling, and the next statement would meet the rest of the old answer | Agent |
 | Errors of SQL Server are shown as `sqlcmd` shows them, with number, level, state, and line | They can be looked up as they stand | Agent |
+
+## The look of the phone (2026-12-31)
+
+| Decision | Why | Who |
+|---|---|---|
+| The phone looks like an iOS app, in its flat form without glass. Only the look changes: no action is added, removed, or moved | He likes the style and does not want to lose or gain functions | Shlomi |
+| In Hebrew, saved hosts are connections and open ones are sessions | A saved entry is not always a server | Shlomi |
+| Tablets and open foldables keep the look they had | They use the desktop layout, which the change is not about | Agent |
+| The font stays Heebo | Apple licenses its font only for its own platforms | Agent |
+| The large title does not shrink into the bar when the list scrolls | The search below it stays in place, and there is nothing to keep in step with the scrolling | Agent |
+| Beside the title of a list, the button that adds an entry is a plus sign on every phone. Before, it had its text from 400 pixels up | The title stays in the middle | Agent |
