@@ -109,6 +109,10 @@ def link_from(message: mailer.Mail, purpose: str) -> str:
     return match.group(1)
 
 
+async def approve(client, target: dict, code: str, token: str):
+    return await client.post(f"/api/devices/{target['id']}/approve", json={"code": code}, headers=bearer(token))
+
+
 async def register(client, keys: Keys) -> str:
     res = await client.post("/api/account/register", json=keys.register_body(), headers=H)
     assert res.status_code == 201, res.status_code
@@ -240,7 +244,8 @@ async def test_a_new_device_waits_for_approval_and_only_it_can_collect_the_vault
     assert page.status_code == 200 and "Phone" in page.text and "<form" in page.text
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).json() == {"error": "device_pending"}
 
-    assert (await client.post(approve_link)).status_code == 200
+    typed = {"code": pending["approval_code"]}
+    assert (await client.post(approve_link, data=typed)).status_code == 200
     collected = await client.post("/api/devices/claim", json=claim, headers=H)
     assert collected.status_code == 200
     assert collected.json()["vault"]["wrap_pw"] == keys.wrap_pw
@@ -249,7 +254,7 @@ async def test_a_new_device_waits_for_approval_and_only_it_can_collect_the_vault
 
     # The claim token and the link are single use.
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).json() == {"error": "invalid_token"}
-    assert (await client.post(approve_link)).status_code == 410
+    assert (await client.post(approve_link, data=typed)).status_code == 410
     assert (await client.get("/api/account", headers=bearer(first))).status_code == 200
 
 
@@ -266,7 +271,7 @@ async def test_an_existing_device_approves_and_revokes(client, mail):
 
     listed = (await client.get("/api/account", headers=bearer(first))).json()["devices"]
     assert {d["status"] for d in listed} == {"active", "pending"}
-    assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    assert (await approve(client, phone, pending["approval_code"], first)).status_code == 204
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": pending["claim_token"]}, headers=H
@@ -279,7 +284,7 @@ async def test_an_existing_device_approves_and_revokes(client, mail):
     again = await client.post("/api/account/signin", json=signin, headers=H)
     assert again.status_code == 202 and again.json()["status"] == "pending"
     assert (await client.get("/api/account", headers=bearer(phone_token))).status_code == 401
-    assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    assert (await approve(client, phone, again.json()["approval_code"], first)).status_code == 204
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": again.json()["claim_token"]}, headers=H
@@ -310,15 +315,15 @@ async def test_an_approval_not_collected_yet_is_not_given_to_another_sign_in(cli
     phone = device("Phone")
     signin = {"email": keys.email, "auth_key": keys.auth_key, "device": phone}
 
-    async def approve() -> None:
-        assert (await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))).status_code == 204
+    async def approved(code: str) -> None:
+        assert (await approve(client, phone, code, first)).status_code == 204
 
     async def collect(claim_token: str):
         body = {"device_id": phone["id"], "claim_token": claim_token}
         return await client.post("/api/devices/claim", json=body, headers=H)
 
     asked = (await client.post("/api/account/signin", json=signin, headers=H)).json()
-    await approve()
+    await approved(asked["approval_code"])
 
     again = await client.post("/api/account/signin", json=signin, headers=H)
     assert again.status_code == 202, again.status_code
@@ -326,7 +331,7 @@ async def test_an_approval_not_collected_yet_is_not_given_to_another_sign_in(cli
     assert (await collect(asked["claim_token"])).json() == {"error": "invalid_token"}
     assert (await collect(again.json()["claim_token"])).json() == {"error": "device_pending"}
 
-    await approve()
+    await approved(again.json()["approval_code"])
     collected = await collect(again.json()["claim_token"])
     assert collected.status_code == 200, collected.status_code
     token = collected.json()["device_token"]
@@ -355,7 +360,7 @@ async def test_changing_the_password_signs_out_other_devices(client, mail):
             "/api/account/signin", json={"email": keys.email, "auth_key": keys.auth_key, "device": phone}, headers=H
         )
     ).json()
-    await client.post(f"/api/devices/{phone['id']}/approve", headers=bearer(first))
+    await approve(client, phone, pending["approval_code"], first)
     phone_token = (
         await client.post(
             "/api/devices/claim", json={"device_id": phone["id"], "claim_token": pending["claim_token"]}, headers=H

@@ -451,6 +451,9 @@ void main() {
     expect(marked(), isTrue);
     await tap(tester, 'settings-account');
     await tap(tester, 'approve-phone');
+    await tester.until(() => shown('totpCode'), 'the question for the code');
+    await tester.enterText(keyed('totpCode'), server.approvalCode);
+    await tap(tester, 'totpCodeContinue');
     await tester.until(() => !shown('approve-phone'), 'the approval');
     await goBack();
     expect(marked(), isFalse);
@@ -501,6 +504,20 @@ void main() {
       expect(shown(key), isFalse, reason: key);
     }
     expect(find.text(t.accountActionsTitle), findsNothing);
+    await leave(tester, vault);
+  });
+
+  testApp('an older server approves a device without a code', (tester) async {
+    server.older = true;
+    final vault = await openAccount(tester);
+    server.devices['phone'] = {'id': 'phone', 'name': 'Phone', 'status': 'pending', 'token': testSecret()};
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, 'placeSettings');
+    await tap(tester, 'settings-account');
+    await tap(tester, 'approve-phone');
+    await tester.until(() => server.devices['phone']!['status'] == 'active', 'the approval');
+    expect(shown('totpCode'), isFalse);
     await leave(tester, vault);
   });
 

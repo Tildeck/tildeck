@@ -141,6 +141,19 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("ascii", errors="replace")).hexdigest()
 
 
+def approval_code(claim_token_hash: str) -> str:
+    digest = hmac.digest(claim_token_hash.encode(), b"tildeck device approval code", "sha256")
+    return f"{int.from_bytes(digest) % 1_000_000:06d}"
+
+
+def is_approval_code(typed: str, claim_token_hash: str | None) -> bool:
+    if claim_token_hash is None:
+        return False
+    return hmac.compare_digest(
+        "".join(typed.split()).encode(errors="replace"), approval_code(claim_token_hash).encode()
+    )
+
+
 def new_id() -> str:
     return str(uuid.uuid4())
 

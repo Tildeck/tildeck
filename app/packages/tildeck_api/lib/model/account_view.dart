@@ -13,6 +13,7 @@ part of openapi.api;
 class AccountView {
   /// Returns a new [AccountView] instance.
   AccountView({
+    this.approvalCodeRequired = false,
     this.deletionDays = 0,
     this.devices = const [],
     required this.email,
@@ -26,6 +27,9 @@ class AccountView {
     this.totpRequired = false,
     this.totpRequiredFrom,
   });
+
+  /// Approving a device needs the code that it shows
+  bool approvalCodeRequired;
 
   /// Days a deleted account can be restored; 0 erases at once
   int deletionDays;
@@ -60,6 +64,7 @@ class AccountView {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is AccountView &&
+    other.approvalCodeRequired == approvalCodeRequired &&
     other.deletionDays == deletionDays &&
     _deepEquality.equals(other.devices, devices) &&
     other.email == email &&
@@ -76,6 +81,7 @@ class AccountView {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (approvalCodeRequired.hashCode) +
     (deletionDays.hashCode) +
     (devices.hashCode) +
     (email.hashCode) +
@@ -90,10 +96,11 @@ class AccountView {
     (totpRequiredFrom == null ? 0 : totpRequiredFrom!.hashCode);
 
   @override
-  String toString() => 'AccountView[deletionDays=$deletionDays, devices=$devices, email=$email, emailChangeAvailable=$emailChangeAvailable, emailVerified=$emailVerified, locale=$locale, pendingEmail=$pendingEmail, relayAgentsAvailable=$relayAgentsAvailable, teamsAvailable=$teamsAvailable, totpEnabled=$totpEnabled, totpRequired=$totpRequired, totpRequiredFrom=$totpRequiredFrom]';
+  String toString() => 'AccountView[approvalCodeRequired=$approvalCodeRequired, deletionDays=$deletionDays, devices=$devices, email=$email, emailChangeAvailable=$emailChangeAvailable, emailVerified=$emailVerified, locale=$locale, pendingEmail=$pendingEmail, relayAgentsAvailable=$relayAgentsAvailable, teamsAvailable=$teamsAvailable, totpEnabled=$totpEnabled, totpRequired=$totpRequired, totpRequiredFrom=$totpRequiredFrom]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'approval_code_required'] = this.approvalCodeRequired;
       json[r'deletion_days'] = this.deletionDays;
       json[r'devices'] = this.devices;
       json[r'email'] = this.email;
@@ -142,6 +149,7 @@ class AccountView {
       }());
 
       return AccountView(
+        approvalCodeRequired: mapValueOfType<bool>(json, r'approval_code_required') ?? false,
         deletionDays: mapValueOfType<int>(json, r'deletion_days') ?? 0,
         devices: DeviceView.listFromJson(json[r'devices']),
         email: mapValueOfType<String>(json, r'email')!,

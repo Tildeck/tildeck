@@ -70,7 +70,9 @@ async def test_a_new_sign_in_without_it_can_only_turn_it_on(client, mail, monkey
     phone, token = await collected(client, keys, first)
 
     assert answer(await pull(client, token)) == (403, "totp_setup_required")
-    refused = await client.post(f"/api/devices/{device()['id']}/approve", headers=bearer(token))
+    refused = await client.post(
+        f"/api/devices/{device()['id']}/approve", json={"code": "000000"}, headers=bearer(token)
+    )
     assert answer(refused) == (403, "totp_setup_required")
     assert (await pull(client, first)).status_code == 200, "the earlier device has its grace"
 

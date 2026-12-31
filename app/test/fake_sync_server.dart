@@ -53,6 +53,8 @@ class FakeSyncServer {
   bool totpEnabled = false;
   String totpCode = testCode();
 
+  String approvalCode = testCode();
+
   /// The TOTP secret the server hands out when two-factor sign-in starts.
   final totpSecret = testTotpSecret();
 
@@ -241,6 +243,7 @@ class FakeSyncServer {
           'email_change_available': sendsEmail,
           'pending_email': pendingEmail,
           'deletion_days': deletionDays,
+          'approval_code_required': true,
           'relay_agents_available': relaysAvailable,
           'teams_available': teams?.on ?? false,
         },
@@ -333,6 +336,7 @@ class FakeSyncServer {
       final device = devices[action[1]];
       if (device == null) return _error(404, 'device_not_found');
       if (action[2] == 'approve') {
+        if (!older && body['code'] != approvalCode) return _error(403, 'wrong_approval_code');
         device['status'] = 'active';
       } else {
         device
@@ -454,6 +458,7 @@ class FakeSyncServer {
         'status': 'pending',
         'device_id': device['id'],
         'claim_token': device['claim'],
+        if (!older) 'approval_code': approvalCode,
         'email_approval': true,
       }),
       202,

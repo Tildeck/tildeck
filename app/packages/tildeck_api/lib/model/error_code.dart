@@ -30,6 +30,7 @@ enum ErrorCode {
   deviceRevoked._(r'device_revoked'),
   deviceNotFound._(r'device_not_found'),
   invalidToken._(r'invalid_token'),
+  wrongApprovalCode._(r'wrong_approval_code'),
   tokenExpired._(r'token_expired'),
   recoveryFailed._(r'recovery_failed'),
   totpRequired._(r'totp_required'),
@@ -146,6 +147,7 @@ class ErrorCodeTypeTransformer {
         case r'device_revoked': return ErrorCode.deviceRevoked;
         case r'device_not_found': return ErrorCode.deviceNotFound;
         case r'invalid_token': return ErrorCode.invalidToken;
+        case r'wrong_approval_code': return ErrorCode.wrongApprovalCode;
         case r'token_expired': return ErrorCode.tokenExpired;
         case r'recovery_failed': return ErrorCode.recoveryFailed;
         case r'totp_required': return ErrorCode.totpRequired;

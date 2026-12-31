@@ -191,6 +191,8 @@ class ApiClient {
           return AccountView.fromJson(value);
         case 'AddedRelayAgent':
           return AddedRelayAgent.fromJson(value);
+        case 'ApproveRequest':
+          return ApproveRequest.fromJson(value);
         case 'ClaimRequest':
           return ClaimRequest.fromJson(value);
         case 'Conflict':

@@ -13,12 +13,16 @@ part of openapi.api;
 class SigninResult {
   /// Returns a new [SigninResult] instance.
   SigninResult({
+    this.approvalCode,
     this.claimToken,
     this.deviceId,
     this.emailApproval,
     this.signedIn,
     required this.status,
   });
+
+  /// Shown on this device and typed where it is approved
+  String? approvalCode;
 
   String? claimToken;
 
@@ -33,6 +37,7 @@ class SigninResult {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is SigninResult &&
+    other.approvalCode == approvalCode &&
     other.claimToken == claimToken &&
     other.deviceId == deviceId &&
     other.emailApproval == emailApproval &&
@@ -42,6 +47,7 @@ class SigninResult {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (approvalCode == null ? 0 : approvalCode!.hashCode) +
     (claimToken == null ? 0 : claimToken!.hashCode) +
     (deviceId == null ? 0 : deviceId!.hashCode) +
     (emailApproval == null ? 0 : emailApproval!.hashCode) +
@@ -49,10 +55,15 @@ class SigninResult {
     (status.hashCode);
 
   @override
-  String toString() => 'SigninResult[claimToken=$claimToken, deviceId=$deviceId, emailApproval=$emailApproval, signedIn=$signedIn, status=$status]';
+  String toString() => 'SigninResult[approvalCode=$approvalCode, claimToken=$claimToken, deviceId=$deviceId, emailApproval=$emailApproval, signedIn=$signedIn, status=$status]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.approvalCode != null) {
+      json[r'approval_code'] = this.approvalCode;
+    } else {
+      json[r'approval_code'] = null;
+    }
     if (this.claimToken != null) {
       json[r'claim_token'] = this.claimToken;
     } else {
@@ -94,6 +105,7 @@ class SigninResult {
       }());
 
       return SigninResult(
+        approvalCode: mapValueOfType<String>(json, r'approval_code'),
         claimToken: mapValueOfType<String>(json, r'claim_token'),
         deviceId: mapValueOfType<String>(json, r'device_id'),
         emailApproval: mapValueOfType<bool>(json, r'email_approval'),

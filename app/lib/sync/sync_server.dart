@@ -61,9 +61,15 @@ class SigninActive extends SigninOutcome {
 
 /// A new device waits for approval; only it holds [claimToken].
 class SigninPending extends SigninOutcome {
-  const SigninPending({required this.deviceId, required this.claimToken, required this.emailApproval});
+  const SigninPending({
+    required this.deviceId,
+    required this.claimToken,
+    required this.emailApproval,
+    this.approvalCode,
+  });
   final String deviceId;
   final String claimToken;
+  final String? approvalCode;
 
   /// An approval link was also sent by email.
   final bool emailApproval;
@@ -83,6 +89,7 @@ class AccountDetails {
   List<api.DeviceView> get devices => _view.devices;
   bool get hasWaitingDevice => devices.any((device) => device.status == api.DeviceViewStatusEnum.pending);
 
+  bool get approvalNeedsCode => _view.approvalCodeRequired;
   bool get twoFactorOn => _view.totpEnabled;
   bool get twoFactorRequired => _view.totpRequired;
   DateTime? get twoFactorDue => _view.totpRequiredFrom;
@@ -277,7 +284,12 @@ class SyncServer {
     if (res.status == api.SigninResultStatusEnum.active && signedIn != null) return SigninActive(_signedIn(signedIn));
     final deviceIdOut = res.deviceId, claimToken = res.claimToken;
     if (deviceIdOut == null || claimToken == null) throw const SyncFailure(0, null);
-    return SigninPending(deviceId: deviceIdOut, claimToken: claimToken, emailApproval: res.emailApproval ?? false);
+    return SigninPending(
+      deviceId: deviceIdOut,
+      claimToken: claimToken,
+      emailApproval: res.emailApproval ?? false,
+      approvalCode: res.approvalCode,
+    );
   }
 
   /// The device token of an approved device. Before approval the server
@@ -309,8 +321,14 @@ class SyncServer {
     return view == null ? null : AccountDetails(view, changesAccount: json is Map && json.containsKey('deletion_days'));
   });
 
-  Future<void> approve(String token, String deviceId) =>
-      _call(() => _account.approveDevice(deviceId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+  Future<void> approve(String token, String deviceId, String? code) => _call(
+    () => _account.approveDevice(
+      deviceId,
+      api.ApproveRequest(code: code ?? ''),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
 
   Future<void> revoke(String token, String deviceId) =>
       _call(() => _account.revokeDevice(deviceId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));

@@ -881,6 +881,17 @@
     }
   },
   "approveDevice": "Approve",
+  "approveDeviceTitle": "Approve ⁨{device}⁩?",
+  "@approveDeviceTitle": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "approveDeviceHelp": "Type the 6-digit code that the new device shows.",
+  "approvalCodeLabel": "Approval code",
+  "errorWrongApprovalCode": "That code is not right. Type the code that the new device shows now.",
   "removeDevice": "Remove",
   "removeDeviceTitle": "Remove {device}?",
   "@removeDeviceTitle": {

@@ -11,6 +11,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Security
 
+- A new device shows a 6-digit code, and approving it, in the app or from the email, needs that code typed. An app from before this version cannot approve a device or be approved on a server with this version: update the server and the apps together.
 - The server refuses requests that take far more memory to read than their size. Requests outside sync may have up to 128 KiB, before 1 MiB, and a device sends its changes only after the address of its account is confirmed.
 - The address of an account is a plain email address. A name beside it, or several addresses, is refused.
 - After a restore of the database, the server reads the history of a team again when what it remembers no longer matches.

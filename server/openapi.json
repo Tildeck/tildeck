@@ -54,6 +54,12 @@
       },
       "AccountView": {
         "properties": {
+          "approval_code_required": {
+            "default": false,
+            "description": "Approving a device needs the code that it shows",
+            "title": "Approval Code Required",
+            "type": "boolean"
+          },
           "deletion_days": {
             "default": 0,
             "description": "Days a deleted account can be restored; 0 erases at once",
@@ -159,6 +165,21 @@
           "token"
         ],
         "title": "AddedRelayAgent",
+        "type": "object"
+      },
+      "ApproveRequest": {
+        "properties": {
+          "code": {
+            "description": "The code that the waiting device shows",
+            "maxLength": 20,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ApproveRequest",
         "type": "object"
       },
       "ClaimRequest": {
@@ -428,6 +449,7 @@
           "device_revoked",
           "device_not_found",
           "invalid_token",
+          "wrong_approval_code",
           "token_expired",
           "recovery_failed",
           "totp_required",
@@ -1642,6 +1664,18 @@
       "SigninResult": {
         "description": "The answer to a sign-in: either the device is active (signed_in) or it\nwaits for approval (pending). One shape, so clients switch on status.",
         "properties": {
+          "approval_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown on this device and typed where it is approved",
+            "title": "Approval Code"
+          },
           "claim_token": {
             "anyOf": [
               {
@@ -3833,6 +3867,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -3855,7 +3899,7 @@
                 }
               }
             },
-            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+            "description": "Wrong code, or account refused"
           },
           "404": {
             "content": {

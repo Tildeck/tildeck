@@ -95,6 +95,7 @@ class SigninResult(BaseModel):
     signed_in: SignedIn | None = None
     device_id: str | None = None
     claim_token: str | None = None
+    approval_code: str | None = Field(default=None, description="Shown on this device and typed where it is approved")
     email_approval: bool | None = Field(default=None, description="An approval link was sent by email")
 
 
@@ -110,6 +111,10 @@ class SigninRequest(BaseModel):
 class ClaimRequest(BaseModel):
     device_id: str
     claim_token: str = Field(max_length=100)
+
+
+class ApproveRequest(BaseModel):
+    code: str = Field(max_length=20, description="The code that the waiting device shows")
 
 
 class DeviceView(BaseModel):
@@ -136,6 +141,7 @@ class AccountView(BaseModel):
     teams_available: bool = Field(default=False, description="This server lets accounts use teams")
     pending_email: str | None = Field(default=None, description="A new address waiting to be confirmed")
     deletion_days: int = Field(default=0, description="Days a deleted account can be restored; 0 erases at once")
+    approval_code_required: bool = Field(default=False, description="Approving a device needs the code that it shows")
     devices: list[DeviceView]
 
 
@@ -684,7 +690,13 @@ async def _sign_in(
         emailed = await mail_account(request, session, account, "approve", device=device.name, link=link)
     await session.commit()
     response.status_code = 202
-    return SigninResult(status="pending", device_id=device.id, claim_token=claim, email_approval=emailed)
+    return SigninResult(
+        status="pending",
+        device_id=device.id,
+        claim_token=claim,
+        approval_code=accounts.approval_code(claim_hash),
+        email_approval=emailed,
+    )
 
 
 @router.post(
@@ -796,6 +808,7 @@ async def get_account(
         teams_available=await teams.is_on(session),
         pending_email=pending_email,
         deletion_days=(await settings_store.get_days(session, "account_deletion_days")).days,
+        approval_code_required=True,
         devices=[
             DeviceView(
                 id=d.id,
@@ -911,12 +924,16 @@ async def _own_device(session: AsyncSession, caller: Caller, device_id: str) -> 
     return device
 
 
-async def approve_device(request: Request, session: AsyncSession, account: Account, device_id: str, actor: str) -> None:
+async def approve_device(
+    request: Request, session: AsyncSession, account: Account, device_id: str, code: str, actor: str
+) -> None:
     device = await _lock_device(session, device_id)
     if device is None or device.account_id != account.id:
         raise ApiError(404, ErrorCode.device_not_found)
     if device.status != "pending":
         raise ApiError(409, ErrorCode.device_revoked if device.status == "revoked" else ErrorCode.invalid_token)
+    if not accounts.is_approval_code(code, device.claim_token_hash):
+        raise ApiError(403, ErrorCode.wrong_approval_code)
     device.status = "active"
     device.approved_at = clock.now()
     audit.record(
@@ -936,13 +953,19 @@ async def approve_device(request: Request, session: AsyncSession, account: Accou
     "/devices/{device_id}/approve",
     status_code=204,
     operation_id="approveDevice",
-    responses=signed_in_errors((404, "No such device"), (409, "Not pending")),
+    responses=errors(
+        (401, "Not signed in"), (403, "Wrong code, or account refused"), (404, "No such device"), (409, "Not pending")
+    ),
 )
 async def approve(
-    device_id: str, request: Request, caller: Caller = Depends(current_device), session: AsyncSession = Depends(get_db)
+    device_id: str,
+    body: ApproveRequest,
+    request: Request,
+    caller: Caller = Depends(current_device),
+    session: AsyncSession = Depends(get_db),
 ) -> Response:
     account = await locked_account(session, caller)
-    await approve_device(request, session, account, device_id, account.email)
+    await approve_device(request, session, account, device_id, body.code, account.email)
     return Response(status_code=204)
 
 

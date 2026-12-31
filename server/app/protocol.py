@@ -37,6 +37,7 @@ class ErrorCode(StrEnum):
     device_revoked = "device_revoked"
     device_not_found = "device_not_found"
     invalid_token = "invalid_token"
+    wrong_approval_code = "wrong_approval_code"
     token_expired = "token_expired"
     recovery_failed = "recovery_failed"
     # Two-factor sign-in: the key was right, and a code is needed too.
