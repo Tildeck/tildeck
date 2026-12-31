@@ -32,15 +32,23 @@ Future<ImageProvider?> _smallEnough(Uint8List file) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(file);
   try {
     final header = await ui.ImageDescriptor.encoded(buffer);
-    final width = header.width, height = header.height;
+    final width = header.width, height = header.height, pixels = width * height;
+    final isTooLarge = pixels > mostPixelsToDecode(file) || pixels > mostPixelsOfAnimation && await _isAnimated(header);
     header.dispose();
-    if (width * height > mostPixelsToDecode(file)) return null;
+    if (isTooLarge) return null;
     final scale = min(1.0, longestSide / max(width, height));
     int scaled(int side) => max(1, (side * scale).round());
     return ResizeImage(MemoryImage(file), width: scaled(width), height: scaled(height));
   } finally {
     buffer.dispose();
   }
+}
+
+Future<bool> _isAnimated(ui.ImageDescriptor header) async {
+  final codec = await header.instantiateCodec();
+  final frames = codec.frameCount;
+  codec.dispose();
+  return frames > 1;
 }
 
 class _ImagePreview extends StatefulWidget {

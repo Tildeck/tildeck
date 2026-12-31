@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 const _pixelsDecodedInFull = 16 << 20;
 const _pixelsDecodedReduced = 64 * _pixelsDecodedInFull;
+const mostPixelsOfAnimation = _pixelsDecodedInFull ~/ 4;
 
 int mostPixelsToDecode(Uint8List file) =>
-    _isJpegReadInOnePass(file) || _isStillWebp(file) ? _pixelsDecodedReduced : _pixelsDecodedInFull;
+    _isJpegReadInOnePass(file) || _isLossyWebp(file) ? _pixelsDecodedReduced : _pixelsDecodedInFull;
 
 bool _isJpegReadInOnePass(Uint8List file) {
   const baselineFrame = 0xc0, scan = 0xda;
@@ -22,9 +23,8 @@ bool _isJpegReadInOnePass(Uint8List file) {
   return false;
 }
 
-bool _isStillWebp(Uint8List file) {
-  const animated = 0x02;
-  if (file.length < 21) return false;
+bool _isLossyWebp(Uint8List file) {
+  if (file.length < 16) return false;
   String tag(int at) => String.fromCharCodes(file, at, at + 4);
-  return tag(0) == 'RIFF' && tag(8) == 'WEBP' && (tag(12) != 'VP8X' || file[20] & animated == 0);
+  return tag(0) == 'RIFF' && tag(8) == 'WEBP' && tag(12) == 'VP8 ';
 }

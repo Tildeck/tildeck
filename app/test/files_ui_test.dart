@@ -265,12 +265,13 @@ void main() {
     for (final (what, picture, shownSide) in [
       ('a small picture', base64Decode(_pixel), 1),
       ('a large ordinary JPEG', _jpeg(5000), 2048),
-      ('a large still WebP', base64Decode(_stillWebp), 2048),
+      ('a large ordinary WebP', Uint8List.fromList(zlib.decode(base64Decode(_lossyWebp))), 2048),
       ('a large PNG', _pngHeader(5000), null),
       ('a large progressive JPEG', _jpeg(5000, frame: 0xc2), null),
       ('a large JPEG with one color in each scan', _jpeg(5000, colors: 3), null),
       ('a large JPEG with a filler that hides its kind', _jpeg(5000, filler: true), null),
-      ('a large animated WebP', base64Decode(_animatedWebp), null),
+      ('a large lossless WebP', base64Decode(_losslessWebp), null),
+      ('an animation of 3000 by 3000 pixels', base64Decode(_animatedWebp), null),
     ]) {
       testWidgets('$what ${shownSide == null ? 'is offered as a download' : 'shows, at most 2048 pixels wide'}', (
         tester,
@@ -952,10 +953,13 @@ void main() {
   });
 }
 
-const _stillWebp = 'UklGRh4AAABXRUJQVlA4TBEAAAAvh9PhBAdQjyKXp/+BiOh/AAA=';
+const _lossyWebp =
+    'eNrtybFKQgEAQNEnLjo52CaETYFfkEMYhoJLiIPOhYsQDS0OErr53ARH9RcaHEIICppqcxUHERqTnGqIzH7C7dzpwqmUisWr+yCoFfLlavkkXf3/2fBgHMmEyTCZ+93+tZ8fp5N0LLrJ9Ro3q+Zl6iz+EV1ej7pP82zibnJ7+FN/P/16e22tB/3vxfHR58PFOcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGGGOMMcYYY4wxxhhjjDHGeK/80gkkSZK0z3Yio2bF';
+
+const _losslessWebp = 'UklGRh4AAABXRUJQVlA4TBEAAAAvh9PhBAdQjyKXp/+BiOh/AAA=';
 
 const _animatedWebp =
-    'UklGRogAAABXRUJQVlA4WAoAAAACAAAAhxMAhxMAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAAAAIcTAIcTAGQAAAJWUDhMEQAAAC+H0+EEB1CPIpen/4GI6H8AAEFOTUYqAAAAAAAAAAAAhxMAhxMAZAAAAFZQOEwRAAAAL4fT4QQHUOQqlKf/gYjofwAA';
+    'UklGRoQAAABXRUJQVlA4WAoAAAACAAAAtwsAtwsAQU5JTQYAAAAAAAAAAABBTk1GJgAAAAAAAAAAALcLALcLAGQAAAJWUDhMDgAAAC+3y+0CBxAR/Q9ERP8DQU5NRioAAAAAAAAAAAC3CwC3CwBkAAAAVlA4TBEAAAAvt8vtAgfQ//73v/+BiOh/AAA=';
 
 List<int> _uint32(int value) => [value >> 24 & 0xff, value >> 16 & 0xff, value >> 8 & 0xff, value & 0xff];
 

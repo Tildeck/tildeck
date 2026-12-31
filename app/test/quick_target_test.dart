@@ -51,6 +51,13 @@ void main() {
     SshAddress at(String host, {String username = 'ops', int port = 22}) =>
         SshAddress(host: host, port: port, username: username);
     expect(sshCommand(at('web', username: r'EXAMPLE\dana')), r'ssh "EXAMPLE\dana@web"');
+    expect(
+      sshCommand(
+        at('web', username: 'dana@corp'),
+        jumps: [at('gate', username: 'ops@corp')],
+      ),
+      'ssh -J ops@corp@gate dana@corp@web',
+    );
     expect(sshCommand(at('fe80::1%eth0')), 'ssh ops@fe80::1%eth0');
     expect(sshCommand(at('web', username: '', port: 2200)), 'ssh -p 2200 web');
     const unusual = [

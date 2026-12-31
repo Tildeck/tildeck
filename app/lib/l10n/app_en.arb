@@ -4595,7 +4595,7 @@
   "teamNoticeEndedCopies": "The copies on this device were deleted.",
   "teamNoticeAttention": "A shared vault needs your attention",
   "teamNoticeEraseToo": "The shared vaults of your teams are deleted from this device with it, also changes that were not sent.",
-  "teamNoticeOtherAccount": "With another account than before, the shared vaults of your teams are deleted from this device. First copy the entries that you want to keep to your personal vault.",
+  "teamNoticeOtherAccount": "On another server, or with a new account, the shared vaults of your teams are deleted from this device. First copy the entries that you want to keep to your personal vault.",
   "teamNoticeOtherVault": "Either way, the shared vaults of your teams are deleted from this device. To keep entries of them, cancel and copy them to your personal vault first.",
   "teamNoticeDeleteAccount": "Your teams stop syncing at once too, and other members have to remove you from them. What you saved in shared vaults stays there.",
   "teamNoticeOnlyOwner": "You are the only owner of {teams}. After this nobody can manage it or take your place. First make someone else an owner, or delete the team.",

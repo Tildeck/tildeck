@@ -10,12 +10,13 @@ class SshAddress {
 
 const _word = r'[A-Za-z0-9._+:][A-Za-z0-9._+:-]*';
 final _plain = RegExp('^$_word\$');
+final _nameWithDomain = RegExp('^$_word@$_word\$');
 final _nameInDomain = RegExp('^$_word\\\\$_word\$');
 final _addressWithZone = RegExp('^$_word%[A-Za-z0-9._-]+\$');
 
 String? sshCommand(SshAddress target, {List<SshAddress> jumps = const []}) {
   bool isPlain(String text) => _plain.hasMatch(text);
-  bool isPlainName(String name) => name.isEmpty || isPlain(name);
+  bool isPlainName(String name) => name.isEmpty || isPlain(name) || _nameWithDomain.hasMatch(name);
   final isInDomain = _nameInDomain.hasMatch(target.username);
   if (!isInDomain && !isPlainName(target.username)) return null;
   if (!isPlain(target.host) && !_addressWithZone.hasMatch(target.host)) return null;
