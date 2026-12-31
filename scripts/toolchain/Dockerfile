@@ -16,7 +16,7 @@ FROM ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476
 FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS golang
 
 # Generates the Dart API client from server/openapi.json.
-FROM openapitools/openapi-generator-cli:v7.28.0@sha256:249e571fca62e542534772bbc20a9f9f76bccedd3632c865a9c12a0450cbfb30 AS openapi-generator
+FROM openapitools/openapi-generator-cli:v7.29.0@sha256:78b78e238fabfed5bc9359acad3c91e8fe4b88b771a8abb89a4fc34c9dabb6da AS openapi-generator
 
 # Shell lint and format for scripts/.
 FROM koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 AS shellcheck
