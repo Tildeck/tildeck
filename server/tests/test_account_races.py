@@ -20,6 +20,7 @@ from app.main import app
 from tests.test_accounts import (  # noqa: F401
     H,
     Keys,
+    approve,
     b64,
     bearer,
     device,
@@ -185,7 +186,7 @@ async def test_a_claim_token_sent_twice_at_once_collects_one_device_token(client
     token = await register(client, keys)
     phone = device("Phone")
     pending = await signin(client, keys, phone)()
-    assert (await approve(client, phone, pending, token)).status_code == 204
+    assert (await approve(client, phone, pending.json()["approval_code"], token)).status_code == 204
     claim = {"device_id": phone["id"], "claim_token": pending.json()["claim_token"]}
 
     race = await in_order(
@@ -441,7 +442,7 @@ async def test_a_sign_in_that_waits_on_revoking_its_device_is_refused(client, ma
     token = await register(client, keys)
     phone = device("Phone")
     pending = await signin(client, keys, phone)()
-    assert (await approve(client, phone, pending, token)).status_code == 204
+    assert (await approve(client, phone, pending.json()["approval_code"], token)).status_code == 204
     claim = {"device_id": phone["id"], "claim_token": pending.json()["claim_token"]}
     assert (await client.post("/api/devices/claim", json=claim, headers=H)).status_code == 200
 
@@ -498,7 +499,7 @@ async def test_a_sign_in_that_waits_on_a_claim_of_its_device_asks_for_approval_a
     token = await register(client, keys)
     phone = device("Phone")
     pending = await signin(client, keys, phone)()
-    assert (await approve(client, phone, pending, token)).status_code == 204
+    assert (await approve(client, phone, pending.json()["approval_code"], token)).status_code == 204
     claim = {"device_id": phone["id"], "claim_token": pending.json()["claim_token"]}
 
     race = await in_order(
@@ -519,7 +520,7 @@ async def test_a_change_from_a_device_that_waits_on_its_reapproval_is_refused(cl
     await verify(client, mail, keys)
     phone = device("Phone")
     pending = await signin(client, keys, phone)()
-    assert (await approve(client, phone, pending, token)).status_code == 204
+    assert (await approve(client, phone, pending.json()["approval_code"], token)).status_code == 204
     claim = {"device_id": phone["id"], "claim_token": pending.json()["claim_token"]}
     phone_token = (await client.post("/api/devices/claim", json=claim, headers=H)).json()["device_token"]
 
@@ -536,17 +537,10 @@ async def test_a_change_from_a_device_that_waits_on_its_reapproval_is_refused(cl
     assert await stored(keys.email, "totp_pending_encrypted IS NULL")
 
 
-async def approve(client, target: dict, pending, token: str):
-    body = {"code": pending.json()["approval_code"]}
-    return await client.post(f"/api/devices/{target['id']}/approve", json=body, headers=bearer(token))
-
-
 async def approved(client, keys: Keys, token: str, name: str = "Phone") -> tuple[dict, dict]:
-    """Another device, approved from the first one but not yet collected:
-    the device and its claim request."""
     phone = device(name)
     pending = await signin(client, keys, phone)()
-    assert (await approve(client, phone, pending, token)).status_code == 204
+    assert (await approve(client, phone, pending.json()["approval_code"], token)).status_code == 204
     return phone, {"device_id": phone["id"], "claim_token": pending.json()["claim_token"]}
 
 
@@ -713,7 +707,7 @@ async def test_an_approval_that_waits_on_signing_out_the_others_is_refused(clien
         lambda: client.post("/api/devices/revoke-others", headers=bearer(token)),
         (lambda: client.post(link, data={"code": pending.json()["approval_code"]}))
         if by_link
-        else (lambda: approve(client, waiting, pending, token)),
+        else (lambda: approve(client, waiting, pending.json()["approval_code"], token)),
     )
 
     assert [answer(a) for a in race.answers] == [(200, None), (410, None) if by_link else (409, "device_revoked")], race
@@ -734,7 +728,7 @@ async def test_an_approval_from_a_device_that_was_just_signed_out_is_refused(cli
         LOCK_ACCOUNT,
         {"e": keys.email},
         lambda: client.post("/api/devices/revoke-others", headers=bearer(token)),
-        lambda: approve(client, waiting, pending, stolen),
+        lambda: approve(client, waiting, pending.json()["approval_code"], stolen),
     )
 
     assert [answer(a) for a in race.answers] == [(200, None), (401, "unauthorized")], race

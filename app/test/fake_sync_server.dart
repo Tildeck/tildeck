@@ -53,7 +53,8 @@ class FakeSyncServer {
   bool totpEnabled = false;
   String totpCode = testCode();
 
-  String approvalCode = testCode();
+  final approvalCode = testCode();
+  String? shownApprovalCode;
 
   /// The TOTP secret the server hands out when two-factor sign-in starts.
   final totpSecret = testTotpSecret();
@@ -464,7 +465,7 @@ class FakeSyncServer {
         'status': 'pending',
         'device_id': device['id'],
         'claim_token': device['claim'],
-        if (!older) 'approval_code': approvalCode,
+        if (!older) 'approval_code': shownApprovalCode ?? approvalCode,
         'email_approval': true,
       }),
       202,

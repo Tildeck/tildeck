@@ -59,7 +59,6 @@ class SigninActive extends SigninOutcome {
   final SignedIn signedIn;
 }
 
-/// A new device waits for approval; only it holds [claimToken].
 class SigninPending extends SigninOutcome {
   const SigninPending({
     required this.deviceId,
@@ -70,8 +69,6 @@ class SigninPending extends SigninOutcome {
   final String deviceId;
   final String claimToken;
   final String? approvalCode;
-
-  /// An approval link was also sent by email.
   final bool emailApproval;
 }
 

@@ -339,7 +339,7 @@ void main() {
     expect(find.text('Waiting for approval'), findsOneWidget);
 
     await tester.pumpAndSettle();
-    final wrong = '${(int.parse(server.approvalCode) + 1) % 1000000}'.padLeft(6, '0');
+    final wrong = otherCode(server.approvalCode);
     for (final typed in [wrong, server.approvalCode]) {
       await tester.tap(find.byKey(const ValueKey('approve-phone')));
       await tester.pumpAndSettle();

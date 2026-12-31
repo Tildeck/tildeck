@@ -1133,7 +1133,7 @@ void main() {
 
     testWidgets('waiting for approval $locale ${mode.name}', (tester) async {
       phone(tester);
-      final server = FakeSyncServer()..approvalCode = '123456';
+      final server = FakeSyncServer()..shownApprovalCode = '123456';
       final password = sampleMasterPassword;
       final pending = (await tester.runAsync(() async {
         final first = syncServices(await sampleVault(unlocked: true), server);
