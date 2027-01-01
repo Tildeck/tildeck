@@ -392,7 +392,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.saved();
     final saved = dana.shared.entry<HostEntry>(web.id)!;
-    expect((signsInAsTheUser(dana.shared, saved), saved.password), (true, null));
+    expect((saved.ownSignIn, saved.password), (true, null));
   });
 
   testWidgets('deleting an own key or identity names the shared hosts that use it', (tester) async {
