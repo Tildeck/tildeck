@@ -92,6 +92,7 @@ class MovePlan {
       [..._leaving, ...unusedAfterwards, ..._involved],
       also: [
         _stateOf(copies.taken),
+        _stateOf(_ownSignIns),
         [for (final entry in unusedAfterwards) entry.id],
         staying.named,
         [
@@ -252,8 +253,13 @@ class MovePlan {
           note(SignIn.of(from, entry.overTelnet).password, name);
         case DatabaseEntry(:final password, :final hostId):
           note(password, from.entry<HostEntry>(hostId)?.name);
-        case IdentityEntry(:final password, :final name) || ProxyEntry(:final password, :final name):
+        case IdentityEntry(:final password, :final name, :final keyId):
           note(password, name);
+          note(from.entry<KeyEntry>(keyId)?.privateKey, name);
+        case ProxyEntry(:final password, :final name):
+          note(password, name);
+        case OwnKeyForSharedHostEntry(:final vault, :final hostId, :final keyId):
+          note(from.entry<KeyEntry>(keyId)?.privateKey, from.personal.placeOf('$vault/$hostId')?.host.name);
         case OwnSignInForSharedHostEntry(:final vault, :final hostId, :final password, :final keyId):
           final name = from.personal.placeOf('$vault/$hostId')?.host.name;
           note(password, name);
@@ -368,7 +374,12 @@ class MovePlan {
           now._foldersIn(target, except: {for (final copy in placed.entries) copy.id}) == latest._foldersInTarget;
       if (!mayDelete) return MoveOutcome.unfinished;
       personal.hostsMoved(newRefs);
-      if (from != personal) await personal.putAllOrNone(_repointed(personal, newRefs));
+      if (from != personal) {
+        await personal.putAllOrNone(
+          _repointed(personal, newRefs),
+          deleting: [for (final entry in latest._ownSignIns) entry.id],
+        );
+      }
       await from.putAllOrNone(
         [if (from == personal) ..._repointed(personal, newRefs)],
         deleting: [for (final entry in _leaving) entry.id, for (final entry in latest.unusedAfterwards) entry.id],
@@ -376,13 +387,7 @@ class MovePlan {
     } catch (_) {
       return MoveOutcome.unfinished;
     }
-    await latest._forgetOwnSignIns(personal).catchError((Object _) {});
     return MoveOutcome.moved;
-  }
-
-  Future<void> _forgetOwnSignIns(PersonalVault personal) async {
-    if (_ownSignIns.isEmpty) return;
-    await personal.putAllOrNone(const [], deleting: [for (final entry in _ownSignIns) entry.id]);
   }
 
   bool _isSafelyIn(VaultEntry copy) {

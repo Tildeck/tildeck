@@ -98,6 +98,27 @@ void main() {
     await tester.closeWorldOf(dana);
   });
 
+  testWidgets('a container chosen in place of one that is gone is not saved for the team unasked', (tester) async {
+    final moved = sampleHost('moved');
+    final dana = await tester.withSharedVault(
+      [moved],
+      personal: [
+        web,
+        DatabaseEntry.fromJson('shop', {..._database(password: testSecret()).dataJson(), 'container': 'gone'}),
+      ],
+    );
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: 'web');
+    await shown.show();
+    await shown.tap('saved-shop');
+    expect(key('databaseMoved'), findsOneWidget);
+    dana.vault.hostsMoved({'web': dana.refTo(moved)});
+    await tester.runAsync(() => dana.vault.putAll(const [], deleting: ['web', 'shop']));
+    await tester.pumpAndSettle();
+    await shown.tap('container-shop-db-1');
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isFalse);
+    await tester.closeWorldOf(dana);
+  });
+
   testWidgets('a reader connects with a saved database, but does not change or delete it', (tester) async {
     final noam = await tester.withSharedVault([web, _database(password: testSecret())], role: TeamRole.reader);
     final shown = ShownDatabases(tester, vault: noam.vault, hostId: noam.refTo(web));

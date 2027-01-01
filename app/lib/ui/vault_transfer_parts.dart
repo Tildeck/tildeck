@@ -137,8 +137,9 @@ String entryNameOf(VaultEntry entry) => switch (entry) {
 
 String Function(VaultEntry entry) namesIn(Vault vault) =>
     (entry) => switch (entry) {
-      DatabaseEntry(:final username, :final hostId, :final database) =>
-        '$username@${vault.entry<HostEntry>(hostId)?.name ?? ''}/$database',
+      DatabaseEntry(:final username, :final hostId, :final database, :final kind, :final port) =>
+        '$username@${vault.entry<HostEntry>(hostId)?.name ?? ''}/$database '
+            '(${entry.isInContainer ? entry.container : '${kind.title} $port'})',
       _ => entryNameOf(entry),
     };
 

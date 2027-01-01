@@ -92,7 +92,7 @@ void main() {
     final dana = await tester.withSharedVault([], personal: [sampleHost('web'), database]);
     await tester.showHosts(dana.vault);
     await copyFromMenu(tester, 'web');
-    expect(find.textContaining('app@web/shop'), findsNWidgets(2));
+    expect(find.textContaining('app@web/shop (PostgreSQL 5432)'), findsNWidgets(2));
     expect(tester.widget<CheckboxListTile>(byKey('copySecret-password-db')).value, isFalse);
     await confirm(tester, dana);
     final copy = dana.shared.databasesOn(dana.shared.hosts.single.id).single;

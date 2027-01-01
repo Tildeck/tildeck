@@ -130,6 +130,18 @@ void main() {
       expect(dana.vault.everything.whereType<OwnSignInForSharedHostEntry>().single.hostId, 'db');
     });
 
+    test('a move asks again when such details came from another device meanwhile', () async {
+      final web = _everyoneOnTheirOwn(_host('web'));
+      await given(shared: [web]);
+      final second = await world.secondDeviceOf(dana);
+      final plan = MovePlan.of(dana.shared, dana.vault, [web]);
+      await second.vault.put(_ownSignIn(dana, 'web', password: testSecret()));
+      await second.sync();
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      expect(dana.vault.everything.whereType<OwnSignInForSharedHostEntry>(), hasLength(1));
+      expect(dana.shared.hosts, hasLength(1));
+    });
+
     test('the team would learn a password that the user also uses for such a host, so the plan names it', () async {
       final password = testSecret();
       final web = _host('web', password: password);
@@ -260,6 +272,14 @@ void main() {
         ],
       );
       expect(toShared([dana.vault.hostNamed('web')]).namesLeftBehind(_privateKey(key)), ['mail']);
+    });
+
+    test('names the shared host that the owner opens with the same key under another name', () async {
+      final key = _key('key'), again = KeyEntry(id: 'again', name: 'again', privateKey: key.privateKey);
+      final web = _host('web', keyId: 'key');
+      await given(personal: [key, again, web], shared: [_host('db')]);
+      await dana.vault.rememberOwnKey(dana.shared, 'db', 'again');
+      expect(toShared([web]).namesLeftBehind(_privateKey(key)), ['db']);
     });
 
     test('names what else stays and has the same password', () async {

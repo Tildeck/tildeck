@@ -201,8 +201,8 @@ void main() {
     );
     await tester.showHosts(dana.vault);
     await moveGroupFromMenu(tester, 'servers');
-    expect(find.text('Password of \u2068app@web/shop\u2069', skipOffstage: false), findsOneWidget);
-    expect(find.text('Password of \u2068app@mail/shop\u2069', skipOffstage: false), findsOneWidget);
+    expect(find.text('Password of \u2068app@web/shop (PostgreSQL 5432)\u2069', skipOffstage: false), findsOneWidget);
+    expect(find.text('Password of \u2068app@mail/shop (PostgreSQL 5432)\u2069', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('an unfinished edit is asked about before the host moves', (tester) async {
