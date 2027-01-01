@@ -215,17 +215,19 @@ class PersonalVault extends Vault {
       if (signIn.ownAccount == account && signIn.vault == sharedVault && signIn.hostId == hostId) signIn,
   ]..sort((a, b) => a.id.compareTo(b.id));
 
-  Future<void> keepOwnSignIn(
+  Future<OwnSignInForSharedHostEntry?> keepOwnSignIn(
     OwnSignInForSharedHostEntry signIn, {
     required KnownHost? serverKey,
-    required bool replaces,
+    required OwnSignInForSharedHostEntry? replacing,
   }) async {
     _requireUnlocked();
     final kept = _ownSignInsFor(signIn.ownAccount, signIn.vault, signIn.hostId), current = kept.firstOrNull;
-    if (!replaces && !(current?.choosesLike(signIn) ?? false)) return;
+    final changedSince = current?.id != replacing?.id || !sameData(current?.dataJson(), replacing?.dataJson());
+    if (changedSince) return replacing;
     final next = signIn.keptAs(current?.id ?? newId(), serverKey: serverKey);
-    if (kept.length == 1 && sameData(current!.dataJson(), next.dataJson())) return;
+    if (kept.length == 1 && sameData(current!.dataJson(), next.dataJson())) return current;
     await putAll([next], deleting: [for (final other in kept.skip(1)) other.id]);
+    return next;
   }
 
   HostPlace latestOf(HostPlace place) => placeOf(place.vault.refTo(place.host.id)) ?? place;

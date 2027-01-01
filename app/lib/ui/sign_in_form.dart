@@ -244,7 +244,7 @@ class _SignInFormState extends State<_SignInForm> {
                     _vault.personal,
                     choice,
                     sendsPassword: password != null,
-                    isNew: true,
+                    replacing: _chosenBefore,
                   ),
                 },
                 ownServerKey: _hostWithOwnSignIn == null ? null : OwnServerKey(_chosenBefore?.serverKey),

@@ -210,12 +210,6 @@ class OwnSignInForSharedHostEntry extends EntryOfOneAccount {
     serverKey: serverKey,
   );
 
-  bool choosesLike(OwnSignInForSharedHostEntry other) =>
-      username == other.username &&
-      identityId == other.identityId &&
-      keyId == other.keyId &&
-      password == other.password;
-
   @override
   String get type => recordType;
 

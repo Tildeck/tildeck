@@ -238,7 +238,12 @@ Future<ConnectionTarget?> _targetFor(
     ownServerKey: own == null ? null : OwnServerKey(own.choice?.serverKey),
     onSignedIn: switch (own?.choice) {
       null => null,
-      final choice => keepingOwnSignIn(vault.personal, choice, sendsPassword: signIn.password != null, isNew: false),
+      final choice => keepingOwnSignIn(
+        vault.personal,
+        choice,
+        sendsPassword: signIn.password != null,
+        replacing: choice,
+      ),
     },
   );
   if (!saved && vault is PersonalVault) {

@@ -36,11 +36,11 @@ void Function(KnownHost serverKey) keepingOwnSignIn(
   PersonalVault personal,
   OwnSignInForSharedHostEntry choice, {
   required bool sendsPassword,
-  required bool isNew,
+  required OwnSignInForSharedHostEntry? replacing,
 }) {
-  var replaces = isNew;
+  var lastSeen = replacing;
   return (serverKey) => personal
-      .keepOwnSignIn(choice, serverKey: sendsPassword ? serverKey : null, replaces: replaces)
-      .then((_) => replaces = false)
+      .keepOwnSignIn(choice, serverKey: sendsPassword ? serverKey : null, replacing: lastSeen)
+      .then((kept) => lastSeen = kept)
       .ignore();
 }

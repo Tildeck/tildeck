@@ -11,6 +11,7 @@ import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/known_passwords.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/own_sign_in.dart';
+import 'package:tildeck/vault/usage.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'hosts_support.dart';
@@ -278,6 +279,25 @@ void main() {
       expect((choice.username, choice.serverKey?.fingerprint), ('noam2', _serverKey.fingerprint));
     });
 
+    testWidgets('stays with the server accepted last when an older connection returns to its own', (tester) async {
+      final dana = await tester.withSharedVault([web]);
+      final older = await firstSignInWithPassword(tester, dana, web.id, testSecret());
+      await signedIn(tester, dana, (await connecting(tester, dana, web.id))()!, _otherKey);
+      await signedIn(tester, dana, older, _serverKey);
+      expect(dana.vault.ownSignInFor(dana.shared, web.id)!.serverKey?.fingerprint, _otherKey.fingerprint);
+    });
+
+    testWidgets('does not replace one that was chosen while it was connecting', (tester) async {
+      final dana = await tester.withSharedVault([web]);
+      final slow = await connecting(tester, dana, web.id);
+      await tester.type('signInUsername', 'noam');
+      await tester.type('askPassword', testSecret());
+      await tester.tapKey('signInConnect');
+      await firstSignInWithPassword(tester, dana, web.id, testSecret(), username: 'noam2');
+      await signedIn(tester, dana, slow()!, _serverKey);
+      expect(dana.vault.ownSignInFor(dana.shared, web.id)!.username, 'noam2');
+    });
+
     testWidgets('chosen on two devices before they synced ends as one choice', (tester) async {
       final dana = await tester.withSharedVault([web]);
       OwnSignInForSharedHostEntry choice(String id, String username) => OwnSignInForSharedHostEntry(
@@ -292,7 +312,11 @@ void main() {
       await tester.runAsync(() async {
         await dana.vault.putAll([choice('b', 'second'), choice('a', 'first')]);
         expect(OwnSignIn.of(dana.shared, web).username, 'first');
-        await dana.vault.keepOwnSignIn(choice('', 'third'), serverKey: _serverKey, replaces: true);
+        await dana.vault.keepOwnSignIn(
+          choice('', 'third'),
+          serverKey: _serverKey,
+          replacing: dana.vault.ownSignInFor(dana.shared, web.id),
+        );
       });
       expect(
         [
@@ -345,6 +369,32 @@ void main() {
     expect((saved().ownSignIn, saved().password), (true, null));
     await tester.tapKey('undoChanges');
     expect((saved().ownSignIn, saved().password), (null, web.password));
+  });
+
+  testWidgets('turning it on again in a host that had turned it off also removes what it has saved', (tester) async {
+    final web = sampleHost('web').copyWith(group: 'Office', ownSignIn: () => false);
+    const office = GroupEntry(id: 'g', name: 'Office', ownSignIn: true);
+    final dana = await tester.withSharedVault([web, office]);
+    await tester.showHosts(dana.vault);
+    await tester.tapKey('hostMenu-${dana.refTo(web)}');
+    await tester.tapKey('hostEdit');
+    await tester.tapKey('ownSignIn');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.saved();
+    final saved = dana.shared.entry<HostEntry>(web.id)!;
+    expect((saved.ownSignIn, saved.password), (true, null));
+  });
+
+  testWidgets('deleting an own key or identity names the shared hosts that use it', (tester) async {
+    final web = _everyoneOnTheirOwn(sampleHost('web')), plain = sampleHost('plain');
+    final dana = await tester.withSharedVault([web, plain], personal: [ownKey, withKey]);
+    expect(EntryUsers.of(dana.vault, {withKey.id}).hosts, isEmpty);
+    final target = await connecting(tester, dana, web.id);
+    await tester.tap(find.text('Identity'));
+    await tester.pumpAndSettle();
+    await tester.tapKey('signInConnect');
+    await signedIn(tester, dana, target()!, _serverKey);
+    expect(EntryUsers.of(dana.vault, {withKey.id}).hosts, [web.name]);
   });
 
   testWidgets('the personal vault has no such option', (tester) async {

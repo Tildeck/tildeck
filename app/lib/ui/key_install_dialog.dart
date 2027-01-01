@@ -22,6 +22,7 @@ HostEntry hostUsingKey(Vault vault, HostEntry host, KeyEntry key) => HostEntry.f
   'auth': HostAuth.key.name,
   'key_id': key.id,
   'identity_id': null,
+  if (signsInAsTheUser(vault, host)) 'own_sign_in': false,
 });
 
 Future<void> showInstallKey(
@@ -110,11 +111,11 @@ class _InstallKeyState extends State<_InstallKey> {
     setState(() => _stage = _Stage.checking);
     var works = false;
     try {
-      final withKeyOnly = hostUsingKey(widget.vault, host, widget.keyEntry).copyWith(
-        username: signsInAsTheUser(widget.vault, host) ? client.username : null,
-        password: () => null,
-        ownSignIn: () => false,
-      );
+      final withKeyOnly = hostUsingKey(
+        widget.vault,
+        host,
+        widget.keyEntry,
+      ).copyWith(username: signsInAsTheUser(widget.vault, host) ? client.username : null, password: () => null);
       works = await widget.check(context, widget.vault.at(withKeyOnly));
     } on ConnectException {
       works = false;
