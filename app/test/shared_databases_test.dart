@@ -37,6 +37,30 @@ void main() {
     await tester.closeWorldOf(dana);
   });
 
+  testWidgets('a form that was open while its host moved to the team does not save for the team', (tester) async {
+    final dana = await tester.withSharedVault([web.copyWith(name: 'moved')], personal: [sampleHost('mine')]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: 'mine');
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isTrue);
+    dana.vault.hostsMoved({'mine': dana.refTo(web)});
+    await tester.runAsync(() => dana.vault.putAll(const [], deleting: ['mine']));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isFalse);
+    await tester.tapKey('connectDatabase');
+    expect(dana.shared.databasesOn('web'), isEmpty);
+    await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('a change to a database that the team already has is saved', (tester) async {
+    final dana = await tester.withSharedVault([web, _database(password: testSecret())]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('savedActions-shop');
+    await shown.tap('editDatabase');
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isTrue);
+  });
+
   testWidgets('a reader connects with a saved database, but does not change or delete it', (tester) async {
     final noam = await tester.withSharedVault([web, _database(password: testSecret())], role: TeamRole.reader);
     final shown = ShownDatabases(tester, vault: noam.vault, hostId: noam.refTo(web));

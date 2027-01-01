@@ -235,7 +235,12 @@ class _SignInFormState extends State<_SignInForm> {
   late final _username = TextEditingController(text: widget.draft.signIn.username);
   late final _password = TextEditingController(text: widget.draft.signIn.password);
   late final _database = TextEditingController(text: widget.draft.signIn.database);
-  late var _save = widget.databases.place?.vault is PersonalVault;
+  late var _savesIn = switch (widget.databases.place?.vault) {
+    SharedVault() when widget.draft.saved?.asksForPassword ?? true => null,
+    final vault => vault,
+  };
+
+  bool get _saves => _savesIn != null && _savesIn == widget.databases.place?.vault;
 
   @override
   void dispose() {
@@ -253,7 +258,7 @@ class _SignInFormState extends State<_SignInForm> {
       signIn: (username: _username.text, password: _password.text, database: _database.text),
       saved: saved,
       isEdit: isEdit,
-    ), save: _save && widget.databases.maySave);
+    ), save: _saves && widget.databases.maySave);
   }
 
   @override
@@ -315,8 +320,8 @@ class _SignInFormState extends State<_SignInForm> {
                         final SharedVault shared => t.saveDatabaseIn(joinedNames([vaultNameOf(t, shared)])),
                         _ => t.saveDatabase,
                       }),
-                      value: _save,
-                      onChanged: (save) => setState(() => _save = save!),
+                      value: _saves,
+                      onChanged: (saves) => setState(() => _savesIn = saves! ? databases.place?.vault : null),
                     ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,

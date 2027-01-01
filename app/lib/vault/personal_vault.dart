@@ -176,7 +176,15 @@ class PersonalVault extends Vault {
 
   HostPlace? placeOf(String? hostRef) {
     if (hostRef == null) return null;
-    final [...vault, id] = refNow(hostRef)!.split('/');
+    return _placeAt(hostRef) ??
+        switch (_movedHosts[hostRef]) {
+          final moved? => _placeAt(moved),
+          null => null,
+        };
+  }
+
+  HostPlace? _placeAt(String hostRef) {
+    final [...vault, id] = hostRef.split('/');
     final place = vaultWith(vault.firstOrNull), host = place?.entry<HostEntry>(id);
     return host == null ? null : (vault: place!, host: host);
   }
@@ -211,7 +219,8 @@ class PersonalVault extends Vault {
 
   final _movedHosts = <String, String>{};
 
-  String? refNow(String? hostRef) => _movedHosts[hostRef] ?? hostRef;
+  String? refNow(String? hostRef) =>
+      hostRef == null || _placeAt(hostRef) != null ? hostRef : _movedHosts[hostRef] ?? hostRef;
 
   void hostsMoved(Map<String, String> newRefs) => _movedHosts
     ..updateAll((_, ref) => newRefs[ref] ?? ref)

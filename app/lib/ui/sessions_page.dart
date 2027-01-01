@@ -834,7 +834,7 @@ class _SessionsPageState extends State<SessionsPage> {
     if (id == null || !mounted) return;
     _leavePages();
     final place = widget.vault.placeOf(id);
-    if (place == null) return _say(AppLocalizations.of(context).homeScreenHostGone);
+    if (place == null || widget.vault.refNow(id) != id) return _say(AppLocalizations.of(context).homeScreenHostGone);
     await _connectHost(place);
   }
 

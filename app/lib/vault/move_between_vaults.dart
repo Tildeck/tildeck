@@ -44,7 +44,7 @@ class MovePlan {
       for (final snippet in from.snippets)
         if (snippet.targets.any(hostIds.contains)) snippet,
     ];
-    final hostsByPassword = _hostsByPassword(except: gone);
+    final namesByPassword = _namesByPassword(except: gone);
     _namesLeftBehind = {
       if (target is SharedVault)
         for (final entry in copies.taken)
@@ -54,7 +54,7 @@ class MovePlan {
                 ...EntryUsers.of(from, {entry.id}, except: gone).named.expand((names) => names),
                 if (from == from.personal) ..._sharedHostsOpenedWith(entry.id),
               ],
-              ...?hostsByPassword[password],
+              ...?namesByPassword[password],
             }.toList(),
     };
     _involved = {
@@ -64,7 +64,7 @@ class MovePlan {
       if (folder != null) ...from.groupChain(folder.path),
       for (final (:entry, usedBy: _) in copies.leftOut) entry,
       for (final entry in from.everything.whereType<UnknownEntry>())
-        if (referencesOf(entry).any(_leavingIds.contains)) entry,
+        if (_concerns(entry)) entry,
     };
     block = _findBlock();
     _sourceState = _stateOf(
@@ -80,7 +80,6 @@ class MovePlan {
         [for (final snippet in snippetsLosingHosts) snippet.name],
       ],
     );
-    _reused = _stateOf(copies.copiesInto(target, ticked, reusesSame: true).reused);
     _foldersInTarget = _foldersIn(target, except: const {});
   }
 
@@ -103,15 +102,13 @@ class MovePlan {
   late final Set<VaultEntry> _involved;
   late final MoveBlock? block;
   late final String _sourceState;
-  late final String _reused;
   late final String _foldersInTarget;
 
   bool get isPossible => block == null && copies.chosen.isNotEmpty;
 
   MovePlan onLatest() => MovePlan.of(from, target, _chosen, folder: folder?.onLatest(target), unticked: unticked);
 
-  bool isSameAs(MovePlan other) =>
-      hasSameSource(other) && _reused == other._reused && _foldersInTarget == other._foldersInTarget;
+  bool isSameAs(MovePlan other) => hasSameSource(other) && _foldersInTarget == other._foldersInTarget;
 
   bool hasSameSource(MovePlan other) => _sourceState == other._sourceState;
 
@@ -171,6 +168,9 @@ class MovePlan {
       [
         for (final group in target.groups)
           if (isInGroup(to, group.name) && !except.contains(group.id)) group,
+        if (!merges)
+          for (final host in target.hosts)
+            if (isInGroup(to, host.group) && !except.contains(host.id)) host,
       ],
       also: [to, merges],
     ),
@@ -211,16 +211,37 @@ class MovePlan {
       if (choice.keyId == keyId) ?from.personal.placeOf('${choice.vault}/${choice.hostId}')?.host.name,
   ];
 
-  Map<String, Set<String>> _hostsByPassword({required Set<String> except}) {
+  Map<String, Set<String>> _namesByPassword({required Set<String> except}) {
     final found = <String, Set<String>>{};
-    for (final host in from.hosts.where((host) => !except.contains(host.id))) {
-      for (final way in [host, if (host.telnet != null) host.overTelnet]) {
-        if (SignIn.of(from, way).password case final password? when password.isNotEmpty) {
-          (found[password] ??= {}).add(host.name);
-        }
+    void note(String? password, String? name) {
+      if (password != null && password.isNotEmpty && name != null) (found[password] ??= {}).add(name);
+    }
+
+    for (final entry in from.everything.where((entry) => !except.contains(entry.id))) {
+      switch (entry) {
+        case HostEntry(:final name):
+          note(SignIn.of(from, entry).password, name);
+          note(SignIn.of(from, entry.overTelnet).password, name);
+        case DatabaseEntry(:final password, :final hostId):
+          note(password, from.entry<HostEntry>(hostId)?.name);
+        case IdentityEntry(:final password, :final name) || ProxyEntry(:final password, :final name):
+          note(password, name);
+        default:
       }
     }
     return found;
+  }
+
+  bool _concerns(UnknownEntry entry) {
+    if (referencesOf(entry).any(_leavingIds.contains)) return true;
+    final path = switch ((entry.type, entry.data)) {
+      (HostEntry.recordType, {'group': final String group}) => canonicalGroup(group),
+      (GroupEntry.recordType, {'name': final String name}) => canonicalGroup(name),
+      _ => '',
+    };
+    if (path.isEmpty) return false;
+    return folder != null && isInGroup(folder!.path, path) ||
+        entry.type == GroupEntry.recordType && hosts.any((host) => isInGroup(path, host.group));
   }
 
   static bool _isDependency(VaultEntry entry) => entry is KeyEntry || entry is IdentityEntry || entry is ProxyEntry;
@@ -312,6 +333,7 @@ class MovePlan {
       if (!await isFresh()) return MoveOutcome.unfinished;
       final now = MovePlan.of(from, target, _chosen, folder: latest.folder, unticked: unticked);
       final mayDelete =
+          now.block == null &&
           [...placed.entries, ...placed.reused].every(_isSafelyIn) &&
           now.hasSameSource(latest) &&
           now._foldersIn(target, except: {for (final copy in placed.entries) copy.id}) == latest._foldersInTarget;

@@ -1,3 +1,4 @@
+import '../mosh/start.dart' show defaultMoshCommand;
 import '../ssh/ssh_connector.dart' show TerminalCharset;
 import 'entry_merge.dart';
 import 'groups.dart';
@@ -86,6 +87,8 @@ class FolderPlace {
       if (host.agentForwarding == null && group.agentForwarding != null) 'own_agent_forwarding': false,
       if (host.allowOldAlgorithms == null && group.allowOldAlgorithms != null) 'own_allow_old_algorithms': false,
       if (host.mosh == null && group.mosh != null) 'own_mosh': false,
+      if (host.mosh == true && host.moshCommand == null && group.moshCommand != null)
+        'mosh_command': defaultMoshCommand,
     },
   };
 }

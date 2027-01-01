@@ -198,6 +198,7 @@ class ServerDatabases extends ChangeNotifier {
 
   Future<void> connect(SignInDraft filled, {required bool save}) async {
     final attempt = ++_attempt;
+    final savesIn = save ? place?.vault : null;
     draft = filled;
     connecting = true;
     problem = null;
@@ -207,7 +208,7 @@ class ServerDatabases extends ChangeNotifier {
     try {
       first = await access.connect();
       if (attempt != _attempt) return;
-      if (save) await _save(filled);
+      if (savesIn != null) await _save(filled, savesIn);
       if (attempt != _attempt) return;
       _open(access, first);
       first = null;
@@ -281,8 +282,8 @@ class ServerDatabases extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> _save(SignInDraft filled) async {
-    if (!maySave) return;
+  Future<void> _save(SignInDraft filled, Vault savesIn) async {
+    if (!maySave || this.place!.vault != savesIn) return;
     final (:vault, :host) = this.place!;
     final (:place, :signIn, saved: shown, :isEdit) = filled;
     final container = place.container;

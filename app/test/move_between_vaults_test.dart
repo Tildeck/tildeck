@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tildeck/database/database_kind.dart';
+import 'package:tildeck/mosh/start.dart' show defaultMoshCommand;
 import 'package:tildeck/ssh/ssh_connector.dart' show TerminalCharset;
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
@@ -172,6 +173,20 @@ void main() {
       await given(personal: [folder, web, mail]);
       expect(toShared([web]).namesLeftBehind(_password(web)), ['mail']);
       expect(toShared([web, mail]).namesLeftBehind(_password(web)), isEmpty);
+    });
+
+    test('names what else stays and has the same password', () async {
+      final same = testSecret();
+      final web = _host('web', password: same);
+      await given(
+        personal: [
+          web,
+          _host('mail'),
+          _database('db', 'mail', password: same),
+          ProxyEntry(id: 'proxy', name: 'office', host: 'proxy.example.com', port: 8080, password: same),
+        ],
+      );
+      expect(toShared([web]).namesLeftBehind(_password(web)).toSet(), {'mail', 'office'});
     });
 
     test('goes without the password that is not ticked, and the plan says that it is lost', () async {
@@ -453,6 +468,28 @@ void main() {
       expect(settings.charset, TerminalCharset.utf8);
     });
 
+    test('runs its own Mosh command, and no snippet in place of one that was deleted', () async {
+      const theirs = GroupEntry(
+        id: 'theirs',
+        name: 'servers',
+        startupSnippetId: 'hello',
+        mosh: true,
+        moshCommand: 'mosh-server new -p 7000',
+      );
+      final web = _host('web', group: 'servers').changedBy({'own_mosh': true, 'startup_snippet_id': 'deleted'});
+      await given(
+        personal: [web],
+        shared: [
+          theirs,
+          const SnippetEntry(id: 'hello', name: 'hello', command: 'uptime'),
+        ],
+      );
+      await moves(folderToShared('servers', merges: true));
+      final moved = dana.shared.hosts.single;
+      expect(SessionSettings.of(dana.shared, moved).moshCommand, defaultMoshCommand);
+      expect(startupSnippetIdOf(dana.shared, moved), isNull);
+    });
+
     test('asks again when the folder to merge into is gone, so that its password is not lost', () async {
       final folder = GroupEntry(id: 'folder', name: 'servers', password: testSecret());
       await given(
@@ -600,22 +637,59 @@ void main() {
       expect(dana.vault.keys, hasLength(1));
     });
 
-    test('when somebody else makes a folder with the same name meanwhile', () async {
+    for (final (what, theirs) in <(String, VaultEntry)>[
+      ('a folder with the same name', const GroupEntry(id: 'theirs', name: 'servers', username: 'deploy')),
+      ('a host in a folder with the same name', _host('theirs', group: 'servers')),
+    ]) {
+      test('when somebody else makes $what meanwhile', () async {
+        await given(
+          personal: [
+            const GroupEntry(id: 'folder', name: 'servers', username: 'root'),
+            _host('db', group: 'servers'),
+          ],
+        );
+        final plan = folderToShared('servers');
+        world.server.before = (call) {
+          if (call == 'POST vault records') {
+            world.server.before = null;
+            dana.shared.put(theirs).ignore();
+          }
+        };
+        expect(await plan.carryOut(), MoveOutcome.unfinished);
+        expect(dana.vault.groups, hasLength(1));
+      });
+    }
+
+    test('when a cloud account is linked to its folder meanwhile', () async {
       await given(
         personal: [
-          const GroupEntry(id: 'folder', name: 'servers', username: 'root'),
+          const GroupEntry(id: 'folder', name: 'servers'),
           _host('db', group: 'servers'),
         ],
       );
       final plan = folderToShared('servers');
+      const link = CloudLinkEntry(id: 'link', provider: CloudProvider.hetzner, groupId: 'folder', hostIdSeed: 'link');
       world.server.before = (call) {
-        if (call == 'POST vault records') {
-          world.server.before = null;
-          dana.shared.put(const GroupEntry(id: 'theirs', name: 'servers', username: 'deploy')).ignore();
-        }
+        if (call == 'POST vault records') dana.vault.put(link).ignore();
       };
       expect(await plan.carryOut(), MoveOutcome.unfinished);
       expect(dana.vault.groups, hasLength(1));
+    });
+
+    test('when a newer version wrote a host into the folder, or the folder itself', () async {
+      const host = UnknownEntry(id: 'newer', type: HostEntry.recordType, data: {'group': 'servers/live'}, schema: 99);
+      const folder = UnknownEntry(id: 'above', type: GroupEntry.recordType, data: {'name': 'office'}, schema: 99);
+      await given(
+        personal: [
+          host,
+          folder,
+          _host('db', group: 'servers'),
+          _host('desk', group: 'office/north'),
+        ],
+      );
+      expect(folderToShared('servers').block?.entries.single.id, 'newer');
+      expect(toShared([dana.vault.hostNamed('desk')]).block?.entries.single.id, 'above');
+      expect(toShared([dana.vault.hostNamed('db')]).block, isNull);
     });
 
     test('when a newer version wrote a database of the host, or the folder above it', () async {

@@ -30,8 +30,6 @@ class CopyPlan {
 
   Iterable<VaultEntry> get taken => _taken.values;
 
-  HostEntry? placed(HostEntry host) => _taken[host.id] as HostEntry?;
-
   Iterable<LeftOut> get leftOut => _leftOut.values;
 
   List<VaultEntry> get chosen => [
@@ -182,6 +180,9 @@ Map<String, Object?> _changesOf(
         ..._through(jumps),
         'no_jump_host': entry.noJumpHost || isInGroup && entry.jumpHostIds.isNotEmpty && jumps.isEmpty,
         'no_proxy': entry.noProxy || isInGroup && entry.proxyId != null && ids[entry.proxyId] == null,
+        'no_startup_snippet':
+            entry.noStartupSnippet ||
+            isInGroup && entry.startupSnippetId != null && ids[entry.startupSnippetId] == null,
         'proxy_id': ids[entry.proxyId],
         'identity_id': ids[entry.identityId],
         'startup_snippet_id': ids[entry.startupSnippetId],
