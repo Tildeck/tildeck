@@ -36,7 +36,7 @@ HostEntry? savedHostLike(Vault vault, ImportedHost host, {required String userna
     _savedHostsLike(vault, host, username).firstOrNull;
 
 Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String username) {
-  final imported = withInheritedAddress(
+  final imported = withAddressInTheVault(
     vault,
     HostEntry(
       id: '',
@@ -51,7 +51,7 @@ Iterable<HostEntry> _savedHostsLike(Vault vault, ImportedHost host, String usern
   );
   return vault.hosts.where((saved) {
     if (saved.protocol != imported.protocol || saved.host.toLowerCase() != imported.host.toLowerCase()) return false;
-    final h = withInheritedAddress(vault, saved);
+    final h = withAddressInTheVault(vault, saved);
     return h.port == imported.port && (imported.username.isEmpty || h.username == imported.username);
   });
 }
@@ -368,7 +368,7 @@ class _Import {
       if (known == null)
         ...vault.hosts
             .where((h) => h.isSsh && h.name == name)
-            .map((h) => withInheritedAddress(vault, h))
+            .map((h) => withAddressInTheVault(vault, h))
             .where((h) => (user == null || h.username == user) && (port == null || h.port == port)),
     ];
     if (savedLike.length == 1 && !jump.namesItsKey) return savedLike.single.id;

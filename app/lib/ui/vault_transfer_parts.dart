@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/copy_between_vaults.dart';
 import '../vault/models.dart';
+import '../vault/vault.dart';
 import 'file_texts.dart';
 import 'form_section.dart';
 
@@ -133,6 +134,13 @@ String entryNameOf(VaultEntry entry) => switch (entry) {
   UnknownEntry(data: {'name': final String name}) => name,
   _ => entry.type,
 };
+
+String Function(VaultEntry entry) namesIn(Vault vault) =>
+    (entry) => switch (entry) {
+      DatabaseEntry(:final username, :final hostId, :final database) =>
+        '$username@${vault.entry<HostEntry>(hostId)?.name ?? ''}/$database',
+      _ => entryNameOf(entry),
+    };
 
 IconData entryIconOf(VaultEntry entry) => switch (entry) {
   HostEntry() => Icons.dns_outlined,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/settings/device_settings.dart';
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/teams/team_event.dart';
@@ -76,6 +77,31 @@ void main() {
     await tester.tapKey('copySecret-password-web');
     await confirm(tester, dana);
     expect(dana.vault.hosts.single.password == web.password, isTrue);
+  });
+
+  testWidgets('the databases of a host come along, and undo takes them out too', (tester) async {
+    final database = DatabaseEntry(
+      id: 'db',
+      hostId: 'web',
+      kind: DatabaseKind.postgres,
+      port: 5432,
+      username: 'app',
+      password: testSecret(),
+      database: 'shop',
+    );
+    final dana = await tester.withSharedVault([], personal: [sampleHost('web'), database]);
+    await tester.showHosts(dana.vault);
+    await copyFromMenu(tester, 'web');
+    expect(find.textContaining('app@web/shop'), findsNWidgets(2));
+    expect(tester.widget<CheckboxListTile>(byKey('copySecret-password-db')).value, isFalse);
+    await confirm(tester, dana);
+    final copy = dana.shared.databasesOn(dana.shared.hosts.single.id).single;
+    expect((copy.database, copy.password), ('shop', null));
+    await tester.tap(find.text('Undo'));
+    await tester.saved();
+    await tester.runAsync(dana.sync);
+    expect(dana.shared.everything.whereType<DatabaseEntry>(), isEmpty);
+    expect(dana.vault.databasesOn('web'), hasLength(1));
   });
 
   testWidgets('a key comes along only while its private key is ticked', (tester) async {

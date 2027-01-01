@@ -87,6 +87,7 @@ class ConnectionTarget {
     this.backspaceIsCtrlH = false,
     this.allowOldAlgorithms = false,
     this.onSignedIn,
+    this.ownServerKey,
     this.mosh = false,
     this.moshCommand,
     this.serial = SerialSettings.usual,
@@ -147,7 +148,10 @@ class ConnectionTarget {
   final bool backspaceIsCtrlH;
   final bool allowOldAlgorithms;
 
-  final void Function()? onSignedIn;
+  final void Function(KnownHost serverKey)? onSignedIn;
+  final OwnServerKey? ownServerKey;
+
+  KnownHost? get keyThatGetsThePassword => password == null ? null : ownServerKey?.accepted;
 
   final bool mosh;
   final String? moshCommand;
@@ -239,6 +243,7 @@ class ConnectionTarget {
     certificate: certificate,
     signers: signers,
     onSignedIn: onSignedIn,
+    ownServerKey: ownServerKey,
   );
 
   ConnectionTarget _copy({
@@ -271,10 +276,17 @@ class ConnectionTarget {
     backspaceIsCtrlH: backspaceIsCtrlH,
     allowOldAlgorithms: allowOldAlgorithms,
     onSignedIn: login.onSignedIn,
+    ownServerKey: login.ownServerKey,
     mosh: mosh ?? this.mosh,
     moshCommand: moshCommand,
     serial: serial,
   );
+}
+
+class OwnServerKey {
+  OwnServerKey(this.accepted);
+
+  KnownHost? accepted;
 }
 
 class LoginDetails {
@@ -286,6 +298,7 @@ class LoginDetails {
     this.certificate,
     this.signers = const [],
     this.onSignedIn,
+    this.ownServerKey,
   });
 
   final String username;
@@ -294,7 +307,8 @@ class LoginDetails {
   final String? passphrase;
   final String? certificate;
   final List<ExternalSigner> signers;
-  final void Function()? onSignedIn;
+  final void Function(KnownHost serverKey)? onSignedIn;
+  final OwnServerKey? ownServerKey;
 
   bool get usesKey => privateKey != null || signers.isNotEmpty;
 }
@@ -385,9 +399,22 @@ ConnectException _endOf(SSHClient? client, {required bool repeatable}) {
 
 extension KeysOfTargets on KnownHosts {
   Future<KnownHost?> keyOf(ConnectionTarget target) async =>
-      await lookup(target.knownAddress) ?? (target.site == null ? null : await lookup(target.address));
+      await lookup(target.knownAddress) ??
+      (target.site == null ? null : await lookup(target.address)) ??
+      target.keyThatGetsThePassword;
 
   Future<HostKeyCheck> checkFor(ConnectionTarget target, KnownHost presented) async {
+    final saved = await _savedCheckFor(target, presented), own = target.keyThatGetsThePassword;
+    if (own == null) return saved;
+    if (own.fingerprint != presented.fingerprint) {
+      return (status: HostKeyStatus.changed, previous: own, mayTrust: saved.mayTrust);
+    }
+    return saved.status == HostKeyStatus.unknown
+        ? (status: HostKeyStatus.trusted, previous: null, mayTrust: true)
+        : saved;
+  }
+
+  Future<HostKeyCheck> _savedCheckFor(ConnectionTarget target, KnownHost presented) async {
     final known = await check(target.knownAddress, presented);
     if (target.site == null || known.status != HostKeyStatus.unknown) return known;
     final direct = await check(target.address, presented);
@@ -724,7 +751,7 @@ class SshConnector {
     final watch = HandshakeWatch(log, server, [for (final identity in identities) identity.label]);
     if (target.allowOldAlgorithms) log.add(server, LogStep.oldAlgorithmsAllowed);
     var hostKeyRejected = false;
-    var hostKeyAccepted = false;
+    KnownHost? acceptedKey;
     var passwordUsed = false;
     var timedOut = false;
     var settled = false;
@@ -738,6 +765,11 @@ class SshConnector {
         timedOut = true;
         client.close();
       });
+    }
+
+    void accept(KnownHost presented) {
+      acceptedKey = presented;
+      if (target.password != null) target.ownServerKey?.accepted = presented;
     }
 
     Future<T> waitForUser<T>(Future<T> Function() answer) async {
@@ -830,7 +862,8 @@ class SshConnector {
         if (status == HostKeyStatus.trusted) {
           log.add(server, LogStep.hostKeyKnown);
           waitForServer();
-          return hostKeyAccepted = true;
+          accept(presented);
+          return true;
         }
         log.add(server, LogStep.hostKeyAsked);
         final accepted = await waitForUser(
@@ -843,7 +876,8 @@ class SshConnector {
         }
         await knownHosts.trust(target.knownAddress, presented);
         log.add(server, LogStep.hostKeyTrusted);
-        return hostKeyAccepted = true;
+        accept(presented);
+        return true;
       },
     );
 
@@ -854,7 +888,7 @@ class SshConnector {
       await client.authenticated;
       if (keepAlive() case final interval?) _closeWhenSilent(client, socket, interval);
       log.add(server, LogStep.signedIn);
-      target.onSignedIn?.call();
+      target.onSignedIn?.call(acceptedKey!);
       return client;
     } catch (e) {
       client.close();
@@ -863,7 +897,7 @@ class SshConnector {
       if (socket.refusal?.call() case final refusal?) throw refusal;
       if (timedOut) throw ConnectException(ConnectProblem.timeout, null, null, repeatable);
       if (hostKeyRejected || e is SSHHostkeyError) throw const ConnectException(ConnectProblem.hostKeyRejected);
-      if (e is SSHAuthAbortError && (!hostKeyAccepted || !watch.triedToSignIn)) {
+      if (e is SSHAuthAbortError && (acceptedKey == null || !watch.triedToSignIn)) {
         final reason = '${e.reason ?? e.message}';
         final algorithm = RegExp(r'No matching [a-z ]+').firstMatch(reason)?[0];
         throw algorithm == null

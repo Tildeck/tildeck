@@ -223,8 +223,14 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     _connect(place);
   }
 
-  Future<void> _connect(HostPlace place, {ConnectionProtocol? protocol}) async {
-    final target = await connectionTargetFor(context, place.vault, place.host, protocol: protocol);
+  Future<void> _connect(HostPlace place, {ConnectionProtocol? protocol, bool choosesSignInAgain = false}) async {
+    final target = await connectionTargetFor(
+      context,
+      place.vault,
+      place.host,
+      protocol: protocol,
+      choosesSignInAgain: choosesSignInAgain,
+    );
     if (target != null) widget.onConnect(target);
   }
 
@@ -333,6 +339,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         widget.onFiles?.call(place);
       case HostAction.logs:
         widget.onLogs?.call(place);
+      case HostAction.ownSignIn:
+        await _connect(place, protocol: ConnectionProtocol.ssh, choosesSignInAgain: true);
       case HostAction.edit:
         await _edit(place);
       case HostAction.select:

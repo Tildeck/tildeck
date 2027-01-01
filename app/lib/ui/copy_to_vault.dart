@@ -48,6 +48,7 @@ class _CopyDialog extends StatefulWidget {
 class _CopyDialogState extends State<_CopyDialog> {
   late Vault? _target = vaultsToCopyTo(widget.from).firstOrNull;
   final _ticked = <EntrySecret>{};
+  late final _nameOf = namesIn(widget.from);
   late final _vaults = Listenable.merge([widget.from, widget.from.personal]);
 
   @override
@@ -115,7 +116,7 @@ class _CopyDialogState extends State<_CopyDialog> {
   List<Widget> _comingAlong(AppLocalizations t, CopyPlan plan) {
     final entries = plan.comingAlong(_ticked);
     return [
-      if (entries.isNotEmpty) ...[FormSectionTitle(t.copyComesAlong), NamedEntries(entries)],
+      if (entries.isNotEmpty) ...[FormSectionTitle(t.copyComesAlong), NamedEntries(entries, nameOf: _nameOf)],
     ];
   }
 
@@ -129,6 +130,7 @@ class _CopyDialogState extends State<_CopyDialog> {
         SecretTile(
           secret: secret,
           entry: plan.entryOf(secret),
+          nameOf: _nameOf,
           ticked: _ticked.contains(secret),
           onChanged: (_) => setState(() => _ticked.remove(secret) || _ticked.add(secret)),
         ),

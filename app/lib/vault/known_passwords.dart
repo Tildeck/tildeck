@@ -1,4 +1,5 @@
 import 'host_settings.dart';
+import 'own_sign_in.dart';
 import 'vault.dart';
 
 class KnownPasswords {
@@ -25,6 +26,7 @@ extension on PersonalVault {
   Iterable<String?> _passwordsOn(String? hostRef, String? address) {
     final place = placeOf(hostRef);
     return [
+      if (place case (vault: final SharedVault shared, :final host)) OwnSignIn.of(shared, host).password,
       for (final vault in {this, ?place?.vault}) ...[
         for (final identity in vault.identities) identity.password,
         if (vault == place?.vault)

@@ -77,6 +77,7 @@ class FolderPlace {
   static Map<String, Object?> _withoutSettingsOf(GroupSettings group, HostEntry host) => {
     if (host.charset == null && group.charset != null) 'own_charset': TerminalCharset.utf8.name,
     if (host.backspaceIsCtrlH == null && group.backspaceIsCtrlH != null) 'own_backspace_is_ctrl_h': false,
+    if (host.isSsh && host.ownSignIn == null && group.ownSignIn != null) 'own_sign_in': false,
     if (!host.isSerial) ...{
       if ((host.isTelnet ? group.telnetPort : group.port) != null) 'own_port': true,
       if (host.telnet case final telnet? when group.telnetPort != null)

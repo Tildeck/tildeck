@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/mosh/start.dart' show defaultMoshCommand;
+import 'package:tildeck/ssh/known_hosts.dart' show KnownHost;
 import 'package:tildeck/ssh/ssh_connector.dart' show TerminalCharset;
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
@@ -56,6 +57,25 @@ DatabaseEntry _database(String id, String hostId, {String? password}) => Databas
 EntrySecret _password(VaultEntry entry) => (entryId: entry.id, kind: SecretKind.password);
 EntrySecret _privateKey(KeyEntry key) => (entryId: key.id, kind: SecretKind.privateKey);
 
+HostEntry _everyoneOnTheirOwn(HostEntry host) => host.copyWith(ownSignIn: () => true);
+
+OwnSignInForSharedHostEntry _ownSignIn(
+  TeamDevice person,
+  String hostId, {
+  SharedVault? vault,
+  String? identityId,
+  String? password,
+}) => OwnSignInForSharedHostEntry(
+  id: 'own-$hostId',
+  ownAccount: (vault ?? person.shared).account,
+  vault: (vault ?? person.shared).vaultId,
+  hostId: hostId,
+  username: 'dana',
+  identityId: identityId,
+  password: password,
+  serverKey: password == null ? null : const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:server'),
+);
+
 extension on Vault {
   HostEntry hostNamed(String name) => hosts.singleWhere((host) => host.name == name);
   Set<String> get groupNames => {for (final group in groups) group.name};
@@ -90,6 +110,60 @@ void main() {
   );
 
   Future<void> moves(MovePlan plan) async => expect(await plan.carryOut(), MoveOutcome.moved);
+
+  group('where every user signs in with their own details', () {
+    test('a host keeps that in another shared vault, and the details for the old place are deleted', () async {
+      final password = testSecret();
+      await given(shared: [_everyoneOnTheirOwn(_host('web')), _everyoneOnTheirOwn(_host('db'))]);
+      await dana.teams.createSharedVault(dana.team.id, 'Customers');
+      final [from, to] = [
+        for (final name in ['Production', 'Customers']) dana.vault.sharedVaults.singleWhere((one) => one.name == name),
+      ];
+      await dana.vault.putAll([
+        for (final host in ['web', 'db']) _ownSignIn(dana, host, vault: from, password: password),
+      ]);
+      final plan = MovePlan.of(from, to, [from.hostNamed('web')]);
+      expect(plan.hostsLosingOwnSignIn.map((host) => host.name), ['web']);
+      expect(plan.hostsSigningInByFolder, isEmpty);
+      await moves(plan);
+      expect(signsInAsTheUser(to, to.hostNamed('web')), isTrue);
+      expect(dana.vault.everything.whereType<OwnSignInForSharedHostEntry>().single.hostId, 'db');
+    });
+
+    test('the team would learn a password that the user also uses for such a host, so the plan names it', () async {
+      final password = testSecret();
+      final web = _host('web', password: password);
+      await given(personal: [web], shared: [_everyoneOnTheirOwn(_host('db'))]);
+      await dana.vault.put(_ownSignIn(dana, 'db', password: password));
+      expect(toShared([web]).namesLeftBehind(_password(web)), ['db']);
+    });
+
+    test(
+      'a group in the personal vault has no such option, and the plan says whose sign-in its password takes',
+      () async {
+        await given(
+          shared: [
+            GroupEntry(id: 'folder', name: 'servers', password: testSecret(), ownSignIn: true),
+            _host('web', group: 'servers'),
+          ],
+        );
+        final plan = MovePlan.of(dana.shared, dana.vault, const [], folder: FolderPlace.asNew('servers', dana.vault));
+        expect(plan.hostsSigningInByFolder.map((host) => host.name), ['web']);
+        await moves(plan);
+        expect(dana.vault.groups.single.ownSignIn, isNull);
+      },
+    );
+
+    test('a merge into such a group leaves a host its own password', () async {
+      final password = testSecret();
+      await given(
+        personal: [_host('web', group: 'servers', password: password)],
+        shared: const [GroupEntry(id: 'there', name: 'servers', ownSignIn: true)],
+      );
+      await moves(folderToShared('servers', merges: true));
+      expect(SignIn.of(dana.shared, dana.shared.hostNamed('web')).password == password, isTrue);
+    });
+  });
 
   group('a host', () {
     test('goes to the shared vault with its password, its database, and its rule, and leaves nothing behind', () async {
@@ -313,6 +387,24 @@ void main() {
       expect(plan.namesLeftBehind(_privateKey(key)), ['db']);
       await moves(plan);
       expect(dana.vault.keys, hasLength(1));
+    });
+
+    test('that the owner signs in with on a shared host stays, as does the identity that holds it', () async {
+      final key = _key('key');
+      const identity = IdentityEntry(id: 'who', name: 'who', username: 'dana', keyId: 'key');
+      await given(
+        personal: [
+          key,
+          identity,
+          _host('web', identityId: 'who'),
+        ],
+        shared: [_everyoneOnTheirOwn(_host('db'))],
+      );
+      await dana.vault.put(_ownSignIn(dana, 'db', identityId: 'who'));
+      final plan = toShared([dana.vault.hostNamed('web')]);
+      expect(plan.namesLeftBehind(_privateKey(key)), contains('who'));
+      await moves(plan);
+      expect([dana.vault.identities, dana.vault.keys], everyElement(hasLength(1)));
     });
 
     test('stays while another host offers all keys to its server', () async {

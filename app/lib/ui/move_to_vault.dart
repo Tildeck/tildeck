@@ -199,6 +199,8 @@ class _MoveDialogState extends State<_MoveDialog> {
           for (final secret in plan.lostSecrets)
             if (!plan.copies.secrets.contains(secret))
               secretNameOf(t, secret, _holderOf(secret, plan), nameOf: _nameOf),
+          if (plan.hostsLosingOwnSignIn.isNotEmpty)
+            t.moveLostOwnSignIn(joinedNames(plan.hostsLosingOwnSignIn.map(entryNameOf))),
         ]),
       ],
     ];
@@ -207,11 +209,7 @@ class _MoveDialogState extends State<_MoveDialog> {
   VaultEntry _holderOf(EntrySecret secret, MovePlan plan) =>
       widget.from.entry<VaultEntry>(secret.entryId) ?? plan.copies.entryOf(secret);
 
-  String _nameOf(VaultEntry entry) => switch (entry) {
-    DatabaseEntry(:final username, :final hostId, :final database) =>
-      '$username@${widget.from.entry<HostEntry>(hostId)?.name ?? ''}/$database',
-    _ => entryNameOf(entry),
-  };
+  late final _nameOf = namesIn(widget.from);
 
   List<Widget> _entriesUnder(String title, List<VaultEntry> entries) => [
     if (entries.isNotEmpty) ...[FormSectionTitle(title), NamedEntries(entries)],

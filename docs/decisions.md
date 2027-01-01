@@ -324,6 +324,8 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Teams and shared vaults are built before the first release | He asked to start them now | Shlomi |
 | The addition to the security model for teams and shared vaults, and the differences from the first design listed in [teams-design.md](teams-design.md), are approved (2026-12-27) | He answered the list of rules and decisions | Shlomi |
 | The app remembers which of the user's own keys was chosen for a shared host, and never a typed password (2026-12-27) | Choosing again at every connection is tedious. An editor could point the host at a machine that receives the password, while a key only signs | Shlomi |
+| An editor can set a shared host or group so that every user signs in with their own details, kept in their personal vault. This includes a password, which is sent only to a server with the host key that the user accepted for it (2027-01-01) | One server, and each user has their own key or account on it. The user's own copy of the host key answers the reason not to remember a password | Shlomi |
+| Setting the option on a host deletes the password, key, or identity that is set in it. Those of a group stay (2027-01-01) | Otherwise they keep reaching every member for no use. Other hosts use those of the group | Shlomi |
 | The operator can turn teams off for the whole server. They are on by default, and turning them off deletes nothing (2026-12-27) | They do nothing until a user creates a team | Shlomi |
 | A shared host is named by its vault and its id wherever the app remembers it on a device or in the personal vault, such as pinned hosts, workspaces, and history | The same id can exist in two vaults, and a bare id keeps meaning the personal vault, so nothing stored before changes | Agent |
 | A copied host has no group. What its groups gave it is written into the copy | A group with the same name in the other vault could change how the copy connects | Agent |
@@ -336,7 +338,9 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | History, logs, commands, and workspaces follow a moved host for the user who moves it. Home screen shortcuts do not (2027-01-01) | They point to the host by its vault and id, and only the user's own can be changed | Shlomi |
 | A group that was inside another one stands at the top level after a move. In a merge, a host keeps its own port, route, and commands, but takes a user name it does not have, the environment variables, and the look of the terminal from the group there (2027-01-01) | The groups above it stay behind, and the user chose the group to merge into | Agent |
 | A key stays in the source while a host that stays offers the keys of the vault through agent forwarding (2027-01-01) | The app cannot tell which key its server needs | Agent |
-| Copying a host does not copy its databases. The box that saves a database in a shared vault is not ticked, except while changing one that is saved there with its password (2027-01-01) | Sharing a password is a choice of its own | Agent |
+| Copying a host copies its saved databases too. Their passwords stay behind unless the user ticks them, as with every password in a copy (2027-01-01) | A copy should bring the same databases as a move | Shlomi |
+| The user's own sign-in details for a shared host do not follow it in a move. They are deleted, and the app says so first (2027-01-01) | The same as with the remembered own key. The other members have to enter theirs again in any case | Agent |
+| The box that saves a database in a shared vault is not ticked, except while changing one that is saved there with its password (2027-01-01) | Sharing a password is a choice of its own | Agent |
 | Folded groups and remembered run targets of a shared vault are not stored | They would change the vault for everyone | Agent |
 
 ## The title bar on Windows (2026-12-27)

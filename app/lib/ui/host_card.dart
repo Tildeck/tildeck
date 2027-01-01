@@ -78,6 +78,7 @@ class _HostCardState extends State<HostCard> {
     logs: widget.logs,
     changes: widget.vault.takesChanges,
     copies: mayCopyFrom(widget.vault),
+    ownSignIn: signsInAsTheUser(widget.vault, _host),
   );
 
   Future<void> _contextMenu(Offset at) async {

@@ -47,6 +47,22 @@ void main() {
     expect(find.text('Deleted, and not moved'), findsOneWidget);
   });
 
+  testWidgets('the own sign-in details that are deleted are named', (tester) async {
+    final web = sampleHost('web').copyWith(ownSignIn: () => true);
+    final dana = await tester.withSharedVault([web]);
+    final own = OwnSignInForSharedHostEntry(
+      id: 'own',
+      ownAccount: dana.shared.account,
+      vault: dana.shared.vaultId,
+      hostId: 'web',
+      username: 'dana',
+    );
+    await tester.runAsync(() => dana.vault.put(own));
+    await tester.showHosts(dana.vault);
+    await moveFromMenu(tester, dana.refTo(web));
+    expect(find.text('Your own sign-in details for \u2068web\u2069'), findsOneWidget);
+  });
+
   testWidgets('a key that other hosts use comes with a warning that names them', (tester) async {
     final key = KeyEntry(id: 'key', name: 'laptop key', privateKey: testSecret());
     HostEntry withKey(String id) => sampleHost(id).copyWith(auth: HostAuth.key, keyId: () => 'key');

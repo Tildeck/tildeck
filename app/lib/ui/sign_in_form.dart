@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ssh/known_hosts.dart' show KnownHost;
 import '../ssh/ssh_connector.dart';
 import '../ssh/terminal_session.dart';
 import '../theme.dart';
 import '../vault/device_keys.dart';
 import '../vault/host_settings.dart';
 import '../vault/models.dart';
+import '../vault/own_sign_in.dart';
 import '../vault/vault.dart';
 import 'device_key.dart';
 import 'key_passphrase_dialog.dart';
@@ -79,26 +81,47 @@ typedef _Key = ({Vault vault, KeyEntry entry});
 
 class _SignInFormState extends State<_SignInForm> {
   Vault get _vault => widget.vault;
-  late final HostPlace? _hostLeftToTheUser = switch (_vault.personal.placeOf(widget.target.hostId)) {
-    final place? when place.vault is SharedVault && SignIn.of(place.vault, place.host).isLeftToTheUser => place,
+  late final HostPlace? _place = _vault.personal.placeOf(widget.target.hostId);
+  late final ({SharedVault vault, HostEntry host})? _hostWithOwnSignIn = switch (_place) {
+    (vault: final SharedVault shared, :final host) when signsInAsTheUser(shared, host) => (vault: shared, host: host),
     _ => null,
   };
+  late final HostPlace? _hostLeftToTheUser = switch (_place) {
+    final place?
+        when _hostWithOwnSignIn == null &&
+            place.vault is SharedVault &&
+            SignIn.of(place.vault, place.host).isLeftToTheUser =>
+      place,
+    _ => null,
+  };
+  late final _chosenBefore = switch (_hostWithOwnSignIn) {
+    null => null,
+    (:final vault, :final host) => vault.personal.ownSignInFor(vault, host.id),
+  };
+  late final Vault _source = _hostWithOwnSignIn == null ? _vault : _vault.personal;
   late final _keys = <_Key>[
-    for (final key in _vault.keys) (vault: _vault, entry: key),
+    for (final key in _source.keys) (vault: _source, entry: key),
     if (_hostLeftToTheUser != null)
       for (final key in _vault.personal.keys) (vault: _vault.personal, entry: key),
   ];
   late final _identities = [
-    for (final identity in _vault.identities)
+    for (final identity in _source.identities)
       if (!widget.sameUser || identity.username == widget.target.username) identity,
   ];
   late final _username = TextEditingController(text: widget.target.username);
   final _password = TextEditingController();
-  late final _asksUsername = !widget.sameUser && (widget.refused != null || widget.target.username.isEmpty);
+  late final _asksUsername =
+      !widget.sameUser && (widget.refused != null || widget.target.username.isEmpty || _hostWithOwnSignIn != null);
   late final _asksHow = widget.refused != null || (widget.target.password == null && !widget.target.usesKey);
-  var _how = _How.password;
-  late var _key = _keys.firstOrNull;
-  late String? _identityId = _identities.firstOrNull?.id;
+  late var _how = _identities.any((identity) => identity.id == _chosenBefore?.identityId)
+      ? _How.identity
+      : _keys.any((key) => key.entry.id == _chosenBefore?.keyId)
+      ? _How.key
+      : _How.password;
+  late var _key = _keys.where((key) => key.entry.id == _chosenBefore?.keyId).firstOrNull ?? _keys.firstOrNull;
+  late String? _identityId =
+      (_identities.where((identity) => identity.id == _chosenBefore?.identityId).firstOrNull ?? _identities.firstOrNull)
+          ?.id;
   var _save = false;
   String? _usernameError;
   String? _keyError;
@@ -148,6 +171,21 @@ class _SignInFormState extends State<_SignInForm> {
     );
   }
 
+  OwnSignInForSharedHostEntry? _ownChoice(String username, {KeyEntry? key, IdentityEntry? identity}) =>
+      switch (_hostWithOwnSignIn) {
+        null => null,
+        (:final vault, :final host) => OwnSignInForSharedHostEntry(
+          id: '',
+          ownAccount: vault.account,
+          vault: vault.vaultId,
+          hostId: host.id,
+          username: username,
+          identityId: identity?.id,
+          keyId: identity == null ? key?.id : null,
+          password: _how == _How.password ? _password.text : null,
+        ),
+      };
+
   Future<void> _connect() async {
     final identity = _identity;
     final username = identity?.username ?? _username.text.trim();
@@ -156,8 +194,8 @@ class _SignInFormState extends State<_SignInForm> {
     final key = switch (_how) {
       _How.password => null,
       _How.key => _key,
-      _How.identity => switch (identity?.auth == HostAuth.key ? _vault.entry<KeyEntry>(identity?.keyId) : null) {
-        final key? => (vault: _vault, entry: key),
+      _How.identity => switch (identity?.auth == HostAuth.key ? _source.entry<KeyEntry>(identity?.keyId) : null) {
+        final key? => (vault: _source, entry: key),
         null => null,
       },
     };
@@ -177,7 +215,7 @@ class _SignInFormState extends State<_SignInForm> {
     final target = widget.target;
     var toSave = _save ? _saved(username) : null;
     var remembers = _asksHow;
-    void saveOnce() {
+    void saveOnce(KnownHost _) {
       if (remembers) _rememberOwnKey(key).ignore();
       remembers = false;
       final saving = toSave;
@@ -186,20 +224,30 @@ class _SignInFormState extends State<_SignInForm> {
       if (latest != null) _vault.put(latest.changedBy(saving!.signIn)).ignore();
     }
 
+    final password = _asksPassword ? _password.text : identity?.password;
     Navigator.pop(
       context,
       ChosenSignIn(
         _asksHow
             ? LoginDetails(
                 username: username,
-                password: _asksPassword ? _password.text : identity?.password,
+                password: password,
                 privateKey: keyEntry?.privateKey,
                 passphrase: passphrase,
                 certificate: keyEntry?.certificate,
                 signers: [
                   if (keyEntry?.deviceKey != null) deviceKeySigner(AppLocalizations.of(context), key!.vault, keyEntry!),
                 ],
-                onSignedIn: saveOnce,
+                onSignedIn: switch (_ownChoice(username, key: keyEntry, identity: identity)) {
+                  null => saveOnce,
+                  final choice => keepingOwnSignIn(
+                    _vault.personal,
+                    choice,
+                    sendsPassword: password != null,
+                    replacing: _chosenBefore,
+                  ),
+                },
+                ownServerKey: _hostWithOwnSignIn == null ? null : OwnServerKey(_chosenBefore?.serverKey),
               )
             : LoginDetails(
                 username: username,
@@ -287,7 +335,7 @@ class _SignInFormState extends State<_SignInForm> {
                       DropdownMenuItem(
                         value: k,
                         child: Text(
-                          k.vault == _vault ? keyLabel(t, k.entry) : t.ownKeyForSharedHost(keyLabel(t, k.entry)),
+                          k.vault == _source ? keyLabel(t, k.entry) : t.ownKeyForSharedHost(keyLabel(t, k.entry)),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

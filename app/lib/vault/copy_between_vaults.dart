@@ -17,7 +17,11 @@ class CopyPlan {
   CopyPlan.of(this.from, Iterable<VaultEntry> chosen, {this.folder}) {
     final entries = [...?folder?.groupsOf(from), ...latestOf(from, chosen)];
     _chosenIds = {for (final entry in entries) entry.id};
-    if (from.takesChanges) entries.forEach(_take);
+    if (!from.takesChanges) return;
+    entries.forEach(_take);
+    for (final host in entries.whereType<HostEntry>()) {
+      from.databasesOn(host.id).forEach(_take);
+    }
   }
 
   final Vault from;
@@ -62,6 +66,7 @@ class CopyPlan {
     final ids = {for (final entry in copied) entry.id: target.newId()};
     VaultEntry copyOf(VaultEntry entry) => VaultEntry.fromJson(ids[entry.id]!, entry.type, {
       ...entry.dataJson(),
+      if (target is! SharedVault && (entry is HostEntry || entry is GroupEntry)) 'own_sign_in': null,
       ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
     });
     final reused = <String, VaultEntry>{};
@@ -145,6 +150,8 @@ List<String?> referencesOf(VaultEntry entry) => switch (entry) {
   HostEntry() => [...entry.jumpHostIds, entry.proxyId, entry.identityId, entry.keyId, entry.startupSnippetId],
   GroupEntry() => [...entry.jumpHostIds, entry.proxyId, entry.identityId, entry.keyId, entry.startupSnippetId],
   IdentityEntry(:final keyId) => [keyId],
+  OwnKeyForSharedHostEntry(:final keyId) => [keyId],
+  OwnSignInForSharedHostEntry(:final identityId, :final keyId) => [identityId, keyId],
   PortForwardEntry(:final hostId) || DatabaseEntry(:final hostId) => [hostId],
   UnknownEntry(:final data) => [
     for (final value in data.values) ...[if (value is String) value, if (value is List) ...value.whereType<String>()],
@@ -245,6 +252,7 @@ Map<String, Object?> _connectionOf(Vault vault, HostEntry host, GroupSettings gr
   final proxyId = jumps.isNotEmpty || host.noProxy ? null : host.proxyId ?? group.proxyId?.value;
   return {
     ..._signInOf(vault, host),
+    'own_sign_in': signsInAsTheUser(vault, host) ? true : null,
     ..._portOf(vault, host),
     if (host.telnet case final telnet?)
       'telnet': {...telnet.toJson(), ..._signInOf(vault, host.overTelnet), ..._portOf(vault, host.overTelnet)},

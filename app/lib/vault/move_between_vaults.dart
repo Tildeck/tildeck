@@ -33,9 +33,25 @@ class MovePlan {
         if (hostIds.contains(forward.hostId)) forward,
       for (final host in hosts) ...from.databasesOn(host.id),
     ];
+    _ownSignIns = [
+      for (final entry in from.personal.everything)
+        if (entry
+            case OwnSignInForSharedHostEntry(:final vault, :final hostId) ||
+                OwnKeyForSharedHostEntry(:final vault, :final hostId)
+            when vault == from.sharedId && hostIds.contains(hostId))
+          entry,
+    ];
+    hostsLosingOwnSignIn = [
+      for (final entry in _ownSignIns)
+        if (entry case OwnSignInForSharedHostEntry(:final hostId)) ?from.entry<HostEntry>(hostId),
+    ];
     _leaving = [...hosts, ...groups, ...onHosts];
     _leavingIds = {for (final entry in _leaving) entry.id};
     copies = CopyPlan.of(from, [...hosts, ...onHosts], folder: folder);
+    _hostsSignedInAsTheUser = {
+      for (final entry in copies.taken)
+        if (from.entry<HostEntry>(entry.id) case final host? when signsInAsTheUser(from, host)) host.id,
+    };
     ticked = copies.secrets.toSet().difference(unticked);
     unusedAfterwards = _unusedAfterwards();
     final gone = _leavingIds.union({for (final entry in unusedAfterwards) entry.id});
@@ -96,6 +112,9 @@ class MovePlan {
 
   late final List<HostEntry> hosts;
   late final List<GroupEntry> groups;
+  late final List<VaultEntry> _ownSignIns;
+  late final List<HostEntry> hostsLosingOwnSignIn;
+  late final Set<String> _hostsSignedInAsTheUser;
   late final List<VaultEntry> _leaving;
   late final Set<String> _leavingIds;
   late final CopyPlan copies;
@@ -148,6 +167,8 @@ class MovePlan {
 
   bool _fallsToFolder(HostEntry host, {required bool telnet}) {
     if (telnet ? !host.isTelnet && host.telnet == null : !host.isSsh) return false;
+    final signedInAsTheUser = !telnet && _hostsSignedInAsTheUser.contains(host.id);
+    if (signedInAsTheUser && target is SharedVault) return false;
     final mine = telnet ? _telnetSignInAt : _signInAt;
     final own = mine(host);
     if (own.afterMove) return false;
@@ -155,7 +176,7 @@ class MovePlan {
       return target.groupChain(host.group).any((group) => _givesSignIn(group, telnet: telnet));
     }
     final levels = [own, ..._movedFoldersOver(host).map(mine)];
-    final before = levels.indexWhere((level) => level.inSource);
+    final before = signedInAsTheUser ? 0 : levels.indexWhere((level) => level.inSource);
     return before >= 0 && levels.indexWhere((level) => level.afterMove) > before;
   }
 
@@ -233,6 +254,10 @@ class MovePlan {
           note(password, from.entry<HostEntry>(hostId)?.name);
         case IdentityEntry(:final password, :final name) || ProxyEntry(:final password, :final name):
           note(password, name);
+        case OwnSignInForSharedHostEntry(:final vault, :final hostId, :final password, :final keyId):
+          final name = from.personal.placeOf('$vault/$hostId')?.host.name;
+          note(password, name);
+          note(from.entry<KeyEntry>(keyId)?.privateKey, name);
         default:
       }
     }
@@ -255,10 +280,6 @@ class MovePlan {
 
   List<VaultEntry> _unusedAfterwards() {
     final copied = copies.copiedIds(ticked);
-    final ownKeys = {
-      if (from == from.personal)
-        for (final choice in from.personal.ownKeysForSharedHosts) choice.keyId,
-    };
     final anyHostOffersKeys = from.hosts.any(
       (host) => !_leavingIds.contains(host.id) && SessionSettings.of(from, host).agentForwarding,
     );
@@ -267,7 +288,7 @@ class MovePlan {
         referencesOf(entry).every((id) => copied.contains(id) || from.entry<VaultEntry>(id) == null);
     final going = {
       for (final entry in copies.taken)
-        if (_isDependency(entry) && !ownKeys.contains(entry.id) && !(entry is KeyEntry && anyHostOffersKeys))
+        if (_isDependency(entry) && !(entry is KeyEntry && anyHostOffersKeys))
           if (isCarriedWhole(entry)) entry.id,
     };
     final others = from.everything.where((entry) => !_leavingIds.contains(entry.id)).toList();
@@ -355,16 +376,13 @@ class MovePlan {
     } catch (_) {
       return MoveOutcome.unfinished;
     }
-    await _forgetOwnKeys(personal).catchError((Object _) {});
+    await latest._forgetOwnSignIns(personal).catchError((Object _) {});
     return MoveOutcome.moved;
   }
 
-  Future<void> _forgetOwnKeys(PersonalVault personal) async {
-    final forMoved = [
-      for (final choice in personal.ownKeysForSharedHosts)
-        if (choice.vault == from.sharedId && _leavingIds.contains(choice.hostId)) choice.id,
-    ];
-    if (forMoved.isNotEmpty) await personal.putAllOrNone(const [], deleting: forMoved);
+  Future<void> _forgetOwnSignIns(PersonalVault personal) async {
+    if (_ownSignIns.isEmpty) return;
+    await personal.putAllOrNone(const [], deleting: [for (final entry in _ownSignIns) entry.id]);
   }
 
   bool _isSafelyIn(VaultEntry copy) {

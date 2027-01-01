@@ -50,6 +50,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
   double? _terminalFontSize;
   bool? _agentForwarding;
   bool? _allowOldAlgorithms;
+  bool? _ownSignIn;
   bool? _mosh;
   String? _moshCommand;
   String? _terminalType;
@@ -119,6 +120,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     _telnetPort.text = '${entry?.telnetPort ?? ''}';
     _agentForwarding = entry?.agentForwarding;
     _allowOldAlgorithms = entry?.allowOldAlgorithms;
+    _ownSignIn = entry?.ownSignIn;
     _mosh = entry?.mosh;
     _moshCommand = entry?.moshCommand;
     _terminalType = entry?.terminalType;
@@ -150,6 +152,7 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     telnetPort: portIn(_telnetPort),
     agentForwarding: _agentForwarding,
     allowOldAlgorithms: _allowOldAlgorithms,
+    ownSignIn: _ownSignIn,
     mosh: _mosh,
     moshCommand: _moshCommand,
     terminalType: _terminalType,
@@ -241,6 +244,17 @@ class _GroupEditorPageState extends State<GroupEditorPage> with DraftEditing<Gro
     final identity = vault.entry<IdentityEntry>(_identityId);
     return [
       FormSectionTitle(t.formSectionSignIn, first: true),
+      if (vault is SharedVault) ...[
+        InheritedSwitch(
+          fieldKey: const ValueKey('groupOwnSignIn'),
+          title: t.ownSignIn,
+          help: t.groupOwnSignInHelp,
+          value: _ownSignIn,
+          inherited: above.ownSignIn,
+          onChanged: (v) => change(() => _ownSignIn = v),
+        ),
+        const SizedBox(height: 8),
+      ],
       if (identity == null) ...[
         UsernameField(
           fieldKey: const ValueKey('groupUsername'),

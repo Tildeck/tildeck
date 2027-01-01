@@ -27,6 +27,7 @@ enum HostAction {
   connectTelnet,
   files,
   logs,
+  ownSignIn,
   edit,
   select,
   move,
@@ -46,6 +47,7 @@ List<PopupMenuEntry<HostAction>> hostMenu(
   required bool logs,
   bool changes = true,
   bool copies = false,
+  bool ownSignIn = false,
 }) => [
   if (host.telnet == null)
     PopupMenuItem(
@@ -78,6 +80,12 @@ List<PopupMenuEntry<HostAction>> hostMenu(
       child: MenuLabel(Icons.article_outlined, t.logsTitle),
     ),
   const PopupMenuDivider(),
+  if (ownSignIn)
+    PopupMenuItem(
+      key: const ValueKey('hostOwnSignIn'),
+      value: HostAction.ownSignIn,
+      child: MenuLabel(Icons.badge_outlined, t.mySignInDetails),
+    ),
   if (changes)
     PopupMenuItem(
       key: const ValueKey('hostEdit'),
@@ -272,6 +280,7 @@ Future<void> setSignInWithDialog(BuildContext context, Vault vault, List<HostEnt
     builder: (_) => _SignInChooser(vault: vault, hosts: hosts.length),
   );
   if (chosen == null || !context.mounted) return;
+  bool? Function()? withTheVaultsSignIn(HostEntry host) => signsInAsTheUser(vault, host) ? () => false : null;
   await _change(
     context,
     vault,
@@ -280,8 +289,13 @@ Future<void> setSignInWithDialog(BuildContext context, Vault vault, List<HostEnt
         if (h.isSsh) h,
     ],
     (host) => chosen is KeyEntry
-        ? host.copyWith(auth: HostAuth.key, keyId: () => chosen.id, identityId: () => null)
-        : host.copyWith(identityId: () => chosen.id),
+        ? host.copyWith(
+            auth: HostAuth.key,
+            keyId: () => chosen.id,
+            identityId: () => null,
+            ownSignIn: withTheVaultsSignIn(host),
+          )
+        : host.copyWith(identityId: () => chosen.id, ownSignIn: withTheVaultsSignIn(host)),
     (t, count) => t.hostsSignInSet(count),
   );
 }
@@ -295,7 +309,7 @@ Future<void> offerIdentityToHostsLikeIt(
   final identity = vault.entry<IdentityEntry>(identityId)!;
   final hosts = [
     for (final host in vault.hosts)
-      if (host.id != except && host.isSsh && host.identityId == null)
+      if (host.id != except && host.isSsh && host.identityId == null && !signsInAsTheUser(vault, host))
         if ((host.username.trim(), host.password, host.auth == HostAuth.key ? host.keyId : null) ==
             (identity.username, identity.password, identity.keyId))
           host,
