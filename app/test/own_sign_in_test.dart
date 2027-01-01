@@ -435,7 +435,18 @@ void main() {
     const office = GroupEntry(id: 'g', name: 'Office', ownSignIn: true);
     final dana = await tester.withSharedVault([web, office]);
     bool? copiedTo(Vault target) =>
-        CopyPlan.of(dana.shared, [web]).copiesFor(target, const {}).whereType<HostEntry>().single.ownSignIn;
+        CopyPlan.of(dana.shared, [web]).copiesInto(target, const {}).entries.whereType<HostEntry>().single.ownSignIn;
     expect((copiedTo(dana.shared), copiedTo(dana.vault)), (true, null));
+  });
+
+  testWidgets('a copy in the personal vault signs in with the details of the user', (tester) async {
+    final web = _everyoneOnTheirOwn(sampleHost('web'));
+    final dana = await tester.withSharedVault([web]);
+    final password = testSecret();
+    await firstSignInWithPassword(tester, dana, web.id, password, username: 'dana');
+    final copies = CopyPlan.of(dana.shared, [web]).copiesInto(dana.vault, const {});
+    final copy = copies.entries.whereType<HostEntry>().single;
+    expect((copy.username, copy.password == password), ('dana', true));
+    expect(copies.ownDetails, isEmpty);
   });
 }

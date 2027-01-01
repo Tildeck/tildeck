@@ -12,6 +12,7 @@ import 'package:tildeck/vault/folder_place.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/move_between_vaults.dart';
+import 'package:tildeck/vault/own_sign_in.dart';
 import 'package:tildeck/vault/vault.dart';
 
 import 'teams_support.dart';
@@ -63,22 +64,28 @@ OwnSignInForSharedHostEntry _ownSignIn(
   TeamDevice person,
   String hostId, {
   SharedVault? vault,
+  String id = 'own',
   String? identityId,
+  String? keyId,
   String? password,
 }) => OwnSignInForSharedHostEntry(
-  id: 'own-$hostId',
+  id: '$id-$hostId',
   ownAccount: (vault ?? person.shared).account,
   vault: (vault ?? person.shared).vaultId,
   hostId: hostId,
   username: 'dana',
   identityId: identityId,
+  keyId: keyId,
   password: password,
-  serverKey: password == null ? null : const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:server'),
+  serverKey: password == null ? null : _serverKey,
 );
+
+const _serverKey = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:server');
 
 extension on Vault {
   HostEntry hostNamed(String name) => hosts.singleWhere((host) => host.name == name);
   Set<String> get groupNames => {for (final group in groups) group.name};
+  List<OwnSignInForSharedHostEntry> get ownSignIns => [...everything.whereType<OwnSignInForSharedHostEntry>()];
 }
 
 void main() {
@@ -111,23 +118,177 @@ void main() {
 
   Future<void> moves(MovePlan plan) async => expect(await plan.carryOut(), MoveOutcome.moved);
 
+  Future<(SharedVault, SharedVault)> twoSharedVaults() async {
+    await dana.teams.createSharedVault(dana.team.id, 'Customers');
+    SharedVault named(String name) => dana.vault.sharedVaults.singleWhere((one) => one.name == name);
+    return (named('Production'), named('Customers'));
+  }
+
+  KnownHostEntry trusted(String host, String fingerprint) =>
+      KnownHostEntry(id: 'trusted', host: host, port: 22, keyType: 'ssh-ed25519', fingerprint: fingerprint);
+
   group('where every user signs in with their own details', () {
-    test('a host keeps that in another shared vault, and the details for the old place are deleted', () async {
+    test('a host keeps that in another shared vault, and the details go along', () async {
       final password = testSecret();
       await given(shared: [_everyoneOnTheirOwn(_host('web')), _everyoneOnTheirOwn(_host('db'))]);
-      await dana.teams.createSharedVault(dana.team.id, 'Customers');
-      final [from, to] = [
-        for (final name in ['Production', 'Customers']) dana.vault.sharedVaults.singleWhere((one) => one.name == name),
-      ];
+      final (from, to) = await twoSharedVaults();
       await dana.vault.putAll([
         for (final host in ['web', 'db']) _ownSignIn(dana, host, vault: from, password: password),
       ]);
       final plan = MovePlan.of(from, to, [from.hostNamed('web')]);
-      expect(plan.hostsLosingOwnSignIn.map((host) => host.name), ['web']);
-      expect(plan.hostsSigningInByFolder, isEmpty);
+      expect([plan.hostsLosingOwnSignIn, plan.hostsSigningInByFolder], everyElement(isEmpty));
       await moves(plan);
-      expect(signsInAsTheUser(to, to.hostNamed('web')), isTrue);
-      expect(dana.vault.everything.whereType<OwnSignInForSharedHostEntry>().single.hostId, 'db');
+      final web = to.hostNamed('web'), own = OwnSignIn.of(to, web);
+      expect(signsInAsTheUser(to, web), isTrue);
+      expect((own.username, own.password == password), ('dana', true));
+      expect(own.choice!.serverKey!.fingerprint, _serverKey.fingerprint);
+      expect({for (final own in dana.vault.ownSignIns) own.hostId}, {'db', web.id});
+      expect(to.everything.any((entry) => entry.dataJson().toString().contains(password)), isFalse);
+    });
+
+    test('only the details in use go along, and those of another account stay as they are', () async {
+      await given(
+        shared: [
+          _everyoneOnTheirOwn(_host('web')),
+          _host('db', password: testSecret()),
+        ],
+        personal: [_key('key')],
+      );
+      final (from, to) = await twoSharedVaults();
+      final inUse = _ownSignIn(dana, 'web', vault: from, id: 'a', password: testSecret());
+      final ofAnother = OwnSignInForSharedHostEntry.fromJson('0', {
+        ...inUse.dataJson(),
+        'own_account': 'another account',
+      });
+      await dana.vault.putAll([
+        inUse,
+        ofAnother,
+        _ownSignIn(dana, 'web', vault: from, id: 'b', password: testSecret()),
+        _ownSignIn(dana, 'db', vault: from, password: testSecret()),
+      ]);
+      await dana.vault.rememberOwnKey(from, 'web', 'key');
+      final plan = MovePlan.of(from, to, from.hosts);
+      expect(plan.hostsLosingOwnSignIn.map((host) => host.name), ['db']);
+      await moves(plan);
+      expect(dana.vault.ownKeysForSharedHosts, isEmpty);
+      final [foreign, own] = dana.vault.ownSignIns..sort((a, b) => a.id == '0' ? -1 : 1);
+      expect(foreign.dataJson(), ofAnother.dataJson());
+      expect((own.hostId, own.password == inUse.password), (to.hostNamed('web').id, true));
+    });
+
+    test('the key that the user chose for a shared host goes along to another shared vault', () async {
+      await given(personal: [_key('key')], shared: [_host('web')]);
+      final (from, to) = await twoSharedVaults();
+      await dana.vault.rememberOwnKey(from, 'web', 'key');
+      await moves(MovePlan.of(from, to, from.hosts));
+      expect(dana.vault.ownKeyFor(to, to.hosts.single.id)!.id, 'key');
+      expect(dana.vault.ownKeysForSharedHosts, hasLength(1));
+      expect(to.keys, isEmpty);
+    });
+
+    test('a jump host that is copied brings its details, and keeps them where it stays', () async {
+      final password = testSecret();
+      await given(
+        shared: [
+          _everyoneOnTheirOwn(_host('gate')),
+          _host('web', jumpHostId: 'gate'),
+        ],
+      );
+      final (from, to) = await twoSharedVaults();
+      await dana.vault.put(_ownSignIn(dana, 'gate', vault: from, password: password));
+      await moves(MovePlan.of(from, to, [from.hostNamed('web')]));
+      for (final vault in [from, to]) {
+        expect(OwnSignIn.of(vault, vault.hostNamed('gate')).password == password, isTrue);
+      }
+    });
+
+    test('nothing is deleted when the details did not reach the server', () async {
+      await given(shared: [_everyoneOnTheirOwn(_host('web'))]);
+      final (from, to) = await twoSharedVaults();
+      await dana.vault.put(_ownSignIn(dana, 'web', vault: from, password: testSecret()));
+      await dana.sync();
+      final plan = MovePlan.of(from, to, from.hosts);
+      dana.own.duringPush = () async => throw http.ClientException('the connection was lost');
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      expect(OwnSignIn.of(from, from.hosts.single).password, isNotNull);
+    });
+
+    test('in the personal vault they become the sign-in of the host', () async {
+      final password = testSecret();
+      const identity = IdentityEntry(id: 'who', name: 'who', username: 'dana.w', keyId: 'key');
+      await given(
+        personal: [_key('key'), identity, trusted('web.example.com', _serverKey.fingerprint)],
+        shared: [
+          GroupEntry(id: 'folder', name: 'servers', password: testSecret(), ownSignIn: true),
+          for (final id in ['web', 'db', 'mail']) _host(id, group: 'servers'),
+          const IdentityEntry(id: 'name', name: 'name', username: 'deploy'),
+          _host('old', identityId: 'name'),
+        ],
+      );
+      await dana.vault.putAll([
+        _ownSignIn(dana, 'web', password: password),
+        _ownSignIn(dana, 'db', identityId: 'who'),
+        _ownSignIn(dana, 'mail', keyId: 'key'),
+      ]);
+      await dana.vault.rememberOwnKey(dana.shared, 'old', 'key');
+      final plan = MovePlan.of(dana.shared, dana.vault, const [], folder: FolderPlace.asNew('servers', dana.vault));
+      expect([plan.hostsLosingOwnSignIn, plan.hostsSigningInByFolder], everyElement(isEmpty));
+      await moves(plan);
+      await moves(MovePlan.of(dana.shared, dana.vault, dana.shared.hosts));
+      SignIn signIn(String name) => SignIn.of(dana.vault, dana.vault.hostNamed(name));
+      expect((signIn('web').username, signIn('web').password == password), ('dana', true));
+      expect(
+        (signIn('db').username, signIn('db').keyId, dana.vault.hostNamed('db').identityId),
+        ('dana.w', 'key', 'who'),
+      );
+      expect((signIn('mail').username, signIn('mail').keyId, signIn('mail').password), ('dana', 'key', null));
+      expect((signIn('old').username, signIn('old').keyId), ('deploy', 'key'));
+      expect(dana.vault.keys, hasLength(1));
+      expect([dana.vault.ownSignIns, dana.vault.ownKeysForSharedHosts], everyElement(isEmpty));
+    });
+
+    test('a password does not go to the personal vault when another server is trusted at that address', () async {
+      final password = testSecret();
+      await given(
+        personal: [
+          trusted('WEB.example.com', 'SHA256:another'),
+          IdentityEntry(id: 'who', name: 'who', username: 'dana', password: password),
+        ],
+        shared: [_everyoneOnTheirOwn(_host('web'))],
+      );
+      for (final own in [_ownSignIn(dana, 'web', password: password), _ownSignIn(dana, 'web', identityId: 'who')]) {
+        await dana.vault.put(own);
+        final plan = MovePlan.of(dana.shared, dana.vault, dana.shared.hosts);
+        expect(plan.hostsLosingOwnSignIn.map((host) => host.name), ['web']);
+      }
+      await moves(MovePlan.of(dana.shared, dana.vault, dana.shared.hosts));
+      final web = dana.vault.hosts.single;
+      expect((web.password, web.identityId), (null, null));
+    });
+
+    test('a move asks again when another server becomes trusted at that address meanwhile', () async {
+      await given(shared: [_everyoneOnTheirOwn(_host('web'))]);
+      await dana.vault.put(_ownSignIn(dana, 'web', password: testSecret()));
+      final plan = MovePlan.of(dana.shared, dana.vault, dana.shared.hosts);
+      await dana.vault.put(trusted('web.example.com', 'SHA256:another'));
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      expect(dana.vault.ownSignIns, hasLength(1));
+    });
+
+    test('a password that the option of the group switched off is not used in their place', () async {
+      final password = testSecret();
+      await given(
+        shared: [
+          const GroupEntry(id: 'folder', name: 'servers', ownSignIn: true),
+          _host('web', group: 'servers', password: testSecret()),
+        ],
+      );
+      await dana.vault.put(_ownSignIn(dana, 'web', password: password));
+      final plan = MovePlan.of(dana.shared, dana.vault, const [], folder: FolderPlace.asNew('servers', dana.vault));
+      expect(plan.copies.secrets, isEmpty);
+      expect(plan.lostSecrets.map((secret) => secret.entryId), ['web']);
+      await moves(plan);
+      expect(dana.vault.hosts.single.password == password, isTrue);
     });
 
     test('a move asks again when such details came from another device meanwhile', () async {

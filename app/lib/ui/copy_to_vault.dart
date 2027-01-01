@@ -21,7 +21,7 @@ List<Vault> vaultsToCopyTo(Vault from) => [
 
 bool mayCopyFrom(Vault vault) => vaultsToCopyTo(vault).isNotEmpty;
 
-typedef _Copies = ({Vault target, List<VaultEntry> entries});
+typedef _Copies = ({Vault target, PlacedCopies placed});
 
 Future<void> copyToVaultWithDialog(BuildContext context, Vault from, List<VaultEntry> entries) async {
   final t = AppLocalizations.of(context);
@@ -31,8 +31,19 @@ Future<void> copyToVaultWithDialog(BuildContext context, Vault from, List<VaultE
     builder: (_) => _CopyDialog(from: from, entries: entries),
   );
   if (copies == null) return;
-  final takeBack = await changeForNow(copies.target, entries: copies.entries);
-  show(t.copyDone(joinedNames([vaultNameOf(t, copies.target)])), takeBack);
+  final (:target, :placed) = copies;
+  TakeBack? takeBackOwnDetails;
+  final takeBackCopies = await changeForNow(
+    target,
+    entries: placed.entries,
+    togetherWith: placed.ownDetails.isEmpty
+        ? null
+        : () async => takeBackOwnDetails = await changeForNow(target.personal, entries: placed.ownDetails),
+  );
+  show(t.copyDone(joinedNames([vaultNameOf(t, target)])), () async {
+    await takeBackCopies();
+    await takeBackOwnDetails?.call();
+  });
 }
 
 class _CopyDialog extends StatefulWidget {
@@ -105,7 +116,7 @@ class _CopyDialogState extends State<_CopyDialog> {
             key: const ValueKey('confirmCopy'),
             onPressed: target == null || !plan.copiesSomething(_ticked)
                 ? null
-                : () => Navigator.pop<_Copies>(context, (target: target, entries: plan.copiesFor(target, _ticked))),
+                : () => Navigator.pop<_Copies>(context, (target: target, placed: plan.copiesInto(target, _ticked))),
             child: Text(t.copy),
           ),
         ],

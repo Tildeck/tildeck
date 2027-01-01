@@ -58,6 +58,7 @@ Future<TakeBack> changeForNow(
   Vault vault, {
   Iterable<VaultEntry> entries = const [],
   Iterable<VaultEntry> deleting = const [],
+  Future<void> Function()? togetherWith,
 }) async {
   final deleted = latestOf(vault, [...deleting, ..._goingWithTheirHosts(vault, deleting)]);
   final changed = [for (final entry in entries) (before: vault.entry<VaultEntry>(entry.id), after: entry)];
@@ -77,6 +78,7 @@ Future<TakeBack> changeForNow(
   await vault.putAllOrNone(
     [for (final change in changed) change.after],
     deleting: [for (final entry in deleted) entry.id],
+    togetherWith: togetherWith,
   );
   return takeBack;
 }

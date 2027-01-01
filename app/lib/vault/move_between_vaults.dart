@@ -9,6 +9,7 @@ import 'groups.dart';
 import 'host_folders.dart';
 import 'host_settings.dart';
 import 'models.dart';
+import 'own_details_along.dart';
 import 'take_back.dart';
 import 'usage.dart';
 import 'vault.dart';
@@ -27,22 +28,15 @@ class MovePlan {
     hosts = folder == null ? latestOf(from, _chosen) : hostsInGroup(from, folder.path);
     final hostIds = {for (final host in hosts) host.id};
     groups = folder?.inside(from) ?? const [];
-    final onHosts = [
-      for (final forward in from.forwards)
-        if (hostIds.contains(forward.hostId)) forward,
-      for (final host in hosts) ...from.databasesOn(host.id),
-    ];
-    _ownSignIns = [
-      for (final entry in from.personal.everything)
-        if (entry
-            case OwnSignInForSharedHostEntry(:final vault, :final hostId) ||
-                OwnKeyForSharedHostEntry(:final vault, :final hostId)
-            when vault == from.sharedId && hostIds.contains(hostId))
-          entry,
-    ];
+    final onHosts = [for (final host in hosts) ...entriesOn(from, host.id)];
+    _ownDetails = ownDetailsFor(from, hostIds);
+    final hostsWithOwnSignIn = {
+      for (final entry in _ownDetails)
+        if (entry case OwnSignInForSharedHostEntry(:final hostId)) hostId,
+    };
     hostsLosingOwnSignIn = [
-      for (final entry in _ownSignIns)
-        if (entry case OwnSignInForSharedHostEntry(:final hostId)) ?from.entry<HostEntry>(hostId),
+      for (final host in hosts)
+        if (hostsWithOwnSignIn.contains(host.id) && !_keepsOwnDetails(host.id)) host,
     ];
     copies = CopyPlan.of(from, [...hosts, ...onHosts], folder: folder);
     _leaving = [...hosts, ...groups, ...onHosts, for (final link in links) ...linkWithItsRefresh(from, link)];
@@ -98,7 +92,11 @@ class MovePlan {
       [..._leaving, ...unusedAfterwards, ..._involved],
       also: [
         _stateOf(copies.taken),
-        _stateOf(_ownSignIns),
+        _stateOf(_ownDetails),
+        for (final host in copies.taken.whereType<HostEntry>()) ...[
+          _stateOf([?ownDetailsInUse(from, host.id)]),
+          ownDetailsAsTheHosts(from, target, host.id),
+        ],
         _stateOf(hostsStayingWithoutLink.values.expand((hosts) => hosts)),
         [for (final entry in unusedAfterwards) entry.id],
         staying.named,
@@ -120,7 +118,7 @@ class MovePlan {
 
   late final List<HostEntry> hosts;
   late final List<GroupEntry> groups;
-  late final List<VaultEntry> _ownSignIns;
+  late final List<VaultEntry> _ownDetails;
   late final List<HostEntry> hostsLosingOwnSignIn;
   late final Set<String> _hostsSignedInAsTheUser;
   late final List<VaultEntry> _leaving;
@@ -138,6 +136,9 @@ class MovePlan {
   late final String _foldersInTarget;
 
   List<CloudLinkEntry> get links => copies.links;
+
+  bool _keepsOwnDetails(String hostId) =>
+      (target is SharedVault ? ownDetailsInUse(from, hostId) : ownDetailsAsTheHosts(from, target, hostId)) != null;
 
   bool get isPossible => block == null && copies.chosen.isNotEmpty;
 
@@ -178,6 +179,7 @@ class MovePlan {
 
   bool _fallsToFolder(HostEntry host, {required bool telnet}) {
     if (telnet ? !host.isTelnet && host.telnet == null : !host.isSsh) return false;
+    if (!telnet && ownDetailsAsTheHosts(from, target, host.id) != null) return false;
     final signedInAsTheUser = !telnet && _hostsSignedInAsTheUser.contains(host.id);
     if (signedInAsTheUser && target is SharedVault) return false;
     final mine = telnet ? _telnetSignInAt : _signInAt;
@@ -389,7 +391,11 @@ class MovePlan {
     final placed = latest.copies.copiesInto(target, ticked, reusesSame: true, listed: listed);
     final newRefs = {for (final host in hosts) from.refTo(host.id): target.refTo(placed.ids[host.id]!)};
     try {
-      await target.putAllOrNone(placed.entries, startingDeleted: placed.deletedIds);
+      await target.putAllOrNone(
+        placed.entries,
+        startingDeleted: placed.deletedIds,
+        togetherWith: placed.ownDetails.isEmpty ? null : () => personal.putAllOrNone(placed.ownDetails),
+      );
     } catch (_) {
       return MoveOutcome.notStarted;
     }
@@ -398,21 +404,22 @@ class MovePlan {
       final now = MovePlan.of(from, target, _chosen, folder: latest.folder, unticked: unticked);
       final mayDelete =
           now.block == null &&
-          [...placed.entries, ...placed.reused].every(_isSafelyIn) &&
+          [...placed.entries, ...placed.reused].every((copy) => _isSafelyIn(target, copy)) &&
+          placed.ownDetails.every((details) => _isSafelyIn(personal, details)) &&
           placed.deletedIds.every((id) => target.isDeleted(id) && !target.isWaiting(id)) &&
           now.hasSameSource(latest) &&
           now._foldersIn(target, except: {for (final copy in placed.entries) copy.id}) == latest._foldersInTarget;
       if (!mayDelete) return MoveOutcome.unfinished;
       personal.hostsMoved(newRefs);
-      if (from != personal) {
-        await personal.putAllOrNone(
-          _repointed(personal, newRefs),
-          deleting: [for (final entry in latest._ownSignIns) entry.id],
-        );
-      }
       await from.putAllOrNone(
         [if (from == personal) ..._repointed(personal, newRefs)],
         deleting: [for (final entry in _leaving) entry.id, for (final entry in latest.unusedAfterwards) entry.id],
+        togetherWith: from == personal
+            ? null
+            : () => personal.putAllOrNone(
+                _repointed(personal, newRefs),
+                deleting: [for (final entry in latest._ownDetails) entry.id],
+              ),
       );
     } catch (_) {
       return MoveOutcome.unfinished;
@@ -420,12 +427,12 @@ class MovePlan {
     return MoveOutcome.moved;
   }
 
-  bool _isSafelyIn(VaultEntry copy) {
-    final there = target.entry<VaultEntry>(copy.id);
+  static bool _isSafelyIn(Vault vault, VaultEntry copy) {
+    final there = vault.entry<VaultEntry>(copy.id);
     return there != null &&
         sameData(there.dataJson(), copy.dataJson()) &&
-        target.isSettled(there) &&
-        !target.isWaiting(copy.id);
+        vault.isSettled(there) &&
+        !vault.isWaiting(copy.id);
   }
 }
 
