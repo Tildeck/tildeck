@@ -36,7 +36,7 @@ class MovePlan {
     };
     hostsLosingOwnSignIn = [
       for (final host in hosts)
-        if (hostsWithOwnSignIn.contains(host.id) && !_keepsOwnDetails(host.id)) host,
+        if (hostsWithOwnSignIn.contains(host.id) && !_keepsOwnSignIn(host.id)) host,
     ];
     copies = CopyPlan.of(from, [...hosts, ...onHosts], folder: folder);
     _leaving = [...hosts, ...groups, ...onHosts, for (final link in links) ...linkWithItsRefresh(from, link)];
@@ -137,8 +137,9 @@ class MovePlan {
 
   List<CloudLinkEntry> get links => copies.links;
 
-  bool _keepsOwnDetails(String hostId) =>
-      (target is SharedVault ? ownDetailsInUse(from, hostId) : ownDetailsAsTheHosts(from, target, hostId)) != null;
+  bool _keepsOwnSignIn(String hostId) =>
+      ownDetailsInUse(from, hostId) is OwnSignInForSharedHostEntry &&
+      (target is SharedVault || ownDetailsAsTheHosts(from, target, hostId) != null);
 
   bool get isPossible => block == null && copies.chosen.isNotEmpty;
 

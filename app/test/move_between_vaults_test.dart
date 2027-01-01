@@ -176,6 +176,16 @@ void main() {
       expect((own.hostId, own.password == inUse.password), (to.hostNamed('web').id, true));
     });
 
+    test('details that an own key replaced are named as deleted, although the key goes along', () async {
+      await given(personal: [_key('key')], shared: [_host('web')]);
+      await dana.vault.put(_ownSignIn(dana, 'web', password: testSecret()));
+      await dana.vault.rememberOwnKey(dana.shared, 'web', 'key');
+      final plan = MovePlan.of(dana.shared, dana.vault, dana.shared.hosts);
+      expect(plan.hostsLosingOwnSignIn.map((host) => host.name), ['web']);
+      await moves(plan);
+      expect(dana.vault.hosts.single.keyId, 'key');
+    });
+
     test('the key that the user chose for a shared host goes along to another shared vault', () async {
       await given(personal: [_key('key')], shared: [_host('web')]);
       final (from, to) = await twoSharedVaults();
