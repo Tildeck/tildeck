@@ -91,7 +91,7 @@ CloudMerge? mergeMachines(
   final group = vault.entry<GroupEntry>(link.groupId);
   if (group == null) return null;
   final base = canonicalGroup(group.name);
-  final known = _knownHosts(vault, link);
+  final known = hostsByMachine(vault, link);
   final changed = <HostEntry>[];
   final listed = <String>{};
   var added = 0, updated = 0, deletedByUser = 0, withoutAddress = 0;
@@ -152,7 +152,7 @@ CloudMerge? mergeMachines(
   );
 }
 
-Map<String, HostEntry> _knownHosts(Vault vault, CloudLinkEntry link) {
+Map<String, HostEntry> hostsByMachine(Vault vault, CloudLinkEntry link) {
   bool wasLeftToThisLink(CloudOrigin origin) => link.formerSeeds.contains(origin.idSeed) && _isUnlinked(vault, origin);
   return {
     for (final host in vault.hosts)

@@ -1,5 +1,7 @@
+import 'clouds_along.dart';
 import 'folder_place.dart';
 import 'groups.dart';
+import 'host_folders.dart';
 import 'host_settings.dart';
 import 'models.dart';
 import 'take_back.dart';
@@ -11,10 +13,16 @@ typedef EntrySecret = ({String entryId, SecretKind kind});
 
 typedef LeftOut = ({VaultEntry entry, List<VaultEntry> usedBy});
 
-typedef PlacedCopies = ({List<VaultEntry> entries, Map<String, String> ids, List<VaultEntry> reused});
+typedef PlacedCopies = ({
+  List<VaultEntry> entries,
+  Map<String, String> ids,
+  List<VaultEntry> reused,
+  List<String> deletedIds,
+});
 
 class CopyPlan {
-  CopyPlan.of(this.from, Iterable<VaultEntry> chosen, {this.folder}) {
+  CopyPlan.of(this.from, Iterable<VaultEntry> chosen, {this.folder})
+    : links = folder == null ? const [] : cloudLinksOf(from, folder.inside(from)) {
     final entries = [...?folder?.groupsOf(from), ...latestOf(from, chosen)];
     _chosenIds = {for (final entry in entries) entry.id};
     if (!from.takesChanges) return;
@@ -26,6 +34,7 @@ class CopyPlan {
 
   final Vault from;
   final FolderPlace? folder;
+  final List<CloudLinkEntry> links;
   late final Set<String> _chosenIds;
   final _taken = <String, VaultEntry>{};
   final _leftOut = <String, LeftOut>{};
@@ -56,18 +65,41 @@ class CopyPlan {
 
   List<VaultEntry> copiesFor(Vault target, Set<EntrySecret> ticked) => copiesInto(target, ticked).entries;
 
-  PlacedCopies copiesInto(Vault target, Set<EntrySecret> ticked, {bool reusesSame = false}) {
+  PlacedCopies copiesInto(
+    Vault target,
+    Set<EntrySecret> ticked, {
+    bool reusesSame = false,
+    MachinesByLink listed = const {},
+  }) {
+    final linkedGroupIds = {for (final link in links) link.groupId};
+    final mergedInto = {
+      if (folder != null && folder!.merges)
+        for (final entry in _taken.values.whereType<GroupEntry>())
+          if (linkedGroupIds.contains(entry.id))
+            entry.id: ?target.groups.where((group) => canonicalGroup(group.name) == entry.name).firstOrNull,
+    };
     bool isThere(VaultEntry entry) =>
-        folder != null && folder!.merges && entry is GroupEntry && groupNameTaken(target, entry.name);
+        folder != null &&
+        folder!.merges &&
+        entry is GroupEntry &&
+        (linkedGroupIds.contains(entry.id) ? mergedInto.containsKey(entry.id) : groupNameTaken(target, entry.name));
     final copied = [
       for (final entry in _copied(ticked))
         if (!isThere(entry)) entry,
     ];
-    final ids = {for (final entry in copied) entry.id: target.newId()};
+    final clouds = CloudsAlong(
+      from,
+      target,
+      links,
+      movedHostIds: {for (final entry in copied.whereType<HostEntry>()) entry.id},
+      listed: listed,
+    );
+    final ids = {for (final entry in copied) entry.id: clouds.hostIds[entry.id] ?? target.newId()};
     VaultEntry copyOf(VaultEntry entry) => VaultEntry.fromJson(ids[entry.id]!, entry.type, {
       ...entry.dataJson(),
       if (target is! SharedVault && (entry is HostEntry || entry is GroupEntry)) 'own_sign_in': null,
       ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
+      if (clouds.origins[entry.id] case final origin?) 'cloud': origin.toJson(),
     });
     final reused = <String, VaultEntry>{};
     if (reusesSame) {
@@ -91,9 +123,11 @@ class CopyPlan {
         for (final name in folders) SnippetFolderEntry(id: target.newId(), name: name),
         for (final entry in copied)
           if (!reused.containsKey(entry.id)) copyOf(entry),
+        ...clouds.copies(groupIdOf: (id) => mergedInto[id]?.id ?? ids[id]!),
       ],
       ids: ids,
-      reused: [...reused.values],
+      reused: [...reused.values, ...mergedInto.values],
+      deletedIds: clouds.deletedIds,
     );
   }
 
@@ -126,7 +160,9 @@ class CopyPlan {
     referencesOf(host).forEach(_takeById);
     final proxy = from.entry<VaultEntry>(host.proxyId);
     _leaveOutRelayOf(host, host.proxyId);
-    if (from.entry<CloudLinkEntry>(entry.cloud?.linkId) case final link?) _leaveOut(link, usedBy: host);
+    if (from.entry<CloudLinkEntry>(entry.cloud?.linkId) case final link? when !links.contains(link)) {
+      _leaveOut(link, usedBy: host);
+    }
     final routeIsBroken =
         host.jumpHostIds.any((id) => from.entry<HostEntry>(id) == null) ||
         inherited.broken ||

@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../cloud/cloud_merge.dart';
+import '../cloud/cloud_refresher.dart';
+import 'clouds_along.dart';
 import 'copy_between_vaults.dart';
 import 'folder_place.dart';
 import 'groups.dart';
@@ -10,9 +13,9 @@ import 'take_back.dart';
 import 'usage.dart';
 import 'vault.dart';
 
-enum MoveObstacle { cloudAccount, newerVersion, differsFromServer }
+enum MoveObstacle { newerVersion, differsFromServer }
 
-enum MoveOutcome { moved, changedMeanwhile, notStarted, unfinished }
+enum MoveOutcome { moved, changedMeanwhile, cloudNotRead, notStarted, unfinished }
 
 typedef MoveBlock = ({MoveObstacle reason, List<VaultEntry> entries});
 
@@ -23,11 +26,7 @@ class MovePlan {
     final folder = this.folder;
     hosts = folder == null ? latestOf(from, _chosen) : hostsInGroup(from, folder.path);
     final hostIds = {for (final host in hosts) host.id};
-    groups = [
-      if (folder != null)
-        for (final group in from.groups)
-          if (isInGroup(folder.path, group.name)) group,
-    ];
+    groups = folder?.inside(from) ?? const [];
     final onHosts = [
       for (final forward in from.forwards)
         if (hostIds.contains(forward.hostId)) forward,
@@ -45,9 +44,16 @@ class MovePlan {
       for (final entry in _ownSignIns)
         if (entry case OwnSignInForSharedHostEntry(:final hostId)) ?from.entry<HostEntry>(hostId),
     ];
-    _leaving = [...hosts, ...groups, ...onHosts];
-    _leavingIds = {for (final entry in _leaving) entry.id};
     copies = CopyPlan.of(from, [...hosts, ...onHosts], folder: folder);
+    _leaving = [...hosts, ...groups, ...onHosts, for (final link in links) ...linkWithItsRefresh(from, link)];
+    _leavingIds = {for (final entry in _leaving) entry.id};
+    hostsStayingWithoutLink = {
+      for (final link in links)
+        link: [
+          for (final host in hostsOfLink(from, link))
+            if (!hostIds.contains(host.id)) host,
+        ],
+    };
     _hostsSignedInAsTheUser = {
       for (final entry in copies.taken)
         if (from.entry<HostEntry>(entry.id) case final host? when signsInAsTheUser(from, host)) host.id,
@@ -93,6 +99,7 @@ class MovePlan {
       also: [
         _stateOf(copies.taken),
         _stateOf(_ownSignIns),
+        _stateOf(hostsStayingWithoutLink.values.expand((hosts) => hosts)),
         [for (final entry in unusedAfterwards) entry.id],
         staying.named,
         [
@@ -119,6 +126,7 @@ class MovePlan {
   late final List<VaultEntry> _leaving;
   late final Set<String> _leavingIds;
   late final CopyPlan copies;
+  late final Map<CloudLinkEntry, List<HostEntry>> hostsStayingWithoutLink;
   late final Set<EntrySecret> ticked;
   late final List<VaultEntry> unusedAfterwards;
   late final EntryUsers staying;
@@ -128,6 +136,8 @@ class MovePlan {
   late final MoveBlock? block;
   late final String _sourceState;
   late final String _foldersInTarget;
+
+  List<CloudLinkEntry> get links => copies.links;
 
   bool get isPossible => block == null && copies.chosen.isNotEmpty;
 
@@ -313,11 +323,6 @@ class MovePlan {
   }
 
   MoveBlock? _findBlock() {
-    final links = [
-      for (final link in from.cloudLinks)
-        if (groups.any((group) => group.id == link.groupId)) link,
-    ];
-    if (links.isNotEmpty) return (reason: MoveObstacle.cloudAccount, entries: links);
     final involved = {
       for (final entry in _leaving) entry.id: entry,
       for (final entry in _involved) entry.id: entry,
@@ -339,11 +344,35 @@ class MovePlan {
     also,
   ]);
 
-  Future<MoveOutcome> carryOut() async {
+  Future<MachinesByLink> _readClouds() async {
+    final refresher = CloudRefresher.of(from);
+    final machines = <String, Set<String>>{};
+    Future<void> read(CloudLinkEntry link) async {
+      try {
+        final listing = await refresher.list(link);
+        if (listing.isWhole) machines[link.id] = {for (final machine in listing.machines) machine.id};
+      } catch (_) {}
+    }
+
+    await Future.wait(links.map(read));
+    return machines;
+  }
+
+  Future<MoveOutcome> carryOut({void Function(List<CloudLinkEntry> links)? onNotRead}) async {
     final personal = from.personal;
     Future<bool> isFresh() async =>
         (await personal.refreshNow?.call() ?? const {}).containsAll({personal, from, target});
     Future<bool> copiesAreSentAndReadAgain() async => await isFresh() && await isFresh();
+
+    final listed = await _readClouds();
+    final notRead = [
+      for (final link in links)
+        if (!listed.containsKey(link.id)) link,
+    ];
+    if (notRead.isNotEmpty) {
+      onNotRead?.call(notRead);
+      return MoveOutcome.cloudNotRead;
+    }
 
     final MovePlan latest;
     try {
@@ -357,10 +386,10 @@ class MovePlan {
       return MoveOutcome.notStarted;
     }
 
-    final placed = latest.copies.copiesInto(target, ticked, reusesSame: true);
+    final placed = latest.copies.copiesInto(target, ticked, reusesSame: true, listed: listed);
     final newRefs = {for (final host in hosts) from.refTo(host.id): target.refTo(placed.ids[host.id]!)};
     try {
-      await target.putAllOrNone(placed.entries);
+      await target.putAllOrNone(placed.entries, startingDeleted: placed.deletedIds);
     } catch (_) {
       return MoveOutcome.notStarted;
     }
@@ -370,6 +399,7 @@ class MovePlan {
       final mayDelete =
           now.block == null &&
           [...placed.entries, ...placed.reused].every(_isSafelyIn) &&
+          placed.deletedIds.every((id) => target.isDeleted(id) && !target.isWaiting(id)) &&
           now.hasSameSource(latest) &&
           now._foldersIn(target, except: {for (final copy in placed.entries) copy.id}) == latest._foldersInTarget;
       if (!mayDelete) return MoveOutcome.unfinished;

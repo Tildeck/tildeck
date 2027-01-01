@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/cloud/cloud_refresher.dart';
 import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/vault/models.dart';
 
+import 'fake_clouds.dart';
 import 'hosts_support.dart';
 import 'shared_vault_ui_support.dart';
+import 'teams_support.dart';
 import 'test_secrets.dart';
 
 void main() {
@@ -110,22 +113,72 @@ void main() {
     await tester.closeWorldOf(dana);
   });
 
-  testWidgets('a group of a cloud account cannot move, with the reason', (tester) async {
-    const group = GroupEntry(id: 'group', name: 'cloud');
-    const link = CloudLinkEntry(id: 'link', provider: CloudProvider.hetzner, groupId: 'group', hostIdSeed: 'link');
-    final dana = await tester.withSharedVault(
-      [],
-      personal: [
-        group,
-        link,
-        sampleHost('web', group: 'cloud'),
-      ],
-    );
-    await tester.showHosts(dana.vault);
-    await moveGroupFromMenu(tester, 'cloud');
-    expect(byKey('moveBlocked-cloudAccount'), findsOneWidget);
-    expect(find.textContaining('linked to \u2068Hetzner Cloud'), findsOneWidget);
-    expect(mayConfirm(tester), isFalse);
+  group('a group that is linked to a cloud account', () {
+    late FakeClouds clouds;
+
+    setUp(() => clouds = FakeClouds()..droplets.add(droplet(1, 'web', publicIp: '203.0.113.1')));
+
+    Future<TeamDevice> withCloud(WidgetTester tester, {String? token, bool isShared = false}) async {
+      const group = GroupEntry(id: 'group', name: 'cloud');
+      final link = CloudLinkEntry(
+        id: 'link',
+        provider: CloudProvider.digitalOcean,
+        groupId: 'group',
+        hostIdSeed: 'link',
+        credentials: {'token': token ?? clouds.token},
+      );
+      HostEntry made(int machine, {String group = 'cloud'}) => sampleHost('made-$machine', group: group).copyWith(
+        cloud: () => CloudOrigin(
+          linkId: 'link',
+          provider: CloudProvider.digitalOcean,
+          machine: '$machine',
+          idSeed: 'link',
+          name: 'made-$machine',
+          address: '203.0.113.$machine',
+        ),
+      );
+      final entries = [group, link, made(1), made(2, group: 'mine')];
+      final dana = await tester.withSharedVault(isShared ? entries : [], personal: isShared ? const [] : entries);
+      for (final vault in dana.vault.allVaults) {
+        CloudRefresher.use(CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now));
+      }
+      await tester.showHosts(dana.vault);
+      await moveGroupFromMenu(tester, (isShared ? dana.shared : dana.vault).refTo('cloud'));
+      return dana;
+    }
+
+    testWidgets('moves with the account, and warns that the team gets its key', (tester) async {
+      final dana = await withCloud(tester);
+      expect(find.text('\u2068DigitalOcean\u2069'), findsOneWidget);
+      expect(byKey('cloudSharedKey'), findsOneWidget);
+      expect(
+        find.text('\u2068DigitalOcean\u2069: the cloud account moves, and will no longer update \u2068made-2\u2069.'),
+        findsOneWidget,
+      );
+      await tester.tapKey('confirmMove');
+      expect(byKey('confirmMove'), findsNothing);
+      expect(dana.shared.cloudLinks, hasLength(1));
+      expect([for (final host in dana.vault.hosts) host.name], ['made-2']);
+      await tester.closeWorldOf(dana);
+    });
+
+    testWidgets('moves out of a shared vault without that warning', (tester) async {
+      await withCloud(tester, isShared: true);
+      expect(find.text('\u2068DigitalOcean\u2069'), findsOneWidget);
+      expect(byKey('cloudSharedKey'), findsNothing);
+      expect(mayConfirm(tester), isTrue);
+    });
+
+    testWidgets('stays, with the name of the account, when the account cannot be read', (tester) async {
+      final dana = await withCloud(tester, token: testSecret());
+      await tester.tapKey('confirmMove');
+      expect(byKey('moveNotice-cloudNotRead'), findsOneWidget);
+      expect(find.textContaining('because \u2068DigitalOcean\u2069 could not be read'), findsOneWidget);
+      expect(mayConfirm(tester), isTrue);
+      expect(dana.vault.cloudLinks, hasLength(1));
+      expect([dana.shared.cloudLinks, dana.shared.hosts], everyElement(isEmpty));
+      await tester.closeWorldOf(dana);
+    });
   });
 
   testWidgets('without the server the dialog stays open and nothing moves', (tester) async {

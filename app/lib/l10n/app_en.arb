@@ -3937,6 +3937,17 @@
       }
     }
   },
+  "moveCloudLeavesHosts": "{name}: the cloud account moves, and will no longer update {hosts}.",
+  "@moveCloudLeavesHosts": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
   "moveLeftOutRoute": "The jump host or proxy of {hosts} is no longer in this vault. After the move, the connection will be without it.",
   "@moveLeftOutRoute": {
     "placeholders": {
@@ -3950,14 +3961,6 @@
   "@moveLeavesTeam": {
     "placeholders": {
       "vault": {
-        "type": "String"
-      }
-    }
-  },
-  "moveBlockedCloud": "This group is linked to {names}, so it cannot be moved. Its hosts can be moved on their own.",
-  "@moveBlockedCloud": {
-    "placeholders": {
-      "names": {
         "type": "String"
       }
     }
@@ -3980,6 +3983,14 @@
   },
   "moveChangedMeanwhile": "Something changed in the meantime. Check the details and confirm again.",
   "moveNotStarted": "Nothing was moved. Check the connection to the sync server and try again.",
+  "moveCloudNotRead": "Nothing was moved, because {names} could not be read. Refresh the cloud account to see the problem, and then try again.",
+  "@moveCloudNotRead": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "moveUnfinished": "The move did not finish. Nothing was deleted from {from}, but part of it may already be in {to}.",
   "@moveUnfinished": {
     "placeholders": {

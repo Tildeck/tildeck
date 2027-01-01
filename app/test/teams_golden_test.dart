@@ -63,6 +63,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<BuildContext> showAnyPage(WidgetTester tester) async {
+      await show(tester, const Scaffold(body: SizedBox()));
+      return tester.element(find.byType(Scaffold));
+    }
+
     Future<void> looksLike(String page) =>
         expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/teams_${page}_${look.name}.png'));
 
@@ -179,18 +184,7 @@ void main() {
         jumpHostId: jump.id,
       );
       final dana = await tester.withSharedVault([_host('db', 'Database')], personal: [key, jump, web]);
-      late BuildContext context;
-      await show(
-        tester,
-        Scaffold(
-          body: Builder(
-            builder: (inside) {
-              context = inside;
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
+      final context = await showAnyPage(tester);
       copyToVaultWithDialog(context, dana.vault, [web]).ignore();
       await tester.pumpAndSettle();
       await looksLike('copy');
@@ -211,22 +205,37 @@ void main() {
           _host('lab', 'Lab').copyWith(jumpHostIds: ['web']),
         ],
       );
-      late BuildContext context;
-      await show(
-        tester,
-        Scaffold(
-          body: Builder(
-            builder: (inside) {
-              context = inside;
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
+      final context = await showAnyPage(tester);
       moveGroupToVaultWithDialog(context, dana.vault, 'Servers').ignore();
       await tester.pumpAndSettle();
       await tester.tapKey('copySecret-password-db');
       await looksLike('move');
+    });
+
+    testWidgets('moving a group of a cloud account to another vault ${look.name}', (tester) async {
+      HostEntry made(String id, String name, String group) => _host(id, name, group: group).copyWith(
+        cloud: () => CloudOrigin(
+          linkId: 'link',
+          provider: CloudProvider.hetzner,
+          machine: id,
+          name: name,
+          address: '$id.example.com',
+        ),
+      );
+      final dana = await tester.withSharedVault(
+        const [],
+        personal: [
+          const GroupEntry(id: 'cloud', name: 'Cloud'),
+          const CloudLinkEntry(id: 'link', provider: CloudProvider.hetzner, groupId: 'cloud', hostIdSeed: 'link'),
+          made('web', 'Web', 'Cloud'),
+          made('db', 'Database', 'Cloud'),
+          made('nas', 'NAS', ''),
+        ],
+      );
+      final context = await showAnyPage(tester);
+      moveGroupToVaultWithDialog(context, dana.vault, 'Cloud').ignore();
+      await tester.pumpAndSettle();
+      await looksLike('move_cloud');
     });
   }
 }

@@ -151,5 +151,6 @@ IconData entryIconOf(VaultEntry entry) => switch (entry) {
   SnippetEntry() => Icons.code_rounded,
   PortForwardEntry() => Icons.swap_horiz_rounded,
   DatabaseEntry() => Icons.storage_rounded,
+  CloudLinkEntry() => Icons.cloud_outlined,
   _ => Icons.alt_route_rounded,
 };

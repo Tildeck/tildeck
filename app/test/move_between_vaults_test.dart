@@ -704,24 +704,6 @@ void main() {
       final plan = folderToShared('servers', unticked: {_password(inner)});
       expect(plan.hostsSigningInByFolder.map((host) => host.name), ['web']);
     });
-
-    test('that holds a cloud account does not move, but its hosts do', () async {
-      const folder = GroupEntry(id: 'folder', name: 'cloud/hetzner');
-      final web = _host('web', group: 'cloud/hetzner');
-      final link = CloudLinkEntry(
-        id: 'link',
-        provider: CloudProvider.hetzner,
-        credentials: {'token': testSecret()},
-        groupId: 'folder',
-        hostIdSeed: 'link',
-      );
-      await given(personal: [folder, web, link]);
-      for (final path in ['cloud', 'cloud/hetzner']) {
-        expect(folderToShared(path).block?.reason, MoveObstacle.cloudAccount);
-      }
-      await moves(toShared([web]));
-      expect(dana.shared.hosts, hasLength(1));
-    });
   });
 
   group('nothing leaves the source', () {
