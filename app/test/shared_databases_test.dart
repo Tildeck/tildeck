@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/database_kind.dart';
@@ -117,6 +119,23 @@ void main() {
     await shown.tap('container-shop-db-1');
     expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isFalse);
     await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('whether it is saved cannot be changed while the connection is being made', (tester) async {
+    final dana = await tester.withSharedVault([web]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    bool mayChange() => tester.widget<CheckboxListTile>(key('saveDatabase')).onChanged != null;
+    expect(mayChange(), isTrue);
+    final connected = Completer<void>();
+    shown.server.whileConnecting = () => connected.future;
+    await tester.tap(key('connectDatabase'));
+    await tester.pump();
+    expect(mayChange(), isFalse);
+    connected.complete();
+    await tester.pumpAndSettle();
+    expect(shown.databases.open, isNotNull);
   });
 
   testWidgets('a reader connects with a saved database, but does not change or delete it', (tester) async {

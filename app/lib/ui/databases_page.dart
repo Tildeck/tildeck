@@ -323,7 +323,9 @@ class _SignInFormState extends State<_SignInForm> {
                         _ => t.saveDatabase,
                       }),
                       value: _saves,
-                      onChanged: (saves) => setState(() => _savesIn = saves! ? databases.place?.vault : null),
+                      onChanged: databases.connecting
+                          ? null
+                          : (saves) => setState(() => _savesIn = saves! ? databases.place?.vault : null),
                     ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
