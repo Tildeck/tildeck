@@ -61,6 +61,43 @@ void main() {
     expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isTrue);
   });
 
+  testWidgets('another account of a container that the team has saved is not saved unasked', (tester) async {
+    final dana = await tester.withSharedVault([web]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    await shown.tap('saveDatabase');
+    await tester.tapKey('connectDatabase');
+    shown.databases.closeDatabase();
+    await shown.databases.chooseContainer(shown.databases.containers!.firstWhere((one) => one.name == 'shop-db-1'));
+    await tester.pumpAndSettle();
+    expect(shown.databases.draft?.saved, isNotNull);
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isFalse);
+    await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('a change that was open while its host moved is saved there when asked', (tester) async {
+    final moved = sampleHost('moved');
+    final dana = await tester.withSharedVault(
+      [moved],
+      personal: [
+        web,
+        _database(password: testSecret()),
+      ],
+    );
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: 'web');
+    await shown.show();
+    await shown.tap('savedActions-shop');
+    await shown.tap('editDatabase');
+    dana.vault.hostsMoved({'web': dana.refTo(moved)});
+    await tester.runAsync(() => dana.vault.putAll(const [], deleting: ['web', 'shop']));
+    await tester.pumpAndSettle();
+    await shown.tap('saveDatabase');
+    await tester.tapKey('connectDatabase');
+    expect(dana.shared.databasesOn('moved').single.username, 'app');
+    await tester.closeWorldOf(dana);
+  });
+
   testWidgets('a reader connects with a saved database, but does not change or delete it', (tester) async {
     final noam = await tester.withSharedVault([web, _database(password: testSecret())], role: TeamRole.reader);
     final shown = ShownDatabases(tester, vault: noam.vault, hostId: noam.refTo(web));

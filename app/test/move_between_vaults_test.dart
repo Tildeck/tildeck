@@ -175,6 +175,19 @@ void main() {
       expect(toShared([web, mail]).namesLeftBehind(_password(web)), isEmpty);
     });
 
+    test('names a host that stays and has the same key under another name', () async {
+      final key = _key('key');
+      await given(
+        personal: [
+          key,
+          KeyEntry(id: 'again', name: 'again', privateKey: key.privateKey, keyType: key.keyType),
+          _host('web', keyId: 'key'),
+          _host('mail', keyId: 'again'),
+        ],
+      );
+      expect(toShared([dana.vault.hostNamed('web')]).namesLeftBehind(_privateKey(key)), ['mail']);
+    });
+
     test('names what else stays and has the same password', () async {
       final same = testSecret();
       final web = _host('web', password: same);
@@ -487,7 +500,22 @@ void main() {
       await moves(folderToShared('servers', merges: true));
       final moved = dana.shared.hosts.single;
       expect(SessionSettings.of(dana.shared, moved).moshCommand, defaultMoshCommand);
-      expect(startupSnippetIdOf(dana.shared, moved), isNull);
+      expect(dana.shared.entry<SnippetEntry>(startupSnippetIdOf(dana.shared, moved)), isNull);
+    });
+
+    test('runs no snippet of the folder above in place of one that was deleted from its own folder', () async {
+      await given(
+        personal: [
+          const SnippetEntry(id: 'hello', name: 'hello', command: 'uptime'),
+          const GroupEntry(id: 'outer', name: 'servers', startupSnippetId: 'hello'),
+          const GroupEntry(id: 'inner', name: 'servers/live', startupSnippetId: 'deleted'),
+          _host('web', group: 'servers/live'),
+        ],
+      );
+      await moves(folderToShared('servers'));
+      final moved = dana.shared.hosts.single;
+      expect(dana.shared.entry<SnippetEntry>(startupSnippetIdOf(dana.shared, moved)), isNull);
+      expect(dana.shared.snippets, hasLength(1));
     });
 
     test('asks again when the folder to merge into is gone, so that its password is not lost', () async {
@@ -659,6 +687,35 @@ void main() {
         expect(dana.vault.groups, hasLength(1));
       });
     }
+
+    test('when somebody deletes the same key in the target while the copies are sent', () async {
+      final key = _key('key'), keyed = _host('keyed', keyId: 'key');
+      await given(personal: [key, keyed], shared: [_host('mail')]);
+      final noam = await world.person(noamId, 'noam');
+      await dana.add(noam, TeamRole.editor);
+      await dana.shared.put(key);
+      await dana.sync();
+      await noam.sync();
+      final refresh = dana.vault.refreshNow!;
+      var refreshed = 0;
+      dana.vault.refreshNow = (wanted) async {
+        final isFresh = await refresh(wanted);
+        if (++refreshed == 2) {
+          await noam.shared.putAll(const [], deleting: [noam.shared.keys.single.id]);
+          await noam.sync();
+        }
+        return isFresh;
+      };
+      expect(await toShared([keyed]).carryOut(), MoveOutcome.unfinished);
+      expect(dana.vault.keys, hasLength(1));
+    });
+
+    test('when a newer version wrote the identity that the host signs in with', () async {
+      const identity = UnknownEntry(id: 'who', type: IdentityEntry.recordType, data: {'name': 'who'}, schema: 99);
+      final keyed = _host('keyed', identityId: 'who');
+      await given(personal: [identity, keyed]);
+      expect(toShared([keyed]).block?.entries.single.id, 'who');
+    });
 
     test('when a cloud account is linked to its folder meanwhile', () async {
       await given(

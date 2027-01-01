@@ -44,25 +44,29 @@ class MovePlan {
       for (final snippet in from.snippets)
         if (snippet.targets.any(hostIds.contains)) snippet,
     ];
-    final namesByPassword = _namesByPassword(except: gone);
+    final namesBySecret = _namesBySecret(except: gone);
     _namesLeftBehind = {
       if (target is SharedVault)
         for (final entry in copies.taken)
-          for (final MapEntry(key: secret, value: password) in secretsOf(entry).entries)
+          for (final MapEntry(key: secret, :value) in secretsOf(entry).entries)
             secret: {
               if (_isDependency(entry)) ...[
                 ...EntryUsers.of(from, {entry.id}, except: gone).named.expand((names) => names),
                 if (from == from.personal) ..._sharedHostsOpenedWith(entry.id),
               ],
-              ...?namesByPassword[password],
+              ...?namesBySecret[value],
             }.toList(),
     };
-    _involved = {
-      for (final entry in copies.taken) ?from.entry<VaultEntry>(entry.id),
-      for (final entry in copies.taken)
-        if (from.entry<HostEntry>(entry.id) case final host?) ...from.groupChain(host.group),
+    final folders = [
+      for (final host in hosts) ...from.groupChain(host.group),
       if (folder != null) ...from.groupChain(folder.path),
+    ];
+    _involved = {
+      ...folders,
+      for (final entry in copies.taken) ?from.entry<VaultEntry>(entry.id),
       for (final (:entry, usedBy: _) in copies.leftOut) entry,
+      for (final entry in [..._leaving, ...folders, ...copies.taken])
+        for (final id in referencesOf(entry)) ?from.entry<UnknownEntry>(id),
       for (final entry in from.everything.whereType<UnknownEntry>())
         if (_concerns(entry)) entry,
     };
@@ -211,16 +215,18 @@ class MovePlan {
       if (choice.keyId == keyId) ?from.personal.placeOf('${choice.vault}/${choice.hostId}')?.host.name,
   ];
 
-  Map<String, Set<String>> _namesByPassword({required Set<String> except}) {
+  Map<String, Set<String>> _namesBySecret({required Set<String> except}) {
     final found = <String, Set<String>>{};
-    void note(String? password, String? name) {
-      if (password != null && password.isNotEmpty && name != null) (found[password] ??= {}).add(name);
+    void note(String? secret, String? name) {
+      if (secret != null && secret.isNotEmpty && name != null) (found[secret] ??= {}).add(name);
     }
 
     for (final entry in from.everything.where((entry) => !except.contains(entry.id))) {
       switch (entry) {
         case HostEntry(:final name):
-          note(SignIn.of(from, entry).password, name);
+          final signIn = SignIn.of(from, entry);
+          note(signIn.password, name);
+          note(from.entry<KeyEntry>(signIn.keyId)?.privateKey, name);
           note(SignIn.of(from, entry.overTelnet).password, name);
         case DatabaseEntry(:final password, :final hostId):
           note(password, from.entry<HostEntry>(hostId)?.name);
@@ -309,6 +315,7 @@ class MovePlan {
     final personal = from.personal;
     final shared = [from, target].whereType<SharedVault>().toList();
     Future<bool> isFresh() async => await personal.refreshNow?.call(shared) ?? false;
+    Future<bool> copiesAreSentAndReadAgain() async => await isFresh() && await isFresh();
 
     final MovePlan latest;
     try {
@@ -330,7 +337,7 @@ class MovePlan {
       return MoveOutcome.notStarted;
     }
     try {
-      if (!await isFresh()) return MoveOutcome.unfinished;
+      if (!await copiesAreSentAndReadAgain()) return MoveOutcome.unfinished;
       final now = MovePlan.of(from, target, _chosen, folder: latest.folder, unticked: unticked);
       final mayDelete =
           now.block == null &&

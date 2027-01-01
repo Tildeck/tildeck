@@ -236,7 +236,7 @@ class _SignInFormState extends State<_SignInForm> {
   late final _password = TextEditingController(text: widget.draft.signIn.password);
   late final _database = TextEditingController(text: widget.draft.signIn.database);
   late var _savesIn = switch (widget.databases.place?.vault) {
-    SharedVault() when widget.draft.saved?.asksForPassword ?? true => null,
+    SharedVault() when !widget.draft.isEdit || (widget.draft.saved?.asksForPassword ?? true) => null,
     final vault => vault,
   };
 

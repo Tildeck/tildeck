@@ -180,12 +180,9 @@ Map<String, Object?> _changesOf(
         ..._through(jumps),
         'no_jump_host': entry.noJumpHost || isInGroup && entry.jumpHostIds.isNotEmpty && jumps.isEmpty,
         'no_proxy': entry.noProxy || isInGroup && entry.proxyId != null && ids[entry.proxyId] == null,
-        'no_startup_snippet':
-            entry.noStartupSnippet ||
-            isInGroup && entry.startupSnippetId != null && ids[entry.startupSnippetId] == null,
         'proxy_id': ids[entry.proxyId],
         'identity_id': ids[entry.identityId],
-        'startup_snippet_id': ids[entry.startupSnippetId],
+        'startup_snippet_id': ids[entry.startupSnippetId] ?? entry.startupSnippetId,
         'key_id': keyId,
         'auth': (keyId == null ? HostAuth.password : HostAuth.key).name,
         'password': ifTicked(SecretKind.password, password),
@@ -196,10 +193,10 @@ Map<String, Object?> _changesOf(
       };
     case GroupEntry(:final password, :final telnetPassword):
       return {
-        ..._through([for (final id in entry.jumpHostIds) ?ids[id]]),
+        ..._through([for (final id in entry.jumpHostIds) ids[id] ?? id]),
         'proxy_id': ids[entry.proxyId],
         'identity_id': ids[entry.identityId],
-        'startup_snippet_id': ids[entry.startupSnippetId],
+        'startup_snippet_id': ids[entry.startupSnippetId] ?? entry.startupSnippetId,
         'key_id': ids[entry.keyId],
         'password': ifTicked(SecretKind.password, password),
         'telnet_password': ifTicked(SecretKind.telnetPassword, telnetPassword),

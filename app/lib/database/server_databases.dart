@@ -285,7 +285,8 @@ class ServerDatabases extends ChangeNotifier {
   Future<void> _save(SignInDraft filled, Vault savesIn) async {
     if (!maySave || this.place!.vault != savesIn) return;
     final (:vault, :host) = this.place!;
-    final (:place, :signIn, saved: shown, :isEdit) = filled;
+    final (:place, :signIn, :saved, :isEdit) = filled;
+    final shown = saved?.hostId == host.id ? saved : null;
     final container = place.container;
     DatabaseEntry entry(String id) => DatabaseEntry(
       id: id,
@@ -306,7 +307,7 @@ class ServerDatabases extends ChangeNotifier {
         (container == null ? !other.isInContainer : other.isIn(container)) &&
         _isSameAccount(other, signIn);
     final staysItself = shown != null && (isEdit || isSame(shown));
-    final opened = staysItself ? shown : saved.where(isSame).firstOrNull;
+    final opened = staysItself ? shown : this.saved.where(isSame).firstOrNull;
     if (opened != null && vault.entry<DatabaseEntry>(opened.id) == null) return;
     if (opened != null && mapEquals(data, opened.dataJson())) return;
     await vault.putAllOrNone([onLatest(vault, entry(opened?.id ?? vault.newId()), opened: opened)]);
