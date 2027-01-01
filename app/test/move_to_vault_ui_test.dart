@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/vault/models.dart';
 
@@ -160,6 +161,46 @@ void main() {
     await tester.tapKey('closeMove');
     expect(byKey('closeMove'), findsNothing);
     await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('databases with the same name are told apart by their host and user', (tester) async {
+    DatabaseEntry on(String host) => DatabaseEntry(
+      id: 'db-$host',
+      hostId: host,
+      kind: DatabaseKind.postgres,
+      port: 5432,
+      username: 'app',
+      password: testSecret(),
+      database: 'shop',
+    );
+    final dana = await tester.withSharedVault(
+      [],
+      personal: [
+        const GroupEntry(id: 'group', name: 'servers'),
+        sampleHost('web', group: 'servers'),
+        sampleHost('mail', group: 'servers'),
+        on('web'),
+        on('mail'),
+      ],
+    );
+    await tester.showHosts(dana.vault);
+    await moveGroupFromMenu(tester, 'servers');
+    expect(find.text('Password of \u2068app@web/shop\u2069', skipOffstage: false), findsOneWidget);
+    expect(find.text('Password of \u2068app@mail/shop\u2069', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('an unfinished edit is asked about before the host moves', (tester) async {
+    final dana = await tester.withSharedVault([], personal: [sampleHost('web')]);
+    await tester.showHosts(dana.vault);
+    await tester.tapKey('hostMenu-web');
+    await tester.tapKey('hostEdit');
+    await tester.type('host', '');
+    await moveFromMenu(tester, 'web');
+    await tester.tapKey('keepEditing');
+    expect(byKey('confirmMove'), findsNothing);
+    await moveFromMenu(tester, 'web');
+    await tester.tapKey('discardDraft');
+    expect(byKey('confirmMove'), findsOneWidget);
   });
 
   testWidgets('a reader is not offered a move', (tester) async {

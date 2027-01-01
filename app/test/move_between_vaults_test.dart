@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tildeck/database/database_kind.dart';
+import 'package:tildeck/ssh/ssh_connector.dart' show TerminalCharset;
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
+import 'package:tildeck/vault/command_store.dart';
 import 'package:tildeck/vault/copy_between_vaults.dart';
 import 'package:tildeck/vault/folder_place.dart';
 import 'package:tildeck/vault/host_settings.dart';
@@ -147,6 +149,29 @@ void main() {
       expect(dana.vault.history.single.hostId, ref);
       expect(dana.vault.commandHistories.single.hostId, ref);
       expect(dana.vault.workspaces.single.hostIds, ['other', ref]);
+    });
+
+    test('is still found by a session that was open while it moved, and its commands are kept', () async {
+      final web = _host('web');
+      await given(personal: [web]);
+      final commands = CommandStore(dana.vault);
+      await moves(toShared([web]));
+      commands.add('web', 'uptime');
+      await commands.save();
+      final ref = dana.shared.refTo(dana.shared.hosts.single.id);
+      expect(dana.vault.commandHistories.single.hostId, ref);
+      expect(commands.commands(hostId: ref).single.command, 'uptime');
+      await moves(MovePlan.of(dana.shared, dana.vault, dana.shared.hosts));
+      expect(dana.vault.placeOf('web')?.host.id, dana.vault.hosts.single.id);
+      commands.dispose();
+    });
+
+    test('names the hosts that stay and sign in with the same password', () async {
+      final folder = GroupEntry(id: 'folder', name: 'servers', password: testSecret());
+      final web = _host('web', group: 'servers'), mail = _host('mail', group: 'servers');
+      await given(personal: [folder, web, mail]);
+      expect(toShared([web]).namesLeftBehind(_password(web)), ['mail']);
+      expect(toShared([web, mail]).namesLeftBehind(_password(web)), isEmpty);
     });
 
     test('goes without the password that is not ticked, and the plan says that it is lost', () async {
@@ -394,6 +419,67 @@ void main() {
       expect([dana.vault.hosts, dana.vault.groups], everyElement(isEmpty));
     });
 
+    test('keeps its own way to the server when the folder there has another', () async {
+      final theirs = GroupEntry(
+        id: 'theirs',
+        name: 'servers',
+        username: 'deploy',
+        password: testSecret(),
+        port: 2222,
+        jumpHostId: 'gate',
+        startupSnippetId: 'hello',
+        agentForwarding: true,
+        allowOldAlgorithms: true,
+        mosh: true,
+        charset: TerminalCharset.latin1,
+        telnetPort: 2323,
+      );
+      await given(
+        personal: [_host('web', group: 'servers')],
+        shared: [
+          theirs,
+          _host('gate'),
+          const SnippetEntry(id: 'hello', name: 'hello', command: 'uptime'),
+        ],
+      );
+      final plan = folderToShared('servers', merges: true);
+      expect(plan.hostsSigningInByFolder.map((host) => host.name), ['web']);
+      await moves(plan);
+      final web = dana.shared.hostNamed('web');
+      final settings = SessionSettings.of(dana.shared, web);
+      expect((portOf(dana.shared, web), startupSnippetIdOf(dana.shared, web)), (22, null));
+      expect(isReachedDirectly(dana.shared, web), isTrue);
+      expect([settings.agentForwarding, settings.allowOldAlgorithms, settings.mosh], everyElement(isFalse));
+      expect(settings.charset, TerminalCharset.utf8);
+    });
+
+    test('asks again when the folder to merge into is gone, so that its password is not lost', () async {
+      final folder = GroupEntry(id: 'folder', name: 'servers', password: testSecret());
+      await given(
+        personal: [
+          folder,
+          _host('web', group: 'servers'),
+        ],
+        shared: [_host('mail', group: 'servers')],
+      );
+      final plan = folderToShared('servers', merges: true);
+      await dana.shared.putAll(const [], deleting: [dana.shared.hosts.single.id]);
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      await moves(plan.onLatest());
+      expect(dana.shared.groups.single.password == folder.password, isTrue);
+    });
+
+    test('asks again when the password it got from an identity changed', () async {
+      final identity = IdentityEntry(id: 'who', name: 'who', username: 'root', password: testSecret());
+      const folder = GroupEntry(id: 'folder', name: 'servers', identityId: 'who');
+      final web = _host('web', group: 'servers');
+      await given(personal: [identity, folder, web]);
+      final plan = toShared([web]);
+      await dana.vault.put(IdentityEntry(id: 'who', name: 'who', username: 'root', password: testSecret()));
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      expect(dana.shared.hosts, isEmpty);
+    });
+
     test('says which hosts would sign in with the password of the folder', () async {
       final folder = GroupEntry(id: 'folder', name: 'servers', password: testSecret());
       final web = _host('web', group: 'servers', password: testSecret()), mail = _host('mail', group: 'servers');
@@ -491,6 +577,57 @@ void main() {
       };
       expect(await plan.carryOut(), MoveOutcome.unfinished);
       staysInSource();
+    });
+
+    test('when the personal copies did not reach the server', () async {
+      await moves(toShared([web]));
+      await dana.sync();
+      final plan = MovePlan.of(dana.shared, dana.vault, dana.shared.hosts);
+      dana.own.duringPush = () async => throw http.ClientException('the connection was lost');
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      expect(dana.shared.hosts.single.password == web.password, isTrue);
+    });
+
+    test('when another host starts to offer the key that would be deleted', () async {
+      final key = _key('key'), keyed = _host('keyed', keyId: 'key'), other = _host('other');
+      await given(personal: [key, keyed, other]);
+      final plan = toShared([keyed]);
+      expect(plan.unusedAfterwards, [key]);
+      world.server.before = (call) {
+        if (call == 'POST vault records') dana.vault.put(_host('other', agentForwarding: true)).ignore();
+      };
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      expect(dana.vault.keys, hasLength(1));
+    });
+
+    test('when somebody else makes a folder with the same name meanwhile', () async {
+      await given(
+        personal: [
+          const GroupEntry(id: 'folder', name: 'servers', username: 'root'),
+          _host('db', group: 'servers'),
+        ],
+      );
+      final plan = folderToShared('servers');
+      world.server.before = (call) {
+        if (call == 'POST vault records') {
+          world.server.before = null;
+          dana.shared.put(const GroupEntry(id: 'theirs', name: 'servers', username: 'deploy')).ignore();
+        }
+      };
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      expect(dana.vault.groups, hasLength(1));
+    });
+
+    test('when a newer version wrote a database of the host, or the folder above it', () async {
+      const database = UnknownEntry(id: 'db', type: 'database', data: {'host_id': 'web'}, schema: 99);
+      await dana.vault.put(database);
+      expect(toShared([web]).block?.entries.single.id, 'db');
+      await dana.vault.putAll([
+        VaultEntry.fromJson('outer', GroupEntry.recordType, const {'name': 'outer', 'from_the_future': 1}),
+        const GroupEntry(id: 'inner', name: 'outer/inner'),
+        _host('deep', group: 'outer/inner'),
+      ]);
+      expect(folderToShared('outer/inner').block?.entries.single.id, 'outer');
     });
 
     test('when a newer version wrote something into the host', () async {

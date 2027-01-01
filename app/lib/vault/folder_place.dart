@@ -1,3 +1,4 @@
+import '../ssh/ssh_connector.dart' show TerminalCharset;
 import 'entry_merge.dart';
 import 'groups.dart';
 import 'host_folders.dart';
@@ -6,9 +7,9 @@ import 'models.dart';
 import 'vault.dart';
 
 class FolderPlace {
-  FolderPlace.asNew(this.path, Vault target) : merges = false, _existing = const {}, to = _freeName(path, target);
+  FolderPlace.asNew(this.path, this.target) : merges = false, _existing = const {}, to = _freeName(path, target);
 
-  FolderPlace.into(this.path, Vault target)
+  FolderPlace.into(this.path, this.target)
     : merges = true,
       _existing = groupPaths(target),
       to = _asSpelledIn(groupPaths(target), leafOf(path));
@@ -16,6 +17,7 @@ class FolderPlace {
   FolderPlace onLatest(Vault target) =>
       merges && isTaken(path, target) ? FolderPlace.into(path, target) : FolderPlace.asNew(path, target);
 
+  final Vault target;
   final String path;
   final String to;
   final bool merges;
@@ -60,11 +62,30 @@ class FolderPlace {
 
   HostEntry? placed(HostEntry host, {required HostEntry Function() flattened}) {
     if (!isInGroup(path, host.group)) return null;
-    return (merges ? flattened() : host).changedBy({
-          'group': placeOf(host.group),
+    final place = placeOf(host.group);
+    final moved = merges ? flattened() : host;
+    return moved.changedBy({
+          'group': place,
           'cloud': null,
+          if (merges) ..._withoutSettingsOf(GroupSettings.of(target, place), moved),
           if (!merges && host.auth != HostAuth.key) 'key_id': null,
         })
         as HostEntry;
   }
+
+  static Map<String, Object?> _withoutSettingsOf(GroupSettings group, HostEntry host) => {
+    if (host.charset == null && group.charset != null) 'own_charset': TerminalCharset.utf8.name,
+    if (host.backspaceIsCtrlH == null && group.backspaceIsCtrlH != null) 'own_backspace_is_ctrl_h': false,
+    if (!host.isSerial) ...{
+      if ((host.isTelnet ? group.telnetPort : group.port) != null) 'own_port': true,
+      if (host.telnet case final telnet? when group.telnetPort != null)
+        'telnet': {...telnet.toJson(), 'own_port': true},
+      if (host.jumpHostId == null && group.jumpHostIds != null) 'no_jump_host': true,
+      if (host.proxyId == null && group.proxyId != null) 'no_proxy': true,
+      if (host.startupSnippetId == null && group.startupSnippetId != null) 'no_startup_snippet': true,
+      if (host.agentForwarding == null && group.agentForwarding != null) 'own_agent_forwarding': false,
+      if (host.allowOldAlgorithms == null && group.allowOldAlgorithms != null) 'own_allow_old_algorithms': false,
+      if (host.mosh == null && group.mosh != null) 'own_mosh': false,
+    },
+  };
 }

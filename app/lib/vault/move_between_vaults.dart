@@ -44,29 +44,39 @@ class MovePlan {
       for (final snippet in from.snippets)
         if (snippet.targets.any(hostIds.contains)) snippet,
     ];
+    final hostsByPassword = _hostsByPassword(except: gone);
     _namesLeftBehind = {
       if (target is SharedVault)
         for (final entry in copies.taken)
-          if (_isDependency(entry))
-            entry.id: [
-              ...EntryUsers.of(from, {entry.id}, except: gone).named.expand((names) => names),
-              if (from == from.personal) ..._sharedHostsOpenedWith(entry.id),
-            ],
+          for (final MapEntry(key: secret, value: password) in secretsOf(entry).entries)
+            secret: {
+              if (_isDependency(entry)) ...[
+                ...EntryUsers.of(from, {entry.id}, except: gone).named.expand((names) => names),
+                if (from == from.personal) ..._sharedHostsOpenedWith(entry.id),
+              ],
+              ...?hostsByPassword[password],
+            }.toList(),
+    };
+    _involved = {
+      for (final entry in copies.taken) ?from.entry<VaultEntry>(entry.id),
+      for (final entry in copies.taken)
+        if (from.entry<HostEntry>(entry.id) case final host?) ...from.groupChain(host.group),
+      if (folder != null) ...from.groupChain(folder.path),
+      for (final (:entry, usedBy: _) in copies.leftOut) entry,
+      for (final entry in from.everything.whereType<UnknownEntry>())
+        if (referencesOf(entry).any(_leavingIds.contains)) entry,
     };
     block = _findBlock();
     _sourceState = _stateOf(
-      [
-        ..._leaving,
-        ...unusedAfterwards,
-        for (final entry in copies.taken) from.entry<VaultEntry>(entry.id),
-        for (final entry in copies.taken)
-          if (from.entry<HostEntry>(entry.id) case final host?) ...from.groupChain(host.group),
-        if (folder != null) ...from.groupChain(folder.path),
-        for (final (:entry, usedBy: _) in copies.leftOut) entry,
-      ],
-      users: [
+      [..._leaving, ...unusedAfterwards, ..._involved],
+      also: [
+        _stateOf(copies.taken),
+        [for (final entry in unusedAfterwards) entry.id],
         staying.named,
-        _namesLeftBehind,
+        [
+          for (final MapEntry(key: secret, value: names) in _namesLeftBehind.entries)
+            [secret.entryId, secret.kind.name, names],
+        ],
         [for (final snippet in snippetsLosingHosts) snippet.name],
       ],
     );
@@ -89,7 +99,8 @@ class MovePlan {
   late final List<VaultEntry> unusedAfterwards;
   late final EntryUsers staying;
   late final List<SnippetEntry> snippetsLosingHosts;
-  late final Map<String, List<String>> _namesLeftBehind;
+  late final Map<EntrySecret, List<String>> _namesLeftBehind;
+  late final Set<VaultEntry> _involved;
   late final MoveBlock? block;
   late final String _sourceState;
   late final String _reused;
@@ -113,7 +124,7 @@ class MovePlan {
   }
 
   List<String> namesLeftBehind(EntrySecret secret) =>
-      ticked.contains(secret) ? _namesLeftBehind[secret.entryId] ?? const [] : const [];
+      ticked.contains(secret) ? _namesLeftBehind[secret] ?? const [] : const [];
 
   List<EntrySecret> get lostSecrets {
     final carried = {
@@ -134,19 +145,17 @@ class MovePlan {
   ];
 
   bool _fallsToFolder(HostEntry host, {required bool telnet}) {
+    if (telnet ? !host.isTelnet && host.telnet == null : !host.isSsh) return false;
     final mine = telnet ? _telnetSignInAt : _signInAt;
-    final levels = [
-      mine(host),
-      if (_mergesOrIsSingle)
-        for (final group in target.groupChain(host.group)) _givenByTarget(group, telnet: telnet)
-      else
-        ..._movedFoldersOver(host).map(mine),
-    ];
+    final own = mine(host);
+    if (own.afterMove) return false;
+    if (folder?.merges ?? true) {
+      return target.groupChain(host.group).any((group) => _givesSignIn(group, telnet: telnet));
+    }
+    final levels = [own, ..._movedFoldersOver(host).map(mine)];
     final before = levels.indexWhere((level) => level.inSource);
     return before >= 0 && levels.indexWhere((level) => level.afterMove) > before;
   }
-
-  bool get _mergesOrIsSingle => folder?.merges ?? true;
 
   Iterable<GroupEntry> _movedFoldersOver(HostEntry host) {
     final group = canonicalGroup(host.group);
@@ -156,22 +165,20 @@ class MovePlan {
     ];
   }
 
-  String _foldersIn(Vault target, {required Set<String> except}) => [
-    folder?.to,
-    _stateOf({
-      if (_mergesOrIsSingle)
-        for (final host in hosts)
-          for (final group in target.groupChain(copies.placed(host)?.group ?? ''))
-            if (!except.contains(group.id)) group,
-    }),
-  ].join();
+  String _foldersIn(Vault target, {required Set<String> except}) => switch (folder) {
+    null => '',
+    FolderPlace(:final to, :final merges) => _stateOf(
+      [
+        for (final group in target.groups)
+          if (isInGroup(to, group.name) && !except.contains(group.id)) group,
+      ],
+      also: [to, merges],
+    ),
+  };
 
-  _CredentialsAt _givenByTarget(GroupEntry group, {required bool telnet}) {
-    final given = telnet
-        ? group.telnetPassword != null
-        : target.entry<IdentityEntry>(group.identityId) != null || group.password != null || group.keyId != null;
-    return (inSource: given, afterMove: given);
-  }
+  bool _givesSignIn(GroupEntry group, {required bool telnet}) => telnet
+      ? group.telnetPassword != null
+      : target.entry<IdentityEntry>(group.identityId) != null || group.password != null || group.keyId != null;
 
   _CredentialsAt _signInAt(VaultEntry entry) {
     final (identityId, password, keyId) = switch (entry) {
@@ -203,6 +210,18 @@ class MovePlan {
     for (final choice in from.personal.ownKeysForSharedHosts)
       if (choice.keyId == keyId) ?from.personal.placeOf('${choice.vault}/${choice.hostId}')?.host.name,
   ];
+
+  Map<String, Set<String>> _hostsByPassword({required Set<String> except}) {
+    final found = <String, Set<String>>{};
+    for (final host in from.hosts.where((host) => !except.contains(host.id))) {
+      for (final way in [host, if (host.telnet != null) host.overTelnet]) {
+        if (SignIn.of(from, way).password case final password? when password.isNotEmpty) {
+          (found[password] ??= {}).add(host.name);
+        }
+      }
+    }
+    return found;
+  }
 
   static bool _isDependency(VaultEntry entry) => entry is KeyEntry || entry is IdentityEntry || entry is ProxyEntry;
 
@@ -246,8 +265,7 @@ class MovePlan {
     if (links.isNotEmpty) return (reason: MoveObstacle.cloudAccount, entries: links);
     final involved = {
       for (final entry in _leaving) entry.id: entry,
-      for (final entry in copies.taken) entry.id: ?from.entry<VaultEntry>(entry.id),
-      for (final (:entry, usedBy: _) in copies.leftOut) entry.id: entry,
+      for (final entry in _involved) entry.id: entry,
     }.values;
     final newer = [
       for (final entry in involved)
@@ -261,9 +279,9 @@ class MovePlan {
     return unsettled.isEmpty ? null : (reason: MoveObstacle.differsFromServer, entries: unsettled);
   }
 
-  static String _stateOf(Iterable<VaultEntry?> entries, {Object? users}) => jsonEncode([
-    for (final entry in {...entries.nonNulls}) [entry.id, entry.type, entry.newerFields, entry.dataJson()],
-    users,
+  static String _stateOf(Iterable<VaultEntry> entries, {Object? also}) => jsonEncode([
+    for (final entry in {...entries}) [entry.id, entry.type, entry.newerFields, entry.dataJson()],
+    also,
   ]);
 
   Future<MoveOutcome> carryOut() async {
@@ -284,24 +302,24 @@ class MovePlan {
     }
 
     final placed = latest.copies.copiesInto(target, ticked, reusesSame: true);
-    List<VaultEntry> repointed() =>
-        _repointed(personal, {for (final host in hosts) from.refTo(host.id): target.refTo(placed.ids[host.id]!)});
+    final newRefs = {for (final host in hosts) from.refTo(host.id): target.refTo(placed.ids[host.id]!)};
     try {
-      await target.putAllOrNone([...placed.entries, if (target == personal) ...repointed()]);
+      await target.putAllOrNone(placed.entries);
     } catch (_) {
       return MoveOutcome.notStarted;
     }
     try {
-      if (target != personal && !await isFresh()) return MoveOutcome.unfinished;
+      if (!await isFresh()) return MoveOutcome.unfinished;
       final now = MovePlan.of(from, target, _chosen, folder: latest.folder, unticked: unticked);
       final mayDelete =
           [...placed.entries, ...placed.reused].every(_isSafelyIn) &&
           now.hasSameSource(latest) &&
           now._foldersIn(target, except: {for (final copy in placed.entries) copy.id}) == latest._foldersInTarget;
       if (!mayDelete) return MoveOutcome.unfinished;
-      if (target != personal && from != personal) await personal.putAllOrNone(repointed());
+      personal.hostsMoved(newRefs);
+      if (from != personal) await personal.putAllOrNone(_repointed(personal, newRefs));
       await from.putAllOrNone(
-        [if (from == personal) ...repointed()],
+        [if (from == personal) ..._repointed(personal, newRefs)],
         deleting: [for (final entry in _leaving) entry.id, for (final entry in latest.unusedAfterwards) entry.id],
       );
     } catch (_) {
@@ -324,7 +342,7 @@ class MovePlan {
     return there != null &&
         sameData(there.dataJson(), copy.dataJson()) &&
         target.isSettled(there) &&
-        (target == target.personal || !target.isWaiting(copy.id));
+        !target.isWaiting(copy.id);
   }
 }
 

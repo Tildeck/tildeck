@@ -41,6 +41,14 @@ class CommandStore {
     }
   }
 
+  Map<String, List<RanCommand>> _unsavedByHost() {
+    final byHost = <String, List<RanCommand>>{};
+    for (final MapEntry(key: hostId, value: commands) in _unsaved.entries) {
+      _merge(byHost[_vault.refNow(hostId)!] ??= [], commands);
+    }
+    return byHost;
+  }
+
   void _unlocked() {
     if (_vault.isUnlocked && _unsaved.isNotEmpty) _timer ??= Timer(_saveAfter, () => save().ignore());
   }
@@ -59,7 +67,7 @@ class CommandStore {
     _timer?.cancel();
     _timer = null;
     if (!_vault.isUnlocked) return;
-    final batch = Map.of(_unsaved);
+    final batch = _unsavedByHost();
     _unsaved.clear();
     if (!isOn) return;
     final histories = <CommandHistoryEntry>[];
@@ -96,7 +104,7 @@ class CommandStore {
       if (hostId != null && history.hostId != hostId) continue;
       (byHost[history.hostId] ??= []).addAll(history.commands);
     }
-    for (final MapEntry(:key, :value) in _unsaved.entries) {
+    for (final MapEntry(:key, :value) in _unsavedByHost().entries) {
       if (hostId == null || hostId == key) (byHost[key] ??= []).addAll(value);
     }
     final all = [

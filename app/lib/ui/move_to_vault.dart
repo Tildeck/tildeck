@@ -184,7 +184,7 @@ class _MoveDialogState extends State<_MoveDialog> {
         NamedEntries([
           for (final entry in plan.copies.chosen)
             if (entry is! GroupEntry) entry,
-        ]),
+        ], nameOf: _nameOf),
         if (widget.from is SharedVault)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -197,7 +197,8 @@ class _MoveDialogState extends State<_MoveDialog> {
         ..._secrets(t, plan),
         ...linesUnder(t.moveLost, [
           for (final secret in plan.lostSecrets)
-            if (!plan.copies.secrets.contains(secret)) secretNameOf(t, secret, _holderOf(secret, plan)),
+            if (!plan.copies.secrets.contains(secret))
+              secretNameOf(t, secret, _holderOf(secret, plan), nameOf: _nameOf),
         ]),
       ],
     ];
@@ -205,6 +206,12 @@ class _MoveDialogState extends State<_MoveDialog> {
 
   VaultEntry _holderOf(EntrySecret secret, MovePlan plan) =>
       widget.from.entry<VaultEntry>(secret.entryId) ?? plan.copies.entryOf(secret);
+
+  String _nameOf(VaultEntry entry) => switch (entry) {
+    DatabaseEntry(:final username, :final hostId, :final database) =>
+      '$username@${widget.from.entry<HostEntry>(hostId)?.name ?? ''}/$database',
+    _ => entryNameOf(entry),
+  };
 
   List<Widget> _entriesUnder(String title, List<VaultEntry> entries) => [
     if (entries.isNotEmpty) ...[FormSectionTitle(title), NamedEntries(entries)],
@@ -247,6 +254,7 @@ class _MoveDialogState extends State<_MoveDialog> {
         SecretTile(
           secret: secret,
           entry: _holderOf(secret, plan),
+          nameOf: _nameOf,
           ticked: !_unticked.contains(secret),
           onChanged: _moving != null ? null : (_) => setState(() => _unticked.remove(secret) || _unticked.add(secret)),
           warning: switch (plan.namesLeftBehind(secret)) {
@@ -283,7 +291,7 @@ class _MoveDialogState extends State<_MoveDialog> {
   ];
 
   String _reasonOf(AppLocalizations t, MoveBlock block) {
-    final names = joinedNames(block.entries.map(entryNameOf));
+    final names = joinedNames(block.entries.map(_nameOf));
     return switch (block.reason) {
       MoveObstacle.cloudAccount => t.moveBlockedCloud(names),
       MoveObstacle.newerVersion => t.moveBlockedNewer(names),

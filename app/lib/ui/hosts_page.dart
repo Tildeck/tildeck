@@ -312,7 +312,12 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   }
 
   Future<void> _moveToVault(Vault vault, List<HostEntry> hosts) async {
+    if (!await leaveEditor() || !mounted) return;
     if (await moveHostsToVaultWithDialog(context, vault, hosts) && mounted) clearSelection();
+  }
+
+  Future<void> _moveGroupToVault(Vault vault, String group) async {
+    if (await leaveEditor() && mounted) await moveGroupToVaultWithDialog(context, vault, group);
   }
 
   Future<void> _onAction(HostAction action, HostPlace place) async {
@@ -339,7 +344,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       case HostAction.copyToVault:
         await copyToVaultWithDialog(context, from, [host]);
       case HostAction.moveToVault:
-        await moveHostsToVaultWithDialog(context, from, [host]);
+        await _moveToVault(from, [host]);
       case HostAction.homeScreen:
         await addHostToHomeScreen(context, place);
       case HostAction.copyCommand:
@@ -1311,7 +1316,7 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     if (mayCopyFrom(place))
       PopupMenuItem(
         key: const ValueKey('groupMoveToVault'),
-        value: () => _changeGroup(() => moveGroupToVaultWithDialog(context, place, group)),
+        value: () => _moveGroupToVault(place, group),
         child: MenuLabel(moveToVaultIcon, t.moveToVault),
       ),
     PopupMenuItem(

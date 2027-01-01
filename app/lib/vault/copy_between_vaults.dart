@@ -144,6 +144,9 @@ List<String?> referencesOf(VaultEntry entry) => switch (entry) {
   GroupEntry() => [...entry.jumpHostIds, entry.proxyId, entry.identityId, entry.keyId, entry.startupSnippetId],
   IdentityEntry(:final keyId) => [keyId],
   PortForwardEntry(:final hostId) || DatabaseEntry(:final hostId) => [hostId],
+  UnknownEntry(:final data) => [
+    for (final value in data.values) ...[if (value is String) value, if (value is List) ...value.whereType<String>()],
+  ],
   _ => const [],
 };
 

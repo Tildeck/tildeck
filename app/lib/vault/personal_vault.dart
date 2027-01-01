@@ -176,7 +176,7 @@ class PersonalVault extends Vault {
 
   HostPlace? placeOf(String? hostRef) {
     if (hostRef == null) return null;
-    final [...vault, id] = hostRef.split('/');
+    final [...vault, id] = refNow(hostRef)!.split('/');
     final place = vaultWith(vault.firstOrNull), host = place?.entry<HostEntry>(id);
     return host == null ? null : (vault: place!, host: host);
   }
@@ -209,7 +209,15 @@ class PersonalVault extends Vault {
 
   HostPlace latestOf(HostPlace place) => placeOf(place.vault.refTo(place.host.id)) ?? place;
 
-  bool hasLost(String hostRef) => switch (hostRef.split('/')) {
+  final _movedHosts = <String, String>{};
+
+  String? refNow(String? hostRef) => _movedHosts[hostRef] ?? hostRef;
+
+  void hostsMoved(Map<String, String> newRefs) => _movedHosts
+    ..updateAll((_, ref) => newRefs[ref] ?? ref)
+    ..addAll(newRefs);
+
+  bool hasLost(String hostRef) => switch (refNow(hostRef)!.split('/')) {
     [final shared, final id] => vaultWith(shared)?.isDeletedForSure(id) ?? false,
     _ => placeOf(hostRef) == null,
   };

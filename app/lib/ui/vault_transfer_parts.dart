@@ -8,15 +8,16 @@ import 'file_texts.dart';
 import 'form_section.dart';
 
 class NamedEntries extends StatelessWidget {
-  const NamedEntries(this.entries, {super.key});
+  const NamedEntries(this.entries, {super.key, this.nameOf = entryNameOf});
 
   final List<VaultEntry> entries;
+  final String Function(VaultEntry entry) nameOf;
 
   @override
   Widget build(BuildContext context) {
     final names = <IconData, List<String>>{};
     for (final entry in entries) {
-      (names[entryIconOf(entry)] ??= []).add(entryNameOf(entry));
+      (names[entryIconOf(entry)] ??= []).add(nameOf(entry));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -52,6 +53,7 @@ class SecretTile extends StatelessWidget {
     required this.entry,
     required this.ticked,
     required this.onChanged,
+    this.nameOf = entryNameOf,
     this.warning,
   });
 
@@ -59,6 +61,7 @@ class SecretTile extends StatelessWidget {
   final VaultEntry entry;
   final bool ticked;
   final ValueChanged<bool?>? onChanged;
+  final String Function(VaultEntry entry) nameOf;
   final String? warning;
 
   @override
@@ -74,7 +77,7 @@ class SecretTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
       secondary: Icon(entryIconOf(entry), size: 20, color: context.colors.muted),
-      title: Text(secretNameOf(t, secret, entry)),
+      title: Text(secretNameOf(t, secret, entry, nameOf: nameOf)),
       subtitle: switch ((warning, help)) {
         (final warning?, _) => Text(warning, style: TextStyle(color: context.colors.danger)),
         (_, final help?) => Text(help),
@@ -91,8 +94,13 @@ List<Widget> linesUnder(String title, List<String> lines) => [
   for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(line)),
 ];
 
-String secretNameOf(AppLocalizations t, EntrySecret secret, VaultEntry entry) {
-  final name = joinedNames([entryNameOf(entry)]);
+String secretNameOf(
+  AppLocalizations t,
+  EntrySecret secret,
+  VaultEntry entry, {
+  String Function(VaultEntry entry) nameOf = entryNameOf,
+}) {
+  final name = joinedNames([nameOf(entry)]);
   return switch (secret.kind) {
     SecretKind.password => t.copyPasswordOf(name),
     SecretKind.telnetPassword => t.copyTelnetPasswordOf(name),

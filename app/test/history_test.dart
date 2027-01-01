@@ -59,6 +59,18 @@ void main() {
     expect(entry.label, 'ops@web.example.com');
   });
 
+  test('a host that moves to another vault during a session keeps the connection in its history', () async {
+    final vault = await newVault();
+    final session = TerminalSession(const ConnectionTarget(host: 'web.example.com', username: 'ops', hostId: 'h1'));
+    recordHistory(vault, session);
+    moveTo(session, SessionState.connected);
+    await vault.flush();
+    vault.hostsMoved({'h1': 'team/h2'});
+    moveTo(session, SessionState.closed);
+    await vault.flush();
+    expect(vault.history.single.hostId, 'team/h2');
+  });
+
   testWidgets('a connection that was opened for files opens them again', (tester) async {
     final vault = await tester.vaultWith([sampleHost('web')]);
     await tester.runAsync(
