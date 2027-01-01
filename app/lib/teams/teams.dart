@@ -32,6 +32,7 @@ class Teams extends ChangeNotifier {
   Teams(this.vault, this.engine) : _store = TeamStore(vault) {
     engine.afterOwnVault = _exchange;
     vault
+      ..refreshNow = _refreshNow
       ..beforeForgettingKey = _lockAll
       ..onOtherAccount = _forgetAll
       ..addListener(_onVault);
@@ -263,6 +264,22 @@ class Teams extends ChangeNotifier {
     null => null,
   };
 
+  final _refreshed = <String>{};
+
+  Future<bool> _refreshNow(Iterable<SharedVault> wanted) async {
+    final before = engine.lastSynced;
+    _refreshed.clear();
+    await engine.sync();
+    bool isReady(SharedVault shared) => switch (_teams[shared.team]) {
+      final team? =>
+        _refreshed.contains(shared.vaultId) &&
+            team.vaults[shared.vaultId] == shared &&
+            !waitsForOthers(team, shared.vaultId),
+      null => false,
+    };
+    return engine.problem == null && engine.lastSynced != before && wanted.every(isReady);
+  }
+
   bool _exchanging = false;
   bool _isSaved = true;
 
@@ -301,6 +318,7 @@ class Teams extends ChangeNotifier {
   Future<void> _exchangeWith(SyncServer server, SyncAccount signIn) async {
     if (_teams.isNotEmpty || vault.joinedTeams.isNotEmpty) await _publishKeys(server, signIn);
     for (var attempt = 1; attempt <= _attempts; attempt++) {
+      _refreshed.clear();
       final overview = await _answer(signIn, server.teams(signIn.token));
       state = TeamsState.on;
       received = overview.received;
@@ -593,6 +611,7 @@ class Teams extends ChangeNotifier {
     }
     team.vaultProblems.remove(id);
     await _send(server, signIn, team, state, shared, last: last);
+    if (team.vaultProblems[id] == null) _refreshed.add(id);
   }
 
   ({List<StoredRecord> records, List<String> refused}) _checked(
@@ -743,6 +762,7 @@ class Teams extends ChangeNotifier {
   void dispose() {
     engine.afterOwnVault = null;
     vault
+      ..refreshNow = null
       ..beforeForgettingKey = null
       ..onOtherAccount = null
       ..removeListener(_onVault);

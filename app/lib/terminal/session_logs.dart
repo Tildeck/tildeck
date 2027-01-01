@@ -972,7 +972,7 @@ class LogOwners {
   String? refOf(SavedLog log) => [
     log.hostId,
     for (final id in log.connections) _vault.entry<ConnectionLogEntry>(id)?.hostId,
-  ].nonNulls.where((ref) => _vault.placeOf(ref) != null).firstOrNull;
+  ].map(_vault.refNow).nonNulls.where((ref) => _vault.placeOf(ref) != null).firstOrNull;
 
   SavedLog? logOf(ConnectionLogEntry connection, List<SavedLog> newestFirst) =>
       newestFirst.where((log) => log.connections.contains(connection.id)).firstOrNull;

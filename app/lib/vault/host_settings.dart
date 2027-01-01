@@ -83,6 +83,44 @@ class GroupSettings {
   }
 }
 
+Map<String, Object?> settingsStandingAlone(Vault vault, String path) {
+  final all = GroupSettings.of(vault, path);
+  bool givesSignIn(GroupEntry group) =>
+      vault.entry<IdentityEntry>(group.identityId) != null ||
+      (group.username ?? '').trim().isNotEmpty ||
+      group.password != null ||
+      group.keyId != null;
+  final nearest = vault.groupChain(path).where(givesSignIn).firstOrNull;
+  final identity = vault.entry<IdentityEntry>(nearest?.identityId);
+  final jumps = all.jumpHostIds?.value ?? const <String>[];
+  return {
+    'identity_id': identity?.id,
+    'username': identity == null ? all.username?.value : null,
+    'password': identity == null ? all.password?.value : null,
+    'key_id': identity == null ? all.keyId?.value : null,
+    'port': all.port?.value,
+    'startup_snippet_id': all.startupSnippetId?.value,
+    'env': all.env,
+    'jump_host_id': jumps.lastOrNull,
+    'earlier_jump_host_ids': [...jumps.take(jumps.isEmpty ? 0 : jumps.length - 1)],
+    'proxy_id': all.proxyId?.value,
+    'terminal_theme': all.terminalTheme?.value,
+    'terminal_font': all.terminalFont?.value,
+    'terminal_font_size': all.terminalFontSize?.value,
+    'telnet_username': all.telnetUsername?.value,
+    'telnet_password': all.telnetPassword?.value,
+    'telnet_port': all.telnetPort?.value,
+    'agent_forwarding': all.agentForwarding?.value,
+    'allow_old_algorithms': all.allowOldAlgorithms?.value,
+    'mosh': all.mosh?.value,
+    'mosh_command': all.moshCommand?.value,
+    'terminal_type': all.terminalType?.value,
+    'charset': all.charset?.value.name,
+    'backspace_is_ctrl_h': all.backspaceIsCtrlH?.value,
+    'own_sign_in': all.ownSignIn?.value,
+  };
+}
+
 bool signsInAsTheUser(Vault vault, HostEntry host) =>
     vault is SharedVault &&
     host.isSsh &&

@@ -220,6 +220,7 @@ class SharedVault extends Vault {
     SnippetFolderEntry() ||
     ProxyEntry() ||
     PortForwardEntry() ||
+    DatabaseEntry() ||
     KnownHostEntry() ||
     SharedVaultNameEntry() => true,
     _ => false,
@@ -249,6 +250,9 @@ class SharedVault extends Vault {
   final _serverCopies = <String, StoredRecord>{};
 
   final refused = <String>{};
+
+  @override
+  bool isSettled(VaultEntry entry) => super.isSettled(entry) && !refused.contains(entry.id);
 
   int _droppedChanges = 0;
   int get droppedChanges => _droppedChanges;

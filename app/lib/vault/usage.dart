@@ -3,13 +3,14 @@ import 'models.dart';
 import 'vault.dart';
 
 class EntryUsers {
-  factory EntryUsers.of(Vault vault, Set<String> ids) {
-    bool used(Iterable<String?> references) => references.any(ids.contains);
+  factory EntryUsers.of(Vault vault, Set<String> ids, {Set<String> except = const {}}) {
+    bool uses(VaultEntry entry, Iterable<String?> references) =>
+        !except.contains(entry.id) && references.any(ids.contains);
     return EntryUsers._(
       hosts: [
         for (final h in vault.hosts)
           if (!ids.contains(h.id) &&
-              used([
+              uses(h, [
                 ...h.jumpHostIds,
                 h.proxyId,
                 h.identityId,
@@ -21,19 +22,20 @@ class EntryUsers {
           for (final shared in vault.sharedVaults)
             for (final h in shared.hosts)
               if (signsInAsTheUser(shared, h))
-                if (vault.ownSignInFor(shared, h.id) case final own? when used([own.identityId, own.keyId])) h.name,
+                if (vault.ownSignInFor(shared, h.id) case final own? when uses(own, [own.identityId, own.keyId]))
+                  h.name,
       ],
       groups: [
         for (final g in vault.groups)
-          if (used([...g.jumpHostIds, g.proxyId, g.identityId, g.keyId, g.startupSnippetId])) g.name,
+          if (uses(g, [...g.jumpHostIds, g.proxyId, g.identityId, g.keyId, g.startupSnippetId])) g.name,
       ],
       identities: [
         for (final i in vault.identities)
-          if (used([i.keyId])) i.name,
+          if (uses(i, [i.keyId])) i.name,
       ],
       forwards: [
         for (final f in vault.forwards)
-          if (used([f.hostId])) f.name,
+          if (uses(f, [f.hostId])) f.name,
       ],
     );
   }
@@ -52,5 +54,7 @@ class EntryUsers {
   final List<String> identities;
   final List<String> forwards;
 
-  bool get isEmpty => hosts.isEmpty && groups.isEmpty && identities.isEmpty && forwards.isEmpty;
+  List<List<String>> get named => [hosts, groups, identities, forwards];
+
+  bool get isEmpty => named.every((names) => names.isEmpty);
 }

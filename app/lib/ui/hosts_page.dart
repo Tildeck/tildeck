@@ -20,6 +20,7 @@ import 'action_menu.dart';
 import 'cloud_group_line.dart';
 import 'connect_host.dart';
 import 'copy_to_vault.dart';
+import 'move_to_vault.dart';
 import 'editor_panel.dart';
 import 'group_dialogs.dart';
 import 'group_editor_page.dart';
@@ -316,6 +317,15 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
     }
   }
 
+  Future<void> _moveToVault(Vault vault, List<HostEntry> hosts) async {
+    if (!await leaveEditor() || !mounted) return;
+    if (await moveHostsToVaultWithDialog(context, vault, hosts) && mounted) clearSelection();
+  }
+
+  Future<void> _moveGroupToVault(Vault vault, String group) async {
+    if (await leaveEditor() && mounted) await moveGroupToVaultWithDialog(context, vault, group);
+  }
+
   Future<void> _onAction(HostAction action, HostPlace place) async {
     final (vault: from, :host) = place;
     switch (action) {
@@ -341,6 +351,8 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
         await _duplicate(from, [host]);
       case HostAction.copyToVault:
         await copyToVaultWithDialog(context, from, [host]);
+      case HostAction.moveToVault:
+        await _moveToVault(from, [host]);
       case HostAction.homeScreen:
         await addHostToHomeScreen(context, place);
       case HostAction.copyCommand:
@@ -858,13 +870,15 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
           SelectionAction('selectAll', Icons.select_all_rounded, t.selectAll, selectAll),
           if (changeable != null) ...[duplicate, delete],
         ],
-        if (changeable case (:final vault, :final hosts)? when mayCopyFrom(vault))
+        if (changeable case (:final vault, :final hosts)? when mayCopyFrom(vault)) ...[
           SelectionAction(
             'copyToVaultSelected',
             Icons.content_copy_rounded,
             t.copyToVault,
             () => copyToVaultWithDialog(context, vault, hosts),
           ),
+          SelectionAction('moveToVaultSelected', moveToVaultIcon, t.moveToVault, () => _moveToVault(vault, hosts)),
+        ],
       ],
     );
   }
@@ -1307,6 +1321,12 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
       value: () => _changeGroup(() => moveGroupWithDialog(context, place, group)),
       child: MenuLabel(Icons.drive_file_move_outlined, t.moveAction),
     ),
+    if (mayCopyFrom(place))
+      PopupMenuItem(
+        key: const ValueKey('groupMoveToVault'),
+        value: () => _moveGroupToVault(place, group),
+        child: MenuLabel(moveToVaultIcon, t.moveToVault),
+      ),
     PopupMenuItem(
       key: const ValueKey('groupDelete'),
       value: () => _changeGroup(() => deleteGroupWithDialog(context, place, group)),

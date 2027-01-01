@@ -23,7 +23,7 @@ class _HistoryWriter {
     final entries = _unsaved.values.toList();
     _unsaved.clear();
     for (final entry in entries) {
-      vault.logConnection(entry).ignore();
+      vault.logConnection(entry.changedBy({'host_id': vault.refNow(entry.hostId)}) as ConnectionLogEntry).ignore();
     }
   }
 

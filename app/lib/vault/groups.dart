@@ -49,9 +49,9 @@ Future<void> foldGroup(Vault vault, String path, {required bool folded}) async {
 
 List<FoldedGroupsEntry> _refolded(Vault vault, String from, String? Function(String group) place) {
   final folded = foldedGroups(vault);
-  if (vault is SharedVault || !folded.any((group) => _inside(from, group))) return const [];
+  if (vault is SharedVault || !folded.any((group) => isInGroup(from, group))) return const [];
   return [
-    FoldedGroupsEntry([for (final group in folded) ?(_inside(from, group) ? place(group) : group)]),
+    FoldedGroupsEntry([for (final group in folded) ?(isInGroup(from, group) ? place(group) : group)]),
   ];
 }
 
@@ -68,9 +68,9 @@ Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
   ).where((e) => own.every((g) => g.id != e.id)).toList();
   final outside = [
     for (final h in vault.hosts)
-      if (!_inside(path, h.group)) h,
+      if (!isInGroup(path, h.group)) h,
     for (final g in vault.groups)
-      if (!_inside(path, g.name)) g,
+      if (!isInGroup(path, g.name)) g,
   ];
   final taken = groupPathsOf(outside);
   final givingSettings = {
@@ -106,14 +106,14 @@ Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
 Future<TakeBack> deleteGroupWithHosts(Vault vault, String path) {
   final groups = [
     for (final g in vault.groups)
-      if (_inside(path, g.name)) g,
+      if (isInGroup(path, g.name)) g,
   ];
   return changeForNow(vault, deleting: [...hostsInGroup(vault, path), ...groups, ..._cloudLinksOf(vault, groups)]);
 }
 
 List<HostEntry> hostsInGroup(Vault vault, String path) => [
   for (final h in vault.hosts)
-    if (_inside(path, h.group)) h,
+    if (isInGroup(path, h.group)) h,
 ];
 
 List<VaultEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) => [
@@ -123,7 +123,7 @@ List<VaultEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) => [
 
 List<VaultEntry> linkWithItsRefresh(Vault vault, CloudLinkEntry link) => [link, ?vault.lastCloudRefresh(link.id)];
 
-bool _inside(String path, String group) {
+bool isInGroup(String path, String group) {
   final canonical = canonicalGroup(group);
   return canonical == path || canonical.startsWith('$path/');
 }
@@ -132,8 +132,8 @@ List<VaultEntry> _rebased(Vault vault, String from, String Function(String insid
   String moved(String group) => place(canonicalGroup(group).substring(from.length));
   return [
     for (final h in vault.hosts)
-      if (_inside(from, h.group)) h.copyWith(group: moved(h.group)),
+      if (isInGroup(from, h.group)) h.copyWith(group: moved(h.group)),
     for (final g in vault.groups)
-      if (_inside(from, g.name)) g.renamed(moved(g.name)),
+      if (isInGroup(from, g.name)) g.renamed(moved(g.name)),
   ];
 }

@@ -16,6 +16,7 @@ import 'entry_users.dart';
 import 'file_texts.dart';
 import 'group_dialogs.dart';
 import 'identities_page.dart';
+import 'move_to_vault.dart' show moveToVaultIcon;
 import 'name_dialog.dart';
 import 'tags.dart';
 import 'undo.dart';
@@ -32,6 +33,7 @@ enum HostAction {
   move,
   duplicate,
   copyToVault,
+  moveToVault,
   homeScreen,
   copyCommand,
   copyLink,
@@ -107,12 +109,18 @@ List<PopupMenuEntry<HostAction>> hostMenu(
       child: MenuLabel(Icons.copy_rounded, t.duplicateAction),
     ),
   ],
-  if (copies)
+  if (copies) ...[
     PopupMenuItem(
       key: const ValueKey('hostCopyToVault'),
       value: HostAction.copyToVault,
       child: MenuLabel(Icons.content_copy_rounded, t.copyToVault),
     ),
+    PopupMenuItem(
+      key: const ValueKey('hostMoveToVault'),
+      value: HostAction.moveToVault,
+      child: MenuLabel(moveToVaultIcon, t.moveToVault),
+    ),
+  ],
   if (hostShortcutsSupported)
     PopupMenuItem(
       key: const ValueKey('hostHomeScreen'),

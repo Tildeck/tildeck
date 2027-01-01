@@ -7,6 +7,7 @@ import 'package:tildeck/teams/teams.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/copy_to_vault.dart';
 import 'package:tildeck/ui/hosts_page.dart';
+import 'package:tildeck/ui/move_to_vault.dart';
 import 'package:tildeck/ui/phone_look.dart';
 import 'package:tildeck/ui/team_notices.dart';
 import 'package:tildeck/ui/team_page.dart';
@@ -155,6 +156,39 @@ void main() {
       copyToVaultWithDialog(context, dana.vault, [web]).ignore();
       await tester.pumpAndSettle();
       await looksLike('copy');
+    });
+
+    testWidgets('moving a group to another vault ${look.name}', (tester) async {
+      final key = KeyEntry(id: 'key', name: 'deploy key', privateKey: testSecret());
+      HostEntry withKey(String id, String name, {String group = ''}) =>
+          _host(id, name, group: group).copyWith(auth: HostAuth.key, keyId: () => 'key');
+      final dana = await tester.withSharedVault(
+        [_host('mail', 'Mail', group: 'Servers')],
+        personal: [
+          key,
+          GroupEntry(id: 'servers', name: 'Servers', username: 'deploy', password: testSecret()),
+          withKey('web', 'Web', group: 'Servers'),
+          _host('db', 'Database', group: 'Servers/Data'),
+          withKey('nas', 'NAS'),
+          _host('lab', 'Lab').copyWith(jumpHostIds: ['web']),
+        ],
+      );
+      late BuildContext context;
+      await show(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (inside) {
+              context = inside;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      moveGroupToVaultWithDialog(context, dana.vault, 'Servers').ignore();
+      await tester.pumpAndSettle();
+      await tester.tapKey('copySecret-password-db');
+      await looksLike('move');
     });
   }
 }

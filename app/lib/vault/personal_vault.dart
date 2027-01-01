@@ -176,6 +176,14 @@ class PersonalVault extends Vault {
 
   HostPlace? placeOf(String? hostRef) {
     if (hostRef == null) return null;
+    return _placeAt(hostRef) ??
+        switch (_movedHosts[hostRef]) {
+          final moved? => _placeAt(moved),
+          null => null,
+        };
+  }
+
+  HostPlace? _placeAt(String hostRef) {
     final [...vault, id] = hostRef.split('/');
     final place = vaultWith(vault.firstOrNull), host = place?.entry<HostEntry>(id);
     return host == null ? null : (vault: place!, host: host);
@@ -232,11 +240,24 @@ class PersonalVault extends Vault {
 
   HostPlace latestOf(HostPlace place) => placeOf(place.vault.refTo(place.host.id)) ?? place;
 
-  bool hasLost(String hostRef) => switch (hostRef.split('/')) {
+  final _movedHosts = <String, String>{};
+
+  String? refNow(String? hostRef) =>
+      hostRef == null || _placeAt(hostRef) != null ? hostRef : _movedHosts[hostRef] ?? hostRef;
+
+  void hostsMoved(Map<String, String> newRefs) => _movedHosts
+    ..updateAll((_, ref) => newRefs[ref] ?? ref)
+    ..addAll(newRefs);
+
+  bool hasLost(String hostRef) => switch (refNow(hostRef)!.split('/')) {
     [final shared, final id] => vaultWith(shared)?.isDeletedForSure(id) ?? false,
     _ => placeOf(hostRef) == null,
   };
 
+  Iterable<OwnKeyForSharedHostEntry> get ownKeysForSharedHosts => _of<OwnKeyForSharedHostEntry>();
+
+  final beforeMovingHosts = <Future<void> Function()>{};
+  Future<bool> Function(Iterable<SharedVault> wanted)? refreshNow;
   void Function()? beforeForgettingKey;
   void Function()? onOtherAccount;
   Future<void> Function()? beforeNewVault;

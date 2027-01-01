@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/vault/copy_between_vaults.dart';
 import 'package:tildeck/vault/host_settings.dart';
@@ -104,6 +105,28 @@ void main() {
     expect(target.keys, hasLength(1));
     expect(copyOf(a).jumpHostId, copyOf(b).id);
     expect(copyOf(b).jumpHostId, copyOf(a).id);
+  });
+
+  test('a host brings its databases, each with its password only when it is ticked', () async {
+    DatabaseEntry database(String name, String hostId) => DatabaseEntry(
+      id: name,
+      hostId: hostId,
+      kind: DatabaseKind.postgres,
+      port: 5432,
+      username: 'app',
+      password: testSecret(),
+      database: name,
+    );
+    final gate = _host('gate'), web = _host('web', jumpHostId: 'gate'), other = _host('other');
+    final shop = database('shop', 'web'), blog = database('blog', 'web');
+    final from = await newVault([gate, web, other, shop, blog, database('proxy', 'gate'), database('wiki', 'other')]);
+    expect(CopyPlan.of(from, [web]).comingAlong(const {}).map((entry) => entry.id).toSet(), {'gate', 'shop', 'blog'});
+    await copied(from, [web], ticked: {_password(shop)});
+    final [copiedBlog, copiedShop] = target.databasesOn(copyOf(web).id);
+    expect((copiedBlog.database, copiedBlog.username, copiedBlog.password), ('blog', 'app', null));
+    expect(copiedShop.password == shop.password, isTrue);
+    expect(target.databasesOn(copyOf(gate).id), isEmpty);
+    expect(from.databasesOn('web'), hasLength(2));
   });
 
   group('secrets', () {
@@ -306,7 +329,7 @@ void main() {
     final plan = CopyPlan.of(from, [web, db]);
     expect(
       {
-        for (final (:entry, :usedBy) in plan.leftOut) entry.id: [for (final host in usedBy) host.name],
+        for (final (:entry, :usedBy) in plan.leftOut) entry.id: [for (final host in usedBy) host.id],
       },
       {
         'device': <String>[],

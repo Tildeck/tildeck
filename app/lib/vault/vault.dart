@@ -303,6 +303,8 @@ abstract class Vault extends ChangeNotifier {
 
   String newId() => VaultCrypto.newId();
 
+  Iterable<VaultEntry> get everything => _entries.values;
+
   Iterable<T> _of<T extends VaultEntry>() => _entries.values.whereType<T>();
   List<HostEntry> get hosts =>
       _of<HostEntry>().toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -667,6 +669,8 @@ abstract class Vault extends ChangeNotifier {
     notifyListeners();
     await _save();
   }
+
+  bool isSettled(VaultEntry entry) => entry.newerFields.isEmpty && !serverBehind.contains(entry.id);
 
   Set<String> get serverBehind => {
     for (final r in _records.values)

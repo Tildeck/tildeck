@@ -401,8 +401,10 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _deleteDatabasesOfDeletedHosts() {
     if (!widget.vault.isUnlocked) return;
-    final left = widget.vault.databasesOfDeletedHosts;
-    if (left.isNotEmpty) widget.vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
+    for (final vault in widget.vault.allVaults.where((vault) => vault.takesChanges)) {
+      final left = vault.databasesOfDeletedHosts;
+      if (left.isNotEmpty) vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
+    }
   }
 
   void _stopDeletedForwards() {
@@ -794,7 +796,7 @@ class _SessionsPageState extends State<SessionsPage> {
   void _noteConnectedHosts() {
     final connected = {
       for (final tab in _terminals)
-        if (tab.state == SessionState.connected) ?hostIdOf(tab.session),
+        if (tab.state == SessionState.connected) ?widget.vault.refNow(hostIdOf(tab.session)),
     };
     if (!setEquals(connected, _connectedHosts.value)) _connectedHosts.value = connected;
   }
@@ -832,7 +834,7 @@ class _SessionsPageState extends State<SessionsPage> {
     if (id == null || !mounted) return;
     _leavePages();
     final place = widget.vault.placeOf(id);
-    if (place == null) return _say(AppLocalizations.of(context).homeScreenHostGone);
+    if (place == null || widget.vault.refNow(id) != id) return _say(AppLocalizations.of(context).homeScreenHostGone);
     await _connectHost(place);
   }
 
@@ -1248,7 +1250,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final databases = ServerDatabases(
       ServerLink(shared: () => _clientOf(session, opened), own: (opening) => own(opening, attended: true)),
       vault: widget.vault,
-      hostId: opened.sharedVault == null ? opened.hostId : null,
+      hostId: opened.hostId,
     );
     _add(
       DatabasesTab(
@@ -1608,7 +1610,7 @@ class _SessionsPageState extends State<SessionsPage> {
         terminalTarget: same,
       ),
       server: () => (label: target.label, agentId: target.site?.agentId),
-      hostId: widget.vault.placeOf(target.hostId) == null ? null : target.hostId,
+      hostId: _savedRefOf(target),
     );
   }
 
@@ -1820,12 +1822,15 @@ class _SessionsPageState extends State<SessionsPage> {
 
   WorkspaceEntry? _savedOf(WorkspaceTab workspace) => widget.vault.entry<WorkspaceEntry>(workspace.savedId);
 
+  String? _savedRefOf(ConnectionTarget target) =>
+      widget.vault.placeOf(target.hostId) == null ? null : widget.vault.refNow(target.hostId);
+
   String? _savableId(TerminalTab tab) {
     if (tab.session.container != null) return null;
     final target = tab.session.target;
     return switch (target.localShell) {
       final shell? => WorkspaceEntry.idOfLocalShell(shell.id),
-      null => widget.vault.placeOf(target.hostId) == null ? null : target.hostId,
+      null => _savedRefOf(target),
     };
   }
 
@@ -2476,7 +2481,7 @@ class _SessionsPageState extends State<SessionsPage> {
   );
 
   List<String> _savedCommandsOf(TerminalSession session) {
-    final hostRef = session.target.hostId;
+    final hostRef = widget.vault.refNow(session.target.hostId);
     return hostRef == null || session.container != null || widget.vault.placeOf(hostRef) == null || !_commands.isOn
         ? const []
         : [for (final ran in _commands.commands(hostId: hostRef)) ran.command];

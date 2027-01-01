@@ -7,9 +7,9 @@ Termius Team shares hosts, keys, identities, snippets, and port forwards among t
 ## What users get
 
 - A **team** is a group of accounts on one server, created by any account and administered by its owners. An account belongs to any number of teams.
-- A team has one or more **shared vaults** ("Production", "Customers"). Each holds hosts, groups, identities, SSH keys, snippets and their folders, proxies, port forwarding rules, and trusted host keys. A member sees their personal vault and every shared vault they are given, side by side: the hosts list shows a vault switcher and, in "All vaults", a badge on each host for its vault.
+- A team has one or more **shared vaults** ("Production", "Customers"). Each holds hosts, groups, identities, SSH keys, snippets and their folders, proxies, port forwarding rules, saved databases (added on 2027-01-01), and trusted host keys. A member sees their personal vault and every shared vault they are given, side by side: the hosts list shows a vault switcher and, in "All vaults", a badge on each host for its vault.
 - **Roles per shared vault:** *reader* (uses entries: connects, runs snippets; cannot see saved passwords or private keys in the editor, though the app uses them to connect, see "What readers can and cannot do"), *editor* (adds and changes entries), *manager* (also adds and removes members of that vault). Team **owners** create shared vaults and manage team membership.
-- **Moving and copying:** an entry can be copied from the personal vault into a shared one (and back, by editors). A host in a shared vault can use an identity from the same vault only, so a shared host never points at someone's personal key, and a personal host cannot use an entry of a shared vault.
+- **Moving and copying:** an entry can be copied from the personal vault into a shared one (and back, by editors). Hosts and groups can also be moved between vaults (added on 2027-01-01). A host in a shared vault can use an identity from the same vault only, so a shared host never points at someone's personal key, and a personal host cannot use an entry of a shared vault.
 - **Invitations:** an owner or manager invites an email address, whose owner needs an account on the server to accept; the invited member accepts in the app, and the person who invited them then chooses their vaults and roles and adds them. Admins of the server keep doing what they do today; they cannot read team vaults any more than personal ones.
 
 ## Different from the design approved on 2026-12-17
@@ -44,7 +44,7 @@ The security model was written after this design, and changes it in these points
 - For a shared host without a password or key, each user types a password at every connection, or chooses a key of their own. The app remembers the chosen key for that host, and never the password.
 - An editor can set a shared host or a group so that every user signs in with their own details: an identity of their personal vault, or a username with a key or a password. The choice is kept in the user's personal vault, and "My sign-in details" in the host's menu changes it, also for readers. A remembered password goes only to the server with the host key that the user accepted for it (see [security-model.md](security-model.md)).
 - A port forwarding rule of a shared vault runs only when a user starts it.
-- Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one. A host copied out of one comes without its group.
+- Copying an entry into a shared vault leaves out its passwords and private keys unless the user chooses each one. A host copied out of one comes without its group. A copied host brings its saved databases (2027-01-01). Moving takes the passwords and keys along unless the user clears them, and a group moves with its settings (2027-01-01).
 - When a server's host key changes, a reader cannot accept the new one; an editor replaces it in the shared vault.
 - Agent forwarding on a shared host offers only keys of its vault.
 - The synced log of a shared host stays until the user deletes it, also when the host is deleted.

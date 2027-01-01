@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../ssh/containers.dart';
 import '../theme.dart';
 import '../vault/models.dart';
+import '../vault/vault.dart';
 import 'action_menu.dart';
 import 'database_page.dart';
 import 'database_parts.dart';
@@ -14,6 +15,7 @@ import 'file_texts.dart';
 import 'form_section.dart';
 import 'panel_parts.dart';
 import 'undo.dart';
+import 'vault_switcher.dart' show vaultNameOf;
 
 class DatabasesPage extends StatefulWidget {
   const DatabasesPage({super.key, required this.databases, required this.onClose});
@@ -167,24 +169,27 @@ class DatabasesPageState extends State<DatabasesPage> {
       contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 4),
       trailing: _busyOr(
         entry.id,
-        ActionMenuButton<VoidCallback>(
-          key: ValueKey('savedActions-${entry.id}'),
-          tooltip: t.moreActions,
-          iconColor: context.colors.muted,
-          onSelected: (chosen) => chosen(),
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              key: const ValueKey('editDatabase'),
-              value: () => _databases.chooseSaved(entry, edit: true),
-              child: MenuLabel(Icons.edit_outlined, t.editAction),
-            ),
-            PopupMenuItem(
-              key: const ValueKey('deleteDatabase'),
-              value: () => deleteWithUndo(context, _databases.vault!, entry, t.entryDeleted(ltr(entry.database))),
-              child: MenuLabel.delete(t.deleteAction),
-            ),
-          ],
-        ),
+        _databases.maySave
+            ? ActionMenuButton<VoidCallback>(
+                key: ValueKey('savedActions-${entry.id}'),
+                tooltip: t.moreActions,
+                iconColor: context.colors.muted,
+                onSelected: (chosen) => chosen(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    key: const ValueKey('editDatabase'),
+                    value: () => _databases.chooseSaved(entry, edit: true),
+                    child: MenuLabel(Icons.edit_outlined, t.editAction),
+                  ),
+                  PopupMenuItem(
+                    key: const ValueKey('deleteDatabase'),
+                    value: () =>
+                        deleteWithUndo(context, _databases.place!.vault, entry, t.entryDeleted(ltr(entry.database))),
+                    child: MenuLabel.delete(t.deleteAction),
+                  ),
+                ],
+              )
+            : null,
       ),
       onTap: () => _databases.chooseSaved(entry),
     );
@@ -230,7 +235,14 @@ class _SignInFormState extends State<_SignInForm> {
   late final _username = TextEditingController(text: widget.draft.signIn.username);
   late final _password = TextEditingController(text: widget.draft.signIn.password);
   late final _database = TextEditingController(text: widget.draft.signIn.database);
-  late var _save = widget.databases.maySave;
+  late var _savesIn = switch (widget.databases.place?.vault) {
+    final SharedVault shared
+        when !widget.draft.isEdit || shared.entry<DatabaseEntry>(widget.draft.saved?.id)?.password == null =>
+      null,
+    final vault => vault,
+  };
+
+  bool get _saves => _savesIn != null && _savesIn == widget.databases.place?.vault;
 
   @override
   void dispose() {
@@ -248,7 +260,7 @@ class _SignInFormState extends State<_SignInForm> {
       signIn: (username: _username.text, password: _password.text, database: _database.text),
       saved: saved,
       isEdit: isEdit,
-    ), save: _save && widget.databases.maySave);
+    ), save: _saves && widget.databases.maySave);
   }
 
   @override
@@ -306,9 +318,14 @@ class _SignInFormState extends State<_SignInForm> {
                       key: const ValueKey('saveDatabase'),
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(t.saveDatabase),
-                      value: _save,
-                      onChanged: (save) => setState(() => _save = save!),
+                      title: Text(switch (databases.place?.vault) {
+                        final SharedVault shared => t.saveDatabaseIn(joinedNames([vaultNameOf(t, shared)])),
+                        _ => t.saveDatabase,
+                      }),
+                      value: _saves,
+                      onChanged: databases.connecting
+                          ? null
+                          : (saves) => setState(() => _savesIn = saves! ? databases.place?.vault : null),
                     ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
