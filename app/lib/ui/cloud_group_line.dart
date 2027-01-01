@@ -184,19 +184,19 @@ class CloudGroupLine extends StatelessWidget {
       builder: (_) => _ReviewDialog(provider: link.provider, absent: absent),
     );
     if (decision == null || !context.mounted || !vault.takesChanges) return;
+    final shownAs = {for (final host in decision.hosts) host.id: host.cloud!.absence};
+    final hosts = [
+      for (final host in absentHosts(vault, link))
+        if (shownAs[host.id] == host.cloud!.absence) host,
+    ];
+    if (hosts.isEmpty) return;
     if (decision.remove) {
-      await deleteHosts(context, vault, decision.hosts);
+      await deleteHosts(context, vault, hosts);
       return;
     }
     final show = undoOf(context);
-    final message = AppLocalizations.of(context).cloudHostsKept(decision.hosts.length);
-    show(
-      message,
-      await changeForNow(
-        vault,
-        entries: [for (final host in latestOf(vault, decision.hosts)) host.copyWith(cloud: () => null)],
-      ),
-    );
+    final message = AppLocalizations.of(context).cloudHostsKept(hosts.length);
+    show(message, await changeForNow(vault, entries: [for (final host in hosts) host.copyWith(cloud: () => null)]));
   }
 }
 

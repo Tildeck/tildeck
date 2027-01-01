@@ -60,7 +60,6 @@ class CloudRefresher extends ChangeNotifier {
   bool _isDue(CloudLinkEntry link) {
     bool isRecent(DateTime? at) => at != null && _now().difference(at).abs() < _fresh;
     return link.refreshOnStart &&
-        vault.serverBehind.isEmpty &&
         vault.entry<GroupEntry>(link.groupId) != null &&
         !isRunning(link.id) &&
         !isRecent(vault.lastCloudRefresh(link.id)?.at) &&
@@ -73,8 +72,8 @@ class CloudRefresher extends ChangeNotifier {
     for (final link in due) {
       _triedByItself[link.id] = _now();
     }
-    bool mayGoOn() => isInOrder() && vault.serverBehind.isEmpty;
-    await Future.wait([for (final link in due) _refresh(link.id, mayGoOn: mayGoOn)]);
+    bool isStillWanted(String linkId) => isInOrder() && (vault.entry<CloudLinkEntry>(linkId)?.refreshOnStart ?? false);
+    await Future.wait([for (final link in due) _refresh(link.id, mayGoOn: () => isStillWanted(link.id))]);
   }
 
   Future<void> _pull() async => await vault.personal.refreshNow?.call();

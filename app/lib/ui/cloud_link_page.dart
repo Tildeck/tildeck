@@ -28,6 +28,7 @@ Future<void> showCloudLink(
   required CloudProvider provider,
   CloudLinkEntry? link,
 }) async {
+  if (!vault.takesChanges) return;
   Vault? chosen;
   await showPageOrDialog(
     context,

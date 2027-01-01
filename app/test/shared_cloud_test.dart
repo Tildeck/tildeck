@@ -12,6 +12,7 @@ import 'package:tildeck/vault/vault.dart';
 
 import 'fake_clouds.dart';
 import 'teams_support.dart';
+import 'test_secrets.dart';
 
 void main() {
   late TeamWorld world;
@@ -202,6 +203,56 @@ void main() {
       final requests = clouds.requests.length;
       await round(dana);
       expect(clouds.requests, hasLength(requests));
+    });
+
+    for (final (why, change) in <(String, Future<void> Function())>[
+      (
+        'another member turned it off and replaced the key',
+        () async {
+          final newKey = testSecret();
+          await noam.shared.put(link(byItself: false, token: newKey));
+          await noam.sync();
+          await dana.sync();
+          expect(dana.shared.cloudLinks.single.credentials['token'] == newKey, isTrue);
+        },
+      ),
+      ('another member turned it off', () async => dana.shared.put(link(byItself: false))),
+      ('the user signed out', () async => dana.vault.setAccount(null)),
+    ]) {
+      test('what is being read is not kept, and nothing else is read, once $why', () async {
+        await share(TeamRole.editor);
+        clouds.answersWhen = Completer();
+        final reading = round(dana);
+        await until(() => clouds.requests.isNotEmpty);
+        await change();
+        clouds.answersWhen!.complete();
+        await reading;
+        expect(clouds.requests, hasLength(1));
+        expect((dana.shared.hosts.length, dana.shared.lastCloudRefresh('link')), (0, null));
+      });
+    }
+
+    test('the personal vault goes on after signing out from a server that was restored', () async {
+      await dana.vault.put(folder);
+      await dana.sync();
+      final earlier = (Map.of(dana.own.records), dana.own.revision);
+      await dana.vault.put(link(id: 'own'));
+      await dana.sync();
+      dana.own
+        ..records.clear()
+        ..records.addAll(earlier.$1)
+        ..revision = earlier.$2;
+      final account = dana.vault.account;
+      await dana.vault.setAccount(null);
+      await dana.vault.setAccount(account);
+      await dana.sync();
+      expect(dana.vault.serverBehind, isNotEmpty);
+      connect(dana);
+      await round(dana);
+      expect(clouds.requests, isEmpty);
+      await dana.vault.setAccount(null);
+      await round(dana);
+      expect(dana.vault.hosts.single.name, 'web');
     });
 
     test('a vault that has a problem does not hold back another one', () async {

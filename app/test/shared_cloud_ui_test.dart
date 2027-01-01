@@ -4,6 +4,7 @@ import 'package:tildeck/cloud/cloud_refresher.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
+import 'package:tildeck/ui/cloud_link_page.dart';
 import 'package:tildeck/ui/kept_entries_page.dart';
 import 'package:tildeck/ui/team_page.dart';
 import 'package:tildeck/vault/models.dart';
@@ -169,6 +170,69 @@ void main() {
     expect(find.text(t.teamChangeNow), findsNothing);
     expect(find.text('DigitalOcean'), findsOneWidget);
     await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('an account linked elsewhere meanwhile is named once the person is removed', (tester) async {
+    final world = await tester.teamWorld();
+    final dana = await tester.personIn(world, danaId, 'dana'), noam = await tester.personIn(world, noamId, 'noam');
+    await tester.outside(() async {
+      await dana.createTeam();
+      await dana.add(noam, TeamRole.editor);
+      await noam.shared.putAll([folder, link('link')]);
+      await noam.sync();
+    });
+    expect(dana.shared.cloudLinks, isEmpty);
+    tester.window(desktopWindow);
+    await tester.pumpWidget(localized(TeamPage(teams: dana.teams, teamId: dana.team.id)));
+    await tester.pumpAndSettle();
+    await press(tester, 'person-$noamId');
+    await press(tester, 'roleIn-${dana.shared.vaultId}');
+    await tester.choose('role', t.teamRoleNone);
+    expect(byKey('cloudsToChange'), findsNothing);
+    await press(tester, 'teamConfirm');
+    await tester.until(() => byKey('accessEnded').evaluate().isNotEmpty, 'the new key');
+    expect(find.text(t.teamChangeCloudKeys), findsOneWidget);
+    expect(find.text('DigitalOcean'), findsOneWidget);
+    await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('a machine that came back while its removal was being decided is not removed', (tester) async {
+    final dana = await share(tester, [folder, link('link')]);
+    final cloudLink = dana.shared.cloudLinks.single;
+    Future<void> refresh() => tester.outside(() => CloudRefresher.of(dana.shared).refresh(cloudLink));
+    await refresh();
+    final back = [...clouds.droplets];
+    clouds.droplets.clear();
+    await refresh();
+    await tester.showHosts(dana.vault);
+    await tester.tapKey('showVault-${dana.shared.vaultId}');
+    await press(tester, 'cloudReview-link');
+    clouds.droplets.addAll(back);
+    await refresh();
+    await tester.tapKey('cloudRemove');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(dana.shared.hosts.single.name, 'web');
+    await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('a vault whose role was lost while the list was open opens no form', (tester) async {
+    final noam = await share(tester, const [], role: TeamRole.editor);
+    late BuildContext inside;
+    await tester.pumpWidget(
+      localized(
+        Builder(
+          builder: (context) {
+            inside = context;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    noam.shared.role = TeamRole.reader;
+    await showCloudLink(inside, noam.shared, provider: CloudProvider.hetzner);
+    await tester.pumpAndSettle();
+    expect(find.byType(CloudLinkPage), findsNothing);
+    await tester.closeWorldOf(noam);
   });
 
   testWidgets('an account that waits for a decision after a restore is named', (tester) async {

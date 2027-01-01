@@ -280,7 +280,8 @@ class Teams extends ChangeNotifier {
 
   bool isInOrder(SharedVault shared) => switch (_teams[shared.team]) {
     final team? =>
-      state == TeamsState.on &&
+      vault.account != null &&
+          state == TeamsState.on &&
           team.problem == null &&
           !team.isOver &&
           team.vaults[shared.vaultId] == shared &&

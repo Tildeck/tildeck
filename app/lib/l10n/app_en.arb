@@ -3033,7 +3033,7 @@
       }
     }
   },
-  "cloudDeletedHere": "{count, plural, =1{1 host you deleted is still in the account.} other{{count} hosts you deleted are still in the account.}}",
+  "cloudDeletedHere": "{count, plural, =1{1 deleted host is still in the account.} other{{count} deleted hosts are still in the account.}}",
   "@cloudDeletedHere": {
     "placeholders": {
       "count": {

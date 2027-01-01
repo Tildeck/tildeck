@@ -294,9 +294,7 @@ class RoleField extends StatelessWidget {
   }
 }
 
-typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit, List<LinkedCloud> clouds});
-
-typedef LinkedCloud = ({SharedVault vault, CloudLinkEntry link});
+typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit, List<SharedVault> keyNoLongerHeldIn});
 
 LostAccess accessOf(
   SharedTeam team,
@@ -315,10 +313,9 @@ LostAccess accessOf(
       (shared) =>
           accounts.any((account) => (team.roleIn(shared.vaultId, account) ?? TeamRole.reader) != TeamRole.reader),
     ),
-    clouds: [
+    keyNoLongerHeldIn: [
       for (final shared in lost)
-        if (leaving.any((account) => team.roleIn(shared.vaultId, account) != null))
-          for (final link in shared.cloudLinks) (vault: shared, link: link),
+        if (leaving.any((account) => team.roleIn(shared.vaultId, account) != null)) shared,
     ],
   );
 }
@@ -366,13 +363,13 @@ class LostAccessWarning extends StatelessWidget {
             summary: '',
             children: [HostsToChange(lost)],
           ),
-        if (lost.clouds.isNotEmpty)
+        if (_cloudsOf(lost) case final clouds when clouds.isNotEmpty)
           FormFold(
             key: const ValueKey('cloudsToChange'),
             icon: Icons.cloud_outlined,
-            title: t.teamCloudsToChange(lost.clouds.length),
+            title: t.teamCloudsToChange(clouds.length),
             summary: '',
-            children: [CloudsToChange(lost.clouds)],
+            children: [CloudsToChange(lost)],
           ),
       ],
     );
@@ -381,10 +378,15 @@ class LostAccessWarning extends StatelessWidget {
 
 List<HostEntry> _hostsOf(LostAccess lost) => [for (final vault in lost.vaults) ...vault.hosts];
 
-class CloudsToChange extends StatelessWidget {
-  const CloudsToChange(this.clouds, {super.key});
+List<({SharedVault vault, CloudLinkEntry link})> _cloudsOf(LostAccess lost) => [
+  for (final vault in lost.keyNoLongerHeldIn)
+    for (final link in vault.cloudLinks) (vault: vault, link: link),
+];
 
-  final List<LinkedCloud> clouds;
+class CloudsToChange extends StatelessWidget {
+  const CloudsToChange(this.lost, {super.key});
+
+  final LostAccess lost;
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +396,7 @@ class CloudsToChange extends StatelessWidget {
       children: [
         Text(t.teamChangeCloudKeys, style: const TextStyle(height: 1.45)),
         const SizedBox(height: 12),
-        for (final (:vault, :link) in clouds)
+        for (final (:vault, :link) in _cloudsOf(lost))
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(
@@ -453,7 +455,7 @@ class HostsToChange extends StatelessWidget {
 }
 
 ({String title, Widget body})? afterLostAccess(AppLocalizations t, LostAccess lost) =>
-    _hostsOf(lost).isEmpty && lost.clouds.isEmpty
+    _hostsOf(lost).isEmpty && _cloudsOf(lost).isEmpty
     ? null
     : (
         title: t.teamAccessEnded,
@@ -466,7 +468,7 @@ class HostsToChange extends StatelessWidget {
               const SizedBox(height: 12),
               HostsToChange(lost),
             ],
-            if (lost.clouds.isNotEmpty) CloudsToChange(lost.clouds),
+            if (_cloudsOf(lost).isNotEmpty) CloudsToChange(lost),
           ],
         ),
       );

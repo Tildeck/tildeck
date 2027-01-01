@@ -1364,7 +1364,7 @@
   "cloudUpdated": "{count, plural, =1{עודכן אחד} other{עודכנו {count}}}",
   "cloudNothingNew": "בלי שינוי",
   "cloudWithoutAddress": "{count, plural, =1{למכונה אחת אין כתובת מהסוג שנבחר, ולכן היא לא נוספה.} other{ל-{count} מכונות אין כתובת מהסוג שנבחר, ולכן הן לא נוספו.}}",
-  "cloudDeletedHere": "{count, plural, =1{השרת של חיבור אחד שמחקת עדיין קיים בחשבון.} other{השרתים של {count} חיבורים שמחקת עדיין קיימים בחשבון.}}",
+  "cloudDeletedHere": "{count, plural, =1{השרת של חיבור אחד שנמחק עדיין קיים בחשבון.} other{השרתים של {count} חיבורים שנמחקו עדיין קיימים בחשבון.}}",
   "cloudBringBack": "החזרה",
   "cloudAbsentHosts": "{count, plural, =1{מכונה אחת לא הייתה ברענון האחרון.} other{{count} מכונות לא היו ברענון האחרון.}}",
   "cloudReview": "בדיקה",

@@ -39,12 +39,13 @@ class CloudRound {
     if (_timer != null) await run();
   }
 
+  bool _isInOrder(Vault vault) => vault is! SharedVault || teams.isInOrder(vault) && vault.serverBehind.isEmpty;
+
   Future<void> run() async {
     if (!_vault.allVaults.any((vault) => CloudRefresher.of(vault).hasDue)) return;
     final synced = await _vault.refreshNow?.call() ?? const {};
     await Future.wait([
-      for (final vault in synced)
-        CloudRefresher.of(vault).refreshDue(isInOrder: () => vault is! SharedVault || teams.isInOrder(vault)),
+      for (final vault in synced) CloudRefresher.of(vault).refreshDue(isInOrder: () => _isInOrder(vault)),
     ]);
   }
 }
