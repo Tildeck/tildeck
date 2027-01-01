@@ -110,7 +110,11 @@ class _InstallKeyState extends State<_InstallKey> {
     setState(() => _stage = _Stage.checking);
     var works = false;
     try {
-      final withKeyOnly = hostUsingKey(widget.vault, host, widget.keyEntry).copyWith(password: () => null);
+      final withKeyOnly = hostUsingKey(widget.vault, host, widget.keyEntry).copyWith(
+        username: signsInAsTheUser(widget.vault, host) ? client.username : null,
+        password: () => null,
+        ownSignIn: () => false,
+      );
       works = await widget.check(context, widget.vault.at(withKeyOnly));
     } on ConnectException {
       works = false;
@@ -124,7 +128,10 @@ class _InstallKeyState extends State<_InstallKey> {
     final host = _host;
     final done = _stage == _Stage.works || _stage == _Stage.refused;
     final maySwitch =
-        widget.vault.takesChanges && host != null && SignIn.of(widget.vault, host).keyId != widget.keyEntry.id;
+        widget.vault.takesChanges &&
+        host != null &&
+        !signsInAsTheUser(widget.vault, host) &&
+        SignIn.of(widget.vault, host).keyId != widget.keyEntry.id;
     return AlertDialog(
       title: Text(t.installKey),
       content: SizedBox(

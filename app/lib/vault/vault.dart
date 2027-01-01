@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import '../ssh/known_hosts.dart' show KnownHost;
 import '../teams/team_crypto.dart';
 import '../teams/team_event.dart' show TeamRole;
 import 'entry_merge.dart';

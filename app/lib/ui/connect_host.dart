@@ -9,6 +9,7 @@ import '../vault/device_keys.dart';
 import '../vault/host_settings.dart';
 import '../vault/key_passphrases.dart';
 import '../vault/models.dart';
+import '../vault/own_sign_in.dart';
 import '../vault/vault.dart';
 import 'device_key.dart';
 import 'host_editor_page.dart';
@@ -28,6 +29,7 @@ Future<ConnectionTarget?> connectionTargetFor(
   StartupSnippet startup = StartupSnippet.askForValues,
   ConnectionTarget? reconnecting,
   bool asks = true,
+  bool choosesSignInAgain = false,
 }) async {
   if (vault.status != VaultStatus.unlocked) return null;
   final chosen = (protocol ?? host.opensWith) == ConnectionProtocol.telnet ? host.overTelnet : host;
@@ -44,7 +46,15 @@ Future<ConnectionTarget?> connectionTargetFor(
     if (jump == null) return null;
   }
   if (!context.mounted) return null;
-  final target = await _targetFor(context, vault, chosen, jump, unsavedKey: unsavedKey, asks: asks);
+  final target = await _targetFor(
+    context,
+    vault,
+    chosen,
+    jump,
+    unsavedKey: unsavedKey,
+    asks: asks,
+    choosesSignInAgain: choosesSignInAgain,
+  );
   if (target == null || !(chosen.isSsh || chosen.isTelnet) || startup == StartupSnippet.none) return target;
   final snippet = vault.entry<SnippetEntry>(startupSnippetIdOf(vault, chosen));
   if (snippet == null || !context.mounted) return snippet == null ? target : null;
@@ -146,6 +156,7 @@ Future<ConnectionTarget?> _targetFor(
   ConnectionTarget? jump, {
   bool asHop = false,
   required bool asks,
+  bool choosesSignInAgain = false,
   KeyEntry? unsavedKey,
 }) async {
   final saved = vault.entry<HostEntry>(host.id) != null;
@@ -153,7 +164,14 @@ Future<ConnectionTarget?> _targetFor(
   final choice = jump == null && !host.isSerial ? ProxyChoice.of(vault, host) : const ProxyChoice();
   final proxy = choice.proxy?.config;
   final address = withInheritedAddress(vault, host);
-  final signIn = SignIn.of(vault, host);
+  final own = switch (vault) {
+    final SharedVault shared when signsInAsTheUser(shared, host) => OwnSignIn.of(shared, host),
+    _ => null,
+  };
+  final usedOwn = choosesSignInAgain ? own?.unconfirmed : own;
+  final signIn = usedOwn == null
+      ? SignIn.of(vault, host)
+      : SignIn(username: usedOwn.username, password: usedOwn.password);
   final session = SessionSettings.of(vault, host);
   if (!host.isSsh) {
     final target = ConnectionTarget(
@@ -175,7 +193,9 @@ Future<ConnectionTarget?> _targetFor(
     return target;
   }
   final vaultKey = unsavedKey ?? vault.entry<KeyEntry>(signIn.keyId);
-  final ownKey = vault is SharedVault && signIn.isLeftToTheUser ? vault.personal.ownKeyFor(vault, host.id) : null;
+  final ownKey =
+      usedOwn?.key ??
+      (own == null && vault is SharedVault && signIn.isLeftToTheUser ? vault.personal.ownKeyFor(vault, host.id) : null);
   final key = vaultKey ?? ownKey, keyVault = ownKey == null ? vault : vault.personal;
   final passphrase = key == null
       ? null
@@ -215,6 +235,11 @@ Future<ConnectionTarget?> _targetFor(
     allowOldAlgorithms: session.allowOldAlgorithms,
     mosh: !asHop && session.mosh,
     moshCommand: session.moshCommand,
+    ownServerKey: own == null ? null : OwnServerKey(own.choice?.serverKey),
+    onSignedIn: switch (own?.choice) {
+      null => null,
+      final choice => keepingOwnSignIn(vault.personal, choice, sendsPassword: signIn.password != null, isNew: false),
+    },
   );
   if (!saved && vault is PersonalVault) {
     rememberUnsaved(

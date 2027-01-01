@@ -123,6 +123,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
   var _tags = const <String>[];
   bool? _agentForwarding;
   bool? _allowOldAlgorithms;
+  bool? _ownSignIn;
   String? _terminalType;
   TerminalCharset? _charset;
   HostOs? _os;
@@ -243,6 +244,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
     _tags = host.tags;
     _agentForwarding = host.agentForwarding;
     _allowOldAlgorithms = host.allowOldAlgorithms;
+    _ownSignIn = host.ownSignIn;
     _terminalType = host.terminalType;
     _charset = host.charset;
     _backspaceIsCtrlH = host.backspaceIsCtrlH;
@@ -332,6 +334,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
       env: parseEnv(_env.text) ?? unreadableEnv,
       agentForwarding: _agentForwarding,
       allowOldAlgorithms: ssh ? _allowOldAlgorithms : null,
+      ownSignIn: ssh ? _ownSignIn : null,
       identityId: ssh ? _identityId : null,
       jumpHostId: _serial ? null : _jumpHostIds.lastOrNull,
       earlierJumpHostIds: _serial || _jumpHostIds.isEmpty ? const [] : _jumpHostIds.sublist(0, _jumpHostIds.length - 1),
@@ -523,15 +526,27 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
 
   List<Widget> _signIn(AppLocalizations t, GroupSettings group) {
     final c = context.colors;
-    final identity = _ssh ? vault.entry<IdentityEntry>(_identityId) : null;
+    final asTheUser = _ssh && vault is SharedVault && (_ownSignIn ?? group.ownSignIn?.value ?? false);
+    final identity = _ssh && !asTheUser ? vault.entry<IdentityEntry>(_identityId) : null;
     return [
       const SizedBox(height: 14),
+      if (_ssh && vault is SharedVault) ...[
+        InheritedSwitch(
+          fieldKey: const ValueKey('ownSignIn'),
+          title: t.ownSignIn,
+          help: t.ownSignInHelp,
+          value: _ownSignIn,
+          inherited: group.ownSignIn,
+          onChanged: (v) => change(() => _ownSignIn = v),
+        ),
+        const SizedBox(height: 8),
+      ],
       if (identity == null) ...[
         UsernameField(
           fieldKey: const ValueKey('username'),
           vault: vault,
           controller: _username,
-          offersIdentities: _ssh,
+          offersIdentities: _ssh && !asTheUser,
           onIdentity: (identity) => change(() => _identityId = identity.id),
           decoration: InputDecoration(
             labelText: _telnet ? t.usernameOptional : t.usernameLabel,
@@ -543,21 +558,27 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
                   },
           ),
         ),
-        const SizedBox(height: 14),
-        SavedPasswordField(
-          name: 'password',
-          controller: _password,
-          whenEmpty: _telnet
-              ? _telnetPasswordHelp(t, group)
-              : _keyId != null
-              ? t.passwordNotNeededWithKey
-              : switch ((group.password, group.keyId)) {
-                  (final from?, _) => t.passwordFromGroup(from.identity ?? from.group),
-                  (_, final from?) => inheritedHint(t, from, vault.entry<KeyEntry>(from.value)?.name ?? t.deletedEntry),
-                  _ => t.passwordAskedEachTime,
-                },
-        ),
-        if (_ssh) ...[
+        if (!asTheUser) ...[
+          const SizedBox(height: 14),
+          SavedPasswordField(
+            name: 'password',
+            controller: _password,
+            whenEmpty: _telnet
+                ? _telnetPasswordHelp(t, group)
+                : _keyId != null
+                ? t.passwordNotNeededWithKey
+                : switch ((group.password, group.keyId)) {
+                    (final from?, _) => t.passwordFromGroup(from.identity ?? from.group),
+                    (_, final from?) => inheritedHint(
+                      t,
+                      from,
+                      vault.entry<KeyEntry>(from.value)?.name ?? t.deletedEntry,
+                    ),
+                    _ => t.passwordAskedEachTime,
+                  },
+          ),
+        ],
+        if (_ssh && !asTheUser) ...[
           const SizedBox(height: 14),
           _keyField(t, group),
           if (_username.text.trim().isNotEmpty && (_password.text.isNotEmpty || _keyId != null))
@@ -572,7 +593,7 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
             ),
         ],
       ],
-      if (_ssh) ...[
+      if (_ssh && !asTheUser) ...[
         const SizedBox(height: 14),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,

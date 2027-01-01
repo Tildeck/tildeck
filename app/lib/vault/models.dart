@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import '../database/database_kind.dart';
 import '../ssh/containers.dart' show ServerContainer;
 import '../ssh/host_os.dart';
+import '../ssh/known_hosts.dart' show KnownHost;
 import '../ssh/proxy.dart';
 import '../ssh/serial_settings.dart';
 import '../ssh/ssh_connector.dart' show ConnectionProtocol, TerminalCharset, defaultBaudRate;
@@ -81,6 +82,7 @@ sealed class VaultEntry {
     TeamContactEntry.recordType => TeamContactEntry.fromJson(id, data),
     ReaderKnownHostEntry.recordType => ReaderKnownHostEntry.fromJson(id, data),
     OwnKeyForSharedHostEntry.recordType => OwnKeyForSharedHostEntry.fromJson(id, data),
+    OwnSignInForSharedHostEntry.recordType => OwnSignInForSharedHostEntry.fromJson(id, data),
     _ => null,
   };
 }
@@ -137,8 +139,8 @@ class HostEntry extends VaultEntry {
     this.ownPort = false,
     required this.username,
     this.auth = HostAuth.password,
-    this.password,
-    this.keyId,
+    String? password,
+    String? keyId,
     this.startupSnippetId,
     this.tags = const [],
     this.env = const {},
@@ -152,7 +154,7 @@ class HostEntry extends VaultEntry {
     this.protocol = ConnectionProtocol.ssh,
     this.telnet,
     this.opensWithTelnet = false,
-    this.identityId,
+    String? identityId,
     this.notes = '',
     this.terminalType,
     this.charset,
@@ -168,7 +170,10 @@ class HostEntry extends VaultEntry {
     this.mosh,
     this.moshCommand,
     this.serial = SerialSettings.usual,
-  });
+    this.ownSignIn,
+  }) : password = ownSignIn == true && protocol == ConnectionProtocol.ssh ? null : password,
+       keyId = ownSignIn == true && protocol == ConnectionProtocol.ssh ? null : keyId,
+       identityId = ownSignIn == true && protocol == ConnectionProtocol.ssh ? null : identityId;
 
   static const recordType = 'host';
 
@@ -250,6 +255,8 @@ class HostEntry extends VaultEntry {
 
   final bool? allowOldAlgorithms;
 
+  final bool? ownSignIn;
+
   final CloudOrigin? cloud;
 
   ConnectionProtocol get opensWith => telnet != null && opensWithTelnet ? ConnectionProtocol.telnet : protocol;
@@ -283,6 +290,7 @@ class HostEntry extends VaultEntry {
     List<String>? tags,
     DateTime? createdAt,
     CloudOrigin? Function()? cloud,
+    bool? Function()? ownSignIn,
   }) => fromJson(id ?? this.id, {
     ...dataJson(),
     'name': ?name,
@@ -300,6 +308,7 @@ class HostEntry extends VaultEntry {
       'earlier_jump_host_ids': jumpHostIds.isEmpty ? const <String>[] : jumpHostIds.sublist(0, jumpHostIds.length - 1),
     },
     'protocol': ?protocol?.name,
+    if (ownSignIn != null) 'own_sign_in': ownSignIn(),
     'tags': ?tags,
     'created_at': ?createdAt?.toUtc().toIso8601String(),
     if (cloud != null) 'cloud': cloud()?.toJson() else if (id != null && id != this.id) 'cloud': null,
@@ -359,6 +368,7 @@ class HostEntry extends VaultEntry {
     'own_mosh': mosh,
     'mosh_command': moshCommand,
     'serial': serial.toJson(),
+    'own_sign_in': ownSignIn,
   };
 
   static HostEntry fromJson(String id, Map<String, dynamic> d) => HostEntry(
@@ -401,6 +411,7 @@ class HostEntry extends VaultEntry {
     mosh: _ownSwitch(d, 'mosh'),
     moshCommand: d['mosh_command'] as String?,
     serial: SerialSettings.fromJson((d['serial'] as Map?)?.cast<String, dynamic>()),
+    ownSignIn: d['own_sign_in'] as bool?,
   );
 
   static final _charsets = TerminalCharset.values.asNameMap();
@@ -748,6 +759,7 @@ class GroupEntry extends VaultEntry {
     this.terminalType,
     this.charset,
     this.backspaceIsCtrlH,
+    this.ownSignIn,
   });
 
   static const recordType = 'group';
@@ -788,6 +800,7 @@ class GroupEntry extends VaultEntry {
   final String? terminalType;
   final TerminalCharset? charset;
   final bool? backspaceIsCtrlH;
+  final bool? ownSignIn;
 
   bool get hasSettings =>
       (username ?? '').isNotEmpty ||
@@ -811,7 +824,8 @@ class GroupEntry extends VaultEntry {
       moshCommand != null ||
       terminalType != null ||
       charset != null ||
-      backspaceIsCtrlH != null;
+      backspaceIsCtrlH != null ||
+      ownSignIn != null;
 
   bool get isOnlyAName => !hasSettings && newerFields.isEmpty;
 
@@ -848,6 +862,7 @@ class GroupEntry extends VaultEntry {
     'terminal_type': terminalType,
     'charset': charset?.name,
     'backspace_is_ctrl_h': backspaceIsCtrlH,
+    'own_sign_in': ownSignIn,
   };
 
   static GroupEntry fromJson(String id, Map<String, dynamic> d) => GroupEntry(
@@ -876,6 +891,7 @@ class GroupEntry extends VaultEntry {
     terminalType: d['terminal_type'] as String?,
     charset: TerminalCharset.values.asNameMap()[d['charset']],
     backspaceIsCtrlH: d['backspace_is_ctrl_h'] as bool?,
+    ownSignIn: d['own_sign_in'] as bool?,
   );
 }
 

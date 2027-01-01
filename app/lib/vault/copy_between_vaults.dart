@@ -51,6 +51,7 @@ class CopyPlan {
       for (final entry in copied)
         VaultEntry.fromJson(ids[entry.id]!, entry.type, {
           ...entry.dataJson(),
+          if (entry is HostEntry && target is! SharedVault) 'own_sign_in': null,
           ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
         }),
     ];
@@ -166,6 +167,7 @@ Map<String, Object?> _connectionOf(Vault vault, HostEntry host, GroupSettings gr
   final proxyId = jumps.isNotEmpty || host.noProxy ? null : host.proxyId ?? group.proxyId?.value;
   return {
     ..._signInOf(vault, host),
+    'own_sign_in': signsInAsTheUser(vault, host) ? true : null,
     ..._portOf(vault, host),
     if (host.telnet case final telnet?)
       'telnet': {...telnet.toJson(), ..._signInOf(vault, host.overTelnet), ..._portOf(vault, host.overTelnet)},

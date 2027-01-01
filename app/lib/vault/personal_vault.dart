@@ -207,6 +207,27 @@ class PersonalVault extends Vault {
     );
   }
 
+  OwnSignInForSharedHostEntry? ownSignInFor(SharedVault shared, String hostId) =>
+      _ownSignInsFor(shared.account, shared.vaultId, hostId).firstOrNull;
+
+  List<OwnSignInForSharedHostEntry> _ownSignInsFor(String account, String sharedVault, String hostId) => [
+    for (final signIn in _of<OwnSignInForSharedHostEntry>())
+      if (signIn.ownAccount == account && signIn.vault == sharedVault && signIn.hostId == hostId) signIn,
+  ]..sort((a, b) => a.id.compareTo(b.id));
+
+  Future<void> keepOwnSignIn(
+    OwnSignInForSharedHostEntry signIn, {
+    required KnownHost? serverKey,
+    required bool replaces,
+  }) async {
+    _requireUnlocked();
+    final kept = _ownSignInsFor(signIn.ownAccount, signIn.vault, signIn.hostId), current = kept.firstOrNull;
+    if (!replaces && !(current?.choosesLike(signIn) ?? false)) return;
+    final next = signIn.keptAs(current?.id ?? newId(), serverKey: serverKey);
+    if (kept.length == 1 && sameData(current!.dataJson(), next.dataJson())) return;
+    await putAll([next], deleting: [for (final other in kept.skip(1)) other.id]);
+  }
+
   HostPlace latestOf(HostPlace place) => placeOf(place.vault.refTo(place.host.id)) ?? place;
 
   bool hasLost(String hostRef) => switch (hostRef.split('/')) {

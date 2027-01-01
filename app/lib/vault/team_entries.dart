@@ -175,6 +175,79 @@ class OwnKeyForSharedHostEntry extends EntryOfOneAccount {
   );
 }
 
+class OwnSignInForSharedHostEntry extends EntryOfOneAccount {
+  const OwnSignInForSharedHostEntry({
+    required super.id,
+    required super.ownAccount,
+    required this.vault,
+    required this.hostId,
+    required this.username,
+    this.identityId,
+    this.keyId,
+    this.password,
+    this.serverKey,
+  });
+
+  static const recordType = 'own_sign_in_for_shared_host';
+
+  final String vault;
+  final String hostId;
+  final String username;
+  final String? identityId;
+  final String? keyId;
+  final String? password;
+  final KnownHost? serverKey;
+
+  OwnSignInForSharedHostEntry keptAs(String id, {required KnownHost? serverKey}) => OwnSignInForSharedHostEntry(
+    id: id,
+    ownAccount: ownAccount,
+    vault: vault,
+    hostId: hostId,
+    username: username,
+    identityId: identityId,
+    keyId: keyId,
+    password: password,
+    serverKey: serverKey,
+  );
+
+  bool choosesLike(OwnSignInForSharedHostEntry other) =>
+      username == other.username &&
+      identityId == other.identityId &&
+      keyId == other.keyId &&
+      password == other.password;
+
+  @override
+  String get type => recordType;
+
+  @override
+  Map<String, Object?> dataJson() => {
+    'own_account': ownAccount,
+    'vault': vault,
+    'shared_host_id': hostId,
+    'username': username,
+    'identity_id': identityId,
+    'key_id': keyId,
+    'password': password,
+    'server_key_type': serverKey?.type,
+    'server_fingerprint': serverKey?.fingerprint,
+  };
+
+  static OwnSignInForSharedHostEntry fromJson(String id, Map<String, dynamic> d) => OwnSignInForSharedHostEntry(
+    id: id,
+    ownAccount: d['own_account'] as String,
+    vault: d['vault'] as String,
+    hostId: d['shared_host_id'] as String,
+    username: d['username'] as String,
+    identityId: d['identity_id'] as String?,
+    keyId: d['key_id'] as String?,
+    password: d['password'] as String?,
+    serverKey: switch ((d['server_key_type'], d['server_fingerprint'])) {
+      (final String type, final String fingerprint) => KnownHost(type: type, fingerprint: fingerprint),
+      _ => null,
+    },
+  );
+}
+
 Map<String, Object> _keysJson(PublicMemberKeys keys) => {'signing_key': keys.signing, 'receiving_key': keys.receiving};
 
 PublicMemberKeys _keysIn(Map<String, dynamic> d) =>
