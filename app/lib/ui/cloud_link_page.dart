@@ -20,16 +20,28 @@ import 'group_dialogs.dart';
 import 'page_or_dialog.dart';
 import 'suggestions.dart';
 import 'undo.dart';
+import 'vault_screen.dart' show NoticeBox;
 
 Future<void> showCloudLink(
   BuildContext context,
   Vault vault, {
   required CloudProvider provider,
   CloudLinkEntry? link,
-}) => showPageOrDialog(
-  context,
-  ({required asDialog}) => CloudLinkPage(vault: vault, provider: provider, link: link, asDialog: asDialog),
-);
+}) async {
+  if (!CloudRefresher.of(vault).isOpen) return;
+  Vault? chosen;
+  await showPageOrDialog(
+    context,
+    ({required asDialog}) => CloudLinkPage(
+      vault: vault,
+      provider: provider,
+      link: link,
+      onVault: (other) => chosen = other,
+      asDialog: asDialog,
+    ),
+  );
+  if (chosen case final other? when context.mounted) return showCloudLink(context, other, provider: provider);
+}
 
 class _Credential {
   const _Credential(this.name, {this.secret = false, this.optional = false});
@@ -79,11 +91,19 @@ Microsoft.Network/publicIPAddresses/read
 Microsoft.Resources/subscriptions/read''';
 
 class CloudLinkPage extends StatefulWidget {
-  const CloudLinkPage({super.key, required this.vault, required this.provider, this.link, this.asDialog = false});
+  const CloudLinkPage({
+    super.key,
+    required this.vault,
+    required this.provider,
+    this.link,
+    this.onVault,
+    this.asDialog = false,
+  });
 
   final Vault vault;
   final CloudProvider provider;
   final CloudLinkEntry? link;
+  final ValueChanged<Vault>? onVault;
   final bool asDialog;
 
   @override
@@ -98,6 +118,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   final _onlyTagged = TextEditingController();
   final _subgroupTag = TextEditingController();
   final _groupUsername = TextEditingController();
+  var _usernameOfGroup = '';
   late final _refresher = CloudRefresher.of(vault);
   late final _newGroupId = vault.newId();
   late final _hostIdSeed = widget.link?.hostIdSeed ?? vault.newId();
@@ -155,6 +176,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     for (final text in _texts) {
       text.addListener(draftChanged);
     }
+    _group.addListener(_groupChanged);
     _refresher.addListener(_refresherChanged);
   }
 
@@ -172,13 +194,22 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     if (mounted) setState(() {});
   }
 
+  void _showUsernameOfGroup() => _groupUsername.text = _usernameOfGroup = _chosenGroup?.username ?? '';
+
+  bool get _usernameWasTyped => _groupUsername.text.trim() != _usernameOfGroup;
+
+  void _groupChanged() {
+    if (!_usernameWasTyped) return _showUsernameOfGroup();
+    _usernameOfGroup = _chosenGroup?.username ?? '';
+  }
+
   @override
   void fillFrom(CloudLinkEntry? entry) {
     for (final MapEntry(key: credential, value: text) in _credentials.entries) {
       text.text = credential.secret ? '' : entry?.credentials[credential.name] ?? '';
     }
     _group.text = entry == null ? widget.provider.title : _linkedGroup?.name ?? widget.provider.title;
-    _groupUsername.text = _chosenGroup?.username ?? '';
+    _showUsernameOfGroup();
     if (entry == null) return;
     _onlyTagged.text = entry.onlyTagged;
     _subgroupTag.text = entry.subgroupTag;
@@ -256,7 +287,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     final group = _chosenGroup ?? GroupEntry(id: _newGroupId, name: canonicalGroup(_group.text));
     final username = _groupUsername.text.trim();
     final isNew = _chosenGroup == null;
-    if (!_userFromGroup || (group.username ?? '') == username) return isNew ? group : null;
+    if (!_userFromGroup || !_usernameWasTyped || (group.username ?? '') == username) return isNew ? group : null;
     return group.withUsername(username.isEmpty ? null : username);
   }
 
@@ -324,6 +355,17 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      const SizedBox(height: 8),
+                      vaultField(widget.onVault),
+                      if (vault is SharedVault && widget.link == null) ...[
+                        NoticeBox(
+                          key: const ValueKey('cloudSharedKey'),
+                          icon: Icons.warning_amber_rounded,
+                          color: c.danger,
+                          text: t.cloudSharedKey,
+                        ),
+                        _between,
+                      ],
                       _permission(t),
                       ..._account(t),
                       ..._machines(t),

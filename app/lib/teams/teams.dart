@@ -266,19 +266,30 @@ class Teams extends ChangeNotifier {
 
   final _refreshed = <String>{};
 
-  Future<bool> _refreshNow(Iterable<SharedVault> wanted) async {
+  Future<Set<Vault>> _refreshNow() async {
     final before = engine.lastSynced;
     _refreshed.clear();
     await engine.sync();
-    bool isReady(SharedVault shared) => switch (_teams[shared.team]) {
-      final team? =>
-        _refreshed.contains(shared.vaultId) &&
-            team.vaults[shared.vaultId] == shared &&
-            !waitsForOthers(team, shared.vaultId),
-      null => false,
+    return {
+      if (engine.problem == null) vault,
+      if (engine.lastSynced != before)
+        for (final shared in vaults)
+          if (_refreshed.contains(shared.vaultId) && isInOrder(shared)) shared,
     };
-    return engine.problem == null && engine.lastSynced != before && wanted.every(isReady);
   }
+
+  bool isInOrder(SharedVault shared) => switch (_teams[shared.team]) {
+    final team? =>
+      vault.account != null &&
+          state == TeamsState.on &&
+          team.problem == null &&
+          !team.isOver &&
+          team.vaults[shared.vaultId] == shared &&
+          !team.vaultProblems.containsKey(shared.vaultId) &&
+          !team.toCompareAfterRestore.contains(shared.vaultId) &&
+          !waitsForOthers(team, shared.vaultId),
+    null => false,
+  };
 
   bool _exchanging = false;
   bool _isSaved = true;
@@ -610,8 +621,7 @@ class Teams extends ChangeNotifier {
       }
     }
     team.vaultProblems.remove(id);
-    await _send(server, signIn, team, state, shared, last: last);
-    if (team.vaultProblems[id] == null) _refreshed.add(id);
+    if (await _send(server, signIn, team, state, shared, last: last)) _refreshed.add(id);
   }
 
   ({List<StoredRecord> records, List<String> refused}) _checked(
@@ -678,7 +688,7 @@ class Teams extends ChangeNotifier {
 
   static const _pushRounds = 3;
 
-  Future<void> _send(
+  Future<bool> _send(
     SyncServer server,
     SyncAccount signIn,
     SharedTeam team,
@@ -686,13 +696,13 @@ class Teams extends ChangeNotifier {
     SharedVault shared, {
     required bool last,
   }) async {
-    if (!shared.takesChanges || waitsForOthers(team, shared.vaultId)) return;
+    if (!shared.takesChanges || waitsForOthers(team, shared.vaultId)) return true;
     for (var round = 0; round < _pushRounds; round++) {
       final waiting = [
         for (final record in shared.dirtyRecords)
           if (!record.behind) record,
       ];
-      if (waiting.isEmpty) return;
+      if (waiting.isEmpty) return true;
       for (final chunk in SyncEngine.pushChunks(waiting)) {
         final unchanged = shared.sending(chunk);
         if (unchanged.isEmpty) continue;
@@ -702,9 +712,9 @@ class Teams extends ChangeNotifier {
         } on SyncFailure catch (e) {
           if (e.code == 'shared_vault_full') {
             team.vaultProblems[shared.vaultId] = SharedVaultProblem.full;
-            return;
+            return false;
           }
-          if (e.code == 'team_role_required') return;
+          if (e.code == 'team_role_required') return last ? false : throw const _Outdated();
           rethrow;
         }
         final (:records, :refused) = _checked(
@@ -725,6 +735,7 @@ class Teams extends ChangeNotifier {
         await shared.noteRefused(refused);
       }
     }
+    return true;
   }
 
   Future<void> _rememberContacts() async {

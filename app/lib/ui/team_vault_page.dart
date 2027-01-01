@@ -110,7 +110,15 @@ class TeamVaultPage extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final accounts = {for (final notice in notices) notice.accountId};
     final people = [for (final account in accounts) personName(t, teams, team, account)].join(', ');
-    final lost = accessOf(team, accounts, inVault: vaultId);
+    final lost = accessOf(
+      team,
+      accounts,
+      inVault: vaultId,
+      stayingAsReaders: {
+        for (final notice in notices)
+          if (notice.staysAsReader) notice.accountId,
+      },
+    );
     return showTeamAction(
       context,
       title: t.teamNewKeyTitle(nameOfVault(t, team, vaultId)),

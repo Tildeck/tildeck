@@ -833,13 +833,13 @@ void main() {
       await noam.sync();
       final refresh = dana.vault.refreshNow!;
       var refreshed = 0;
-      dana.vault.refreshNow = (wanted) async {
-        final isFresh = await refresh(wanted);
+      dana.vault.refreshNow = () async {
+        final fresh = await refresh();
         if (++refreshed == 2) {
           await noam.shared.putAll(const [], deleting: [noam.shared.keys.single.id]);
           await noam.sync();
         }
-        return isFresh;
+        return fresh;
       };
       expect(await toShared([keyed]).carryOut(), MoveOutcome.unfinished);
       expect(dana.vault.keys, hasLength(1));

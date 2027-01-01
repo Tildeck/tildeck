@@ -16,7 +16,7 @@ import 'item_card.dart';
 import 'page_or_dialog.dart';
 import 'team_action.dart';
 import 'vault_screen.dart' show NoticeBox;
-import 'vault_switcher.dart' show vaultNameOf;
+import 'vault_switcher.dart' show vaultNameOf, withVaultBadge;
 
 bool mayChange(Teams teams, SharedTeam team) =>
     teams.vault.account != null && teams.state == TeamsState.on && team.problem == null && !team.isOver;
@@ -294,9 +294,15 @@ class RoleField extends StatelessWidget {
   }
 }
 
-typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit});
+typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit, List<SharedVault> keyNoLongerHeldIn});
 
-LostAccess accessOf(SharedTeam team, Iterable<String> accounts, {String? inVault}) {
+LostAccess accessOf(
+  SharedTeam team,
+  Iterable<String> accounts, {
+  String? inVault,
+  Set<String> stayingAsReaders = const {},
+}) {
+  final leaving = accounts.where((account) => !stayingAsReaders.contains(account));
   final lost = [
     for (final MapEntry(key: id, value: shared) in team.vaults.entries)
       if ((inVault == null || inVault == id) && accounts.any((account) => team.roleIn(id, account) != null)) shared,
@@ -307,6 +313,10 @@ LostAccess accessOf(SharedTeam team, Iterable<String> accounts, {String? inVault
       (shared) =>
           accounts.any((account) => (team.roleIn(shared.vaultId, account) ?? TeamRole.reader) != TeamRole.reader),
     ),
+    keyNoLongerHeldIn: [
+      for (final shared in lost)
+        if (leaving.any((account) => team.roleIn(shared.vaultId, account) != null)) shared,
+    ],
   );
 }
 
@@ -353,12 +363,60 @@ class LostAccessWarning extends StatelessWidget {
             summary: '',
             children: [HostsToChange(lost)],
           ),
+        if (_cloudsOf(lost) case final clouds when clouds.isNotEmpty)
+          FormFold(
+            key: const ValueKey('cloudsToChange'),
+            icon: Icons.cloud_outlined,
+            title: t.teamCloudsToChange(clouds.length),
+            summary: '',
+            children: [CloudsToChange(lost)],
+          ),
       ],
     );
   }
 }
 
 List<HostEntry> _hostsOf(LostAccess lost) => [for (final vault in lost.vaults) ...vault.hosts];
+
+List<({SharedVault vault, CloudLinkEntry link})> _cloudsOf(LostAccess lost) => [
+  for (final vault in lost.keyNoLongerHeldIn)
+    for (final link in vault.cloudLinks) (vault: vault, link: link),
+];
+
+class CloudsToChange extends StatelessWidget {
+  const CloudsToChange(this.lost, {super.key});
+
+  final LostAccess lost;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(t.teamChangeCloudKeys, style: const TextStyle(height: 1.45)),
+        const SizedBox(height: 12),
+        for (final (:vault, :link) in _cloudsOf(lost))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  vault.entry<GroupEntry>(link.groupId)?.name ?? t.noGroup,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                withVaultBadge(
+                  vault,
+                  Text(link.provider.title, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 class HostsToChange extends StatelessWidget {
   const HostsToChange(this.lost, {super.key});
@@ -399,7 +457,8 @@ class HostsToChange extends StatelessWidget {
   }
 }
 
-({String title, Widget body})? afterLostAccess(AppLocalizations t, LostAccess lost) => _hostsOf(lost).isEmpty
+({String title, Widget body})? afterLostAccess(AppLocalizations t, LostAccess lost) =>
+    _hostsOf(lost).isEmpty && _cloudsOf(lost).isEmpty
     ? null
     : (
         title: t.teamAccessEnded,
@@ -407,9 +466,12 @@ class HostsToChange extends StatelessWidget {
           key: const ValueKey('accessEnded'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(t.teamChangeNow, style: const TextStyle(height: 1.45)),
-            const SizedBox(height: 12),
-            HostsToChange(lost),
+            if (_hostsOf(lost).isNotEmpty) ...[
+              Text(t.teamChangeNow, style: const TextStyle(height: 1.45)),
+              const SizedBox(height: 12),
+              HostsToChange(lost),
+            ],
+            if (_cloudsOf(lost).isNotEmpty) CloudsToChange(lost),
           ],
         ),
       );
@@ -417,7 +479,10 @@ class HostsToChange extends StatelessWidget {
 Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, String vault, String account) async {
   final t = AppLocalizations.of(context);
   final person = personName(t, teams, team, account);
-  final now = team.roleIn(vault, account), lost = accessOf(team, [account], inVault: vault);
+  final now = team.roleIn(vault, account);
+  final ended = accessOf(team, [account], inVault: vault);
+  final lowered = accessOf(team, [account], inVault: vault, stayingAsReaders: {account});
+  LostAccess lostWith(TeamRole? next) => next == null ? ended : lowered;
   final chosen = ValueNotifier(now), ready = ValueNotifier(false);
   await showTeamAction(
     context,
@@ -440,26 +505,33 @@ Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, Stri
             },
           ),
           const SizedBox(height: 14),
-          if (takesAccessAway(now, role)) LostAccessWarning(person: person, lost: lost) else const RoleExplanations(),
+          if (takesAccessAway(now, role))
+            LostAccessWarning(person: person, lost: lostWith(role))
+          else
+            const RoleExplanations(),
         ],
       ),
     ),
     run: ({required losses}) => teams.setRole(team.id, vault, account, chosen.value, losses: losses),
-    after: () => takesAccessAway(now, chosen.value) ? afterLostAccess(t, lost) : null,
+    after: () => takesAccessAway(now, chosen.value) ? afterLostAccess(t, lostWith(chosen.value)) : null,
   );
 }
 
 Future<bool> removePerson(BuildContext context, Teams teams, SharedTeam team, String account) {
   final t = AppLocalizations.of(context);
   final person = personName(t, teams, team, account), lost = accessOf(team, [account]);
+  final ended = {for (final vault in lost.vaults) vault.vaultId};
   return showTeamAction(
     context,
     title: t.teamRemoveTitle(person),
     confirm: t.teamRemove,
     danger: true,
     body: (_) => lost.vaults.isEmpty ? Text(t.teamRemoveNoVaults) : LostAccessWarning(person: person, lost: lost),
-    run: ({required losses}) => teams.removeMember(team.id, account, losses: losses),
-    after: () => afterLostAccess(t, lost),
+    run: ({required losses}) => teams.removeMember(team.id, account, losses: losses, beforeNewKeyOf: ended.add),
+    after: () {
+      final vaults = [for (final id in ended) ?team.vaults[id]];
+      return afterLostAccess(t, (vaults: vaults, couldEdit: lost.couldEdit, keyNoLongerHeldIn: vaults));
+    },
   );
 }
 

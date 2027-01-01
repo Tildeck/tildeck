@@ -111,7 +111,7 @@ class CopyPlan {
 
   void _take(VaultEntry? entry) {
     if (entry == null || _taken.containsKey(entry.id)) return;
-    if (!SharedVault.canHold(entry)) return _leaveOut(entry);
+    if (!SharedVault.canHold(entry) || entry is CloudLinkEntry || entry is CloudRefreshEntry) return _leaveOut(entry);
     if (entry is! HostEntry) {
       _taken[entry.id] = entry;
       referencesOf(entry).forEach(_takeById);

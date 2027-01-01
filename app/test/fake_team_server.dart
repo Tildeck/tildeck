@@ -47,6 +47,7 @@ class FakeTeamServer {
 
   final calls = <String>[];
   final losesAnswersOf = <String>{};
+  final refusesPushesTo = <String, ({int status, String code})>{};
   void Function(String call)? before;
   Json Function(Json record)? servesInstead;
 
@@ -325,6 +326,7 @@ class FakeTeamServer {
     }
     if (_accessEnds(team, vaultId, account.id) || role == TeamRole.reader) return _error(403, 'team_role_required');
     if (request.method == 'PUT') return _replaceKey(account, team, vaultId, vault, body);
+    if (refusesPushesTo[vaultId] case (:final status, :final code)?) return _error(status, code);
     if (body['generation'] != state!.generation) return _error(409, 'shared_vault_changed');
     final accepted = <Json>[], conflicts = <Json>[];
     for (final change in (body['changes'] as List).cast<Json>()) {

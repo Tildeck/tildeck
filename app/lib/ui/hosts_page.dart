@@ -17,6 +17,7 @@ import '../vault/models.dart';
 import '../vault/shown_vaults.dart';
 import '../vault/vault.dart';
 import 'action_menu.dart';
+import 'cloud_accounts.dart';
 import 'cloud_group_line.dart';
 import 'connect_host.dart';
 import 'copy_to_vault.dart';
@@ -669,6 +670,14 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
               onPressed: _import,
             ),
             const SizedBox(width: 8),
+          ] else if (_linkCloud case final linkCloud?) ...[
+            IconButton(
+              key: const ValueKey('linkCloud'),
+              tooltip: t.importCloud,
+              icon: const Icon(Icons.cloud_outlined),
+              onPressed: linkCloud,
+            ),
+            const SizedBox(width: 8),
           ],
           if (iconsOnly)
             IconButton.outlined(
@@ -919,6 +928,12 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                   key: const ValueKey('importHosts'),
                   value: _import,
                   child: MenuLabel(Icons.import_export_rounded, t.importExportTitle),
+                )
+              else if (_linkCloud case final linkCloud?)
+                PopupMenuItem(
+                  key: const ValueKey('linkCloud'),
+                  value: linkCloud,
+                  child: MenuLabel(Icons.cloud_outlined, t.importCloud),
                 ),
             ],
           ),
@@ -956,6 +971,11 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
   bool get _showsPersonal => _shown.all.contains(vault);
 
   void _import() => showImportHosts(context, vault);
+
+  VoidCallback? get _linkCloud => switch (_shown.forNewEntries) {
+    final SharedVault place => () => showCloudAccounts(context, place),
+    _ => null,
+  };
 
   Widget _hostLines(BuildContext context, {required EdgeInsetsGeometry padding, required List<Widget> above}) {
     final t = AppLocalizations.of(context);
@@ -998,6 +1018,16 @@ class _HostsPageState extends State<HostsPage> with ItemSelection, EditorPanel {
                 icon: const Icon(Icons.download_rounded, size: 18),
                 label: Text(t.firstStepsImport),
                 onPressed: _import,
+              ),
+            )
+          else if (_linkCloud case final linkCloud? when noHosts)
+            () => Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey('linkFirstCloud'),
+                icon: const Icon(Icons.cloud_outlined, size: 18),
+                label: Text(t.importCloud),
+                onPressed: linkCloud,
               ),
             ),
           for (final (vault: place, :list) in lists) ...[

@@ -8,7 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-import 'cloud/cloud_refresher.dart';
+import 'cloud/cloud_round.dart';
 import 'files/transfers.dart';
 import 'files/unfinished_downloads.dart';
 import 'l10n/app_localizations.dart';
@@ -142,6 +142,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   SyncServer _serverFor(String address) => SyncServer(address, client: widget.syncClient);
   late final SyncEngine _engine = SyncEngine(vault: _vault, serverFor: _serverFor);
   late final Teams _teams = Teams(_vault, _engine);
+  late final CloudRound _cloudRound = CloudRound(_teams);
   SyncServices? _syncServices;
 
   /// Built once the common password list has loaded: new master passwords
@@ -192,12 +193,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _teams;
-    CloudRefresher.of(_vault).pullFirst = () async {
-      await _engine.sync();
-      return _engine.problem == null;
-    };
-    CloudRefresher.of(_vault).start();
+    _cloudRound.start();
     _deviceKeys;
     _syncedSettings;
     _logs.shareAfterEachSyncOf(_engine);
@@ -269,7 +265,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     Reconnection.tryAllNow();
     _deviceKeys.checkSupport().ignore();
-    CloudRefresher.of(_vault).refreshDue().ignore();
+    _cloudRound.run().ignore();
     _checkForUpdate();
     if (_left case final left?) {
       _left = null;
@@ -314,7 +310,7 @@ class _TildeckAppState extends State<TildeckApp> with WidgetsBindingObserver {
     _vault.removeListener(_onVault);
     _syncedSettings.stop();
     _deviceKeys.detach();
-    CloudRefresher.of(_vault).stop();
+    _cloudRound.stop();
     _teams.dispose();
     _engine.dispose();
     _unfinished?.dispose();

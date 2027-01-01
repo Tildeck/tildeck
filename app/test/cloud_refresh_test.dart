@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/cloud/cloud_machine.dart';
 import 'package:tildeck/cloud/cloud_merge.dart';
 import 'package:tildeck/cloud/cloud_refresher.dart';
+import 'package:tildeck/cloud/cloud_round.dart';
 import 'package:tildeck/cloud/host_ids.dart';
+import 'package:tildeck/sync/sync_engine.dart';
+import 'package:tildeck/teams/teams.dart';
 import 'package:tildeck/vault/groups.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
@@ -59,6 +62,8 @@ void main() {
     await vault.put(link);
     return (await refresher.refresh(link, bringBackDeleted: bringBackDeleted))!;
   }
+
+  Future<void> refreshDue() => refresher.refreshDue(isInOrder: () => true);
 
   HostEntry named(String name) => vault.hosts.singleWhere((h) => h.name == name);
 
@@ -328,7 +333,7 @@ void main() {
       link(id: 'recent', refreshOnStart: true),
       CloudRefreshEntry(id: 'last', linkId: 'recent', at: clouds.now, result: const CloudResult()),
     ]);
-    await refresher.refreshDue();
+    await refreshDue();
     expect(
       [
         for (final id in ['auto', 'manual', 'recent']) vault.lastCloudRefresh(id)?.result.added,
@@ -338,7 +343,7 @@ void main() {
     Future<int> requestsAfter(Duration passed) async {
       clouds.now = clouds.now.add(passed);
       final before = clouds.requests.length;
-      await refresher.refreshDue();
+      await refreshDue();
       return clouds.requests.length - before;
     }
 
@@ -355,71 +360,59 @@ void main() {
       const GroupEntry(id: 'group', name: 'Work'),
       link(refreshOnStart: true),
     ], password: password);
-    refresher = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)..start();
-    addTearDown(refresher.stop);
+    refresher = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now);
     clouds.answersWhen = Completer();
+    refreshDue().ignore();
     await pumpEventQueue();
     expect(refresher.isRunning('link'), isTrue);
     refresher.cancel('link');
     await pumpEventQueue();
-    await refresher.refreshDue();
+    await refreshDue();
     expect((refresher.isRunning('link'), vault.lastCloudRefresh('link')), (false, null));
 
     clouds.answersWhen = null;
     vault.lock();
-    await refresher.refreshDue();
+    await refreshDue();
+    expect(vault.cloudLinks, isEmpty);
     await vault.unlock(password);
-    await pumpEventQueue();
+    await refreshDue();
     expect(vault.lastCloudRefresh('link'), isNotNull);
     await vault.flush();
   });
 
-  testWidgets('it looks again every few minutes while it is running', (tester) async {
-    var pulls = 0;
-    final later = CloudRefresher(vault, connect: clouds.connect, clock: () => clouds.now)
-      ..pullFirst = () async {
-        pulls++;
-        return false;
-      };
+  testWidgets('it looks again every five minutes, until it is stopped', (tester) async {
     await tester.runAsync(() => vault.put(link(refreshOnStart: true)));
-    later.start();
+    final teams = (await tester.runAsync(() async {
+      final teams = Teams(vault, SyncEngine(vault: vault));
+      await teams.whenOpen();
+      return teams;
+    }))!;
+    var looked = 0;
+    vault.refreshNow = () async {
+      looked++;
+      return const {};
+    };
+    final round = CloudRound(teams)..start();
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump();
     await tester.pump(const Duration(minutes: 11));
-    expect(pulls, 3);
-    later.stop();
+    expect(looked, 3);
+    round.stop();
     await tester.pump(const Duration(hours: 1));
-    expect(pulls, 3);
+    expect(looked, 3);
   });
 
-  test(
-    'at the start the vault is synced first, and without it nothing refreshes; the button refreshes anyway',
-    () async {
-      clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
-      await vault.put(link(refreshOnStart: true));
-      refresher.pullFirst = () async => false;
-      await refresher.refreshDue();
-      expect(clouds.requests, isEmpty);
-      expect((await refresher.refresh(link()))!.added, 1);
-
-      final other = CloudRefresher(
-        vault,
-        connect: clouds.connect,
-        clock: () => clouds.now.add(const Duration(days: 1)),
-      );
-      final newToken = clouds.token;
-      await vault.put(CloudLinkEntry.fromJson('link', {...link(refreshOnStart: true).dataJson(), 'credentials': {}})!);
-      other.pullFirst = () async {
-        await vault.put(
-          CloudLinkEntry.fromJson('link', {
-            ...link(refreshOnStart: true).dataJson(),
-            'credentials': {'token': newToken},
-          })!,
-        );
-        return true;
-      };
-      await other.refreshDue();
-      expect(vault.lastCloudRefresh('link')!.result.problems, isEmpty, reason: 'it used the link as it came');
-    },
-  );
+  test('the button syncs first, and refreshes also when that failed', () async {
+    clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
+    await vault.put(link());
+    var synced = 0;
+    vault.refreshNow = () async {
+      synced++;
+      return const {};
+    };
+    expect((await refresher.refresh(link()))!.added, 1);
+    expect(synced, 1);
+  });
 
   test('locking the vault, or cancelling, stops a refresh and changes nothing', () async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
@@ -448,7 +441,7 @@ void main() {
   }
 
   for (final (how, start) in [
-    ('that started by itself', () => refresher.refreshDue()),
+    ('that started by itself', () => refreshDue()),
     ('of the button', () => refresher.refresh(vault.cloudLinks.single)),
   ]) {
     test('a refresh $how whose account changes meanwhile reads the new account and none of the former', () async {

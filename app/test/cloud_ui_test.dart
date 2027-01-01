@@ -207,6 +207,47 @@ void main() {
     expect(find.text('deploy@${vault.hosts.single.host}'), findsOneWidget);
   });
 
+  testWidgets('the username of a group is changed only by typing one', (tester) async {
+    final link = CloudLinkEntry(
+      id: 'link',
+      provider: CloudProvider.digitalOcean,
+      groupId: 'group',
+      hostIdSeed: 'seed',
+      credentials: {'token': clouds.token},
+      userFromGroup: true,
+    );
+    final vault = await open(tester, [group, link, const GroupEntry(id: 'other', name: 'Shop', username: 'shop')]);
+    await tester.tapAndWait('cloudSettings-link');
+    await tester.runAsync(() => vault.put(group.withUsername('ops')));
+    await tester.pumpAndSettle();
+    await tester.type('cloud-token', clouds.token);
+    await tester.tapAndWait('cloudSave');
+    expect(vault.entry<GroupEntry>('group')!.username, 'ops');
+    await openProvider(tester, 'digitalOcean');
+    await tester.type('cloud-token', clouds.token);
+    await tester.type('cloudGroup', 'Shop');
+    await tester.choose('cloudUsername', 'One for the whole group');
+    expect(
+      tester
+          .widget<TextField>(find.descendant(of: byKey('cloudGroupUsername'), matching: find.byType(TextField)))
+          .controller!
+          .text,
+      'shop',
+    );
+    await tester.tapAndWait('cloudSave');
+    expect(vault.cloudLinks, hasLength(2));
+    expect(vault.entry<GroupEntry>('other')!.username, 'shop');
+    await openProvider(tester, 'digitalOcean');
+    await tester.type('cloud-token', clouds.token);
+    await tester.choose('cloudUsername', 'One for the whole group');
+    await tester.type('cloudGroupUsername', 'deploy');
+    await tester.type('cloudGroup', 'Shop');
+    await tester.type('cloudGroupUsername', '');
+    await tester.tapAndWait('cloudSave');
+    expect(vault.cloudLinks, hasLength(3));
+    expect(vault.entry<GroupEntry>('other')!.username, isNull);
+  });
+
   testWidgets('leaving a form with something typed asks first', (tester) async {
     final vault = await open(tester, const []);
     await openProvider(tester, 'digitalOcean');
@@ -333,7 +374,7 @@ void main() {
     expect(find.textContaining('2 machines have no address of the chosen kind'), findsOneWidget);
   });
 
-  testWidgets('a link refreshes when the app opens only when the user turned it on', (tester) async {
+  testWidgets('a link refreshes by itself only when the user turned it on', (tester) async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
     final quiet = await open(tester, [group, linked()]);
     expect(quiet.hosts, isEmpty);
@@ -344,10 +385,9 @@ void main() {
     ]);
     CloudRefresher.use(CloudRefresher(eager, connect: clouds.connect, clock: () => clouds.now));
     await tester.pumpWidget(const SizedBox());
-    CloudRefresher.of(eager).start();
     await tester.showHosts(eager);
+    CloudRefresher.of(eager).refreshDue(isInOrder: () => true).ignore();
     await tester.wait();
-    CloudRefresher.of(eager).stop();
     expect(eager.hosts.single.name, 'web');
   });
 }

@@ -19,23 +19,30 @@ Future<void> showKeptEntries(BuildContext context, Teams teams, SharedVault vaul
   ({required asDialog}) => _KeptEntriesPage(teams: teams, vault: vault, asDialog: asDialog),
 );
 
-({IconData icon, String name, String detail}) _shown(AppLocalizations t, VaultEntry entry) => switch (entry) {
-  HostEntry() => (icon: Icons.dns_outlined, name: entry.name, detail: entry.label),
-  GroupEntry() => (icon: Icons.folder_outlined, name: entry.name, detail: ''),
-  KeyEntry() => (icon: Icons.key_outlined, name: entry.name, detail: entry.fingerprint ?? ''),
-  IdentityEntry() => (icon: Icons.badge_outlined, name: entry.name, detail: entry.username),
-  SnippetEntry() => (icon: Icons.code_rounded, name: entry.name, detail: entry.command.split('\n').first),
-  SnippetFolderEntry() => (icon: Icons.folder_outlined, name: entry.name, detail: ''),
-  ProxyEntry() => (icon: Icons.alt_route_rounded, name: entry.name, detail: '${entry.host}:${entry.port}'),
-  PortForwardEntry() => (icon: Icons.swap_horiz_rounded, name: entry.name, detail: entry.summary),
-  KnownHostEntry() => (
-    icon: Icons.verified_user_outlined,
-    name: '${entry.address}:${entry.port}',
-    detail: entry.fingerprint,
-  ),
-  SharedVaultNameEntry() => (icon: Icons.group_outlined, name: entry.name, detail: ''),
-  _ => (icon: Icons.help_outline_rounded, name: t.teamNoticeEntry, detail: ''),
-};
+({IconData icon, String name, String detail}) _shown(AppLocalizations t, Vault vault, VaultEntry entry) =>
+    switch (entry) {
+      HostEntry() => (icon: Icons.dns_outlined, name: entry.name, detail: entry.label),
+      GroupEntry() => (icon: Icons.folder_outlined, name: entry.name, detail: ''),
+      KeyEntry() => (icon: Icons.key_outlined, name: entry.name, detail: entry.fingerprint ?? ''),
+      IdentityEntry() => (icon: Icons.badge_outlined, name: entry.name, detail: entry.username),
+      SnippetEntry() => (icon: Icons.code_rounded, name: entry.name, detail: entry.command.split('\n').first),
+      SnippetFolderEntry() => (icon: Icons.folder_outlined, name: entry.name, detail: ''),
+      ProxyEntry() => (icon: Icons.alt_route_rounded, name: entry.name, detail: '${entry.host}:${entry.port}'),
+      PortForwardEntry() => (icon: Icons.swap_horiz_rounded, name: entry.name, detail: entry.summary),
+      KnownHostEntry() => (
+        icon: Icons.verified_user_outlined,
+        name: '${entry.address}:${entry.port}',
+        detail: entry.fingerprint,
+      ),
+      CloudLinkEntry() => (
+        icon: Icons.cloud_outlined,
+        name: entry.provider.title,
+        detail: vault.entry<GroupEntry>(entry.groupId)?.name ?? '',
+      ),
+      CloudRefreshEntry() => (icon: Icons.cloud_sync_outlined, name: t.cloudLastRefresh, detail: ''),
+      SharedVaultNameEntry() => (icon: Icons.group_outlined, name: entry.name, detail: ''),
+      _ => (icon: Icons.help_outline_rounded, name: t.teamNoticeEntry, detail: ''),
+    };
 
 class _KeptEntriesPage extends StatelessWidget {
   const _KeptEntriesPage({required this.teams, required this.vault, required this.asDialog});
@@ -104,6 +111,7 @@ class _KeptEntriesPage extends StatelessWidget {
               const SizedBox(height: 16),
               for (final entry in kept)
                 _KeptEntry(
+                  vault: vault,
                   entry: entry,
                   author: entry.author == null ? null : personText(t, teams, entry.author!),
                   onDrop: () => _drop(context, [entry]),
@@ -134,8 +142,15 @@ class _KeptEntriesPage extends StatelessWidget {
 }
 
 class _KeptEntry extends StatelessWidget {
-  const _KeptEntry({required this.entry, required this.author, required this.onDrop, required this.onSend});
+  const _KeptEntry({
+    required this.vault,
+    required this.entry,
+    required this.author,
+    required this.onDrop,
+    required this.onSend,
+  });
 
+  final Vault vault;
   final _Kept entry;
   final String? author;
   final VoidCallback onDrop;
@@ -145,8 +160,8 @@ class _KeptEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    final here = entry.here == null ? null : _shown(t, entry.here!);
-    final onServer = entry.onServer == null ? null : _shown(t, entry.onServer!);
+    final here = entry.here == null ? null : _shown(t, vault, entry.here!);
+    final onServer = entry.onServer == null ? null : _shown(t, vault, entry.onServer!);
     final title = here ?? onServer;
     final small = TextStyle(color: c.muted, fontSize: context.shape.text(13.5), height: 1.45);
     String text(({IconData icon, String name, String detail}) shown) =>
