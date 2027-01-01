@@ -154,6 +154,20 @@ void main() {
     expect(personal.hosts.where((host) => host.name == 'web').single.group, 'Mine');
   });
 
+  test('of two hosts of one machine, the one that moves is updated and stays deleted afterwards', () async {
+    final web = personal.hostNamed('web');
+    await personal.put(VaultEntry.fromJson('second', web.type, {...web.dataJson(), 'name': 'zweb', 'group': 'Mine'}));
+    await dana.sync();
+    await moves(personal, shared);
+    clouds.droplets[0] = droplet(1, 'web', publicIp: '203.0.113.9');
+    expect((await shared.refreshes())!.added, 0);
+    expect(shared.hostNamed('web').host, '203.0.113.9');
+    await shared.delete(shared.hostNamed('web').id);
+    final result = await shared.refreshes();
+    expect((result!.added, result.deletedByUser), (0, 1));
+    expect(shared.hostNames, ['db', 'mail']);
+  });
+
   test('a host that an earlier link of the account left behind goes along with the new link', () async {
     final earlier = link();
     await personal.putAll(

@@ -182,16 +182,9 @@ class _MoveDialogState extends State<_MoveDialog> {
           style: TextStyle(color: context.colors.danger),
         )
       else ...[
-        ..._nameTaken(t, plan),
-        if (widget.group case final group?) NamedLine(Icons.folder_outlined, joinedNames([leafOf(group)])),
-        NamedEntries([
-          for (final entry in plan.copies.chosen)
-            if (entry is! GroupEntry) entry,
-          ...plan.links,
-        ], nameOf: _nameOf),
         if (plan.links.isNotEmpty && plan.target is SharedVault)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(bottom: 10),
             child: NoticeBox(
               key: const ValueKey('cloudSharedKey'),
               icon: Icons.warning_amber_rounded,
@@ -199,6 +192,13 @@ class _MoveDialogState extends State<_MoveDialog> {
               text: t.cloudSharedKey,
             ),
           ),
+        ..._nameTaken(t, plan),
+        if (widget.group case final group?) NamedLine(Icons.folder_outlined, joinedNames([leafOf(group)])),
+        NamedEntries([
+          for (final entry in plan.copies.chosen)
+            if (entry is! GroupEntry) entry,
+          ...plan.links,
+        ], nameOf: _nameOf),
         if (widget.from is SharedVault)
           Padding(
             padding: const EdgeInsets.only(top: 6),
